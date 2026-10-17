@@ -204,6 +204,7 @@ impl Workspace {
                     }
                 }
             }
+            Command::ResumeLastSessionAgents => self.resume_last_session_agents(window, cx),
         }
     }
 

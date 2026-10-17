@@ -221,6 +221,11 @@ impl Product {
         }
     }
 
+    /// The binary that runs the agent in its own screen (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`).
+    pub fn binary(self) -> &'static str {
+        self.key()
+    }
+
     /// Whether the agent keeps each session in a file of its own that `earlier` reads. Cursor Agent and OpenCode do not:
     /// what they had is what they say when asked, which is how their sessions come to be listed.
     pub fn keeps_files(self) -> bool {

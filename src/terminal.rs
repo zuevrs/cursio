@@ -242,11 +242,25 @@ pub struct Terminal {
     /// The session the agent in the pane says it is in (see `PaneStatus`). It is kept when the user moves on from
     /// what the agent said, and gone when the agent says it has no session, or is not there.
     agent_session: Option<String>,
+    /// The name the agent in the pane gave itself in its hooks (see `PaneStatus.agent`), kept when the user moves on from
+    /// what the agent said, and gone when the agent says it has ended.
+    agent_name: Option<String>,
     /// The session that the agent in the pane was started to go back to: known before the agent has said anything (its
     /// hooks speak with the first thing that is asked). Gone with the program.
     resumed_from: Option<String>,
     /// The command that starts a fresh conversation of the agent in this pane, when the pane was started as a chat.
     chat_command: Option<String>,
+    /// The command line that was given to `spawn` when the pane was made, before it is sent to the server.
+    initial_command: Option<String>,
+    /// Held back from starting on the server until its stagger turn comes (`workspace/carry_on`).
+    hold_launch: bool,
+    /// Until when the initial `"Resuming"` status is kept while the agent starts up and before its first hook or `Hello`.
+    resuming_until: Option<Instant>,
+    /// When a screen agent was started to resume `(agent_label, session)` after a restart, kept until the agent reports its
+    /// session or exits so that a session the agent says is gone leaves a quiet selectable line in the shell.
+    carry_on_pending: Option<(String, String)>,
+    /// A quiet selectable line to keep in the terminal screen after `revive` replays saved scrollback.
+    quiet_note: Option<String>,
     /// The conversation here began anew where the one it was switched from could not be found (see `begins_anew`). Gone with the
     /// program.
     began_anew: bool,
@@ -289,6 +303,7 @@ impl Terminal {
         let mut this = Terminal::build(session, id, 80, 24, scrollback, palette, cx);
         this.cwd = initial;
         this.chat_command = input.as_deref().and_then(crate::agents::fresh_chat_command);
+        this.initial_command = input.clone();
         this.link = Link::Waiting { cwd, input };
         // A pane on screen learns its size within a frame. One that is never
         // painted (a tab in the background, a window that is hidden) must not
@@ -323,6 +338,7 @@ impl Terminal {
         this.status = info.status.clone();
         this.ports = info.ports.clone();
         this.agent_session = info.status.as_ref().and_then(|status| status.session.clone());
+        this.agent_name = info.status.as_ref().and_then(|status| status.agent.clone());
         this.status_since = info.status.is_some().then(Instant::now);
         this.status_heard = this.status_since;
         this.running_since = (!is_shell(&info.process)).then(Instant::now);
@@ -422,8 +438,14 @@ impl Terminal {
             status_told: 0,
             settled: 0,
             agent_session: None,
+            agent_name: None,
             resumed_from: None,
             chat_command: None,
+            initial_command: None,
+            hold_launch: false,
+            resuming_until: None,
+            carry_on_pending: None,
+            quiet_note: None,
             began_anew: false,
             running_since: None,
             activity: Activity::default(),
@@ -574,8 +596,46 @@ impl Terminal {
         }
         let begins = self.chat.is_none();
         let was_signing_in = self.signing_in();
+        let old_session = self.chat.as_ref().and_then(|chat| chat.session.clone());
+        let old_who = self.chat.as_ref().map(|chat| chat.who.clone());
+        let old_ready = self.chat.as_ref().is_some_and(|chat| chat.ready);
+        let old_over = self.chat.as_ref().is_some_and(|chat| chat.over);
         self.chat.get_or_insert_with(ChatLog::default).apply(event);
-        if begins || was_signing_in != self.signing_in() {
+        let new_session = self.chat.as_ref().and_then(|chat| chat.session.clone());
+        let new_who = self.chat.as_ref().map(|chat| chat.who.clone());
+        let new_ready = self.chat.as_ref().is_some_and(|chat| chat.ready);
+        let new_over = self.chat.as_ref().is_some_and(|chat| chat.over);
+        if new_over
+            && !new_ready
+            && let Some((agent_label, session)) = self.carry_on_pending.take()
+        {
+            self.resuming_until = None;
+            self.chat = None;
+            self.status = None;
+            self.input(b"\x03");
+            let note = format!(
+                "{agent_label} could not resume session {session} (the session is gone) \u{2014} open the Sessions panel (\u{2318}\u{21e7}S) to pick another session."
+            );
+            self.note_quiet_line(&note, cx);
+            cx.emit(TerminalEvent::Chat);
+            return;
+        }
+        if new_ready || new_over {
+            self.resuming_until = None;
+            if new_ready {
+                self.carry_on_pending = None;
+            }
+            if self.status.as_ref().is_some_and(|s| s.serial == 0) {
+                self.status = None;
+            }
+        }
+        if begins
+            || was_signing_in != self.signing_in()
+            || old_session != new_session
+            || old_who != new_who
+            || old_ready != new_ready
+            || old_over != new_over
+        {
             cx.emit(TerminalEvent::Chat);
         }
     }
@@ -665,6 +725,94 @@ impl Terminal {
             .or(self.resumed_from.as_deref())
     }
 
+    /// The session that the agent in the pane reported through its hooks (`PaneStatus.session`).
+    #[allow(dead_code)]
+    pub fn agent_session(&self) -> Option<&str> {
+        self.agent_session.as_deref()
+    }
+
+    /// The name that the agent in the pane reported through its hooks (`PaneStatus.agent`).
+    pub fn agent_name(&self) -> Option<&str> {
+        self.agent_name.as_deref()
+    }
+
+    /// The session that the pane was started to go back to (`--resume`).
+    #[allow(dead_code)]
+    pub fn resumed_from(&self) -> Option<&str> {
+        self.resumed_from.as_deref()
+    }
+
+    /// The command line that the pane was started with, if any.
+    pub fn initial_command(&self) -> Option<&str> {
+        self.initial_command.as_deref()
+    }
+
+    /// Whether the pane's launch is held back waiting for its stagger slot (`workspace/carry_on`).
+    #[allow(dead_code)]
+    pub fn is_held_for_stagger(&self) -> bool {
+        self.hold_launch
+    }
+
+    /// Marks the pane as `"Resuming"` in the tab and rail activity states (`PaneStatus` with `serial: 0`), and optionally holds
+    /// its launch until `release_stagger` is called.
+    pub fn mark_resuming(&mut self, agent_label: &str, session: Option<String>, hold: bool, cx: &mut Context<Self>) {
+        self.hold_launch = hold;
+        self.resuming_until = Some(Instant::now() + Duration::from_secs(4));
+        if let Some(id) = session.as_ref() {
+            self.resumed_from = Some(id.clone());
+        }
+        self.status = Some(PaneStatus {
+            state: AgentState::Working,
+            message: Some("Resuming".to_string()),
+            serial: 0,
+            task: None,
+            activity: Some("Resuming".to_string()),
+            agent: Some(agent_label.to_string()),
+            subagents: Vec::new(),
+            session,
+            doing: None,
+        });
+        self.status_since = Some(Instant::now());
+        self.status_heard = self.status_since;
+        cx.emit(TerminalEvent::Status { was: None });
+        cx.notify();
+    }
+
+    /// Releases a staggered pane to start on the session server (`workspace/carry_on`).
+    pub fn release_stagger(&mut self, cx: &mut Context<Self>) {
+        if !self.hold_launch {
+            return;
+        }
+        self.hold_launch = false;
+        self.resuming_until = Some(Instant::now() + Duration::from_secs(4));
+        self.launch();
+        cx.notify();
+    }
+
+    /// Remembers that a screen agent was started to resume `(agent_label, session)`, so that if the agent exits saying the
+    /// session is gone, the shell shows a quiet selectable line explaining why.
+    pub fn set_carry_on_pending(&mut self, agent_label: String, session: String) {
+        self.carry_on_pending = Some((agent_label, session));
+    }
+
+    /// Takes any pending carry-on record `(agent_label, session)` when a chat or screen resume fails.
+    #[allow(dead_code)]
+    pub fn take_carry_on_pending(&mut self) -> Option<(String, String)> {
+        self.carry_on_pending.take()
+    }
+
+    /// Feeds one quiet selectable line into the terminal screen and keeps it across initial scrollback replay.
+    pub fn note_quiet_line(&mut self, note: &str, cx: &mut Context<Self>) {
+        let note = note.trim();
+        if note.is_empty() {
+            return;
+        }
+        self.quiet_note = Some(note.to_string());
+        let formatted = format!("\x1b[0m\r\n\x1b[2;3m{note}\x1b[0m\r\n");
+        self.sink.feed(formatted.as_bytes());
+        cx.notify();
+    }
+
     /// The agent that is about to run in the pane goes back to a session: it is the pane's until the agent says
     /// another, or the program ends.
     pub fn resumes(&mut self, session: String) {
@@ -750,7 +898,38 @@ impl Terminal {
             cx.notify();
         }
         // What the agent says of the session it is in is so, whatever the user has moved on from.
+        let prev_session = self.agent_session.clone();
+        let prev_agent = self.agent_name.clone();
         self.agent_session = status.as_ref().and_then(|status| status.session.clone());
+        if self.agent_session.is_some() {
+            self.resuming_until = None;
+            self.carry_on_pending = None;
+        }
+        self.agent_name = status.as_ref().and_then(|status| status.agent.clone());
+        if self.agent_session != prev_session || self.agent_name != prev_agent {
+            cx.emit(TerminalEvent::Title);
+        }
+        // While a pane waits for its stagger slot or is in the first moments of resuming before any hook has spoken,
+        // keep its local `"Resuming"` status (`serial: 0`).
+        if status.is_none()
+            && self.status.as_ref().is_some_and(|s| s.serial == 0)
+            && (self.hold_launch
+                || self
+                    .resuming_until
+                    .is_some_and(|until| Instant::now() < until && self.chat.is_none() && self.exited.is_none()))
+        {
+            return;
+        }
+        if status.is_some() {
+            if self.quiet_note.is_some()
+                && status
+                    .as_ref()
+                    .is_some_and(|s| s.state == AgentState::Error && s.session.is_none())
+            {
+                return;
+            }
+            self.resuming_until = None;
+        }
         // What the user has already moved on from is not news again.
         let status = status.filter(|status| status.serial > self.settled);
         if self.status != status {
@@ -776,6 +955,9 @@ impl Terminal {
             self.status = status;
             cx.emit(TerminalEvent::Status { was });
             cx.notify();
+        } else if self.agent_session != prev_session || self.agent_name != prev_agent {
+            let was = self.status.as_ref().map(|status| status.state);
+            cx.emit(TerminalEvent::Status { was });
         }
     }
 
@@ -856,6 +1038,18 @@ impl Terminal {
             // back in front, whatever it said is out of date. So is a
             // conversation that was shown for it.
             if finished.is_some() {
+                if self.agent_session.is_none()
+                    && let Some((agent_label, session)) = self.carry_on_pending.take()
+                {
+                    let note = format!(
+                        "{agent_label} could not resume session {session} (the session is gone) \u{2014} open the Sessions panel (\u{2318}\u{21e7}S) to pick another session."
+                    );
+                    self.note_quiet_line(&note, cx);
+                }
+                self.resuming_until = None;
+                if self.status.as_ref().is_some_and(|s| s.serial == 0) {
+                    self.status = None;
+                }
                 self.title = None;
                 self.resumed_from = None;
                 self.began_anew = false;
@@ -897,6 +1091,19 @@ impl Terminal {
                 self.ask = None;
                 cx.emit(TerminalEvent::Asked);
             }
+        }
+        if matches!(done.exit, Some(code) if code != 0)
+            && self.agent_session.is_none()
+            && let Some((agent_label, session)) = self.carry_on_pending.take()
+        {
+            self.resuming_until = None;
+            if self.status.as_ref().is_some_and(|s| s.serial == 0) {
+                self.status = None;
+            }
+            let note = format!(
+                "{agent_label} could not resume session {session} (the session is gone) \u{2014} open the Sessions panel (\u{2318}\u{21e7}S) to pick another session."
+            );
+            self.note_quiet_line(&note, cx);
         }
         let Some(began) = done.started else {
             return;
@@ -972,6 +1179,9 @@ impl Terminal {
 
     /// Asks the server to start the shell, at the size the pane has now.
     fn launch(&mut self) {
+        if self.hold_launch {
+            return;
+        }
         let Link::Waiting { cwd, input } = &mut self.link else {
             return;
         };

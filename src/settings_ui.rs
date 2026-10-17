@@ -3173,6 +3173,14 @@ impl SettingsView {
         // The agents that can be chatted with, one by one, go with how the ones above start.
         items.extend(self.catalogue_items(window, cx));
         items.extend(self.checkpoint_items(cx));
+        let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
+        items.push(Item::Heading("After a restart"));
+        items.push(self.row(
+            "Carry on agents after a restart",
+            "Starts each agent back in its session when Cursio reopens",
+            "resume restore restart session carry on continue reboot crash last",
+            resume_agents,
+        ));
         // What few people need, at the end: which programs are followed, and which the palette starts.
         let lists = vec![
             Item::Block {

@@ -49,6 +49,7 @@ mod switch_cover;
 mod managers;
 pub(crate) mod plugins;
 pub(crate) mod plugin_panels;
+mod carry_on;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -869,6 +870,8 @@ pub struct Workspace {
     plugins: Vec<crate::plugin_proto::PluginSummary>,
     /// What the window keeps of plugins besides their list: the messages that are up, the commands that were asked of them.
     plugin_state: plugins::State,
+    /// Saved agents from the previous session waiting for staggered launch or on-demand resume (`Command::ResumeLastSessionAgents`).
+    pending_carry_on: HashMap<PaneId, crate::config::SavedAgent>,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

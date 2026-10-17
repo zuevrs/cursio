@@ -226,6 +226,8 @@ pub enum Command {
     BriefManager,
     /// The settings, at the Plugins page: where plugins are turned on and off, and what each of them is doing.
     OpenPlugins,
+    /// Starts the agents that were running in the panes when the last session server ended, when `resume_agents` is off.
+    ResumeLastSessionAgents,
 }
 
 impl Command {
@@ -329,6 +331,7 @@ impl Command {
         Command::UnmakeManager,
         Command::BriefManager,
         Command::OpenPlugins,
+        Command::ResumeLastSessionAgents,
     ];
 
     pub fn title(self) -> &'static str {
@@ -432,6 +435,7 @@ impl Command {
             Command::UnmakeManager => "Unmark This Manager",
             Command::BriefManager => "Brief This Manager",
             Command::OpenPlugins => "Settings: Open Plugins Page",
+            Command::ResumeLastSessionAgents => "Resume Agents of the Last Session",
         }
     }
 
@@ -534,6 +538,7 @@ impl Command {
             | Command::UnmakeManager
             | Command::BriefManager
             | Command::OpenPlugins
+            | Command::ResumeLastSessionAgents
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -676,6 +681,7 @@ impl Command {
             Command::UnmakeManager => "manager lead unmark remove ordinary agent family children panes started feed badge",
             Command::BriefManager => "manager lead brief tell teach skill presets team teams how to start agents family type words",
             Command::OpenPlugins => "plugins plugin extensions add-ons commands chips tabs turn on off enable disable reload logs write one settings page",
+            Command::ResumeLastSessionAgents => "resume restore restart session agents carry on continue last reboot crash",
         }
     }
 }

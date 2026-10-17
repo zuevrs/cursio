@@ -268,6 +268,8 @@ pub enum Pick {
     AgentsEach(u32),
     /// What a plain click on the icon in the menu bar opens (`menubar_click`).
     MenubarClick(config::MenubarClick),
+    /// Whether agents that were running in the panes are resumed in their sessions when Cursio opens with a new session server.
+    ResumeAgents(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -476,6 +478,7 @@ impl Pick {
             Pick::AgentsMayStartAgents(on) => one("orchestration", "enabled", Setting::Bool(*on)),
             Pick::AgentLevels(levels) => one("orchestration", "max_depth", Setting::Int(i64::from(*levels))),
             Pick::AgentsEach(count) => one("orchestration", "max_children", Setting::Int(i64::from(*count))),
+            Pick::ResumeAgents(on) => one("", "resume_agents", Setting::Bool(*on)),
         }
     }
 }

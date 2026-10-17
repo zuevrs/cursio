@@ -160,6 +160,7 @@ impl Workspace {
             _subscriptions: subscriptions,
             plugins: Vec::new(),
             plugin_state: super::plugins::State::default(),
+            pending_carry_on: HashMap::new(),
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);
@@ -171,7 +172,7 @@ impl Workspace {
     /// arrangement that was saved. When the server is new (the machine was
     /// restarted), the arrangement comes back with fresh shells in the same
     /// folders.
-    fn restore(&mut self, state: &State, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn restore(&mut self, state: &State, window: &mut Window, cx: &mut Context<Self>) {
         let live: HashMap<u32, PaneInfo> = self
             .session
             .panes()
@@ -202,10 +203,39 @@ impl Workspace {
                     shown.insert(pane);
                     self.attach_pane(info, window, cx)
                 } else {
-                    let made = self.spawn_pane(cwd.map(PathBuf::from), None, window, cx);
+                    let saved_agent = tab.agents.get(&pane).cloned();
+                    let (input, fallback_note, keep_pending) = match saved_agent {
+                        Some(ref saved) if self.machine.is_none() && self.config.resume_agents() => {
+                            let action = carry_on::decide(
+                                saved,
+                                |bin| self.binary_available(bin),
+                                |product, id| carry_on::session_exists_on_disk(product, id),
+                            );
+                            match action {
+                                carry_on::WhatToDo::Screen { command, .. }
+                                | carry_on::WhatToDo::Chat { command, .. } => {
+                                    (Some(format!("{command}\r")), None, Some(saved.clone()))
+                                }
+                                carry_on::WhatToDo::GuessOnly { note, .. }
+                                | carry_on::WhatToDo::MissingCommand { note, .. }
+                                | carry_on::WhatToDo::MissingSession { note, .. } => (None, Some(note), None),
+                            }
+                        }
+                        Some(saved) if self.machine.is_none() => (None, None, Some(saved)),
+                        _ => (None, None, None),
+                    };
+                    let made = self.spawn_pane(cwd.map(PathBuf::from), input, window, cx);
                     // What the pane that ended had on its screen is shown in the one that takes its place.
                     if let Some(taking_over) = self.panes.get(&made) {
-                        taking_over.terminal.update(cx, |terminal, _| terminal.revive = Some(pane));
+                        taking_over.terminal.update(cx, |terminal, cx| {
+                            terminal.revive = Some(pane);
+                            if let Some(ref note) = fallback_note {
+                                terminal.note_quiet_line(note, cx);
+                            }
+                        });
+                    }
+                    if let Some(saved) = keep_pending {
+                        self.pending_carry_on.insert(made, saved);
                     }
                     made
                 };
@@ -264,6 +294,9 @@ impl Workspace {
             self.tabs = order.iter().filter_map(|ix| old[*ix].take()).collect();
         }
         self.active = front.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)).unwrap_or(0);
+        if !same_server {
+            self.apply_carry_on_after_restore(cx);
+        }
 
         // Panes the server runs that no tab shows: each gets one.
         let mut strays: Vec<&PaneInfo> = live
@@ -423,11 +456,15 @@ impl Workspace {
                     TerminalEvent::Finished { program, took } => {
                         this.finished(id, program, *took, window, cx)
                     }
-                    TerminalEvent::Exited(code) => this.pane_exited(id, *code, window, cx),
+                    TerminalEvent::Exited(code) => {
+                        this.pane_exited(id, *code, window, cx);
+                        this.touch(cx);
+                    }
                     TerminalEvent::Status { was } => {
                         this.status_changed(id, *was, window, cx);
                         // An agent that says how it is has been writing to the project: the panels look again.
                         this.nudge_card(id, cx);
+                        this.touch(cx);
                     }
                     // Something to show, and the rail and the header are
                     // told that it changed.
@@ -435,6 +472,7 @@ impl Workspace {
                     TerminalEvent::Chat => {
                         this.chat_changed(id, window, cx);
                         this.nudge_card(id, cx);
+                        this.touch(cx);
                     }
                     TerminalEvent::CommandDone { failed, text } => {
                         let kind = if *failed { Kind::Failed } else { Kind::Finished };

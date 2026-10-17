@@ -3277,6 +3277,7 @@ mod tests {
                     _subscriptions: Vec::new(),
                     plugins: Vec::new(),
                     plugin_state: super::plugins::State::default(),
+                    pending_carry_on: HashMap::new(),
                 }
             })
         }

@@ -406,6 +406,7 @@ fn agent_name(id: &str) -> String {
         "claude" => "Claude Code",
         "codex" => "Codex",
         "gemini" => "Gemini CLI",
+        "cursor" => "Cursor Agent",
         "opencode" => "OpenCode",
         "auggie" => "Auggie",
         "amp" => "Amp",
@@ -1223,6 +1224,9 @@ pub fn hook_command(args: &[String]) -> i32 {
                 // What it did, typed, goes with the words of it: the server says what the agent does from these.
                 if told.subagent.is_none() {
                     told.act = note_of(report);
+                    if told.agent.is_none() && agent != "warp" {
+                        told.agent = Some(agent_name(agent));
+                    }
                 }
                 tell(target, told)
             }
