@@ -284,10 +284,10 @@ pub(super) fn menu_lines(
 ) -> Vec<(&'static str, &'static str, SessionDo)> {
     let mut lines = Vec::new();
     if terminal {
-        lines.push(("Resume in terminal", "resume", SessionDo::Resume));
+        lines.push(("Open in terminal", "resume", SessionDo::Resume));
     }
     if chat {
-        lines.push(("Resume as chat", "chat", SessionDo::Chat));
+        lines.push(("Open as thread", "chat", SessionDo::Chat));
     }
     lines.push(("Rename\u{2026}", "rename", SessionDo::Rename));
     lines.push((if pinned { "Unpin" } else { "Pin to the top" }, "pin", SessionDo::Pin));
@@ -856,14 +856,14 @@ impl Workspace {
         let current = given.clone().unwrap_or_default();
         let key = item.key.clone();
         let (menu_item, menu_seen) = (item.clone(), seen.clone());
-        // In the slot of the meta, while the row is pointed at: the chat (when the session can go back as one) and the menu.
+        // In the slot of the meta, while the row is pointed at: the thread (when the session can go back as one) and the menu.
         let mut actions: Vec<gpui_kit::AnyElement> = Vec::new();
         if let Some(chat) = chat {
             actions.push(
                 probe::named(
                     controls::icon_button(("session-chat", ix), assets::CHAT, theme)
                         .lifted()
-                        .tooltip(widgets::tip_for_icon("Resume as chat", None, theme))
+                        .tooltip(widgets::tip_for_icon("Open as thread", None, theme))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.session_go(&chat, window, cx);
