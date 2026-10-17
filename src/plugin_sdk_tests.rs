@@ -738,3 +738,24 @@ fn serve_handles_refused_host_call_malformed_line_and_panic_in_command() {
     assert_eq!(bad_err.code, sdk::ERR_BAD_PARAMS);
 }
 
+
+#[test]
+fn the_builders_of_a_button_a_table_a_choice_and_a_switch_make_nodes_that_tsp_reads() {
+    let doc = sdk::Doc::new(sdk::Node::col([
+        sdk::Node::button("Merge", "merge").id("merge").tone(sdk::Tone::Accent),
+        sdk::Node::table(["PR", "State"]).align(1, "end").text_row(["#12", "open"]).text_row(["#13", "merged"]).id("prs"),
+        sdk::Node::select("sort", "new", [("new", "Newest"), ("old", "Oldest")]),
+        sdk::Node::switch("drafts", "Drafts", true, "toggle-drafts").disabled(false),
+    ]));
+    let news = tsp::panel::news(&doc.to_value()).expect("a document tsp takes");
+    let mut held = tsp::Doc::default();
+    held.apply_native(&news);
+    let surface = held.live().expect("a surface");
+    let kind = |id: &str| surface.nodes.get(id).map(|node| node.kind.as_str());
+    assert_eq!((kind("merge"), kind("prs"), kind("sort"), kind("drafts")), (Some("button"), Some("table"), Some("select"), Some("switch")));
+    assert_eq!(surface.nodes["merge"].props["actions"]["click"], json!("merge"));
+    assert_eq!(surface.nodes["prs"].props["cols"][1]["align"], json!("end"));
+    assert_eq!(surface.nodes["prs"].props["rows"], json!([["#12", "open"], ["#13", "merged"]]));
+    assert_eq!(surface.nodes["sort"].props["choices"][1], json!({ "id": "old", "label": "Oldest" }));
+    assert_eq!(surface.nodes["drafts"].props["value"], json!(true));
+}
