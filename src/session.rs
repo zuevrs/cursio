@@ -1534,7 +1534,8 @@ mod tests {
         let panes: Arc<Mutex<Vec<PaneInfo>>> = Arc::default();
         let silent = Arc::new(AtomicBool::new(false));
         let tokens = Arc::new(AtomicBool::new(true));
-        let plugins = Arc::new(AtomicBool::new(true));
+        // A fake says nothing of plugins until a test says it hosts them: the requests that the older tests count stay as they were.
+        let plugins = Arc::new(AtomicBool::new(false));
         let count = Arc::new(AtomicUsize::new(0));
         let connect: Connector = {
             let (id, up, ends, panes, silent) = (id.clone(), up.clone(), ends.clone(), panes.clone(), silent.clone());
