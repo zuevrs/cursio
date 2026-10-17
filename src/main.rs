@@ -140,6 +140,8 @@ mod blocks;
 #[cfg(feature = "gui")]
 mod dictation;
 #[cfg(feature = "gui")]
+mod editor;
+#[cfg(feature = "gui")]
 mod element;
 #[cfg(feature = "gui")]
 mod farwatch;
