@@ -5751,3 +5751,179 @@ fn a_picture_that_cannot_be_kept_is_said_as_it_was() {
         assert_eq!(output_of(&talk.heard()), [Detail::Output("[image]".into())], "{why}");
     }
 }
+
+#[test]
+fn omp_model_presets_and_roles_synthesize_preset_setting_and_slash_commands() {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+    let dir = std::env::temp_dir().join(format!(
+        "cursio-acp-omp-presets-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg_path = dir.join("config.yml");
+    std::fs::write(
+        &cfg_path,
+        "\
+modelRoles:
+  default: anthropic/claude-sonnet-4-5
+  smol: anthropic/claude-haiku-4-5
+  slow: openai/gpt-5.3-codex
+  plan: anthropic/claude-opus-4-6
+modelPresets:
+  fast:
+    default: anthropic/claude-sonnet-4-5
+    smol: anthropic/claude-haiku-4-5
+    slow: openai/gpt-5.3-codex
+    plan: anthropic/claude-opus-4-6
+  deep:
+    default: anthropic/claude-opus-4-6
+    smol: anthropic/claude-sonnet-4-5
+    slow: openai/gpt-5.3-codex:xhigh
+    plan: anthropic/claude-opus-4-6:high
+",
+    )
+    .unwrap();
+
+    super::omp_rpc::with_test_omp_agent_dir(&dir, || {
+        let mut talk = Talk::new(Options {
+            command: vec!["omp".into()],
+            omp_rpc: true,
+            ..chatty()
+        });
+        talk.ev(Ev::Start);
+        talk.hears(json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+                "protocolVersion": 1,
+                "agentInfo": {"name": "omp", "version": "13.17.0"},
+                "agentCapabilities": {"loadSession": true},
+                "authMethods": []
+            }
+        }));
+        talk.hears(json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "result": {
+                "sessionId": "omp-s1",
+                "configOptions": [
+                    {
+                        "id": "model",
+                        "name": "Model",
+                        "category": "model",
+                        "type": "select",
+                        "currentValue": "anthropic/claude-sonnet-4-5",
+                        "options": [
+                            {"value": "anthropic/claude-sonnet-4-5", "name": "Claude Sonnet 4.5"},
+                            {"value": "anthropic/claude-opus-4-6", "name": "Claude Opus 4.6"}
+                        ]
+                    }
+                ]
+            }
+        }));
+
+        let events = talk.heard();
+        let settings = events
+            .iter()
+            .find_map(|ev| match ev {
+                chat::Event::Settings { items } => Some(items.clone()),
+                _ => None,
+            })
+            .expect("settings event from session/new");
+        let preset_setting = settings.iter().find(|s| s.id == "omp_preset").expect("omp_preset synthesized");
+        assert_eq!(preset_setting.name, "Preset");
+        assert_eq!(preset_setting.category, "model_config");
+        assert_eq!(preset_setting.current, "fast");
+        let choice_values: Vec<&str> = preset_setting.choices.iter().map(|c| c.value.as_str()).collect();
+        assert_eq!(choice_values, vec!["fast", "deep"]);
+
+        let cmds = events
+            .iter()
+            .find_map(|ev| match ev {
+                chat::Event::Commands { items } => Some(items.clone()),
+                _ => None,
+            })
+            .expect("commands event");
+        for expected in ["modelpreset", "smol", "slow", "role"] {
+            assert!(cmds.iter().any(|c| c.name == expected), "missing /{expected} in {cmds:?}");
+        }
+
+        // 1. Switch omp_preset via footer menu (chat::Input::Set): sends session/set_config_option for "model",
+        // updates config.yml atomically, and emits a summary Note.
+        talk.says(chat::Input::Set { id: "omp_preset".into(), value: "deep".into() });
+        let asked = talk.sent.last().expect("session/set_config_option sent").clone();
+        assert_eq!(asked["method"], "session/set_config_option");
+        assert_eq!(
+            asked["params"],
+            json!({"sessionId": "omp-s1", "configId": "model", "value": "anthropic/claude-opus-4-6"})
+        );
+        let events = talk.heard();
+        assert_eq!(picked(&events, "omp_preset"), "deep");
+        assert_eq!(picked(&events, "model"), "anthropic/claude-opus-4-6");
+        let note = events
+            .iter()
+            .find_map(|ev| match ev {
+                chat::Event::Note { text, bad: false } => Some(text.clone()),
+                _ => None,
+            })
+            .expect("summary note after preset switch");
+        for role_part in ["default", "smol", "slow", "plan", "anthropic/claude-opus-4-6", "openai/gpt-5.3-codex:xhigh"] {
+            assert!(note.contains(role_part), "note missing {role_part}: {note}");
+        }
+        let reloaded = super::omp_rpc::OmpModelConfig::load_from_dir(&dir);
+        assert_eq!(reloaded.roles.get("default").map(String::as_str), Some("anthropic/claude-opus-4-6"));
+        assert_eq!(reloaded.roles.get("smol").map(String::as_str), Some("anthropic/claude-sonnet-4-5"));
+        assert_eq!(reloaded.roles.get("slow").map(String::as_str), Some("openai/gpt-5.3-codex:xhigh"));
+        assert_eq!(reloaded.roles.get("plan").map(String::as_str), Some("anthropic/claude-opus-4-6:high"));
+
+        // 2. Switch via /modelpreset fast
+        talk.says(chat::Input::Say { text: "/modelpreset fast".into(), files: vec![] });
+        let asked = talk.sent.last().expect("session/set_config_option sent from /modelpreset").clone();
+        assert_eq!(asked["method"], "session/set_config_option");
+        assert_eq!(
+            asked["params"],
+            json!({"sessionId": "omp-s1", "configId": "model", "value": "anthropic/claude-sonnet-4-5"})
+        );
+        let events = talk.heard();
+        assert_eq!(picked(&events, "omp_preset"), "fast");
+        let reloaded = super::omp_rpc::OmpModelConfig::load_from_dir(&dir);
+        assert_eq!(reloaded.roles.get("default").map(String::as_str), Some("anthropic/claude-sonnet-4-5"));
+        assert_eq!(reloaded.roles.get("smol").map(String::as_str), Some("anthropic/claude-haiku-4-5"));
+
+        // 3. /smol, /slow, and /role <role> <model> update config.yml and emit a quiet Note without starting a prompt turn.
+        let sent_before = talk.sent.len();
+        talk.says(chat::Input::Say { text: "/smol openai/gpt-5.4-mini".into(), files: vec![] });
+        assert_eq!(talk.sent.len(), sent_before, "/smol should not send a prompt turn");
+        let events = talk.heard();
+        assert!(
+            events.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: false } if text.contains("smol") && text.contains("openai/gpt-5.4-mini"))),
+            "expected quiet note for /smol: {events:?}"
+        );
+        let reloaded = super::omp_rpc::OmpModelConfig::load_from_dir(&dir);
+        assert_eq!(reloaded.roles.get("smol").map(String::as_str), Some("openai/gpt-5.4-mini"));
+
+        talk.says(chat::Input::Say { text: "/slow anthropic/claude-opus-4-6:high".into(), files: vec![] });
+        let events = talk.heard();
+        assert!(
+            events.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: false } if text.contains("slow") && text.contains("anthropic/claude-opus-4-6:high"))),
+            "expected quiet note for /slow: {events:?}"
+        );
+        let reloaded = super::omp_rpc::OmpModelConfig::load_from_dir(&dir);
+        assert_eq!(reloaded.roles.get("slow").map(String::as_str), Some("anthropic/claude-opus-4-6:high"));
+
+        talk.says(chat::Input::Say { text: "/role plan openai/gpt-5.3-codex:xhigh".into(), files: vec![] });
+        let events = talk.heard();
+        assert!(
+            events.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: false } if text.contains("plan") && text.contains("openai/gpt-5.3-codex:xhigh"))),
+            "expected quiet note for /role plan: {events:?}"
+        );
+        let reloaded = super::omp_rpc::OmpModelConfig::load_from_dir(&dir);
+        assert_eq!(reloaded.roles.get("plan").map(String::as_str), Some("openai/gpt-5.3-codex:xhigh"));
+    });
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+

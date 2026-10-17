@@ -3642,6 +3642,476 @@ impl OmpRpcBridge {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OmpModelPreset {
+    pub name: String,
+    pub roles: std::collections::BTreeMap<String, String>,
+}
+
+const CANONICAL_OMP_ROLES: &[&str] = &["default", "smol", "slow", "plan", "commit"];
+
+impl OmpModelPreset {
+    pub fn default_model(&self) -> Option<&str> {
+        self.roles.get("default").map(String::as_str)
+    }
+
+    pub fn summary(&self) -> String {
+        format_roles_map(&self.roles)
+    }
+
+    pub fn note_summary(&self) -> String {
+        let s = self.summary();
+        if s.is_empty() {
+            format!("Preset {}", self.name)
+        } else {
+            format!("Preset {}: {s}", self.name)
+        }
+    }
+}
+
+pub(crate) fn format_roles_map(roles: &std::collections::BTreeMap<String, String>) -> String {
+    let mut parts = Vec::new();
+    for &key in CANONICAL_OMP_ROLES {
+        if let Some(val) = roles.get(key) {
+            parts.push(format!("{key}={val}"));
+        }
+    }
+    for (key, val) in roles {
+        if !CANONICAL_OMP_ROLES.contains(&key.as_str()) {
+            parts.push(format!("{key}={val}"));
+        }
+    }
+    parts.join(", ")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OmpModelConfig {
+    pub roles: std::collections::BTreeMap<String, String>,
+    pub presets: Vec<OmpModelPreset>,
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_OMP_AGENT_DIR: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn with_test_omp_agent_dir<T>(dir: &std::path::Path, f: impl FnOnce() -> T) -> T {
+    struct Reset(Option<std::path::PathBuf>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            TEST_OMP_AGENT_DIR.with(|cell| *cell.borrow_mut() = self.0.take());
+        }
+    }
+    let prev = TEST_OMP_AGENT_DIR.with(|cell| cell.borrow_mut().replace(dir.to_path_buf()));
+    let _reset = Reset(prev);
+    f()
+}
+
+pub(crate) fn omp_agent_dir() -> Option<std::path::PathBuf> {
+    #[cfg(test)]
+    {
+        TEST_OMP_AGENT_DIR.with(|cell| cell.borrow().clone())
+    }
+    #[cfg(not(test))]
+    {
+        if let Some(dir) = std::env::var_os("OMP_CODING_AGENT_DIR").filter(|s| !s.is_empty()) {
+            return Some(std::path::PathBuf::from(dir));
+        }
+        if let Some(dir) = std::env::var_os("PI_CODING_AGENT_DIR").filter(|s| !s.is_empty()) {
+            return Some(std::path::PathBuf::from(dir));
+        }
+        Some(crate::procinfo::home()?.join(".omp").join("agent"))
+    }
+}
+
+fn strip_yaml_comment(line: &str) -> &str {
+    let mut in_single = false;
+    let mut in_double = false;
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if in_double => {
+                i += 2;
+                continue;
+            }
+            b'\'' if !in_double => in_single = !in_single,
+            b'"' if !in_single => in_double = !in_double,
+            b'#' if !in_single && !in_double && (i == 0 || bytes[i - 1].is_ascii_whitespace()) => {
+                return &line[..i];
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    line
+}
+
+fn unquote_yaml_scalar(raw: &str) -> String {
+    let s = raw.trim();
+    if s.len() >= 2 && ((s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\''))) {
+        s[1..s.len() - 1].to_string()
+    } else {
+        s.to_string()
+    }
+}
+
+fn split_yaml_key_value(trimmed: &str) -> Option<(String, String)> {
+    let colon = trimmed.find(':')?;
+    let key = unquote_yaml_scalar(&trimmed[..colon]);
+    if key.is_empty() {
+        return None;
+    }
+    let val = trimmed[colon + 1..].trim();
+    Some((key, val.to_string()))
+}
+
+fn parse_inline_yaml_map(flow: &str, out: &mut std::collections::BTreeMap<String, String>) {
+    let s = flow.trim();
+    let Some(inner) = s.strip_prefix('{').and_then(|s| s.strip_suffix('}')) else {
+        return;
+    };
+    for part in inner.split(',') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = split_yaml_key_value(part) {
+            let v = unquote_yaml_scalar(&v);
+            if !v.is_empty() {
+                out.insert(k, v);
+            }
+        }
+    }
+}
+
+fn update_yaml_model_roles(existing: &str, updates: &[(&str, &str)]) -> String {
+    if updates.is_empty() {
+        return existing.to_string();
+    }
+    let mut lines: Vec<String> = existing.lines().map(str::to_string).collect();
+    let mut section_idx: Option<usize> = None;
+    for (idx, line) in lines.iter().enumerate() {
+        let clean = strip_yaml_comment(line);
+        let indent = clean.len() - clean.trim_start().len();
+        if indent == 0
+            && let Some((key, _)) = split_yaml_key_value(clean.trim())
+            && key == "modelRoles"
+        {
+            section_idx = Some(idx);
+            break;
+        }
+    }
+
+    if let Some(sec_start) = section_idx {
+        // Check if `modelRoles:` has an inline flow map on the header line.
+        let header_clean = strip_yaml_comment(&lines[sec_start]).trim().to_string();
+        if let Some((_, rest)) = split_yaml_key_value(&header_clean)
+            && rest.starts_with('{')
+        {
+            let mut merged = std::collections::BTreeMap::new();
+            parse_inline_yaml_map(&rest, &mut merged);
+            for &(k, v) in updates {
+                merged.insert(k.to_string(), v.to_string());
+            }
+            let mut replacement = Vec::with_capacity(merged.len() + 1);
+            replacement.push("modelRoles:".to_string());
+            for &canon in CANONICAL_OMP_ROLES {
+                if let Some(v) = merged.remove(canon) {
+                    replacement.push(format!("  {canon}: {v}"));
+                }
+            }
+            for (k, v) in merged {
+                replacement.push(format!("  {k}: {v}"));
+            }
+            lines.splice(sec_start..=sec_start, replacement);
+            let mut out = lines.join("\n");
+            out.push('\n');
+            return out;
+        }
+
+        // Find end of the `modelRoles:` block (up to the next indent-0 key).
+        let mut sec_end = lines.len();
+        let mut child_indent: Option<usize> = None;
+        let mut last_role_line = sec_start;
+        for (idx, line) in lines.iter().enumerate().skip(sec_start + 1) {
+            let clean = strip_yaml_comment(line);
+            let trimmed = clean.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let indent = clean.len() - clean.trim_start().len();
+            if indent == 0 {
+                sec_end = idx;
+                break;
+            }
+            let ci = *child_indent.get_or_insert(indent);
+            if indent == ci && split_yaml_key_value(trimmed).is_some() {
+                last_role_line = idx;
+            }
+        }
+        let indent_spaces = " ".repeat(child_indent.unwrap_or(2));
+        for &(role, model) in updates {
+            let mut found = false;
+            for line in lines.iter_mut().take(sec_end).skip(sec_start + 1) {
+                let clean = strip_yaml_comment(line);
+                let trimmed = clean.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let indent = clean.len() - clean.trim_start().len();
+                if indent == child_indent.unwrap_or(2)
+                    && let Some((k, _)) = split_yaml_key_value(trimmed)
+                    && k == role
+                {
+                    *line = format!("{indent_spaces}{role}: {model}");
+                    found = true;
+                    break;
+                }
+            }
+            if !found {
+                last_role_line += 1;
+                sec_end += 1;
+                lines.insert(last_role_line, format!("{indent_spaces}{role}: {model}"));
+            }
+        }
+        let mut out = lines.join("\n");
+        out.push('\n');
+        out
+    } else {
+        let mut out = existing.to_string();
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str("modelRoles:\n");
+        for &(role, model) in updates {
+            out.push_str(&format!("  {role}: {model}\n"));
+        }
+        out
+    }
+}
+
+fn write_config_atomically(dir: &std::path::Path, content: &str) -> std::io::Result<()> {
+    static TMP_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+    std::fs::create_dir_all(dir)?;
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp_path = dir.join(format!(".config.yml.tmp.{}.{seq}", std::process::id()));
+    let final_path = dir.join("config.yml");
+    std::fs::write(&tmp_path, content)?;
+    std::fs::rename(&tmp_path, &final_path)
+}
+
+impl OmpModelConfig {
+    pub fn parse(yaml: &str) -> Self {
+        let mut cfg = Self::default();
+        if yaml.trim_start().starts_with('{')
+            && let Ok(Value::Object(root)) = serde_json::from_str::<Value>(yaml)
+        {
+            if let Some(Value::Object(roles)) = root.get("modelRoles") {
+                for (k, v) in roles {
+                    if let Some(s) = v.as_str().filter(|s| !s.is_empty()) {
+                        cfg.roles.insert(k.clone(), s.to_string());
+                    }
+                }
+            }
+            if let Some(Value::Object(presets)) = root.get("modelPresets") {
+                for (name, entry) in presets {
+                    if let Some(obj) = entry.as_object() {
+                        let role_obj = obj
+                            .get("modelRoles")
+                            .or_else(|| obj.get("roles"))
+                            .and_then(Value::as_object)
+                            .unwrap_or(obj);
+                        let mut roles = std::collections::BTreeMap::new();
+                        for (rk, rv) in role_obj {
+                            if let Some(s) = rv.as_str().filter(|s| !s.is_empty()) {
+                                roles.insert(rk.clone(), s.to_string());
+                            }
+                        }
+                        if !roles.is_empty() {
+                            cfg.presets.push(OmpModelPreset { name: name.clone(), roles });
+                        }
+                    }
+                }
+            }
+            return cfg;
+        }
+
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum TopSection {
+            None,
+            ModelRoles,
+            ModelPresets,
+        }
+
+        let mut section = TopSection::None;
+        let mut preset_indent: Option<usize> = None;
+
+        for raw_line in yaml.lines() {
+            let clean = strip_yaml_comment(raw_line);
+            let trimmed = clean.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let indent = clean.len() - clean.trim_start().len();
+            if indent == 0 {
+                preset_indent = None;
+                if let Some((key, rest)) = split_yaml_key_value(trimmed) {
+                    match key.as_str() {
+                        "modelRoles" => {
+                            section = TopSection::ModelRoles;
+                            if rest.starts_with('{') {
+                                parse_inline_yaml_map(&rest, &mut cfg.roles);
+                            }
+                        }
+                        "modelPresets" => {
+                            section = TopSection::ModelPresets;
+                        }
+                        _ => {
+                            section = TopSection::None;
+                        }
+                    }
+                } else {
+                    section = TopSection::None;
+                }
+                continue;
+            }
+
+            match section {
+                TopSection::None => {}
+                TopSection::ModelRoles => {
+                    if let Some((k, v)) = split_yaml_key_value(trimmed) {
+                        let v = unquote_yaml_scalar(&v);
+                        if !v.is_empty() {
+                            cfg.roles.insert(k, v);
+                        }
+                    }
+                }
+                TopSection::ModelPresets => {
+                    let p_indent = *preset_indent.get_or_insert(indent);
+                    if indent == p_indent {
+                        if let Some((name, rest)) = split_yaml_key_value(trimmed) {
+                            let mut roles = std::collections::BTreeMap::new();
+                            if rest.starts_with('{') {
+                                parse_inline_yaml_map(&rest, &mut roles);
+                            }
+                            cfg.presets.push(OmpModelPreset { name, roles });
+                        }
+                    } else if indent > p_indent
+                        && let Some(current) = cfg.presets.last_mut()
+                        && let Some((k, v)) = split_yaml_key_value(trimmed)
+                    {
+                        if (k == "modelRoles" || k == "roles") && (v.is_empty() || v.starts_with('{')) {
+                            if v.starts_with('{') {
+                                parse_inline_yaml_map(&v, &mut current.roles);
+                            }
+                        } else {
+                            let v = unquote_yaml_scalar(&v);
+                            if !v.is_empty() {
+                                current.roles.insert(k, v);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        cfg.presets.retain(|p| !p.roles.is_empty());
+        cfg
+    }
+
+    pub fn load() -> Self {
+        let Some(dir) = omp_agent_dir() else {
+            return Self::default();
+        };
+        Self::load_from_dir(&dir)
+    }
+
+    pub fn load_from_dir(dir: &std::path::Path) -> Self {
+        let path = dir.join("config.yml");
+        match std::fs::read_to_string(path) {
+            Ok(text) => Self::parse(&text),
+            Err(_) => Self::default(),
+        }
+    }
+
+    pub fn preset(&self, name: &str) -> Option<&OmpModelPreset> {
+        self.presets
+            .iter()
+            .find(|p| p.name == name)
+            .or_else(|| self.presets.iter().find(|p| p.name.eq_ignore_ascii_case(name)))
+    }
+
+    pub fn active_preset(&self, session_model: Option<&str>) -> Option<&str> {
+        if self.presets.is_empty() {
+            return None;
+        }
+        // 1. Exact match of all roles in the preset against `self.roles`.
+        if !self.roles.is_empty()
+            && let Some(found) = self
+                .presets
+                .iter()
+                .find(|p| !p.roles.is_empty() && p.roles.iter().all(|(k, v)| self.roles.get(k) == Some(v)))
+        {
+            return Some(found.name.as_str());
+        }
+        // 2. Match by active session model against preset's `default` role.
+        if let Some(m) = session_model.filter(|s| !s.is_empty())
+            && let Some(found) = self.presets.iter().find(|p| p.default_model() == Some(m))
+        {
+            return Some(found.name.as_str());
+        }
+        // 3. Match by `self.roles["default"]` against preset's `default` role.
+        if let Some(def) = self.roles.get("default").map(String::as_str)
+            && let Some(found) = self.presets.iter().find(|p| p.default_model() == Some(def))
+        {
+            return Some(found.name.as_str());
+        }
+        Some(self.presets[0].name.as_str())
+    }
+
+    pub fn set_role_in_dir(dir: &std::path::Path, role: &str, model: &str) -> std::io::Result<Self> {
+        let path = dir.join("config.yml");
+        let existing = std::fs::read_to_string(&path).unwrap_or_default();
+        let updated = update_yaml_model_roles(&existing, &[(role, model)]);
+        write_config_atomically(dir, &updated)?;
+        Ok(Self::parse(&updated))
+    }
+
+    pub fn apply_preset_in_dir(dir: &std::path::Path, name: &str) -> std::io::Result<Option<OmpModelPreset>> {
+        let path = dir.join("config.yml");
+        let existing = std::fs::read_to_string(&path).unwrap_or_default();
+        let cfg = Self::parse(&existing);
+        let Some(preset) = cfg.preset(name).cloned() else {
+            return Ok(None);
+        };
+        let mut updates: Vec<(&str, &str)> = Vec::with_capacity(preset.roles.len());
+        for &canon in CANONICAL_OMP_ROLES {
+            if let Some(val) = preset.roles.get(canon) {
+                updates.push((canon, val.as_str()));
+            }
+        }
+        for (k, val) in &preset.roles {
+            if !CANONICAL_OMP_ROLES.contains(&k.as_str()) {
+                updates.push((k.as_str(), val.as_str()));
+            }
+        }
+        let updated = update_yaml_model_roles(&existing, &updates);
+        write_config_atomically(dir, &updated)?;
+        Ok(Some(preset))
+    }
+
+    pub fn set_role(role: &str, model: &str) -> std::io::Result<Self> {
+        let dir = omp_agent_dir().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no omp agent dir"))?;
+        Self::set_role_in_dir(&dir, role, model)
+    }
+
+    pub fn apply_preset(name: &str) -> std::io::Result<Option<OmpModelPreset>> {
+        let dir = omp_agent_dir().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no omp agent dir"))?;
+        Self::apply_preset_in_dir(&dir, name)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4630,5 +5100,72 @@ mod tests {
         assert_eq!(questions_arr[1]["id"], "features");
         assert_eq!(questions_arr[1]["selected"], json!(["gui", "offscreen"]));
         assert_eq!(questions_arr[1]["customText"], "custom-feat");
+    }
+
+    #[test]
+    fn omp_model_config_reads_roles_and_presets_and_updates_roles_atomically() {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+        let dir = std::env::temp_dir().join(format!(
+            "cursio-omp-model-cfg-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg_path = dir.join("config.yml");
+        let initial = "\
+# user omp config
+theme: dark
+modelRoles:
+  default: anthropic/claude-sonnet-4-5
+  smol: anthropic/claude-haiku-4-5
+  slow: openai/gpt-5.3-codex
+  plan: anthropic/claude-opus-4-6
+  commit: anthropic/claude-haiku-4-5
+modelPresets:
+  fast:
+    default: anthropic/claude-sonnet-4-5
+    smol: anthropic/claude-haiku-4-5
+    slow: openai/gpt-5.3-codex
+    plan: anthropic/claude-opus-4-6
+  deep:
+    default: anthropic/claude-opus-4-6:high
+    smol: anthropic/claude-sonnet-4-5
+    slow: openai/gpt-5.3-codex:xhigh
+    plan: anthropic/claude-opus-4-6:high
+";
+        std::fs::write(&cfg_path, initial).unwrap();
+
+        let cfg = OmpModelConfig::load_from_dir(&dir);
+        assert_eq!(cfg.roles.get("default").map(String::as_str), Some("anthropic/claude-sonnet-4-5"));
+        assert_eq!(cfg.roles.get("smol").map(String::as_str), Some("anthropic/claude-haiku-4-5"));
+        assert_eq!(cfg.roles.get("slow").map(String::as_str), Some("openai/gpt-5.3-codex"));
+        assert_eq!(cfg.roles.get("plan").map(String::as_str), Some("anthropic/claude-opus-4-6"));
+        assert_eq!(cfg.roles.get("commit").map(String::as_str), Some("anthropic/claude-haiku-4-5"));
+        assert_eq!(cfg.presets.len(), 2);
+        assert_eq!(cfg.presets[0].name, "fast");
+        assert_eq!(cfg.presets[1].name, "deep");
+        assert_eq!(cfg.active_preset(Some("anthropic/claude-sonnet-4-5")), Some("fast"));
+
+        // Apply the "deep" preset atomically and check that config.yml updated modelRoles while keeping theme and modelPresets.
+        let applied = OmpModelConfig::apply_preset_in_dir(&dir, "deep").unwrap().expect("deep preset exists");
+        assert_eq!(applied.default_model(), Some("anthropic/claude-opus-4-6:high"));
+        let after_preset = OmpModelConfig::load_from_dir(&dir);
+        assert_eq!(after_preset.roles.get("default").map(String::as_str), Some("anthropic/claude-opus-4-6:high"));
+        assert_eq!(after_preset.roles.get("smol").map(String::as_str), Some("anthropic/claude-sonnet-4-5"));
+        assert_eq!(after_preset.roles.get("slow").map(String::as_str), Some("openai/gpt-5.3-codex:xhigh"));
+        assert_eq!(after_preset.roles.get("plan").map(String::as_str), Some("anthropic/claude-opus-4-6:high"));
+        assert_eq!(after_preset.roles.get("commit").map(String::as_str), Some("anthropic/claude-haiku-4-5"));
+        assert_eq!(after_preset.presets.len(), 2);
+        assert_eq!(after_preset.active_preset(None), Some("deep"));
+
+        // Update individual roles via set_role_in_dir.
+        let after_smol = OmpModelConfig::set_role_in_dir(&dir, "smol", "openai/gpt-5.4-mini").unwrap();
+        assert_eq!(after_smol.roles.get("smol").map(String::as_str), Some("openai/gpt-5.4-mini"));
+        assert_eq!(after_smol.presets.len(), 2);
+        let raw = std::fs::read_to_string(&cfg_path).unwrap();
+        assert!(raw.contains("theme: dark"), "preserved unrelated keys: {raw}");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

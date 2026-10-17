@@ -591,6 +591,44 @@ impl Engine {
                 older.push(("model".to_string(), "session/set_model"));
             }
         }
+        if self.is_omp() {
+            let omp_cfg = crate::acp::omp_rpc::OmpModelConfig::load();
+            if omp_cfg.presets.len() >= 2 && !settings.iter().any(|s| s.id == "omp_preset") {
+                let session_model = settings
+                    .iter()
+                    .find(|s| s.id == "model" || s.category == "model")
+                    .map(|s| s.current.as_str());
+                let current = omp_cfg
+                    .active_preset(session_model)
+                    .unwrap_or_else(|| omp_cfg.presets[0].name.as_str())
+                    .to_string();
+                let choices = omp_cfg
+                    .presets
+                    .iter()
+                    .map(|p| chat::Choose {
+                        value: p.name.clone(),
+                        name: p.name.clone(),
+                        note: p.summary(),
+                        group: String::new(),
+                    })
+                    .collect();
+                settings.push(chat::Setting {
+                    id: "omp_preset".into(),
+                    name: "Preset".into(),
+                    category: "model_config".into(),
+                    current,
+                    choices,
+                });
+            }
+            if omp_cfg.presets.len() >= 2 || !omp_cfg.roles.is_empty() {
+                let mut cmds = self.commands.clone();
+                Self::ensure_omp_role_commands(&mut cmds);
+                if cmds != self.commands {
+                    self.commands = cmds.clone();
+                    self.window(out, chat::Event::Commands { items: cmds });
+                }
+            }
+        }
         if settings.is_empty() && self.settings.is_empty() {
             return;
         }
@@ -636,11 +674,43 @@ pub(crate) fn learned_settings(said: &Value) -> Vec<chat::Setting> {
 }
 
 impl Engine {
+    pub(super) fn is_omp(&self) -> bool {
+        if self.opts.omp_rpc || self.who.eq_ignore_ascii_case("omp") || self.who.to_ascii_lowercase().starts_with("omp ") {
+            return true;
+        }
+        self.opts
+            .command
+            .first()
+            .and_then(|c| Path::new(c).file_name())
+            .and_then(|s| s.to_str())
+            .is_some_and(|b| b.eq_ignore_ascii_case("omp"))
+    }
+
+    fn ensure_omp_role_commands(items: &mut Vec<chat::Command>) {
+        const OMP_ROLE_COMMANDS: &[(&str, &str, &str)] = &[
+            ("modelpreset", "Switch model role preset", "preset"),
+            ("smol", "Set smol (fast/cheap) model role", "model"),
+            ("slow", "Set slow (deep reasoning) model role", "model"),
+            ("role", "Set a model role (default, smol, slow, plan, commit)", "role model"),
+        ];
+        for &(name, about, hint) in OMP_ROLE_COMMANDS {
+            if !items.iter().any(|c| c.name == name) {
+                items.push(chat::Command {
+                    name: name.to_string(),
+                    about: about.to_string(),
+                    hint: Some(hint.to_string()),
+                });
+            }
+        }
+    }
 
     /// The commands of its own that the agent says it has (`/compact`, `/review`): a window offers them when a
     /// message begins with `/`. They are said again whenever they change, and told to the window when they do.
     pub(super) fn learn_commands(&mut self, update: &Value, out: &mut Vec<Out>) {
-        let items = commands_of(update);
+        let mut items = commands_of(update);
+        if self.is_omp() && !items.is_empty() {
+            Self::ensure_omp_role_commands(&mut items);
+        }
         if items == self.commands {
             return;
         }
@@ -680,6 +750,10 @@ impl Engine {
         if setting.current == value || !setting.choices.iter().any(|choice| choice.value == value) {
             return;
         }
+        if id == "omp_preset" && self.is_omp() {
+            self.apply_omp_preset(value, out);
+            return;
+        }
         let Some(session) = self.session.clone() else {
             return;
         };
@@ -696,6 +770,190 @@ impl Engine {
         out.push(Out::Agent(request(call, method, params)));
         self.changes.insert(call, (id.to_string(), before, value.to_string()));
         self.set_current(id, value, out);
+    }
+
+    pub(super) fn apply_omp_preset(&mut self, value: &str, out: &mut Vec<Out>) {
+        match crate::acp::omp_rpc::OmpModelConfig::apply_preset(value) {
+            Ok(Some(preset)) => {
+                if let Some(default_model) = preset.default_model().map(str::to_string) {
+                    if let Some(session) = self.session.clone() {
+                        let before_model = self
+                            .settings
+                            .iter()
+                            .find(|s| s.id == "model")
+                            .map(|s| s.current.clone())
+                            .unwrap_or_default();
+                        let call = self.next_id();
+                        let (method, params) = match self.older.iter().find(|(own, _)| own == "model") {
+                            Some((_, "session/set_model")) => {
+                                ("session/set_model", json!({"sessionId": session, "modelId": default_model}))
+                            }
+                            _ => (
+                                "session/set_config_option",
+                                json!({"sessionId": session, "configId": "model", "value": default_model}),
+                            ),
+                        };
+                        out.push(Out::Agent(request(call, method, params)));
+                        self.changes.insert(call, ("model".to_string(), before_model, default_model.clone()));
+                    }
+                    if let Some(m) = self.settings.iter_mut().find(|s| s.id == "model") {
+                        m.current = default_model;
+                    }
+                }
+                if let Some(p) = self.settings.iter_mut().find(|s| s.id == "omp_preset") {
+                    p.current = preset.name.clone();
+                }
+                if !self.settings.is_empty() {
+                    self.told_settings(out);
+                }
+                let note = preset.note_summary();
+                self.line(out, Block::Tool, &self.look.dim(&format!("\u{b7} {note}")));
+                self.window(out, chat::Event::Note { text: note, bad: false });
+            }
+            Ok(None) => {
+                let text = format!("Unknown omp model preset: {value}");
+                self.line(out, Block::Tool, &format!("{} {}", self.look.red("\u{2717}"), text));
+                self.window(out, chat::Event::Note { text, bad: true });
+            }
+            Err(err) => {
+                let text = format!("Could not update omp config.yml: {err}");
+                self.line(out, Block::Tool, &format!("{} {}", self.look.red("\u{2717}"), text));
+                self.window(out, chat::Event::Note { text, bad: true });
+            }
+        }
+    }
+
+    pub(super) fn apply_omp_role(&mut self, role: &str, model: &str, out: &mut Vec<Out>) {
+        match crate::acp::omp_rpc::OmpModelConfig::set_role(role, model) {
+            Ok(cfg) => {
+                let mut settings_changed = false;
+                if role == "default" {
+                    if let Some(session) = self.session.clone() {
+                        let before_model = self
+                            .settings
+                            .iter()
+                            .find(|s| s.id == "model")
+                            .map(|s| s.current.clone())
+                            .unwrap_or_default();
+                        let call = self.next_id();
+                        let (method, params) = match self.older.iter().find(|(own, _)| own == "model") {
+                            Some((_, "session/set_model")) => {
+                                ("session/set_model", json!({"sessionId": session, "modelId": model}))
+                            }
+                            _ => (
+                                "session/set_config_option",
+                                json!({"sessionId": session, "configId": "model", "value": model}),
+                            ),
+                        };
+                        out.push(Out::Agent(request(call, method, params)));
+                        self.changes.insert(call, ("model".to_string(), before_model, model.to_string()));
+                    }
+                    if let Some(m) = self.settings.iter_mut().find(|s| s.id == "model")
+                        && m.current != model
+                    {
+                        m.current = model.to_string();
+                        settings_changed = true;
+                    }
+                }
+                if let Some(active) = cfg.active_preset(None)
+                    && let Some(p) = self.settings.iter_mut().find(|s| s.id == "omp_preset")
+                    && p.current != active
+                {
+                    p.current = active.to_string();
+                    settings_changed = true;
+                }
+                if settings_changed {
+                    self.told_settings(out);
+                }
+                let note = format!("Model role {role}: {model}");
+                self.line(out, Block::Tool, &self.look.dim(&format!("\u{b7} {note}")));
+                self.window(out, chat::Event::Note { text: note, bad: false });
+            }
+            Err(err) => {
+                let text = format!("Could not update omp role {role}: {err}");
+                self.line(out, Block::Tool, &format!("{} {}", self.look.red("\u{2717}"), text));
+                self.window(out, chat::Event::Note { text, bad: true });
+            }
+        }
+    }
+
+    pub(super) fn try_omp_role_slash(&mut self, line: &str, out: &mut Vec<Out>) -> bool {
+        if !self.is_omp() {
+            return false;
+        }
+        let trimmed = line.trim();
+        if !trimmed.starts_with('/') {
+            return false;
+        }
+        let (cmd, rest) = match trimmed.find(char::is_whitespace) {
+            Some(idx) => (&trimmed[..idx], trimmed[idx..].trim()),
+            None => (trimmed, ""),
+        };
+        match cmd {
+            "/modelpreset" => {
+                if rest.is_empty() {
+                    let cfg = crate::acp::omp_rpc::OmpModelConfig::load();
+                    let note = if cfg.presets.is_empty() {
+                        "No omp modelPresets defined in config.yml.".to_string()
+                    } else {
+                        let names: Vec<&str> = cfg.presets.iter().map(|p| p.name.as_str()).collect();
+                        let roles = crate::acp::omp_rpc::format_roles_map(&cfg.roles);
+                        if roles.is_empty() {
+                            format!("Available presets: {}", names.join(", "))
+                        } else {
+                            format!("Available presets: {} (current: {roles})", names.join(", "))
+                        }
+                    };
+                    self.line(out, Block::Tool, &self.look.dim(&format!("\u{b7} {note}")));
+                    self.window(out, chat::Event::Note { text: note, bad: false });
+                } else {
+                    self.apply_omp_preset(rest, out);
+                }
+                true
+            }
+            "/smol" | "/slow" => {
+                let role = &cmd[1..];
+                if rest.is_empty() {
+                    let cfg = crate::acp::omp_rpc::OmpModelConfig::load();
+                    let current = cfg.roles.get(role).map(String::as_str).unwrap_or("unset");
+                    let note = format!("Model role {role}: {current}");
+                    self.line(out, Block::Tool, &self.look.dim(&format!("\u{b7} {note}")));
+                    self.window(out, chat::Event::Note { text: note, bad: false });
+                } else {
+                    self.apply_omp_role(role, rest, out);
+                }
+                true
+            }
+            "/role" => {
+                if rest.is_empty() {
+                    let cfg = crate::acp::omp_rpc::OmpModelConfig::load();
+                    let roles = crate::acp::omp_rpc::format_roles_map(&cfg.roles);
+                    let note = if roles.is_empty() {
+                        "No omp modelRoles configured.".to_string()
+                    } else {
+                        format!("Model roles: {roles}")
+                    };
+                    self.line(out, Block::Tool, &self.look.dim(&format!("\u{b7} {note}")));
+                    self.window(out, chat::Event::Note { text: note, bad: false });
+                } else {
+                    let (role, model) = match rest.find(char::is_whitespace) {
+                        Some(idx) => (&rest[..idx], rest[idx..].trim()),
+                        None => (rest, ""),
+                    };
+                    if model.is_empty() {
+                        let cfg = crate::acp::omp_rpc::OmpModelConfig::load();
+                        let current = cfg.roles.get(role).map(String::as_str).unwrap_or("unset");
+                        let note = format!("Model role {role}: {current}");
+                        self.line(out, Block::Tool, &self.look.dim(&format!("\u{b7} {note}")));
+                        self.window(out, chat::Event::Note { text: note, bad: false });
+                    } else {
+                        self.apply_omp_role(role, model, out);
+                    }
+                }
+                true
+            }
+            _ => false,
+        }
     }
 
     /// The agent answered a change: what it says is what the settings are, or it did not, and they are what they were.
