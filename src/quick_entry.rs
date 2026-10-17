@@ -266,8 +266,10 @@ pub fn plan(target: &Target, text: &str) -> Plan {
     match target {
         Target::Agent { pane, .. } => Plan::Say { pane: pane.clone(), text },
         Target::Waiting { pane, name, choices, words, .. } => {
-            if *words || choices.is_empty() {
+            if *words {
                 Plan::Reply { pane: pane.clone(), text }
+            } else if choices.is_empty() {
+                Plan::Refuse(format!("{name} asks in its chat: open it with \u{2318}Return to answer"))
             } else {
                 let from_to = if choices.len() == 1 { "1".to_string() } else { format!("1-{}", choices.len()) };
                 Plan::Refuse(format!("{name} asks to choose: press {from_to}, or answer in Cursio"))
@@ -276,6 +278,13 @@ pub fn plan(target: &Target, text: &str) -> Plan {
         Target::NewChat { .. } => Plan::NewChat { text },
         Target::NewTask => Plan::NewTask { text },
     }
+}
+
+/// Whether words can answer what a pane asks. A conversation's question is answered by its own choices: the reply that the rail has pastes
+/// into a terminal, which does not answer the form of a chat. A terminal's menu takes words when it asks for text, and one that offers
+/// choices alone does not (a digit inside typed words would pick one of them).
+pub fn words_answer(kind: Kind, choices: &[String], typed: bool, free_text: bool) -> bool {
+    kind == Kind::Terminal && (choices.is_empty() || typed || free_text)
 }
 
 // ---- who has the keyboard afterwards -----------------------------------------------------------------------------------------------
@@ -571,6 +580,27 @@ mod tests {
         assert_eq!(window.x, 1440.0 + (1920.0 - window.w) / 2.0);
         let card_top_from_screen_top = (screen.y + screen.h) - (window.y + window.h - MARGIN);
         assert!((card_top_from_screen_top - 0.28 * 1080.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn words_answer_what_a_terminal_asks_for_in_text_and_never_what_a_chat_asks() {
+        let choices = vec!["Yes".to_string(), "No".to_string()];
+        assert!(!words_answer(Kind::Chat, &[], false, true), "a paste does not answer the form of a chat");
+        assert!(!words_answer(Kind::Chat, &choices, false, true));
+        assert!(words_answer(Kind::Terminal, &[], false, false));
+        assert!(words_answer(Kind::Terminal, &choices, true, false), "a menu that asks for text");
+        assert!(words_answer(Kind::Terminal, &choices, false, true), "an ask that says it takes free text");
+        assert!(!words_answer(Kind::Terminal, &choices, false, false), "a digit inside words would pick a choice");
+    }
+
+    #[test]
+    fn a_chat_that_asks_without_choices_is_not_pasted_into() {
+        let target =
+            Target::Waiting { pane: key_of(1), name: "Claude".into(), place: None, ask: "Why?".into(), choices: vec![], words: false };
+        match plan(&target, "because") {
+            Plan::Refuse(why) => assert!(why.contains("Claude") && why.contains("chat"), "{why}"),
+            other => panic!("words must not be pasted into a chat: {other:?}"),
+        }
     }
 
     #[test]
