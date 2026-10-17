@@ -351,6 +351,100 @@ pub(super) fn plugin_menu_rows(buttons: &[ButtonView]) -> Vec<(String, String, p
         .collect()
 }
 
+// ---- the openers -----------------------------------------------------------------------------------------------------------
+
+/// A way that a running plugin offers to open a file: a line of the file's menu in the Files panel, `Open with TITLE`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OpenerView {
+    pub plugin: String,
+    pub plugin_name: String,
+    pub opener: String,
+    pub title: String,
+}
+
+impl OpenerView {
+    /// What the scripts call its line in the menu: `ctl files-open-with-ID-OPENER`.
+    pub fn probe(&self) -> String {
+        format!("files-open-with-{}-{}", self.plugin, probe_word(&self.opener))
+    }
+}
+
+/// The openers of the running plugins for the file at `path`, in the order of the plugins and then of their manifests: those whose
+/// globs name the file (`PluginOpenerSpec::opens`: a path with spaces, a capital in the ending), twelve at most in all, and the openers
+/// of other kinds of files do not take a place of the twelve. A plugin that is off, failed or not yet approved offers none, and an
+/// opener that has no words is none.
+pub(crate) fn openers_for(plugins: &[PluginSummary], path: &str) -> Vec<OpenerView> {
+    plugins
+        .iter()
+        .filter(|plugin| plugin.status == PluginStatus::Running)
+        .flat_map(|plugin| {
+            plugin.openers.iter().filter(|spec| !spec.title.trim().is_empty() && spec.opens(path)).map(move |spec| OpenerView {
+                plugin: plugin.id.clone(),
+                plugin_name: shown_name(plugin).to_string(),
+                opener: spec.id.clone(),
+                title: cut(&spec.title, 60),
+            })
+        })
+        .take(crate::plugin_proto::MAX_SHOWN_CONTROLS)
+        .collect()
+}
+
+/// The words of the line for an opener: `Open with TITLE`, and the plugin's name after the title when two of the openers that are
+/// listed carry one title (two plugins that both say `Table`), so that the lines can be told apart.
+pub(crate) fn open_with_label(opener: &OpenerView, all: &[OpenerView]) -> String {
+    let alike = all.iter().filter(|other| other.title.eq_ignore_ascii_case(&opener.title)).count();
+    if alike > 1 { format!("Open with {} \u{b7} {}", opener.title, opener.plugin_name) } else { format!("Open with {}", opener.title) }
+}
+
+/// The lines of a file's menu for `openers`, to stand before "Copy path": each opens the file with that plugin
+/// (`Workspace::plugin_open_file`). They are only ever lines of the menu: no opener becomes the way that a file opens by itself.
+pub(super) fn open_with_items(openers: &[OpenerView], this: &gpui_kit::WeakEntity<Workspace>, path: &Path, theme: Theme) -> Vec<PopupMenuItem> {
+    openers
+        .iter()
+        .map(|opener| {
+            let (label, name) = (open_with_label(opener, openers), opener.probe());
+            let (this, path, opener) = (this.clone(), path.to_path_buf(), opener.clone());
+            PopupMenuItem::element(move |_, _| {
+                let name = name.clone();
+                probe::named(controls::menu_line(label.clone(), controls::MenuLook::default(), true, theme), move || name)
+            })
+            .on_click(move |_, window, cx| {
+                this.update(cx, |this, cx| this.plugin_open_file(&opener, &path, window, cx)).ok();
+            })
+        })
+        .collect()
+}
+
+/// What a plugin answered when it was asked to open a file (`Reply::PluginOpened`): for which file, and the document or why none.
+pub(crate) struct OpenAnswer {
+    pub plugin: String,
+    pub opener: String,
+    pub path: String,
+    pub doc: Option<crate::tsp::Native>,
+    pub error: Option<String>,
+}
+
+/// What the peek says, in one quiet line, when a plugin did not draw a file, in plain words: the server's message starts with a small
+/// word that says why (`timeout`, `bad_params` ...), and that word is never shown. The file stays as the peek had it.
+pub(crate) fn open_failure_words(plugin: &str, message: &str) -> String {
+    let message = message.trim();
+    let (code, said) = match message.split_once(':') {
+        Some((code, said)) if !code.trim().is_empty() && !code.trim().contains(char::is_whitespace) => (code.trim(), said.trim()),
+        _ => ("", message),
+    };
+    match code {
+        "timeout" => format!("{plugin} did not answer in time."),
+        "refused" => format!("Cursio did not allow what {plugin} asked for."),
+        "unknown_method" => format!("{plugin} does not know how to open files, though it says it does."),
+        _ if message == "plugin stopped" => format!("{plugin} stopped while it was opening the file."),
+        _ if message.starts_with("no plugin is called") => "That plugin is not there any more.".to_string(),
+        _ if message.contains("is not running") => format!("{plugin} is not running. Turn it on in Settings, Plugins."),
+        _ if message.contains("does not open that kind of file") || message.contains("has no way to open files") => format!("{plugin} does not open this file."),
+        _ if said.is_empty() => format!("{plugin} could not open it."),
+        _ => format!("{plugin} could not open it: {}.", cut(said, 120).trim_end_matches('.')),
+    }
+}
+
 // ---- the messages ----------------------------------------------------------------------------------------------------------
 
 /// How serious a message of a plugin is.
@@ -785,17 +879,27 @@ impl Workspace {
         .detach();
     }
 
-    /// The answer to a file that a plugin was asked to open (`Reply::PluginOpened`). Nothing in the window waits for one yet.
-    pub(super) fn plugin_opened(
-        &mut self,
-        _plugin: &str,
-        _opener: &str,
-        _path: &str,
-        _doc: Option<crate::tsp::Native>,
-        _error: Option<String>,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) {
+    /// The person chose `Open with NAME` on a file of the Files panel: the peek opens on the file, and the plugin is asked to draw it
+    /// (`preview_ask_plugin`). Only the PATH goes to the plugin, whatever the size of the file: it is a program with the person's own
+    /// rights and reads the file itself, so Cursio reads nothing in its name (a file of more than 8 MiB is no different). The plugin is
+    /// asked in the pane that is in front, as a command is. A plugin that has stopped being there (or no longer declares the opener)
+    /// since the menu was drawn is asked nothing.
+    pub(super) fn plugin_open_file(&mut self, opener: &OpenerView, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let offered = self
+            .plugins
+            .iter()
+            .any(|known| known.id == opener.plugin && known.status == PluginStatus::Running && known.openers.iter().any(|spec| spec.id == opener.opener));
+        if !offered {
+            return;
+        }
+        let pane = self.tabs.get(self.active).map(|tab| tab.focused);
+        self.preview_ask_plugin(opener, pane, path, window, cx);
+    }
+
+    /// The answer to a file that a plugin was asked to open (`Reply::PluginOpened`): its document is drawn in the peek, or the peek says
+    /// why there is none.
+    pub(super) fn plugin_opened(&mut self, answer: OpenAnswer, window: &mut Window, cx: &mut Context<Self>) {
+        self.preview_plugin_answer(answer, window, cx);
     }
 
     /// Words that a plugin put on the composer line of the chat in `pane` (`ui.compose.insert`): they go on the end of what the person
@@ -979,7 +1083,7 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugin_proto::{PaneWhen, PluginCommandSpec, PluginComposerActionSpec, PluginPaneActionSpec, RailChip};
+    use crate::plugin_proto::{PaneWhen, PluginCommandSpec, PluginComposerActionSpec, PluginOpenerSpec, PluginPaneActionSpec, RailChip};
 
     fn running(id: &str, chips: &[(&str, &str, Option<PluginTone>)]) -> PluginSummary {
         PluginSummary {
@@ -1237,6 +1341,93 @@ mod tests {
         assert_eq!(twelve.len(), crate::plugin_proto::MAX_SHOWN_CONTROLS);
         assert_eq!((twelve[0].probe.as_str(), twelve[11].probe.as_str()), ("composer-plugin-a-a0", "composer-plugin-c-c3"));
         assert!(twelve.iter().all(|action| action.plugin != "d"));
+    }
+
+    fn with_openers(id: &str, openers: &[(&str, &str, &[&str])]) -> PluginSummary {
+        PluginSummary {
+            openers: openers
+                .iter()
+                .map(|(opener, title, globs)| PluginOpenerSpec { id: opener.to_string(), title: title.to_string(), glob: globs.iter().map(|glob| glob.to_string()).collect() })
+                .collect(),
+            ..running(id, &[])
+        }
+    }
+
+    #[test]
+    fn a_file_is_offered_to_the_running_plugins_whose_globs_name_it_in_the_order_of_the_plugins() {
+        let plugins = vec![
+            with_openers("tables", &[("sqlite", "Tables", &["*.sqlite", "*.db"]), ("csv", "CSV", &["*.csv"])]),
+            PluginSummary { status: PluginStatus::Off, ..with_openers("off", &[("any", "Never", &["*"])]) },
+            PluginSummary { status: PluginStatus::Failed("exited with code 1".into()), ..with_openers("failed", &[("any", "Never", &["*"])]) },
+            PluginSummary { status: PluginStatus::NeedsApproval, ..with_openers("new", &[("any", "Never", &["*"])]) },
+            with_openers("viewer", &[("all", "Viewer", &["*.SQLite", "**/data/*.csv"]), ("blank", "  ", &["*"]), ("none", "No glob", &[])]),
+        ];
+        let probes = |path: &str| openers_for(&plugins, path).iter().map(OpenerView::probe).collect::<Vec<_>>();
+        // A path with spaces, and a capital in the ending, are named by `*.sqlite` all the same.
+        assert_eq!(probes("/p/data/Orders 2024.SQLite"), ["files-open-with-tables-sqlite", "files-open-with-viewer-all"]);
+        assert_eq!(probes("/p/my data/a.db"), ["files-open-with-tables-sqlite"], "the other plugin's globs do not name it");
+        assert_eq!(probes("/p/data/x.csv"), ["files-open-with-tables-csv", "files-open-with-viewer-all"], "one plugin's glob may name a folder");
+        assert_eq!(probes("/p/mydata/x.csv"), ["files-open-with-tables-csv"], "and a folder is a whole name, not the end of one");
+        assert!(probes("/p/notes.txt").is_empty(), "a plugin that is off, failed or new offers nothing, and a blank title or no glob is no opener");
+        let first = &openers_for(&plugins, "/p/a.db")[0];
+        assert_eq!((first.plugin.as_str(), first.plugin_name.as_str(), first.opener.as_str(), first.title.as_str()), ("tables", "TABLES", "sqlite", "Tables"));
+        assert!(openers_for(&[], "/p/a.db").is_empty());
+    }
+
+    #[test]
+    fn twelve_openers_are_listed_in_all_and_those_for_other_kinds_of_files_take_none_of_the_twelve() {
+        let many = |id: &str, count: usize, glob: &'static str| {
+            let openers: Vec<(String, String)> = (0..count).map(|at| (format!("{id}{at}"), format!("{id} {at}"))).collect();
+            let openers: Vec<(&str, &str, &[&str])> = openers.iter().map(|(o, t)| (o.as_str(), t.as_str(), std::slice::from_ref(&glob))).collect();
+            with_openers(id, &openers)
+        };
+        let plugins = vec![many("a", 8, "*.log"), many("b", 8, "*.md"), many("c", 8, "*.md")];
+        let notes = openers_for(&plugins, "/p/README.md");
+        assert_eq!(notes.len(), 12);
+        assert_eq!((notes[0].opener.as_str(), notes[11].opener.as_str()), ("b0", "c3"), "the first twelve, by plugin and then by manifest, and the log's are none of them");
+        assert_eq!(openers_for(&plugins, "/p/x.log").len(), 8);
+        assert_eq!(crate::plugin_proto::MAX_SHOWN_CONTROLS, 12);
+    }
+
+    #[test]
+    fn a_line_says_open_with_its_title_and_the_name_of_the_plugin_only_where_two_lines_carry_one_title() {
+        let opener = |plugin: &str, name: &str, id: &str, title: &str| OpenerView { plugin: plugin.into(), plugin_name: name.into(), opener: id.into(), title: title.into() };
+        let alone = [opener("a", "Alpha", "t", "Tables"), opener("b", "Beta", "m", "Markdown")];
+        assert_eq!(open_with_label(&alone[0], &alone), "Open with Tables");
+        let twins = [opener("a", "Alpha", "t", "Table"), opener("b", "Beta", "t", "table"), opener("c", "Gamma", "x", "Other")];
+        assert_eq!(open_with_label(&twins[0], &twins), "Open with Table \u{b7} Alpha");
+        assert_eq!(open_with_label(&twins[1], &twins), "Open with table \u{b7} Beta");
+        assert_eq!(open_with_label(&twins[2], &twins), "Open with Other");
+        // An opener whose id has a space stands in a probe with none.
+        assert_eq!(opener("a", "Alpha", "my table", "T").probe(), "files-open-with-a-my-table");
+    }
+
+    #[test]
+    fn what_goes_wrong_with_a_file_is_said_in_one_plain_line_and_never_by_its_code() {
+        for (message, want) in [
+            ("timeout: the plugin did not answer in time", "Tables did not answer in time."),
+            ("refused: not allowed", "Cursio did not allow"),
+            ("unknown_method: no open", "does not know how to open files"),
+            ("plugin stopped", "stopped while it was opening the file."),
+            ("no plugin is called `gone`", "not there any more."),
+            ("`tables` is not running", "Tables is not running. Turn it on in Settings, Plugins."),
+            ("plugin `tables` is not running (status: Off)", "Tables is not running."),
+            ("`tables` does not open that kind of file", "Tables does not open this file."),
+            ("`tables` has no way to open files called `x`", "Tables does not open this file."),
+            ("bad_params: not a database", "Tables could not open it: not a database."),
+            ("12000 nodes, and a panel may have 10000", "Tables could not open it: 12000 nodes, and a panel may have 10000."),
+            ("", "Tables could not open it."),
+        ] {
+            let words = open_failure_words("Tables", message);
+            assert!(words.contains(want), "{message:?} -> {words}");
+            for code in ["timeout:", "refused:", "bad_params", "unknown_method"] {
+                assert!(!words.contains(code), "{words} shows `{code}`");
+            }
+            assert!(!words.contains('\n'), "one line: {words:?}");
+        }
+        // A reason that runs on is cut.
+        let long = open_failure_words("Tables", &format!("bad_params: {}", "x".repeat(300)));
+        assert!(long.chars().count() < 160 && long.contains('\u{2026}'), "{long}");
     }
 
     #[test]

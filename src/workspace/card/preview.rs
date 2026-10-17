@@ -11,10 +11,16 @@
 //! picks the line, a click with Shift the lines up to it, and "Send to agent" puts the name of the file with those lines, and the
 //! lines, on the line of an agent. A Markdown file can also be set as a page (`Page`). What is known of the lines, with no window,
 //! is in `lines`.
+//!
+//! A plugin can draw a file too (`Open with NAME` in the menu of the Files panel, `[[openers]]` of its manifest): the peek is on the
+//! file as for any file, the plugin is asked in the same breath, and its document comes beside the text (`Shown::Plugin`) with a
+//! `Preview | Source` switch in the head, `Source` being the file as it is shown here without a plugin. While the plugin has not
+//! answered, a quiet line says it was asked; if it does not answer in time, or cannot, the peek stays what it was and the line says so.
 
 use super::*;
 use crate::disk::{self, Glance};
 use crate::highlight::{self, Lang};
+use crate::tsp_view::{PanelDoc, TspEvent, TspView};
 use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::{ObjectFit, ScrollStrategy, StyledImage as _, UniformListScrollHandle, img, uniform_list};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -34,6 +40,56 @@ pub(super) enum Shown {
     Image,
     /// Not text.
     Binary,
+    /// A plugin was asked to draw the file: what it drew, and the file as it is shown without a plugin (`Preview::file`).
+    Plugin(Box<Opened>),
+}
+
+/// How long after the host's own two seconds (`plugin_host::OPEN_WAIT`) the window gives up on a plugin that was asked to draw a file.
+/// The host says it first, with the reason; this is for an answer that never comes.
+const ANSWER_GRACE: Duration = Duration::from_millis(500);
+
+/// What a plugin was asked to draw of the file that is looked at: who, how the asking stands, which side is shown, and the file's own
+/// state, which is read as it always is whatever the plugin says. Only the PATH of the file goes to the plugin (see `OpenParams`): the
+/// plugin is a program with the person's own rights and reads the file itself, of whatever size, so a file of more than 8 MiB is not
+/// read by Cursio in its name, and the `Source` side keeps the bounds that the peek always had.
+pub(super) struct Opened {
+    plugin: String,
+    /// The name that the person knows the plugin by.
+    name: String,
+    opener: String,
+    asking: Asking,
+    side: Side,
+    /// The file as the peek shows any file: read, or being read.
+    source: Shown,
+    /// The plugin has this long to answer, and then the peek says it did not.
+    _due: Option<Task<()>>,
+}
+
+/// How the asking of a plugin stands.
+enum Asking {
+    /// Asked, and no answer yet: the file is shown as it is, and a quiet line says that the plugin was asked.
+    Waiting,
+    /// Answered with a document, which `view` draws; `summary` is what a script reads of it. (What the view says back is listened to
+    /// by `Preview::hears`: a subscription is not what a `Shown` may hold, which the thread that reads a file hands over.)
+    Drawn { view: Entity<TspView>, summary: String, _doc: Entity<PanelDoc> },
+    /// No document: why, in a line of plain words.
+    Failed(String),
+}
+
+/// Which of the two the peek shows of a file that a plugin was asked to draw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    /// What the plugin drew.
+    Preview,
+    /// The file as the peek shows any file.
+    Source,
+}
+
+impl Opened {
+    /// Whether the answer of `plugin` for `opener` is the one that this is waiting for.
+    fn awaits(&self, plugin: &str, opener: &str) -> bool {
+        matches!(self.asking, Asking::Waiting) && self.plugin == plugin && self.opener == opener
+    }
 }
 
 /// The file that is looked at.
@@ -50,6 +106,39 @@ pub(super) struct Preview {
     /// A Markdown file as the text it is written in, or as the page it makes.
     page: Page,
     _reading: Option<Task<()>>,
+    /// What the document that a plugin drew of the file says back to the peek (a click that no field took).
+    hears: Option<Subscription>,
+}
+
+impl Preview {
+    /// The file as the peek shows any file, which is what `Source` shows: its own state, whether a plugin was asked to draw it or not.
+    fn file(&self) -> &Shown {
+        match &self.shown {
+            Shown::Plugin(open) => &open.source,
+            shown => shown,
+        }
+    }
+
+    /// What was read of the file goes where the file's own state is kept.
+    fn set_file(&mut self, shown: Shown) {
+        match &mut self.shown {
+            Shown::Plugin(open) => open.source = shown,
+            other => *other = shown,
+        }
+    }
+
+    /// What a plugin was asked to draw of the file, when one was.
+    fn opened(&self) -> Option<&Opened> {
+        match &self.shown {
+            Shown::Plugin(open) => Some(open),
+            _ => None,
+        }
+    }
+
+    /// Whether the file's own text is what is in front, and not a plugin's document: its lines are what the keys scroll and the numbers pick.
+    fn on_file(&self) -> bool {
+        self.opened().is_none_or(|open| open.side == Side::Source)
+    }
 }
 
 /// How a byte count is said: `812 B`, `14.2 KB`, `3.1 MB`.
@@ -208,9 +297,9 @@ impl Workspace {
                         match read {
                             Ok((size, shown)) => {
                                 preview.size = size;
-                                preview.shown = shown;
+                                preview.set_file(shown);
                             }
-                            Err(why) => preview.shown = Shown::Said(why),
+                            Err(why) => preview.set_file(Shown::Said(why)),
                         }
                         cx.notify();
                     }
@@ -229,6 +318,7 @@ impl Workspace {
             picked: None,
             page: Page::default(),
             _reading: reading,
+            hears: None,
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
@@ -282,8 +372,8 @@ impl Workspace {
     /// The keys of the place: Esc puts the file away, the arrows and the page keys scroll it, Home and End go to its ends.
     pub(super) fn preview_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(preview) = self.files.card.preview.as_ref() else { return };
-        let count = match &preview.shown {
-            Shown::Text { rows, .. } if preview.page == Page::Raw => rows.len(),
+        let count = match preview.file() {
+            Shown::Text { rows, .. } if preview.page == Page::Raw && preview.on_file() => rows.len(),
             _ => 0,
         };
         let by: isize = match event.keystroke.key.as_str() {
@@ -327,8 +417,8 @@ impl Workspace {
     /// What the harness says of the file that is looked at.
     pub(in crate::workspace) fn preview_describe(&self, out: &mut String) {
         let Some(preview) = self.files.card.preview.as_ref() else { return };
-        let shown = match &preview.shown {
-            Shown::Reading => "reading".to_string(),
+        let shown = match preview.file() {
+            Shown::Reading | Shown::Plugin(_) => "reading".to_string(),
             Shown::Said(why) => format!("not shown: {why}"),
             Shown::Text { rows, count, cut, .. } => {
                 format!("text, {count} lines, {} drawn{}", rows.len(), if *cut { ", cut" } else { "" })
@@ -342,7 +432,7 @@ impl Workspace {
             size_said(preview.size),
             if preview.far { ", on another computer" } else { "" },
         ));
-        if let Shown::Text { lang, .. } = &preview.shown {
+        if let Shown::Text { lang, .. } = preview.file() {
             out.push_str(&match lang {
                 Some(lang) => format!("preview colour: {lang:?}\n"),
                 None => "preview colour: none\n".to_string(),
@@ -351,8 +441,22 @@ impl Workspace {
         if let Some(lines) = preview.picked {
             out.push_str(&format!("preview picked: {}\n", lines.range()));
         }
-        if matches!(&preview.shown, Shown::Text { page: Some(_), .. }) {
+        if matches!(preview.file(), Shown::Text { page: Some(_), .. }) {
             out.push_str(&format!("preview page: {}\n", if preview.page == Page::Rendered { "rendered" } else { "raw" }));
+        }
+        if let Some(open) = preview.opened() {
+            let side = if open.side == Side::Preview { "preview" } else { "source" };
+            match &open.asking {
+                Asking::Waiting => out.push_str(&format!("preview plugin: {}/{} asked, no answer yet\n", open.plugin, open.opener)),
+                Asking::Failed(why) => out.push_str(&format!("preview plugin: {}/{} no document: {why}\n", open.plugin, open.opener)),
+                Asking::Drawn { summary, .. } => {
+                    out.push_str(&format!("preview plugin: {}/{} drawn, {side} is shown\n", open.plugin, open.opener));
+                    out.push_str(&format!("preview plugin document: {summary}"));
+                    if !summary.ends_with('\n') {
+                        out.push('\n');
+                    }
+                }
+            }
         }
     }
 
@@ -372,13 +476,111 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Opens the peek on a file for a plugin to draw (`Open with NAME`): the peek is on the file as for any file, read as ever, and the
+    /// plugin is asked in the same breath. Only the PATH goes (`Request::PluginOpen`), whatever the size of the file: the plugin is a
+    /// program with the person's own rights and reads it itself; Cursio reads nothing in its name. The plugin has `OPEN_WAIT` and a
+    /// moment more to answer; until then a quiet line says it was asked, and what comes of it is `preview_plugin_answer`. A file that is
+    /// outside the project that the Files panel shows is not looked at, and nothing is asked.
+    pub(in crate::workspace) fn preview_ask_plugin(&mut self, opener: &plugins::OpenerView, pane: Option<PaneId>, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.files.card.preview.as_ref().is_some_and(|preview| preview.path == path) {
+            self.preview_open(path, window, cx);
+        }
+        let Some(preview) = self.files.card.preview.as_mut().filter(|preview| preview.path == path) else { return };
+        // What the peek has of the file is what it had: another asking of the same file keeps the text that was read under the new one.
+        let source = match std::mem::replace(&mut preview.shown, Shown::Reading) {
+            Shown::Plugin(open) => open.source,
+            file => file,
+        };
+        preview.hears = None;
+        let (plugin, id, waiting) = (opener.plugin.clone(), opener.opener.clone(), path.to_path_buf());
+        let due = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(crate::plugin_host::OPEN_WAIT + ANSWER_GRACE).await;
+            let _ = this.update(cx, |this, cx| this.preview_plugin_due(&plugin, &id, &waiting, cx));
+        });
+        preview.shown = Shown::Plugin(Box::new(Opened {
+            plugin: opener.plugin.clone(),
+            name: opener.plugin_name.clone(),
+            opener: opener.opener.clone(),
+            asking: Asking::Waiting,
+            side: Side::Source,
+            source,
+            _due: Some(due),
+        }));
+        self.files_menu = None;
+        window.focus(&self.peek_focus, cx);
+        self.session.request(&Request::PluginOpen {
+            plugin: opener.plugin.clone(),
+            opener: opener.opener.clone(),
+            path: path.to_string_lossy().into_owned(),
+            pane,
+        });
+        cx.notify();
+    }
+
+    /// What a plugin said to `Open with`: a document, which the peek draws and puts in front, or the reason there is none, which the
+    /// peek says in a line and is otherwise as it was. An answer that is for a file that is not looked at any more, or that the peek
+    /// did not ask for (or has been given already), is left alone.
+    pub(in crate::workspace) fn preview_plugin_answer(&mut self, answer: plugins::OpenAnswer, window: &mut Window, cx: &mut Context<Self>) {
+        let (theme, mono) = (self.theme, SharedString::from(self.config.font.family.clone()));
+        let Some(preview) = self.files.card.preview.as_mut().filter(|preview| preview.path.to_string_lossy() == answer.path) else { return };
+        let Shown::Plugin(open) = &mut preview.shown else { return };
+        if !open.awaits(&answer.plugin, &answer.opener) {
+            return;
+        }
+        open._due = None;
+        match answer.doc {
+            Some(news) if crate::tsp::panel::is_open(&news) => {
+                let doc = cx.new(|_| PanelDoc::default());
+                let view = cx.new(|cx| TspView::for_plugin(doc.clone(), theme, mono, cx));
+                // A still picture of the file: what is done in it goes nowhere (no panel of the plugin is its own), and a click that no
+                // field took gives the keyboard back to the peek, where Esc is.
+                let hears = cx.subscribe_in(&view, window, |this, _, event: &TspEvent, window, cx| {
+                    if matches!(event, TspEvent::GiveBack) {
+                        window.focus(&this.peek_focus, cx);
+                    }
+                });
+                doc.update(cx, |doc, cx| doc.apply(&news, cx));
+                let summary = crate::tsp::panel::describe(doc.read(cx).doc());
+                open.asking = Asking::Drawn { view, summary, _doc: doc };
+                open.side = Side::Preview;
+                preview.hears = Some(hears);
+            }
+            _ => {
+                let why = answer.error.unwrap_or_else(|| "the plugin drew nothing".to_string());
+                open.asking = Asking::Failed(plugins::open_failure_words(&open.name, &why));
+            }
+        }
+        cx.notify();
+    }
+
+    /// The time that a plugin has to draw a file is over: the peek says so, and is the file's own.
+    fn preview_plugin_due(&mut self, plugin: &str, opener: &str, path: &Path, cx: &mut Context<Self>) {
+        let Some(preview) = self.files.card.preview.as_mut().filter(|preview| preview.path == path) else { return };
+        let Shown::Plugin(open) = &mut preview.shown else { return };
+        if open.awaits(plugin, opener) {
+            open.asking = Asking::Failed(plugins::open_failure_words(&open.name, "timeout: the plugin did not answer in time"));
+            cx.notify();
+        }
+    }
+
+    /// The switch in the head: what the plugin drew of the file, or the file as it is written.
+    fn preview_plugin_flip(&mut self, cx: &mut Context<Self>) {
+        let Some(preview) = self.files.card.preview.as_mut() else { return };
+        let Shown::Plugin(open) = &mut preview.shown else { return };
+        if matches!(open.asking, Asking::Drawn { .. }) {
+            open.side = if open.side == Side::Preview { Side::Source } else { Side::Preview };
+            preview.picked = None;
+            cx.notify();
+        }
+    }
+
     /// What an agent is told of the file that is looked at: its name, and of the lines that are picked, their numbers and what they say.
     /// The name goes as that of a file does from the folder the pane in front is in.
     fn preview_message(&self, cx: &gpui_kit::App) -> Option<String> {
         let preview = self.files.card.preview.as_ref()?;
         let base = self.current_directory(cx).unwrap_or_default();
-        let (rows, picked) = match &preview.shown {
-            Shown::Text { rows, .. } if preview.page == Page::Raw => (rows.as_slice(), preview.picked.map(Picked::range)),
+        let (rows, picked) = match preview.file() {
+            Shown::Text { rows, .. } if preview.page == Page::Raw && preview.on_file() => (rows.as_slice(), preview.picked.map(Picked::range)),
             _ => (&[][..], None),
         };
         Some(lines::message(&preview.path, &base, rows, picked))
@@ -496,6 +698,23 @@ impl Workspace {
         .into_any_element()
     }
 
+    /// The choice between what a plugin drew of the file and the file as it is written, in the head: one control, which a click anywhere
+    /// on it flips (as the Markdown file's is).
+    fn preview_plugin_toggle(&self, side: Side, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        probe::named(
+            controls::segmented(theme)
+                .id("file-preview-plugin-toggle")
+                .cursor_pointer()
+                .tooltip(widgets::tip("Preview or source", Some("What the plugin drew of the file, or the file as it is written"), None, theme))
+                .child(controls::segment("file-preview-plugin-doc", "Preview", side == Side::Preview, theme))
+                .child(controls::segment("file-preview-plugin-source", "Source", side == Side::Source, theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.preview_plugin_flip(cx))),
+            || "file-preview-plugin-toggle".to_string(),
+        )
+        .into_any_element()
+    }
+
     /// A Markdown file set as a page: the library's text view, in a place that scrolls and lets the words be selected.
     fn preview_page(&self, text: SharedString, path: &Path) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -531,7 +750,7 @@ impl Workspace {
         let inside = preview.path.strip_prefix(&preview.root).unwrap_or(&preview.path);
         let name = inside.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let folders = inside.parent().filter(|dir| !dir.as_os_str().is_empty()).map(|dir| format!("{}/", dir.display())).unwrap_or_default();
-        let details = match &preview.shown {
+        let details = match preview.file() {
             Shown::Text { count, cut, .. } => Some(format!(
                 "{} \u{b7} {}{} line{}",
                 size_said(preview.size),
@@ -540,16 +759,44 @@ impl Workspace {
                 if *count == 1 { "" } else { "s" }
             )),
             Shown::Image | Shown::Binary => Some(size_said(preview.size)),
-            Shown::Reading | Shown::Said(_) => None,
+            Shown::Reading | Shown::Said(_) | Shown::Plugin(_) => None,
         };
         let compact = area.w < 620.0;
         let local = !preview.far;
         // The lines that are picked count only where their numbers are shown.
-        let picked = match &preview.shown {
-            Shown::Text { .. } if preview.page == Page::Raw => preview.picked.map(Picked::range),
+        let picked = match preview.file() {
+            Shown::Text { .. } if preview.page == Page::Raw && preview.on_file() => preview.picked.map(Picked::range),
             _ => None,
         };
-        let flip = matches!(&preview.shown, Shown::Text { page: Some(_), .. }).then(|| self.preview_toggle(preview.page, cx));
+        let flip = (matches!(preview.file(), Shown::Text { page: Some(_), .. }) && preview.on_file()).then(|| self.preview_toggle(preview.page, cx));
+        // A file that a plugin was asked to draw: the switch between its picture and the file (once there is a picture), the quiet line
+        // that says the plugin was asked or could not, and the picture itself when it is the side that is in front.
+        let drawn = preview.opened().filter(|open| matches!(open.asking, Asking::Drawn { .. }));
+        let plugin_switch = drawn.map(|open| self.preview_plugin_toggle(open.side, cx));
+        let note = preview.opened().and_then(|open| match &open.asking {
+            Asking::Waiting => Some(format!("Asking {}\u{2026}", open.name)),
+            Asking::Failed(why) => Some(why.clone()),
+            Asking::Drawn { .. } => None,
+        });
+        let note = note.map(|words| {
+            probe::named(
+                div().flex_none().px(px(14.0)).py(px(7.0)).text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(words)),
+                || "file-preview-plugin-note".to_string(),
+            )
+        });
+        let plugin_body = drawn.and_then(|open| match (open.side, &open.asking) {
+            (Side::Preview, Asking::Drawn { view, .. }) => {
+                view.update(cx, |view, cx| view.set_theme(theme, cx));
+                Some(
+                    probe::named(
+                        div().id("file-preview-plugin").relative().flex_1().min_h_0().flex().flex_col().child(div().size_full().child(view.clone())),
+                        || "file-preview-plugin".to_string(),
+                    )
+                    .into_any_element(),
+                )
+            }
+            _ => None,
+        });
         let send = self.preview_send_button(picked, &name, compact, cx);
         let header = div()
             .flex_none()
@@ -582,6 +829,7 @@ impl Workspace {
             .children(details.filter(|_| !compact).map(|details| {
                 div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(details))
             }))
+            .children(plugin_switch)
             .children(flip)
             .child(send)
             .child(self.preview_button(
@@ -640,8 +888,8 @@ impl Workspace {
                 .child(div().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(line)))
                 .into_any_element()
         };
-        let body: gpui_kit::AnyElement = match &preview.shown {
-            Shown::Reading => div().p(px(8.0)).child(said("Reading\u{2026}", theme)).into_any_element(),
+        let body: gpui_kit::AnyElement = plugin_body.unwrap_or_else(|| match preview.file() {
+            Shown::Reading | Shown::Plugin(_) => div().p(px(8.0)).child(said("Reading\u{2026}", theme)).into_any_element(),
             Shown::Said(text) => div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element(),
             Shown::Binary => card(
                 assets::FILE,
@@ -769,7 +1017,7 @@ impl Workspace {
                         .into_any_element()
                 }
             }
-        };
+        });
         div()
             .id("preview")
             .absolute()
@@ -781,7 +1029,7 @@ impl Workspace {
             .track_focus(&self.peek_focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.preview_key(event, window, cx)))
             .child(widgets::arrive(
-                widgets::card(theme).size_full().flex().flex_col().child(header).child(body),
+                widgets::card(theme).size_full().flex().flex_col().child(header).children(note).child(body),
                 "preview-card",
             ))
             .into_any_element()
@@ -879,6 +1127,56 @@ mod tests {
         for name in ["/p/a\nb", "/p/a\rb", "/p/\u{1b}[2J", "/p/a\u{3}", "/p/a\u{7f}"] {
             assert_eq!(editor_line("vim", Path::new(name)), None, "{name:?}");
         }
+    }
+
+    fn a_preview(shown: Shown) -> Preview {
+        Preview {
+            root: PathBuf::from("/p"),
+            path: PathBuf::from("/p/data.sqlite"),
+            size: 3,
+            shown,
+            scroll: UniformListScrollHandle::new(),
+            far: false,
+            picked: None,
+            page: Page::default(),
+            _reading: None,
+            hears: None,
+        }
+    }
+
+    fn asked(source: Shown, asking: Asking, side: Side) -> Shown {
+        Shown::Plugin(Box::new(Opened { plugin: "demo".into(), name: "Demo".into(), opener: "tables".into(), asking, side, source, _due: None }))
+    }
+
+    #[test]
+    fn a_file_that_a_plugin_was_asked_to_draw_keeps_its_own_state_under_the_plugins_and_what_is_read_goes_there() {
+        let mut preview = a_preview(asked(Shown::Reading, Asking::Waiting, Side::Source));
+        assert!(matches!(preview.file(), Shown::Reading) && preview.opened().is_some());
+        preview.set_file(Shown::Binary);
+        assert!(matches!(preview.file(), Shown::Binary), "the file is read into what is under the plugin's state");
+        assert!(matches!(&preview.shown, Shown::Plugin(open) if matches!(open.source, Shown::Binary)));
+        // Without a plugin, the state is the file's own and nothing is hidden under it.
+        let mut plain = a_preview(Shown::Reading);
+        plain.set_file(Shown::Said("gone".into()));
+        assert!(matches!(&plain.shown, Shown::Said(why) if why == "gone") && plain.opened().is_none());
+        assert!(matches!(plain.file(), Shown::Said(_)));
+    }
+
+    #[test]
+    fn the_files_own_lines_are_what_the_keys_and_the_numbers_are_for_except_while_a_plugins_document_is_in_front() {
+        assert!(a_preview(Shown::Reading).on_file(), "no plugin: the file's");
+        assert!(a_preview(asked(Shown::Reading, Asking::Waiting, Side::Source)).on_file(), "asked, and no answer: the file's");
+        assert!(a_preview(asked(Shown::Reading, Asking::Failed("no".into()), Side::Source)).on_file(), "no document: the file's");
+        assert!(!a_preview(asked(Shown::Reading, Asking::Failed("no".into()), Side::Preview)).on_file(), "the side that is in front says it");
+    }
+
+    #[test]
+    fn an_answer_is_taken_only_by_the_plugin_and_the_opener_that_were_asked_and_only_once() {
+        let waiting = Opened { plugin: "demo".into(), name: "Demo".into(), opener: "tables".into(), asking: Asking::Waiting, side: Side::Source, source: Shown::Reading, _due: None };
+        assert!(waiting.awaits("demo", "tables"));
+        assert!(!waiting.awaits("other", "tables") && !waiting.awaits("demo", "csv"), "another plugin's answer, or another opener's, is not this one's");
+        let failed = Opened { asking: Asking::Failed("Demo did not answer in time.".into()), ..waiting };
+        assert!(!failed.awaits("demo", "tables"), "an answer that comes after the plugin was given up on is let go");
     }
 
     #[test]
