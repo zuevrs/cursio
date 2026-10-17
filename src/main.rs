@@ -257,6 +257,7 @@ mod workspace;
 mod macos;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod statusbar;
+mod timeline;
 
 use wire::Request;
 
