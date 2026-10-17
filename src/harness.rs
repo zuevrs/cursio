@@ -165,7 +165,7 @@ fn front(shell: &WeakEntity<Shell>, cx: &App) -> Option<Entity<Workspace>> {
 /// Applies any pending terminal, notice, or chat events in the panes of the front workspace before a script step reads
 /// what is shown.
 fn flush_terminals(shell: &WeakEntity<Shell>, cx: &mut gpui_kit::AsyncApp) {
-    let _ = cx.update(|cx| {
+    cx.update(|cx| {
         if let Some(workspace) = front(shell, cx) {
             workspace.update(cx, |workspace, cx| workspace.flush_terminals(cx));
         }
