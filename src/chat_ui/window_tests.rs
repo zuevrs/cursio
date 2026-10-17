@@ -5093,3 +5093,64 @@ fn revert_to_here_and_edit_send_emit_restart_from_when_local_and_not_when_remote
     assert!(restarts.borrow().is_empty(), "remote chat does not emit RestartFrom: {:?}", restarts.borrow());
 }
 
+
+/// What a note says is the chat's own small words, set as the library sets text, so a drag along it selects it as it does the agent's
+/// words; a note alone brings no bar over the selection (see `selection::bar_for`), since there is nothing to quote or ask of it.
+#[gpui_kit::test]
+fn a_drag_along_a_note_selects_its_words_and_brings_no_bar(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::User { text: "go".into(), queued: false, files: Vec::new() },
+        Event::Note { text: "Undo is not available here: this folder is not a git repository.".into(), bad: false },
+        Event::Said { text: "The answer is forty-two, said plainly.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(700.0)));
+        window.bounds_changed(cx);
+        let note = frames_of(window, cx).get("chat-note-1").copied().expect("the note is drawn, and named by the place that it has");
+        let y = note.1 + note.3 / 2.0;
+        // Along its line, from its start to a little past the middle.
+        window.drag(gpui_kit::point(px(note.0 + 1.0), px(y)), gpui_kit::point(px(note.0 + 160.0), px(y)), cx);
+        assert!(gpui_kit::base::TextSelection::has_selection(window, cx), "the words of a note are selected by a drag, as the agent's are");
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(view.read(cx).picked.is_none(), "a note alone brings no bar");
+    })
+    .unwrap();
+}
+
+/// A drag that begins in a note and is let go over the answer under it takes the words of both, the note's first: the notes are rows of
+/// the list like the others, and the selection goes over the rows in the order that they stand in. The bar is the answer's, where the
+/// drag was let go, and it holds all that was selected.
+#[gpui_kit::test]
+fn a_drag_from_a_note_down_over_the_answer_takes_the_words_of_both_in_order(cx: &mut TestAppContext) {
+    let note = "Undo is not available here: this folder is not a git repository.";
+    let said = vec![
+        Event::User { text: "go".into(), queued: false, files: Vec::new() },
+        Event::Note { text: note.into(), bad: false },
+        Event::Said { text: "The answer is forty-two, said plainly.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(700.0)));
+        window.bounds_changed(cx);
+        let boxes = frames_of(window, cx);
+        let at = boxes.get("chat-note-1").copied().expect("the note is drawn, and named by the place that it has");
+        let (_, line) = crate::probe::centre("chat-said-2").expect("the answer is drawn");
+        // From the first letter of the note to the middle of the answer's line.
+        window.drag(gpui_kit::point(px(at.0 + 1.0), px(at.1 + at.3 / 2.0)), gpui_kit::point(px(at.0 + 160.0), px(line)), cx);
+        assert!(gpui_kit::base::TextSelection::has_selection(window, cx), "both are selected");
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let words = view.read(cx).picked.as_ref().map(|picked| picked.text.clone()).expect("the bar is up over the answer, where the drag was let go");
+        let (first, second) = (words.find("not a git repository"), words.find("The answer"));
+        assert!(first.is_some() && second.is_some() && first < second, "the note's words and then the answer's, in order: {words:?}");
+    })
+    .unwrap();
+}

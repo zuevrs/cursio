@@ -295,8 +295,8 @@ impl ChatView {
         }
         // The card of what was said is one lit step of the pane, as the message itself is, with no frame; its arrow has nothing round it until
         // it is pointed at.
-        let ground = card_ground(theme);
-        let pointed = design::pressed(&theme, Tone::Raised);
+        let ground = user_box::ground(&theme);
+        let pointed = user_box::pointed(&theme);
         let view = cx.entity().downgrade();
         let back = view.clone();
         let revert = named(
