@@ -642,9 +642,9 @@ pub struct ChatView {
     revert_asks: u64,
     /// His message that is being edited where it stands, while there is one (see `edit_box`).
     editing: Option<Edit>,
-    /// Context file paths suggested as dashed pills above the composer before they are attached.
+    /// Context file paths suggested as small quiet chips above the composer before they are attached.
     pub suggested_files: Vec<String>,
-    /// Recent failed command `(command, exit_code)` suggested as a dashed pill above the composer.
+    /// Recent failed command `(command, exit_code)` suggested as a small quiet chip above the composer.
     pub suggested_error: Option<(String, i32)>,
     /// Suggestions that were already accepted or dismissed in this session.
     dismissed_suggestions: HashSet<String>,
@@ -3103,7 +3103,7 @@ impl ChatView {
         (files, error)
     }
 
-    /// Accepts a dashed file suggestion pill (`chat-suggest-file-{ix}`), promoting it into an attached file pill.
+    /// Accepts a suggested file chip (`chat-suggest-file-{ix}`), promoting it into an attached file pill.
     pub(crate) fn accept_suggested_file(&mut self, path: String, cx: &mut Context<Self>) {
         self.dismissed_suggestions.insert(path.clone());
         self.suggested_files.retain(|item| item != &path);
@@ -3134,7 +3134,7 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Accepts a dashed error suggestion pill (`chat-suggest-error`), inserting its context into the composer draft.
+    /// Accepts the failed-command chip (`chat-suggest-error`), inserting its context into the composer draft.
     pub(crate) fn accept_suggested_error(&mut self, cmd: String, code: i32, window: &mut Window, cx: &mut Context<Self>) {
         self.dismissed_suggestions.insert(format!("err:{cmd}:{code}"));
         self.suggested_error = None;
@@ -3165,7 +3165,7 @@ impl ChatView {
     }
 
     /// The files that go along with what is being written, as cards above the field, each with a way to take it
-    /// back, followed by up to 3 quiet dashed-border context suggestion pills (`chat-suggest-file-{ix}`, `chat-suggest-error`).
+    /// back, followed by up to 3 small quiet suggestion chips, each with a cross (`chat-suggest-file-{ix}`, `chat-suggest-error`).
     fn files_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let asked_only = self
             .terminal
