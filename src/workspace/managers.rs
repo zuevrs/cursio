@@ -178,7 +178,20 @@ impl Workspace {
     /// already); the caps of the settings are the server's to say, and it is asked. Nothing changes here until the server tells that it did
     /// (`adoption_heard`), or refused (`adoption_refused`).
     pub(super) fn adopt_under(&mut self, pane: PaneId, manager: PaneId, cx: &mut Context<Self>) {
-        if pane == manager || !self.session.is_manager(manager) || !self.panes.contains_key(&pane) {
+        if pane == manager {
+            return;
+        }
+        // A pane or a manager that was closed while the list was open, or a mark that was taken away: the person is told, and nothing is sent.
+        if !self.panes.contains_key(&pane) {
+            self.say_here("Not added: that agent is gone".to_string(), true, cx);
+            return;
+        }
+        if !self.panes.contains_key(&manager) {
+            self.say_here("Not added: that manager is gone".to_string(), true, cx);
+            return;
+        }
+        if !self.session.is_manager(manager) {
+            self.say_here(format!("Not added: {} is not a manager any more", self.pane_name(manager, cx)), true, cx);
             return;
         }
         // No manager can be there on a server that does not read the requests, but the request is never made on a hope.
@@ -230,7 +243,8 @@ impl Workspace {
         self.adopting = None;
         if let Some(message) = asked::refusal_of(manager).filter(|_| at.elapsed() < ADOPT_WAIT) {
             let note = family::refusal_note(&message);
-            self.say_here(format!("Not added: {}", note.strip_prefix("refused: ").unwrap_or(&note)), true, cx);
+            let lead = self.pane_name(manager, cx);
+            self.say_here(format!("Not added to {lead}: {}", note.strip_prefix("refused: ").unwrap_or(&note)), true, cx);
         }
     }
 

@@ -672,6 +672,24 @@ mod tests {
         assert!(words.chars().count() < 400, "short enough to read before sending: {}", words.chars().count());
     }
 
+    #[test]
+    fn every_team_that_the_brief_names_is_one_that_the_command_lists_and_can_plan_and_the_other_way() {
+        let words = |list: &[&str]| list.iter().map(|word| word.to_string()).collect::<Vec<_>>();
+        let brief = brief_words();
+        let listed = run_cli(&words(&["presets"])).expect("presets");
+        for kind in PresetKind::ALL {
+            let slug = kind.slug();
+            assert!(brief.contains(slug), "the brief names {slug}: {brief}");
+            assert!(listed.contains(slug), "the command lists {slug}: {listed}");
+            let plan = run_cli(&words(&["plan", slug, "--name", "t", "--cwd", "/tmp/proj"])).unwrap_or_else(|said| panic!("plan {slug}: {said}"));
+            assert!(plan.contains("t/"), "a plan names its seats: {plan}");
+        }
+        // And the other way: no team is on offer that the brief leaves out.
+        for preset in TeamPreset::all() {
+            assert!(brief.contains(preset.kind.slug()), "the brief leaves out {}: {brief}", preset.kind.slug());
+        }
+    }
+
     /// The clock of a test: `secs` after the moment the test began.
     fn at(base: Instant, secs: u64) -> Instant {
         base + Duration::from_secs(secs)

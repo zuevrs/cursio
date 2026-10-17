@@ -2224,11 +2224,10 @@ impl Workspace {
                         match &line.role {
                             family_rows::Role::Alone => {}
                             family_rows::Role::Head { kids, folded } => {
-                                let looks: Vec<rail::Look> = kids.iter().map(|kid| kid.look).collect();
                                 out.push_str(&format!(
                                     "sessions family: pane {} {} ({})\n",
                                     line.agent.key.1,
-                                    family::started_words(&looks),
+                                    self.started_words_of(&line.agent, kids, cx),
                                     if *folded { "folded" } else { "open" }
                                 ));
                             }
