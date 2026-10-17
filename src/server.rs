@@ -10,6 +10,7 @@ use crate::activity::{Doing, Note, Tracker};
 use crate::config;
 use crate::control;
 use crate::hooks::{self, Verdict};
+use crate::manager;
 use crate::menu;
 use crate::osc::{self, Heard};
 use crate::outside;
@@ -19,7 +20,7 @@ use crate::scrollsave;
 use crate::snapshot;
 use crate::tmuxsrv;
 use crate::tsp::Tsp;
-use crate::wire::{self, AgentState, Incoming, Launch, PaneInfo, PaneStatus, Reply, Request, Spawn, SubagentNote};
+use crate::wire::{self, AgentState, FeedKind, Incoming, Launch, PaneInfo, PaneStatus, Reply, Request, Spawn, SubagentNote};
 use alacritty_terminal::event::{Event as PtyEvent, EventListener, WindowSize};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::{Osc52, Term};
@@ -57,6 +58,9 @@ struct Client {
     /// Whether it draws the document of a program that speaks the Tern Surface Protocol and wants to be told it
     /// (`Reply::Surface`): the other windows have the same panes as plain text.
     native: bool,
+    /// Whether it asked for a feed (`Request::Feed`) and so is told the new lines of the feeds of managers. A window of an older
+    /// build never asks, and cannot read what it is not told.
+    feeds: AtomicBool,
 }
 
 impl Client {
@@ -902,6 +906,9 @@ pub struct Server {
     held_inputs: Mutex<HashMap<u32, std::collections::VecDeque<HeldInput>>>,
     /// Live `cursio wait` registrations: `client_id -> (caller_pane, target_panes)`.
     live_waits: Mutex<HashMap<u64, (u32, Vec<u32>)>>,
+    /// What the panes that each pane started did lately (`manager::Ring`: the last 50), for every pane that started any, so that a
+    /// pane that the person marks as a manager later has its past. In memory only; a pane's goes with it.
+    feeds: Mutex<HashMap<u32, manager::Ring>>,
 }
 
 impl Server {
@@ -932,6 +939,7 @@ impl Server {
             parent_reports: Mutex::new(HashMap::new()),
             held_inputs: Mutex::new(HashMap::new()),
             live_waits: Mutex::new(HashMap::new()),
+            feeds: Mutex::new(HashMap::new()),
         })
     }
 
@@ -1076,6 +1084,7 @@ impl Server {
         let (input_tx, input_rx) = mpsc::channel::<Vec<u8>>();
         let reader_file = spawned.master.try_clone().map_err(|e| e.to_string())?;
         let writer_file = spawned.master.try_clone().map_err(|e| e.to_string())?;
+        let called = name.clone().unwrap_or_default();
         let pane = Arc::new(Pane {
             id: spec.pane,
             pid,
@@ -1119,6 +1128,7 @@ impl Server {
         lock(&self.panes).insert(spec.pane, pane.clone());
         if let Some(parent) = pane.parent() {
             self.tell_everyone(&Reply::Parent { pane: spec.pane, parent: Some(parent) });
+            self.note_feed(parent, spec.pane, &called, FeedKind::Started, None, None);
         }
         // The window that asked for a chat pane is told its key before the program in it can print a word: the reader
         // thread, which sends what it prints, starts below.
@@ -1167,9 +1177,10 @@ impl Server {
             .spawn(move || write_pane(writer_file, input_rx))
             .map_err(|e| e.to_string())?;
         let waiting = pane.clone();
+        let feeding = self.clone();
         std::thread::Builder::new()
             .name(format!("pane {} waits", spec.pane))
-            .spawn(move || wait_pane(waiting, spawned.child))
+            .spawn(move || wait_pane(feeding, waiting, spawned.child))
             .map_err(|e| e.to_string())?;
         Ok(())
     }
@@ -1579,6 +1590,13 @@ impl Server {
             AgentState::Error => message.as_deref().or(status.activity.as_deref()).unwrap_or("Failed"),
             AgentState::Working => message.as_deref().unwrap_or("Working"),
         };
+        // What the feed says of it is what the agent said, and not the words that stand in when it said none.
+        let told = match state {
+            AgentState::Waiting => ask.as_deref().or(message.as_deref()).filter(|said| *said != "Needs input"),
+            AgentState::Done | AgentState::Error => message.as_deref().or(status.activity.as_deref()),
+            AgentState::Working => None,
+        };
+        self.feed_state(parent_id, child.id, child_name.as_deref().unwrap_or(""), state, duration, told);
         let child_report = ChildReport {
             child_pane: child.id,
             child_name: child_name.clone().unwrap_or_else(|| "agent".to_string()),
@@ -1806,7 +1824,13 @@ impl Server {
         };
         lock(&self.parent_reports).remove(&id);
         lock(&self.held_inputs).remove(&id);
+        lock(&self.feeds).remove(&id);
         crate::asked::clear_subagent_asks_for(id);
+        // The feed of its parent hears that it is gone (once: a pane whose program ended said so then).
+        if let Some(parent_id) = pane.parent() {
+            let called = lock(&pane.inner).name.clone().unwrap_or_default();
+            self.note_feed(parent_id, id, &called, FeedKind::Ended, None, None);
+        }
         if let Some(parent_id) = pane.parent()
             && let Some(parent) = self.pane(parent_id)
         {
@@ -2230,6 +2254,41 @@ impl Server {
         Ok(())
     }
 
+    /// What the panes that `pane` started did lately, newest first.
+    fn feed_of(&self, pane: u32) -> Vec<wire::FeedEvent> {
+        lock(&self.feeds).get(&pane).map(|ring| ring.events(Instant::now())).unwrap_or_default()
+    }
+
+    /// Keeps what happened to the pane `child` in the feed of `parent`, and, when `parent` is marked as a manager, tells the windows that
+    /// asked for a feed the new line. Nothing is told for what is no news (the same word twice).
+    fn note_feed(&self, parent: u32, child: u32, name: &str, kind: FeedKind, took: Option<Duration>, said: Option<&str>) {
+        let line = lock(&self.feeds).entry(parent).or_default().note(Instant::now(), child, name, kind, took, said);
+        let Some(line) = line else { return };
+        if self.pane(parent).is_some_and(|pane| pane.is_manager()) {
+            let frame = Arc::new(wire::control(&Reply::Feed { pane: parent, events: vec![line] }));
+            for client in lock(&self.clients).clone() {
+                if client.feeds.load(Ordering::Acquire) {
+                    client.send(frame.clone());
+                }
+            }
+        }
+    }
+
+    /// What a child pane's state is, as the feed of its parent says it: a pane at work is no line, but it is no longer what it was, so
+    /// that the next time it asks, fails or finishes is news. `took` is how long its turn has gone, and `said` what it asked or answered.
+    fn feed_state(&self, parent: u32, child: u32, name: &str, state: AgentState, took: Duration, said: Option<&str>) {
+        let kind = match state {
+            AgentState::Working => {
+                lock(&self.feeds).entry(parent).or_default().working(child);
+                return;
+            }
+            AgentState::Waiting => FeedKind::Waiting,
+            AgentState::Done => FeedKind::Finished,
+            AgentState::Error => FeedKind::Failed,
+        };
+        self.note_feed(parent, child, name, kind, (kind == FeedKind::Finished).then_some(took), said);
+    }
+
     /// What a pane shows, as plain text.
     fn read(&self, id: u32, lines: usize, marked: bool) -> Result<String, String> {
         let pane = self.pane(id).ok_or("no such pane")?;
@@ -2560,6 +2619,11 @@ impl Server {
                     client.reply(&Reply::Error { pane: Some(pane), message });
                 }
             },
+            Request::Feed { pane } => {
+                // From now on this window is told each new line of the feeds of managers, as well as this one.
+                client.feeds.store(true, Ordering::Release);
+                client.reply(&Reply::Feed { pane, events: self.feed_of(pane) });
+            }
             Request::Shutdown => {
                 self.shutdown();
                 return false;
@@ -2606,6 +2670,7 @@ impl Server {
             alive: alive.clone(),
             outside,
             native,
+            feeds: AtomicBool::new(false),
         });
         lock(&self.clients).push(client.clone());
         std::thread::Builder::new()
@@ -2971,8 +3036,8 @@ fn write_pane(mut file: File, input: Receiver<Vec<u8>>) {
 }
 
 /// Notices when the shell has ended and tells the windows, after the last of
-/// its output.
-fn wait_pane(pane: Arc<Pane>, mut child: Child) {
+/// its output, and the feed of the pane that started it.
+fn wait_pane(server: Arc<Server>, pane: Arc<Pane>, mut child: Child) {
     let status = child.wait();
     let code = status.map(pty::exit_code).unwrap_or(-1);
     // What it printed last is still in the pipe; let it through first.
@@ -2982,13 +3047,17 @@ fn wait_pane(pane: Arc<Pane>, mut child: Child) {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    {
+    let called = {
         let mut inner = lock(&pane.inner);
         inner.exited = Some(code);
         inner.status = None;
         inner.trail.clear();
         inner.tracker = Tracker::default();
         inner.broadcast_reply(&Reply::Exited { pane: pane.id, code });
+        inner.name.clone().unwrap_or_default()
+    };
+    if let Some(parent) = pane.parent() {
+        server.note_feed(parent, pane.id, &called, FeedKind::Ended, None, None);
     }
 }
 
@@ -5872,6 +5941,114 @@ sleep 6
             _ => None,
         });
         assert_eq!(said.as_deref(), Some("no such pane"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_the_panes_of_a_pane_do_is_kept_in_its_ring_and_told_to_the_windows_that_asked_while_it_is_a_manager() {
+        use crate::wire::{FeedEvent, FeedKind};
+        let dir = folder("manager-feed");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        let spec_of = |pane: u32, parent_pane: Option<u32>| match spawn(pane, Some("claude\r")) {
+            Request::Spawn(mut spec) => {
+                spec.parent_pane = parent_pane;
+                spec
+            }
+            _ => unreachable!(),
+        };
+        let (lead, _) = seated_without_pty(&server, &spec_of(180, None));
+        let (child, _) = seated_without_pty(&server, &spec_of(181, Some(180)));
+        let (_failing, _) = seated_without_pty(&server, &spec_of(182, Some(180)));
+        let within = Duration::from_secs(5);
+        let brief = Duration::from_millis(300);
+        // One window asks for the feed; the other never does, as a window of an older build never would: it sends the statuses.
+        let mut watching = Window::open(&path);
+        let mut quiet = Window::open(&path);
+        let status = |window: &mut Window, pane: u32, state: AgentState, message: Option<&str>| {
+            window.send(&Request::Status {
+                pane,
+                state: Some(state),
+                agent: Some("claude".into()),
+                message: message.map(str::to_string),
+                task: None,
+                activity: None,
+                subagent: None,
+                session: None,
+                act: None,
+            });
+            assert!(window.wait_for(within, |reply| matches!(reply, Reply::Ok).then_some(())).is_some(), "the status of {pane} is answered");
+        };
+        // The ring as it is asked for: this test asks when it has more or fewer than one line, which is how it is told from a line that is told.
+        let ring_of = |window: &mut Window| {
+            window.send(&Request::Feed { pane: 180 });
+            window.wait_for(within, |reply| match reply {
+                Reply::Feed { pane: 180, events } if events.len() != 1 => Some(events.clone()),
+                _ => None,
+            })
+        };
+        assert_eq!(ring_of(&mut watching), Some(Vec::new()), "nothing has happened yet");
+        // What `start` notes when a pane that another began comes up, and what the panes say after: not told while 180 is no manager,
+        // but kept, so that a pane that is marked later has its past.
+        server.note_feed(180, 181, "builder", FeedKind::Started, None, None);
+        status(&mut quiet, 181, AgentState::Working, None);
+        status(&mut quiet, 181, AgentState::Waiting, Some("Run the tests?"));
+        assert!(watching.wait_for(brief, |reply| matches!(reply, Reply::Feed { .. }).then_some(())).is_none(), "a pane that is no manager is told of nothing");
+        watching.send(&Request::Manager { pane: 180, on: true });
+        assert!(watching.wait_for(within, |reply| matches!(reply, Reply::Manager { pane: 180, on: true }).then_some(())).is_some());
+        let past = ring_of(&mut watching).expect("the ring of 180");
+        assert_eq!(
+            past.iter().map(|event| (event.pane, event.kind, event.said.as_deref())).collect::<Vec<_>>(),
+            [(181, FeedKind::Waiting, Some("Run the tests?")), (181, FeedKind::Started, None)],
+            "newest first"
+        );
+        assert_eq!(past[1].name, "builder");
+        assert!(past[0].n > past[1].n);
+
+        // Now each line is told as it happens: finished (after the work, in the time it took), failed, and ended.
+        status(&mut quiet, 181, AgentState::Working, None);
+        lock(&child.inner).turn_started_at = Instant::now() - Duration::from_secs(252);
+        status(&mut quiet, 181, AgentState::Done, Some("All green"));
+        let told = |window: &Window| {
+            window.wait_for(within, |reply| match reply {
+                Reply::Feed { pane: 180, events } if events.len() == 1 => Some(events[0].clone()),
+                _ => None,
+            })
+        };
+        let finished: FeedEvent = told(&watching).expect("a line for what finished");
+        assert_eq!((finished.pane, finished.kind, finished.took, finished.said.as_deref()), (181, FeedKind::Finished, Some(252), Some("All green")));
+        status(&mut quiet, 182, AgentState::Error, Some("cargo test failed (exit 101)\nsecond line"));
+        let failed = told(&watching).expect("a line for what failed");
+        // What a pane said is one line in the feed, whatever lines it had.
+        assert_eq!(
+            (failed.pane, failed.kind, failed.took, failed.said.as_deref()),
+            (182, FeedKind::Failed, None, Some("cargo test failed (exit 101) second line"))
+        );
+        // The same word again is no news, here as in the ring.
+        status(&mut quiet, 182, AgentState::Error, Some("cargo test failed (exit 101) again"));
+        assert!(server.close_one(181));
+        let ended = told(&watching).expect("a line for what ended");
+        assert_eq!((ended.pane, ended.kind), (181, FeedKind::Ended));
+        assert!(finished.n < failed.n && failed.n < ended.n, "one number after the other");
+        let all = ring_of(&mut watching).expect("the ring of 180");
+        assert_eq!(
+            all.iter().map(|event| (event.pane, event.kind)).collect::<Vec<_>>(),
+            [(181, FeedKind::Ended), (182, FeedKind::Failed), (181, FeedKind::Finished), (181, FeedKind::Waiting), (181, FeedKind::Started)]
+        );
+        // The window that never asked was told none of it, and what the ring says of how long ago is the server's own count.
+        assert!(quiet.wait_for(brief, |reply| matches!(reply, Reply::Feed { .. }).then_some(())).is_none(), "a window that did not ask is not told");
+        assert!(all.iter().all(|event| event.ago < 60));
+
+        // A mark taken away stops the telling, and not the keeping.
+        watching.send(&Request::Manager { pane: 180, on: false });
+        assert!(watching.wait_for(within, |reply| matches!(reply, Reply::Manager { pane: 180, on: false }).then_some(())).is_some());
+        status(&mut quiet, 182, AgentState::Working, None);
+        status(&mut quiet, 182, AgentState::Done, Some("fixed"));
+        assert!(watching.wait_for(brief, |reply| matches!(reply, Reply::Feed { .. }).then_some(())).is_none());
+        assert_eq!(ring_of(&mut watching).map(|events| events.len()), Some(6));
+        // A pane that is closed takes its ring with it.
+        assert!(server.close_one(180));
+        assert_eq!(ring_of(&mut watching), Some(Vec::new()));
+        drop(lead);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

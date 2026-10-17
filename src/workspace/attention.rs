@@ -325,6 +325,8 @@ impl Workspace {
                 self.touch(cx);
                 cx.notify();
             }
+            // A line came into the feed of a manager: the Sessions row and the strip over its chat are drawn again.
+            News::Feed(_) => cx.notify(),
             News::Link(link) => {
                 // The chip of this computer says how the conversation with it stands, and so do its panes.
                 if let Some(name) = &self.machine {

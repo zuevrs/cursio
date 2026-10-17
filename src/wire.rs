@@ -490,6 +490,10 @@ pub enum Request {
     /// started. The mark changes nothing about the pane but what is shown of it (a badge, and the feed of what its children do).
     /// Answered with `Ok`, and told to every window as `Manager`.
     Manager { pane: u32, on: bool },
+    /// Asks for the feed of `pane`: what the panes it started did lately, newest first (the last 50 the server remembers, in memory
+    /// only). Answered with `Feed`. A window that asks is also told each new line as it happens, for as long as it stays connected
+    /// and `pane` is marked as a manager.
+    Feed { pane: u32 },
 }
 
 /// Exact diagnostic signals contributing to a pane's current agent state (`cursio agent explain`).
@@ -541,6 +545,44 @@ pub struct SubagentWake {
     pub ask: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<String>,
+}
+
+/// What became of a pane that another pane started, as a line of the manager's feed says it.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FeedKind {
+    /// The pane came up.
+    Started,
+    /// Its turn is over: it did what it was asked.
+    Finished,
+    /// It stopped for the person: a question, a permission.
+    Waiting,
+    /// It stopped because something went wrong.
+    Failed,
+    /// Its program ended, or the pane was closed.
+    Ended,
+}
+
+/// One line of a manager's feed: what a pane that it started did, and when. The server keeps the last 50 for each pane that started
+/// others, in memory (`manager::Ring`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct FeedEvent {
+    /// Which line of the ring it is: a window that is told the same line twice (as news, and again in the ring it asked for) keeps it
+    /// once. The newest has the highest.
+    pub n: u64,
+    pub pane: u32,
+    /// What the pane was called then, if it had a name; the window says what it is called now when the pane is still there.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    pub kind: FeedKind,
+    /// How many seconds ago it happened when the server told it: two computers do not agree on the time, so no moment is told.
+    pub ago: u64,
+    /// For a pane that finished: how long its turn took, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub took: Option<u64>,
+    /// What it asked, or why it failed, redacted and cut short.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
 }
 
 /// Returns all panes in the subtree rooted at `root` (`[root, ...descendants]`) in breadth-first order.
@@ -676,6 +718,10 @@ pub enum Reply {
     /// The agent in `pane` was marked as a manager, or the mark was taken away (`Request::Manager`): told to every window, so that
     /// all of them show the badge and the feed. Like `Parent` it is told to all, and a window of an older build cannot read it.
     Manager { pane: u32, on: bool },
+    /// The feed of `pane`, newest first: all the server remembers of the panes it started (the answer to `Request::Feed`), or the one
+    /// new line of a pane that is marked as a manager. Told only to a window that asked for a feed, so a window of an older build,
+    /// which never does, is never told it.
+    Feed { pane: u32, events: Vec<FeedEvent> },
 }
 
 fn frame(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
@@ -1198,6 +1244,7 @@ mod tests {
             Request::TmuxSync,
             Request::Manager { pane: 3, on: true },
             Request::Manager { pane: 3, on: false },
+            Request::Feed { pane: 3 },
         ];
         for request in requests {
             let bytes = control(&request);
@@ -1263,6 +1310,14 @@ mod tests {
             Reply::Refused { parent: 7, message: "refused: pane 7 already started 6 agents; raise `orchestration.max_children`".into() },
             Reply::Manager { pane: 7, on: true },
             Reply::Manager { pane: 7, on: false },
+            Reply::Feed { pane: 7, events: Vec::new() },
+            Reply::Feed {
+                pane: 7,
+                events: vec![
+                    FeedEvent { n: 2, pane: 9, name: "builder".into(), kind: FeedKind::Finished, ago: 12, took: Some(252), said: None },
+                    FeedEvent { n: 1, pane: 9, name: String::new(), kind: FeedKind::Waiting, ago: 300, took: None, said: Some("Run the tests?".into()) },
+                ],
+            },
         ];
         for reply in replies {
             let bytes = control(&reply);
@@ -1295,6 +1350,12 @@ mod tests {
         let encoded = serde_json::to_string(&marked).unwrap();
         assert!(encoded.contains("\"manager\":true"), "{encoded}");
         assert_eq!(serde_json::from_str::<PaneInfo>(&encoded).unwrap(), marked);
+
+        // A line of the feed says no more than it has: no name, no duration and no words are left out, and read back as none.
+        let bare = FeedEvent { n: 1, pane: 4, name: String::new(), kind: FeedKind::Ended, ago: 0, took: None, said: None };
+        let encoded = serde_json::to_string(&bare).unwrap();
+        assert_eq!(encoded, r#"{"n":1,"pane":4,"kind":"ended","ago":0}"#);
+        assert_eq!(serde_json::from_str::<FeedEvent>(&encoded).unwrap(), bare);
 
         // Launch round-trips with and without idem (backwards-compatible with older frames).
         let old_launch = br#"{"cwd":"/tmp","name":"w","input":"claude\r"}"#;

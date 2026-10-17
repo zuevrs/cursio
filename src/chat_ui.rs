@@ -61,6 +61,7 @@ mod context;
 mod cursor;
 mod edit_box;
 mod family_bar;
+mod feed_bar;
 mod field;
 mod find;
 mod govern;
@@ -645,6 +646,8 @@ pub struct ChatView {
     cancelled_subagents: HashSet<String>,
     /// The roster of the panes that this chat started (see `family_bar`).
     family: family_bar::Roster,
+    /// The feed of what those panes did, when this chat's agent is a manager (see `feed_bar`).
+    feed: feed_bar::Strip,
     /// Cached `(cwd, branch)` for `header_bar` so rendering does not hit the filesystem on every frame.
     cached_branch: Option<(String, Option<String>)>,
     /// Cached `(items_len, mcp_servers)` for `header_bar` so rendering only scans new items.
@@ -1006,6 +1009,7 @@ impl ChatView {
             subagents_open: true,
             cancelled_subagents: HashSet::new(),
             family: family_bar::Roster::default(),
+            feed: feed_bar::Strip::default(),
             cached_branch: None,
             cached_mcp_servers: (0, Vec::new()),
             tools: cursor::tools_words(crate::config::Config::load().0.chat_tools),
@@ -4632,6 +4636,7 @@ impl Render for ChatView {
         let calm = asking.is_none();
         let subagents = self.subagents_roster(cx).filter(|_| calm);
         let family = self.family_bar(window, cx).filter(|_| calm);
+        let feed = self.feed_bar(cx).filter(|_| calm);
         let status = self.edge(cx);
         let footer = self.footer_bar(cx);
         let above = self.pills_above(working, cx).filter(|_| calm);
@@ -4639,7 +4644,7 @@ impl Render for ChatView {
         let strip = self.plan_strip(cx).filter(|_| calm);
         let queued = self.queued_strip(strip.is_none(), cx);
         let has_cap = strip.is_some() || queued.is_some();
-        let (status_above, edge) = if has_cap || subagents.is_some() || family.is_some() {
+        let (status_above, edge) = if has_cap || subagents.is_some() || family.is_some() || feed.is_some() {
             (
                 status.map(|pill| div().w_full().px(px(S3)).mb(px(S1)).flex().items_center().gap(px(S2)).child(pill)),
                 None,
@@ -4746,6 +4751,7 @@ impl Render for ChatView {
                 .children(goal)
                 .children(subagents)
                 .children(family)
+                .children(feed)
                 // What stands on the card, with the working line when it is over the strips: the list of offers is as wide as it is, and ends
                 // 8 points over the top of it.
                 .child(

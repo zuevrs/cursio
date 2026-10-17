@@ -17,6 +17,7 @@ use std::time::SystemTime;
 
 pub(super) mod calm;
 mod family_rows;
+mod feed_rows;
 mod preview;
 mod session_marks;
 mod session_rows;
@@ -1604,6 +1605,8 @@ impl Workspace {
             list = list.child(heading_live("Running", true, theme));
             for (ix, line) in running.iter().enumerate() {
                 list = list.child(self.running_row(ix, line, cx));
+                // A manager has what its panes did under its row, before the panes themselves.
+                list = list.children(self.feed_section(ix, line, cx));
             }
         }
         // What was before is under the day it was last at work (the rows are the newest first, so a day is a run).

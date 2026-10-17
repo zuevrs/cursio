@@ -13,11 +13,11 @@ use crate::config::{RigConfig, SeatConfig};
 use crate::control::Args;
 use crate::sessions::Product;
 use crate::waiting::{Key, Place, Queue, Refused, Standing, Taken, Waiting};
-use crate::wire::{AgentState, PaneInfo};
+use crate::wire::{AgentState, FeedEvent, FeedKind, PaneInfo};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Role prompt identifier for an implementation / builder seat.
 pub const ROLE_DEV_BUILD: &str = "dev-build";
@@ -25,6 +25,251 @@ pub const ROLE_DEV_BUILD: &str = "dev-build";
 pub const ROLE_DEV_REVIEW: &str = "dev-review";
 /// Role prompt identifier for a coordinator / lead seat.
 pub const ROLE_DEV_LEAD: &str = "dev-lead";
+
+// ---- The feed -----------------------------------------------------------------------------------
+
+/// How many lines the server keeps of what the panes that a pane started did, for each pane that started any. They are kept in
+/// memory only: nothing of them is written down, and a server that is started again has none.
+pub const FEED_KEPT: usize = 50;
+
+/// How many characters of what a pane asked, or why it failed, go into a line.
+const FEED_SAID: usize = 160;
+
+/// One line of a ring, as the server keeps it.
+#[derive(Clone, Debug)]
+struct Entry {
+    n: u64,
+    at: Instant,
+    pane: u32,
+    name: String,
+    kind: FeedKind,
+    took: Option<Duration>,
+    said: Option<String>,
+}
+
+impl Entry {
+    /// The line as it is told: how long ago it was by the clock the caller has now.
+    fn event(&self, now: Instant) -> FeedEvent {
+        FeedEvent {
+            n: self.n,
+            pane: self.pane,
+            name: self.name.clone(),
+            kind: self.kind,
+            ago: now.saturating_duration_since(self.at).as_secs(),
+            took: self.took.map(|took| took.as_secs()),
+            said: self.said.clone(),
+        }
+    }
+}
+
+/// What the server remembers of the panes that one pane started: the last `FEED_KEPT` things that happened to them, and what each of
+/// them did last, so that the same thing twice is told once. It does not read a clock: the moments are the caller's (`at`, `now`).
+#[derive(Debug, Default)]
+pub struct Ring {
+    /// Oldest first.
+    kept: VecDeque<Entry>,
+    /// What each pane did last, as far as it was told. A pane that is at work has nothing standing.
+    standing: HashMap<u32, FeedKind>,
+    /// How many lines were ever kept: the number of the newest.
+    count: u64,
+}
+
+impl Ring {
+    /// A pane is at work. There is nothing to tell of that, but it is no longer what it last was, so that its next question, failure or
+    /// finish is news again.
+    pub fn working(&mut self, pane: u32) {
+        self.standing.remove(&pane);
+    }
+
+    /// Keeps what happened to a pane, and says it as a line; none when the pane was in that state already (it asked twice in a row, or
+    /// two ways of ending were seen). What it asked or why it failed is redacted and cut to one line.
+    pub fn note(&mut self, at: Instant, pane: u32, name: &str, kind: FeedKind, took: Option<Duration>, said: Option<&str>) -> Option<FeedEvent> {
+        if self.standing.get(&pane) == Some(&kind) {
+            return None;
+        }
+        self.count += 1;
+        let entry = Entry {
+            n: self.count,
+            at,
+            pane,
+            name: name.trim().to_string(),
+            kind,
+            took,
+            said: said.map(one_line_of).filter(|said| !said.is_empty()),
+        };
+        let told = entry.event(at);
+        self.kept.push_back(entry);
+        while self.kept.len() > FEED_KEPT {
+            self.kept.pop_front();
+        }
+        self.standing.insert(pane, kind);
+        // The ring forgets panes as it forgets their lines: what stands for a pane that has none left is of no use.
+        if self.standing.len() > 2 * FEED_KEPT {
+            let kept = &self.kept;
+            self.standing.retain(|pane, _| kept.iter().any(|entry| entry.pane == *pane));
+        }
+        Some(told)
+    }
+
+    /// What is kept, newest first, with how long ago each line was at `now`.
+    pub fn events(&self, now: Instant) -> Vec<FeedEvent> {
+        self.kept.iter().rev().map(|entry| entry.event(now)).collect()
+    }
+}
+
+/// What a pane said, in one line: the first with something in it, with the secrets taken out, cut to `FEED_SAID` characters.
+fn one_line_of(said: &str) -> String {
+    let redacted = crate::report::redact(said.trim());
+    let line = redacted.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    if line.chars().count() <= FEED_SAID {
+        return line.to_string();
+    }
+    let mut cut: String = line.chars().take(FEED_SAID - 1).collect();
+    cut.push('\u{2026}');
+    cut
+}
+
+/// A span of time in the short words of a line of the feed: `40s`, `4m`, `2h`, `3d`.
+fn span_words(secs: u64) -> String {
+    match secs {
+        0..=59 => format!("{secs}s"),
+        60..=3599 => format!("{}m", secs / 60),
+        3600..=86_399 => format!("{}h", secs / 3600),
+        _ => format!("{}d", secs / 86_400),
+    }
+}
+
+/// How long ago a line was: `now` for the first few seconds, then the span.
+pub fn ago_words(secs: u64) -> String {
+    if secs < 5 { "now".to_string() } else { span_words(secs) }
+}
+
+/// What a line says happened, in the words of the feed: `started`, `finished in 4m`, `waiting for you`, `failed`, `ended`.
+pub fn line_words(kind: FeedKind, took: Option<u64>) -> String {
+    match (kind, took) {
+        (FeedKind::Started, _) => "started".to_string(),
+        (FeedKind::Finished, Some(secs)) if secs > 0 => format!("finished in {}", span_words(secs)),
+        (FeedKind::Finished, _) => "finished".to_string(),
+        (FeedKind::Waiting, _) => "waiting for you".to_string(),
+        (FeedKind::Failed, _) => "failed".to_string(),
+        (FeedKind::Ended, _) => "ended".to_string(),
+    }
+}
+
+/// A line of a feed as a window keeps it: what the server told, and the moment it happened by this computer's clock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Told {
+    pub event: FeedEvent,
+    pub at: Instant,
+}
+
+/// Takes lines that the server told into what a window keeps of one feed: a line that is there already (told as news, and again in the
+/// ring that was asked for) stays as it was, the newest is first, and no more than `FEED_KEPT` are kept.
+pub fn take_told(kept: &mut Vec<Told>, arrived: Vec<FeedEvent>, now: Instant) {
+    for event in arrived {
+        if kept.iter().any(|told| told.event.n == event.n) {
+            continue;
+        }
+        let at = now.checked_sub(Duration::from_secs(event.ago)).unwrap_or(now);
+        kept.push(Told { event, at });
+    }
+    kept.sort_by_key(|told| std::cmp::Reverse(told.event.n));
+    kept.truncate(FEED_KEPT);
+}
+
+/// How the panes that a manager started stand now (from the family, not from the ring): the numbers that the line over the feed says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Count {
+    pub working: usize,
+    /// Waiting for the person.
+    pub asking: usize,
+    pub failed: usize,
+    pub done: usize,
+}
+
+impl Count {
+    /// How many panes are counted.
+    pub fn panes(self) -> usize {
+        self.working + self.asking + self.failed + self.done
+    }
+
+    /// `2 working, 1 needs you`: what works first, then what wants the person, what failed, and what is done.
+    pub fn words(self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        if self.working > 0 {
+            parts.push(format!("{} working", self.working));
+        }
+        match self.asking {
+            0 => {}
+            1 => parts.push("1 needs you".to_string()),
+            many => parts.push(format!("{many} need you")),
+        }
+        if self.failed > 0 {
+            parts.push(format!("{} failed", self.failed));
+        }
+        if self.done > 0 {
+            parts.push(format!("{} done", self.done));
+        }
+        if parts.is_empty() { "nothing running".to_string() } else { parts.join(", ") }
+    }
+}
+
+/// A line of the feed as it is shown: who, what happened, how long ago.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub n: u64,
+    pub pane: u32,
+    /// What the pane is called now when the window has it, else what it was called then, else its number.
+    pub name: String,
+    pub kind: FeedKind,
+    /// What happened: `finished in 4m`.
+    pub words: String,
+    /// How long ago: `now`, `40s`, `4m`.
+    pub ago: String,
+    /// What the pane asked or why it failed, for the line's tooltip.
+    pub said: Option<String>,
+    /// Whether the window has the pane, so that the line can open it.
+    pub there: bool,
+}
+
+/// The lines of a feed, newest first, as they are shown at `now`. `name_of` is what the window calls a pane that it has; `is_there`
+/// says whether it has it.
+pub fn lines(told: &[Told], now: Instant, name_of: impl Fn(u32) -> Option<String>, is_there: impl Fn(u32) -> bool) -> Vec<Line> {
+    told.iter()
+        .map(|told| {
+            let event = &told.event;
+            let name = name_of(event.pane)
+                .filter(|name| !name.trim().is_empty())
+                .or_else(|| Some(event.name.clone()).filter(|name| !name.is_empty()))
+                .unwrap_or_else(|| format!("agent {}", event.pane));
+            Line {
+                n: event.n,
+                pane: event.pane,
+                name,
+                kind: event.kind,
+                words: line_words(event.kind, event.took),
+                ago: ago_words(now.saturating_duration_since(told.at).as_secs()),
+                said: event.said.clone(),
+                there: is_there(event.pane),
+            }
+        })
+        .collect()
+}
+
+/// What the window tells a manager's two views of its feed (the Sessions row, the strip over its chat): how its panes stand, and what
+/// they did lately.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Feed {
+    pub count: Count,
+    pub lines: Vec<Line>,
+}
+
+impl Feed {
+    /// Whether there is nothing to show: no pane under the manager, and nothing that any did.
+    pub fn is_empty(&self) -> bool {
+        self.count.panes() == 0 && self.lines.is_empty()
+    }
+}
 
 // ---- Worker Roster & Shared Ask Queue -----------------------------------------------------------
 
@@ -823,6 +1068,151 @@ mod tests {
         assert!(!words.contains('\n') && !words.ends_with('\n'), "{words}");
         assert!(words.contains("only when I ask you to"), "{words}");
         assert!(words.chars().count() < 400, "short enough to read before sending: {}", words.chars().count());
+    }
+
+    /// The clock of a test: `secs` after the moment the test began.
+    fn at(base: Instant, secs: u64) -> Instant {
+        base + Duration::from_secs(secs)
+    }
+
+    #[test]
+    fn a_ring_keeps_the_last_fifty_lines_newest_first_and_counts_how_long_ago_by_the_clock_it_is_given() {
+        let base = Instant::now();
+        let mut ring = Ring::default();
+        // Each line is of a pane of its own, so that none is the same word twice.
+        for step in 0..60u64 {
+            ring.note(at(base, step), step as u32, "", FeedKind::Started, None, None).expect("news");
+        }
+        let events = ring.events(at(base, 100));
+        assert_eq!(events.len(), FEED_KEPT);
+        assert_eq!(events[0].pane, 59, "newest first");
+        assert_eq!(events[0].ago, 41);
+        assert_eq!(events.last().map(|event| (event.pane, event.ago)), Some((10, 90)), "the ten oldest are gone");
+        assert!(events.windows(2).all(|pair| pair[0].n > pair[1].n));
+        // The ring reads no clock: the age moves when the caller says so, and a clock that is behind says none.
+        assert_eq!(ring.events(at(base, 59))[0].ago, 0);
+        assert_eq!(ring.events(base)[0].ago, 0);
+    }
+
+    #[test]
+    fn the_same_word_twice_is_told_once_and_a_pane_that_worked_in_between_is_news_again() {
+        let base = Instant::now();
+        let mut ring = Ring::default();
+        let note = |ring: &mut Ring, secs: u64, kind: FeedKind, took: Option<u64>| {
+            ring.note(at(base, secs), 7, "builder", kind, took.map(Duration::from_secs), None)
+        };
+        assert!(note(&mut ring, 0, FeedKind::Started, None).is_some());
+        ring.working(7);
+        assert!(note(&mut ring, 10, FeedKind::Waiting, None).is_some());
+        assert!(note(&mut ring, 11, FeedKind::Waiting, None).is_none(), "asked twice in a row");
+        ring.working(7);
+        let finished = note(&mut ring, 250, FeedKind::Finished, Some(252)).expect("finished");
+        assert_eq!((finished.kind, finished.took), (FeedKind::Finished, Some(252)));
+        assert!(note(&mut ring, 251, FeedKind::Finished, None).is_none());
+        ring.working(7);
+        assert!(note(&mut ring, 400, FeedKind::Finished, Some(20)).is_some(), "a second turn that ends is a second line");
+        // Two ways of ending, the program and then the pane, are one line.
+        assert!(note(&mut ring, 500, FeedKind::Ended, None).is_some());
+        assert!(note(&mut ring, 501, FeedKind::Ended, None).is_none());
+        let kinds: Vec<FeedKind> = ring.events(at(base, 501)).iter().map(|event| event.kind).collect();
+        assert_eq!(kinds, [FeedKind::Ended, FeedKind::Finished, FeedKind::Finished, FeedKind::Waiting, FeedKind::Started]);
+        assert_eq!(ring.events(at(base, 501))[0].name, "builder");
+    }
+
+    #[test]
+    fn a_ring_does_not_remember_every_pane_there_ever_was() {
+        let base = Instant::now();
+        let mut ring = Ring::default();
+        for pane in 0..500u32 {
+            ring.note(at(base, u64::from(pane)), pane, "", FeedKind::Ended, None, None);
+            assert!(ring.standing.len() <= 2 * FEED_KEPT, "{} panes stand after {pane}", ring.standing.len());
+        }
+        // A pane that is long forgotten is news when it speaks again, which is what a number that a window gave once more is.
+        assert!(ring.note(at(base, 1000), 0, "", FeedKind::Ended, None, None).is_some());
+        // One that is still in the ring is not.
+        assert!(ring.note(at(base, 1001), 499, "", FeedKind::Ended, None, None).is_none());
+    }
+
+    #[test]
+    fn what_a_pane_asked_is_one_line_with_the_secrets_taken_out_and_cut_short() {
+        let base = Instant::now();
+        let mut ring = Ring::default();
+        let asked = "\n  Fetch https://me:hunter2@example.test/x now?\nsecond line";
+        let said = ring.note(at(base, 0), 3, "", FeedKind::Waiting, None, Some(asked)).and_then(|event| event.said).expect("it said something");
+        assert!(!said.contains("hunter2") && said.contains("Fetch https://me:"), "{said}");
+        assert!(!said.contains('\n') && !said.contains("second line"), "{said}");
+        let long = ring.note(at(base, 1), 4, "", FeedKind::Failed, None, Some(&"x".repeat(500))).and_then(|event| event.said).expect("long");
+        assert_eq!(long.chars().count(), FEED_SAID);
+        assert!(long.ends_with('\u{2026}'));
+        // Nothing but white space is nothing said.
+        assert_eq!(ring.note(at(base, 2), 5, "", FeedKind::Failed, None, Some("   \n ")).expect("failed").said, None);
+    }
+
+    #[test]
+    fn a_line_says_what_happened_in_the_words_of_the_feed_and_how_long_ago() {
+        assert_eq!(line_words(FeedKind::Started, None), "started");
+        assert_eq!(line_words(FeedKind::Finished, Some(252)), "finished in 4m");
+        assert_eq!(line_words(FeedKind::Finished, Some(45)), "finished in 45s");
+        assert_eq!(line_words(FeedKind::Finished, Some(7200)), "finished in 2h");
+        assert_eq!(line_words(FeedKind::Finished, Some(0)), "finished");
+        assert_eq!(line_words(FeedKind::Finished, None), "finished");
+        assert_eq!(line_words(FeedKind::Waiting, None), "waiting for you");
+        assert_eq!(line_words(FeedKind::Failed, Some(30)), "failed");
+        assert_eq!(line_words(FeedKind::Ended, None), "ended");
+        assert_eq!([0, 4, 5, 59, 60, 3599, 3600, 86_400].map(ago_words), ["now", "now", "5s", "59s", "1m", "59m", "1h", "1d"]);
+    }
+
+    #[test]
+    fn the_count_says_what_works_what_needs_the_person_what_failed_and_what_is_done() {
+        let count = |working, asking, failed, done| Count { working, asking, failed, done }.words();
+        assert_eq!(count(2, 1, 0, 0), "2 working, 1 needs you");
+        assert_eq!(count(1, 2, 0, 0), "1 working, 2 need you");
+        assert_eq!(count(0, 0, 1, 0), "1 failed");
+        assert_eq!(count(3, 1, 2, 4), "3 working, 1 needs you, 2 failed, 4 done");
+        assert_eq!(count(0, 0, 0, 3), "3 done");
+        assert_eq!(count(0, 0, 0, 0), "nothing running");
+        assert_eq!(Count { working: 2, asking: 1, failed: 0, done: 1 }.panes(), 4);
+        assert!(Feed::default().is_empty());
+        assert!(!Feed { count: Count { done: 1, ..Count::default() }, lines: Vec::new() }.is_empty());
+    }
+
+    #[test]
+    fn the_lines_of_a_feed_are_named_by_the_window_when_it_has_the_pane_and_by_the_line_when_it_has_not() {
+        let base = Instant::now();
+        let event = |n: u64, pane: u32, name: &str, kind: FeedKind, ago: u64, took: Option<u64>| FeedEvent {
+            n,
+            pane,
+            name: name.to_string(),
+            kind,
+            ago,
+            took,
+            said: (kind == FeedKind::Waiting).then(|| "Run the tests?".to_string()),
+        };
+        let mut told = Vec::new();
+        // Told as they happened, the ring asked for after, and the oldest of it twice: each line is kept once, newest first.
+        take_told(&mut told, vec![event(3, 9, "", FeedKind::Waiting, 0, None)], at(base, 1000));
+        take_told(
+            &mut told,
+            vec![event(3, 9, "", FeedKind::Waiting, 30, None), event(2, 9, "builder", FeedKind::Finished, 330, Some(252)), event(1, 4, "", FeedKind::Ended, 900, None)],
+            at(base, 1030),
+        );
+        assert_eq!(told.iter().map(|told| told.event.n).collect::<Vec<_>>(), [3, 2, 1]);
+        let shown = lines(&told, at(base, 1060), |pane| (pane == 9).then(|| "reviewer".to_string()), |pane| pane == 9);
+        assert_eq!(shown.len(), 3);
+        // The first was told as news at 1000; the second telling of it did not move it.
+        assert_eq!((shown[0].name.as_str(), shown[0].words.as_str(), shown[0].ago.as_str()), ("reviewer", "waiting for you", "1m"));
+        assert_eq!(shown[0].said.as_deref(), Some("Run the tests?"));
+        assert!(shown[0].there);
+        assert_eq!((shown[1].name.as_str(), shown[1].words.as_str(), shown[1].ago.as_str()), ("reviewer", "finished in 4m", "6m"));
+        // A pane that the window has not (it was closed) is called what the line says, or by its number, and cannot be opened.
+        assert_eq!((shown[2].name.as_str(), shown[2].words.as_str(), shown[2].there), ("agent 4", "ended", false));
+        let remembered = lines(&told[1..2], at(base, 1060), |_| None, |_| false);
+        assert_eq!(remembered[0].name, "builder");
+        // The ring that was told was cut at 50: so is what a window keeps.
+        let many: Vec<FeedEvent> = (10..80).map(|n| event(n, n as u32, "", FeedKind::Started, 0, None)).collect();
+        take_told(&mut told, many, at(base, 1100));
+        assert_eq!(told.len(), FEED_KEPT);
+        assert_eq!(told[0].event.n, 79);
     }
 
     fn sample_pane(

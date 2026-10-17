@@ -123,6 +123,8 @@ pub enum News {
     Refused(u32),
     /// The agent in a pane was marked as a manager, or the mark was taken away (from this window or another): what shows it is drawn again.
     Manager { pane: u32, on: bool },
+    /// The feed of a manager has a new line, or was told whole: what shows it is drawn again.
+    Feed(u32),
 }
 
 /// How the conversation with the server stands, for what shows it: the chip of the computer, and a banner over its panes.
@@ -510,6 +512,8 @@ struct Shared {
     /// The panes whose agent a person marked as a manager, as the server says (`PaneInfo::manager`, `Reply::Manager`): the mark is the
     /// person's word and the server keeps it, so that every window shows it.
     managers: Mutex<HashSet<u32>>,
+    /// What the panes that each manager started did lately, as the server told this window (`Reply::Feed`): newest first, at most 50.
+    feeds: Mutex<HashMap<u32, Vec<crate::manager::Told>>>,
     /// The pid of each pane's own program, as the server said it when this window first looked at the pane (`Reply::Info`):
     /// `panes` has it only for the panes that were there when the window connected.
     shell_pids: Mutex<HashMap<u32, u32>>,
@@ -662,10 +666,16 @@ impl Session {
                     .collect(),
             ),
             managers: Mutex::new(managers),
+            feeds: Mutex::new(HashMap::new()),
             shell_pids: Mutex::new(HashMap::new()),
             subagent_wakes: Mutex::new(Vec::new()),
         });
         Session::listen(&shared, open.reader)?;
+        // The managers that were there already: what their panes did is asked for, and told as it goes on from then.
+        let marked: Vec<u32> = lock(&shared.managers).iter().copied().collect();
+        for pane in marked {
+            ask_feed(&shared, pane);
+        }
         if let Some(Reach { pace: Pace::Far { quiet, answer }, .. }) = &shared.reach {
             watch(&shared, *quiet, *answer)?;
         }
@@ -784,12 +794,22 @@ impl Session {
         lock(&self.shared.managers).contains(&pane)
     }
 
+    /// What the panes that the manager in `pane` started did lately, newest first, as the server told it (the last 50, from the moment
+    /// the pane began to start others, not from the moment it was marked). Nothing for a pane that is no manager.
+    pub fn feed_of(&self, pane: u32) -> Vec<crate::manager::Told> {
+        lock(&self.shared.feeds).get(&pane).cloned().unwrap_or_default()
+    }
+
     /// Marks the agent in `pane` as a manager, or takes the mark away: known here at once, and told to the server, which tells the
     /// other windows. The mark changes nothing about the pane but what is shown of it.
     pub fn set_manager(&self, pane: u32, on: bool) {
         {
             let mut managers = lock(&self.shared.managers);
             if on { managers.insert(pane) } else { managers.remove(&pane) };
+        }
+        // The feed of a pane that is a manager is asked for when the server confirms the mark (it tells every window, this one too).
+        if !on {
+            lock(&self.shared.feeds).remove(&pane);
         }
         self.request(&Request::Manager { pane, on });
     }
@@ -1008,6 +1028,12 @@ fn send_on(shared: &Shared, frame: Vec<u8>, fate: Fate) -> bool {
     }
 }
 
+/// Asks the server for the feed of the manager in `pane`, which also has it tell this window each new line. Not kept for a link that
+/// is being mended: the feeds are asked for again when it is back (`resume`).
+fn ask_feed(shared: &Shared, pane: u32) {
+    send_on(shared, wire::control(&Request::Feed { pane }), Fate::Drop);
+}
+
 /// Tells every pane something.
 fn announce(shared: &Shared, event: impl Fn() -> Incoming) {
     let sinks: Vec<Arc<Sink>> = lock(&shared.sinks).values().cloned().collect();
@@ -1116,8 +1142,11 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
             }
         }
     }
-    // What the server says of the marks is what is true now: another window may have changed them while this one was away.
-    *lock(&shared.managers) = panes.iter().filter(|pane| pane.manager).map(|pane| pane.id).collect();
+    // What the server says of the marks is what is true now: another window may have changed them while this one was away. The lines
+    // of their feeds are asked for again below (what a server remembers of them is the same, or none, when it is another).
+    let managers: Vec<u32> = panes.iter().filter(|pane| pane.manager).map(|pane| pane.id).collect();
+    *lock(&shared.managers) = managers.iter().copied().collect();
+    lock(&shared.feeds).clear();
     *lock(&shared.pulse) = Pulse::now();
     let sinks: Vec<(u32, Arc<Sink>)> = lock(&shared.sinks)
         .iter()
@@ -1136,6 +1165,9 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     };
     if let Some(colors) = lock(&shared.palette).clone() {
         let _ = writer.send(wire::control(&Request::Palette { colors }));
+    }
+    for pane in managers {
+        let _ = writer.send(wire::control(&Request::Feed { pane }));
     }
     let started: HashSet<u32> = waiting.iter().filter_map(|message| message.starts).collect();
     for message in waiting {
@@ -1254,12 +1286,23 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     let mut managers = lock(&shared.managers);
                     if on { managers.insert(pane) } else { managers.remove(&pane) };
                 }
+                // A manager has a feed to ask for, as of when it began to start others; one that is not any more has none to keep.
+                if on {
+                    ask_feed(shared, pane);
+                } else {
+                    lock(&shared.feeds).remove(&pane);
+                }
                 bring_news(shared, News::Manager { pane, on });
+            }
+            Outgoing::Reply(Reply::Feed { pane, events }) => {
+                crate::manager::take_told(lock(&shared.feeds).entry(pane).or_default(), events, Instant::now());
+                bring_news(shared, News::Feed(pane));
             }
             Outgoing::Reply(Reply::Gone { pane }) => {
                 lock(&shared.parent_panes).retain(|&c, &mut p| c != pane && p != pane);
                 lock(&shared.subagent_wakes).retain(|w| w.child_pane != pane && w.parent_pane != pane);
                 lock(&shared.managers).remove(&pane);
+                lock(&shared.feeds).remove(&pane);
                 lock(&shared.shell_pids).remove(&pane);
                 crate::asked::clear_subagent_asks_for(pane);
                 crate::asked::clear_refusal(pane);
@@ -2387,6 +2430,47 @@ sleep 30
         server.say(&Reply::Manager { pane: 150, on: true });
         assert_eq!(news_within(&mut news, 1), vec![News::Manager { pane: 150, on: true }]);
         assert!(session.is_manager(150));
+    }
+
+    #[test]
+    fn the_feed_of_a_manager_is_asked_for_when_it_is_known_and_kept_by_line_newest_first_and_goes_with_the_mark() {
+        use crate::wire::{FeedEvent, FeedKind};
+        let line = |n: u64, pane: u32, kind: FeedKind, ago: u64| FeedEvent { n, pane, name: String::new(), kind, ago, took: None, said: None };
+        let server = fake(46);
+        let mut lead = info(160, Some("lead"));
+        lead.manager = true;
+        lock(&server.panes).extend([lead, info(161, None)]);
+        let session = server.session(Duration::from_secs(2));
+        let mut news = session.news();
+        // A manager that was there when the window came is asked about at once; a pane that is none is not.
+        let heard = server.heard_within(Duration::from_millis(400));
+        assert!(heard.contains(&Heard::Request(0, Request::Feed { pane: 160 })), "{heard:?}");
+        assert!(!heard.contains(&Heard::Request(0, Request::Feed { pane: 161 })), "{heard:?}");
+        assert!(session.feed_of(160).is_empty());
+        // The ring comes whole, newest first; then the one line that is new, and a line that was told twice is kept once.
+        server.say(&Reply::Feed { pane: 160, events: vec![line(2, 162, FeedKind::Waiting, 5), line(1, 162, FeedKind::Started, 60)] });
+        assert_eq!(news_within(&mut news, 1), vec![News::Feed(160)]);
+        server.say(&Reply::Feed { pane: 160, events: vec![line(3, 162, FeedKind::Finished, 0)] });
+        server.say(&Reply::Feed { pane: 160, events: vec![line(3, 162, FeedKind::Finished, 0)] });
+        assert_eq!(news_within(&mut news, 2), vec![News::Feed(160), News::Feed(160)]);
+        let kept = session.feed_of(160);
+        assert_eq!(kept.iter().map(|told| (told.event.n, told.event.kind)).collect::<Vec<_>>(), [(3, FeedKind::Finished), (2, FeedKind::Waiting), (1, FeedKind::Started)]);
+        assert!(kept[0].at > kept[2].at, "the newest happened last by this computer's clock too");
+        assert!(session.feed_of(161).is_empty());
+        // The mark taken away by another window: the lines go, and they are asked for again when it is marked again.
+        server.say(&Reply::Manager { pane: 160, on: false });
+        assert_eq!(news_within(&mut news, 1), vec![News::Manager { pane: 160, on: false }]);
+        assert!(session.feed_of(160).is_empty());
+        server.say(&Reply::Manager { pane: 160, on: true });
+        assert_eq!(news_within(&mut news, 1), vec![News::Manager { pane: 160, on: true }]);
+        let heard = server.heard_within(Duration::from_millis(400));
+        assert!(heard.contains(&Heard::Request(0, Request::Feed { pane: 160 })), "{heard:?}");
+        // A pane that goes takes its feed with it.
+        server.say(&Reply::Feed { pane: 160, events: vec![line(4, 162, FeedKind::Ended, 0)] });
+        assert_eq!(news_within(&mut news, 1), vec![News::Feed(160)]);
+        server.say(&Reply::Gone { pane: 160 });
+        assert_eq!(news_within(&mut news, 1), vec![News::Gone(160)]);
+        assert!(session.feed_of(160).is_empty());
     }
 
     #[test]
