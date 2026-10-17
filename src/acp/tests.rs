@@ -3143,13 +3143,11 @@ fn the_title_an_agent_gives_its_session_is_the_title_of_the_pane_unless_the_owne
     let said = &talk.screen[before..];
     assert_eq!((said.matches('\x1b').count(), said.matches('\x07').count()), (1, 1), "{said:?}");
     assert_eq!(titles_of(said), ["bad title of two lines"]);
-    // The owner named it: it is not the agent's to rename. Where there is no chat it is not told either.
-    for options in [Options { name: Some("mine".into()), ..chatty() }, options(true)] {
-        let mut talk = Talk::new(options);
-        talk.up();
-        talk.update(titled(json!("Fix the build")));
-        assert!(titles_of(&talk.screen).is_empty(), "{:?}", talk.screen);
-    }
+    // Where there is no chat it is not told.
+    let mut talk = Talk::new(options(true));
+    talk.up();
+    talk.update(titled(json!("Fix the build")));
+    assert!(titles_of(&talk.screen).is_empty(), "{:?}", talk.screen);
 }
 
 // ---- Cursio's tools, for the agent of a chat
@@ -5427,4 +5425,94 @@ fn pi_acp_session_new_synthesizes_a_mode_setting_from_legacy_thinking_modes() {
     assert_eq!(asked["params"], json!({"sessionId": "pi-s1", "configId": "thought_level", "value": "high"}));
     assert_eq!(picked(&talk.heard(), "thought_level"), "high");
 }
+
+#[test]
+fn session_info_update_with_name_flag_reaches_the_window_without_overwriting_who() {
+    let mut talk = Talk::new(Options { name: Some("omp".into()), ..chatty() });
+    talk.up();
+    let mut log = chat::ChatLog::default();
+    for ev in talk.heard() {
+        log.apply(ev);
+    }
+    assert_eq!(log.who, "omp");
+    assert_eq!(log.title, None);
+
+    talk.update(titled(json!("Fix login race")));
+    for ev in talk.heard() {
+        log.apply(ev);
+    }
+    assert_eq!(titles_of(&talk.screen), ["Fix login race"]);
+    assert_eq!(log.title.as_deref(), Some("Fix login race"));
+    assert_eq!(log.who, "omp", "the agent product identity stays omp");
+    assert_eq!(talk.told.last().and_then(|t| t.task.as_deref()), Some("Fix login race"));
+
+    // A window that connects later also learns the session title.
+    talk.says(chat::Input::Resend);
+    let mut late = chat::ChatLog::default();
+    for ev in talk.heard() {
+        late.apply(ev);
+    }
+    assert_eq!(late.title.as_deref(), Some("Fix login race"));
+    assert_eq!(late.who, "omp");
+}
+
+#[test]
+fn compact_turn_status_replies_become_quiet_notes_instead_of_assistant_bubbles() {
+    let mut talk = Talk::new(Options { name: Some("omp".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+
+    // 1. "Compaction failed: Nothing to compact" -> non-error Note ("Nothing to compact yet", bad: false)
+    talk.says(chat::Input::Say { text: "/compact".into(), files: vec![] });
+    let id = last_id(&talk);
+    talk.heard();
+    talk.update(said("Compaction failed: Nothing to compact"));
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+    let events = talk.heard();
+    assert!(!events.iter().any(|ev| matches!(ev, chat::Event::Said { .. })), "{events:?}");
+    assert!(
+        events.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: false } if text == "Nothing to compact yet")),
+        "{events:?}"
+    );
+
+    // 2. "Compaction failed: Already compacted" -> non-error Note ("Already compacted", bad: false)
+    talk.says(chat::Input::Say { text: "/compact focus on auth".into(), files: vec![] });
+    let id = last_id(&talk);
+    talk.heard();
+    talk.update(said("Compaction failed: Already compacted"));
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+    let events = talk.heard();
+    assert!(!events.iter().any(|ev| matches!(ev, chat::Event::Said { .. })), "{events:?}");
+    assert!(
+        events.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: false } if text == "Already compacted")),
+        "{events:?}"
+    );
+
+    // 3. "Context compacted." -> non-error Note ("Context compacted.", bad: false)
+    talk.says(chat::Input::Say { text: "/compact".into(), files: vec![] });
+    let id = last_id(&talk);
+    talk.heard();
+    talk.update(said("Context compacted."));
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+    let events = talk.heard();
+    assert!(!events.iter().any(|ev| matches!(ev, chat::Event::Said { .. })), "{events:?}");
+    assert!(
+        events.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: false } if text == "Context compacted.")),
+        "{events:?}"
+    );
+
+    // 4. Real compaction failure -> error Note (bad: true)
+    talk.says(chat::Input::Say { text: "/compact".into(), files: vec![] });
+    let id = last_id(&talk);
+    talk.heard();
+    talk.update(said("Compaction failed: Rate limit exceeded"));
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+    let events = talk.heard();
+    assert!(!events.iter().any(|ev| matches!(ev, chat::Event::Said { .. })), "{events:?}");
+    assert!(
+        events.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: true } if text.contains("Rate limit exceeded"))),
+        "{events:?}"
+    );
+}
+
 

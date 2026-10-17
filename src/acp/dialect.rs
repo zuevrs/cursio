@@ -1274,6 +1274,39 @@ pub(super) fn signed_out(failure: &Failure) -> bool {
             .is_some_and(|details| SIGNED_OUT.iter().any(|prefix| details.starts_with(prefix)))
 }
 
+/// Whether a prompt asks the agent to compact the session (`/compact` or `/compact ...`).
+pub(super) fn is_compact_prompt(text: &str) -> bool {
+    let trimmed = text.trim();
+    trimmed == "/compact"
+        || trimmed
+            .strip_prefix("/compact")
+            .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+}
+
+/// Classifies a short single-line `/compact` status reply into a quiet `chat::Event::Note` `(text, bad)`.
+pub(super) fn compaction_note(text: &str) -> Option<(String, bool)> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed.contains('\n') {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("nothing to compact") {
+        return Some(("Nothing to compact yet".to_string(), false));
+    }
+    if lower.contains("already compacted") {
+        return Some(("Already compacted".to_string(), false));
+    }
+    if lower.starts_with("compaction failed") {
+        return Some((trimmed.to_string(), true));
+    }
+    if matches!(lower.as_str(), "context compacted." | "context compacted" | "compacted." | "compacted")
+        || lower.starts_with("compacted:")
+    {
+        return Some((trimmed.to_string(), false));
+    }
+    None
+}
+
 /// Whether a tool call or update names a todo / plan tool (`todo`, `todo_write`, `todowrite`, `update_todos`, `update_plan`).
 pub(super) fn is_todo_call(title: &str, update: &Value) -> bool {
     if let Some(name) = tool_name_of(update)
