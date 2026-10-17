@@ -685,9 +685,9 @@ pub struct CommandParams {
 }
 
 /// `open` request parameters sent from host to plugin (`[[openers]]`): which opener of the plugin, and the file's path. The request
-/// never holds the file: a plugin is a program with the person's own rights and reads the file itself, of whatever size (Cursio reads
-/// nothing of it in the plugin's name; a file over 8 MiB is not read for the peek's own `Source` side either). `pane` is the pane in
-/// front when the person chose it.
+/// never holds the file's bytes, whatever its size: a plugin is a program with the person's own rights and reads the file itself. So a
+/// file of more than 8 MiB is not read by Cursio in the plugin's name either: the plugin gets the PATH, as it does for every file.
+/// `pane` is the pane in front when the person chose it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpenParams {
     pub id: String,

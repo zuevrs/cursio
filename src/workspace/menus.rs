@@ -193,11 +193,18 @@ impl Workspace {
         let far = self.far.is_some();
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let items = Self::files_menu_items(dir, far, mark.is_some(), &agent);
+        // What running plugins offer to open the file with: a line each, `Open with NAME`, before the ones that copy its path.
+        let openers = if dir { Vec::new() } else { plugins::openers_for(&self.plugins, &path.to_string_lossy()) };
         let popup = PopupMenu::build(window, cx, {
             let path = path.clone();
             move |mut menu, _, _| {
                 menu = menu.min_w(px(252.0));
                 for (label, key, what) in items {
+                    if key == "copy" {
+                        for line in plugins::open_with_items(&openers, &this, &path, theme) {
+                            menu = menu.item(line);
+                        }
+                    }
                     let (this, path) = (this.clone(), path.clone());
                     menu = menu.item(
                         PopupMenuItem::element(move |_, _| {
