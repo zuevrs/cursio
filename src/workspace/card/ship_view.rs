@@ -315,7 +315,7 @@ impl Workspace {
         let tint = match (entry.group, kind) {
             (Group::Conflicts, _) | (_, Some(Kind::Deleted)) => theme.danger,
             (Group::Untracked, _) | (_, Some(Kind::Added)) => theme.ok,
-            (_, Some(Kind::Renamed | Kind::Copied)) => theme.accent,
+            (_, Some(Kind::Renamed | Kind::Copied)) => theme.text_dim,
             _ => theme.warn,
         };
         let plain = entry.file.path.trim_end_matches('/');
@@ -483,7 +483,7 @@ impl Workspace {
                             .bg(design::selected(&theme, Tone::Raised))
                             .text_size(px(10.0))
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .text_color(theme.accent)
+                            .text_color(theme.text_dim)
                             .child(notes.to_string()),
                     )
                 })

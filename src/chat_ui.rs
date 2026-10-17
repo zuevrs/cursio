@@ -4033,7 +4033,7 @@ impl ChatView {
         } else if goal.is_done() {
             theme.done
         } else {
-            legible(theme.accent, theme)
+            theme.text_dim
         };
         let toggle_btn = if goal.is_paused() {
             let v = view.clone();
@@ -7453,7 +7453,7 @@ fn new_line_row(theme: Theme) -> AnyElement {
                     .text_size(px(META))
                     .font_weight(FontWeight::MEDIUM)
                     .line_height(relative(1.0))
-                    .text_color(theme.accent)
+                    .text_color(theme.text_dim)
                     .child("New"),
             )
             .child(div().flex_1().min_w_0().child(design::divider(&theme, Tone::Raised))),
@@ -9654,7 +9654,7 @@ fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString,
             }
             let (mark, text, mut color, fill, sign) = match line {
                 Detail::Output(text) => ("\u{2502}", text.clone(), dim, None, dim),
-                Detail::File(path) => ("~", path.clone(), theme.accent, None, theme.accent),
+                Detail::File(path) => ("~", path.clone(), theme.text, None, dim),
                 Detail::Added(text) => ("+", text.clone(), theme.text, Some(mix(well, theme.ok, 0.16)), theme.ok),
                 Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(mix(well, theme.danger, 0.16)), theme.danger),
                 Detail::Same(text) => (" ", text.clone(), dim, None, dim),

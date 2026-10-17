@@ -650,7 +650,7 @@ impl SettingsView {
                         ),
                     )
                     .when(default, |line| {
-                        line.child(div().flex_none().text_size(px(11.5)).text_color(theme.accent).child("default"))
+                        line.child(div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child("default"))
                     })
                     .when(entry.own, |line| line.child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child("yours"))),
                 {
@@ -672,7 +672,7 @@ impl SettingsView {
                 let chip_tone = match active.as_ref().map(|info| info.status) {
                     Some(crate::accounts::QuotaStatus::Exhausted { .. }) => theme.danger,
                     Some(crate::accounts::QuotaStatus::Warning) => theme.warn,
-                    Some(crate::accounts::QuotaStatus::Ok) => theme.accent,
+                    Some(crate::accounts::QuotaStatus::Ok) => theme.ok,
                     None => theme.text_dim,
                 };
                 let probe_name = format!("account-switch-{slug}");

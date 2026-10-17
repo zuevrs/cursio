@@ -2690,7 +2690,7 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .text_color(if said.is_some() {
-                        if is_info_notice { theme.accent } else { theme.danger }
+                        if is_info_notice { theme.text_dim } else { theme.danger }
                     } else {
                         theme.text_faint
                     })

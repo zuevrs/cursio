@@ -748,7 +748,7 @@ pub fn key_well(id: impl Into<ElementId>, theme: &Theme, recording: bool, on: bo
         .text_size(px(13.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(if recording {
-            theme.accent
+            theme.text
         } else if !on {
             theme.text_faint
         } else {

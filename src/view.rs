@@ -1251,7 +1251,7 @@ impl TerminalView {
                 .when(here, |row| row.bg(design::selected(&theme, Tone::Floating)))
                 .when(!here, |row| row.hover(|style| style.bg(theme.pill_hover)))
                 .on_mouse_down(MouseButton::Left, click(ask.pick(at)))
-                .child(div().flex_none().w(px(16.0)).text_color(if here { theme.accent } else { theme.text_faint }).child(marker))
+                .child(div().flex_none().w(px(16.0)).text_color(if here { theme.text } else { theme.text_faint }).child(marker))
                 .child(
                     div()
                         .flex_1()
@@ -1264,7 +1264,7 @@ impl TerminalView {
                                 .gap(px(8.0))
                                 .child(SharedString::from(option.label.clone()))
                                 .when_some(option.mark.clone(), |line, mark| {
-                                    line.child(div().text_size(px(11.5)).text_color(theme.accent).child(SharedString::from(mark)))
+                                    line.child(div().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(mark)))
                                 }),
                         )
                         .when_some(option.detail.clone(), |col, detail| {

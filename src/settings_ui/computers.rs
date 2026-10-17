@@ -775,7 +775,7 @@ impl SettingsView {
                 let (word, color, why) = match (&state, on) {
                     (_, false) => ("off".to_string(), theme.text_faint, None),
                     (None, true) => ("starts when the computer is open".to_string(), theme.text_dim, None),
-                    (Some(forward::State::Listening), _) => ("listening".to_string(), theme.accent, None),
+                    (Some(forward::State::Listening), _) => ("listening".to_string(), theme.ok, None),
                     (Some(forward::State::Starting), _) => ("starting\u{2026}".to_string(), theme.text_dim, None),
                     (Some(forward::State::Lost(why)), _) => ("lost, trying again".to_string(), theme.warn, Some(why.clone())),
                     (Some(state), _) => (state.word().to_string(), theme.danger, state.why().map(str::to_string)),
