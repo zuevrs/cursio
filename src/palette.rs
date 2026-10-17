@@ -856,6 +856,8 @@ pub enum Choice {
     PluginCommand { plugin: String, command: String },
     /// A panel that a running plugin declares: opened as a tab at the right of the panes.
     PluginPanel { plugin: String, panel: String },
+    /// Open the sheet of omp's settings over the thread of omp in front (what `/settings` does there).
+    ThreadSettings,
 }
 
 impl Choice {
@@ -870,7 +872,8 @@ impl Choice {
             | Choice::TmuxDetach
             | Choice::Family { .. }
             | Choice::PluginCommand { .. }
-            | Choice::PluginPanel { .. } => Kind::Command,
+            | Choice::PluginPanel { .. }
+            | Choice::ThreadSettings => Kind::Command,
             Choice::Tab(_) => Kind::Tab,
             Choice::Machine(_) | Choice::SshHost(_) => Kind::Computer,
             Choice::Setup(_) | Choice::Rig { .. } => Kind::Setup,
@@ -1150,6 +1153,21 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: None,
+        }
+    }
+
+    /// The settings of omp, in the thread of omp in front: the window offers it where the pane in front is such a thread and nowhere else.
+    /// What ⇧↵ copies is the word that opens the same sheet from the field of the thread.
+    pub fn thread_settings() -> Entry {
+        Entry {
+            choice: Choice::ThreadSettings,
+            title: "Thread Settings".to_string(),
+            detail: Some("omp's settings, in this thread".to_string()),
+            keywords: "thread settings omp config preferences options configure /settings".to_string(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: Some("/settings".to_string()),
         }
     }
 
@@ -2215,6 +2233,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::PluginCommand { plugin, command } => return format!("palette-plugin-{plugin}-{command}"),
         // `ctl palette-plugin-panel-stand-main`: the way to a plugin's tab.
         Choice::PluginPanel { plugin, panel } => return format!("palette-plugin-panel-{plugin}-{panel}"),
+        // `ctl palette-thread-settings`: not counted among the commands either.
+        Choice::ThreadSettings => return "palette-thread-settings".to_string(),
         other => other.kind().map_or("row", Kind::slug),
     };
     let place = counts.entry(kind).or_insert(0);
@@ -2412,6 +2432,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Rig { .. } | Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
         Choice::Family { .. } => assets::GIT_BRANCH,
         Choice::PluginCommand { .. } | Choice::PluginPanel { .. } => assets::ZAP,
+        Choice::ThreadSettings => assets::SETTINGS,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
         Choice::Setup(_) => assets::ZAP,
         Choice::Project(_) => assets::FOLDER,
@@ -3626,6 +3647,25 @@ mod tests {
         assert_eq!(probe_name(&up.choice, &mut counts), "palette-family-parent");
         assert_eq!(probe_name(&down.choice, &mut counts), "palette-family-started");
         assert!(counts.is_empty());
+    }
+
+    #[test]
+    fn the_settings_of_omp_are_a_command_row_that_copies_the_word_that_opens_them_and_is_found_by_its_words() {
+        let row = Entry::thread_settings();
+        assert_eq!((row.title.as_str(), row.detail.as_deref(), row.copy.as_deref()), ("Thread Settings", Some("omp's settings, in this thread"), Some("/settings")));
+        assert_eq!(row.choice, Choice::ThreadSettings);
+        assert_eq!(row.choice.kind().map(Kind::heading), Some("Commands"));
+        assert_eq!(icon_for(&row.choice), assets::SETTINGS);
+        assert_eq!(row.choice.key(), None, "it depends on the pane in front, so it is not remembered");
+        for word in ["omp", "thread", "settings", "config"] {
+            assert!(row.keywords.contains(word), "{word}");
+        }
+        // Its name for scripts is its own, and the commands' places stay as they were.
+        let mut counts = HashMap::new();
+        assert_eq!(probe_name(&row.choice, &mut counts), "palette-thread-settings");
+        assert!(counts.is_empty());
+        assert_eq!(rank(&[row.clone()], "thread set").len(), 1, "typing its words finds it");
+        assert_eq!(rank(&[row], "thread zzz").len(), 0, "and typing others does not");
     }
 
     // ---- the forms of an agent ----

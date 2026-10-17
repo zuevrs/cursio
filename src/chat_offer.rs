@@ -121,6 +121,8 @@ pub enum Offer {
     Symbol(Symbol),
     Skill(Skill),
     Hint(Hint),
+    /// omp's settings, in this window: `/settings` in a thread of omp opens the sheet of them and is not said to the agent.
+    OmpSettings,
 }
 
 /// A path as a mention: `@name` ends at a space, so a path that has one is put in quotes after the `@`.
@@ -140,6 +142,7 @@ impl Offer {
             Offer::Symbol(symbol) => format!("@symbol:{} ", symbol.name),
             Offer::Skill(skill) => format!("/{} ", skill.name),
             Offer::Hint(hint) => format!("@{}", hint.word),
+            Offer::OmpSettings => "/settings ".to_string(),
         }
     }
 
@@ -154,6 +157,7 @@ impl Offer {
             Offer::Symbol(symbol) => symbol.name.clone(),
             Offer::Skill(skill) => format!("/{}", skill.name),
             Offer::Hint(hint) => format!("@{}", hint.word),
+            Offer::OmpSettings => "/settings".to_string(),
         }
     }
 
@@ -174,6 +178,7 @@ impl Offer {
             Offer::Symbol(symbol) => format!("{} \u{b7} {}:{}", symbol.kind, symbol.path, symbol.line),
             Offer::Skill(skill) => skill.about.clone(),
             Offer::Hint(hint) => hint.about.to_string(),
+            Offer::OmpSettings => OMP_SETTINGS_ABOUT.to_string(),
         }
     }
 
@@ -227,12 +232,36 @@ pub fn slash(list: &[Command], skills: &[Skill], typed: &str, most: usize) -> Ve
     found.into_iter().take(most).map(|(_, _, offer)| offer).collect()
 }
 
+/// What the row of omp's settings says of itself.
+const OMP_SETTINGS_ABOUT: &str = "Open omp's settings, in this thread";
+
+/// The row of omp's settings among the rows of a `/` that begins a message in a thread of omp. It stands where the word goes with
+/// `settings` as the commands do (before the first row that goes with the word no better), and a command of the agent that is
+/// also called `settings` is not offered beside it: the window's is the one that opens, and it is the one that is not said to the agent.
+pub fn with_omp_settings(mut rows: Vec<Offer>, typed: &str, most: usize) -> Vec<Offer> {
+    let typed = typed.to_lowercase();
+    rows.retain(|row| !matches!(row, Offer::Command(command) if command.name.eq_ignore_ascii_case("settings")));
+    let Some(own) = rank_of(&typed, "settings", OMP_SETTINGS_ABOUT) else {
+        return rows;
+    };
+    let rank = |offer: &Offer| match offer {
+        Offer::Command(command) => rank_of(&typed, &command.name, &command.about),
+        Offer::Skill(skill) => rank_of(&typed, &skill.name, &skill.about),
+        _ => None,
+    };
+    let at = rows.iter().position(|row| rank(row).is_some_and(|rank| rank >= own)).unwrap_or(rows.len());
+    rows.insert(at, Offer::OmpSettings);
+    rows.truncate(most);
+    rows
+}
+
 /// Whether what is typed is already the whole of the one command that is offered, so that there is nothing left to
 /// complete, and Enter is for sending it. A skill of another agent is not: choosing it is what puts its file along with the message.
 pub fn is_all_typed(rows: &[Offer], word: &str) -> bool {
     match rows {
         [only @ Offer::Command(_)] => only.text().trim_end() == word,
         [only @ Offer::Skill(skill)] => !skill.foreign && only.text().trim_end() == word,
+        [only @ Offer::OmpSettings] => only.text().trim_end() == word,
         _ => false,
     }
 }
@@ -467,6 +496,48 @@ mod tests {
         // A file that is typed in full is still put on the message, which is what choosing it does.
         assert!(!is_all_typed(&[Offer::File("a.md".into())], "@a.md"));
         assert!(!is_all_typed(&[], "/init"));
+    }
+
+    #[test]
+    fn the_row_of_omp_settings_says_what_it_opens_and_is_typed_in_full_as_a_command_is() {
+        let row = Offer::OmpSettings;
+        assert_eq!((row.text().as_str(), row.title().as_str()), ("/settings ", "/settings"));
+        assert_eq!(row.note(), "Open omp's settings, in this thread");
+        assert_eq!(row.badge(), None);
+        assert!(is_all_typed(&[Offer::OmpSettings], "/settings"), "Enter is for sending it, and sending it opens the sheet");
+        assert!(!is_all_typed(&[Offer::OmpSettings], "/sett"));
+        assert!(!is_all_typed(&[Offer::OmpSettings, Offer::Command(command("setup", "", None))], "/settings"));
+    }
+
+    #[test]
+    fn the_row_of_omp_settings_stands_where_the_word_goes_with_settings_and_takes_the_place_of_omps_own() {
+        let list = vec![
+            command("init", "Set up a project", None),
+            command("settings", "Open settings menu", None),
+            command("setup", "", None),
+            command("compact", "Free up room", None),
+        ];
+        let titles = |typed: &str, most: usize| -> Vec<String> { with_omp_settings(slash(&list, &[], typed, 8), typed, most).iter().map(Offer::title).collect() };
+        // Nothing typed: it is the first, and omp's command of the same name is not listed beside it.
+        assert_eq!(titles("", 8), ["/settings", "/init", "/setup", "/compact"]);
+        assert_eq!(titles("set", 8), ["/settings", "/setup", "/init"]);
+        assert_eq!(titles("SETT", 8), ["/settings"]);
+        // Typed in full it is alone, so that Enter sends it.
+        assert_eq!(titles("settings", 8), ["/settings"]);
+        // A word that is only in the middle of its name.
+        assert_eq!(titles("ting", 8), ["/settings"]);
+        // A word that has nothing to do with it leaves the rows as they were.
+        assert_eq!(titles("comp", 8), ["/compact"]);
+        assert_eq!(titles("zzz", 8), Vec::<String>::new());
+        // It does not push the list past the most that are shown.
+        assert_eq!(titles("", 2), ["/settings", "/init"]);
+    }
+
+    #[test]
+    fn a_command_that_has_just_the_name_that_was_typed_is_before_the_row_of_omp_settings() {
+        let list = vec![command("set", "", None), command("settle", "", None)];
+        let rows = with_omp_settings(slash(&list, &[], "set", 8), "set", 8);
+        assert_eq!(rows.iter().map(Offer::title).collect::<Vec<_>>(), ["/set", "/settings", "/settle"]);
     }
 
     #[test]
