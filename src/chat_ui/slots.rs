@@ -181,7 +181,7 @@ impl Entry {
     }
 
     /// Where it stands in the bar.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn slot(&self) -> Slot {
         self.slot
     }
