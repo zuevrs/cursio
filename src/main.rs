@@ -179,6 +179,8 @@ mod panel;
 #[cfg(feature = "gui")]
 mod probe;
 #[cfg(feature = "gui")]
+mod quick_entry;
+#[cfg(feature = "gui")]
 mod rail;
 #[cfg(feature = "gui")]
 mod rail_ui;
