@@ -985,20 +985,47 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
         server.handle_plugin_call(plugin_id, call)
     }
 
+    fn pane_ancestors(&self, pane: u32) -> Vec<u32> {
+        let Some(server) = self.server.upgrade() else {
+            return Vec::new();
+        };
+        let panes = lock(&server.panes);
+        let mut out = Vec::new();
+        let mut cur = panes.get(&pane).and_then(|p| p.parent_pane);
+        while let Some(pid) = cur {
+            if out.contains(&pid) {
+                break;
+            }
+            out.push(pid);
+            cur = panes.get(&pid).and_then(|p| p.parent_pane);
+        }
+        out
+    }
+
     fn broadcast_plugins(&self, plugins: Vec<crate::plugin_proto::PluginSummary>) {
         if let Some(server) = self.server.upgrade() {
-            server.tell_everyone(&Reply::Plugins { plugins });
+            let frame = Arc::new(wire::control(&Reply::Plugins { plugins }));
+            for client in lock(&server.clients).clone() {
+                if client.outside {
+                    client.send(frame.clone());
+                }
+            }
         }
     }
 
     fn broadcast_toast(&self, plugin: String, level: String, title: String, sub: Option<String>) {
         if let Some(server) = self.server.upgrade() {
-            server.tell_everyone(&Reply::PluginToast {
+            let frame = Arc::new(wire::control(&Reply::PluginToast {
                 plugin,
                 level,
                 title,
                 sub,
-            });
+            }));
+            for client in lock(&server.clients).clone() {
+                if client.outside {
+                    client.send(frame.clone());
+                }
+            }
         }
     }
 
@@ -3146,7 +3173,7 @@ impl Server {
                 client.reply(&Reply::Plugins { plugins });
             }
             Request::PluginSetEnabled { id, enabled, from_pane } => {
-                let via = if self.standalone { "cli" } else { "gui" };
+                let via = if client.outside { "window" } else { "cli" };
                 match self.plugin_host().set_enabled(&id, enabled, from_pane, via) {
                     Ok(plugins) => client.reply(&Reply::Plugins { plugins }),
                     Err(message) => client.reply(&Reply::Error { pane: None, message }),
@@ -4027,6 +4054,9 @@ fn start_daemon() -> std::io::Result<()> {
         .stdout(Stdio::from(log.try_clone()?))
         .stderr(Stdio::from(log))
         .env_remove("CURSIO_SCRIPT");
+    if crate::plugin_host::is_safe_mode() {
+        command.env("CURSIO_SAFE", "1");
+    }
     // Its own session: closing the window's terminal or logging the window
     // out of anything must not reach it.
     // SAFETY: setsid and the signal mask are async-signal-safe.

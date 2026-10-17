@@ -3,6 +3,8 @@
 //! Shared between the session-server plugin supervisor (`plugin_host`), the daemon wire protocol (`wire`),
 //! and the `cursio plugin` CLI (`plugin_cmd`).
 
+#![allow(dead_code)]
+
 use crate::manager::ManagerRoster;
 use crate::wire::{PaneExplain, PaneInfo};
 use serde::{Deserialize, Serialize};

@@ -53,6 +53,7 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
        cursio rig up|down|ps [NAME]
                               agents started together (the [[rig]] tables of the
                               config file)
+       cursio plugin list|enable|disable|reload|logs|doctor [ID] [--json] [-n N] [--machine NAME] (cursio plugin --help)
        cursio ... --machine NAME
                               any of the above, about another computer's panes
 ";
@@ -111,6 +112,9 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 ## 7. Remote Machines (`--machine`, `machine update`)
 - Pass `--machine <name>` to any command above to target a remote SSH host configured in `~/.config/cursio/config.toml`.
 - `cursio machine update <name> [--json]`: Compare local and remote `CURSIO_BUILD` / architecture and atomically stream and switch `~/.cursio/bin/cursio` on the remote host.
+
+## 8. Plugins (`plugin`)
+- `cursio plugin list [--json]` / `cursio plugin reload <id>` / `cursio plugin logs <id> [-n <lines>]` / `cursio plugin disable <id>` / `cursio plugin doctor [--json]`: Inspect, reload, read logs of, disable, and diagnose plugins in `~/.config/cursio/plugins/<id>`. Only a person outside an agent pane can turn a plugin on (`cursio plugin enable <id>` in their own terminal or Settings -> Plugins in the window).
 ";
 
 pub fn skill_markdown() -> &'static str {
