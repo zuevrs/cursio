@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 #[serde(rename_all = "lowercase")]
 pub enum ThinkingLevel {
     Off,
+    Auto,
     Minimal,
     Low,
     Medium,
@@ -39,6 +40,7 @@ impl ThinkingLevel {
     pub fn as_str(self) -> &'static str {
         match self {
             ThinkingLevel::Off => "off",
+            ThinkingLevel::Auto => "auto",
             ThinkingLevel::Minimal => "minimal",
             ThinkingLevel::Low => "low",
             ThinkingLevel::Medium => "medium",
@@ -50,6 +52,7 @@ impl ThinkingLevel {
     pub fn label(self) -> &'static str {
         match self {
             ThinkingLevel::Off => "Off",
+            ThinkingLevel::Auto => "Auto",
             ThinkingLevel::Minimal => "minimal",
             ThinkingLevel::Low => "low",
             ThinkingLevel::Medium => "medium",
@@ -61,6 +64,7 @@ impl ThinkingLevel {
     pub fn parse(word: &str) -> Option<ThinkingLevel> {
         match word.trim().to_ascii_lowercase().as_str() {
             "off" => Some(ThinkingLevel::Off),
+            "auto" => Some(ThinkingLevel::Auto),
             "minimal" => Some(ThinkingLevel::Minimal),
             "low" => Some(ThinkingLevel::Low),
             "medium" => Some(ThinkingLevel::Medium),
@@ -157,6 +161,25 @@ impl ImageContent {
     }
 }
 
+/// Serializes `SetSubagentSubscription.enabled` as `"events"` or `"off"` on the wire.
+fn serialize_subagent_subscription_level<S: serde::Serializer>(enabled: &bool, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(if *enabled { "events" } else { "off" })
+}
+
+/// Deserializes `SetSubagentSubscription` from either `"level": "events"|"progress"|"lifecycle"|"off"` or `"enabled": bool`.
+fn deserialize_subagent_subscription_level<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    let val = Value::deserialize(deserializer)?;
+    match &val {
+        Value::Bool(b) => Ok(*b),
+        Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
+            "events" | "progress" | "lifecycle" | "on" | "true" => Ok(true),
+            "off" | "none" | "false" => Ok(false),
+            other => Err(serde::de::Error::custom(format!("invalid subagent subscription level: {other}"))),
+        },
+        _ => Err(serde::de::Error::custom("expected string or boolean for subagent subscription level")),
+    }
+}
+
 /// Every command accepted by `omp --mode rpc` on stdin.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -207,7 +230,7 @@ pub enum RpcCommand {
         #[serde(rename = "customInstructions", default, skip_serializing_if = "Option::is_none")]
         custom_instructions: Option<String>,
     },
-    #[serde(alias = "set_auto_compaction")]
+    #[serde(rename = "set_auto_compaction", alias = "set_auto_compact")]
     SetAutoCompact {
         enabled: bool,
     },
@@ -227,7 +250,7 @@ pub enum RpcCommand {
         #[serde(rename = "entryId")]
         entry_id: String,
     },
-    #[serde(alias = "get_branch_messages")]
+    #[serde(rename = "get_branch_messages", alias = "get_fork_messages")]
     GetForkMessages,
     SwitchSession {
         #[serde(rename = "sessionPath")]
@@ -243,6 +266,12 @@ pub enum RpcCommand {
     GetMessages,
     GetAvailableCommands,
     SetSubagentSubscription {
+        #[serde(
+            rename = "level",
+            alias = "enabled",
+            serialize_with = "serialize_subagent_subscription_level",
+            deserialize_with = "deserialize_subagent_subscription_level"
+        )]
         enabled: bool,
     },
     RemoveQueuedMessage {
@@ -298,14 +327,14 @@ impl RpcCommand {
             RpcCommand::SetSteeringMode { .. } => "set_steering_mode",
             RpcCommand::SetFollowUpMode { .. } => "set_follow_up_mode",
             RpcCommand::Compact { .. } => "compact",
-            RpcCommand::SetAutoCompact { .. } => "set_auto_compact",
+            RpcCommand::SetAutoCompact { .. } => "set_auto_compaction",
             RpcCommand::SetAutoRetry { .. } => "set_auto_retry",
             RpcCommand::AbortRetry => "abort_retry",
             RpcCommand::Bash { .. } => "bash",
             RpcCommand::AbortBash => "abort_bash",
             RpcCommand::GetSessionStats => "get_session_stats",
             RpcCommand::Fork { .. } => "fork",
-            RpcCommand::GetForkMessages => "get_fork_messages",
+            RpcCommand::GetForkMessages => "get_branch_messages",
             RpcCommand::SwitchSession { .. } => "switch_session",
             RpcCommand::SetSessionName { .. } => "set_session_name",
             RpcCommand::NewSession { .. } => "new_session",
@@ -356,6 +385,12 @@ pub struct ExtensionUiResponse {
     pub cancelled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected: Option<Value>,
+    #[serde(rename = "customText", default, skip_serializing_if = "Option::is_none")]
+    pub custom_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub questions: Option<Vec<Value>>,
 }
 
 impl ExtensionUiResponse {
@@ -367,6 +402,9 @@ impl ExtensionUiResponse {
             confirmed: None,
             cancelled: None,
             answers: None,
+            selected: None,
+            custom_text: None,
+            questions: None,
         }
     }
 
@@ -378,6 +416,9 @@ impl ExtensionUiResponse {
             confirmed: Some(confirmed),
             cancelled: None,
             answers: None,
+            selected: None,
+            custom_text: None,
+            questions: None,
         }
     }
 
@@ -389,6 +430,9 @@ impl ExtensionUiResponse {
             confirmed: None,
             cancelled: None,
             answers: Some(answers),
+            selected: None,
+            custom_text: None,
+            questions: None,
         }
     }
 
@@ -400,6 +444,9 @@ impl ExtensionUiResponse {
             confirmed: None,
             cancelled: Some(true),
             answers: None,
+            selected: None,
+            custom_text: None,
+            questions: None,
         }
     }
 
@@ -819,6 +866,49 @@ pub enum RpcEvent {
         #[serde(default)]
         state: Option<Value>,
     },
+    #[serde(rename = "config_update")]
+    ConfigUpdate {
+        #[serde(default)]
+        model: Option<Value>,
+        #[serde(rename = "thinkingLevel", default)]
+        thinking_level: Option<String>,
+        #[serde(rename = "fastMode", alias = "fastModeEnabled", default)]
+        fast_mode: Option<bool>,
+        #[serde(rename = "serviceTier", default)]
+        service_tier: Option<String>,
+        #[serde(rename = "activeMode", alias = "mode", default)]
+        active_mode: Option<String>,
+    },
+    #[serde(rename = "model_changed")]
+    ModelChanged {
+        #[serde(default)]
+        model: Option<Value>,
+    },
+    #[serde(rename = "thinking_level_changed")]
+    ThinkingLevelChanged {
+        #[serde(rename = "thinkingLevel", default)]
+        thinking_level: Option<String>,
+        #[serde(default)]
+        configured: Option<String>,
+        #[serde(default)]
+        resolved: Option<String>,
+    },
+    #[serde(rename = "session_info_update")]
+    SessionInfoUpdate {
+        #[serde(rename = "sessionId", default)]
+        session_id: Option<String>,
+        #[serde(default)]
+        title: Option<String>,
+    },
+    #[serde(rename = "notice")]
+    Notice {
+        #[serde(alias = "severity", default)]
+        level: Option<String>,
+        #[serde(alias = "text", default)]
+        message: String,
+        #[serde(default)]
+        source: Option<String>,
+    },
 }
 
 /// A command `response` frame emitted by `omp --mode rpc` on stdout.
@@ -1017,6 +1107,11 @@ pub fn extension_ui_to_elicitation(session_id: &str, request_id: Value, req: &Ex
                     .filter(|s| !s.is_empty())
                     .map(str::to_string)
                     .unwrap_or_else(|| format!("q{idx}"));
+                let prop_key = if questions.len() > 1 {
+                    format!("q{idx}")
+                } else {
+                    q_id.clone()
+                };
                 let q_text = q
                     .get("question")
                     .or_else(|| q.get("title"))
@@ -1033,7 +1128,8 @@ pub fn extension_ui_to_elicitation(session_id: &str, request_id: Value, req: &Ex
                     .and_then(Value::as_str)
                     .filter(|s| !s.is_empty());
                 let multi = q
-                    .get("multiSelect")
+                    .get("multi")
+                    .or_else(|| q.get("multiSelect"))
                     .or_else(|| q.get("multi_select"))
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
@@ -1071,19 +1167,24 @@ pub fn extension_ui_to_elicitation(session_id: &str, request_id: Value, req: &Ex
                 if let Some(h) = header {
                     schema["description"] = json!(h);
                 }
-                req_keys.push(q_id.clone());
-                props.insert(q_id.clone(), schema);
+                req_keys.push(prop_key.clone());
+                props.insert(prop_key.clone(), schema);
                 if opts.is_some_and(|o| !o.is_empty()) {
-                    props.insert(format!("{q_id}__other"), json!({"type": "string", "title": "Other"}));
+                    props.insert(format!("{prop_key}__other"), json!({"type": "string", "title": "Other (type your own)"}));
                 }
             }
+            let msg_text = if questions.len() == 1 {
+                first_title
+            } else {
+                format!("Answer {} questions", questions.len())
+            };
             return Some(Message::Request {
                 id: request_id,
                 method: "elicitation/create".to_string(),
                 params: json!({
                     "mode": "form",
                     "sessionId": session_id,
-                    "message": first_title,
+                    "message": msg_text,
                     "requestedSchema": {
                         "type": "object",
                         "properties": props,
@@ -1135,7 +1236,10 @@ pub fn elicitation_reply_to_extension_ui(ext_id: impl Into<String>, req: &Extens
                 return ExtensionUiResponse::cancelled(ext_id);
             };
             let mut answers = serde_json::Map::new();
+            let mut questions_out = Vec::new();
             let mut single_val = None;
+            let mut single_sel = None;
+            let mut single_custom = None;
             for (idx, q) in questions.iter().enumerate() {
                 let q_id = q
                     .get("id")
@@ -1143,14 +1247,54 @@ pub fn elicitation_reply_to_extension_ui(ext_id: impl Into<String>, req: &Extens
                     .filter(|s| !s.is_empty())
                     .map(str::to_string)
                     .unwrap_or_else(|| format!("q{idx}"));
-                let other_key = format!("{q_id}__other");
-                let v = map.get(&other_key).or_else(|| map.get(&q_id)).cloned().unwrap_or(Value::Null);
-                if questions.len() == 1 && let Some(s) = v.as_str() {
-                    single_val = Some(s.to_string());
+                let q_key = format!("q{idx}");
+                let other_q_key = format!("{q_key}__other");
+                let other_id_key = format!("{q_id}__other");
+                let selected_val = map.get(&q_key).or_else(|| map.get(&q_id)).cloned();
+                let custom_val = map
+                    .get(&other_q_key)
+                    .or_else(|| map.get(&other_id_key))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                let v = match (&custom_val, &selected_val) {
+                    (Some(c), None) => Value::String(c.clone()),
+                    (_, Some(s)) => s.clone(),
+                    (None, None) => Value::Null,
+                };
+                let selected_options: Vec<String> = match &selected_val {
+                    Some(Value::String(s)) if !s.is_empty() => vec![s.clone()],
+                    Some(Value::Array(arr)) => arr.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+                    _ => Vec::new(),
+                };
+                if questions.len() == 1 {
+                    if let Some(s) = v.as_str() {
+                        single_val = Some(s.to_string());
+                    }
+                    single_sel = selected_val.clone().or_else(|| custom_val.as_ref().map(|c| Value::String(c.clone())));
+                    single_custom = custom_val.clone();
                 }
+                let mut q_entry = json!({
+                    "id": q_id,
+                    "selected": selected_val.clone().unwrap_or(Value::Null),
+                    "selectedOptions": selected_options,
+                });
+                if let Some(c) = &custom_val {
+                    q_entry["customText"] = json!(c);
+                    q_entry["customInput"] = json!(c);
+                }
+                questions_out.push(q_entry);
                 answers.insert(q_id, v);
             }
-            ExtensionUiResponse::answers(ext_id, Value::Object(answers), single_val)
+            let mut resp = ExtensionUiResponse::answers(ext_id, Value::Object(answers), single_val);
+            if questions.len() > 1 {
+                resp.questions = Some(questions_out);
+            } else {
+                resp.selected = single_sel;
+                resp.custom_text = single_custom;
+            }
+            resp
         }
         _ => ExtensionUiResponse::cancelled(ext_id),
     }
@@ -1421,6 +1565,35 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
                 }),
             )]
         }
+        RpcEvent::SessionInfoUpdate { session_id: sid, title } => {
+            let target_sid = sid.as_deref().filter(|s| !s.is_empty()).unwrap_or(session_id);
+            match title.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(t) => vec![session_update_notice(
+                    target_sid,
+                    json!({"sessionUpdate": "session_info_update", "title": t}),
+                )],
+                None => Vec::new(),
+            }
+        }
+        RpcEvent::Notice { level, message, source } => {
+            let trimmed = message.trim();
+            if trimmed.is_empty() {
+                Vec::new()
+            } else {
+                let mut update = json!({
+                    "sessionUpdate": "notice",
+                    "level": level.as_deref().filter(|s| !s.is_empty()).unwrap_or("info"),
+                    "message": trimmed,
+                });
+                if let Some(src) = source.as_deref().filter(|s| !s.is_empty()) {
+                    update["source"] = json!(src);
+                }
+                vec![session_update_notice(session_id, update)]
+            }
+        }
+        RpcEvent::ConfigUpdate { .. }
+        | RpcEvent::ModelChanged { .. }
+        | RpcEvent::ThinkingLevelChanged { .. } => Vec::new(),
     }
 }
 
@@ -1709,42 +1882,59 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
             ExtensionUiRequest::OpenUrl { url, .. } => vec![chat::Event::Note { text: format!("Open URL: {url}"), bad: false }],
             ExtensionUiRequest::SetEditorText { text, .. } => vec![chat::Event::EditorText { text: text.clone() }],
             ExtensionUiRequest::Ask { questions, .. } => {
-                let Some(q) = questions.first() else {
-                    return Vec::new();
-                };
-                let title = q
-                    .get("question")
-                    .or_else(|| q.get("title"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("Question")
-                    .to_string();
-                let offers: Vec<String> = q
-                    .get("options")
-                    .and_then(Value::as_array)
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(|o| {
-                                o.as_str()
-                                    .or_else(|| o.get("label").and_then(Value::as_str))
-                                    .or_else(|| o.get("title").and_then(Value::as_str))
-                                    .map(str::to_string)
+                let total = questions.len();
+                questions
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, q)| {
+                        let title = q
+                            .get("question")
+                            .or_else(|| q.get("title"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("Question")
+                            .to_string();
+                        let head = q
+                            .get("header")
+                            .or_else(|| q.get("description"))
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string);
+                        let offers: Vec<String> = q
+                            .get("options")
+                            .and_then(Value::as_array)
+                            .map(|arr| {
+                                arr.iter()
+                                    .filter_map(|o| {
+                                        o.as_str()
+                                            .or_else(|| o.get("label").and_then(Value::as_str))
+                                            .or_else(|| o.get("title").and_then(Value::as_str))
+                                            .map(str::to_string)
+                                    })
+                                    .collect()
                             })
-                            .collect()
+                            .unwrap_or_default();
+                        let multi = q
+                            .get("multi")
+                            .or_else(|| q.get("multiSelect"))
+                            .or_else(|| q.get("multi_select"))
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        chat::Event::Ask {
+                            id: ask_id.saturating_add(idx as u64),
+                            what: AskKind::Question,
+                            title,
+                            details: Vec::new(),
+                            offers,
+                            shape: chat::Shape {
+                                head,
+                                multi,
+                                free: Some("Other (type your own)".to_string()),
+                                step: (total > 1).then_some((idx, total)),
+                                ..chat::Shape::default()
+                            },
+                        }
                     })
-                    .unwrap_or_default();
-                let multi = q.get("multiSelect").or_else(|| q.get("multi_select")).and_then(Value::as_bool).unwrap_or(false);
-                vec![chat::Event::Ask {
-                    id: ask_id,
-                    what: AskKind::Question,
-                    title,
-                    details: Vec::new(),
-                    offers,
-                    shape: chat::Shape {
-                        multi,
-                        free: Some("Other".to_string()),
-                        ..chat::Shape::default()
-                    },
-                }]
+                    .collect()
             }
         },
         RpcEvent::CommandOutput { text, .. } => vec![chat::Event::Said { text: text.clone(), fresh: true }],
@@ -1792,6 +1982,21 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
             let parsed = parse_goal(goal).or_else(|| state.as_ref().and_then(|s| s.get("goal")).and_then(parse_goal));
             vec![chat::Event::Goal { goal: parsed }]
         }
+        RpcEvent::Notice { level, message, .. } => {
+            let trimmed = message.trim();
+            if trimmed.is_empty() {
+                Vec::new()
+            } else {
+                vec![chat::Event::Note {
+                    text: trimmed.to_string(),
+                    bad: matches!(level.as_deref(), Some("error" | "fatal")),
+                }]
+            }
+        }
+        RpcEvent::ConfigUpdate { .. }
+        | RpcEvent::ModelChanged { .. }
+        | RpcEvent::ThinkingLevelChanged { .. }
+        | RpcEvent::SessionInfoUpdate { .. } => Vec::new(),
     }
 }
 
@@ -1860,9 +2065,32 @@ pub fn stats_to_chat_usage(stats: &Value, context_window: u64) -> Option<chat::E
     Some(chat::Event::Usage { used, size, cost })
 }
 
-/// Builds ACP `configOptions` for `model` and `thinking` (`off|minimal|low|medium|high|xhigh`) from RPC state.
+/// Builds ACP `configOptions` for `mode` (`default|plan`), `model`, and `thinking` (`off|auto|minimal|low|medium|high|xhigh`) from RPC state.
 pub fn build_config_options(current_model: &str, models: &[Value], thinking: ThinkingLevel, levels: &[ThinkingLevel]) -> Vec<Value> {
+    build_config_options_with_mode("default", current_model, models, thinking, levels, None)
+}
+
+fn build_config_options_with_mode(
+    current_mode: &str,
+    current_model: &str,
+    models: &[Value],
+    thinking: ThinkingLevel,
+    levels: &[ThinkingLevel],
+    fast_mode: Option<bool>,
+) -> Vec<Value> {
     let mut options = Vec::new();
+    let mode_val = if current_mode.eq_ignore_ascii_case("plan") { "plan" } else { "default" };
+    options.push(json!({
+        "id": "mode",
+        "name": "Mode",
+        "category": "mode",
+        "type": "select",
+        "currentValue": mode_val,
+        "options": [
+            {"value": "default", "name": "Default", "description": "Standard ACP headless mode"},
+            {"value": "plan", "name": "Plan", "description": "Read-only planning mode that drafts a plan to a markdown file before any code changes"}
+        ],
+    }));
     let mut model_choices: Vec<Value> = models
         .iter()
         .filter_map(|m| {
@@ -1880,7 +2108,7 @@ pub fn build_config_options(current_model: &str, models: &[Value], thinking: Thi
     if model_choices.is_empty() && !current_model.is_empty() {
         model_choices.push(json!({"value": current_model, "name": current_model, "description": current_model}));
     }
-    if !model_choices.is_empty() {
+    let cur_model = if !model_choices.is_empty() {
         let cur = if current_model.is_empty() {
             model_choices[0]["value"].as_str().unwrap_or_default()
         } else {
@@ -1894,22 +2122,60 @@ pub fn build_config_options(current_model: &str, models: &[Value], thinking: Thi
             "currentValue": cur,
             "options": model_choices,
         }));
-    }
-    let offered = if levels.is_empty() { &ThinkingLevel::ALL[..] } else { levels };
-    let mut thinking_choices = vec![json!({"value": "off", "name": "Off"})];
-    for level in offered {
-        if *level != ThinkingLevel::Off {
-            thinking_choices.push(json!({"value": level.as_str(), "name": level.label()}));
+        cur
+    } else {
+        current_model
+    };
+    let supports_reasoning = models
+        .iter()
+        .find(|m| {
+            let provider = m.get("provider").and_then(Value::as_str).unwrap_or_default();
+            let Some(id) = m.get("id").or_else(|| m.get("modelId")).and_then(Value::as_str) else {
+                return false;
+            };
+            let full = if provider.is_empty() || id.contains('/') {
+                id.to_string()
+            } else {
+                format!("{provider}/{id}")
+            };
+            full == cur_model || id == cur_model
+        })
+        .and_then(|m| m.get("reasoning").and_then(Value::as_bool))
+        .unwrap_or(true);
+    let mut thinking_choices = vec![
+        json!({"value": "off", "name": "Off"}),
+        json!({"value": "auto", "name": "Auto", "description": "Auto-detect per prompt"}),
+    ];
+    if supports_reasoning {
+        let offered = if levels.is_empty() { &ThinkingLevel::ALL[..] } else { levels };
+        for level in offered {
+            if !matches!(*level, ThinkingLevel::Off | ThinkingLevel::Auto) {
+                thinking_choices.push(json!({"value": level.as_str(), "name": level.label()}));
+            }
         }
     }
+    let cur_thinking = if !supports_reasoning && !matches!(thinking, ThinkingLevel::Off | ThinkingLevel::Auto) {
+        "off"
+    } else {
+        thinking.as_str()
+    };
     options.push(json!({
         "id": "thinking",
         "name": "Thinking",
         "category": "thought_level",
         "type": "select",
-        "currentValue": thinking.as_str(),
+        "currentValue": cur_thinking,
         "options": thinking_choices,
     }));
+    if let Some(fast) = fast_mode {
+        options.push(json!({
+            "id": "fast",
+            "name": "Fast mode",
+            "category": "model_config",
+            "type": "boolean",
+            "currentValue": fast,
+        }));
+    }
     options
 }
 
@@ -1923,8 +2189,25 @@ pub fn translate_acp_to_rpc(message: &Message, streaming: bool) -> Vec<RpcComman
             "session/cancel" => translate_chat_input_to_rpc(&chat::Input::Cancel, streaming),
             "session/set_config_option" => {
                 let config_id = params.get("configId").and_then(Value::as_str).unwrap_or_default();
-                let value = params.get("value").and_then(Value::as_str).unwrap_or_default();
+                let value_raw = params.get("value");
+                let value = value_raw.and_then(Value::as_str).unwrap_or_default();
+                let bool_val = value_raw
+                    .and_then(Value::as_bool)
+                    .unwrap_or_else(|| matches!(value.trim().to_ascii_lowercase().as_str(), "true" | "on" | "1" | "yes"));
                 match config_id {
+                    "mode" => match value.trim().to_ascii_lowercase().as_str() {
+                        "default" | "plan" => vec![RpcCommand::Prompt {
+                            message: "/plan".to_string(),
+                            images: Vec::new(),
+                            streaming_behavior: None,
+                        }],
+                        _ => Vec::new(),
+                    },
+                    "fast" | "fast_mode" => vec![RpcCommand::Prompt {
+                        message: if bool_val { "/fast on".to_string() } else { "/fast off".to_string() },
+                        images: Vec::new(),
+                        streaming_behavior: None,
+                    }],
                     "thinking" | "thought_level" => match ThinkingLevel::parse(value) {
                         Some(level) => vec![RpcCommand::SetThinkingLevel { level }],
                         None => Vec::new(),
@@ -1950,8 +2233,8 @@ pub fn translate_acp_to_rpc(message: &Message, streaming: bool) -> Vec<RpcComman
                         "one-at-a-time" => vec![RpcCommand::SetFollowUpMode { mode: QueueMode::OneAtATime }],
                         _ => Vec::new(),
                     },
-                    "auto_compact" => vec![RpcCommand::SetAutoCompact { enabled: value == "true" || value == "on" }],
-                    "auto_retry" => vec![RpcCommand::SetAutoRetry { enabled: value == "true" || value == "on" }],
+                    "auto_compact" | "auto_compaction" => vec![RpcCommand::SetAutoCompact { enabled: bool_val }],
+                    "auto_retry" => vec![RpcCommand::SetAutoRetry { enabled: bool_val }],
                     _ => Vec::new(),
                 }
             }
@@ -2134,10 +2417,12 @@ pub fn resolve_omp_rpc_command(command: &[String], flag_omp_rpc: bool) -> Option
 #[derive(Debug)]
 pub struct OmpRpcBridge {
     pub session_id: String,
+    pub mode: String,
     pub model: String,
     pub models: Vec<Value>,
     pub thinking: ThinkingLevel,
     pub thinking_levels: Vec<ThinkingLevel>,
+    pub fast_mode: Option<bool>,
     pub context_window: u64,
     pub streaming: bool,
     next_req_seq: u64,
@@ -2149,6 +2434,8 @@ pub struct OmpRpcBridge {
     pending_config_acp_id: Option<Value>,
     pending_thinking: Option<ThinkingLevel>,
     pending_model: Option<String>,
+    pending_mode: Option<String>,
+    pending_fast: Option<bool>,
     pending_fork_acp_id: Option<Value>,
     pending_goal_acp_id: Option<Value>,
     pending_elicit: HashMap<u64, ExtensionUiRequest>,
@@ -2168,10 +2455,12 @@ impl OmpRpcBridge {
     pub fn new() -> OmpRpcBridge {
         OmpRpcBridge {
             session_id: "omp-rpc-1".to_string(),
+            mode: "default".to_string(),
             model: String::new(),
             models: Vec::new(),
             thinking: ThinkingLevel::Medium,
             thinking_levels: ThinkingLevel::ALL.to_vec(),
+            fast_mode: None,
             context_window: 200_000,
             streaming: false,
             next_req_seq: 1,
@@ -2183,6 +2472,8 @@ impl OmpRpcBridge {
             pending_config_acp_id: None,
             pending_thinking: None,
             pending_model: None,
+            pending_mode: None,
+            pending_fast: None,
             pending_fork_acp_id: None,
             pending_goal_acp_id: None,
             pending_elicit: HashMap::new(),
@@ -2221,7 +2512,14 @@ impl OmpRpcBridge {
     }
 
     pub fn config_options(&self) -> Vec<Value> {
-        build_config_options(&self.model, &self.models, self.thinking, &self.thinking_levels)
+        build_config_options_with_mode(
+            &self.mode,
+            &self.model,
+            &self.models,
+            self.thinking,
+            &self.thinking_levels,
+            self.fast_mode,
+        )
     }
 
     /// Processes a JSON-RPC 2.0 line emitted by `Engine` (`Out::Agent`), returning `(rpc_lines_to_send, acp_messages_for_engine)`.
@@ -2294,10 +2592,34 @@ impl OmpRpcBridge {
                     self.send_cmd(RpcCommand::Fork { entry_id: target }, &mut to_rpc);
                 }
                 "session/set_config_option" => {
+                    let config_id = params.get("configId").or_else(|| params.get("id")).and_then(Value::as_str).unwrap_or_default().to_string();
+                    let val_str = params
+                        .get("value")
+                        .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_bool().map(|b| b.to_string())))
+                        .unwrap_or_default();
+                    if config_id == "mode" {
+                        let target_mode = match val_str.as_str() {
+                            "plan" => "plan",
+                            _ => "default",
+                        };
+                        if self.mode == target_mode {
+                            to_engine.push(Message::Response {
+                                id,
+                                result: Ok(json!({"configOptions": self.config_options()})),
+                            });
+                            return (to_rpc, to_engine);
+                        }
+                        self.pending_mode = Some(target_mode.to_string());
+                    } else if config_id == "fast" || config_id == "fast_mode" {
+                        let enabled = matches!(val_str.as_str(), "on" | "true" | "1");
+                        self.pending_fast = Some(enabled);
+                    }
                     self.pending_config_acp_id = Some(id.clone());
                     let cmds = translate_acp_to_rpc(&Message::Request { id: id.clone(), method, params }, self.streaming);
                     if cmds.is_empty() {
                         self.pending_config_acp_id = None;
+                        self.pending_mode = None;
+                        self.pending_fast = None;
                         to_engine.push(Message::Response {
                             id,
                             result: Ok(json!({"configOptions": self.config_options()})),
@@ -2597,6 +2919,65 @@ impl OmpRpcBridge {
                         }
                         return (to_rpc, to_engine);
                     }
+                    RpcEvent::ConfigUpdate {
+                        model,
+                        thinking_level,
+                        fast_mode,
+                        active_mode,
+                        ..
+                    } => {
+                        if let Some(m) = model {
+                            self.apply_model_value(m);
+                        }
+                        if let Some(tl) = thinking_level.as_deref().and_then(ThinkingLevel::parse) {
+                            self.thinking = tl;
+                        }
+                        if let Some(fm) = fast_mode {
+                            self.fast_mode = Some(*fm);
+                        }
+                        if let Some(mode) = active_mode.as_deref().filter(|s| !s.is_empty()) {
+                            self.mode = mode.to_string();
+                        }
+                        to_engine.push(session_update_notice(
+                            &self.session_id,
+                            json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
+                        ));
+                        return (to_rpc, to_engine);
+                    }
+                    RpcEvent::ModelChanged { model } => {
+                        if let Some(m) = model {
+                            self.apply_model_value(m);
+                        }
+                        to_engine.push(session_update_notice(
+                            &self.session_id,
+                            json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
+                        ));
+                        return (to_rpc, to_engine);
+                    }
+                    RpcEvent::ThinkingLevelChanged {
+                        thinking_level,
+                        configured,
+                        resolved,
+                    } => {
+                        let lvl = thinking_level
+                            .as_deref()
+                            .or(configured.as_deref())
+                            .or(resolved.as_deref())
+                            .and_then(ThinkingLevel::parse);
+                        if let Some(tl) = lvl {
+                            self.thinking = tl;
+                        }
+                        to_engine.push(session_update_notice(
+                            &self.session_id,
+                            json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options()}),
+                        ));
+                        return (to_rpc, to_engine);
+                    }
+                    RpcEvent::SessionInfoUpdate { session_id, .. } => {
+                        if let Some(sid) = session_id.as_deref().filter(|s| !s.is_empty()) {
+                            self.session_id = sid.to_string();
+                        }
+                    }
                     _ => {}
                 }
                 to_engine.extend(translate_event_to_acp(&self.session_id, &event, self.next_elicit_id));
@@ -2666,25 +3047,60 @@ impl OmpRpcBridge {
         (to_rpc, to_engine)
     }
 
+    fn apply_model_value(&mut self, model_val: &Value) {
+        if let Some(s) = model_val.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            self.model = s.to_string();
+            return;
+        }
+        if let Some(obj) = model_val.as_object() {
+            let provider = obj.get("provider").and_then(Value::as_str).unwrap_or_default();
+            if let Some(id) = obj.get("id").or_else(|| obj.get("modelId")).and_then(Value::as_str) {
+                let full_id = if provider.is_empty() || id.contains('/') {
+                    id.to_string()
+                } else {
+                    format!("{provider}/{id}")
+                };
+                self.model = full_id;
+                if let Some(existing) = self.models.iter_mut().find(|m| {
+                    let mid = m.get("id").or_else(|| m.get("modelId")).and_then(Value::as_str).unwrap_or_default();
+                    let mprov = m.get("provider").and_then(Value::as_str).unwrap_or_default();
+                    mid == id && (mprov == provider || mprov.is_empty() || provider.is_empty())
+                }) {
+                    *existing = model_val.clone();
+                } else {
+                    self.models.push(model_val.clone());
+                }
+            }
+            if let Some(cw) = obj.get("contextWindow").and_then(Value::as_u64).filter(|&w| w > 0) {
+                self.context_window = cw;
+            }
+        }
+    }
+
     fn apply_state(&mut self, data: &Value) {
         if let Some(sid) = data.get("sessionId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
             self.session_id = sid.to_string();
         }
         if let Some(model_obj) = data.get("model") {
-            let provider = model_obj.get("provider").and_then(Value::as_str).unwrap_or_default();
-            if let Some(id) = model_obj.get("id").or_else(|| model_obj.get("modelId")).and_then(Value::as_str) {
-                self.model = if provider.is_empty() || id.contains('/') {
-                    id.to_string()
-                } else {
-                    format!("{provider}/{id}")
-                };
-            }
-            if let Some(cw) = model_obj.get("contextWindow").and_then(Value::as_u64).filter(|&w| w > 0) {
-                self.context_window = cw;
-            }
+            self.apply_model_value(model_obj);
         }
         if let Some(tl) = data.get("thinkingLevel").and_then(Value::as_str).and_then(ThinkingLevel::parse) {
             self.thinking = tl;
+        }
+        if let Some(fm) = data
+            .get("fastMode")
+            .or_else(|| data.get("fastModeEnabled"))
+            .and_then(Value::as_bool)
+        {
+            self.fast_mode = Some(fm);
+        }
+        if let Some(mode) = data
+            .get("activeMode")
+            .or_else(|| data.get("mode"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            self.mode = mode.to_string();
         }
         if let Some(cw) = data
             .get("contextUsage")
@@ -2944,6 +3360,7 @@ impl OmpRpcBridge {
             | "cycle_model"
             | "set_steering_mode"
             | "set_follow_up_mode"
+            | "set_auto_compaction"
             | "set_auto_compact"
             | "set_auto_retry" => {
                 let req_thinking = self.pending_thinking.take();
@@ -3115,6 +3532,32 @@ impl OmpRpcBridge {
                 }
             }
             "prompt" => {
+                if let Some(acp_id) = self.pending_config_acp_id.take() {
+                    let req_mode = self.pending_mode.take();
+                    let req_fast = self.pending_fast.take();
+                    if resp.success {
+                        if let Some(m) = req_mode {
+                            self.mode = m;
+                        }
+                        if let Some(f) = req_fast {
+                            self.fast_mode = Some(f);
+                        }
+                        to_engine.push(Message::Response {
+                            id: acp_id,
+                            result: Ok(json!({"configOptions": self.config_options()})),
+                        });
+                    } else {
+                        to_engine.push(Message::Response {
+                            id: acp_id,
+                            result: Err(Failure {
+                                code: -32603,
+                                message: resp.error.unwrap_or_else(|| "config error".to_string()),
+                                data: None,
+                            }),
+                        });
+                    }
+                    return;
+                }
                 if !resp.success {
                     if let Some(acp_id) = self.pending_prompt_acp_id.take() {
                         to_engine.push(Message::Response {
@@ -3256,19 +3699,21 @@ mod tests {
                 RpcCommand::Compact { custom_instructions: Some("keep diffs".into()) },
                 json!({"type": "compact", "customInstructions": "keep diffs"}),
             ),
-            (RpcCommand::SetAutoCompact { enabled: true }, json!({"type": "set_auto_compact", "enabled": true})),
+            (RpcCommand::SetAutoCompact { enabled: true }, json!({"type": "set_auto_compaction", "enabled": true})),
             (RpcCommand::SetAutoRetry { enabled: false }, json!({"type": "set_auto_retry", "enabled": false})),
             (RpcCommand::AbortRetry, json!({"type": "abort_retry"})),
             (RpcCommand::Bash { command: "cargo test".into(), timeout: Some(30_000) }, json!({"type": "bash", "command": "cargo test", "timeout": 30_000})),
             (RpcCommand::AbortBash, json!({"type": "abort_bash"})),
             (RpcCommand::GetSessionStats, json!({"type": "get_session_stats"})),
             (RpcCommand::Fork { entry_id: "entry_42".into() }, json!({"type": "fork", "entryId": "entry_42"})),
-            (RpcCommand::GetForkMessages, json!({"type": "get_fork_messages"})),
+            (RpcCommand::GetForkMessages, json!({"type": "get_branch_messages"})),
             (
                 RpcCommand::SwitchSession { session_path: "/tmp/s1.jsonl".into() },
                 json!({"type": "switch_session", "sessionPath": "/tmp/s1.jsonl"}),
             ),
             (RpcCommand::SetSessionName { name: "Refactor RPC".into() }, json!({"type": "set_session_name", "name": "Refactor RPC"})),
+            (RpcCommand::SetSubagentSubscription { enabled: true }, json!({"type": "set_subagent_subscription", "level": "events"})),
+            (RpcCommand::SetSubagentSubscription { enabled: false }, json!({"type": "set_subagent_subscription", "level": "off"})),
         ];
 
         for (cmd, expected) in cases {
@@ -3558,7 +4003,7 @@ mod tests {
             &mut engine, &mut bridge, &mut rpc_out, &mut chat_events,
         );
         assert!(chat_events.iter().any(|e| matches!(e, chat::Event::Hello { ready: true, .. })));
-        assert!(chat_events.iter().any(|e| matches!(e, chat::Event::Settings { items } if items.len() == 2)));
+        assert!(chat_events.iter().any(|e| matches!(e, chat::Event::Settings { items } if items.len() == 3)));
 
         // 2. Thinking level switch -> xhigh
         rpc_out.clear();
@@ -3965,5 +4410,223 @@ mod tests {
             }
             other => panic!("expected structured error response, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn v18_6_1_wire_alignment_config_sync_and_multi_question_ask() {
+        // 1. Outbound wire shapes: set_subagent_subscription ("level": "events"|"off"),
+        // set_auto_compaction, and get_branch_messages.
+        let sub_on = serde_json::to_value(RpcCommand::SetSubagentSubscription { enabled: true }).unwrap();
+        assert_eq!(sub_on, json!({"type": "set_subagent_subscription", "level": "events"}));
+        let sub_off = serde_json::to_value(RpcCommand::SetSubagentSubscription { enabled: false }).unwrap();
+        assert_eq!(sub_off, json!({"type": "set_subagent_subscription", "level": "off"}));
+        assert_eq!(
+            parse_command(r#"{"id":"r1","type":"set_subagent_subscription","level":"events"}"#)
+                .unwrap()
+                .command,
+            RpcCommand::SetSubagentSubscription { enabled: true }
+        );
+        assert_eq!(
+            parse_command(r#"{"id":"r2","type":"set_subagent_subscription","enabled":false}"#)
+                .unwrap()
+                .command,
+            RpcCommand::SetSubagentSubscription { enabled: false }
+        );
+
+        let auto_compact = serde_json::to_value(RpcCommand::SetAutoCompact { enabled: true }).unwrap();
+        assert_eq!(auto_compact, json!({"type": "set_auto_compaction", "enabled": true}));
+        assert_eq!(RpcCommand::SetAutoCompact { enabled: true }.kind_name(), "set_auto_compaction");
+
+        let branch_msgs = serde_json::to_value(RpcCommand::GetForkMessages).unwrap();
+        assert_eq!(branch_msgs, json!({"type": "get_branch_messages"}));
+        assert_eq!(RpcCommand::GetForkMessages.kind_name(), "get_branch_messages");
+
+        // 2. build_config_options includes mode (default/plan), model, and thinking with off & auto.
+        let models = vec![json!({
+            "provider": "anthropic",
+            "id": "claude-sonnet-4-5",
+            "name": "Claude Sonnet 4.5",
+            "reasoning": true
+        })];
+        let opts = build_config_options(
+            "anthropic/claude-sonnet-4-5",
+            &models,
+            ThinkingLevel::Medium,
+            &[ThinkingLevel::Off, ThinkingLevel::Low, ThinkingLevel::Medium, ThinkingLevel::High],
+        );
+        assert_eq!(opts.len(), 3);
+        assert_eq!(opts[0]["id"], "mode");
+        assert_eq!(opts[0]["currentValue"], "default");
+        let mode_vals: Vec<&str> = opts[0]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|o| o.get("value").and_then(Value::as_str))
+            .collect();
+        assert_eq!(mode_vals, vec!["default", "plan"]);
+
+        assert_eq!(opts[1]["id"], "model");
+        assert_eq!(opts[1]["currentValue"], "anthropic/claude-sonnet-4-5");
+
+        assert_eq!(opts[2]["id"], "thinking");
+        assert_eq!(opts[2]["currentValue"], "medium");
+        let thinking_vals: Vec<&str> = opts[2]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|o| o.get("value").and_then(Value::as_str))
+            .collect();
+        assert_eq!(thinking_vals, vec!["off", "auto", "low", "medium", "high"]);
+
+        // Non-reasoning model offers only off and auto.
+        let non_reasoning_models = vec![json!({
+            "provider": "openai",
+            "id": "gpt-4o-mini",
+            "name": "GPT-4o mini",
+            "reasoning": false
+        })];
+        let nr_opts = build_config_options(
+            "openai/gpt-4o-mini",
+            &non_reasoning_models,
+            ThinkingLevel::Off,
+            &ThinkingLevel::ALL,
+        );
+        let nr_thinking_vals: Vec<&str> = nr_opts[2]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|o| o.get("value").and_then(Value::as_str))
+            .collect();
+        assert_eq!(nr_thinking_vals, vec!["off", "auto"]);
+
+        // 3. config_update, model_changed, thinking_level_changed, session_info_update, notice round-trips.
+        let mut bridge = OmpRpcBridge::new();
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"config_update","model":{"provider":"anthropic","id":"claude-opus-4-6","name":"Claude Opus 4.6","reasoning":true},"thinkingLevel":"auto","fastMode":true,"activeMode":"plan"}"#,
+        );
+        assert_eq!(bridge.model, "anthropic/claude-opus-4-6");
+        assert_eq!(bridge.thinking.as_str(), "auto");
+        assert_eq!(to_eng.len(), 1);
+        match &to_eng[0] {
+            Message::Notice { method, params } => {
+                assert_eq!(method, "session/update");
+                assert_eq!(params["update"]["sessionUpdate"], "config_option_update");
+                let cfg = params["update"]["configOptions"].as_array().unwrap();
+                assert_eq!(cfg.len(), 4);
+                assert_eq!(cfg[0]["id"], "mode");
+                assert_eq!(cfg[0]["currentValue"], "plan");
+                assert_eq!(cfg[1]["id"], "model");
+                assert_eq!(cfg[1]["currentValue"], "anthropic/claude-opus-4-6");
+                assert_eq!(cfg[2]["id"], "thinking");
+                assert_eq!(cfg[2]["currentValue"], "auto");
+                assert_eq!(cfg[3]["id"], "fast");
+                assert_eq!(cfg[3]["currentValue"], true);
+            }
+            other => panic!("expected config_option_update notice, got {other:?}"),
+        }
+
+        // model_changed and thinking_level_changed emit config_option_update
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"model_changed","model":{"provider":"openai","id":"gpt-5","name":"GPT-5","reasoning":true}}"#,
+        );
+        assert_eq!(bridge.model, "openai/gpt-5");
+        assert_eq!(to_eng.len(), 1);
+        assert_eq!(
+            match &to_eng[0] {
+                Message::Notice { params, .. } => params["update"]["sessionUpdate"].as_str(),
+                _ => None,
+            },
+            Some("config_option_update")
+        );
+
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"thinking_level_changed","configured":"high","resolved":"high"}"#,
+        );
+        assert_eq!(bridge.thinking, ThinkingLevel::High);
+        assert_eq!(to_eng.len(), 1);
+
+        // session_info_update and notice forward as session/update notifications
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"session_info_update","sessionId":"omp-s99","title":"Fix wire protocol"}"#,
+        );
+        assert_eq!(bridge.session_id, "omp-s99");
+        assert_eq!(to_eng.len(), 1);
+        if let Message::Notice { params, .. } = &to_eng[0] {
+            assert_eq!(params["update"]["sessionUpdate"], "session_info_update");
+            assert_eq!(params["update"]["title"], "Fix wire protocol");
+        } else {
+            panic!("expected session_info_update notice");
+        }
+
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"notice","level":"warning","message":"Rate limit approaching","source":"provider"}"#,
+        );
+        assert_eq!(to_eng.len(), 1);
+        if let Message::Notice { params, .. } = &to_eng[0] {
+            assert_eq!(params["update"]["sessionUpdate"], "notice");
+            assert_eq!(params["update"]["level"], "warning");
+            assert_eq!(params["update"]["message"], "Rate limit approaching");
+        } else {
+            panic!("expected notice session/update");
+        }
+
+        // session/set_config_option for mode and fast sends /plan and /fast on|off
+        let (to_rpc, _) = bridge.from_engine(&request(
+            30,
+            "session/set_config_option",
+            json!({"sessionId": "omp-s99", "configId": "mode", "value": "default"}),
+        ));
+        assert_eq!(to_rpc.len(), 1);
+        assert!(to_rpc[0].contains(r#""type":"prompt""#) && to_rpc[0].contains(r#""message":"/plan""#));
+
+        let (to_rpc, _) = bridge.from_engine(&request(
+            31,
+            "session/set_config_option",
+            json!({"sessionId": "omp-s99", "configId": "fast", "value": "false"}),
+        ));
+        assert_eq!(to_rpc.len(), 1);
+        assert!(to_rpc[0].contains(r#""type":"prompt""#) && to_rpc[0].contains(r#""message":"/fast off""#));
+
+        // 4. 2-question ExtensionUiRequest::Ask -> elicitation/create (q0, q0__other, q1, q1__other) -> extension_ui_response round-trip.
+        let (_, to_eng) = bridge.from_rpc(
+            r#"{"type":"extension_ui_request","id":"ask-multi-1","method":"ask","questions":[{"id":"target","question":"Which target?","header":"Target","options":[{"label":"release","description":"Optimized"},{"label":"debug","description":"Fast"}],"recommended":0},{"id":"features","question":"Which features?","multi":true,"options":[{"label":"gui"},{"label":"offscreen"}]}]}"#,
+        );
+        assert_eq!(to_eng.len(), 1);
+        let elicit_id = match &to_eng[0] {
+            Message::Request { id, method, params } => {
+                assert_eq!(method, "elicitation/create");
+                let props = &params["requestedSchema"]["properties"];
+                assert!(props["q0"].is_object(), "expected q0 in {props}");
+                assert!(props["q0__other"].is_object(), "expected q0__other in {props}");
+                assert!(props["q1"].is_object(), "expected q1 in {props}");
+                assert!(props["q1__other"].is_object(), "expected q1__other in {props}");
+                let form = elicit::form_of(params).expect("2-question form parses via elicit::form_of");
+                assert_eq!(form.fields.len(), 2);
+                id.as_u64().unwrap()
+            }
+            other => panic!("expected elicitation/create request, got {other:?}"),
+        };
+        let (to_rpc, _) = bridge.from_engine(&reply(
+            &Value::from(elicit_id),
+            json!({
+                "action": "accept",
+                "content": {
+                    "q0": "release",
+                    "q1": ["gui", "offscreen"],
+                    "q1__other": "custom-feat"
+                }
+            }),
+        ));
+        assert_eq!(to_rpc.len(), 1);
+        let resp_val: Value = serde_json::from_str(&to_rpc[0]).unwrap();
+        assert_eq!(resp_val["type"], "extension_ui_response");
+        assert_eq!(resp_val["id"], "ask-multi-1");
+        let questions_arr = resp_val["questions"].as_array().expect("multi-question response has questions array");
+        assert_eq!(questions_arr.len(), 2);
+        assert_eq!(questions_arr[0]["id"], "target");
+        assert_eq!(questions_arr[0]["selected"], "release");
+        assert_eq!(questions_arr[1]["id"], "features");
+        assert_eq!(questions_arr[1]["selected"], json!(["gui", "offscreen"]));
+        assert_eq!(questions_arr[1]["customText"], "custom-feat");
     }
 }
