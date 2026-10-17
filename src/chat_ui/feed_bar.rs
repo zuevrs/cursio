@@ -7,7 +7,7 @@
 use super::family_bar::word_button;
 use super::*;
 use crate::family::{self, FeedSource};
-use crate::manager::{Feed, Line};
+use crate::manager::{Feed, Line, times_words};
 use crate::probe::forget_exact;
 use crate::wire::FeedKind;
 
@@ -150,8 +150,9 @@ fn head_of(feed: &Feed, open: bool, theme: Theme, view: &WeakEntity<ChatView>) -
     named(head, || "chat-feed-pill".to_string()).into_any_element()
 }
 
-/// The line of one thing that a pane did: a dot in the colour of what it became, its name, what happened, how long ago, and Open (a line of
-/// a pane that is gone has none). What the pane asked or why it failed is what the line says when it is rested on.
+/// The line of one thing that a pane did: a dot in the colour of what it became, its name, what happened, how many times when it did it
+/// again and again, how long ago, and Open (a line of a pane that is gone has none). What the pane asked or why it failed is what the line
+/// says when it is rested on.
 fn line_row(ix: usize, line: &Line, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let pane = line.pane;
     let dim = dim(theme);
@@ -188,6 +189,8 @@ fn line_row(ix: usize, line: &Line, theme: Theme, view: &WeakEntity<ChatView>) -
                 .child(SharedString::from(line.name.clone())),
         )
         .child(div().flex_1().min_w_0().truncate().text_color(words_ink).child(SharedString::from(line.words.clone())))
+        // A run that was folded says how many it was (`\u{d7}25`), the how-long-ago after it is the newest of them.
+        .children(times_words(line.times).map(|times| div().flex_none().text_color(dim).child(SharedString::from(times))))
         .child(div().flex_none().text_color(dim).child(SharedString::from(line.ago.clone())))
         // A cell as wide as Open, empty for a pane that is gone: the how-long-ago of every line then ends at the same place.
         .child(div().flex_none().w(px(OPEN_WIDTH)).flex().justify_end().children(open));

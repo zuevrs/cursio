@@ -4,7 +4,7 @@
 //! `wire::subtree_panes`), and this module is how a window and the server say what they did:
 //! - The feed: `Ring` is what the server keeps in memory of the last `FEED_KEPT` things that happened to the panes of one pane,
 //!   `Told`, `take_told`, `Count`, `lines` and `Feed` are what a window makes of it for the row of the manager in the Sessions panel and the
-//!   strip over its chat.
+//!   strip over its chat, with what a pane did again and again folded into one line that counts it (`fold`).
 //! - `TeamPreset` provides built-in multi-agent team templates (`Starter: Builder + Reviewer` and `Lead + 2 Workers`) and generates
 //!   `RigConfig` / `rigs::Plan` launch plans with coordinated role prompts (`dev-build`, `dev-review`, `dev-lead`). Nothing starts from
 //!   them: `cursio manager plan NAME` prints the seats, and what "Brief This Manager" says to a manager (`brief_words`) names them. The
@@ -22,8 +22,13 @@ use std::time::{Duration, Instant};
 // ---- The feed -----------------------------------------------------------------------------------
 
 /// How many lines the server keeps of what the panes that a pane started did, for each pane that started any. They are kept in
-/// memory only: nothing of them is written down, and a server that is started again has none.
-pub const FEED_KEPT: usize = 50;
+/// memory only: nothing of them is written down, and a server that is started again has none. More are kept than are shown
+/// (`FEED_SHOWN`): a pane that goes round asking and finishing is two lines of the feed however many times it did, so the lines that
+/// are shown are made of more things that happened than there are lines.
+pub const FEED_KEPT: usize = 200;
+
+/// How many lines of a feed a person is shown, once the runs of one thing that a pane did again and again are folded (`fold`).
+pub const FEED_SHOWN: usize = 50;
 
 /// How many characters of what a pane asked, or why it failed, go into a line.
 const FEED_SAID: usize = 160;
@@ -215,7 +220,7 @@ impl Count {
     }
 }
 
-/// A line of the feed as it is shown: who, what happened, how long ago.
+/// A line of the feed as it is shown: who, what happened, how many times, how long ago.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
     pub n: u64,
@@ -231,21 +236,31 @@ pub struct Line {
     pub said: Option<String>,
     /// Whether the window has the pane, so that the line can open it.
     pub there: bool,
+    /// How many times the pane did it, in a run that was folded into this line (`fold`): one for a line that stands alone. What the line
+    /// says (`n`, `words`, `ago`, `said`) is what the newest of them said.
+    pub times: usize,
 }
 
 impl Line {
-    /// The line as one row of words for a script (`describe`): the name, what happened, how long ago, `gone` when the window has not the
-    /// pane any more, and what the pane said when there is something.
+    /// The line as one row of words for a script (`describe`): the name, what happened, how many times when it was more than once, how
+    /// long ago, `gone` when the window has not the pane any more, and what the pane said when there is something.
     pub fn describe(&self) -> String {
         let said = self.said.as_ref().map(|said| format!(" | said: {said}")).unwrap_or_default();
-        format!("{} | {} | {}{}{said}", self.name, self.words, self.ago, if self.there { "" } else { " | gone" })
+        let times = times_words(self.times).map(|times| format!(" | {times}")).unwrap_or_default();
+        format!("{} | {}{times} | {}{}{said}", self.name, self.words, self.ago, if self.there { "" } else { " | gone" })
     }
 }
 
-/// The lines of a feed, newest first, as they are shown at `now`. `name_of` is what the window calls a pane that it has; `is_there`
-/// says whether it has it.
+/// How a line says that the pane did it more than once: the multiplication sign (U+00D7) and the count; nothing for a line of one.
+pub fn times_words(times: usize) -> Option<String> {
+    (times > 1).then(|| format!("\u{d7}{times}"))
+}
+
+/// The lines of a feed, newest first, as they are shown at `now`: what a pane did again and again is one line (`fold`), and no more than
+/// `FEED_SHOWN` lines. `name_of` is what the window calls a pane that it has; `is_there` says whether it has it.
 pub fn lines(told: &[Told], now: Instant, name_of: impl Fn(u32) -> Option<String>, is_there: impl Fn(u32) -> bool) -> Vec<Line> {
-    told.iter()
+    let each = told
+        .iter()
         .map(|told| {
             let event = &told.event;
             let name = name_of(event.pane)
@@ -261,9 +276,36 @@ pub fn lines(told: &[Told], now: Instant, name_of: impl Fn(u32) -> Option<String
                 ago: ago_words(now.saturating_duration_since(told.at).as_secs()),
                 said: event.said.clone(),
                 there: is_there(event.pane),
+                times: 1,
             }
         })
-        .collect()
+        .collect();
+    let mut shown = fold(each);
+    shown.truncate(FEED_SHOWN);
+    shown
+}
+
+/// Folds the lines of a feed, newest first, so that what a pane did again and again is one line that counts it. Of the lines of one pane
+/// that follow each other, those that say the same kind of thing are one: it stands where the newest of them stood, says what that one
+/// said and how long ago, and counts them all. A pane that goes round (asks, finishes, asks, finishes) is two lines however many rounds
+/// it went; a line of another pane between two lines of one keeps them apart, so that the feed is still what happened in the order it did.
+pub fn fold(lines: Vec<Line>) -> Vec<Line> {
+    let mut folded: Vec<Line> = Vec::new();
+    // Where in `folded` the lines of the run of the pane that is being read stand.
+    let mut run: Vec<usize> = Vec::new();
+    for line in lines {
+        if folded.last().is_none_or(|last| last.pane != line.pane) {
+            run.clear();
+        }
+        match run.iter().copied().find(|&at| folded[at].kind == line.kind) {
+            Some(at) => folded[at].times += line.times,
+            None => {
+                run.push(folded.len());
+                folded.push(line);
+            }
+        }
+    }
+    folded
 }
 
 /// What the window tells a manager's two views of its feed (the Sessions row, the strip over its chat): how its panes stand, and what
@@ -696,21 +738,21 @@ mod tests {
     }
 
     #[test]
-    fn a_ring_keeps_the_last_fifty_lines_newest_first_and_counts_how_long_ago_by_the_clock_it_is_given() {
+    fn a_ring_keeps_the_last_two_hundred_lines_newest_first_and_counts_how_long_ago_by_the_clock_it_is_given() {
         let base = Instant::now();
         let mut ring = Ring::default();
         // Each line is of a pane of its own, so that none is the same word twice.
-        for step in 0..60u64 {
+        for step in 0..260u64 {
             ring.note(at(base, step), step as u32, "", FeedKind::Started, None, None).expect("news");
         }
-        let events = ring.events(at(base, 100));
+        let events = ring.events(at(base, 300));
         assert_eq!(events.len(), FEED_KEPT);
-        assert_eq!(events[0].pane, 59, "newest first");
+        assert_eq!(events[0].pane, 259, "newest first");
         assert_eq!(events[0].ago, 41);
-        assert_eq!(events.last().map(|event| (event.pane, event.ago)), Some((10, 90)), "the ten oldest are gone");
+        assert_eq!(events.last().map(|event| (event.pane, event.ago)), Some((60, 240)), "the sixty oldest are gone");
         assert!(events.windows(2).all(|pair| pair[0].n > pair[1].n));
         // The ring reads no clock: the age moves when the caller says so, and a clock that is behind says none.
-        assert_eq!(ring.events(at(base, 59))[0].ago, 0);
+        assert_eq!(ring.events(at(base, 259))[0].ago, 0);
         assert_eq!(ring.events(base)[0].ago, 0);
     }
 
@@ -846,11 +888,11 @@ mod tests {
         assert_eq!((shown[2].name.as_str(), shown[2].words.as_str(), shown[2].there), ("agent 4", "ended", false));
         let remembered = lines(&told[1..2], at(base, 1060), |_| None, |_| false);
         assert_eq!(remembered[0].name, "builder");
-        // The ring that was told was cut at 50: so is what a window keeps.
-        let many: Vec<FeedEvent> = (10..80).map(|n| event(n, n as u32, "", FeedKind::Started, 0, None)).collect();
+        // The ring that was told was cut at what a ring keeps: so is what a window keeps.
+        let many: Vec<FeedEvent> = (10..280).map(|n| event(n, n as u32, "", FeedKind::Started, 0, None)).collect();
         take_told(&mut told, many, at(base, 1100));
         assert_eq!(told.len(), FEED_KEPT);
-        assert_eq!(told[0].event.n, 79);
+        assert_eq!(told[0].event.n, 279);
     }
 
     #[test]
@@ -864,8 +906,9 @@ mod tests {
             ago: ago.to_string(),
             said: said.map(str::to_string),
             there,
+            times: 1,
         };
-        let feed = Feed {
+        let mut feed = Feed {
             count: Count { working: 1, asking: 1, ..Count::default() },
             lines: vec![
                 line(3, "reviewer", "waiting for you", "4s", Some("Run the tests?"), true),
@@ -883,7 +926,103 @@ mod tests {
             ]
         );
         assert_eq!(feed.describe("sessions feed pane 1", 9)[3], "sessions feed pane 1 line: agent 4 | ended | 15m | gone");
+        // A line that stands for a run says how many it counts, between what happened and how long ago.
+        feed.lines[0].times = 25;
+        assert_eq!(feed.describe("chat feed", 1)[1], "chat feed line: reviewer | waiting for you | \u{d7}25 | 4s | said: Run the tests?");
         assert!(Feed::default().describe("chat feed", 5).is_empty(), "a strip that is not drawn says nothing");
+    }
+
+    /// A line of a feed as the tests of `fold` want it: of `pane`, of one kind, the `n`th that happened.
+    fn happened(n: u64, pane: u32, kind: FeedKind) -> Line {
+        Line {
+            n,
+            pane,
+            name: format!("pane {pane}"),
+            kind,
+            words: line_words(kind, None),
+            ago: ago_words(60 - n),
+            said: None,
+            there: true,
+            times: 1,
+        }
+    }
+
+    /// What a folded feed is, to read in a test: the pane, the kind and how many, newest first.
+    fn folded_as(lines: Vec<Line>) -> Vec<(u32, FeedKind, usize)> {
+        fold(lines).into_iter().map(|line| (line.pane, line.kind, line.times)).collect()
+    }
+
+    #[test]
+    fn what_one_pane_did_again_and_again_is_one_line_that_counts_it_and_says_what_the_newest_said() {
+        let ask = |n: u64, said: &str| Line { said: Some(said.to_string()), ..happened(n, 7, FeedKind::Waiting) };
+        let folded = fold(vec![ask(25, "Run the tests?"), ask(24, "Run the linter?"), ask(23, "Push?")]);
+        assert_eq!(folded.len(), 1);
+        let line = &folded[0];
+        assert_eq!((line.times, line.n, line.words.as_str(), line.ago.as_str()), (3, 25, "waiting for you", "35s"), "the newest said it");
+        assert_eq!(line.said.as_deref(), Some("Run the tests?"));
+        assert_eq!(times_words(line.times).as_deref(), Some("\u{d7}3"));
+        assert_eq!(times_words(1), None, "a line of one has no count");
+        assert_eq!(times_words(0), None);
+        assert_eq!(line.describe(), "pane 7 | waiting for you | \u{d7}3 | 35s | said: Run the tests?");
+    }
+
+    #[test]
+    fn a_pane_that_goes_round_is_two_lines_however_many_rounds_it_went_and_two_panes_that_take_turns_are_not_folded() {
+        // Twelve times it finished and asked again, newest first: it asked last and it finished first.
+        let rounds: Vec<Line> = (1..=24u64).rev().map(|n| happened(n, 3, if n % 2 == 0 { FeedKind::Waiting } else { FeedKind::Finished })).collect();
+        assert_eq!(folded_as(rounds), [(3, FeedKind::Waiting, 12), (3, FeedKind::Finished, 12)]);
+        // Two panes that take turns: no line follows a line of its own pane, so none is a run.
+        let turns: Vec<Line> = (1..=6u64).rev().map(|n| happened(n, (n % 2) as u32, FeedKind::Waiting)).collect();
+        assert_eq!(folded_as(turns), [(0, FeedKind::Waiting, 1), (1, FeedKind::Waiting, 1), (0, FeedKind::Waiting, 1), (1, FeedKind::Waiting, 1), (0, FeedKind::Waiting, 1), (1, FeedKind::Waiting, 1)]);
+    }
+
+    #[test]
+    fn a_run_ends_where_another_pane_speaks_and_the_order_is_the_order_it_happened_in() {
+        let feed = vec![
+            happened(7, 1, FeedKind::Waiting),
+            happened(6, 1, FeedKind::Waiting),
+            happened(5, 2, FeedKind::Finished),
+            happened(4, 1, FeedKind::Waiting),
+            happened(3, 1, FeedKind::Failed),
+            happened(2, 1, FeedKind::Waiting),
+            happened(1, 3, FeedKind::Ended),
+        ];
+        assert_eq!(
+            folded_as(feed),
+            [(1, FeedKind::Waiting, 2), (2, FeedKind::Finished, 1), (1, FeedKind::Waiting, 2), (1, FeedKind::Failed, 1), (3, FeedKind::Ended, 1)],
+            "the second run of pane 1 counts its own two, and its failure stays a line of its own"
+        );
+        // A run that is folded stands where its newest line stood, so a folded feed is still newest first.
+        let newest: Vec<u64> = fold(vec![happened(9, 1, FeedKind::Waiting), happened(8, 1, FeedKind::Waiting), happened(7, 2, FeedKind::Ended)]).iter().map(|line| line.n).collect();
+        assert_eq!(newest, [9, 7]);
+    }
+
+    #[test]
+    fn nothing_is_folded_in_a_feed_that_is_empty_or_has_each_line_of_its_own_and_a_fold_of_a_fold_is_the_same_fold() {
+        assert!(fold(Vec::new()).is_empty());
+        let single = vec![happened(3, 1, FeedKind::Waiting), happened(2, 2, FeedKind::Waiting), happened(1, 3, FeedKind::Waiting)];
+        assert_eq!(fold(single.clone()), single);
+        let run = vec![happened(4, 1, FeedKind::Waiting), happened(3, 1, FeedKind::Waiting), happened(2, 1, FeedKind::Finished), happened(1, 1, FeedKind::Waiting)];
+        let once = fold(run);
+        assert_eq!(fold(once.clone()), once);
+        assert_eq!(once.iter().map(|line| line.times).sum::<usize>(), 4, "what was folded is all still counted");
+    }
+
+    #[test]
+    fn a_feed_shows_fifty_lines_of_what_it_kept_after_the_runs_are_folded() {
+        let base = Instant::now();
+        let event = |n: u64, pane: u32, kind: FeedKind| FeedEvent { n, pane, name: String::new(), kind, ago: 0, took: None, said: None };
+        // One pane that went round seventy times is two lines, and sixty panes that said one thing each are sixty lines.
+        let mut told = Vec::new();
+        let mut events: Vec<FeedEvent> = (1..=60u64).map(|n| event(300 + n, 100 + n as u32, FeedKind::Ended)).collect();
+        events.extend((1..=140u64).map(|n| event(n, 7, if n % 2 == 0 { FeedKind::Waiting } else { FeedKind::Finished })));
+        take_told(&mut told, events, base);
+        assert_eq!(told.len(), 200);
+        let shown = lines(&told, base, |_| None, |_| true);
+        assert_eq!(shown.len(), FEED_SHOWN, "no more than fifty lines are shown, and the sixty panes that ended are more");
+        assert!(shown.iter().all(|line| line.pane > 100), "the newest are the panes that ended");
+        let round = lines(&told[60..], base, |_| None, |_| true);
+        assert_eq!(round.iter().map(|line| (line.kind, line.times)).collect::<Vec<_>>(), [(FeedKind::Waiting, 70), (FeedKind::Finished, 70)]);
     }
 
     #[test]
