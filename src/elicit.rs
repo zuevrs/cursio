@@ -243,6 +243,92 @@ pub fn declined() -> Value {
     json!({"action": "decline"})
 }
 
+/// The most that an address may be long. It is shown whole to the person who is asked whether it may be opened, so one that would
+/// not fit in front of them is not one to open.
+pub const MOST_URL: usize = 2048;
+
+/// The most of the words that go with a link that are shown.
+pub const MOST_MESSAGE: usize = 300;
+
+/// What an `elicitation/create` of `mode: "url"` asks: to have this address opened, for this reason.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Link {
+    /// The address, as the agent sent it, and as it is opened.
+    pub url: String,
+    /// Where it leads, as a person reads it: the host and the port, if there is one.
+    pub domain: String,
+    /// Why the agent wants it opened, in one line (empty when it said nothing).
+    pub message: String,
+}
+
+/// The words on the row that opens a link, and on the one that does not.
+pub const OPEN: &str = "Open link";
+pub const CANCEL: &str = "Cancel";
+
+/// The answer of a person who agreed to open a link: they go to it themselves, so no content comes back.
+pub fn agreed() -> Value {
+    json!({"action": "accept"})
+}
+
+/// The link that an `elicitation/create` of `mode: "url"` asks to have opened, when its address may be shown whole and opened: a plain
+/// `http` or `https` one (see `domain_of`). The agent's words are made one line that can be read.
+pub fn link_of(params: &Value) -> Option<Link> {
+    if text(params, "mode") != Some("url") {
+        return None;
+    }
+    let url = text(params, "url")?;
+    let domain = domain_of(url)?;
+    let said = text(params, "message").unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut message: String = said.chars().filter(|ch| !ch.is_control()).collect();
+    if message.chars().count() > MOST_MESSAGE {
+        message = message.chars().take(MOST_MESSAGE - 1).collect();
+        message.push('\u{2026}');
+    }
+    Some(Link { url: url.to_string(), domain, message })
+}
+
+/// Where a plain web address leads, as a person reads it: the host, and the port when there is one. It is none for an address that is
+/// not worth opening on an agent's word: not `http` or `https`; too long to be shown whole; not all printable ASCII (a blank, a control
+/// character, a letter that only looks like another); a backslash, which a browser reads as a slash; no host, or one that is not a name
+/// or a number; a name before the host (`https://good.example@evil.example` leads to the second and reads as the first).
+fn domain_of(url: &str) -> Option<String> {
+    if url.len() > MOST_URL || !url.bytes().all(|byte| byte.is_ascii_graphic()) || url.contains('\\') {
+        return None;
+    }
+    let (scheme, rest) = url.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    if authority.contains('@') {
+        return None;
+    }
+    let (host, port) = match authority.strip_prefix('[') {
+        Some(inner) => {
+            let (inside, after) = inner.split_once(']')?;
+            if inside.is_empty() || !inside.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b':' || byte == b'.') {
+                return None;
+            }
+            authority.split_at(inside.len() + 2)
+        }
+        None => {
+            let host = authority.split_at(authority.find(':').unwrap_or(authority.len()));
+            if host.0.is_empty()
+                || host.0.starts_with(['.', '-'])
+                || !host.0.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'.')
+            {
+                return None;
+            }
+            host
+        }
+    };
+    let digits = if port.is_empty() { "" } else { port.strip_prefix(':')? };
+    if digits.len() > 5 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    Some(if digits.is_empty() { host.to_string() } else { format!("{host}:{digits}") })
+}
+
 /// A number, as the line that was written says it, if it is one of the kind that was asked.
 pub fn number_of(text: &str, whole: bool) -> Option<Value> {
     let text = text.trim();
@@ -340,6 +426,60 @@ mod tests {
         assert!(form_of(&json!({"mode": "url", "message": "Sign in", "url": "https://x"})).is_none());
         assert!(form_of(&json!({"mode": "form", "message": "x", "requestedSchema": {"properties": {}}})).is_none());
         assert!(form_of(&json!({"mode": "form", "message": "x"})).is_none());
+    }
+
+    fn asked_to_open(url: &str) -> Option<Link> {
+        link_of(&json!({"mode": "url", "sessionId": "s1", "elicitationId": "e1", "message": "Sign in to GitHub", "url": url}))
+    }
+
+    #[test]
+    fn a_link_is_an_address_that_may_be_shown_whole_and_opened() {
+        let link = asked_to_open("https://github.com/login/oauth/authorize?client_id=x&state=y#top").expect("a link");
+        assert_eq!(link.url, "https://github.com/login/oauth/authorize?client_id=x&state=y#top");
+        assert_eq!((link.domain.as_str(), link.message.as_str()), ("github.com", "Sign in to GitHub"));
+        // The port is part of where it leads, and so is how a host that is an address is written.
+        assert_eq!(asked_to_open("http://localhost:8080/cb").unwrap().domain, "localhost:8080");
+        assert_eq!(asked_to_open("HTTPS://Example.COM").unwrap().domain, "Example.COM");
+        assert_eq!(asked_to_open("https://[::1]:3000/x").unwrap().domain, "[::1]:3000");
+        assert_eq!(asked_to_open("http://127.0.0.1").unwrap().domain, "127.0.0.1");
+        assert_eq!(asked_to_open("https://example.com?q=1").unwrap().domain, "example.com");
+    }
+
+    #[test]
+    fn what_is_not_a_plain_web_address_is_no_link() {
+        let not = [
+            // Not the web.
+            "file:///etc/passwd", "javascript:alert(1)", "ftp://x.org/a", "data:text/html,hi", "//example.com", "example.com", "",
+            // No host, or one that is not one.
+            "https://", "https:///path", "https://-bad.com", "https://.bad.com", "https://exa_mple.com", "https://%65vil.com",
+            "https://[::1", "https://[]/", "https://[zz]/",
+            // A name before the host reads as the place it leads to.
+            "https://good.com@evil.example/", "https://good.com:pw@evil.example/", "https://example.com\\@evil.example/",
+            // What cannot be read as it is: blanks, controls, what is not ASCII (a look-alike of a letter).
+            "https://exa mple.com", "https://example.com/\u{7}", "https://example.com/\n", "https://exämple.com", "https://example.com/é",
+            // A port that is no port.
+            "https://example.com:99999999", "https://example.com:port/",
+        ];
+        for url in not {
+            assert!(asked_to_open(url).is_none(), "{url:?}");
+        }
+        assert!(asked_to_open(&format!("https://example.com/{}", "a".repeat(MOST_URL))).is_none());
+        assert!(asked_to_open(&format!("https://example.com/{}", "a".repeat(MOST_URL - 21))).is_some());
+        // A form is no link, and a link that says nothing of what it is is no form.
+        assert!(link_of(&json!({"mode": "form", "message": "x", "url": "https://example.com"})).is_none());
+        assert!(link_of(&json!({"message": "x", "url": "https://example.com"})).is_none());
+        assert!(link_of(&json!({"mode": "url", "message": "x"})).is_none());
+    }
+
+    #[test]
+    fn what_is_said_with_a_link_is_one_line_that_can_be_read() {
+        let said = |message: Value| link_of(&json!({"mode": "url", "url": "https://example.com", "message": message})).unwrap().message;
+        assert_eq!(said(json!("  Sign in\n\nto   the\tthing\u{7} ")), "Sign in to the thing");
+        let long = said(json!("word ".repeat(200)));
+        assert_eq!(long.chars().count(), MOST_MESSAGE);
+        assert!(long.ends_with('\u{2026}'));
+        assert_eq!(said(json!(null)), "");
+        assert_eq!(link_of(&json!({"mode": "url", "url": "https://example.com"})).unwrap().message, "");
     }
 
     #[test]

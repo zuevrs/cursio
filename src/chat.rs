@@ -406,6 +406,12 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     },
+    /// The person said yes to a link that the agent asked to have opened (`elicitation/create` of `mode: "url"`): the window opens
+    /// it in the browser. It is told to the windows that are there and kept for none that comes later, as a window that only catches
+    /// up is not to open a link again.
+    OpenUrl {
+        url: String,
+    },
 }
 
 /// A goal that the agent works towards across turns (`omp --mode rpc`: `goal` command, `goal_updated`, `get_state.goal`).
@@ -900,6 +906,8 @@ pub struct ChatLog {
     pub goal: Option<Goal>,
     /// Latest composer prefill `(seq, text)` requested by an extension (`Event::EditorText`).
     pub editor_prefill: Option<(u64, String)>,
+    /// The last link that was to be opened `(seq, url)` (`Event::OpenUrl`); the window opens a link whose `seq` it has not seen.
+    pub open_url: Option<(u64, String)>,
     /// Counts what was told, to know that something changed.
     pub told: u64,
     /// What `doing` found out at the count `told` was at, so that every frame does not read the last turn again.
@@ -1167,6 +1175,7 @@ impl ChatLog {
             Event::EditorText { text } => self.editor_prefill = Some((self.told, text)),
             Event::Loading { total } => self.loading_total = (total > 0).then_some(total),
             Event::Titled { title } => self.title = title,
+            Event::OpenUrl { url } => self.open_url = Some((self.told, url)),
         }
     }
 

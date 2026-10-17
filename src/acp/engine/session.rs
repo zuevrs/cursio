@@ -20,8 +20,8 @@ impl Engine {
             },
         });
         if self.opts.interactive {
-            // The agent may ask the user for words, and for choices.
-            capabilities["elicitation"] = json!({"form": {}});
+            // The agent may ask the user for words, and for choices, and to open a link (which the user is asked first).
+            capabilities["elicitation"] = json!({"form": {}, "url": {}});
             // And name a way to sign in that is gone through at this terminal: `Out::Login` runs it there, and it is what a
             // person is for. An agent that is told so may offer one (pi's does whatever it is told; OpenCode checks `_meta["terminal-auth"]`).
             capabilities["auth"] = json!({"terminal": true});
