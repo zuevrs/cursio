@@ -582,6 +582,9 @@ pub struct PaneLine<M> {
     pub exited: Option<i32>,
     /// The pane that began this one (`cursio agent start`).
     pub parent: Option<u32>,
+    /// The name it was given, which names it before anything else: the tab that holds only this pane has one (`cursio agent start --name
+    /// builder`), and the Sessions panel calls the pane so.
+    pub called: Option<String>,
 }
 
 /// One row of the list of programs.
@@ -650,9 +653,14 @@ pub fn programs_at<M: Clone>(lines: &[PaneLine<M>], home: Option<&Path>) -> Vec<
     order.into_iter().map(|(at, kid)| row_of(&lines[at], kid, home)).collect()
 }
 
+/// What a pane is called in the list: the name it was given, else the agent that runs in it, else the program in front.
+pub fn called<M>(line: &PaneLine<M>) -> &str {
+    let named = |name: &str| !name.trim().is_empty();
+    let agent = line.agent.as_ref().map(|agent| agent.name.as_str());
+    [line.called.as_deref(), agent, line.program.as_deref()].into_iter().flatten().find(|name| named(name)).map_or("Terminal", str::trim)
+}
+
 fn row_of<M: Clone>(line: &PaneLine<M>, kid: bool, home: Option<&Path>) -> ProgramRow<M> {
-    let called = line.program.as_deref().map(str::trim).filter(|name| !name.is_empty());
-    let name = line.agent.as_ref().map(|agent| agent.name.as_str()).filter(|name| !name.trim().is_empty()).or(called).unwrap_or("Terminal");
     let (word, tone) = match (line.exited, line.agent.as_ref().and_then(|agent| agent.state)) {
         (Some(0), _) => (Some(crate::activity::state_word(Some(AgentState::Done)).to_string()), Tone::Calm),
         (Some(code), _) => (Some(format!("{} (exit {code})", crate::activity::state_word(Some(AgentState::Error)))), Tone::Failing),
@@ -670,7 +678,7 @@ fn row_of<M: Clone>(line: &PaneLine<M>, kid: bool, home: Option<&Path>) -> Progr
     ProgramRow {
         pane: line.pane,
         mark: line.mark.clone(),
-        name: name.to_string(),
+        name: called(line).to_string(),
         folder: folder.map(|folder| crate::activity::cut_path(&from_home(folder, home), PROGRAM_FOLDER)),
         word,
         tone,
@@ -1484,7 +1492,7 @@ mod tests {
     // ---- the programs of a tab ----
 
     fn program(pane: u32, name: &str) -> PaneLine<u32> {
-        PaneLine { pane, mark: pane, program: Some(name.to_string()), agent: None, folder: None, exited: None, parent: None }
+        PaneLine { pane, mark: pane, program: Some(name.to_string()), agent: None, folder: None, exited: None, parent: None, called: None }
     }
 
     fn agent(pane: u32, name: &str, state: Option<AgentState>) -> PaneLine<u32> {
@@ -1520,6 +1528,20 @@ mod tests {
         assert_eq!(names(&found), [("Python", false), ("Claude Code", false), ("node", false)]);
         assert_eq!(found.iter().map(|row| row.pane).collect::<Vec<_>>(), [7, 3, 5], "a row names its pane, and the mark it was given goes with it");
         assert_eq!(found.iter().map(|row| row.mark).collect::<Vec<_>>(), [7, 3, 5]);
+    }
+
+    #[test]
+    fn a_pane_is_called_by_the_name_it_was_given_then_by_its_agent_and_then_by_its_program() {
+        let given = PaneLine { called: Some("builder".to_string()), ..agent(1, "Claude Code", Some(AgentState::Working)) };
+        assert_eq!(called(&given), "builder");
+        assert_eq!(called(&agent(1, "Claude Code", None)), "Claude Code");
+        assert_eq!(called(&program(1, "vim")), "vim");
+        // A blank name is none, and the program is told as it was found.
+        assert_eq!(called(&PaneLine { called: Some("  ".to_string()), ..program(1, " python ") }), "python");
+        assert_eq!(called(&PaneLine { program: None, ..program(1, "x") }), "Terminal");
+        // The row of a pane begun with a name has it.
+        let found = rows(&[program(2, "vim"), given]);
+        assert_eq!(names(&found), [("vim", false), ("builder", false)]);
     }
 
     #[test]
