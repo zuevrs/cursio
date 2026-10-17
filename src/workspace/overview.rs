@@ -250,10 +250,10 @@ pub(super) fn lay_out(tabs: &[Placed]) -> Laid {
     };
     let mut under: Vec<Option<usize>> = vec![None; count];
     let mut kids: Vec<Vec<usize>> = vec![Vec::new(); count];
-    for ix in 0..count {
+    for (ix, slot) in under.iter_mut().enumerate() {
         let top = top_of(ix);
         if top != ix {
-            under[ix] = Some(top);
+            *slot = Some(top);
             kids[top].push(ix);
         }
     }
