@@ -766,10 +766,7 @@ impl Workspace {
         // A pane that one of the tab's began asks: the question is its, and so are the line and the button, also when the pane that began
         // it waits as well. The server makes a pane wait whose helper asks (and the pane is not at work), saying the helper's question in
         // its own words: it is the same question, and it is answered where it is asked.
-        let asking = lines
-            .iter()
-            .find(|line| !own.contains(&line.pane) && line.agent.as_ref().is_some_and(|agent| agent.state == Some(AgentState::Waiting)))
-            .and_then(|line| Some((line, self.tab_of_pane(line.pane)?)));
+        let asking = facts::asking_kid(&lines, &own).and_then(|line| Some((line, self.tab_of_pane(line.pane)?)));
         let (speaker, look, spoken_in) = match asking {
             Some((line, at)) => (line.pane, rail::Look::Waiting, at),
             None => (lead.pane, lead.look, ix),

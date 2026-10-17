@@ -660,6 +660,12 @@ pub fn called<M>(line: &PaneLine<M>) -> &str {
     [line.called.as_deref(), agent, line.program.as_deref()].into_iter().flatten().find(|name| named(name)).map_or("Terminal", str::trim)
 }
 
+/// The first pane of the list that is not the tab's own (`own`) and waits for the person: a pane that one of the tab's began, whose
+/// question the card of the tab says and Answer goes to. A pane of the tab itself is not looked for here: the card speaks for it already.
+pub fn asking_kid<'a, M>(lines: &'a [PaneLine<M>], own: &[u32]) -> Option<&'a PaneLine<M>> {
+    lines.iter().find(|line| !own.contains(&line.pane) && line.agent.as_ref().is_some_and(|agent| agent.state == Some(AgentState::Waiting)))
+}
+
 fn row_of<M: Clone>(line: &PaneLine<M>, kid: bool, home: Option<&Path>) -> ProgramRow<M> {
     let (word, tone) = match (line.exited, line.agent.as_ref().and_then(|agent| agent.state)) {
         (Some(0), _) => (Some(crate::activity::state_word(Some(AgentState::Done)).to_string()), Tone::Calm),
@@ -1542,6 +1548,22 @@ mod tests {
         // The row of a pane begun with a name has it.
         let found = rows(&[program(2, "vim"), given]);
         assert_eq!(names(&found), [("vim", false), ("builder", false)]);
+    }
+
+    #[test]
+    fn the_pane_a_card_speaks_for_when_a_pane_it_began_asks_is_the_first_such_pane_that_waits_and_never_one_of_its_own() {
+        let lines = [
+            agent(1, "Claude Code", Some(AgentState::Waiting)),
+            agent(2, "builder", Some(AgentState::Working)),
+            agent(3, "reviewer", Some(AgentState::Waiting)),
+            agent(4, "fixer", Some(AgentState::Waiting)),
+        ];
+        // 1 is the tab's own and asks for itself; 3 is the first of what it began that waits, and 4 the next once 3 is answered.
+        assert_eq!(asking_kid(&lines, &[1]).map(|line| line.pane), Some(3));
+        assert_eq!(asking_kid(&lines, &[1, 3]).map(|line| line.pane), Some(4));
+        // Nothing that was begun waits: the working one and the done one say nothing to answer.
+        assert!(asking_kid(&lines[..2], &[1]).is_none());
+        assert!(asking_kid(&[agent(5, "helper", Some(AgentState::Done)), program(6, "vim")], &[]).is_none());
     }
 
     #[test]
