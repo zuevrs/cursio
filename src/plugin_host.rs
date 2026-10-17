@@ -107,12 +107,13 @@
 //!   way a file is opened when it is clicked.
 //! - Not more than 12 pane buttons, 12 composer buttons and 12 openers are shown of all the plugins together (the first 12 in the
 //!   order of the plugin list); the rest are still the plugin's commands.
-//! - A click on a pane or composer button is the request `command { id, pane }` for the command that has the action's `id`: the
-//!   plugin declares that command as it does any other (`[[commands]]`), and what a command does has no other form. A plugin
-//!   that answers with an error is told to the person in plain words, as an error of any command is.
+//! - A click on a pane or composer button is the request `command { id, pane }` with the action's `id`, and the plugin answers it
+//!   as it answers any command. The id need not be listed in `[[commands]]` (that list is what the one search offers): the
+//!   action itself is the declaration. A plugin that answers with an error is told to the person in plain words, as an error of
+//!   any command is.
 //! - What the plugin answers with is what it can already say: `ui.toast`, `ui.rail.set`, `ui.panel.set`, and now
 //!   `ui.compose.insert { pane, text }` (a notification): `text` goes to the composer line of the chat in `pane`, on a new line
-//!   after what the person wrote there, and is NEVER sent: the person reads it and sends it, or does not (no plugin can press
+//!   after what the person wrote there (a blank line between them), and is NEVER sent: the person reads it and sends it, or does not (no plugin can press
 //!   send). Text is cut at 16 KiB, and a pane with no chat in it takes none.
 //! - `open { id, path, pane? }` (a request, 2 s): the person chose `Open with` for the opener `id` on the file at `path`. The plugin
 //!   answers `{ doc }`, a document as for a panel (`tsp::panel::news`: at most 10,000 nodes and 1 MiB), or an error. The request never
