@@ -134,6 +134,11 @@ pub enum News {
     PluginToast { plugin: String, level: String, title: String, sub: Option<String> },
     /// What went wrong with a request about a plugin, as the server worded it (`Reply::Error`): the window says it in plain words.
     PluginProblem(String),
+    /// What one of a plugin's panels now holds (`Reply::PluginSurface`), as news of its document: a snapshot with no surface is a
+    /// panel that is closed.
+    PluginSurface { plugin: String, panel: String, news: crate::tsp::Native },
+    /// The answer to a block of the chat that a plugin was asked to draw (`Reply::PluginFence`): the document, or why none.
+    PluginFence { id: u64, doc: Option<crate::tsp::Native>, error: Option<String> },
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -1445,6 +1450,8 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::PluginToast { plugin, level, title, sub }) => {
                 bring_news(shared, News::PluginToast { plugin, level, title, sub });
             }
+            Outgoing::Reply(Reply::PluginSurface { plugin, panel, news }) => bring_news(shared, News::PluginSurface { plugin, panel, news }),
+            Outgoing::Reply(Reply::PluginFence { id, doc, error }) => bring_news(shared, News::PluginFence { id, doc, error }),
             Outgoing::Reply(Reply::Elsewhere(list)) => {
                 *lock(&shared.elsewhere) = list.clone();
                 bring_news(shared, News::Elsewhere(list));

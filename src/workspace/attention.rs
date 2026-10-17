@@ -341,6 +341,8 @@ impl Workspace {
             News::Plugins(list) => self.set_plugins(list, cx),
             News::PluginToast { plugin, level, title, sub } => self.plugin_toast(&plugin, &level, &title, sub.as_deref(), window, cx),
             News::PluginProblem(message) => self.plugin_problem(&message, window, cx),
+            News::PluginSurface { plugin, panel, news } => self.plugin_surface_news(&plugin, &panel, news, window, cx),
+            News::PluginFence { id, doc, error } => self.plugin_fence_answer(id, doc, error, cx),
             News::Link(link) => {
                 // The chip of this computer says how the conversation with it stands, and so do its panes.
                 if let Some(name) = &self.machine {

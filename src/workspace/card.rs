@@ -52,10 +52,12 @@ pub(super) enum View {
     #[default]
     Files,
     Changes,
+    /// A panel that a plugin draws (`Card::plugin` says which): its tab follows Files and Changes in the switch.
+    Plugin,
 }
 
 impl View {
-    /// The views of the panel at the right, in the order of its switch.
+    /// The views of the panel at the right that Cursio has of its own, in the order of its switch.
     const RIGHT: [View; 2] = [View::Files, View::Changes];
 
     fn label(self) -> &'static str {
@@ -63,6 +65,7 @@ impl View {
             View::Sessions => "Sessions",
             View::Files => "Files",
             View::Changes => "Changes",
+            View::Plugin => "Plugin",
         }
     }
 
@@ -71,6 +74,7 @@ impl View {
             View::Sessions => "sessions",
             View::Files => "files",
             View::Changes => "changes",
+            View::Plugin => "plugin",
         }
     }
 
@@ -182,6 +186,8 @@ pub(super) struct Card {
     pub(super) anchor: Option<PathBuf>,
     /// The line in which the name of a new file or folder is being typed.
     pub(super) new_entry: Option<super::files_choice::NewEntry>,
+    /// Which plugin's panel (the plugin and the panel) the panel at the right shows while its view is `View::Plugin`.
+    pub(super) plugin: Option<(String, String)>,
 }
 
 /// Which scope of changes the Changes panel displays.
@@ -228,7 +234,17 @@ impl Card {
 
     /// The panels' views as the layout that was kept left them.
     pub(super) fn saved(saved: Option<&str>, names: BTreeMap<String, String>) -> Card {
-        Card { view: View::from_saved(saved), names, ..Card::default() }
+        let plugin = saved.and_then(super::plugin_panels::tab_of_saved);
+        let view = if plugin.is_some() { View::Plugin } else { View::from_saved(saved) };
+        Card { view, names, plugin, ..Card::default() }
+    }
+
+    /// How the view of the panel at the right is written in the layout that is kept: a plugin's tab says whose it is.
+    pub(super) fn right_saved(&self) -> Option<String> {
+        match (&self.plugin, self.view) {
+            (Some((plugin, panel)), View::Plugin) => Some(super::plugin_panels::saved_of_tab(plugin, panel)),
+            _ => self.view.saved(),
+        }
     }
 
     /// What the list of sessions was asked to be when the layout was kept: of all folders, and of these agents.
@@ -592,8 +608,18 @@ pub(super) struct HeadFit {
 /// by flex: that needs no deciding here); then the count beside Changes goes (`digits` is how many it has, none for no count); and
 /// the chip itself goes last, for the foot of the Changes view has the pull request too. The way to put the panel away is none of
 /// these: it is in the head at the narrowest the panel can be.
+#[cfg(test)]
 pub(super) fn head_fit(width: f32, digits: usize, chip: bool) -> HeadFit {
-    let bare = 3.0 * HEAD_EDGE + HEAD_SWITCH + HEAD_CLOSE;
+    head_fit_with(width, digits, chip, 0.0)
+}
+
+/// What the head of the panel at the right is bare of: the margins, the switch of Files and Changes and the way to put the panel away.
+pub(super) const HEAD_BARE: f32 = 3.0 * HEAD_EDGE + HEAD_SWITCH + HEAD_CLOSE;
+
+/// `head_fit` for a switch that is `extra` wider than Files and Changes alone: the tabs of plugins that stand in it keep their room
+/// before the name, the chip and the count give way.
+pub(super) fn head_fit_with(width: f32, digits: usize, chip: bool, extra: f32) -> HeadFit {
+    let bare = HEAD_BARE + extra;
     let chip_room = HEAD_EDGE + HEAD_CHIP_LEAST;
     let count_room = if digits > 0 { HEAD_COUNT_GAP + HEAD_DIGIT * digits as f32 } else { 0.0 };
     let count = digits > 0 && width >= bare + count_room + if chip { chip_room } else { 0.0 };
@@ -925,6 +951,7 @@ impl Workspace {
     /// other than they were. Called with every frame, and every little while,
     /// and it does something only when something is different.
     pub(super) fn card_follow(&mut self, cx: &mut Context<Self>) {
+        self.plugin_tab_follow(cx);
         let root = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
         // What is looked at is a change in the project that is shown.
         if self.files.card.peek.as_ref().is_some_and(|peek| Some(&peek.root) != root.as_ref()) {
@@ -2148,9 +2175,10 @@ impl Workspace {
 
     // ---- the switch --------------------------------------------------------
 
-    /// The two views of the panel at the right, as one row of choices in its head. `counted` is whether there is room in the head for
-    /// the count of the changed files beside Changes (see `head_fit`).
-    pub(super) fn card_switch(&self, counted: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The views of the panel at the right, as one row of choices in its head: Files and Changes, then the tabs of plugins, of which
+    /// `shown` stand in the row. `counted` is whether there is room in the head for the count of the changed files beside Changes
+    /// (see `head_fit`).
+    pub(super) fn card_switch(&self, counted: bool, shown: usize, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let current = self.files.card.view;
         let changed = self.files.tree.as_ref().map_or(0, |tree| tree.changed());
@@ -2170,6 +2198,8 @@ impl Workspace {
                 move || format!("card-{}", view.slug()),
             )
         }))
+        // The panels that plugins draw follow the two, as many as there is room for, and the rest are behind an ellipsis.
+        .children(self.plugin_segments(shown, cx))
     }
 
     // ---- for the scripted runs ---------------------------------------------
@@ -2351,6 +2381,7 @@ impl Workspace {
                 self.review_ask_describe(out);
             }
             View::Files => self.choice_describe(out),
+            View::Plugin => self.plugin_panel_describe(out, cx),
         }
         if view == View::Sessions {
             return;

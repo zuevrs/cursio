@@ -557,6 +557,27 @@ pub enum Request {
         #[serde(default)]
         args: Vec<String>,
     },
+    /// What the person did in a plugin's panel (a click, a key, an edit): the server tells the plugin `input { panel, input }`.
+    /// Nothing is answered; the plugin answers with a new document, if it has one.
+    PluginInput {
+        #[serde(default)]
+        plugin: String,
+        #[serde(default)]
+        panel: String,
+        input: crate::tsp::Input,
+    },
+    /// A block of the chat in a language that a plugin declared (`[[fences]]`): the plugin is asked to draw `code`. Answered with
+    /// `PluginFence` of the same `id`, which the window gave so that it can tell which block an answer is for.
+    PluginFence {
+        #[serde(default)]
+        plugin: String,
+        #[serde(default)]
+        lang: String,
+        #[serde(default)]
+        code: String,
+        #[serde(default)]
+        id: u64,
+    },
 }
 
 impl Request {
@@ -574,6 +595,8 @@ impl Request {
                 | Request::PluginListTools
                 | Request::PluginTool { .. }
                 | Request::PluginCli { .. }
+                | Request::PluginInput { .. }
+                | Request::PluginFence { .. }
         )
     }
 }
@@ -845,6 +868,24 @@ pub enum Reply {
         stderr: Option<String>,
         #[serde(default)]
         code: i32,
+    },
+    /// What one of a plugin's panels now holds, as news of its document (`tsp::Native`, a whole snapshot): told to every window,
+    /// and to a window that joins later with what the server kept. A snapshot with no surface says the panel is closed.
+    PluginSurface {
+        #[serde(default)]
+        plugin: String,
+        #[serde(default)]
+        panel: String,
+        news: crate::tsp::Native,
+    },
+    /// The answer to `PluginFence`: the document to draw in the block, or why there is none.
+    PluginFence {
+        #[serde(default)]
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        doc: Option<crate::tsp::Native>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
 }
 
@@ -1703,6 +1744,17 @@ mod tests {
             Request::PluginListTools,
             Request::PluginTool { id: "git-pulse".into(), tool: "status".into(), arguments: serde_json::json!({ "short": true }) },
             Request::PluginCli { id: "git-pulse".into(), name: "status".into(), args: vec!["--short".into()] },
+            Request::PluginInput {
+                plugin: "git-pulse".into(),
+                panel: "prs".into(),
+                input: crate::tsp::Input::Pointer { id: "pr-12/review".into(), act: Some("review:12".into()), button: "left", x: 4.0, y: 2.5 },
+            },
+            Request::PluginInput {
+                plugin: "git-pulse".into(),
+                panel: "prs".into(),
+                input: crate::tsp::Input::Edit { id: "filter".into(), at: 0, removed: 0, inserted: "a".into(), text: "a".into(), cursor: 1, anchor: 1 },
+            },
+            Request::PluginFence { plugin: "git-pulse".into(), lang: "graph".into(), code: "a -> b".into(), id: 7 },
         ];
         for req in requests {
             let bytes = control(&req);
@@ -1750,6 +1802,22 @@ mod tests {
                 title: "Synced".into(),
                 sub: Some("main is up to date".into()),
             },
+            Reply::PluginSurface {
+                plugin: "git-pulse".into(),
+                panel: "prs".into(),
+                news: crate::tsp::Native::Snapshot {
+                    structured: true,
+                    surfaces: vec![crate::tsp::Opened {
+                        id: "panel".into(),
+                        mode: "inline".into(),
+                        listen: true,
+                        ops: vec![serde_json::json!(["add", "t", "panel", null, { "id": "t", "k": "text", "p": { "text": "hi" } }])],
+                    }],
+                },
+            },
+            Reply::PluginSurface { plugin: "git-pulse".into(), panel: "prs".into(), news: crate::tsp::panel::closing() },
+            Reply::PluginFence { id: 7, doc: Some(crate::tsp::panel::closing()), error: None },
+            Reply::PluginFence { id: 8, doc: None, error: Some("`git-pulse` does not draw `graph`".into()) },
         ];
         for rep in replies {
             let bytes = control(&rep);

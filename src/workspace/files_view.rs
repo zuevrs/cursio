@@ -168,7 +168,10 @@ impl Workspace {
         // (it is only the room that is left), then the words of the chip of the pull request are cut with an ellipsis, then the count
         // of the changes goes, and last the chip. The way to put the panel away is never clipped.
         let digits = if changed > 0 { changed.to_string().len() } else { 0 };
-        let fit = card::head_fit(rect.w, digits, self.files.card.ship.pr().is_some());
+        // The tabs of plugins that stand in the switch keep their room: the name, the chip and the count give way for them.
+        let tabs = self.plugin_tabs();
+        let shown = plugin_panels::tabs_in_switch(rect.w, &tabs);
+        let fit = card::head_fit_with(rect.w, digits, self.files.card.ship.pr().is_some(), plugin_panels::switch_extra(&tabs, shown));
         let header = div()
             .h(px(DOCK_HEAD))
             .flex_none()
@@ -176,7 +179,7 @@ impl Workspace {
             .pr(px(design::SM))
             .flex()
             .items_center()
-            .child(self.card_switch(fit.count, cx))
+            .child(self.card_switch(fit.count, shown, cx))
             // The room that is left is the name's, with its gap inside, so that it takes no gap with it when it is gone.
             .child(div().flex_1().min_w_0().overflow_hidden().flex().justify_end().child(probe::named(
                 div()
@@ -197,7 +200,7 @@ impl Workspace {
                 || "files-close".to_string(),
             )));
         // The branch, and how many files have changed, under the head.
-        let status = (branch.is_some() || changes_chip.is_some()).then(|| {
+        let status = (view != card::View::Plugin && (branch.is_some() || changes_chip.is_some())).then(|| {
             div()
                 .flex_none()
                 .h(px(controls::ICON_BUTTON))
@@ -293,6 +296,7 @@ impl Workspace {
             div().id("state-files-failed").when(!why.is_empty(), |note| note.tooltip(widgets::tip_of(why, None, theme))).child(failed)
         });
         let body = match tree {
+            _ if view == card::View::Plugin => self.plugin_body(cx),
             _ if view == card::View::Changes => self.card_changes(rect.w, window, cx),
             None => match (&self.machine, &self.files.trouble) {
                 (Some(machine), None) if self.far.is_some() => {

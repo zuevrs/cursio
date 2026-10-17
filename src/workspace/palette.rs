@@ -631,6 +631,7 @@ impl Workspace {
             Choice::TmuxSocket => self.tmux_ask_socket(window, cx),
             Choice::TmuxDetach => self.tmux_detach(),
             Choice::PluginCommand { plugin, command } => self.run_plugin_command(&plugin, &command),
+            Choice::PluginPanel { plugin, panel } => self.plugin_panel_open(&plugin, &panel, window, cx),
         }
     }
 

@@ -891,6 +891,10 @@ pub enum HostCall {
     UiOpen {
         path_or_url: String,
     },
+    /// `ui.panel.close { panel }`: the plugin takes its panel's document away (the tab stays, and says it waits).
+    UiPanelClose {
+        id: String,
+    },
 }
 
 impl HostCall {
@@ -1062,11 +1066,14 @@ impl HostCall {
             }
             "ui.rail.clear" => Ok(HostCall::UiRailClear { id: str_field("id")? }),
             "ui.panel.set" => {
-                let id = str_field("id")?;
+                // The words of the protocol are `panel` and `doc`; the first draft (and the SDK's `ui_panel_set`) said `id` and
+                // `content`, and both are read, `panel` and `doc` first.
+                let id = opt_str("panel").map_or_else(|| str_field("id"), Ok)?;
                 let title = opt_str("title");
-                let content = params.get("content").cloned().unwrap_or_else(|| params.clone());
+                let content = params.get("doc").or(params.get("content")).cloned().unwrap_or_else(|| params.clone());
                 Ok(HostCall::UiPanelSet { id, title, content })
             }
+            "ui.panel.close" => Ok(HostCall::UiPanelClose { id: opt_str("panel").map_or_else(|| str_field("id"), Ok)? }),
             "ui.open" => {
                 let path_or_url = opt_str("path_or_url")
                     .or_else(|| opt_str("url"))
