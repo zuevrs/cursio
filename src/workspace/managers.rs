@@ -19,6 +19,13 @@ use std::time::Duration;
 /// How long after it asked the window says what the server did with a pane it was asked to put under a manager.
 const ADOPT_WAIT: Duration = Duration::from_secs(10);
 
+/// What a line of managers says when it is greyed because the server cannot read what managers send (`Session::serves_managers`): it
+/// was started by an older Cursio that outlived the update, and the way out is the person's own, so it is said where they look.
+pub(super) const OLDER_SERVER: &str = "This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Sessions\u{201d} and open it again to use managers.";
+
+/// The same for a place that has room for a line only (the note in the corner of a pane).
+const OLDER_SERVER_SHORT: &str = "Needs a newer server: Quit and End All Sessions, then open Cursio again";
+
 /// What the menu of a pane offers about its being a manager.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ManagerDo {
@@ -27,6 +34,42 @@ pub(super) enum ManagerDo {
     Brief,
     /// A list of the managers opens, and the pane goes under the one that is picked.
     Adopt,
+}
+
+/// A line of the menu of a pane about its being a manager.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ManagerLine {
+    pub label: String,
+    /// What a script calls it: `pane-menu-KEY`.
+    pub key: &'static str,
+    pub what: ManagerDo,
+    /// Why it cannot be used now: the line is greyed, takes no click, and this is what it says when it is rested on.
+    pub why_not: Option<&'static str>,
+}
+
+/// What the menu of an agent's pane says about managers, from what is known of it. With a server that cannot read what managers send,
+/// the two lines that would send it are there all the same, greyed and with the reason (a menu that quietly lacked them would leave a
+/// person looking for a thing that was said to be there).
+fn manager_menu(served: bool, is_manager: bool, can_make: bool, has_agent: bool, managers_to_join: bool) -> Vec<ManagerLine> {
+    let line = |label: &str, key: &'static str, what| ManagerLine { label: label.to_string(), key, what, why_not: (!served).then_some(OLDER_SERVER) };
+    if !served {
+        return if has_agent {
+            vec![line("Make This Agent a Manager", "manager-make", ManagerDo::Make), line("Add to Manager\u{2026}", "manager-adopt", ManagerDo::Adopt)]
+        } else {
+            Vec::new()
+        };
+    }
+    let mut lines = if is_manager {
+        vec![line("Brief This Manager", "manager-brief", ManagerDo::Brief), line("Unmark This Manager", "manager-unmark", ManagerDo::Unmake)]
+    } else if can_make {
+        vec![line("Make This Agent a Manager", "manager-make", ManagerDo::Make)]
+    } else {
+        Vec::new()
+    };
+    if has_agent && managers_to_join {
+        lines.push(line("Add to Manager\u{2026}", "manager-adopt", ManagerDo::Adopt));
+    }
+    lines
 }
 
 /// The row of an agent in the Sessions panel, carried: dropped on the row of a manager, the agent goes under it.
@@ -62,6 +105,11 @@ impl Workspace {
         if !self.panes.contains_key(&id) || self.session.is_manager(id) == on {
             return;
         }
+        // A server that does not read it cannot keep the mark: nothing is marked, and nothing is said to have been.
+        if !self.session.serves_managers() {
+            self.say_here(OLDER_SERVER_SHORT.to_string(), true, cx);
+            return;
+        }
         self.session.set_manager(id, on);
         self.touch(cx);
         let said = if on { "Marked as a manager" } else { "Manager mark taken away" };
@@ -92,21 +140,14 @@ impl Workspace {
 
     /// What the menu of a pane offers about its being a manager: the mark, or the brief and the taking away of the mark; and, for an agent
     /// when there is a manager it is not under, the way to put it under one.
-    pub(super) fn manager_lines(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<(String, String, ManagerDo)> {
-        let mut lines = if self.session.is_manager(id) {
-            vec![
-                ("Brief This Manager".to_string(), "manager-brief".to_string(), ManagerDo::Brief),
-                ("Unmark This Manager".to_string(), "manager-unmark".to_string(), ManagerDo::Unmake),
-            ]
-        } else if self.can_make_manager(id, cx) {
-            vec![("Make This Agent a Manager".to_string(), "manager-make".to_string(), ManagerDo::Make)]
-        } else {
-            Vec::new()
-        };
-        if self.has_agent(id, cx) && !self.managers_for(id, cx).is_empty() {
-            lines.push(("Add to Manager\u{2026}".to_string(), "manager-adopt".to_string(), ManagerDo::Adopt));
-        }
-        lines
+    pub(super) fn manager_lines(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<ManagerLine> {
+        manager_menu(
+            self.session.serves_managers(),
+            self.session.is_manager(id),
+            self.can_make_manager(id, cx),
+            self.has_agent(id, cx),
+            !self.managers_for(id, cx).is_empty(),
+        )
     }
 
     /// Does what was picked in the menu of a pane about its being a manager, and closes the menu.
@@ -138,6 +179,11 @@ impl Workspace {
     /// (`adoption_heard`), or refused (`adoption_refused`).
     pub(super) fn adopt_under(&mut self, pane: PaneId, manager: PaneId, cx: &mut Context<Self>) {
         if pane == manager || !self.session.is_manager(manager) || !self.panes.contains_key(&pane) {
+            return;
+        }
+        // No manager can be there on a server that does not read the requests, but the request is never made on a hope.
+        if !self.session.serves_managers() {
+            self.say_here(OLDER_SERVER_SHORT.to_string(), true, cx);
             return;
         }
         let (child, lead) = (self.pane_name(pane, cx), self.pane_name(manager, cx));
@@ -240,5 +286,45 @@ impl Workspace {
             move || format!("pane-manager-{id}"),
         )
         .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a script sees of the lines: the name each is called by, and whether it can be used.
+    fn seen(lines: &[ManagerLine]) -> Vec<(&'static str, bool)> {
+        lines.iter().map(|line| (line.key, line.why_not.is_none())).collect()
+    }
+
+    #[test]
+    fn a_server_that_reads_managers_is_offered_what_the_agent_can_do_and_nothing_is_greyed() {
+        // `manager_menu(served, is_manager, can_make, has_agent, managers_to_join)`
+        assert!(manager_menu(true, false, false, false, true).is_empty(), "a pane that is no agent is offered nothing");
+        assert_eq!(seen(&manager_menu(true, false, true, true, false)), [("manager-make", true)]);
+        assert_eq!(seen(&manager_menu(true, false, true, true, true)), [("manager-make", true), ("manager-adopt", true)]);
+        assert_eq!(seen(&manager_menu(true, true, false, true, false)), [("manager-brief", true), ("manager-unmark", true)]);
+        assert_eq!(
+            seen(&manager_menu(true, true, false, true, true)),
+            [("manager-brief", true), ("manager-unmark", true), ("manager-adopt", true)]
+        );
+    }
+
+    #[test]
+    fn a_server_that_does_not_say_it_reads_managers_has_the_two_lines_greyed_with_the_way_out() {
+        let lines = manager_menu(false, false, true, true, false);
+        assert_eq!(seen(&lines), [("manager-make", false), ("manager-adopt", false)]);
+        assert_eq!((lines[0].label.as_str(), lines[1].label.as_str()), ("Make This Agent a Manager", "Add to Manager\u{2026}"));
+        assert!(lines.iter().all(|line| line.why_not == Some(OLDER_SERVER)));
+        // Said as the owner worded it: where to quit, and that it is opened again.
+        assert_eq!(
+            OLDER_SERVER,
+            "This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Sessions\u{201d} and open it again to use managers."
+        );
+        // It is no matter what else is known of the pane: nothing can be a manager there, and what is shown is the same.
+        assert_eq!(seen(&manager_menu(false, true, false, true, true)), seen(&lines));
+        // A pane that is no agent has no line to grey.
+        assert!(manager_menu(false, false, false, false, false).is_empty());
     }
 }

@@ -626,6 +626,15 @@ impl Request {
     }
 }
 
+impl Request {
+    /// Whether only a server that said `Welcome::manager` can read this request. A server from before the managers fails to read it
+    /// and hangs up on the connection, and a window that mends the connection and sends it again is in a loop: so the window sends it
+    /// to no other server.
+    pub fn needs_manager(&self) -> bool {
+        matches!(self, Request::Manager { .. } | Request::Feed { .. } | Request::Adopt { .. })
+    }
+}
+
 /// Exact diagnostic signals contributing to a pane's current agent state (`cursio agent explain`).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct PaneExplain {
@@ -784,6 +793,11 @@ pub enum Reply {
         /// (and shows no plugin) unless this is true.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         plugins: bool,
+        /// The server reads `Request::Manager`, `Request::Feed` and `Request::Adopt`. One from before them cannot read such a request
+        /// and hangs up on the connection that sent it, which a window then mends and sends it again; so a server that does not say
+        /// this one is never sent them (the person is told, where the control is, to start the server again).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        manager: bool,
     },
     Panes(Vec<PaneInfo>),
     Info {
@@ -1275,13 +1289,14 @@ mod tests {
             Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None }
         );
         let old = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[]}}"#;
-        let Reply::Welcome { chat_tokens, plugins, .. } = serde_json::from_slice(old).unwrap() else { panic!("not a welcome") };
+        let Reply::Welcome { chat_tokens, plugins, manager, .. } = serde_json::from_slice(old).unwrap() else { panic!("not a welcome") };
         assert!(!chat_tokens, "a server from before the keys does not give them");
         assert!(!plugins, "a server from before plugins does not host them, and says nothing of it");
+        assert!(!manager, "a server from before the managers does not say that it reads their requests");
         // The word is said only by a server that hosts them: what a server of this build says is read back, and what it does
         // not say is not in the bytes.
         let hosting = |plugins: bool| {
-            control(&Reply::Welcome { version: 2, server_id: 7, pid: 1, panes: Vec::new(), chat_tokens: true, parent_panes: Vec::new(), plugins })
+            control(&Reply::Welcome { version: 2, server_id: 7, pid: 1, panes: Vec::new(), chat_tokens: true, parent_panes: Vec::new(), plugins, manager: false })
         };
         assert!(String::from_utf8_lossy(&hosting(true)).contains(r#""plugins":true"#));
         assert!(!String::from_utf8_lossy(&hosting(false)).contains("plugins"));
@@ -1587,6 +1602,35 @@ mod tests {
         assert!(encoded_launch.contains("\"idem\":\"step-1\""), "{encoded_launch}");
         let decoded_launch: Launch = serde_json::from_str(&encoded_launch).unwrap();
         assert_eq!(decoded_launch, with_idem);
+    }
+
+    #[test]
+    fn a_welcome_says_that_the_server_reads_the_requests_of_managers_and_an_older_one_says_nothing_of_them() {
+        let welcome = |manager| Reply::Welcome {
+            version: VERSION,
+            server_id: 7,
+            pid: 1,
+            panes: Vec::new(),
+            chat_tokens: true,
+            parent_panes: vec![(2, 1)],
+            manager,
+        };
+        // The greeting of the server of the build before the managers, as it was on the wire (the keys and the parents were there, the
+        // word was not): a window of this build reads it, and takes it for a server that cannot be sent a manager request.
+        let before = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[],"chat_tokens":true,"parent_panes":[[2,1]]}}"#;
+        let Reply::Welcome { manager, parent_panes, chat_tokens, .. } = serde_json::from_slice(before).unwrap() else { panic!("not a welcome") };
+        assert!(!manager && chat_tokens && parent_panes == [(2, 1)]);
+        assert_eq!(serde_json::from_slice::<Reply>(before).unwrap(), welcome(false));
+        // A server of this build says it, and a window reads it back as it was said.
+        let said = control(&welcome(true));
+        assert!(String::from_utf8_lossy(&said).contains(r#""manager":true"#), "{}", String::from_utf8_lossy(&said));
+        let Outgoing::Reply(read) = read_raw(&mut &said[..]).unwrap().into_outgoing().unwrap() else { panic!("not a reply") };
+        assert_eq!(read, welcome(true));
+        // A greeting that does not have it is not given it, so that what an older window reads is what it always read.
+        assert!(!String::from_utf8_lossy(&control(&welcome(false))).contains("manager"));
+        // And it stands after what there was: a window that reads the fields by their names is not moved by a new one at the end.
+        let text = String::from_utf8_lossy(&said).into_owned();
+        assert!(text.find("parent_panes") < text.find("manager"), "{text}");
     }
 
     fn outside_word() -> Request {

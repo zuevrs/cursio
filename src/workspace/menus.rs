@@ -1,3 +1,4 @@
+use super::managers::ManagerLine;
 use super::*;
 
 impl Workspace {
@@ -91,16 +92,19 @@ impl Workspace {
                 );
             }
             // Marking an agent as a manager, and briefing one.
-            for (ix, (label, key, what)) in manager.into_iter().enumerate() {
+            // A line that cannot be used (the server there is older than the managers) is greyed and says why when it is rested on.
+            for (ix, ManagerLine { label, key, what, why_not }) in manager.into_iter().enumerate() {
                 if ix == 0 {
                     menu = menu.separator();
                 }
                 let this = this.clone();
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        let key = key.clone();
-                        probe::named(controls::menu_line(label.clone(), controls::MenuLook::default(), true, theme), move || format!("pane-menu-{key}"))
+                        let line = controls::menu_line(label.clone(), controls::MenuLook::default(), why_not.is_none(), theme).id(key);
+                        let line = line.when_some(why_not, |line, why| line.tooltip(widgets::tip_with("Older Cursio server".to_string(), why.to_string(), theme)));
+                        probe::named(line, move || format!("pane-menu-{key}"))
                     })
+                    .disabled(why_not.is_some())
                     .on_click(move |_, window, cx| {
                         this.update(cx, |this, cx| this.manager_do(what, id, window, cx)).ok();
                     }),

@@ -540,6 +540,9 @@ struct Shared {
     lists_wanted: AtomicU32,
     /// Whether the server gives the panes that run a chat a key of their own (see `chat::Token`): not one from an older Cursio.
     chat_tokens: AtomicBool,
+    /// Whether the server reads the requests of managers (`Reply::Welcome::manager`): not one from an older Cursio, which hangs up on a
+    /// connection that sends one it cannot read. None of them is sent to a server that did not say it does.
+    manager: AtomicBool,
     /// Maps a child pane to its `parent_pane` when spawned as a subagent.
     parent_panes: Mutex<HashMap<u32, u32>>,
     /// The panes whose agent a person marked as a manager, as the server says (`PaneInfo::manager`, `Reply::Manager`): the mark is the
@@ -572,6 +575,8 @@ struct Open {
     parent_panes: Vec<(u32, u32)>,
     /// What the server said of plugins (`Reply::Welcome::plugins`).
     plugins: bool,
+    /// What the server said of reading the requests of managers (`Reply::Welcome::manager`).
+    manager: bool,
 }
 
 /// Says hello and waits for the welcome, and starts the thread that writes.
@@ -590,10 +595,10 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         outside: true,
         native: cfg!(feature = "gui") && crate::config::Config::load().0.tsp_native,
     }))?;
-    let (server_id, panes, chat_tokens, parent_panes, plugins) = match wire::read_raw(&mut reader)?.into_outgoing()? {
+    let (server_id, panes, chat_tokens, parent_panes, plugins, manager) = match wire::read_raw(&mut reader)?.into_outgoing()? {
         Outgoing::Reply(Reply::Welcome {
-            server_id, panes, chat_tokens, parent_panes, plugins, ..
-        }) => (server_id, panes, chat_tokens, parent_panes, plugins),
+            server_id, panes, chat_tokens, parent_panes, plugins, manager, ..
+        }) => (server_id, panes, chat_tokens, parent_panes, plugins, manager),
         Outgoing::Reply(Reply::Error { message, .. }) => {
             return Err(std::io::Error::other(message));
         }
@@ -620,6 +625,7 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         chat_tokens,
         parent_panes,
         plugins,
+        manager,
     })
 }
 
@@ -700,6 +706,7 @@ impl Session {
             pulse: Mutex::new(Pulse::now()),
             lists_wanted: AtomicU32::new(0),
             chat_tokens: AtomicBool::new(open.chat_tokens),
+            manager: AtomicBool::new(open.manager),
             parent_panes: Mutex::new(
                 open.parent_panes
                     .into_iter()
@@ -820,6 +827,10 @@ impl Session {
         if request.is_plugin() && !self.speaks_plugins() {
             return;
         }
+        // A server from before the managers hangs up on what it cannot read, and the window would send it again once it had mended the link.
+        if request.needs_manager() && !self.serves_managers() {
+            return;
+        }
         let fate = match request {
             Request::Spawn(spawn) => Fate::Start(spawn.pane),
             // A mark is small, and said again does no harm: it waits for a link that is being mended.
@@ -860,6 +871,13 @@ impl Session {
         lock(&self.shared.managers).contains(&pane)
     }
 
+    /// Whether the server reads the requests of managers (marks, feeds, adopting), as it said when this window met it: not one that an
+    /// older Cursio started, which is still there after the app was updated. The controls for managers are shown as not to be used
+    /// while it is not so, and `request` sends none of them.
+    pub fn serves_managers(&self) -> bool {
+        self.shared.manager.load(Ordering::Acquire)
+    }
+
     /// What the panes that the manager in `pane` started did lately, newest first, as the server told it (the last 50, from the moment
     /// the pane began to start others, not from the moment it was marked). Nothing for a pane that is no manager.
     pub fn feed_of(&self, pane: u32) -> Vec<crate::manager::Told> {
@@ -869,6 +887,10 @@ impl Session {
     /// Marks the agent in `pane` as a manager, or takes the mark away: known here at once, and told to the server, which tells the
     /// other windows. The mark changes nothing about the pane but what is shown of it.
     pub fn set_manager(&self, pane: u32, on: bool) {
+        // A mark that the server cannot keep would be known here only, and no other window would see it.
+        if !self.serves_managers() {
+            return;
+        }
         {
             let mut managers = lock(&self.shared.managers);
             if on { managers.insert(pane) } else { managers.remove(&pane) };
@@ -964,6 +986,7 @@ impl Session {
         self.shared.server_id.store(open.server_id, Ordering::Release);
         self.shared.chat_tokens.store(open.chat_tokens, Ordering::Release);
         self.shared.plugins.store(open.plugins, Ordering::Release);
+        self.shared.manager.store(open.manager, Ordering::Release);
         *lock(&self.shared.stream) = Some(open.stream);
         if let Some(colors) = lock(&self.shared.palette).clone() {
             let _ = open.writer.send(wire::control(&Request::Palette { colors }));
@@ -1105,7 +1128,10 @@ fn send_on(shared: &Shared, frame: Vec<u8>, fate: Fate) -> bool {
 /// Asks the server for the feed of the manager in `pane`, which also has it tell this window each new line. Not kept for a link that
 /// is being mended: the feeds are asked for again when it is back (`resume`).
 fn ask_feed(shared: &Shared, pane: u32) {
-    send_on(shared, wire::control(&Request::Feed { pane }), Fate::Drop);
+    // Nor to a server that does not read it: it would hang up (`Request::needs_manager`).
+    if shared.manager.load(Ordering::Acquire) {
+        send_on(shared, wire::control(&Request::Feed { pane }), Fate::Drop);
+    }
 }
 
 /// Tells every pane something.
@@ -1203,10 +1229,12 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         panes,
         parent_panes,
         plugins,
+        manager,
     } = open;
     let same = shared.server_id.swap(server_id, Ordering::AcqRel) == server_id;
     shared.chat_tokens.store(chat_tokens, Ordering::Release);
     shared.plugins.store(plugins, Ordering::Release);
+    shared.manager.store(manager, Ordering::Release);
     // What a server that hosts no plugins (an older one came up in the place of the one that went) has to show of them is nothing.
     if !plugins && !std::mem::take(&mut *lock(&shared.plugin_list)).is_empty() {
         bring_news(shared, News::Plugins(Vec::new()));
@@ -1393,8 +1421,9 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 bring_news(shared, News::Gone(pane));
             }
             Outgoing::Reply(Reply::Parent { pane, parent }) => {
-                {
+                let left = {
                     let mut map = lock(&shared.parent_panes);
+                    let before = map.get(&pane).copied();
                     match parent.filter(|&p| p != pane) {
                         Some(p) => {
                             map.insert(pane, p);
@@ -1405,6 +1434,15 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                             map.remove(&pane);
                         }
                     }
+                    // The manager it was under, when it goes under another one.
+                    before.filter(|&old| parent.is_some_and(|new| new != old))
+                };
+                // The server took the lines of the pane out of the ring of the manager it left (they would stand as the last word on a pane
+                // that is another's now): what this window kept of them goes too.
+                if let Some(old) = left
+                    && let Some(lines) = lock(&shared.feeds).get_mut(&old)
+                {
+                    lines.retain(|told| told.event.pane != pane);
                 }
                 bring_news(shared, News::Parent(pane));
             }
@@ -1541,6 +1579,9 @@ mod tests {
         /// It says in its welcome that it hosts plugins, as a server of this build does; a test that clears it has the welcome
         /// of an older one.
         plugins: Arc<AtomicBool>,
+        /// It says in its welcome that it reads the requests of managers, as a server of this build does; a test that clears it has the
+        /// welcome of an older one, which hangs up on a request it cannot read.
+        manager: Arc<AtomicBool>,
     }
 
     fn fake(id: u64) -> Fake {
@@ -1553,10 +1594,11 @@ mod tests {
         let tokens = Arc::new(AtomicBool::new(true));
         // A fake says nothing of plugins until a test says it hosts them: the requests that the older tests count stay as they were.
         let plugins = Arc::new(AtomicBool::new(false));
+        let manager = Arc::new(AtomicBool::new(true));
         let count = Arc::new(AtomicUsize::new(0));
         let connect: Connector = {
             let (id, up, ends, panes, silent) = (id.clone(), up.clone(), ends.clone(), panes.clone(), silent.clone());
-            let (tokens, plugins) = (tokens.clone(), plugins.clone());
+            let (tokens, plugins, manager) = (tokens.clone(), plugins.clone(), manager.clone());
             Arc::new(move || {
                 if !up.load(Ordering::SeqCst) {
                     return Err(std::io::ErrorKind::ConnectionRefused.into());
@@ -1566,7 +1608,7 @@ mod tests {
                 lock(&ends).push(server.try_clone()?);
                 let heard = heard_tx.clone();
                 let id = id.load(Ordering::SeqCst);
-                let (panes, silent, tokens, plugins) = (panes.clone(), silent.clone(), tokens.clone(), plugins.clone());
+                let (panes, silent, tokens, plugins, manager) = (panes.clone(), silent.clone(), tokens.clone(), plugins.clone(), manager.clone());
                 std::thread::spawn(move || {
                     let mut write = server.try_clone().unwrap();
                     let mut read = BufReader::new(server);
@@ -1582,6 +1624,7 @@ mod tests {
                         chat_tokens: tokens.load(Ordering::SeqCst),
                         parent_panes: Vec::new(),
                         plugins: plugins.load(Ordering::SeqCst),
+                        manager: manager.load(Ordering::SeqCst),
                     };
                     let _ = write.write_all(&wire::control(&welcome));
                     while let Ok(raw) = wire::read_raw(&mut read) {
@@ -1603,7 +1646,7 @@ mod tests {
                 Ok(window)
             })
         };
-        Fake { connect, heard, id, up, ends, panes, silent, tokens, plugins }
+        Fake { connect, heard, id, up, ends, panes, silent, tokens, plugins, manager }
     }
 
     fn info(id: u32, name: Option<&str>) -> PaneInfo {
@@ -2704,6 +2747,75 @@ sleep 30
         assert_eq!(news_within(&mut news, 1), vec![News::Refused(170)]);
         assert!(crate::asked::refusal_of(170).is_some());
         crate::asked::clear_refusal(170);
+    }
+
+    #[test]
+    fn a_pane_that_goes_under_another_manager_takes_its_lines_out_of_the_feed_that_this_window_kept_of_the_one_it_left() {
+        use crate::wire::{FeedEvent, FeedKind};
+        let line = |n: u64, pane: u32, kind: FeedKind| FeedEvent { n, pane, name: String::new(), kind, ago: 0, took: None, said: None };
+        let server = fake(49);
+        let (mut lead, mut other) = (info(190, Some("lead")), info(191, Some("other")));
+        (lead.manager, other.manager) = (true, true);
+        lock(&server.panes).extend([lead, other, info(192, Some("builder")), info(193, Some("tester"))]);
+        let session = server.session(Duration::from_secs(2));
+        let mut news = session.news();
+        server.say(&Reply::Parent { pane: 192, parent: Some(190) });
+        server.say(&Reply::Parent { pane: 193, parent: Some(190) });
+        server.say(&Reply::Feed { pane: 190, events: vec![line(3, 192, FeedKind::Waiting), line(2, 193, FeedKind::Started), line(1, 192, FeedKind::Started)] });
+        server.say(&Reply::Feed { pane: 191, events: vec![line(1, 192, FeedKind::Finished)] });
+        assert_eq!(news_within(&mut news, 4).len(), 4);
+        let numbers = |manager: u32| session.feed_of(manager).iter().map(|told| told.event.n).collect::<Vec<_>>();
+        assert_eq!((numbers(190), numbers(191)), (vec![3, 2, 1], vec![1]));
+        // 192 goes under 191: what 190's feed said of it goes (the server did the same in its ring), the other pane's lines stay, and the
+        // lines in the feed of the manager it goes under are what that manager was told.
+        server.say(&Reply::Parent { pane: 192, parent: Some(191) });
+        assert_eq!(news_within(&mut news, 1), vec![News::Parent(192)]);
+        assert_eq!(session.parent_pane(192), Some(191));
+        assert_eq!((numbers(190), numbers(191)), (vec![2], vec![1]));
+        // A pane that was begun by a manager is no move, and takes no line out of any feed.
+        server.say(&Reply::Parent { pane: 194, parent: Some(190) });
+        assert_eq!(news_within(&mut news, 1), vec![News::Parent(194)]);
+        assert_eq!((numbers(190), numbers(191)), (vec![2], vec![1]));
+    }
+
+    #[test]
+    fn a_server_that_does_not_say_it_reads_managers_is_sent_none_of_their_requests_until_it_is_one_that_does() {
+        // The welcome of a server from before the managers has no word of them: it hangs up on a request it cannot read, and a window
+        // that mends the link and sends it again would be in a loop. So none of the three is sent, and no mark is made that it cannot keep.
+        let server = fake(48);
+        server.manager.store(false, Ordering::SeqCst);
+        lock(&server.panes).extend([info(180, Some("lead")), info(181, None)]);
+        let session = server.session(Duration::from_secs(2));
+        let mut pane = sink(&session, 180);
+        assert!(!session.serves_managers());
+        session.set_manager(180, true);
+        session.set_manager(180, false);
+        session.adopt(181, 180);
+        session.request(&Request::Feed { pane: 180 });
+        assert!(!session.is_manager(180), "a mark that the server cannot keep is not shown");
+        // The proof that they were left unsent, and are not only late: what goes after them is heard, and they are not there before it.
+        session.request(&Request::List);
+        let heard = server.heard_within(Duration::from_millis(500));
+        assert!(heard.contains(&Heard::Request(0, Request::List)), "{heard:?}");
+        let sent: Vec<_> = heard.iter().filter(|heard| matches!(heard, Heard::Request(_, request) if request.needs_manager())).collect();
+        assert!(sent.is_empty(), "{sent:?}");
+        assert!(!heard.contains(&Heard::Hello(1)), "the server was not hung up on and called back: {heard:?}");
+
+        // The same server is replaced by one that says it, while the window is still there: the link is mended, the word is read again,
+        // and the requests go as they always did.
+        server.manager.store(true, Ordering::SeqCst);
+        server.up.store(false, Ordering::SeqCst);
+        session.sever();
+        server.up.store(true, Ordering::SeqCst);
+        assert_eq!(next(&mut pane), Some("reconnecting"));
+        assert_eq!(next(&mut pane), Some("reconnected"));
+        assert!(session.serves_managers());
+        session.set_manager(181, true);
+        session.adopt(181, 180);
+        let heard = server.heard_within(Duration::from_millis(500));
+        assert!(heard.contains(&Heard::Request(1, Request::Manager { pane: 181, on: true })), "{heard:?}");
+        assert!(heard.contains(&Heard::Request(1, Request::Adopt { pane: 181, parent: 180 })), "{heard:?}");
+        assert!(session.is_manager(181));
     }
 
     #[test]
