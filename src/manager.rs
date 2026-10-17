@@ -233,6 +233,15 @@ pub struct Line {
     pub there: bool,
 }
 
+impl Line {
+    /// The line as one row of words for a script (`describe`): the name, what happened, how long ago, `gone` when the window has not the
+    /// pane any more, and what the pane said when there is something.
+    pub fn describe(&self) -> String {
+        let said = self.said.as_ref().map(|said| format!(" | said: {said}")).unwrap_or_default();
+        format!("{} | {} | {}{}{said}", self.name, self.words, self.ago, if self.there { "" } else { " | gone" })
+    }
+}
+
 /// The lines of a feed, newest first, as they are shown at `now`. `name_of` is what the window calls a pane that it has; `is_there`
 /// says whether it has it.
 pub fn lines(told: &[Told], now: Instant, name_of: impl Fn(u32) -> Option<String>, is_there: impl Fn(u32) -> bool) -> Vec<Line> {
@@ -269,6 +278,21 @@ impl Feed {
     /// Whether there is nothing to show: no pane under the manager, and nothing that any did.
     pub fn is_empty(&self) -> bool {
         self.count.panes() == 0 && self.lines.is_empty()
+    }
+
+    /// How a view of the feed says itself to a script (`describe`): the words over it, a row for each of the first `shown` lines, and how
+    /// many more there are. `label` is the view's own (`sessions feed pane 1`, `chat feed`). Nothing when there is nothing to show.
+    pub fn describe(&self, label: &str, shown: usize) -> Vec<String> {
+        if self.is_empty() {
+            return Vec::new();
+        }
+        let mut out = vec![format!("{label}: {}", self.count.words())];
+        out.extend(self.lines.iter().take(shown).map(|line| format!("{label} line: {}", line.describe())));
+        let more = self.lines.len().saturating_sub(shown);
+        if more > 0 {
+            out.push(format!("{label} more: {more}"));
+        }
+        out
     }
 }
 
@@ -809,6 +833,39 @@ mod tests {
         take_told(&mut told, many, at(base, 1100));
         assert_eq!(told.len(), FEED_KEPT);
         assert_eq!(told[0].event.n, 79);
+    }
+
+    #[test]
+    fn a_feed_says_itself_to_a_script_with_its_head_the_lines_it_shows_and_how_many_more_there_are() {
+        let line = |n: u64, name: &str, words: &str, ago: &str, said: Option<&str>, there: bool| Line {
+            n,
+            pane: n as u32,
+            name: name.to_string(),
+            kind: FeedKind::Waiting,
+            words: words.to_string(),
+            ago: ago.to_string(),
+            said: said.map(str::to_string),
+            there,
+        };
+        let feed = Feed {
+            count: Count { working: 1, asking: 1, ..Count::default() },
+            lines: vec![
+                line(3, "reviewer", "waiting for you", "4s", Some("Run the tests?"), true),
+                line(2, "builder", "finished in 4m", "6m", None, true),
+                line(1, "agent 4", "ended", "15m", None, false),
+            ],
+        };
+        assert_eq!(
+            feed.describe("chat feed", 2),
+            [
+                "chat feed: 1 working, 1 needs you",
+                "chat feed line: reviewer | waiting for you | 4s | said: Run the tests?",
+                "chat feed line: builder | finished in 4m | 6m",
+                "chat feed more: 1",
+            ]
+        );
+        assert_eq!(feed.describe("sessions feed pane 1", 9)[3], "sessions feed pane 1 line: agent 4 | ended | 15m | gone");
+        assert!(Feed::default().describe("chat feed", 5).is_empty(), "a strip that is not drawn says nothing");
     }
 
     #[test]

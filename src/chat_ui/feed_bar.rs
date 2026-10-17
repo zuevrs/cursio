@@ -36,6 +36,17 @@ impl ChatView {
         cx.notify();
     }
 
+    /// What the strip says, in words, for the `chat` step of a script: how the panes stand (the head), whether the list stands open, and a
+    /// row for each line it lists. Nothing when the strip is not drawn.
+    pub fn feed_describe(&self, cx: &gpui_kit::App) -> Vec<String> {
+        let feed = self.feed.source.as_ref().map(|source| source(cx)).unwrap_or_default();
+        let mut out = feed.describe("chat feed", feed.lines.len());
+        if !out.is_empty() {
+            out.insert(1, format!("chat feed list: {}", if !self.feed.shut && !feed.lines.is_empty() { "open" } else { "shut" }));
+        }
+        out
+    }
+
     /// The strip over the field: how the panes that this chat's agent started stand and what they did lately. Nothing when the agent is no
     /// manager, or when its panes have done nothing yet.
     pub(super) fn feed_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {

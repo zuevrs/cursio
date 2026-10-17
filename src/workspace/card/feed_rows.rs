@@ -11,6 +11,15 @@ const SHOWN: usize = 5;
 const LINE: f32 = 20.0;
 
 impl Workspace {
+    /// What the section under the row of `manager` says, in words, for a script: the words of its head, a row for each line it shows and
+    /// how many more there are. Nothing when the pane is no manager or has nothing to show.
+    pub(super) fn feed_describe(&self, manager: PaneId, out: &mut String, cx: &gpui_kit::App) {
+        for line in self.manager_feed(manager, cx).describe(&format!("sessions feed pane {manager}"), SHOWN) {
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+
     /// The feed that stands under the row of `line`, when its agent is a manager that has something to show.
     pub(super) fn feed_section(&self, ix: usize, line: &family_rows::Line, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let agent = &line.agent;
