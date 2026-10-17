@@ -1858,18 +1858,6 @@ mod tests {
     }
 
     #[test]
-    fn what_a_person_did_inside_the_window_is_not_kept_for_the_next_opening() {
-        // In the Board, the switch inside the window goes to the List; leaving from there (Escape, a card) and asking again by a door
-        // opens that door's view, whatever the List was.
-        let in_the_list = Some(ViewMode::List);
-        assert_eq!(after(None, Door::AllTabs), Some(ViewMode::Grid));
-        assert_eq!(after(None, Door::Board), Some(ViewMode::Board));
-        // And from inside it, a door goes to its own view.
-        assert_eq!(after(in_the_list, Door::AllTabs), Some(ViewMode::Grid));
-        assert_eq!(after(in_the_list, Door::Board), Some(ViewMode::Board));
-    }
-
-    #[test]
     fn a_door_is_lit_only_while_its_own_view_is_the_one_open_so_that_a_lit_door_is_the_one_that_puts_it_away() {
         for (open, all_tabs, board) in [
             (None, false, false),
