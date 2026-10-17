@@ -334,6 +334,10 @@ impl Workspace {
     /// that each terminal is made its new size once. Only a sidebar that comes or goes moves things: the width of one that
     /// is dragged, or of a window that is made another size, goes with the pointer.
     pub(super) fn follow_sidebar(&mut self, width: f32, cx: &mut Context<Self>) {
+        // A frame with no sidebar in it has no Sessions section in it either (what a scripted run reads of how the column is shared).
+        if width <= 0.0 {
+            self.sidebar.split.set(None);
+        }
         let Some(before) = self.sidebar.laid.replace(width) else {
             return;
         };
@@ -1069,7 +1073,9 @@ impl Workspace {
         let viewport = crate::scale::viewport(window);
         let shown = self.files.sessions.open && self.side_width(f32::from(viewport.width)) > 0.0;
         let column = (f32::from(viewport.height) - BAR_HEIGHT - FOOT).max(0.0);
-        let (tabs_height, section_height) = model::split(column, want, shown, self.files.sessions.folded);
+        let (tabs_room, section_height) = model::split(column, want, shown, self.files.sessions.folded);
+        // The list is no taller than its rows, so that a folded section stays under them, where its arrow was pressed.
+        let tabs_height = tabs_room.min(want);
         self.sidebar.split.set(shown.then_some((tabs_height, section_height)));
         let section = shown.then(|| self.side_sessions(width, BAR_HEIGHT + tabs_height, section_height, window, cx));
         let scrolling = div()
@@ -1126,6 +1132,8 @@ impl Workspace {
                 .child(top)
                 .child(scrolling)
                 .children(section)
+                // What a folded section leaves: the foot stays at the bottom of the column.
+                .when(shown, |this| this.child(div().flex_1().min_h_0()))
                 .child(foot)
                 .child(edge),
             || "sidebar".to_string(),
