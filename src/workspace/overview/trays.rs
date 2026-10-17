@@ -12,6 +12,7 @@ use super::motion::{self, FLY, GROW, Tween};
 use super::steps;
 use super::*;
 use crate::design::{self, Tone};
+use crate::manager::Count;
 use std::cell::RefCell;
 
 // ---- the sizes ----------------------------------------------------------------------------------------------------------
@@ -79,14 +80,31 @@ fn empty_line(column: Column) -> &'static str {
 }
 
 /// The picture at the foot of a card, which says where its agent stands without a colour of its own. The first column is also where an
-/// agent that ended while nobody looked stands: it is not in trouble, so it has the check of what is done and not the alert.
-fn foot_glyph(column: Column, asks: bool, failed: bool) -> &'static str {
+/// agent that ended while nobody looked stands: it is not in trouble, so it has the check of what is done and not the alert. A head of a
+/// family (a manager) has the alert when any pane under it asks or failed, whatever it does itself, for its foot says how they stand: the
+/// check is for a card of which nothing asks and nothing failed. `family` is how the panes under the card stand (nothing for a card that
+/// began none).
+fn foot_glyph(column: Column, asks: bool, failed: bool, family: Count) -> &'static str {
+    if family.asking > 0 || family.failed > 0 {
+        return assets::ALERT;
+    }
     match column {
         Column::NeedsInput if asks || failed => assets::ALERT,
         Column::NeedsInput => assets::CHECK,
         Column::Working => assets::PLAY,
         Column::ReviewReady => assets::EYE,
         Column::IdleDone => assets::CHECK,
+    }
+}
+
+/// The name of a picture at the foot of a card, for a script (`describe`).
+fn foot_glyph_name(glyph: &str) -> &'static str {
+    match glyph {
+        assets::ALERT => "alert",
+        assets::CHECK => "check",
+        assets::PLAY => "play",
+        assets::EYE => "eye",
+        _ => "other",
     }
 }
 
@@ -189,8 +207,9 @@ impl Inbox {
 enum Kin {
     Alone,
     /// The head of a family, or a manager, says how the panes it began stand, as the feed of a manager counts them (`2 working, 1 needs
-    /// you`), in the place of its foot, which says how long it has been in its own state.
-    Head(String),
+    /// you`), in the place of its foot, which says how long it has been in its own state; and its foot's picture is the alert when any
+    /// of them asks or failed.
+    Head(Count),
     /// Under the card of the head that began it: smaller, and it says how it stands itself.
     Kid,
 }
@@ -218,6 +237,8 @@ struct Face {
     /// It stopped with an error.
     failed: bool,
     reading: Option<Act>,
+    /// How the panes under the card stand, when it is the head of a family: the picture at its foot says it (`foot_glyph`).
+    family: Count,
 }
 
 impl Workspace {
@@ -231,7 +252,7 @@ impl Workspace {
         if laid.kids[ix].is_empty() && !panes.iter().any(|&pane| self.session.is_manager(pane)) {
             return Kin::Alone;
         }
-        Kin::Head(self.family_count(&panes, agents).words())
+        Kin::Head(self.family_count(&panes, agents))
     }
 
     /// How the card of the tab at `ix` stands in its family, in words for a script (`describe`): `alone`, `head, 2 working, 1 needs you`,
@@ -239,7 +260,7 @@ impl Workspace {
     pub(in crate::workspace) fn kin_words(&self, ix: usize, laid: &Laid, agents: &[rail::Agent]) -> String {
         match self.card_kin(ix, laid, agents) {
             Kin::Alone => "alone".to_string(),
-            Kin::Head(count) => format!("head, {count}"),
+            Kin::Head(count) => format!("head, {}", count.words()),
             Kin::Kid => format!("kid of card {}", laid.under[ix].map(|head| head.to_string()).unwrap_or_default()),
         }
     }
@@ -252,11 +273,10 @@ impl Workspace {
         let glance = self.board_glance(ix, column, &stand, agents, overview, cx);
         let agent = stand.pane.or(Some(tab.focused)).and_then(|pane| self.card_agent(pane, agents));
         let failed = stand.look == Some(rail::Look::Error);
-        let foot = steps::foot_words(column, failed, stand.asks, agent.map(|agent| agent.for_secs)).unwrap_or_else(|| quiet_foot(column).to_string());
-        // The head of a family counts the tabs it began where the others say how long they have been so.
-        let foot = match &kin {
-            Kin::Head(count) => count.clone(),
-            Kin::Alone | Kin::Kid => foot,
+        let foot = self.card_foot(ix, column, &kin, &stand, agents);
+        let family = match &kin {
+            Kin::Head(count) => *count,
+            Kin::Alone | Kin::Kid => Count::default(),
         };
         let manager = tab.root.leaves().into_iter().any(|pane| self.session.is_manager(pane));
         let now = Instant::now();
@@ -288,7 +308,32 @@ impl Workspace {
             asks: stand.asks,
             failed,
             reading: overview.board.reading(tab.id),
+            family,
         }
+    }
+
+    /// What the foot of the card of the tab at `ix` says beside its picture: how long its agent has been as it is, except for the head of
+    /// a family, which counts the tabs it began where the others say how long they have been so.
+    fn card_foot(&self, ix: usize, column: Column, kin: &Kin, stand: &Stand, agents: &[rail::Agent]) -> String {
+        if let Kin::Head(count) = kin {
+            return count.words();
+        }
+        let agent = stand.pane.or(Some(self.tabs[ix].focused)).and_then(|pane| self.card_agent(pane, agents));
+        let failed = stand.look == Some(rail::Look::Error);
+        steps::foot_words(column, failed, stand.asks, agent.map(|agent| agent.for_secs)).unwrap_or_else(|| quiet_foot(column).to_string())
+    }
+
+    /// The foot of the card of the tab at `ix`, in words for a script (`describe`): the picture it has (`alert`, `check`, `play`, `eye`)
+    /// and what it says beside it.
+    pub(in crate::workspace) fn foot_words(&self, ix: usize, laid: &Laid, agents: &[rail::Agent]) -> String {
+        let (column, kin) = (laid.own[ix], self.card_kin(ix, laid, agents));
+        let stand = self.card_stand(ix, agents);
+        let family = match &kin {
+            Kin::Head(count) => *count,
+            Kin::Alone | Kin::Kid => Count::default(),
+        };
+        let glyph = foot_glyph(column, stand.asks, stand.look == Some(rail::Look::Error), family);
+        format!("{} | {}", foot_glyph_name(glyph), self.card_foot(ix, column, &kin, &stand, agents))
     }
 
     /// The project the tab at `ix` belongs to, by name: the folder it is grouped under (a task is in the project it was made from, not
@@ -412,7 +457,7 @@ impl Workspace {
             .gap(px(6.0))
             .text_size(px(11.5))
             .text_color(theme.text_faint)
-            .child(glyph(foot_glyph(column, face.asks, face.failed), controls::ICON_SMALL + 2.0, theme.text_faint))
+            .child(glyph(foot_glyph(column, face.asks, face.failed, face.family), controls::ICON_SMALL + 2.0, theme.text_faint))
             .child(div().min_w_0().truncate().child(SharedString::from(face.foot.clone())))
             .child(div().flex_1())
             .children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
@@ -739,12 +784,37 @@ mod tests {
 
     #[test]
     fn the_first_column_has_the_alert_only_for_what_asks_or_failed() {
-        assert_eq!(foot_glyph(Column::NeedsInput, true, false), assets::ALERT);
-        assert_eq!(foot_glyph(Column::NeedsInput, false, true), assets::ALERT);
-        assert_eq!(foot_glyph(Column::NeedsInput, false, false), assets::CHECK, "an agent that ended unseen is done, not in trouble");
-        assert_eq!(foot_glyph(Column::Working, false, false), assets::PLAY);
-        assert_eq!(foot_glyph(Column::ReviewReady, false, false), assets::EYE);
-        assert_eq!(foot_glyph(Column::IdleDone, false, false), assets::CHECK);
+        let none = Count::default();
+        assert_eq!(foot_glyph(Column::NeedsInput, true, false, none), assets::ALERT);
+        assert_eq!(foot_glyph(Column::NeedsInput, false, true, none), assets::ALERT);
+        assert_eq!(foot_glyph(Column::NeedsInput, false, false, none), assets::CHECK, "an agent that ended unseen is done, not in trouble");
+        assert_eq!(foot_glyph(Column::Working, false, false, none), assets::PLAY);
+        assert_eq!(foot_glyph(Column::ReviewReady, false, false, none), assets::EYE);
+        assert_eq!(foot_glyph(Column::IdleDone, false, false, none), assets::CHECK);
+    }
+
+    #[test]
+    fn the_card_of_a_manager_has_the_alert_when_any_pane_it_began_asks_or_failed_and_the_check_when_none_does() {
+        let family = |working, asking, failed, done| Count { working, asking, failed, done };
+        // The picture of the manager: it ended unseen, one of its panes asks, one failed, one is done.
+        assert_eq!(foot_glyph(Column::NeedsInput, false, false, family(0, 1, 1, 1)), assets::ALERT);
+        assert_eq!(foot_glyph(Column::NeedsInput, false, false, family(0, 1, 0, 0)), assets::ALERT, "one that asks is enough");
+        assert_eq!(foot_glyph(Column::NeedsInput, false, false, family(2, 0, 1, 0)), assets::ALERT, "so is one that failed");
+        // Nothing asks and nothing failed: the check, as for a card by itself.
+        assert_eq!(foot_glyph(Column::NeedsInput, false, false, family(0, 0, 0, 3)), assets::CHECK);
+        assert_eq!(foot_glyph(Column::NeedsInput, false, false, family(2, 0, 0, 1)), assets::CHECK, "what works under it is not trouble");
+        // A manager that works or is done has the alert as well when its panes ask: its foot says how they stand.
+        assert_eq!(foot_glyph(Column::Working, false, false, family(1, 1, 0, 0)), assets::ALERT);
+        assert_eq!(foot_glyph(Column::IdleDone, false, false, family(0, 0, 1, 1)), assets::ALERT);
+        assert_eq!(foot_glyph(Column::Working, false, false, family(2, 0, 0, 0)), assets::PLAY);
+        assert_eq!(foot_glyph(Column::IdleDone, false, false, family(0, 0, 0, 2)), assets::CHECK);
+        // A manager that asks itself has it too, with or without a family.
+        assert_eq!(foot_glyph(Column::NeedsInput, true, false, family(0, 0, 0, 2)), assets::ALERT);
+        assert_eq!(
+            [assets::ALERT, assets::CHECK, assets::PLAY, assets::EYE].map(foot_glyph_name),
+            ["alert", "check", "play", "eye"],
+            "a script is told which one"
+        );
     }
 
     #[test]
