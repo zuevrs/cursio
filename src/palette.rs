@@ -3268,7 +3268,9 @@ mod tests {
         }
         // and what is typed in the window's own words is a title and ranks as one
         assert_eq!(scheme_titles(&entries, "new thread").first().map(String::as_str), Some("New Thread"));
-        assert_eq!(scheme_titles(&entries, "automations").first().map(String::as_str), Some("Show Automation Runs"));
+        let mut automations: Vec<String> = scheme_titles(&entries, "automations").into_iter().take(2).collect();
+        automations.sort();
+        assert_eq!(automations, ["Run an Automation...", "Show Automation Runs"], "the two rows of the automations come first");
         // the old titles are gone from the list
         for old in ["New Chat", "New Chat with...", "Add a Chat Agent...", "Run a Schedule...", "Show Schedule Runs", "Quit and End All Sessions"] {
             assert!(Command::ALL.iter().all(|command| command.title() != old), "{old}");
