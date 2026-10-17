@@ -1839,6 +1839,7 @@ mod tests {
                 folder_chars: 16,
                 branch_chars: 4,
                 sentence_chars: 40,
+                manager: true,
             },
         ];
         for head in heads {

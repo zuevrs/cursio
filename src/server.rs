@@ -991,13 +991,13 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
         };
         let panes = lock(&server.panes);
         let mut out = Vec::new();
-        let mut cur = panes.get(&pane).and_then(|p| p.parent_pane);
+        let mut cur = panes.get(&pane).and_then(|p| p.parent());
         while let Some(pid) = cur {
             if out.contains(&pid) {
                 break;
             }
             out.push(pid);
-            cur = panes.get(&pid).and_then(|p| p.parent_pane);
+            cur = panes.get(&pid).and_then(|p| p.parent());
         }
         out
     }
@@ -1382,7 +1382,7 @@ impl Server {
                             "cwd": inner.cwd,
                             "state": inner.status.as_ref().map(|s| s.state.word()),
                             "message": inner.status.as_ref().and_then(|s| s.message.clone()),
-                            "parent": p.parent_pane,
+                            "parent": p.parent(),
                         }));
                     }
                 }

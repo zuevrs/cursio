@@ -43,7 +43,7 @@
 //!   - `agents.prompt { pane, text }` -> `{ ok: true }` (subject to the human-typing guard; error `busy_typing`)
 //!   - `agents.wait { panes, states?, any?, timeout_ms? }` -> `{ pane, state, exit_code, timed_out }`
 //!   - `agents.answer { pane, option?, label? }` -> `{ ok: true, chosen }`
-//!   - `agents.roster` -> `ManagerRoster`
+//!   - `agents.roster` -> `{ agents: [{ pane, name, process, cwd, state, message, parent }] }` (the agent panes of this server, by pane number)
 //!   - `agents.explain { pane }` -> `PaneExplain`
 //!   - `kv.get { key }` -> `{ value: Option<Value> }`
 //!   - `kv.set { key, value }` -> `{ ok: true }` (persisted in `<data_dir>/plugins/<id>/kv.json`, capped at 1 MiB)
