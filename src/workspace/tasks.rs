@@ -1187,7 +1187,7 @@ mod tests {
             }
         }
         let line = said(&story(true, project, base, agent, true, false));
-        assert_eq!(line, format!("Makes a copy of {project} from {base} and opens {agent} in it"));
+        assert_eq!(line, format!("Makes a worktree of {project} from {base} and opens {agent} in it"));
     }
 
     #[test]
