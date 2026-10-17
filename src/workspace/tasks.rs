@@ -16,8 +16,9 @@ mod sheet;
 /// The branches that the sheet offers to make a task from: the rest are a word away on the command line.
 const MOST_BASES: usize = 12;
 
-/// How wide the sheet and the question are.
-const TASK_WIDTH: f32 = 560.0;
+/// How wide the sheet and the question are. The busy row (agent, "A new worktree | This folder", "Making the worktree", Cancel) is about 580
+/// points of words and must stay on the one line the form has before it starts, or the card grows by a row at the press of Start.
+const TASK_WIDTH: f32 = 640.0;
 
 /// What is asked of the person over the window: one thing at a time.
 pub(super) enum Dialog {
