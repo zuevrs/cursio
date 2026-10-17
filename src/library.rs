@@ -1616,6 +1616,8 @@ pub enum NativeSource {
     Omp,
     Project,
     Plugin,
+    OpenCode,
+    Pi,
 }
 
 #[allow(dead_code)]
@@ -1629,6 +1631,8 @@ impl NativeSource {
             NativeSource::Omp => "[omp]",
             NativeSource::Project => "[Project]",
             NativeSource::Plugin => "[Plugin]",
+            NativeSource::OpenCode => "[OpenCode]",
+            NativeSource::Pi => "[Pi]",
         }
     }
 
@@ -1640,6 +1644,8 @@ impl NativeSource {
             NativeSource::Omp => "omp",
             NativeSource::Project => "Project",
             NativeSource::Plugin => "Plugin",
+            NativeSource::OpenCode => "OpenCode",
+            NativeSource::Pi => "pi",
         }
     }
 
@@ -1649,6 +1655,8 @@ impl NativeSource {
             NativeSource::Cursor => Some(Agent::Cursor),
             NativeSource::Codex => Some(Agent::Codex),
             NativeSource::Omp => Some(Agent::Omp),
+            NativeSource::OpenCode => Some(Agent::OpenCode),
+            NativeSource::Pi => Some(Agent::Pi),
             NativeSource::Project | NativeSource::Plugin => None,
         }
     }
@@ -1784,7 +1792,7 @@ pub fn write_native_skill(
 }
 
 /// Fast, bounded read-only scanner for native skills, slash commands and rules across Claude Code, Cursor,
-/// cross-agent `.agents`, Codex and omp folders. Never writes or modifies any file.
+/// cross-agent `.agents`, Codex, OpenCode, omp and pi folders. Never writes or modifies any file.
 #[allow(dead_code)]
 pub fn discover_native(project_root: Option<&Path>, home: &Path) -> Vec<NativeItem> {
     let mut items: Vec<NativeItem> = Vec::new();
@@ -1802,10 +1810,14 @@ pub fn discover_native(project_root: Option<&Path>, home: &Path) -> Vec<NativeIt
         scan_flat_markdown(&root.join(".cursor").join("rules"), &[".md", ".mdc"], NativeKind::Rule, NativeSource::Cursor, true, &mut seen_paths, &mut items);
         scan_flat_markdown(&root.join(".cursor").join("commands"), &[".md"], NativeKind::Command, NativeSource::Cursor, true, &mut seen_paths, &mut items);
 
-        // Cross-agent / Codex / omp project skills and AGENTS.md
+        // Cross-agent / Codex / OpenCode / omp / pi project skills and AGENTS.md
         scan_skill_dirs(&root.join(".agents").join("skills"), NativeSource::Project, true, &mut seen_paths, &mut items);
+        scan_skill_dirs(&root.join(".agent").join("skills"), NativeSource::Project, true, &mut seen_paths, &mut items);
         scan_skill_dirs(&root.join(".codex").join("skills"), NativeSource::Codex, true, &mut seen_paths, &mut items);
+        scan_skill_dirs(&root.join(".opencode").join("skills"), NativeSource::OpenCode, true, &mut seen_paths, &mut items);
+        scan_skill_dirs(&root.join(".opencode").join("skill"), NativeSource::OpenCode, true, &mut seen_paths, &mut items);
         scan_skill_dirs(&root.join(".omp").join("skills"), NativeSource::Omp, true, &mut seen_paths, &mut items);
+        scan_skill_dirs(&root.join(".pi").join("skills"), NativeSource::Pi, true, &mut seen_paths, &mut items);
         scan_single_file(&root.join("AGENTS.md"), "agents-md", NativeKind::Rule, NativeSource::Project, true, &mut seen_paths, &mut items);
     }
 
@@ -1814,9 +1826,23 @@ pub fn discover_native(project_root: Option<&Path>, home: &Path) -> Vec<NativeIt
     scan_skill_dirs(&home.join(".claude").join("skills"), NativeSource::Claude, false, &mut seen_paths, &mut items);
     scan_skill_dirs(&home.join(".cursor").join("skills"), NativeSource::Cursor, false, &mut seen_paths, &mut items);
     scan_skill_dirs(&home.join(".agents").join("skills"), NativeSource::Project, false, &mut seen_paths, &mut items);
+    scan_skill_dirs(&home.join(".agent").join("skills"), NativeSource::Project, false, &mut seen_paths, &mut items);
     scan_skill_dirs(&home.join(".codex").join("skills"), NativeSource::Codex, false, &mut seen_paths, &mut items);
+    scan_skill_dirs(&home.join(".config").join("opencode").join("skills"), NativeSource::OpenCode, false, &mut seen_paths, &mut items);
+    scan_skill_dirs(&home.join(".config").join("opencode").join("skill"), NativeSource::OpenCode, false, &mut seen_paths, &mut items);
     scan_skill_dirs(&home.join(".omp").join("skills"), NativeSource::Omp, false, &mut seen_paths, &mut items);
     scan_skill_dirs(&home.join(".omp").join("agent").join("skills"), NativeSource::Omp, false, &mut seen_paths, &mut items);
+    scan_skill_dirs(&home.join(".pi").join("agent").join("skills"), NativeSource::Pi, false, &mut seen_paths, &mut items);
+
+    if crate::procinfo::home().as_deref() == Some(home) {
+        let folders = Folders::current();
+        scan_skill_dirs(&folders.claude.join("skills"), NativeSource::Claude, false, &mut seen_paths, &mut items);
+        scan_skill_dirs(&folders.codex.join("skills"), NativeSource::Codex, false, &mut seen_paths, &mut items);
+        scan_skill_dirs(&folders.opencode.join("skills"), NativeSource::OpenCode, false, &mut seen_paths, &mut items);
+        scan_skill_dirs(&folders.opencode.join("skill"), NativeSource::OpenCode, false, &mut seen_paths, &mut items);
+        scan_skill_dirs(&folders.omp.join("skills"), NativeSource::Omp, false, &mut seen_paths, &mut items);
+        scan_skill_dirs(&folders.pi.join("skills"), NativeSource::Pi, false, &mut seen_paths, &mut items);
+    }
 
     let (plugins_dir, enabled) = Library::current().plugins_source();
     for id in enabled {
@@ -2328,17 +2354,32 @@ mod tests {
         std::fs::create_dir_all(home.join(".cursor/skills/debug-loop")).unwrap();
         std::fs::write(home.join(".cursor/skills/debug-loop/SKILL.md"), "---\nname: debug-loop\ndescription: Systematic debugging\n---\nIsolate repro.").unwrap();
 
-        // Cross-agent .agents, Codex, omp, and AGENTS.md
+        // Cross-agent .agents, Codex, OpenCode, omp, pi, and AGENTS.md
         std::fs::create_dir_all(proj.join(".agents/skills/shared-lint")).unwrap();
         std::fs::write(proj.join(".agents/skills/shared-lint/SKILL.md"), "---\nname: shared-lint\ndescription: Shared project lint\n---\nRun clippy.").unwrap();
+        std::fs::create_dir_all(proj.join(".opencode/skills/oc-proj")).unwrap();
+        std::fs::write(proj.join(".opencode/skills/oc-proj/SKILL.md"), "---\nname: oc-proj\ndescription: OpenCode project skill\n---\nProject steps.").unwrap();
+        std::fs::create_dir_all(proj.join(".pi/skills/pi-proj")).unwrap();
+        std::fs::write(proj.join(".pi/skills/pi-proj/SKILL.md"), "---\nname: pi-proj\ndescription: Pi project skill\n---\nPi project steps.").unwrap();
         std::fs::write(proj.join("AGENTS.md"), "# Workspace Agent Rules\nStay in your worktree.").unwrap();
 
         std::fs::create_dir_all(home.join(".agents/skills/global-arch")).unwrap();
         std::fs::write(home.join(".agents/skills/global-arch/SKILL.md"), "---\nname: global-arch\ndescription: Deep modules\n---\nOusterhout style.").unwrap();
         std::fs::create_dir_all(home.join(".codex/skills/codex- audit")).unwrap();
         std::fs::write(home.join(".codex/skills/codex- audit/SKILL.md"), "---\nname: codex-audit\ndescription: Security audit\n---\nCheck boundaries.").unwrap();
+        std::fs::create_dir_all(home.join(".config/opencode/skills/oc-home")).unwrap();
+        std::fs::write(home.join(".config/opencode/skills/oc-home/SKILL.md"), "---\nname: oc-home\ndescription: OpenCode home skill\n---\nHome steps.").unwrap();
         std::fs::create_dir_all(home.join(".omp/skills/omp-plan")).unwrap();
         std::fs::write(home.join(".omp/skills/omp-plan/SKILL.md"), "---\nname: omp-plan\ndescription: Plan before coding\n---\nWrite steps.").unwrap();
+        std::fs::create_dir_all(home.join(".pi/agent/skills/pi-home")).unwrap();
+        std::fs::write(home.join(".pi/agent/skills/pi-home/SKILL.md"), "---\nname: pi-home\ndescription: Pi home skill\n---\nPi home steps.").unwrap();
+
+        // Symlinked duplicate skill across ~/.codex/skills/dedup-skill and ~/.agents/skills/dedup-skill
+        let real_dedup = dir.join("shared-source/dedup-skill");
+        std::fs::create_dir_all(&real_dedup).unwrap();
+        std::fs::write(real_dedup.join("SKILL.md"), "---\nname: dedup-skill\ndescription: Deduplicated symlink skill\n---\nOnce only.").unwrap();
+        std::os::unix::fs::symlink(&real_dedup, home.join(".codex/skills/dedup-skill")).unwrap();
+        std::os::unix::fs::symlink(&real_dedup, home.join(".agents/skills/dedup-skill")).unwrap();
 
         let found = discover_native(Some(&proj), &home);
         let by_name = |name: &str| found.iter().find(|item| item.name == name).unwrap_or_else(|| panic!("missing {name} in {found:?}"));
@@ -2380,6 +2421,21 @@ mod tests {
         assert_eq!(by_name("global-arch").source, NativeSource::Project);
         assert_eq!(by_name("codex-audit").source, NativeSource::Codex);
         assert_eq!(by_name("omp-plan").source, NativeSource::Omp);
+        let oc_proj = by_name("oc-proj");
+        assert_eq!((oc_proj.kind, oc_proj.source, oc_proj.project_scoped, oc_proj.tag()), (NativeKind::Skill, NativeSource::OpenCode, true, "[OpenCode]"));
+        assert_eq!((oc_proj.source.title(), oc_proj.source.agent()), ("OpenCode", Some(Agent::OpenCode)));
+        let oc_home = by_name("oc-home");
+        assert_eq!((oc_home.kind, oc_home.source, oc_home.project_scoped, oc_home.tag()), (NativeKind::Skill, NativeSource::OpenCode, false, "[OpenCode]"));
+        let pi_proj = by_name("pi-proj");
+        assert_eq!((pi_proj.kind, pi_proj.source, pi_proj.project_scoped, pi_proj.tag()), (NativeKind::Skill, NativeSource::Pi, true, "[Pi]"));
+        assert_eq!((pi_proj.source.title(), pi_proj.source.agent()), ("pi", Some(Agent::Pi)));
+        let pi_home = by_name("pi-home");
+        assert_eq!((pi_home.kind, pi_home.source, pi_home.project_scoped, pi_home.tag()), (NativeKind::Skill, NativeSource::Pi, false, "[Pi]"));
+        assert_eq!(
+            found.iter().filter(|item| item.name == "dedup-skill").count(),
+            1,
+            "same skill symlinked into ~/.codex/skills and ~/.agents/skills must be deduplicated by realpath"
+        );
 
         // Library views expose discovered native skills and commands alongside Cursio's own without overwriting them.
         let lib = Library::at(dir.join("lib"));
@@ -2390,7 +2446,11 @@ mod tests {
         assert!(skills.items.iter().any(|s| s.name == "gpui-layout" && s.description.starts_with("[Cursor]")));
         assert!(skills.items.iter().any(|s| s.name == "shared-lint" && s.description.starts_with("[Project]")));
         assert!(skills.items.iter().any(|s| s.name == "codex-audit" && s.description.starts_with("[Codex]")));
+        assert!(skills.items.iter().any(|s| s.name == "oc-proj" && s.description.starts_with("[OpenCode] [Project]")));
+        assert!(skills.items.iter().any(|s| s.name == "oc-home" && s.description.starts_with("[OpenCode]")));
         assert!(skills.items.iter().any(|s| s.name == "omp-plan" && s.description.starts_with("[omp]")));
+        assert!(skills.items.iter().any(|s| s.name == "pi-proj" && s.description.starts_with("[Pi] [Project]")));
+        assert!(skills.items.iter().any(|s| s.name == "pi-home" && s.description.starts_with("[Pi]")));
 
         let prompts = lib.prompts_with_native(Some(&proj), &home);
         assert!(prompts.items.iter().any(|p| p.name == "review-pr" && p.description.starts_with("[Claude]")));
