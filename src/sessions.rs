@@ -1059,6 +1059,15 @@ impl Usage {
     }
 }
 
+/// What one model used, in a session or in some days. `model` is none for the turns that do not say which model they were:
+/// they are counted apart, as "other", and a model is never guessed for them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ByModel {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    pub usage: Usage,
+}
+
 /// What a session used and how it ended, as one computer tells it to a window on another: how long ago
 /// it was last at work (and not when, for two computers do not keep one time), the project it was in,
 /// and what its file says of it.
@@ -1070,6 +1079,10 @@ pub struct UsedTold {
     pub secs_ago: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<Usage>,
+    /// What each model of the session used, which add up to `usage`. A Cursio that is older does not tell, and the whole of what
+    /// it used is then "other".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<ByModel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recap: Option<String>,
 }
@@ -1077,7 +1090,7 @@ pub struct UsedTold {
 impl UsedTold {
     /// What was read of the session, as the sessions' panel holds it.
     pub fn digest(&self) -> Digest {
-        Digest { usage: self.usage, recap: self.recap.clone() }
+        Digest { usage: self.usage, models: self.models.clone(), recap: self.recap.clone() }
     }
 
     /// The session as a row of what was used, at `now` by the clock of the one that hears it; none when
@@ -1088,6 +1101,7 @@ impl UsedTold {
             root: PathBuf::from(&self.root),
             at: now.checked_sub(Duration::from_secs(self.secs_ago)).unwrap_or(UNIX_EPOCH),
             usage: self.usage?,
+            models: self.models.clone(),
         })
     }
 }
@@ -1112,6 +1126,7 @@ pub fn used_in(homes: &Homes, roots: &[PathBuf], most: usize, within: Option<Dur
                 id: past.id,
                 secs_ago: ago.as_secs(),
                 usage: digest.usage,
+                models: digest.models,
                 recap: digest.recap,
             });
         }
@@ -1143,6 +1158,8 @@ pub fn tokens_said(count: u64) -> String {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Digest {
     pub usage: Option<Usage>,
+    /// What each model used, which add up to `usage`; the turns that did not say their model are one part with none.
+    pub models: Vec<ByModel>,
     pub recap: Option<String>,
 }
 
@@ -1152,6 +1169,11 @@ const MOST_DIGESTED: u64 = 256 * 1024 * 1024;
 
 /// How long a recap is, in characters.
 const RECAP: usize = 110;
+
+/// How many files are remembered at once. The Usage block can be asked for 30 days, and a busy month is a few hundred sessions of
+/// the projects of a window: with fewer places than that, each look at a month read all of them again, as the one that came
+/// before did. A digest is a few hundred bytes, so this is about a megabyte at the most.
+const MOST_KNOWN: usize = 4096;
 
 /// What a file was like when it was read (its time and its length), and what
 /// was read of it.
@@ -1183,7 +1205,7 @@ pub fn digest(past: &Past) -> Option<Digest> {
     }
     let digest = digest_file(past.product, path)?;
     if let Ok(mut known) = digests().lock() {
-        if known.len() >= 256 {
+        if known.len() >= MOST_KNOWN {
             known.clear();
         }
         known.insert(path.clone(), (at, len, digest.clone()));
@@ -1284,13 +1306,43 @@ impl Fold {
     }
 
     fn done(self) -> Digest {
-        let (usage, recap) = match self {
+        let (usage, models, recap) = match self {
             Fold::Claude(fold) => fold.done(),
             Fold::Codex(fold) => fold.done(),
             Fold::Omp(fold) => fold.done(),
         };
-        Digest { usage: usage.filter(|usage| usage.total() > 0 || usage.cached > 0), recap: recap.and_then(|said| recap_of(&said)) }
+        let usage = usage.filter(|usage| usage.total() > 0 || usage.cached > 0);
+        let models = if usage.is_some() { models } else { Vec::new() };
+        Digest { usage, models, recap: recap.and_then(|said| recap_of(&said)) }
     }
+}
+
+/// The model that a message or a turn says it is of, or none: Claude Code writes `<synthetic>` for a message that it made up itself
+/// (an error that it shows as the agent's), and that is no model.
+fn model_named(said: &str) -> Option<&str> {
+    let said = said.trim();
+    (!said.is_empty() && !said.starts_with('<')).then_some(said)
+}
+
+/// What a model used, put to the part of it that there is (the models that are the same are one part).
+fn add_part(parts: &mut Vec<ByModel>, model: Option<String>, usage: Usage) {
+    match parts.iter_mut().find(|part| part.model == model) {
+        Some(part) => part.usage.add(usage),
+        None => parts.push(ByModel { model, usage }),
+    }
+}
+
+/// What each model used as the parts of a session: a model that used nothing is not one, and the order is by the models' names with
+/// what no model was said for last, the same wherever the session is read, so that two reads of one file are equal.
+fn parts_of(tally: impl IntoIterator<Item = (Option<String>, Usage)>) -> Vec<ByModel> {
+    let mut parts = Vec::new();
+    for (model, usage) in tally {
+        if usage.total() > 0 || usage.cached > 0 {
+            add_part(&mut parts, model, usage);
+        }
+    }
+    parts.sort_by(|a, b| a.model.is_none().cmp(&b.model.is_none()).then_with(|| a.model.cmp(&b.model)));
+    parts
 }
 
 /// The number that a key of an object holds.
@@ -1354,6 +1406,8 @@ pub struct Used {
     /// When it was last at work: the day it is counted on.
     pub at: SystemTime,
     pub usage: Usage,
+    /// What each model of it used (see `Digest::models`); what these do not add up to is "other".
+    pub models: Vec<ByModel>,
 }
 
 /// What the agents used in each of the last days, and in each project.
@@ -1365,6 +1419,8 @@ pub struct Spend {
     pub days: Vec<Kinds>,
     /// Each project that had any, the one that used most first.
     pub projects: Vec<(PathBuf, Kinds)>,
+    /// What each model used in all the days, the one that used most first; what no model was said for is last of those that tie.
+    pub models: Vec<ByModel>,
     /// How many sessions it is of.
     pub sessions: usize,
 }
@@ -1408,6 +1464,7 @@ pub fn spend(rows: &[Used], now: SystemTime, offset: i64, days: usize) -> Spend 
     let today = day_of(now);
     let mut out = Spend { today, days: vec![Kinds::default(); days], ..Spend::default() };
     let mut by_project: Vec<(PathBuf, Kinds)> = Vec::new();
+    let mut by_model: Vec<ByModel> = Vec::new();
     for row in rows {
         // A clock that is a little ahead of this one is today.
         let ago = (today - day_of(row.at)).max(0) as usize;
@@ -1416,6 +1473,21 @@ pub fn spend(rows: &[Used], now: SystemTime, offset: i64, days: usize) -> Spend 
         }
         out.sessions += 1;
         out.days[ago].add(row.product, row.usage);
+        // What the models of the session do not add up to is what no model was said for (all of it, for a computer that does not tell
+        // them): it is other, and is not lost, and is not given to a model.
+        let mut told = Usage::default();
+        for part in &row.models {
+            told.add(part.usage);
+            add_part(&mut by_model, part.model.clone(), part.usage);
+        }
+        let rest = Usage {
+            fresh: row.usage.fresh.saturating_sub(told.fresh),
+            out: row.usage.out.saturating_sub(told.out),
+            cached: row.usage.cached.saturating_sub(told.cached),
+        };
+        if rest.total() > 0 || rest.cached > 0 {
+            add_part(&mut by_model, None, rest);
+        }
         match by_project.iter_mut().find(|(root, _)| *root == row.root) {
             Some((_, kinds)) => kinds.add(row.product, row.usage),
             None => {
@@ -1428,6 +1500,12 @@ pub fn spend(rows: &[Used], now: SystemTime, offset: i64, days: usize) -> Spend 
     by_project.retain(|(_, kinds)| kinds.total() > 0);
     by_project.sort_by(|a, b| b.1.total().cmp(&a.1.total()).then_with(|| a.0.cmp(&b.0)));
     out.projects = by_project;
+    // A model that only read the cache used no tokens that the card counts, and is no row.
+    by_model.retain(|part| part.usage.total() > 0);
+    by_model.sort_by(|a, b| {
+        b.usage.total().cmp(&a.usage.total()).then_with(|| a.model.is_none().cmp(&b.model.is_none())).then_with(|| a.model.cmp(&b.model))
+    });
+    out.models = by_model;
     out
 }
 
@@ -1464,7 +1542,10 @@ fn last_words(content: &Value) -> Option<String> {
 /// a message is counted once.
 #[derive(Default)]
 struct ClaudeFold {
-    by_message: HashMap<String, Usage>,
+    /// What each message used, and which model it was of: its place in `models`, or none where it said none.
+    by_message: HashMap<String, (Option<usize>, Usage)>,
+    /// The models that the messages said, each once.
+    models: Vec<String>,
     said: Option<String>,
 }
 
@@ -1491,11 +1572,17 @@ impl ClaudeFold {
             out: count(usage, "output_tokens"),
             cached: count(usage, "cache_read_input_tokens"),
         };
+        let model = message.get("model").and_then(Value::as_str).and_then(model_named).map(|model| {
+            self.models.iter().position(|known| known == model).unwrap_or_else(|| {
+                self.models.push(model.to_string());
+                self.models.len() - 1
+            })
+        });
         if key.is_empty() {
             // Nothing to tell it from another by: it stands for itself.
-            self.by_message.insert(format!("line-{}", self.by_message.len()), used);
+            self.by_message.insert(format!("line-{}", self.by_message.len()), (model, used));
         } else {
-            self.by_message.insert(key, used);
+            self.by_message.insert(key, (model, used));
         }
         // What a helper said is not how the session ended.
         if line.get("isSidechain").and_then(Value::as_bool) != Some(true)
@@ -1505,26 +1592,36 @@ impl ClaudeFold {
         }
     }
 
-    fn done(self) -> (Option<Usage>, Option<String>) {
+    fn done(self) -> (Option<Usage>, Vec<ByModel>, Option<String>) {
+        // The last place is for what no model was said for.
+        let mut by_model = vec![Usage::default(); self.models.len() + 1];
         let mut all = Usage::default();
-        for used in self.by_message.values() {
+        for (model, used) in self.by_message.values() {
             all.add(*used);
+            by_model[model.unwrap_or(self.models.len())].add(*used);
         }
-        (Some(all), self.said)
+        let models = parts_of(self.models.into_iter().map(Some).chain([None]).zip(by_model));
+        (Some(all), models, self.said)
     }
 }
 
-/// Codex says how much it used so far, again and again: the last is all of it.
+/// Codex says how much it used so far, again and again: the last is all of it. What each turn added to it is what the model of that
+/// turn used (`turn_context` says which model a turn runs on, and a total that is said after it is of it).
 #[derive(Default)]
 struct CodexFold {
-    last_total: Option<String>,
+    /// The last total that was said.
+    total: Option<Usage>,
+    /// The model of the turn that is on, if it said one.
+    model: Option<String>,
+    /// What each model added to the total, which add up to it (none: what was added before any turn said its model).
+    parts: Vec<ByModel>,
     said: Option<String>,
 }
 
 impl CodexFold {
     fn line(&mut self, text: &str) {
         if text.contains("\"total_token_usage\"") {
-            self.last_total = Some(text.to_string());
+            self.counted(text);
         } else if text.contains("\"agent_message\"")
             && let Ok(line) = serde_json::from_str::<Value>(text)
             && let Some(payload) = line.get("payload")
@@ -1532,19 +1629,42 @@ impl CodexFold {
             && let Some(words) = payload.get("message").and_then(Value::as_str).filter(|words| !words.trim().is_empty())
         {
             self.said = Some(words.to_string());
+        } else if text.contains("\"turn_context\"")
+            && let Ok(line) = serde_json::from_str::<Value>(text)
+            && line.get("type").and_then(Value::as_str) == Some("turn_context")
+        {
+            // A turn that says no model is not the one before it.
+            self.model = line.get("payload").and_then(|payload| payload.get("model")).and_then(Value::as_str).and_then(model_named).map(str::to_string);
         }
     }
 
-    fn done(self) -> (Option<Usage>, Option<String>) {
-        let usage = self
-            .last_total
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .and_then(|line| line.get("payload")?.get("info")?.get("total_token_usage").cloned())
-            .map(|total| {
-                let cached = count(&total, "cached_input_tokens");
-                Usage { fresh: count(&total, "input_tokens").saturating_sub(cached), out: count(&total, "output_tokens"), cached }
-            });
-        (usage, self.said)
+    /// A line with a total in it: what it adds to the one before is what the model of the turn used.
+    fn counted(&mut self, text: &str) {
+        let Ok(line) = serde_json::from_str::<Value>(text) else { return };
+        let Some(total) = line.get("payload").and_then(|payload| payload.get("info")).and_then(|info| info.get("total_token_usage")) else {
+            return;
+        };
+        let cached = count(total, "cached_input_tokens");
+        let now = Usage { fresh: count(total, "input_tokens").saturating_sub(cached), out: count(total, "output_tokens"), cached };
+        let before = self.total.unwrap_or_default();
+        // Totals only grow. One that is less than the one before is a count that began again: what is in it is all of the session
+        // that there is, as it always was, and what was told before it is not in it.
+        let grew = now.fresh >= before.fresh && now.out >= before.out && now.cached >= before.cached;
+        let added = if grew {
+            Usage { fresh: now.fresh - before.fresh, out: now.out - before.out, cached: now.cached - before.cached }
+        } else {
+            self.parts.clear();
+            now
+        };
+        self.total = Some(now);
+        if added.total() > 0 || added.cached > 0 {
+            add_part(&mut self.parts, self.model.clone(), added);
+        }
+    }
+
+    fn done(self) -> (Option<Usage>, Vec<ByModel>, Option<String>) {
+        let models = parts_of(self.parts.into_iter().map(|part| (part.model, part.usage)));
+        (self.total, models, self.said)
     }
 }
 
@@ -1553,6 +1673,8 @@ impl CodexFold {
 struct OmpFold {
     all: Usage,
     any: bool,
+    /// What each model used, by the name the messages say (none: the messages that say none).
+    parts: Vec<ByModel>,
     said: Option<String>,
 }
 
@@ -1570,18 +1692,22 @@ impl OmpFold {
         }
         let Some(usage) = message.get("usage") else { return };
         self.any = true;
-        self.all.add(Usage {
+        let used = Usage {
             fresh: count(usage, "input").saturating_add(count(usage, "cacheWrite")),
             out: count(usage, "output"),
             cached: count(usage, "cacheRead"),
-        });
+        };
+        self.all.add(used);
+        let model = message.get("model").and_then(Value::as_str).and_then(model_named).map(str::to_string);
+        add_part(&mut self.parts, model, used);
         if let Some(words) = message.get("content").and_then(last_words) {
             self.said = Some(words);
         }
     }
 
-    fn done(self) -> (Option<Usage>, Option<String>) {
-        (self.any.then_some(self.all), self.said)
+    fn done(self) -> (Option<Usage>, Vec<ByModel>, Option<String>) {
+        let models = parts_of(self.parts.into_iter().map(|part| (part.model, part.usage)));
+        (self.any.then_some(self.all), models, self.said)
     }
 }
 
@@ -2820,7 +2946,8 @@ mod tests {
         let most = 1000;
         let (first, last) = (used_line("Started.", 10), used_line("Finished.", 40));
         let long = used_line_of(most + 1, 7000);
-        let both = Digest { usage: Some(Usage { fresh: 200, out: 50, cached: 0 }), recap: Some("Finished.".to_string()) };
+        // These lines say no model, so all that they used is other.
+        let both = Digest { usage: Some(Usage { fresh: 200, out: 50, cached: 0 }), models: vec![part(None, 200, 50, 0)], recap: Some("Finished.".to_string()) };
         // Lines that are not long are read as they were: none is let go of.
         assert_eq!(digest_of(format!("{first}\n{last}\n").as_bytes(), most), Some((both.clone(), 0)));
         // The long one changes nothing wherever it is: it said it used 7,000, and that is not in what the session used.
@@ -2966,7 +3093,7 @@ mod tests {
         assert_eq!(spend.days[3].total(), 300 + 400);
         assert_eq!(spend.projects[0].0, Path::new("/w/app"));
         // What was read of it is what the sessions' panel holds of a session.
-        assert_eq!(first.digest(), Digest { usage: first.usage, recap: first.recap.clone() });
+        assert_eq!(first.digest(), Digest { usage: first.usage, models: first.models.clone(), recap: first.recap.clone() });
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2981,6 +3108,7 @@ mod tests {
             root: root.into(),
             at,
             usage: Usage { fresh, out, cached: 5 },
+            models: Vec::new(),
         };
         let rows = [
             used(Product::Claude, "/w/app", ago(60), 1000, 100),
@@ -3059,6 +3187,7 @@ mod tests {
             root: root.into(),
             at: now - Duration::from_secs(secs),
             usage: Usage { fresh, out, cached: 5 },
+            models: Vec::new(),
         };
         let rows = [used(Product::Pi, "/w/app", 60, 100, 20), used(Product::Omp, "/w/app", 120, 10, 1), used(Product::Pi, "/w/site", 90, 7, 3)];
         let spend = spend(&rows, now, 0, 7);
@@ -3074,6 +3203,240 @@ mod tests {
         let mut omp_only = Kinds::default();
         omp_only.add(Product::Omp, Usage { fresh: 1_000_000, out: 0, cached: 0 });
         assert_eq!(omp_only.cost([None, None, Some(price)]), Some(1.0));
+    }
+
+    /// A line of Claude Code for an assistant message of `model` that used `tokens`: new input, output, written to the cache, read from it.
+    fn claude_said(id: &str, model: Option<&str>, tokens: [u64; 4]) -> String {
+        let model = model.map(|model| format!(r#""model":"{model}","#)).unwrap_or_default();
+        format!(
+            r#"{{"type":"assistant","requestId":"r-{id}","message":{{"id":"{id}",{model}"role":"assistant","content":[{{"type":"text","text":"ok"}}],"usage":{{"input_tokens":{},"output_tokens":{},"cache_creation_input_tokens":{},"cache_read_input_tokens":{}}}}}}}"#,
+            tokens[0], tokens[1], tokens[2], tokens[3]
+        )
+    }
+
+    /// A line of Codex that says how much the session used so far.
+    fn codex_total(input: u64, cached: u64, out: u64) -> String {
+        format!(
+            r#"{{"type":"event_msg","payload":{{"type":"token_count","info":{{"total_token_usage":{{"input_tokens":{input},"cached_input_tokens":{cached},"output_tokens":{out},"total_tokens":{}}}}}}}}}"#,
+            input + out
+        )
+    }
+
+    /// A line of Codex that begins a turn on `model`.
+    fn codex_turn(model: &str) -> String {
+        format!(r#"{{"type":"turn_context","payload":{{"cwd":"/w/app","model":"{model}","effort":"high"}}}}"#)
+    }
+
+    /// A line of an omp or pi session for an assistant message that used some tokens, by `model` when it says.
+    fn omp_said(model: Option<&str>, input: u64, output: u64, cache_read: u64, cache_write: u64) -> String {
+        let model = model.map(|model| format!(r#""model":"{model}","#)).unwrap_or_default();
+        format!(
+            r#"{{"type":"message","message":{{"role":"assistant",{model}"content":[{{"type":"text","text":"ok"}}],"usage":{{"input":{input},"output":{output},"cacheRead":{cache_read},"cacheWrite":{cache_write}}}}}}}"#
+        )
+    }
+
+    /// What the lines of a session of an agent add up to.
+    fn digest_text(product: Product, lines: &[String]) -> Digest {
+        digest_lines(product, std::io::Cursor::new(lines.join("\n") + "\n"), MOST_LINE).unwrap().0
+    }
+
+    fn part(model: Option<&str>, fresh: u64, out: u64, cached: u64) -> ByModel {
+        ByModel { model: model.map(str::to_string), usage: Usage { fresh, out, cached } }
+    }
+
+    #[test]
+    fn a_claude_session_is_told_by_the_model_of_each_message_and_the_rest_is_other() {
+        let digest = digest_text(
+            Product::Claude,
+            &[
+                claude_said("m1", Some("claude-sonnet-5-5"), [10, 1, 100, 1000]),
+                // The same message again, further on: it is one message, counted as it ended.
+                claude_said("m1", Some("claude-sonnet-5-5"), [10, 120, 100, 1000]),
+                claude_said("m2", Some("claude-opus-4-6"), [5, 30, 0, 2000]),
+                claude_said("m3", Some("claude-haiku-5-5"), [7, 70, 0, 500]),
+                // A message that says no model, and the one that Claude Code writes for itself when there was none: both are
+                // other, and neither is given a model that it was not.
+                claude_said("m4", None, [1, 2, 3, 4]),
+                claude_said("m5", Some("<synthetic>"), [1, 1, 0, 0]),
+                // One that used nothing is no part of the session's.
+                claude_said("m6", Some("claude-fable-5"), [0, 0, 0, 0]),
+            ],
+        );
+        // Sorted by name, and what no model was said for is last.
+        assert_eq!(
+            digest.models,
+            [
+                part(Some("claude-haiku-5-5"), 7, 70, 500),
+                part(Some("claude-opus-4-6"), 5, 30, 2000),
+                part(Some("claude-sonnet-5-5"), 110, 120, 1000),
+                part(None, 5, 3, 4),
+            ]
+        );
+        // And the parts are all of it.
+        assert_eq!(digest.usage, Some(Usage { fresh: 127, out: 223, cached: 3504 }));
+        // A session of one model, and one that says none at all.
+        let one = digest_text(Product::Claude, &[claude_said("a", Some("claude-opus-4-6"), [3, 4, 5, 6])]);
+        assert_eq!(one.models, [part(Some("claude-opus-4-6"), 8, 4, 6)]);
+        let none = digest_text(Product::Claude, &[claude_said("a", None, [3, 4, 5, 6])]);
+        assert_eq!(none.models, [part(None, 8, 4, 6)]);
+        // A session that used nothing has no parts, as it has no usage.
+        assert_eq!(digest_text(Product::Claude, &[]), Digest::default());
+    }
+
+    #[test]
+    fn a_codex_session_is_told_by_the_model_each_turn_ran_on_from_what_it_added_to_the_totals() {
+        let digest = digest_text(
+            Product::Codex,
+            &[
+                r#"{"type":"session_meta","payload":{"id":"x","cwd":"/w/app"}}"#.to_string(),
+                // Before any turn said its model: other.
+                codex_total(1000, 400, 50),
+                r#"{"type":"event_msg","payload":{"type":"token_count","info":null}}"#.to_string(),
+                codex_turn("gpt-5-codex"),
+                // 4000 more of input, of which 2600 were read from the cache, and 250 more written.
+                codex_total(5000, 3000, 300),
+                // The same total said again adds nothing.
+                codex_total(5000, 3000, 300),
+                codex_turn("gpt-5.1-codex-mini"),
+                codex_total(6000, 3500, 400),
+            ],
+        );
+        assert_eq!(
+            digest.models,
+            [part(Some("gpt-5-codex"), 1400, 250, 2600), part(Some("gpt-5.1-codex-mini"), 500, 100, 500), part(None, 600, 50, 400)]
+        );
+        // The last total is all of it, and the parts add up to it: 6000 - 3500 new, 400 written, 3500 read.
+        assert_eq!(digest.usage, Some(Usage { fresh: 2500, out: 400, cached: 3500 }));
+        // A turn that comes back to a model that was used before adds to it.
+        let back = digest_text(
+            Product::Codex,
+            &[codex_turn("a-1"), codex_total(100, 0, 10), codex_turn("b-2"), codex_total(300, 100, 30), codex_turn("a-1"), codex_total(450, 100, 40)],
+        );
+        assert_eq!(back.models, [part(Some("a-1"), 250, 20, 0), part(Some("b-2"), 100, 20, 100)]);
+        // Counters that start over (a total that is less than the one before) are what the session was from there on, and the
+        // parts still add up to the last total.
+        let over = digest_text(Product::Codex, &[codex_turn("gpt-5-codex"), codex_total(8000, 1000, 200), codex_total(300, 0, 10)]);
+        assert_eq!(over.models, [part(Some("gpt-5-codex"), 300, 10, 0)]);
+        assert_eq!(over.usage, Some(Usage { fresh: 300, out: 10, cached: 0 }));
+        // A session of no turns that said a model is all other, and one with no totals has none.
+        assert_eq!(digest_text(Product::Codex, &[codex_total(10, 2, 3)]).models, [part(None, 8, 3, 2)]);
+        assert_eq!(digest_text(Product::Codex, &[codex_turn("gpt-5-codex")]), Digest::default());
+    }
+
+    #[test]
+    fn an_omp_or_pi_session_is_told_by_the_model_of_each_message_when_it_says() {
+        let lines = [
+            omp_said(Some("claude-sonnet-4-5"), 100, 10, 500, 20),
+            omp_said(Some("gpt-5.1-codex"), 200, 40, 700, 0),
+            omp_said(Some("claude-sonnet-4-5"), 50, 5, 0, 0),
+            omp_said(None, 7, 3, 0, 0),
+        ];
+        let want = [part(Some("claude-sonnet-4-5"), 170, 15, 500), part(Some("gpt-5.1-codex"), 200, 40, 700), part(None, 7, 3, 0)];
+        for product in [Product::Omp, Product::Pi] {
+            let digest = digest_text(product, &lines);
+            assert_eq!(digest.models, want, "{product:?}");
+            assert_eq!(digest.usage, Some(Usage { fresh: 377, out: 58, cached: 1200 }), "{product:?}");
+        }
+    }
+
+    #[test]
+    fn what_the_models_used_is_counted_for_seven_days_and_for_thirty() {
+        let day = 86_400;
+        let now = UNIX_EPOCH + Duration::from_secs(20_000 * day + 12 * 3600);
+        let used = |root: &str, days_ago: u64, usage: (u64, u64, u64), models: Vec<ByModel>| Used {
+            product: Product::Claude,
+            root: root.into(),
+            at: now - Duration::from_secs(days_ago * day + 60),
+            usage: Usage { fresh: usage.0, out: usage.1, cached: usage.2 },
+            models,
+        };
+        let rows = [
+            used("/w/app", 2, (1000, 100, 50), vec![part(Some("sonnet"), 800, 80, 50), part(Some("opus"), 200, 20, 0)]),
+            used("/w/app", 10, (500, 50, 0), vec![part(Some("sonnet"), 500, 50, 0)]),
+            // What an older Cursio at the other end told: no models, so all of it is other.
+            used("/w/site", 20, (300, 30, 5), Vec::new()),
+            // A session whose models do not add up to what it used: the rest of it is other, and is never lost.
+            used("/w/app", 1, (100, 10, 0), vec![part(Some("haiku"), 60, 6, 0)]),
+            // Too old for either.
+            used("/w/app", 40, (9_999, 9_999, 9_999), vec![part(Some("sonnet"), 9_999, 9_999, 9_999)]),
+        ];
+        let week = spend(&rows, now, 0, 7);
+        assert_eq!(week.sessions, 2);
+        assert_eq!(
+            week.models,
+            [part(Some("sonnet"), 800, 80, 50), part(Some("opus"), 200, 20, 0), part(Some("haiku"), 60, 6, 0), part(None, 40, 4, 0)]
+        );
+        let month = spend(&rows, now, 0, 30);
+        assert_eq!((month.sessions, month.days.len()), (4, 30));
+        // The one that used most first; where two used as much, the one that has a name first.
+        assert_eq!(
+            month.models,
+            [part(Some("sonnet"), 1300, 130, 50), part(None, 340, 34, 5), part(Some("opus"), 200, 20, 0), part(Some("haiku"), 60, 6, 0)]
+        );
+        // Whatever the days are, the models add up to what the days do.
+        for spent in [&week, &month] {
+            let by_model = spent.models.iter().fold(Usage::default(), |mut sum, part| {
+                sum.add(part.usage);
+                sum
+            });
+            assert_eq!(by_model.total(), spent.all().total());
+            assert_eq!(by_model.cached, spent.all().claude.cached);
+        }
+        // The seven days are the first seven of the thirty.
+        assert_eq!(&month.days[..7], &week.days[..]);
+        assert_eq!(month.days[10].total(), 550);
+        assert_eq!(month.days[20].total(), 330);
+        // Models that used the same are told by name, and what no model was said for comes last; a month of nothing has none.
+        let tie = [used("/w/app", 0, (9, 0, 0), vec![part(Some("b"), 3, 0, 0), part(None, 3, 0, 0), part(Some("a"), 3, 0, 0)])];
+        assert_eq!(spend(&tie, now, 0, 7).models, [part(Some("a"), 3, 0, 0), part(Some("b"), 3, 0, 0), part(None, 3, 0, 0)]);
+        assert!(spend(&[], now, 0, 30).models.is_empty());
+    }
+
+    #[test]
+    fn the_models_of_a_session_go_over_the_wire_and_an_older_cursio_says_none() {
+        let now = UNIX_EPOCH + Duration::from_secs(20_000 * 86_400 + 12 * 3600);
+        let told = UsedTold {
+            root: "/w/app".into(),
+            product: Product::Claude,
+            id: "x".into(),
+            secs_ago: 5,
+            usage: Some(Usage { fresh: 8, out: 4, cached: 6 }),
+            models: vec![part(Some("claude-opus-4-6"), 5, 3, 6), part(None, 3, 1, 0)],
+            recap: None,
+        };
+        let line = serde_json::to_string(&told).unwrap();
+        assert_eq!(serde_json::from_str::<UsedTold>(&line).unwrap(), told);
+        // What it says of no model has no name in it, and what a session of none has no list.
+        assert!(line.contains(r#"{"usage":{"fresh":3,"out":1,"cached":0}}"#), "{line}");
+        let used = told.used(now).unwrap();
+        assert_eq!(used.models, told.models);
+        assert_eq!(told.digest().models, told.models);
+        let bare = UsedTold { models: Vec::new(), ..told.clone() };
+        assert!(!serde_json::to_string(&bare).unwrap().contains("models"));
+        // A row from a Cursio that does not tell the models reads as one that has none.
+        let old: UsedTold = serde_json::from_str(r#"{"root":"/w/app","product":"claude","id":"x","secs_ago":5,"usage":{"fresh":1,"out":2,"cached":3}}"#).unwrap();
+        assert!(old.models.is_empty());
+        assert!(old.used(now).unwrap().models.is_empty());
+    }
+
+    #[test]
+    fn a_month_of_sessions_is_read_once_and_stays_known_so_that_thirty_days_cost_what_seven_do_again() {
+        let dir = folder("digest-month");
+        let now = SystemTime::now();
+        let mut paths = Vec::new();
+        for ix in 0..300 {
+            let path = dir.join(format!("{ix}_o.jsonl"));
+            write(&path, &[&omp_said(Some("claude-sonnet-4-5"), 10, 1, 0, 0)], 3600 + ix as u64, now);
+            let past = Past { product: Product::Omp, id: format!("o{ix}"), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path.clone()), archived: false, named: false };
+            assert_eq!(digest(&past).unwrap().models, [part(Some("claude-sonnet-4-5"), 10, 1, 0)]);
+            paths.push(path);
+        }
+        // None of them was let go of to make room for the others: a second look does not read a file.
+        let known = digests().lock().unwrap();
+        let missing: Vec<&PathBuf> = paths.iter().filter(|path| !known.contains_key(*path)).collect();
+        assert!(missing.is_empty(), "{} of 300 are not known any more", missing.len());
+        drop(known);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

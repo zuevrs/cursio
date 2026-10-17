@@ -309,7 +309,7 @@ pub fn answer_in(question: &Question, place: &dyn Fn() -> asked::Place) -> Told 
         Question::Used { roots, most, days } => {
             let roots: Vec<std::path::PathBuf> = roots.iter().take(MOST_ROOTS).map(std::path::PathBuf::from).collect();
             let within = (*days > 0).then(|| Duration::from_secs(u64::from(*days) * 86_400));
-            told.used = crate::sessions::used_here(&roots, (*most).min(MOST_EARLIER), within);
+            told.used = crate::sessions::used_here(&roots, (*most).min(MOST_USED), within);
         }
         Question::Glance { root, path } => {
             if is_path_down(path) {
@@ -347,6 +347,10 @@ const AT_ONCE: usize = 8;
 
 /// The most sessions that are told of at once.
 const MOST_EARLIER: usize = 40;
+
+/// The most sessions of each project that are read for what they used: the Usage block can ask for 30 days, and a busy month of a
+/// project is more than `MOST_EARLIER`. Each is read once for as long as its file is the same (`sessions::digest`).
+const MOST_USED: usize = 600;
 
 /// The most projects whose sessions are asked about in one question.
 const MOST_ROOTS: usize = 16;
@@ -1259,6 +1263,7 @@ mod tests {
                 id: "cc-1".into(),
                 secs_ago: 120,
                 usage: Some(crate::sessions::Usage { fresh: 5, out: 6, cached: 7 }),
+                models: Vec::new(),
                 recap: Some("Done it.".into()),
             }],
             ..Told::default()

@@ -65,6 +65,7 @@ impl Workspace {
             projects: self.projects.recents.list().to_vec(),
             goto_recent: self.goto.recent.list().to_vec(),
             session_names: self.files.card.names.clone(),
+            usage_month: self.files.card.usage_saved(),
             session_all: self.files.card.list_saved().0,
             session_chips: self.files.card.list_saved().1,
             screen_first: self.screen_first,
