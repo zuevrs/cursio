@@ -346,8 +346,18 @@ fn paths_on(item: &ClipboardItem) -> Option<Vec<PathBuf>> {
     })
 }
 
+/// What a paste puts on the quick-entry bar when the clipboard holds files or a picture: the files that were copied in the Finder, or a
+/// copied picture kept as a file among the pasted ones. None where it holds neither, and the field pastes words as it does.
+pub(crate) fn files_on(item: &ClipboardItem) -> Option<Vec<PathBuf>> {
+    if let Some(paths) = paths_on(item) {
+        return Some(paths);
+    }
+    let picture = picture_on(item)?;
+    keep_picture(&picture, &pasted_dir()).ok().map(|path| vec![path])
+}
+
 /// Paths as words of a message, as a paste of them is: one after the other with a space between, a path that has a space in it in quotes.
-fn path_words(paths: &[PathBuf]) -> String {
+pub(crate) fn path_words(paths: &[PathBuf]) -> String {
     let words: Vec<String> = paths
         .iter()
         .map(|path| {
@@ -359,7 +369,7 @@ fn path_words(paths: &[PathBuf]) -> String {
 }
 
 /// Whether the file is a picture, as the agents that take pictures are given one: by its ending.
-fn is_picture(path: &Path) -> bool {
+pub(crate) fn is_picture(path: &Path) -> bool {
     path.extension().is_some_and(|extension| matches!(extension.to_string_lossy().to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp"))
 }
 

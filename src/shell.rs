@@ -3060,32 +3060,40 @@ impl Shell {
     pub fn point_at_screen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.region.is_some() {
             self.close_region(window, cx);
+            // The key puts away a frame that the quick-entry bar asked for too: the bar comes back as it went.
+            self.quick_comes_back(crate::quick_entry::Framed::Cancelled, window, cx);
             return;
         }
+        self.open_region(false, window, cx);
+    }
+
+    /// The frame is put up over the screen: for a pane (the key), or for the quick-entry bar (`for_bar`, which has stepped aside and gets the
+    /// picture back as a chip: it is for no pane yet, so no pane is looked for, and what is said is not listened to).
+    fn open_region(&mut self, for_bar: bool, window: &mut Window, cx: &mut Context<Self>) {
         // A frame put up before the picture is taken would be in the picture. (A scripted run takes none of a screen, and
         // its scripts frame again at once.)
         if !self.scripted && self.region_taking.is_some_and(|since| since.elapsed() < Duration::from_secs(5)) {
+            if for_bar {
+                self.region_refused("The last picture is still being taken: try again in a moment".to_string(), true, window, cx);
+            }
             return;
         }
         if !cfg!(target_os = "macos") {
-            self.voice.trouble("Pointing at the screen is for the Mac".to_string(), Instant::now());
-            self.voice_moved(None, window, cx);
+            self.region_refused("Pointing at the screen is for the Mac".to_string(), for_bar, window, cx);
             return;
         }
         // The picture is a file on this Mac: a pane on another computer cannot read it.
-        if self.list.get(self.active).is_some_and(|machine| machine.spec.is_some()) {
-            self.voice.trouble("That pane is on another computer: it cannot read a picture from this Mac".to_string(), Instant::now());
-            self.voice_moved(None, window, cx);
+        if !for_bar && self.list.get(self.active).is_some_and(|machine| machine.spec.is_some()) {
+            self.region_refused("That pane is on another computer: it cannot read a picture from this Mac".to_string(), false, window, cx);
             return;
         }
         // The picture is for a pane: there is to be one.
-        if self.workspace().is_none() {
-            self.voice.trouble("There is no pane to show the picture to".to_string(), Instant::now());
-            self.voice_moved(None, window, cx);
+        if !for_bar && self.workspace().is_none() {
+            self.region_refused("There is no pane to show the picture to".to_string(), false, window, cx);
             return;
         }
         let mode = if region::may_record() { RegionMode::Frame } else { RegionMode::Access };
-        let talk = self.config.region.talk && self.voice.ready();
+        let talk = !for_bar && self.config.region.talk && self.voice.ready();
         let theme = self.local().read(cx).theme;
         let dark = theme.appearance == theme::Appearance::Dark;
         let (screen, main_height) = crate::panel::screen(self.scripted);
@@ -3098,8 +3106,7 @@ impl Shell {
             Ok(opened) => opened,
             Err(error) => {
                 eprintln!("cursio: could not draw the frame over the screen: {error:#}");
-                self.voice.trouble("The frame could not be drawn over the screen".to_string(), Instant::now());
-                self.voice_moved(None, window, cx);
+                self.region_refused("The frame could not be drawn over the screen".to_string(), for_bar, window, cx);
                 return;
             }
         };
@@ -3131,15 +3138,31 @@ impl Shell {
         cx.notify();
     }
 
+    /// A frame that cannot be put up: said on the pill of the dictation, as the key's frame says it, or in the quick-entry bar when the bar
+    /// asked for it (`for_bar`): the bar comes back as it went, with the line.
+    fn region_refused(&mut self, why: String, for_bar: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if for_bar {
+            if !self.quick_comes_back(crate::quick_entry::Framed::Failed(why.clone()), window, cx) {
+                self.voice.trouble(why, Instant::now());
+                self.voice_moved(None, window, cx);
+            }
+            return;
+        }
+        self.voice.trouble(why, Instant::now());
+        self.voice_moved(None, window, cx);
+    }
+
     /// What was done in the frame.
     fn on_region(&mut self, _: &Entity<RegionView>, event: &RegionEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             RegionEvent::Cancelled => {
                 self.close_region(window, cx);
+                self.quick_comes_back(crate::quick_entry::Framed::Cancelled, window, cx);
             }
             RegionEvent::Allow => {
                 region::ask_to_record(self.scripted);
                 self.close_region(window, cx);
+                self.quick_comes_back(crate::quick_entry::Framed::Cancelled, window, cx);
             }
             RegionEvent::Framed(rect) => {
                 if let Some(panel) = self.close_region(window, cx) {
@@ -3188,6 +3211,24 @@ impl Shell {
     fn pointed(&mut self, made: Result<PathBuf, String>, size: &str, talk: bool, window: &mut Window, cx: &mut Context<Self>) {
         let now = Instant::now();
         self.region_taking = None;
+        // The picture of a frame that the quick-entry bar asked for goes back to the bar, as a chip, and nowhere else.
+        if self.quick.capture.framing() {
+            let ended = match made {
+                Ok(path) => {
+                    region::prune(&region::directory(), region::KEEP, region::KEEP_BYTES);
+                    self.region_note = Some(format!("picture of {size} put on the bar"));
+                    self.region_last = Some(path.clone());
+                    crate::quick_entry::Framed::Picture(path)
+                }
+                Err(why) => {
+                    let why = region::explain(&why, region::may_record());
+                    self.region_note = Some(format!("no picture: {why}"));
+                    crate::quick_entry::Framed::Failed(format!("The picture could not be taken: {why}"))
+                }
+            };
+            self.quick_comes_back(ended, window, cx);
+            return;
+        }
         match made {
             Err(why) => {
                 let why = region::explain(&why, region::may_record());
@@ -3329,6 +3370,7 @@ impl Shell {
         if let Some(words) = typed {
             self.type_dictated(&words, cx);
         }
+        self.quick_voice_moved(cx);
         self.refresh_status();
         if self.voice.wants_ticks() && !self.voice_ticking {
             self.voice_ticking = true;
@@ -3349,6 +3391,7 @@ impl Shell {
         if let Some(words) = self.voice.tick(Instant::now()) {
             self.type_dictated(&words, cx);
         }
+        self.quick_voice_moved(cx);
         let more = self.voice.wants_ticks();
         if !more {
             self.voice_ticking = false;
@@ -3361,6 +3404,10 @@ impl Shell {
     /// Types what was said into the pane the keyboard is in, on the machine in
     /// front, whether the window is there or not.
     fn type_dictated(&mut self, words: &str, cx: &mut Context<Self>) {
+        // The quick-entry bar asked for the dictation and is up: what is said is typed in its field.
+        if self.quick_dictated(words, cx) {
+            return;
+        }
         // The welcome covers the panes, and dictation can be tried in it: what is said while it is in front is shown there, and is not
         // typed into a pane that nobody can see (with the window away, it is typed where the cursor is, as ever).
         if self.visible

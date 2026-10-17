@@ -6,30 +6,37 @@
 
 use crate::design::{self, Surface as _, Tone};
 use crate::probe;
-use crate::quick_entry::{self, Act, Agent, Groups, Mods, Target};
+use crate::quick_entry::{self, Act, Added, Agent, Chip, Chips, Groups, Mods, Target};
 use crate::rail::{self, Key, Look};
 use crate::scale::px;
 use crate::theme::{Theme, mix};
 use crate::widgets::{self, Face};
 use crate::workspace::glyph;
 use crate::{assets, mark};
-use gpui_kit::component::input::{Enter, Escape, InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{Enter, Escape, InputEvent, Paste, Textarea, TextareaState};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled, Subscription, Window, div,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, InteractiveElement,
+    IntoElement, KeyDownEvent, MouseButton, ParentElement, PathPromptOptions, Render, StatefulInteractiveElement, Styled, Subscription,
+    Window, div,
 };
+use std::path::PathBuf;
 
 /// What the person asked of the bar.
 #[derive(Clone, Debug, PartialEq)]
 pub enum QuickEvent {
-    /// Return, or the round button: the words, who they are for, and whether Cursio is to come forward on that agent (Command and Return).
-    Send { target: Target, text: String, bring: bool },
+    /// Return, or the round button: the words, the files on the bar, who they are for, and whether Cursio is to come forward on that agent
+    /// (Command and Return).
+    Send { target: Target, text: String, chips: Chips, bring: bool },
     /// A digit, or a numbered button of the amber line: this choice of what the waiting agent asks.
     Choose { target: Target, option: usize },
-    /// The bar goes away (Escape, a click outside, the keyboard going elsewhere); the words in it are kept as the draft.
-    Close { text: String },
+    /// The bar goes away (Escape, a click outside, the keyboard going elsewhere); the words and the files in it are kept as the draft.
+    Close { text: String, chips: Chips },
+    /// The frame button: the bar goes away, with its draft, for a frame to be drawn over the screen, and comes back with the picture.
+    Frame { text: String, chips: Chips },
+    /// The microphone button: dictation is asked for (or ended, when it listens), and what is said is typed in the field.
+    Dictate,
 }
 
 impl EventEmitter<QuickEvent> for QuickEntryView {}
@@ -55,6 +62,13 @@ pub struct QuickEntryView {
     /// One line the shell said when it could not send.
     note: Option<String>,
     placeholder: String,
+    /// The files on the bar, which go with the words.
+    chips: Chips,
+    /// The system's file chooser is up: the keyboard going to it is not the bar being left.
+    choosing: bool,
+    /// Whether the microphone button is there (dictation is on in the settings), and whether the microphone is open.
+    dictation: bool,
+    listening: bool,
     /// The panel has had the keyboard at least once: only then does losing it close the bar.
     seen_active: bool,
     scripted: bool,
@@ -83,9 +97,9 @@ impl QuickEntryView {
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.seen_active = true;
-                } else if this.seen_active && !this.scripted {
-                    let text = this.text(cx);
-                    cx.emit(QuickEvent::Close { text });
+                } else if this.seen_active && !this.scripted && !this.choosing {
+                    let (text, chips) = this.draft(cx);
+                    cx.emit(QuickEvent::Close { text, chips });
                 }
             }),
         ];
@@ -105,10 +119,96 @@ impl QuickEntryView {
             list: None,
             note: None,
             placeholder,
+            chips: Chips::default(),
+            choosing: false,
+            dictation: false,
+            listening: false,
             seen_active: false,
             scripted,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// What the shell says of the microphone: whether the button is there, and whether it is open.
+    pub fn set_dictation(&mut self, shown: bool, listening: bool, cx: &mut Context<Self>) {
+        if (self.dictation, self.listening) != (shown, listening) {
+            self.dictation = shown;
+            self.listening = listening;
+            cx.notify();
+        }
+    }
+
+    /// The files that were kept from the last time, put on the bar.
+    pub fn preset_chips(&mut self, chips: Chips, cx: &mut Context<Self>) {
+        self.chips = chips;
+        cx.notify();
+    }
+
+    /// What is written and what is on the bar: what is kept as the draft when the bar goes away.
+    pub fn draft(&self, cx: &App) -> (String, Chips) {
+        (self.text(cx), self.chips.clone())
+    }
+
+    /// Puts files on the bar, as the system's chooser, a paste, and a script do. A folder is not one: its path is written in the words, as a
+    /// paste of one is; what cannot be a chip, or is too many, is said in one line.
+    pub fn add_files(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        let (folders, files): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().cloned().partition(|path| path.is_dir());
+        if !folders.is_empty() {
+            let words = crate::chat_ui::path_words(&folders);
+            self.field.update(cx, |field, cx| field.insert(words, window, cx));
+        }
+        for path in files {
+            match Chip::of(&path) {
+                Ok(chip) => {
+                    if self.chips.add(chip) == Added::Full {
+                        self.note = Some(format!("{} files are the most that go with a message", quick_entry::MOST_CHIPS));
+                    }
+                }
+                Err(why) => self.note = Some(why),
+            }
+        }
+        cx.notify();
+    }
+
+    /// A chip's cross.
+    fn remove_chip(&mut self, at: usize, cx: &mut Context<Self>) {
+        if self.chips.remove(at) {
+            cx.notify();
+        }
+    }
+
+    /// The `+` button: the system's chooser of files. It is a window of the system, which has the keyboard while it is up, so the bar does
+    /// not take the keyboard going to it for its being left; it has the keyboard again when the chooser is done.
+    fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.choosing = true;
+        // The bar is a panel that does not make the app the front one; the chooser would stay behind the program that is.
+        if !self.scripted {
+            cx.activate(true);
+        }
+        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Add".into()) });
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = asked.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.choosing = false;
+                if let Ok(Ok(Some(paths))) = picked {
+                    this.add_files(&paths, window, cx);
+                }
+                window.activate_window();
+                let focus = this.field.focus_handle(cx);
+                window.focus(&focus, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// A paste with files or a picture on the clipboard (a screenshot) puts them on the bar. Whether it did: where the clipboard holds words,
+    /// the field pastes them.
+    fn paste_files(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(files) = cx.read_from_clipboard().as_ref().and_then(crate::chat_ui::files_on) else {
+            return false;
+        };
+        self.add_files(&files, window, cx);
+        true
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -214,6 +314,16 @@ impl QuickEntryView {
             out.push_str(&format!("row {ix}: {}\n", row.label()));
         }
         out.push_str(&format!("note: {}\n", self.note.as_deref().unwrap_or("none")));
+        out.push_str(&format!("chips: {}\n", self.chips.len()));
+        for (ix, chip) in self.chips.iter().enumerate() {
+            out.push_str(&format!("chip {}: {} ({})\n", ix + 1, chip.name(), if chip.picture { "picture" } else { "file" }));
+        }
+        let voice = match (self.dictation, self.listening) {
+            (false, _) => "hidden",
+            (true, false) => "shown",
+            (true, true) => "listening",
+        };
+        out.push_str(&format!("voice: {voice}\n"));
         out
     }
 
@@ -253,8 +363,14 @@ impl QuickEntryView {
     }
 
     fn send(&mut self, bring: bool, cx: &mut Context<Self>) {
-        let (target, text) = (self.target(), self.text(cx));
-        cx.emit(QuickEvent::Send { target, text, bring });
+        let target = self.target();
+        let (text, chips) = self.draft(cx);
+        cx.emit(QuickEvent::Send { target, text, chips, bring });
+    }
+
+    /// Whether there is something to send: words, or a file.
+    fn has_something(&self, cx: &App) -> bool {
+        !self.is_empty(cx) || !self.chips.is_empty()
     }
 
     fn act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
@@ -283,8 +399,8 @@ impl QuickEntryView {
                 cx.emit(QuickEvent::Choose { target, option });
             }
             Act::Close => {
-                let text = self.text(cx);
-                cx.emit(QuickEvent::Close { text });
+                let (text, chips) = self.draft(cx);
+                cx.emit(QuickEvent::Close { text, chips });
             }
             Act::Newline | Act::Pass => {}
         }
@@ -423,7 +539,7 @@ impl QuickEntryView {
     fn send_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let fills = design::primary(&theme);
-        let lit = !self.is_empty(cx);
+        let lit = self.has_something(cx);
         let rest = if lit { fills.fill } else { mix(theme.chip, theme.text, 0.07) };
         let ink = if lit { fills.ink } else { theme.text_dim };
         let button = div()
@@ -439,6 +555,100 @@ impl QuickEntryView {
             .child(glyph(assets::SEND, 14.0, ink))
             .on_click(cx.listener(|this, _, _, cx| this.send(false, cx)));
         probe::named(button, || "quick-entry-send".to_string()).into_any_element()
+    }
+
+    /// The `+` at the left of the row: the system's chooser of files.
+    fn attach_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        probe::named(
+            widgets::round_button("quick-entry-attach", assets::PLUS, theme, 26.0)
+                .tooltip(widgets::tip("Add files", None, None, theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.pick_files(window, cx))),
+            || "quick-entry-attach".to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// The button that has the bar step aside for a frame to be drawn over the screen: the picture comes back as a chip.
+    fn frame_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        probe::named(
+            widgets::round_button("quick-entry-frame", assets::SCAN, theme, 26.0)
+                .tooltip(widgets::tip("Show the agent the screen", None, None, theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    let (text, chips) = this.draft(cx);
+                    cx.emit(QuickEvent::Frame { text, chips });
+                })),
+            || "quick-entry-frame".to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// The microphone, when dictation is on in the settings: a tap listens, and what is said is typed in the field; it is lit while it listens.
+    fn voice_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.dictation {
+            return None;
+        }
+        let (theme, listening) = (self.theme, self.listening);
+        Some(
+            probe::named(
+                widgets::round_button("quick-entry-voice", assets::MIC, theme, 26.0)
+                    .when(listening, |button| button.bg(mix(theme.chip, theme.accent, 0.45)))
+                    .tooltip(widgets::tip(if listening { "Stop dictating" } else { "Dictate" }, None, None, theme))
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(QuickEvent::Dictate))),
+                || "quick-entry-voice".to_string(),
+            )
+            .into_any_element(),
+        )
+    }
+
+    /// The files on the bar, a chip for each: a small picture of it or a sheet, its name, and a cross that takes it off.
+    fn chips_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.chips.is_empty() {
+            return None;
+        }
+        let chips: Vec<AnyElement> = self.chips.iter().enumerate().map(|(ix, chip)| self.file_chip(ix, chip, cx)).collect();
+        Some(div().w_full().px(px(SIDE)).flex().flex_wrap().gap(px(6.0)).children(chips).into_any_element())
+    }
+
+    fn file_chip(&self, ix: usize, chip: &Chip, cx: &mut Context<Self>) -> AnyElement {
+        use gpui_kit::{ObjectFit, StyledImage as _, img};
+        let theme = self.theme;
+        let lead = if chip.picture {
+            img(chip.path.clone()).flex_none().size(px(18.0)).rounded(px(4.0)).object_fit(ObjectFit::Cover).into_any_element()
+        } else {
+            glyph(assets::FILE, 14.0, theme.text_dim).into_any_element()
+        };
+        let cross = probe::named(
+            div()
+                .id(("quick-entry-chip-remove", ix))
+                .flex_none()
+                .size(px(16.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .hover_tone(&theme, Tone::Floating)
+                .child(glyph(assets::CLOSE, 10.0, theme.text_dim))
+                .on_click(cx.listener(move |this, _, _, cx| this.remove_chip(ix, cx))),
+            move || format!("quick-entry-chip-remove-{}", ix + 1),
+        );
+        let body = div()
+            .id(("quick-entry-chip", ix))
+            .flex_none()
+            .h(px(24.0))
+            .pl(px(6.0))
+            .pr(px(3.0))
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .rounded(px(design::R_CONTROL))
+            .bg(mix(theme.chip, theme.text, 0.06))
+            .child(lead)
+            .child(div().max_w(px(96.0)).truncate().text_size(px(12.0)).text_color(theme.text).child(chip.name()))
+            .child(cross);
+        probe::named(body, move || format!("quick-entry-chip-{}", ix + 1)).into_any_element()
     }
 
     fn list_view(&self, target: &Target, lit: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -597,6 +807,7 @@ impl Render for QuickEntryView {
                     .flex()
                     .flex_col()
                     .gap(px(8.0))
+                    .children(self.chips_row(cx))
                     .child(field)
                     .child(
                         div()
@@ -604,9 +815,12 @@ impl Render for QuickEntryView {
                             .px(px(8.0))
                             .flex()
                             .items_center()
-                            .gap(px(10.0))
+                            .gap(px(8.0))
+                            .child(self.attach_button(cx))
                             .child(self.chip(&target, cx))
                             .child(hint)
+                            .child(self.frame_button(cx))
+                            .children(self.voice_button(cx))
                             .child(self.send_button(cx)),
                     ),
             );
@@ -620,8 +834,8 @@ impl Render for QuickEntryView {
             .flex_col()
             .gap(px(quick_entry::GAP as f32))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                let text = this.text(cx);
-                cx.emit(QuickEvent::Close { text });
+                let (text, chips) = this.draft(cx);
+                cx.emit(QuickEvent::Close { text, chips });
             }))
             .child(card)
             .when_some(self.list, |this, lit| this.child(self.list_view(&target, lit, cx)));
@@ -638,6 +852,12 @@ impl Render for QuickEntryView {
             }))
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
                 this.press("escape", Mods::default(), window, cx);
+            }))
+            // Files or a picture on the clipboard become chips; words are pasted by the field as ever.
+            .capture_action(cx.listener(|this, _: &Paste, window, cx| {
+                if this.paste_files(window, cx) {
+                    cx.stop_propagation();
+                }
             }))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.on_key(event, window, cx)))
             .child(column)
