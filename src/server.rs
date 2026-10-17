@@ -3299,6 +3299,18 @@ impl Server {
                     client.reply(&Reply::PluginFence { id, doc: None, error: Some("the plugin host is not running".into()) });
                 }
             }
+            Request::PluginInstall { source, ref_, build } => {
+                self.spawn_plugin_install(client.clone(), source, ref_, build);
+            }
+            Request::PluginUpdate { id } => {
+                self.spawn_plugin_update(client.clone(), id);
+            }
+            Request::PluginRollback { id } => {
+                self.spawn_plugin_rollback(client.clone(), id);
+            }
+            Request::PluginOutdated => {
+                self.spawn_plugin_outdated(client.clone());
+            }
             Request::Shutdown => {
                 self.shutdown();
                 return false;
@@ -3308,6 +3320,173 @@ impl Server {
     }
 
     /// Serves one window until it goes away.
+    fn spawn_plugin_install(
+        self: &Arc<Self>,
+        client: Arc<Client>,
+        source: String,
+        ref_: Option<String>,
+        build: bool,
+    ) {
+        let server = self.clone();
+        client.reply(&Reply::PluginProgress {
+            what: format!("install:{source}"),
+            text: format!("Installing {source}\u{2026}"),
+            done: false,
+            error: false,
+        });
+        let _ = std::thread::Builder::new()
+            .name("plugin-install".into())
+            .spawn(move || {
+                let (cfg, _) = config::Config::load();
+                let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, false);
+                match crate::plugin_install::install_plugin(&source, ref_.as_deref(), build, &opts) {
+                    Ok(out) => {
+                        let plugins = server.plugin_host().list();
+                        server.tell_everyone(&Reply::Plugins { plugins });
+                        let first_line = format!("Installed {} ({}) \u{b7} OFF", out.manifest.name, out.id);
+                        client.reply(&Reply::PluginProgress {
+                            what: format!("install:{}", out.id),
+                            text: first_line,
+                            done: true,
+                            error: false,
+                        });
+                    }
+                    Err(err) => {
+                        client.reply(&Reply::PluginProgress {
+                            what: format!("install:{source}"),
+                            text: err,
+                            done: true,
+                            error: true,
+                        });
+                    }
+                }
+            });
+    }
+
+    fn spawn_plugin_update(self: &Arc<Self>, client: Arc<Client>, id: String) {
+        let server = self.clone();
+        client.reply(&Reply::PluginProgress {
+            what: format!("update:{id}"),
+            text: format!("Updating {id}\u{2026}"),
+            done: false,
+            error: false,
+        });
+        let _ = std::thread::Builder::new()
+            .name("plugin-update".into())
+            .spawn(move || {
+                let (cfg, _) = config::Config::load();
+                let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, false);
+                match crate::plugin_install::update_plugin(&id, &opts) {
+                    Ok(out) => {
+                        let plugins = server.plugin_host().reload_after_update(&id, &out.new_rev);
+                        server.tell_everyone(&Reply::Plugins { plugins });
+                        let short = &out.new_rev[..out.new_rev.len().min(7)];
+                        client.reply(&Reply::PluginProgress {
+                            what: format!("update:{id}"),
+                            text: format!("Updated {id} to {short}"),
+                            done: true,
+                            error: false,
+                        });
+                    }
+                    Err(err) => {
+                        let plugins = server.plugin_host().list();
+                        server.tell_everyone(&Reply::Plugins { plugins });
+                        client.reply(&Reply::PluginProgress {
+                            what: format!("update:{id}"),
+                            text: err,
+                            done: true,
+                            error: true,
+                        });
+                    }
+                }
+            });
+    }
+
+    fn spawn_plugin_rollback(self: &Arc<Self>, client: Arc<Client>, id: String) {
+        let server = self.clone();
+        if let Some(target_id) = id.strip_prefix("clear:") {
+            let _ = crate::plugin_host::clear_rolled_back(&config::data_dir(), target_id);
+            let plugins = server.plugin_host().list();
+            server.tell_everyone(&Reply::Plugins { plugins });
+            client.reply(&Reply::PluginProgress {
+                what: format!("rollback:{target_id}"),
+                text: String::new(),
+                done: true,
+                error: false,
+            });
+            return;
+        }
+        client.reply(&Reply::PluginProgress {
+            what: format!("rollback:{id}"),
+            text: format!("Rolling back {id}\u{2026}"),
+            done: false,
+            error: false,
+        });
+        let _ = std::thread::Builder::new()
+            .name("plugin-rollback".into())
+            .spawn(move || {
+                let (cfg, _) = config::Config::load();
+                let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, false);
+                match crate::plugin_install::rollback_plugin(&id, &opts) {
+                    Ok(src) => {
+                        let _ = server.plugin_host().reload(&id);
+                        let plugins = server.plugin_host().list();
+                        server.tell_everyone(&Reply::Plugins { plugins });
+                        let short = &src.rev[..src.rev.len().min(7)];
+                        client.reply(&Reply::PluginProgress {
+                            what: format!("rollback:{id}"),
+                            text: format!("Rolled back {id} to {short}"),
+                            done: true,
+                            error: false,
+                        });
+                    }
+                    Err(err) => {
+                        client.reply(&Reply::PluginProgress {
+                            what: format!("rollback:{id}"),
+                            text: err,
+                            done: true,
+                            error: true,
+                        });
+                    }
+                }
+            });
+    }
+
+    fn spawn_plugin_outdated(self: &Arc<Self>, client: Arc<Client>) {
+        let server = self.clone();
+        client.reply(&Reply::PluginProgress {
+            what: "outdated".to_string(),
+            text: "Checking for updates\u{2026}".to_string(),
+            done: false,
+            error: false,
+        });
+        let _ = std::thread::Builder::new()
+            .name("plugin-outdated".into())
+            .spawn(move || {
+                let (cfg, _) = config::Config::load();
+                let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, false);
+                let entries = crate::plugin_install::outdated_plugins(&opts);
+                let behind_count = entries.iter().filter(|e| e.behind).count();
+                let plugins = server.plugin_host().list();
+                server.tell_everyone(&Reply::Plugins { plugins });
+                let text = if entries.is_empty() {
+                    "No plugins with a git source to check".to_string()
+                } else if behind_count == 0 {
+                    "All plugins are up to date".to_string()
+                } else if behind_count == 1 {
+                    "1 plugin has an update available".to_string()
+                } else {
+                    format!("{behind_count} plugins have updates available")
+                };
+                client.reply(&Reply::PluginProgress {
+                    what: "outdated".to_string(),
+                    text,
+                    done: true,
+                    error: false,
+                });
+            });
+    }
+
     pub fn serve(self: &Arc<Self>, stream: UnixStream) {
         let Ok(read_half) = stream.try_clone() else {
             return;
@@ -4285,6 +4464,13 @@ fn answers(request: &Request, reply: &Reply) -> bool {
                     | Request::PluginReload { .. }
                     | Request::PluginSetting { .. },
                 Reply::Plugins { .. },
+            )
+            | (
+                Request::PluginInstall { .. }
+                    | Request::PluginUpdate { .. }
+                    | Request::PluginRollback { .. }
+                    | Request::PluginOutdated,
+                Reply::PluginProgress { done: true, .. },
             )
             | (Request::Runs { .. }, Reply::Runs(_))
             | (Request::Tmux(_), Reply::TmuxAttached { .. })

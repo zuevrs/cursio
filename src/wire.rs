@@ -578,6 +578,27 @@ pub enum Request {
         #[serde(default)]
         id: u64,
     },
+    /// Install a plugin from `source` (git URL, `owner/repo`, folder, or catalog name).
+    PluginInstall {
+        #[serde(default)]
+        source: String,
+        #[serde(default, rename = "ref", alias = "ref_", skip_serializing_if = "Option::is_none")]
+        ref_: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        build: bool,
+    },
+    /// Snapshot, fetch, rebuild and reload a plugin (or `--all` when `id == "--all"`).
+    PluginUpdate {
+        #[serde(default)]
+        id: String,
+    },
+    /// Restore the newest snapshot of a plugin (or clear its rollback banner when `id` starts with `"clear:"`).
+    PluginRollback {
+        #[serde(default)]
+        id: String,
+    },
+    /// Check each installed plugin with a `source.json` against its remote (`git ls-remote`).
+    PluginOutdated,
 }
 
 impl Request {
@@ -597,6 +618,10 @@ impl Request {
                 | Request::PluginCli { .. }
                 | Request::PluginInput { .. }
                 | Request::PluginFence { .. }
+                | Request::PluginInstall { .. }
+                | Request::PluginUpdate { .. }
+                | Request::PluginRollback { .. }
+                | Request::PluginOutdated
         )
     }
 }
@@ -886,6 +911,17 @@ pub enum Reply {
         doc: Option<crate::tsp::Native>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+    },
+    /// Non-blocking progress or completion of `PluginInstall`, `PluginUpdate`, `PluginRollback`, or `PluginOutdated`.
+    PluginProgress {
+        #[serde(default)]
+        what: String,
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        done: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        error: bool,
     },
 }
 
@@ -1755,6 +1791,18 @@ mod tests {
                 input: crate::tsp::Input::Edit { id: "filter".into(), at: 0, removed: 0, inserted: "a".into(), text: "a".into(), cursor: 1, anchor: 1 },
             },
             Request::PluginFence { plugin: "git-pulse".into(), lang: "graph".into(), code: "a -> b".into(), id: 7 },
+            Request::PluginInstall {
+                source: "owner/repo".into(),
+                ref_: Some("v1.0.0".into()),
+                build: false,
+            },
+            Request::PluginUpdate {
+                id: "git-pulse".into(),
+            },
+            Request::PluginRollback {
+                id: "git-pulse".into(),
+            },
+            Request::PluginOutdated,
         ];
         for req in requests {
             let bytes = control(&req);

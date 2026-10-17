@@ -289,6 +289,15 @@ impl Toasts {
     }
 }
 
+/// Latest progress or completion message of an install, update, rollback, or outdated check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginProgressState {
+    pub what: String,
+    pub text: String,
+    pub done: bool,
+    pub error: bool,
+}
+
 /// What the window keeps of plugins besides their list.
 #[derive(Default)]
 pub(crate) struct State {
@@ -298,6 +307,7 @@ pub(crate) struct State {
     asked: VecDeque<(String, String, Instant)>,
     /// The screens that plugins draw, as the window holds them (see `plugin_panels`).
     pub panels: super::plugin_panels::Panels,
+    pub progress: Option<PluginProgressState>,
 }
 
 /// How long an ask is remembered: the server answers within five seconds.
@@ -339,6 +349,33 @@ impl Workspace {
     /// Whether the server of this window hosts plugins: when it does not, a window asks it nothing about them.
     pub fn plugins_known(&self) -> bool {
         self.session.speaks_plugins()
+    }
+
+    /// Latest install/update/rollback/outdated progress state for Settings -> Plugins.
+    pub fn plugin_progress(&self) -> Option<&PluginProgressState> {
+        self.plugin_state.progress.as_ref()
+    }
+
+    pub(super) fn on_plugin_progress(
+        &mut self,
+        what: String,
+        text: String,
+        done: bool,
+        error: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.plugin_state.progress = if text.is_empty() && done && !error {
+            None
+        } else {
+            Some(PluginProgressState {
+                what,
+                text,
+                done,
+                error,
+            })
+        };
+        cx.emit(WorkspaceEvent::PluginsChanged);
+        cx.notify();
     }
 
     /// Asks for the list, when the connection is made (a server from before plugins is not asked: the session sees to it).
@@ -423,6 +460,27 @@ impl Workspace {
             PluginDo::Setting { id, key, value } => self.session.request(&Request::PluginSetting { id, key, value }),
             PluginDo::Logs(id) => self.show_plugin_log(&id, cx),
             PluginDo::New => self.new_plugin_chat(window, cx),
+            PluginDo::Install { source, ref_ } => {
+                self.session.request(&Request::PluginInstall {
+                    source,
+                    ref_,
+                    build: false,
+                });
+            }
+            PluginDo::Update(id) => {
+                self.session.request(&Request::PluginUpdate { id });
+            }
+            PluginDo::Rollback(id) => {
+                self.session.request(&Request::PluginRollback { id });
+            }
+            PluginDo::DismissRolledBack(id) => {
+                self.session.request(&Request::PluginRollback {
+                    id: format!("clear:{id}"),
+                });
+            }
+            PluginDo::CheckUpdates => {
+                self.session.request(&Request::PluginOutdated);
+            }
         }
     }
 
