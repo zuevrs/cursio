@@ -467,9 +467,13 @@ pub fn start(program: &Path, args: &[OsString]) -> std::io::Result<()> {
     spawn(program, args)
 }
 
+/// What `start` was asked to start while a test ran under `catching`: the program and what it was given, one entry each.
+#[cfg(test)]
+pub type Started = Vec<(PathBuf, Vec<OsString>)>;
+
 #[cfg(test)]
 thread_local! {
-    static CAUGHT: std::cell::RefCell<Option<Vec<(PathBuf, Vec<OsString>)>>> = const { std::cell::RefCell::new(None) };
+    static CAUGHT: std::cell::RefCell<Option<Started>> = const { std::cell::RefCell::new(None) };
 }
 
 /// What a test that runs under `catching` gets in place of a process. Without it a test that gets here is wrong.
@@ -486,7 +490,7 @@ fn caught(program: &Path, args: &[OsString]) -> Option<std::io::Result<()>> {
 
 /// Runs `run`, and returns with its result what `start` was asked to start meanwhile (on this thread).
 #[cfg(test)]
-pub fn catching<R>(run: impl FnOnce() -> R) -> (R, Vec<(PathBuf, Vec<OsString>)>) {
+pub fn catching<R>(run: impl FnOnce() -> R) -> (R, Started) {
     CAUGHT.with(|caught| *caught.borrow_mut() = Some(Vec::new()));
     let result = run();
     let list = CAUGHT.with(|caught| caught.borrow_mut().take()).unwrap_or_default();

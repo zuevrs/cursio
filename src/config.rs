@@ -2043,8 +2043,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # The editor that "Open in Editor" uses (the palette, the menu of Files, the head of a file that
 # is read in Cursio): cursor, zed or vscode. A project on another computer is opened over ssh.
-# Left out, it is the first of the three that is installed. The head of a file also takes the
-# name of an app of the Mac or a program that runs in a terminal tab, as it did before.
+# Left out, it is the first of the three that is installed. The head of a file also takes an
+# app of the Mac (by its name) or a program that runs in a terminal tab, as it did before.
 # editor = "zed"
 
 # Your own agents, or a known one started differently. The command is typed
