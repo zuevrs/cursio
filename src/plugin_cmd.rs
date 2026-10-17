@@ -25,6 +25,8 @@ usage: cursio plugin list [--json]
            what is wrong with each plugin that is not running
        cursio plugin new ID [--rust] [--description TEXT]
            scaffold a new Rust plugin in ~/.config/cursio/plugins/ID (--rust is the only template)
+       cursio plugin build ID [--release] [--json]
+           build a plugin in a scrubbed environment and print compiler diagnostics
        cursio plugin --skill
            print the plugin authoring guide for coding agents
        any of them: --machine NAME, on another computer
@@ -47,6 +49,7 @@ pub const SUBCOMMANDS: &[(&str, Subcommand)] = &[
     ("logs", logs),
     ("doctor", doctor),
     ("new", new_plugin),
+    ("build", build_plugin),
 ];
 
 pub fn command(args: &[String]) -> i32 {
@@ -144,8 +147,19 @@ fn status_text(status: &PluginStatus) -> String {
 }
 
 /// Formats `PluginSummary` items as a pretty JSON string for `cursio plugin list --json`.
+/// Includes `"build"` as an alias of `"last_build"` when build state is present.
 pub fn format_list_json(plugins: &[PluginSummary]) -> Result<String, String> {
-    serde_json::to_string_pretty(plugins).map_err(|e| e.to_string())
+    let mut val = serde_json::to_value(plugins).map_err(|e| e.to_string())?;
+    if let Some(arr) = val.as_array_mut() {
+        for item in arr {
+            if let Some(obj) = item.as_object_mut()
+                && let Some(lb) = obj.get("last_build").cloned()
+            {
+                obj.insert("build".to_string(), lb);
+            }
+        }
+    }
+    serde_json::to_string_pretty(&val).map_err(|e| e.to_string())
 }
 
 fn list(rest: &[String]) -> Result<i32, String> {
@@ -448,6 +462,52 @@ fn new_plugin(rest: &[String]) -> Result<i32, String> {
         dir.display()
     );
     Ok(0)
+}
+
+fn build_plugin(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &["--release", "--json"], &[])?;
+    let [id] = args.words.as_slice() else {
+        return Err("which plugin? `cursio plugin build ID [--release] [--json]`".to_string());
+    };
+    let dir = config::plugins_dir().join(id);
+    if !dir.is_dir() {
+        return Err(format!("no plugin is called `{id}`"));
+    }
+    let disc = plugin_host::discover_one(id, &dir);
+    let manifest = match &disc.manifest {
+        Ok(m) => m,
+        Err(reason) => return Err(format!("plugin `{id}` has an invalid manifest ({reason})")),
+    };
+    let outcome = crate::plugin_build::build_plugin_dir(
+        id,
+        &dir,
+        &config::data_dir(),
+        manifest.build.as_deref(),
+        Some(&manifest.run),
+        &Budgets::default(),
+    )?;
+    if args.flag(&["--json"]) {
+        let payload = serde_json::json!({
+            "id": id,
+            "ok": outcome.status.ok,
+            "timed_out": outcome.timed_out,
+            "exit_code": outcome.exit_code,
+            "when": outcome.status.when,
+            "seconds": outcome.status.seconds,
+            "message": outcome.status.message,
+            "error": outcome.status.error,
+            "state": outcome.status.state,
+            "binary": outcome.status.binary,
+            "log_path": outcome.log_path.to_string_lossy(),
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
+        );
+    } else {
+        print!("{}", outcome.stdout_summary);
+    }
+    Ok(outcome.exit_code)
 }
 
 #[cfg(test)]
