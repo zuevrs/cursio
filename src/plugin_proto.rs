@@ -4,24 +4,35 @@
 //! and the `cursio plugin` CLI (`plugin_cmd`).
 
 use crate::manager::ManagerRoster;
-use crate::wire::PaneInfo;
+use crate::wire::{PaneExplain, PaneInfo};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// Current version of the newline-delimited JSON-RPC 2.0 plugin protocol (`cursio.hello`).
+/// Current version of the newline-delimited JSON plugin protocol (`init`).
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// Maximum size in bytes of a single newline-delimited JSON line on plugin stdin/stdout (256 KiB).
+pub const MAX_LINE_BYTES: usize = 256 * 1024;
+/// Maximum size in bytes of a `plugin.toml` manifest file (64 KiB).
+pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
+/// Maximum size in bytes of a plugin's `kv.json` store on disk (1 MiB).
+pub const MAX_KV_BYTES: usize = 1024 * 1024;
+/// Maximum size in bytes of a plugin's rolling `log.txt` file on disk (256 KiB).
+pub const MAX_LOG_BYTES: usize = 256 * 1024;
+
 /// Maximum number of commands a single plugin may declare in `plugin.toml`.
-pub const MAX_COMMANDS: usize = 16;
+pub const MAX_COMMANDS: usize = 32;
+/// Maximum number of rail chips a single plugin may declare or display at once.
+pub const MAX_RAIL_CHIPS: usize = 4;
 /// Maximum number of panels a single plugin may declare in `plugin.toml`.
-pub const MAX_PANELS: usize = 2;
+pub const MAX_PANELS: usize = 4;
+/// Maximum number of code-fence renderers a single plugin may declare in `plugin.toml`.
+pub const MAX_FENCES: usize = 8;
 /// Maximum number of settings a single plugin may declare in `plugin.toml`.
 pub const MAX_SETTINGS: usize = 16;
-/// Maximum number of rail chips a single plugin may display at once.
-pub const MAX_RAIL_CHIPS: usize = 4;
 
-/// Known server event names that a plugin may subscribe to in `[capabilities] events`.
+/// Known server event names that a plugin may subscribe to in its `init` reply.
 pub const KNOWN_EVENTS: &[&str] = &[
     "pane_started",
     "pane_exited",
@@ -32,62 +43,53 @@ pub const KNOWN_EVENTS: &[&str] = &[
     "cwd_changed",
 ];
 
-// ---- JSON-RPC 2.0 framing ---------------------------------------------------
+// ---- Protocol error codes (small words) -------------------------------------
 
-pub const ERR_PARSE: i32 = -32700;
-pub const ERR_INVALID_REQUEST: i32 = -32600;
-pub const ERR_METHOD_NOT_FOUND: i32 = -32601;
-pub const ERR_INVALID_PARAMS: i32 = -32602;
-pub const ERR_INTERNAL: i32 = -32603;
+pub const ERR_REFUSED: &str = "refused";
+pub const ERR_BUSY_TYPING: &str = "busy_typing";
+pub const ERR_CAP_REACHED: &str = "cap_reached";
+pub const ERR_UNKNOWN_METHOD: &str = "unknown_method";
+pub const ERR_BAD_PARAMS: &str = "bad_params";
+pub const ERR_TIMEOUT: &str = "timeout";
+pub const ERR_NOT_YOURS: &str = "not_yours";
 
-/// Plugin lacks the capability in `plugin.toml` required for the requested method.
-pub const ERR_PERMISSION_DENIED: i32 = -32001;
-/// Target pane is currently busy or a human typed into it within the last 2 seconds.
-pub const ERR_BUSY_TYPING: i32 = -32002;
-/// Orchestration depth/children cap or plugin spawn rate cap reached.
-pub const ERR_CAP_REACHED: i32 = -32003;
-/// Per-plugin rate limit (e.g. toast cooldown or call budget) reached.
-pub const ERR_RATE_LIMITED: i32 = -32004;
-/// Per-plugin KV storage quota exceeded.
-pub const ERR_QUOTA_EXCEEDED: i32 = -32005;
-/// Target pane or resource was not found.
-pub const ERR_NOT_FOUND: i32 = -32006;
+// ---- Line-delimited JSON RPC framing ----------------------------------------
 
-/// Outgoing or incoming JSON-RPC 2.0 request or notification (`id` is `None` for notifications).
+/// Outgoing or incoming request or notification (`id` is `None` for notifications).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RpcRequest {
-    pub jsonrpc: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<Value>,
     pub method: String,
-    #[serde(default)]
+    #[serde(default = "empty_object")]
     pub params: Value,
+}
+
+fn empty_object() -> Value {
+    Value::Object(Default::default())
 }
 
 impl RpcRequest {
     pub fn call(id: impl Into<Value>, method: impl Into<String>, params: impl Serialize) -> Self {
         RpcRequest {
-            jsonrpc: "2.0".to_string(),
             id: Some(id.into()),
             method: method.into(),
-            params: serde_json::to_value(params).unwrap_or(Value::Object(Default::default())),
+            params: serde_json::to_value(params).unwrap_or_else(|_| empty_object()),
         }
     }
 
     pub fn notify(method: impl Into<String>, params: impl Serialize) -> Self {
         RpcRequest {
-            jsonrpc: "2.0".to_string(),
             id: None,
             method: method.into(),
-            params: serde_json::to_value(params).unwrap_or(Value::Object(Default::default())),
+            params: serde_json::to_value(params).unwrap_or_else(|_| empty_object()),
         }
     }
 }
 
-/// Outgoing or incoming JSON-RPC 2.0 response.
+/// Outgoing or incoming response to a request.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RpcResponse {
-    pub jsonrpc: String,
     pub id: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<Value>,
@@ -98,37 +100,46 @@ pub struct RpcResponse {
 impl RpcResponse {
     pub fn ok(id: Value, result: impl Serialize) -> Self {
         RpcResponse {
-            jsonrpc: "2.0".to_string(),
             id,
             result: Some(serde_json::to_value(result).unwrap_or(Value::Null)),
             error: None,
         }
     }
 
-    pub fn err(id: Value, code: i32, message: impl Into<String>) -> Self {
+    pub fn err(id: Value, code: impl Into<String>, message: impl Into<String>) -> Self {
         RpcResponse {
-            jsonrpc: "2.0".to_string(),
             id,
             result: None,
             error: Some(RpcError {
-                code,
+                code: code.into(),
                 message: message.into(),
-                data: None,
             }),
         }
     }
 }
 
-/// JSON-RPC 2.0 error object.
+/// Error object with a small-word `code` (`refused`, `busy_typing`, `cap_reached`,
+/// `unknown_method`, `bad_params`, `timeout`, `not_yours`) and human-readable `message`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RpcError {
-    pub code: i32,
+    #[serde(deserialize_with = "deserialize_code")]
+    pub code: String,
     pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub data: Option<Value>,
 }
 
-/// A single decoded JSON-RPC 2.0 line over the stdio pipe.
+fn deserialize_code<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = Value::deserialize(deserializer)?;
+    match v {
+        Value::String(s) => Ok(s),
+        Value::Number(n) => Ok(n.to_string()),
+        other => Ok(other.to_string()),
+    }
+}
+
+/// A single decoded JSON line over the plugin's stdio pipe.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RpcFrame {
     Request(RpcRequest),
@@ -136,15 +147,15 @@ pub enum RpcFrame {
 }
 
 impl RpcFrame {
-    /// Parses one newline-delimited JSON-RPC 2.0 message.
+    /// Parses one newline-delimited JSON message (at most `MAX_LINE_BYTES`).
     pub fn parse_line(line: &str) -> Result<Self, String> {
+        if line.len() > MAX_LINE_BYTES {
+            return Err(format!("line exceeds maximum size of {MAX_LINE_BYTES} bytes"));
+        }
         let value: Value = serde_json::from_str(line.trim()).map_err(|e| format!("invalid json: {e}"))?;
         let Some(obj) = value.as_object() else {
-            return Err("json-rpc message must be a JSON object".into());
+            return Err("message must be a JSON object".into());
         };
-        if obj.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
-            return Err("missing or invalid `jsonrpc: \"2.0\"`".into());
-        }
         if obj.contains_key("method") {
             let req: RpcRequest = serde_json::from_value(value).map_err(|e| format!("invalid request: {e}"))?;
             Ok(RpcFrame::Request(req))
@@ -152,7 +163,7 @@ impl RpcFrame {
             let resp: RpcResponse = serde_json::from_value(value).map_err(|e| format!("invalid response: {e}"))?;
             Ok(RpcFrame::Response(resp))
         } else {
-            Err("json-rpc object has neither `method` nor `result`/`error`".into())
+            Err("object has neither `method` nor `result`/`error`".into())
         }
     }
 
@@ -176,6 +187,7 @@ pub enum Tone {
     Good,
     Warn,
     Bad,
+    Info,
 }
 
 impl Tone {
@@ -186,14 +198,16 @@ impl Tone {
             Tone::Good => "good",
             Tone::Warn => "warn",
             Tone::Bad => "bad",
+            Tone::Info => "info",
         }
     }
 }
 
-/// A compact status chip contributed by a plugin to the rail.
+/// A compact status chip contributed by a plugin to the rail (`ui.rail.set` / `init`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RailChip {
     pub id: String,
+    #[serde(default, alias = "title")]
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tone: Option<Tone>,
@@ -201,250 +215,218 @@ pub struct RailChip {
     pub command: Option<String>,
 }
 
-/// One line rendered inside a plugin panel (`cursio.panel_render`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PanelLine {
-    pub text: String,
+/// State of a plugin panel updated by `ui.panel.set` (kept per plugin; drawn by `plugins_4_surfaces`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PluginPanelState {
+    pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tone: Option<Tone>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub action: Option<String>,
-}
-
-// ---- Manifest & Capabilities ------------------------------------------------
-
-/// Level of access a plugin has to terminal panes (`[capabilities] panes`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum PanesCap {
-    #[default]
-    None,
-    Read,
-    Write,
-}
-
-impl PanesCap {
-    pub fn can_read(self) -> bool {
-        matches!(self, PanesCap::Read | PanesCap::Write)
-    }
-
-    pub fn can_write(self) -> bool {
-        matches!(self, PanesCap::Write)
-    }
-
-    pub fn word(self) -> &'static str {
-        match self {
-            PanesCap::None => "none",
-            PanesCap::Read => "read",
-            PanesCap::Write => "write",
-        }
-    }
-}
-
-/// Declared capabilities in `plugin.toml` (`[capabilities]`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Capabilities {
+    pub title: Option<String>,
     #[serde(default)]
-    pub panes: PanesCap,
-    #[serde(default)]
-    pub events: Vec<String>,
-    #[serde(default)]
-    pub ui: bool,
+    pub content: Value,
 }
 
-impl Capabilities {
-    /// Returns a compact list of capability tokens for handshake and display (`panes:read`, `ui`, `events:...`).
-    pub fn tokens(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        if self.panes != PanesCap::None {
-            out.push(format!("panes:{}", self.panes.word()));
-        }
-        if self.ui {
-            out.push("ui".to_string());
-        }
-        for ev in &self.events {
-            out.push(format!("event:{ev}"));
-        }
-        out
-    }
+// ---- Manifest schema (`plugin.toml`) ----------------------------------------
 
-    /// Human-readable summary of capabilities for `cursio plugin list`.
-    pub fn summary(&self) -> String {
-        let mut parts = Vec::new();
-        if self.panes != PanesCap::None {
-            parts.push(format!("panes={}", self.panes.word()));
-        }
-        if self.ui {
-            parts.push("ui".to_string());
-        }
-        if !self.events.is_empty() {
-            parts.push(format!("events={}", self.events.join(",")));
-        }
-        if parts.is_empty() {
-            "none".to_string()
-        } else {
-            parts.join(" ")
-        }
-    }
-}
-
-/// A command declared by a plugin (`[[commands]]` in `plugin.toml` or returned in `cursio.hello`).
+/// A command declared by a plugin (`[[commands]]` in `plugin.toml` or returned in `init`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginCommandSpec {
     pub id: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 }
 
-/// A side panel declared by a plugin (`[[panels]]` in `plugin.toml` or returned in `cursio.hello`).
+/// A rail chip slot declared in `[[rail]]` of `plugin.toml`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginRailSpec {
+    pub id: String,
+    #[serde(default, alias = "label")]
+    pub title: String,
+}
+
+/// A side panel declared by a plugin (`[[panels]]` in `plugin.toml` or returned in `init`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginPanelSpec {
     pub id: String,
     pub title: String,
 }
 
-/// Schema kind of a plugin setting (`[[settings]] kind`).
+/// A code-fence block language declared in `[[fences]]` of `plugin.toml`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginFenceSpec {
+    pub lang: String,
+}
+
+/// Schema kind of a plugin setting (`[[settings]] kind = "switch"|"number"|"text"|"choice"`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SettingKind {
+    #[serde(alias = "bool", alias = "boolean")]
+    Switch,
+    #[serde(alias = "int", alias = "integer", alias = "float")]
+    Number,
     #[default]
-    String,
-    Bool,
-    Int,
+    #[serde(alias = "string")]
+    Text,
     Choice,
+}
+
+impl SettingKind {
+    pub fn word(self) -> &'static str {
+        match self {
+            SettingKind::Switch => "switch",
+            SettingKind::Number => "number",
+            SettingKind::Text => "text",
+            SettingKind::Choice => "choice",
+        }
+    }
 }
 
 /// One setting declared in `[[settings]]` of `plugin.toml`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PluginSettingSpec {
     pub key: String,
-    pub label: String,
     pub kind: SettingKind,
+    #[serde(alias = "label")]
+    pub title: String,
     pub default: Value,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 }
 
-/// Setting schema paired with its resolved value from `[plugin.<id>]` in `config.toml`.
+/// Setting schema paired with its current value from `[plugin.<id>]` in `config.toml`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PluginSettingSummary {
     pub key: String,
-    pub label: String,
     pub kind: SettingKind,
+    #[serde(default)]
+    pub title: String,
     pub default: Value,
     pub value: Value,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 }
 
-/// `[plugin]` header table in `plugin.toml`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PluginHeader {
+/// Parsed and validated `plugin.toml` manifest.
+///
+/// Unknown tables (`[[tools]]`, `[[cli]]`, `[[pane_actions]]`, `[[composer_actions]]`, `[[openers]]`, etc.)
+/// are recorded in `unknown` and ignored so an older Cursio never refuses a newer manifest.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PluginManifest {
     pub id: String,
     pub name: String,
     pub version: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    pub entrypoint: String,
+    #[serde(default)]
+    pub description: String,
     #[serde(default = "default_protocol")]
     pub protocol: u32,
+    pub run: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<Vec<String>>,
+    #[serde(default)]
+    pub commands: Vec<PluginCommandSpec>,
+    #[serde(default)]
+    pub rail: Vec<PluginRailSpec>,
+    #[serde(default)]
+    pub panels: Vec<PluginPanelSpec>,
+    #[serde(default)]
+    pub fences: Vec<PluginFenceSpec>,
+    #[serde(default)]
+    pub settings: Vec<PluginSettingSpec>,
+    /// Names of unknown top-level keys or tables in `plugin.toml` that were ignored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unknown: Vec<String>,
 }
 
 fn default_protocol() -> u32 {
     PROTOCOL_VERSION
 }
 
-/// Parsed and validated `plugin.toml` manifest.
-///
-/// Unknown top-level tables (`[build]`, `[source]`, etc.) are captured in `extra` so that future
-/// slices (`plugins_2_sdk_and_build`, `plugins_7_catalog_and_update`) can add tables without
-/// breaking manifest loading.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct PluginManifest {
-    pub plugin: PluginHeader,
-    #[serde(default)]
-    pub capabilities: Capabilities,
-    #[serde(default)]
-    pub commands: Vec<PluginCommandSpec>,
-    #[serde(default)]
-    pub panels: Vec<PluginPanelSpec>,
-    #[serde(default)]
-    pub settings: Vec<PluginSettingSpec>,
-    #[serde(flatten)]
-    pub extra: BTreeMap<String, Value>,
+impl PluginManifest {
+    /// Human-readable note listing ignored unknown tables (`"ignored: tools, cli"`), if any.
+    pub fn ignored_note(&self) -> Option<String> {
+        if self.unknown.is_empty() {
+            None
+        } else {
+            Some(format!("ignored: {}", self.unknown.join(", ")))
+        }
+    }
 }
 
 // ---- Host <-> Plugin RPC payloads -------------------------------------------
 
-/// `cursio.hello` parameters sent from host to plugin on startup.
+/// `init` request parameters sent from host to plugin on startup.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct HelloParams {
+pub struct InitParams {
     pub protocol: u32,
-    pub cursio_version: String,
-    pub cursio_build: String,
-    pub plugin_id: String,
+    pub id: String,
+    pub dir: String,
     pub data_dir: String,
-    pub config_dir: String,
-    pub capabilities: Vec<String>,
     pub settings: BTreeMap<String, Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
 }
 
-/// `cursio.hello` result returned by the plugin within 2 seconds.
+/// `init` response returned by the plugin within the startup budget (2000 ms).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HelloResult {
+pub struct InitResult {
+    #[serde(default = "default_protocol")]
     pub protocol: u32,
-    pub ready: bool,
     #[serde(default)]
     pub commands: Vec<PluginCommandSpec>,
-    #[serde(default)]
+    #[serde(default, alias = "rail")]
     pub rail_chips: Vec<RailChip>,
     #[serde(default)]
     pub panels: Vec<PluginPanelSpec>,
+    #[serde(default)]
+    pub events: Vec<String>,
 }
 
-/// `cursio.command` parameters sent from host to plugin.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+impl Default for InitResult {
+    fn default() -> Self {
+        InitResult {
+            protocol: PROTOCOL_VERSION,
+            commands: Vec::new(),
+            rail_chips: Vec::new(),
+            panels: Vec::new(),
+            events: Vec::new(),
+        }
+    }
+}
+
+/// `command` request parameters sent from host to plugin.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandParams {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pane: Option<u32>,
-    #[serde(default)]
-    pub args: Value,
 }
 
-/// `cursio.command` response from plugin.
+/// `command` response from plugin.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandResult {
+    #[serde(default = "default_true")]
     pub ok: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
 
-/// `cursio.panel_render` parameters sent from host to plugin.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PanelRenderParams {
-    pub id: String,
-    pub width: u32,
-}
-
-/// `cursio.panel_render` response from plugin.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PanelRenderResult {
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub lines: Vec<PanelLine>,
-}
-
-/// `cursio.settings_changed` parameters sent from host to plugin.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct SettingsChangedParams {
-    pub settings: BTreeMap<String, Value>,
+fn default_true() -> bool {
+    true
 }
 
 /// Simple `{ ok: bool }` acknowledgement.
@@ -453,12 +435,13 @@ pub struct OkReply {
     pub ok: bool,
 }
 
-/// `cursio.event` notification payload sent from host to plugin for subscribed events.
+/// `event` notification payload sent from host to plugin for subscribed events.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PluginEvent {
     PaneStarted {
         pane: u32,
+        ts: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -469,10 +452,12 @@ pub enum PluginEvent {
     },
     PaneExited {
         pane: u32,
+        ts: u64,
         code: i32,
     },
     AgentState {
         pane: u32,
+        ts: u64,
         state: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent: Option<String>,
@@ -484,28 +469,35 @@ pub enum PluginEvent {
         activity: Option<String>,
     },
     SubagentWake {
-        parent: u32,
+        #[serde(alias = "parent")]
+        pane: u32,
         child: u32,
+        ts: u64,
         #[serde(default, alias = "wake")]
         wake_kind: String,
         summary: String,
     },
     CommandStarted {
         pane: u32,
+        ts: u64,
     },
     CommandFinished {
         pane: u32,
-        exit: i32,
-        duration_ms: u64,
+        ts: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u64>,
     },
     CwdChanged {
         pane: u32,
+        ts: u64,
         cwd: String,
     },
 }
 
 impl PluginEvent {
-    /// Canonical event name as declared in `[capabilities] events`.
+    /// Canonical event name as requested in `init` (`events`).
     pub fn kind_name(&self) -> &'static str {
         match self {
             PluginEvent::PaneStarted { .. } => "pane_started",
@@ -524,10 +516,10 @@ impl PluginEvent {
             PluginEvent::PaneStarted { pane, .. }
             | PluginEvent::PaneExited { pane, .. }
             | PluginEvent::AgentState { pane, .. }
-            | PluginEvent::CommandStarted { pane }
+            | PluginEvent::SubagentWake { pane, .. }
+            | PluginEvent::CommandStarted { pane, .. }
             | PluginEvent::CommandFinished { pane, .. }
             | PluginEvent::CwdChanged { pane, .. } => *pane,
-            PluginEvent::SubagentWake { parent, .. } => *parent,
         }
     }
 }
@@ -539,6 +531,8 @@ pub struct HostInfoResult {
     pub cursio_build: String,
     pub protocol: u32,
     pub safe_mode: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
 }
 
 /// Response to `panes.list`.
@@ -547,13 +541,19 @@ pub struct PanesListResult {
     pub panes: Vec<PaneInfo>,
 }
 
+/// Response to `panes.focused`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaneFocusedResult {
+    pub pane: Option<u32>,
+}
+
 /// Response to `panes.read`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaneReadResult {
     pub text: String,
 }
 
-/// Response to `panes.spawn`.
+/// Response to `panes.spawn` and `agents.start`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaneSpawnResult {
     pub pane: u32,
@@ -567,20 +567,26 @@ pub struct AgentAnswerResult {
     pub chosen: Option<String>,
 }
 
-/// Typed representation of a reverse RPC call from a plugin to the host.
+/// Typed representation of a reverse request or notification from a plugin to the host.
 #[derive(Clone, Debug, PartialEq)]
 pub enum HostCall {
+    // Requests
     HostInfo,
-    KvGet { key: String },
-    KvSet { key: String, value: Value },
-    KvDelete { key: String },
-    KvList,
-    SettingsGet,
-    Log { level: String, message: String },
     PanesList,
-    PanesRead { pane: u32, lines: Option<usize> },
-    PanesSend { pane: u32, text: String, enter: bool },
-    PanesKeys { pane: u32, keys: Vec<String> },
+    PanesFocused,
+    PanesRead {
+        pane: u32,
+        lines: Option<usize>,
+    },
+    PanesSend {
+        pane: u32,
+        text: String,
+        enter: bool,
+    },
+    PanesKeys {
+        pane: u32,
+        keys: Vec<String>,
+    },
     PanesSpawn {
         name: Option<String>,
         cwd: Option<String>,
@@ -588,73 +594,82 @@ pub enum HostCall {
         parent: Option<u32>,
         idem: Option<String>,
     },
-    PanesClose { pane: u32, subtree: bool },
-    AgentsRoster,
-    AgentsPrompt { pane: u32, text: String },
+    PanesClose {
+        pane: u32,
+        subtree: bool,
+    },
+    AgentsStart {
+        name: Option<String>,
+        cwd: Option<String>,
+        command: String,
+        prompt: Option<String>,
+        parent: Option<u32>,
+        idem: Option<String>,
+    },
+    AgentsPrompt {
+        pane: u32,
+        text: String,
+    },
+    AgentsWait {
+        panes: Vec<u32>,
+        states: Vec<String>,
+        any: bool,
+        timeout_ms: Option<u64>,
+    },
     AgentsAnswer {
         pane: u32,
-        option: String,
+        option: Option<String>,
         label: Option<String>,
     },
-    UiRailChip {
-        id: String,
-        label: String,
-        tone: Option<Tone>,
-        command: Option<String>,
+    AgentsRoster,
+    AgentsExplain {
+        pane: u32,
+    },
+    KvGet {
+        key: String,
+    },
+    KvSet {
+        key: String,
+        value: Value,
+    },
+    KvDelete {
+        key: String,
+    },
+    SettingsGet,
+    // Notifications (also accepted as requests when `id` is present)
+    Log {
+        level: String,
+        message: String,
     },
     UiToast {
         level: Tone,
         title: String,
         sub: Option<String>,
     },
-    UiPanelInvalidate { id: String },
+    UiRailSet {
+        id: String,
+        label: String,
+        tone: Option<Tone>,
+        command: Option<String>,
+    },
+    UiRailClear {
+        id: String,
+    },
+    UiPanelSet {
+        id: String,
+        title: Option<String>,
+        content: Value,
+    },
+    UiOpen {
+        path_or_url: String,
+    },
 }
 
 impl HostCall {
-    /// Checks whether the plugin's declared `Capabilities` allow this call.
-    /// Returns `Err(capability_name)` when permission is denied.
-    pub fn check_capability(&self, caps: &Capabilities) -> Result<(), &'static str> {
-        match self {
-            HostCall::HostInfo
-            | HostCall::KvGet { .. }
-            | HostCall::KvSet { .. }
-            | HostCall::KvDelete { .. }
-            | HostCall::KvList
-            | HostCall::SettingsGet
-            | HostCall::Log { .. } => Ok(()),
-            HostCall::PanesList | HostCall::PanesRead { .. } | HostCall::AgentsRoster => {
-                if caps.panes.can_read() {
-                    Ok(())
-                } else {
-                    Err("panes = \"read\"")
-                }
-            }
-            HostCall::PanesSend { .. }
-            | HostCall::PanesKeys { .. }
-            | HostCall::PanesSpawn { .. }
-            | HostCall::PanesClose { .. }
-            | HostCall::AgentsPrompt { .. }
-            | HostCall::AgentsAnswer { .. } => {
-                if caps.panes.can_write() {
-                    Ok(())
-                } else {
-                    Err("panes = \"write\"")
-                }
-            }
-            HostCall::UiRailChip { .. } | HostCall::UiToast { .. } | HostCall::UiPanelInvalidate { .. } => {
-                if caps.ui {
-                    Ok(())
-                } else {
-                    Err("ui = true")
-                }
-            }
-        }
-    }
-
-    /// Parses a reverse JSON-RPC request from a plugin into a typed `HostCall`.
-    pub fn from_rpc(method: &str, params: &Value) -> Result<Self, (i32, String)> {
-        let bad = |msg: &str| (ERR_INVALID_PARAMS, msg.to_string());
-        let str_field = |key: &str| -> Result<String, (i32, String)> {
+    /// Parses a reverse JSON-RPC request or notification from a plugin into a typed `HostCall`.
+    pub fn from_rpc(method: &str, params: &Value) -> Result<Self, (String, String)> {
+        let bad = |msg: &str| (ERR_BAD_PARAMS.to_string(), msg.to_string());
+        let str_field = |key: &str| -> Result<String, (String, String)> {
             params
                 .get(key)
                 .and_then(Value::as_str)
@@ -664,29 +679,23 @@ impl HostCall {
         let opt_str = |key: &str| -> Option<String> {
             params.get(key).and_then(Value::as_str).map(str::to_string)
         };
-        let u32_field = |key: &str| -> Result<u32, (i32, String)> {
+        let u32_field = |key: &str| -> Result<u32, (String, String)> {
             params
                 .get(key)
                 .and_then(Value::as_u64)
                 .and_then(|n| u32::try_from(n).ok())
                 .ok_or_else(|| bad(&format!("missing integer parameter `{key}`")))
         };
+        let opt_u32 = |key: &str| -> Option<u32> {
+            params
+                .get(key)
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+        };
         match method {
             "host.info" => Ok(HostCall::HostInfo),
-            "kv.get" => Ok(HostCall::KvGet { key: str_field("key")? }),
-            "kv.set" => {
-                let key = str_field("key")?;
-                let value = params.get("value").cloned().ok_or_else(|| bad("missing parameter `value`"))?;
-                Ok(HostCall::KvSet { key, value })
-            }
-            "kv.delete" => Ok(HostCall::KvDelete { key: str_field("key")? }),
-            "kv.list" => Ok(HostCall::KvList),
-            "settings.get" => Ok(HostCall::SettingsGet),
-            "log" => Ok(HostCall::Log {
-                level: opt_str("level").unwrap_or_else(|| "info".to_string()),
-                message: str_field("message")?,
-            }),
             "panes.list" => Ok(HostCall::PanesList),
+            "panes.focused" => Ok(HostCall::PanesFocused),
             "panes.read" => {
                 let pane = u32_field("pane")?;
                 let lines = params.get("lines").and_then(Value::as_u64).map(|n| n as usize);
@@ -709,50 +718,96 @@ impl HostCall {
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(HostCall::PanesKeys { pane, keys })
             }
-            "panes.spawn" => {
-                let parent = params
-                    .get("parent")
-                    .and_then(Value::as_u64)
-                    .and_then(|n| u32::try_from(n).ok());
-                Ok(HostCall::PanesSpawn {
-                    name: opt_str("name"),
-                    cwd: opt_str("cwd"),
-                    command: opt_str("command"),
-                    parent,
-                    idem: opt_str("idem"),
-                })
-            }
+            "panes.spawn" => Ok(HostCall::PanesSpawn {
+                name: opt_str("name"),
+                cwd: opt_str("cwd"),
+                command: opt_str("command").or_else(|| opt_str("run")),
+                parent: opt_u32("parent"),
+                idem: opt_str("idem"),
+            }),
             "panes.close" => {
                 let pane = u32_field("pane")?;
                 let subtree = params.get("subtree").and_then(Value::as_bool).unwrap_or(false);
                 Ok(HostCall::PanesClose { pane, subtree })
             }
-            "agents.roster" => Ok(HostCall::AgentsRoster),
+            "agents.start" => {
+                let command = match params.get("command") {
+                    Some(Value::String(s)) if !s.trim().is_empty() => s.clone(),
+                    Some(Value::Array(arr)) if !arr.is_empty() => arr
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                    _ => return Err(bad("missing string or array parameter `command`")),
+                };
+                Ok(HostCall::AgentsStart {
+                    name: opt_str("name"),
+                    cwd: opt_str("cwd"),
+                    command,
+                    prompt: opt_str("prompt"),
+                    parent: opt_u32("parent"),
+                    idem: opt_str("idem"),
+                })
+            }
             "agents.prompt" => {
                 let pane = u32_field("pane")?;
                 let text = str_field("text")?;
                 Ok(HostCall::AgentsPrompt { pane, text })
             }
+            "agents.wait" => {
+                let panes = if let Some(arr) = params.get("panes").and_then(Value::as_array) {
+                    arr.iter()
+                        .filter_map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok()))
+                        .collect()
+                } else if let Some(one) = opt_u32("pane") {
+                    vec![one]
+                } else {
+                    return Err(bad("missing `pane` or `panes` parameter"));
+                };
+                let states = params
+                    .get("states")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                let any = params.get("any").and_then(Value::as_bool).unwrap_or(true);
+                let timeout_ms = params.get("timeout_ms").and_then(Value::as_u64);
+                Ok(HostCall::AgentsWait {
+                    panes,
+                    states,
+                    any,
+                    timeout_ms,
+                })
+            }
             "agents.answer" => {
                 let pane = u32_field("pane")?;
-                let option = str_field("option")?;
+                let option = opt_str("option");
                 let label = opt_str("label");
                 Ok(HostCall::AgentsAnswer { pane, option, label })
             }
-            "ui.rail_chip" => {
-                let id = str_field("id")?;
-                let label = params
-                    .get("label")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let tone = match params.get("tone").filter(|v| !v.is_null()) {
-                    Some(v) => Some(serde_json::from_value(v.clone()).map_err(|_| bad("invalid `tone`"))?),
-                    None => None,
-                };
-                let command = opt_str("command");
-                Ok(HostCall::UiRailChip { id, label, tone, command })
+            "agents.roster" => Ok(HostCall::AgentsRoster),
+            "agents.explain" => Ok(HostCall::AgentsExplain {
+                pane: u32_field("pane")?,
+            }),
+            "kv.get" => Ok(HostCall::KvGet { key: str_field("key")? }),
+            "kv.set" => {
+                let key = str_field("key")?;
+                let value = params
+                    .get("value")
+                    .cloned()
+                    .ok_or_else(|| bad("missing parameter `value`"))?;
+                Ok(HostCall::KvSet { key, value })
             }
+            "kv.delete" => Ok(HostCall::KvDelete { key: str_field("key")? }),
+            "settings.get" => Ok(HostCall::SettingsGet),
+            "log" => Ok(HostCall::Log {
+                level: opt_str("level").unwrap_or_else(|| "info".to_string()),
+                message: str_field("message")?,
+            }),
             "ui.toast" => {
                 let level = match params.get("level").filter(|v| !v.is_null()) {
                     Some(v) => serde_json::from_value(v.clone()).map_err(|_| bad("invalid `level`"))?,
@@ -762,8 +817,36 @@ impl HostCall {
                 let sub = opt_str("sub");
                 Ok(HostCall::UiToast { level, title, sub })
             }
-            "ui.panel_invalidate" => Ok(HostCall::UiPanelInvalidate { id: str_field("id")? }),
-            other => Err((ERR_METHOD_NOT_FOUND, format!("unknown host method `{other}`"))),
+            "ui.rail.set" => {
+                let id = str_field("id")?;
+                let label = str_field("label")?;
+                let tone = match params.get("tone").filter(|v| !v.is_null()) {
+                    Some(v) => Some(serde_json::from_value(v.clone()).map_err(|_| bad("invalid `tone`"))?),
+                    None => None,
+                };
+                let command = opt_str("command");
+                Ok(HostCall::UiRailSet {
+                    id,
+                    label,
+                    tone,
+                    command,
+                })
+            }
+            "ui.rail.clear" => Ok(HostCall::UiRailClear { id: str_field("id")? }),
+            "ui.panel.set" => {
+                let id = str_field("id")?;
+                let title = opt_str("title");
+                let content = params.get("content").cloned().unwrap_or_else(|| params.clone());
+                Ok(HostCall::UiPanelSet { id, title, content })
+            }
+            "ui.open" => {
+                let path_or_url = opt_str("path_or_url")
+                    .or_else(|| opt_str("url"))
+                    .or_else(|| opt_str("path"))
+                    .ok_or_else(|| bad("missing string parameter `path_or_url`"))?;
+                Ok(HostCall::UiOpen { path_or_url })
+            }
+            other => Err((ERR_UNKNOWN_METHOD.to_string(), format!("unknown method `{other}`"))),
         }
     }
 }
@@ -805,7 +888,7 @@ impl PluginStatus {
     }
 }
 
-/// Last build result recorded for a plugin (used by `plugins_2_sdk_and_build`).
+/// Last build result recorded for a plugin (used by `plugins_2_rust_sdk`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildStatus {
     pub ok: bool,
@@ -820,11 +903,15 @@ pub struct BuildStatus {
 /// Summary of one discovered plugin, sent in `Reply::Plugins` and printed by `cursio plugin list`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PluginSummary {
+    #[serde(default)]
     pub id: String,
+    #[serde(default)]
     pub name: String,
+    #[serde(default)]
     pub version: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
     pub status: PluginStatus,
     #[serde(default)]
     pub enabled: bool,
@@ -837,24 +924,26 @@ pub struct PluginSummary {
     #[serde(default)]
     pub panels: Vec<PluginPanelSpec>,
     #[serde(default)]
-    pub settings: Vec<PluginSettingSummary>,
+    pub fences: Vec<PluginFenceSpec>,
     #[serde(default)]
-    pub capabilities: Capabilities,
+    pub settings: Vec<PluginSettingSummary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_build: Option<BuildStatus>,
-    pub dir: String,
     #[serde(default)]
-    pub entrypoint: String,
+    pub dir: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unknown: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub manifest_sha256: Option<String>,
+    pub ignored_note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
     #[serde(default)]
-    pub restarts: u32,
+    pub failures: u32,
 }
 
-/// Type alias re-exporting `ManagerRoster` for `agents.roster` responses.
+/// Re-exports for `agents.roster` and `agents.explain` responses.
 pub type RosterReply = ManagerRoster;
+pub type ExplainReply = PaneExplain;
 
 #[cfg(test)]
 mod tests {
@@ -862,56 +951,76 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn rpc_frame_parses_requests_notifications_and_responses() {
-        let call = RpcRequest::call(1, "cursio.hello", json!({"protocol": 1}));
+    fn rpc_frame_parses_requests_notifications_and_responses_and_rejects_oversized_lines() {
+        let call = RpcRequest::call(1, "init", json!({"protocol": 1, "id": "demo"}));
         let line = RpcFrame::Request(call.clone()).to_line();
         assert_eq!(RpcFrame::parse_line(&line).unwrap(), RpcFrame::Request(call));
 
         let note = RpcRequest::notify(
-            "cursio.event",
-            PluginEvent::PaneExited { pane: 3, code: 0 },
+            "event",
+            PluginEvent::PaneExited {
+                pane: 3,
+                ts: 1700000000,
+                code: 0,
+            },
         );
         let note_line = RpcFrame::Request(note.clone()).to_line();
         let parsed = RpcFrame::parse_line(&note_line).unwrap();
         assert_eq!(parsed, RpcFrame::Request(note));
 
-        let resp = RpcResponse::ok(json!(1), json!({"protocol": 1, "ready": true}));
+        let resp = RpcResponse::ok(json!(1), json!({"protocol": 1, "events": ["agent_state"]}));
         let resp_line = RpcFrame::Response(resp.clone()).to_line();
         assert_eq!(RpcFrame::parse_line(&resp_line).unwrap(), RpcFrame::Response(resp));
 
-        let err = RpcResponse::err(json!(2), ERR_PERMISSION_DENIED, "permission_denied");
+        let err = RpcResponse::err(json!(2), ERR_BUSY_TYPING, "pane is busy");
         let err_line = RpcFrame::Response(err.clone()).to_line();
         assert_eq!(RpcFrame::parse_line(&err_line).unwrap(), RpcFrame::Response(err));
+
+        let huge = "x".repeat(MAX_LINE_BYTES + 1);
+        assert!(RpcFrame::parse_line(&huge).is_err());
     }
 
     #[test]
-    fn host_call_parses_and_enforces_capabilities() {
-        let mut caps = Capabilities::default();
-        let info = HostCall::from_rpc("host.info", &json!({})).unwrap();
-        assert!(info.check_capability(&caps).is_ok());
-
-        let kv = HostCall::from_rpc("kv.set", &json!({"key": "k", "value": 42})).unwrap();
-        assert!(kv.check_capability(&caps).is_ok());
-
-        let list = HostCall::from_rpc("panes.list", &json!({})).unwrap();
-        assert_eq!(list.check_capability(&caps), Err("panes = \"read\""));
-
-        caps.panes = PanesCap::Read;
-        assert!(list.check_capability(&caps).is_ok());
-
-        let send = HostCall::from_rpc("panes.send", &json!({"pane": 1, "text": "ls", "enter": true})).unwrap();
-        assert_eq!(send.check_capability(&caps), Err("panes = \"write\""));
-
-        caps.panes = PanesCap::Write;
-        assert!(send.check_capability(&caps).is_ok());
-
-        let chip = HostCall::from_rpc(
-            "ui.rail_chip",
-            &json!({"id": "c1", "label": "ENG-42", "tone": "accent", "command": "sync"}),
-        )
-        .unwrap();
-        assert_eq!(chip.check_capability(&caps), Err("ui = true"));
-        caps.ui = true;
-        assert!(chip.check_capability(&caps).is_ok());
+    fn host_call_parses_all_requests_and_notifications_and_reports_unknown_method() {
+        assert_eq!(
+            HostCall::from_rpc("host.info", &json!({})).unwrap(),
+            HostCall::HostInfo
+        );
+        assert_eq!(
+            HostCall::from_rpc("panes.focused", &json!({})).unwrap(),
+            HostCall::PanesFocused
+        );
+        assert_eq!(
+            HostCall::from_rpc("kv.set", &json!({"key": "k", "value": 42})).unwrap(),
+            HostCall::KvSet {
+                key: "k".into(),
+                value: json!(42)
+            }
+        );
+        assert_eq!(
+            HostCall::from_rpc(
+                "ui.rail.set",
+                &json!({"id": "c1", "label": "ENG-42", "tone": "accent", "command": "sync"}),
+            )
+            .unwrap(),
+            HostCall::UiRailSet {
+                id: "c1".into(),
+                label: "ENG-42".into(),
+                tone: Some(Tone::Accent),
+                command: Some("sync".into()),
+            }
+        );
+        assert_eq!(
+            HostCall::from_rpc("ui.rail.clear", &json!({"id": "c1"})).unwrap(),
+            HostCall::UiRailClear { id: "c1".into() }
+        );
+        assert_eq!(
+            HostCall::from_rpc("ui.open", &json!({"path_or_url": "https://example.com"})).unwrap(),
+            HostCall::UiOpen {
+                path_or_url: "https://example.com".into()
+            }
+        );
+        let err = HostCall::from_rpc("fetch.get", &json!({})).unwrap_err();
+        assert_eq!(err.0, ERR_UNKNOWN_METHOD);
     }
 }
