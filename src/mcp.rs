@@ -1073,6 +1073,74 @@ pub fn pane_tools() -> Vec<Tool> {
                 Ok(argv.done(30))
             },
         ),
+        Tool::new(
+            "tab_open",
+            "Open a tab of panes",
+            "Open one new tab behind the current tab with a pane for each command in `commands` (or one shell when left \
+             out), arranged by `layout` (`top`, `row`, `col`, or `grid`). Says the tab number and its pane numbers.",
+            Group::Panes,
+            Effect::Acts,
+            vec![
+                list("commands", "The commands to run, one per pane; an empty string is a plain shell."),
+                text("name", "A name for the tab."),
+                text("cwd", "The folder to start the panes in."),
+                pick("layout", "How the panes are arranged: top (one wide pane over the rest), row, col, or grid.", &["top", "row", "col", "grid"]),
+                number("ratio", "Split percentage (10..90 or 0.1..0.9) for the first split."),
+                text("idem", "An idempotence key: repeating the same key and commands returns the same tab."),
+                machine(),
+            ],
+            |params| {
+                let ratio = params.number("ratio").map(|n| n.to_string());
+                let mut argv = Argv::of(&["tab", "new", "--json"])
+                    .machine(params)
+                    .option("--name", params.some("name"))
+                    .option("--cwd", params.some("cwd"))
+                    .option("--layout", params.some("layout"))
+                    .option("--ratio", ratio)
+                    .option("--idem", params.some("idem"));
+                let commands = params.list("commands");
+                if !commands.is_empty() {
+                    for cmd in commands {
+                        argv = argv.word("--");
+                        let trimmed = cmd.trim();
+                        if !trimmed.is_empty() {
+                            argv = argv.word(trimmed);
+                        }
+                    }
+                }
+                Ok(argv.done(30))
+            },
+        ),
+        Tool::new(
+            "tab_list",
+            "List tab groups",
+            "The multi-pane tabs opened from outside, with their tab number, name, pane numbers, and folder.",
+            Group::Panes,
+            Effect::Reads,
+            vec![machine()],
+            |params| Ok(Argv::of(&["tab", "ls", "--json"]).machine(params).done(30)),
+        ),
+        Tool::new(
+            "tab_close",
+            "Close a tab group",
+            "End all panes of a tab group by its tab number or name. With `subtree`, also ends any child panes started from them.",
+            Group::Panes,
+            Effect::Does,
+            vec![
+                text("tab", "The tab number from tab_list or pane_list, or the tab's name.").must(),
+                yes("subtree", "Also end any child panes started from the tab's panes."),
+                machine(),
+            ],
+            |params| {
+                let tab = params.some("tab").ok_or("tab is needed: its number from tab_list, or its name")?;
+                Ok(Argv::of(&["tab", "close"])
+                    .machine(params)
+                    .flag("--subtree", params.yes("subtree"))
+                    .word("--")
+                    .word(tab)
+                    .done(30))
+            },
+        ),
     ]
 }
 
@@ -3016,7 +3084,7 @@ mod tests {
                 tool.name
             );
             let prefix = match tool.group {
-                Group::Panes => ["pane_", "agent_"].iter().any(|prefix| tool.name.starts_with(prefix)),
+                Group::Panes => ["pane_", "agent_", "tab_"].iter().any(|prefix| tool.name.starts_with(prefix)),
                 Group::Browser => tool.name.starts_with("browser_"),
                 Group::Screen => tool.name.starts_with("screen_"),
                 Group::Project => ["worktree_", "git_", "project_"].iter().any(|prefix| tool.name.starts_with(prefix)),
@@ -3054,6 +3122,7 @@ mod tests {
             "pane_send",
             "pane_keys",
             "pane_close",
+            "tab_close",
             "agent_start",
             "agent_prompt",
             "agent_answer",
@@ -3065,9 +3134,10 @@ mod tests {
         ] {
             assert!(does.contains(&tool), "{tool}");
         }
+        assert!(named(Effect::Acts).contains(&"tab_open"));
         // And what only looks says so, for a client that lets those through unasked.
         let looks = named(Effect::Reads);
-        assert!(looks.contains(&"pane_list") && looks.contains(&"pane_read") && looks.contains(&"pane_wait"));
+        assert!(looks.contains(&"pane_list") && looks.contains(&"pane_read") && looks.contains(&"pane_wait") && looks.contains(&"tab_list"));
         assert!(looks.contains(&"screen_windows") && looks.contains(&"screen_screenshot"));
         assert!(!looks.contains(&"screen_click") && !looks.contains(&"screen_type"));
         assert!(!looks.contains(&"pane_send") && !looks.contains(&"browser_open"));
@@ -3084,7 +3154,7 @@ mod tests {
         assert!(!usual.iter().any(|name| name.starts_with("screen_")), "the screen is asked for");
 
         let panes = names(&Options::parse(&words(&["--panes"])).unwrap());
-        assert!(panes.iter().all(|name| name.starts_with("pane_") || name.starts_with("agent_")));
+        assert!(panes.iter().all(|name| name.starts_with("pane_") || name.starts_with("agent_") || name.starts_with("tab_")));
         let browser = names(&Options::parse(&words(&["--browser"])).unwrap());
         assert!(browser.iter().all(|name| name.starts_with("browser_")) && !browser.is_empty());
 
@@ -3098,6 +3168,7 @@ mod tests {
                     "pane_read",
                     "pane_wait",
                     "agent_explain",
+                    "tab_list",
                     "browser_snapshot",
                     "browser_text",
                     "browser_screenshot",
@@ -3115,7 +3186,7 @@ mod tests {
         }
         assert!(looking.contains(&"pane_read"));
         let watching = names(&Options::parse(&words(&["--panes", "--read-only"])).unwrap());
-        assert_eq!(watching, ["pane_list", "pane_whoami", "pane_read", "pane_wait", "agent_explain"]);
+        assert_eq!(watching, ["pane_list", "pane_whoami", "pane_read", "pane_wait", "agent_explain", "tab_list"]);
         let seeing = names(&Options::parse(&words(&["--screen", "--read-only"])).unwrap());
         assert_eq!(seeing, ["screen_windows", "screen_screenshot"]);
         let hands = names(&Options::parse(&words(&["--screen"])).unwrap());
@@ -3211,6 +3282,19 @@ mod tests {
                 json!({ "pane": "reviewer", "machine": "m" }),
                 vec!["agent", "explain", "--json", "--machine", "m", "--", "reviewer"],
             ),
+            ("tab_open", json!({}), vec!["tab", "new", "--json"]),
+            ("tab_open", json!({ "commands": ["htop", "sh -c 'echo a'"] }), vec!["tab", "new", "--json", "--", "htop", "--", "sh -c 'echo a'"]),
+            ("tab_open", json!({ "name": "fleet" }), vec!["tab", "new", "--json", "--name", "fleet"]),
+            ("tab_open", json!({ "cwd": "/tmp/p" }), vec!["tab", "new", "--json", "--cwd", "/tmp/p"]),
+            ("tab_open", json!({ "layout": "top" }), vec!["tab", "new", "--json", "--layout", "top"]),
+            ("tab_open", json!({ "ratio": 55 }), vec!["tab", "new", "--json", "--ratio", "55"]),
+            ("tab_open", json!({ "idem": "fleet-1" }), vec!["tab", "new", "--json", "--idem", "fleet-1"]),
+            ("tab_open", json!({ "machine": "devbox" }), vec!["tab", "new", "--json", "--machine", "devbox"]),
+            ("tab_list", json!({}), vec!["tab", "ls", "--json"]),
+            ("tab_list", json!({ "machine": "devbox" }), vec!["tab", "ls", "--json", "--machine", "devbox"]),
+            ("tab_close", json!({ "tab": 4 }), vec!["tab", "close", "--", "4"]),
+            ("tab_close", json!({ "tab": "fleet", "subtree": true }), vec!["tab", "close", "--subtree", "--", "fleet"]),
+            ("tab_close", json!({ "tab": "fleet", "machine": "devbox" }), vec!["tab", "close", "--machine", "devbox", "--", "fleet"]),
         ];
         for (tool, given, expected) in table {
             assert_eq!(argv(tool, given.clone()), words(&expected), "{tool} {given}");

@@ -12,7 +12,7 @@ use crate::menu;
 use crate::procinfo;
 use crate::remote;
 use crate::server::Line;
-use crate::wire::{AgentState, Launch, PaneExplain, PaneInfo, Reply, Request};
+use crate::wire::{AgentState, Launch, PaneExplain, PaneInfo, Reply, Request, TabSpec};
 use serde_json::{Value, json};
 use std::io::Read as _;
 use std::sync::OnceLock;
@@ -44,6 +44,12 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               name a pane, or take its name away
        cursio close [--subtree] PANE
                               end a pane (with --subtree: and its child panes)
+       cursio tab new [--name N] [--cwd DIR] [--layout top|row|col|grid] [--ratio PCT] [--idem KEY] [--json] -- COMMAND... [-- COMMAND...]...
+                              open one tab with a pane for each command, behind the front tab
+       cursio tab ls [--json]
+                              the tabs that were opened as a group, and their panes
+       cursio tab close [--subtree] TAB
+                              end the panes of a tab group
        cursio agent start [--name N] [--cwd DIR] [--prompt TEXT] [--idem KEY] [--wait] [--] COMMAND...
                               start an agent in a new pane, and give it work (exit 5 when refused)
        cursio agent prompt PANE [--wait] [--timeout SECONDS] [--] TEXT...
@@ -115,6 +121,11 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 
 ## 8. Plugins (`plugin`)
 - `cursio plugin list [--json]` / `cursio plugin reload <id>` / `cursio plugin logs <id> [-n <lines>]` / `cursio plugin disable <id>` / `cursio plugin doctor [--json]`: Inspect, reload, read logs of, disable, and diagnose plugins in `~/.config/cursio/plugins/<id>`. Only a person outside an agent pane can turn a plugin on (`cursio plugin enable <id>` in their own terminal or Settings -> Plugins in the window).
+
+## 9. Multi-Pane Tabs (`tab`)
+- `cursio tab new [--name <name>] [--cwd <dir>] [--layout <top|row|col|grid>] [--ratio <pct>] [--idem <key>] [--json] -- <command...> [-- <command...>]...`: Open ONE tab with a pane for each command (capped by `orchestration.max_tab_panes`, default `8`). Only open a tab of programs when the user asks you to; the tab opens in the background behind the current tab because the user did not ask for the window to move away from what they are looking at.
+- `cursio tab ls [--json]`: List tab groups, their name, pane numbers, and project folder.
+- `cursio tab close [--subtree] <tab>`: End all panes of a tab group by its tab number or name.
 ";
 
 pub fn skill_markdown() -> &'static str {
@@ -320,7 +331,7 @@ pub fn table(panes: &[PaneInfo], mine: Option<u32>) -> String {
         return "no panes\n".to_string();
     }
     let ordered = ordered_with_depth(panes);
-    let rows: Vec<[String; 6]> = ordered
+    let rows: Vec<[String; 7]> = ordered
         .into_iter()
         .map(|(pane, depth)| {
             let said = pane.status.as_ref().and_then(|status| {
@@ -337,6 +348,7 @@ pub fn table(panes: &[PaneInfo], mine: Option<u32>) -> String {
                     if mine == Some(pane.id) { "*" } else { "" },
                     pane.id
                 ),
+                pane.tab.map_or_else(String::new, |tab| format!("tab {tab}")),
                 pane.name.clone().unwrap_or_else(|| "-".to_string()),
                 pane.process.clone(),
                 state_word(pane),
@@ -345,10 +357,10 @@ pub fn table(panes: &[PaneInfo], mine: Option<u32>) -> String {
             ]
         })
         .collect();
-    let header = ["PANE", "NAME", "PROGRAM", "STATE", "SAID", "FOLDER"];
+    let header = ["PANE", "TAB", "NAME", "PROGRAM", "STATE", "SAID", "FOLDER"];
     // A column that nothing is said in has no use.
     let shown: Vec<usize> = (0..header.len())
-        .filter(|&column| column != 4 || rows.iter().any(|row| !row[column].is_empty()))
+        .filter(|&column| !matches!(column, 1 | 5) || rows.iter().any(|row| !row[column].is_empty()))
         .collect();
     let mut widths = header.map(str::len);
     for row in &rows {
@@ -381,6 +393,7 @@ pub fn json(panes: &[PaneInfo]) -> Value {
                 let status = pane.status.as_ref();
                 json!({
                     "pane": pane.id,
+                    "tab": pane.tab,
                     "name": pane.name,
                     "program": pane.process,
                     "folder": pane.cwd,
@@ -1210,6 +1223,7 @@ pub fn run_known(command: &str) -> bool {
             | "name"
             | "close"
             | "kill"
+            | "tab"
             | "agent"
             | "rig"
             | "machine"
@@ -1253,6 +1267,7 @@ pub fn run(command: &str, rest: &[String]) -> Option<i32> {
         "wait" => wait(rest),
         "name" => name(rest),
         "close" | "kill" => close(rest),
+        "tab" => tab(rest),
         "agent" => agent(rest),
         "rig" => crate::rigs::rig(rest),
         "machine" => machine_cmd(rest),
@@ -1879,6 +1894,277 @@ fn close(rest: &[String]) -> Done {
         Request::Close { pane }
     };
     expect_ok(line.call(&req).map_err(io)?)?;
+    Ok(0)
+}
+
+fn tab(rest: &[String]) -> Done {
+    match rest.first().map(String::as_str) {
+        Some("new" | "open") => tab_new(&rest[1..]),
+        Some("ls" | "list") => tab_ls(&rest[1..]),
+        Some("close" | "stop" | "kill") => tab_close(&rest[1..]),
+        _ => Err("cursio tab new ... | cursio tab ls [--json] | cursio tab close [--subtree] TAB (see `cursio --help`)".into()),
+    }
+}
+
+/// Splits the words after the first `--` into command groups separated by `--`.
+fn split_tab_commands(words: &[String]) -> Vec<Vec<String>> {
+    if words.is_empty() {
+        return vec![Vec::new()];
+    }
+    words
+        .split(|word| word == "--")
+        .map(|slice| slice.to_vec())
+        .collect()
+}
+
+fn parse_tab_ratio(raw: &str) -> Result<f32, String> {
+    let num: f32 = raw
+        .trim()
+        .trim_end_matches('%')
+        .parse()
+        .map_err(|_| format!("--ratio wants a number (10..90 or 0.1..0.9), not {raw}"))?;
+    let ratio = if num > 1.0 { num / 100.0 } else { num };
+    if !(0.05..=0.95).contains(&ratio) {
+        return Err(format!("--ratio should be between 10 and 90 (or 0.1 and 0.9), not {raw}"));
+    }
+    Ok(ratio.clamp(0.1, 0.9))
+}
+
+fn tab_new(rest: &[String]) -> Done {
+    let dash = rest.iter().position(|word| word == "--");
+    let (opt_part, cmd_part) = match dash {
+        Some(ix) => (&rest[..ix], &rest[ix + 1..]),
+        None => (rest, &[][..]),
+    };
+    let args = Args::read(
+        opt_part,
+        &["--json"],
+        &["--name", "--cwd", "--layout", "--ratio", "--idem"],
+    )?;
+    let groups = if dash.is_some() {
+        split_tab_commands(cmd_part)
+    } else if !args.words.is_empty() {
+        vec![args.words.clone()]
+    } else {
+        vec![Vec::new()]
+    };
+    let layout = match args.option(&["--layout"]) {
+        None => None,
+        Some(kind) if crate::layout::valid_preset(kind) => Some(kind.trim().to_ascii_lowercase()),
+        Some(other) => return Err(format!("{other} is not a --layout (top, row, col, grid)")),
+    };
+    let ratio = match args.option(&["--ratio"]) {
+        None => None,
+        Some(raw) => Some(parse_tab_ratio(raw)?),
+    };
+    let cwd = args.option(&["--cwd"]).map(str::to_string).or_else(here);
+    let name = args.option(&["--name"]).map(str::to_string);
+    let idem = args.option(&["--idem"]).map(str::to_string);
+    let parent_pane = env_pane();
+    check_machine_parent_caps(parent_pane)?;
+    let panes: Vec<Launch> = groups
+        .into_iter()
+        .map(|words| {
+            let input = if words.is_empty() || words.iter().all(|w| w.trim().is_empty()) {
+                None
+            } else {
+                Some(format!("{}\r", command_line(&words)))
+            };
+            Launch {
+                cwd: cwd.clone(),
+                name: None,
+                input,
+                parent_pane,
+                idem: None,
+            }
+        })
+        .collect();
+    let mut line = connect(true)?;
+    let spec = TabSpec {
+        name,
+        layout,
+        panes,
+        focus: false,
+        idem,
+        ratio,
+    };
+    let (tab_id, tab_name, opened) = open_tab(&mut line, spec)?;
+    let pane_ids: Vec<u32> = opened.iter().map(|info| info.id).collect();
+    if args.flag(&["--json"]) {
+        let mut obj = serde_json::Map::new();
+        obj.insert("tab".into(), json!(tab_id));
+        if let Some(name) = &tab_name {
+            obj.insert("name".into(), json!(name));
+        } else {
+            obj.insert("name".into(), Value::Null);
+        }
+        obj.insert("panes".into(), json!(pane_ids));
+        println!("{}", serde_json::to_string(&Value::Object(obj)).unwrap_or_default());
+    } else {
+        let list = pane_ids.iter().map(u32::to_string).collect::<Vec<_>>().join(" ");
+        match tab_name {
+            Some(name) => println!("tab {tab_id} ({name}): panes {list}"),
+            None => println!("tab {tab_id}: panes {list}"),
+        }
+    }
+    Ok(0)
+}
+
+/// Asks the server to open one tab with a group of panes.
+pub fn open_tab(line: &mut Line, spec: TabSpec) -> Result<(u32, Option<String>, Vec<PaneInfo>), String> {
+    match line.call(&Request::OpenTab(spec)).map_err(io)? {
+        Reply::TabOpened { tab, name, panes, .. } => Ok((tab, name, panes)),
+        Reply::Error { message, .. } => Err(message),
+        _ => Err("the server answered something else".into()),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TabSummary {
+    tab: u32,
+    name: Option<String>,
+    panes: Vec<u32>,
+    folder: Option<String>,
+}
+
+fn summarize_tabs(panes: &[PaneInfo]) -> Vec<TabSummary> {
+    let mut out: Vec<TabSummary> = Vec::new();
+    for info in panes {
+        let Some(tab_id) = info.tab else {
+            continue;
+        };
+        if let Some(entry) = out.iter_mut().find(|entry| entry.tab == tab_id) {
+            if !entry.panes.contains(&info.id) {
+                entry.panes.push(info.id);
+            }
+            if entry.name.is_none() && info.name.is_some() {
+                entry.name = info.name.clone();
+            }
+            if entry.folder.is_none() && info.cwd.is_some() {
+                entry.folder = info.cwd.clone();
+            }
+        } else {
+            out.push(TabSummary {
+                tab: tab_id,
+                name: info.name.clone(),
+                panes: vec![info.id],
+                folder: info.cwd.clone(),
+            });
+        }
+    }
+    out.sort_by_key(|entry| entry.tab);
+    for entry in &mut out {
+        entry.panes.sort_unstable();
+    }
+    out
+}
+
+fn tab_ls_text(tabs: &[TabSummary]) -> String {
+    if tabs.is_empty() {
+        return "no tabs\n".to_string();
+    }
+    let mut out = String::new();
+    for item in tabs {
+        let panes = item.panes.iter().map(u32::to_string).collect::<Vec<_>>().join(" ");
+        let folder = item.folder.as_deref().map(shorten).unwrap_or_else(|| "-".to_string());
+        match &item.name {
+            Some(name) => out.push_str(&format!("tab {} ({name}): panes {panes}  {folder}\n", item.tab)),
+            None => out.push_str(&format!("tab {}: panes {panes}  {folder}\n", item.tab)),
+        }
+    }
+    out
+}
+
+fn tab_ls_json(tabs: &[TabSummary]) -> Value {
+    Value::Array(
+        tabs.iter()
+            .map(|item| {
+                json!({
+                    "tab": item.tab,
+                    "name": item.name,
+                    "panes": item.panes,
+                    "folder": item.folder,
+                })
+            })
+            .collect(),
+    )
+}
+
+fn tab_ls(rest: &[String]) -> Done {
+    let args = Args::read(rest, &["--json"], &[])?;
+    let mut line = match connect(false) {
+        Ok(line) => line,
+        Err(message) if machine().is_none() && message.starts_with("no session server is running") => {
+            if args.flag(&["--json"]) {
+                println!("[]");
+            } else {
+                println!("no tabs");
+            }
+            return Ok(0);
+        }
+        Err(message) => return Err(message),
+    };
+    let panes = panes_of(&mut line)?;
+    let tabs = summarize_tabs(&panes);
+    if args.flag(&["--json"]) {
+        println!("{}", serde_json::to_string_pretty(&tab_ls_json(&tabs)).unwrap_or_default());
+    } else {
+        print!("{}", tab_ls_text(&tabs));
+    }
+    Ok(0)
+}
+
+fn find_tab<'a>(tabs: &'a [TabSummary], wanted: &str) -> Result<&'a TabSummary, String> {
+    let wanted = wanted.trim();
+    if wanted.is_empty() {
+        return Err("which tab? (`cursio tab ls` lists them)".into());
+    }
+    let stripped = wanted.strip_prefix("tab ").or_else(|| wanted.strip_prefix("tab")).map(str::trim).unwrap_or(wanted);
+    if let Ok(id) = stripped.parse::<u32>() {
+        return tabs
+            .iter()
+            .find(|item| item.tab == id)
+            .ok_or_else(|| format!("there is no tab {id} (`cursio tab ls` lists them)"));
+    }
+    let lower = wanted.to_lowercase();
+    if let Some(exact) = tabs.iter().find(|item| item.name.as_deref().is_some_and(|n| n.to_lowercase() == lower)) {
+        return Ok(exact);
+    }
+    let matches: Vec<&TabSummary> = tabs
+        .iter()
+        .filter(|item| item.name.as_deref().is_some_and(|n| n.to_lowercase().starts_with(&lower)))
+        .collect();
+    match matches.as_slice() {
+        [only] => Ok(only),
+        [] => Err(format!("no tab is called {wanted} (`cursio tab ls` lists them)")),
+        many => {
+            let names: Vec<&str> = many.iter().filter_map(|t| t.name.as_deref()).collect();
+            Err(format!("{wanted} could be any of {}", names.join(", ")))
+        }
+    }
+}
+
+fn tab_close(rest: &[String]) -> Done {
+    let args = Args::read(rest, &["--subtree"], &[])?;
+    let wanted = args.words.first().ok_or("which tab? (`cursio tab ls` lists them)")?;
+    let mut line = connect(false)?;
+    let panes = panes_of(&mut line)?;
+    let tabs = summarize_tabs(&panes);
+    let found = find_tab(&tabs, wanted)?.clone();
+    let subtree = args.flag(&["--subtree"]);
+    for &pane in &found.panes {
+        let req = if subtree {
+            Request::CloseSubtree { pane }
+        } else {
+            Request::Close { pane }
+        };
+        expect_ok(line.call(&req).map_err(io)?)?;
+    }
+    let list = found.panes.iter().map(u32::to_string).collect::<Vec<_>>().join(" ");
+    match found.name {
+        Some(name) => println!("closed tab {} ({name}): panes {list}", found.tab),
+        None => println!("closed tab {}: panes {list}", found.tab),
+    }
     Ok(0)
 }
 
@@ -2734,5 +3020,51 @@ mod tests {
         // Refusal strings start with "refused:" and map to EXIT_REFUSED (5).
         assert_eq!(EXIT_REFUSED, 5);
         assert!(NOTES.contains("5 refused"));
+    }
+
+    #[test]
+    fn tab_commands_split_on_dashes_and_table_and_tab_ls_show_tab_groups() {
+        let words = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            split_tab_commands(&words(&["htop", "--", "sh", "-c", "echo a", "--"])),
+            vec![
+                words(&["htop"]),
+                words(&["sh", "-c", "echo a"]),
+                Vec::<String>::new(),
+            ]
+        );
+        assert!((parse_tab_ratio("55").unwrap() - 0.55).abs() < 1e-5);
+        assert!((parse_tab_ratio("0.4").unwrap() - 0.4).abs() < 1e-5);
+        assert!(parse_tab_ratio("nope").is_err());
+
+        let mut p1 = pane(21, Some("agent-fleet"), "htop");
+        p1.tab = Some(4);
+        let mut p2 = pane(22, None, "zsh");
+        p2.tab = Some(4);
+        let panes = vec![pane(1, None, "zsh"), p1, p2];
+
+        let printed = table(&panes, None);
+        assert!(printed.lines().next().unwrap().contains("TAB"), "{printed}");
+        assert!(printed.contains("tab 4"), "{printed}");
+
+        let as_json = json(&panes);
+        assert_eq!(as_json[0]["tab"], Value::Null);
+        assert_eq!(as_json[1]["tab"], 4);
+
+        let tabs = summarize_tabs(&panes);
+        assert_eq!(
+            tabs,
+            vec![TabSummary {
+                tab: 4,
+                name: Some("agent-fleet".into()),
+                panes: vec![21, 22],
+                folder: Some("/tmp/project".into()),
+            }]
+        );
+        assert!(tab_ls_text(&tabs).contains("tab 4 (agent-fleet): panes 21 22"), "{}", tab_ls_text(&tabs));
+        assert_eq!(find_tab(&tabs, "4").unwrap().tab, 4);
+        assert_eq!(find_tab(&tabs, "tab 4").unwrap().tab, 4);
+        assert_eq!(find_tab(&tabs, "agent-fl").unwrap().tab, 4);
+        assert!(SKILL_MARKDOWN.contains("cursio tab new"));
     }
 }
