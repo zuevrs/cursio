@@ -296,6 +296,8 @@ pub(crate) struct State {
     /// The commands that were asked of plugins a moment ago (plugin, command, when): the answer is an error that names neither, so
     /// the window remembers what it asked to say whose the error is.
     asked: VecDeque<(String, String, Instant)>,
+    /// The screens that plugins draw, as the window holds them (see `plugin_panels`).
+    pub panels: super::plugin_panels::Panels,
 }
 
 /// How long an ask is remembered: the server answers within five seconds.
@@ -346,10 +348,12 @@ impl Workspace {
 
     /// The server said what the plugins are: the page, the chips and the one search show it.
     pub(super) fn set_plugins(&mut self, list: Vec<PluginSummary>, cx: &mut Context<Self>) {
-        if self.plugins == list {
+        let first = !self.plugin_state.panels.listed;
+        if self.plugins == list && !first {
             return;
         }
         self.plugins = list;
+        self.plugin_panels_follow(cx);
         cx.emit(WorkspaceEvent::PluginsChanged);
         cx.notify();
     }
@@ -374,6 +378,7 @@ impl Workspace {
         for row in self.plugin_rows() {
             out.push_str(&format!("plugin command: {} ({})\n", row.title, row.detail.as_deref().unwrap_or_default()));
         }
+        self.plugin_tabs_report(&mut out);
         for toast in self.plugin_state.toasts.shown() {
             out.push_str(&format!("plugin toast: {:?} {} | {}{}\n", toast.level, toast.name, toast.title, toast.sub.as_ref().map(|sub| format!(" | {sub}")).unwrap_or_default()));
         }
@@ -382,7 +387,9 @@ impl Workspace {
 
     /// The commands of the plugins that are running, as the one search has them.
     pub(super) fn plugin_rows(&self) -> Vec<Entry> {
-        command_entries(&self.plugins)
+        let mut rows = command_entries(&self.plugins);
+        rows.extend(super::plugin_panels::panel_entries(&self.plugins));
+        rows
     }
 
     /// A row of the one search was chosen: the plugin is asked to run the command, with the pane in front.

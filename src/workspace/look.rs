@@ -110,6 +110,7 @@ impl Workspace {
             field.update(cx, |field, cx| field.set_theme(theme, cx));
         }
         self.task_dress(cx);
+        self.plugin_dress(cx);
         theme::apply_component_theme(&theme, cx);
         crate::controls::tune(cx);
         theme::sync_scrollbar_motion(cx);

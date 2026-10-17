@@ -25,7 +25,7 @@ use alacritty_terminal::event::{Event as PtyEvent, EventListener, WindowSize};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::{Osc52, Term};
 use alacritty_terminal::vte::ansi::{Processor, Rgb, StdSyncHandler};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{BufReader, Read as _, Write as _};
 use std::os::fd::AsRawFd as _;
@@ -961,6 +961,17 @@ pub struct Server {
     plugins: Mutex<Option<crate::plugin_host::Handle>>,
     /// Last pane that received human input (`0` if none yet).
     last_focused_pane: AtomicU32,
+    /// What the plugins' panels hold, and the fences that wait for an answer.
+    plugin_surfaces: Mutex<PluginSurfaces>,
+}
+
+/// What the server keeps for a plugin's own screens: the news of each panel as the windows were last told it, so that a window that
+/// joins later is told too, and where the answer to each fence that waits goes (the window that asked, and the number it gave).
+#[derive(Default)]
+struct PluginSurfaces {
+    kept: BTreeMap<(String, String), crate::tsp::Native>,
+    fences: HashMap<u64, (Arc<Client>, u64)>,
+    next_token: u64,
 }
 
 impl Drop for Server {
@@ -1051,6 +1062,43 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
     fn set_setting_in_config(&self, id: &str, key: &str, value: &serde_json::Value) -> Result<(), String> {
         crate::config_edit::set_plugin_setting(id, key, value).map(|_| ())
     }
+
+    fn broadcast_panel(&self, plugin: String, panel: String, news: crate::tsp::Native) {
+        if let Some(server) = self.server.upgrade() {
+            // Kept and told under one lock, so that a window that joins at the same moment is told what is newest and not an older
+            // one after it (see `serve`).
+            let mut surfaces = lock(&server.plugin_surfaces);
+            surfaces.kept.insert((plugin.clone(), panel.clone()), news.clone());
+            let frame = Arc::new(wire::control(&Reply::PluginSurface { plugin, panel, news }));
+            for client in lock(&server.clients).clone() {
+                if client.outside {
+                    client.send(frame.clone());
+                }
+            }
+        }
+    }
+
+    fn close_panel(&self, plugin: String, panel: String) {
+        if let Some(server) = self.server.upgrade() {
+            let mut surfaces = lock(&server.plugin_surfaces);
+            surfaces.kept.remove(&(plugin.clone(), panel.clone()));
+            let frame = Arc::new(wire::control(&Reply::PluginSurface { plugin, panel, news: crate::tsp::panel::closing() }));
+            for client in lock(&server.clients).clone() {
+                if client.outside {
+                    client.send(frame.clone());
+                }
+            }
+        }
+    }
+
+    fn fence_done(&self, token: u64, result: Result<crate::tsp::Native, String>) {
+        let Some(server) = self.server.upgrade() else { return };
+        let Some((client, id)) = lock(&server.plugin_surfaces).fences.remove(&token) else { return };
+        client.reply(&match result {
+            Ok(doc) => Reply::PluginFence { id, doc: Some(doc), error: None },
+            Err(error) => Reply::PluginFence { id, doc: None, error: Some(error) },
+        });
+    }
 }
 
 impl Server {
@@ -1085,6 +1133,7 @@ impl Server {
             feeds: Mutex::new(HashMap::new()),
             plugins: Mutex::new(None),
             last_focused_pane: AtomicU32::new(0),
+            plugin_surfaces: Mutex::new(PluginSurfaces::default()),
         })
     }
 
@@ -3234,6 +3283,22 @@ impl Server {
                     Err(message) => client.reply(&Reply::Error { pane: None, message }),
                 };
             }
+            Request::PluginInput { plugin, panel, input } => self.plugin_host().panel_input(&plugin, &panel, input),
+            Request::PluginFence { plugin, lang, code, id } => {
+                // The answer finds its way back by a number of the server's own, so that two windows that give the same `id` do
+                // not meet; every way that the host cannot answer is said by it, and a host that is not running is said here.
+                let token = {
+                    let mut surfaces = lock(&self.plugin_surfaces);
+                    surfaces.next_token += 1;
+                    let token = surfaces.next_token;
+                    surfaces.fences.insert(token, (client.clone(), id));
+                    token
+                };
+                if !self.plugin_host().fence(&plugin, &lang, &code, token) {
+                    lock(&self.plugin_surfaces).fences.remove(&token);
+                    client.reply(&Reply::PluginFence { id, doc: None, error: Some("the plugin host is not running".into()) });
+                }
+            }
             Request::Shutdown => {
                 self.shutdown();
                 return false;
@@ -3315,6 +3380,11 @@ impl Server {
             }
             let plugins = self.plugin_host().list();
             client.reply(&Reply::Plugins { plugins });
+            // And what each panel of a plugin holds (told under the lock that `broadcast_panel` takes, so that this is never older
+            // than what that said just before).
+            for ((plugin, panel), news) in lock(&self.plugin_surfaces).kept.clone() {
+                client.reply(&Reply::PluginSurface { plugin, panel, news });
+            }
         }
 
         while client.alive.load(Ordering::Acquire) {

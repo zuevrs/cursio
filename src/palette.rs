@@ -778,6 +778,8 @@ pub enum Choice {
     Family { to: u32, started: bool },
     /// A command that a running plugin declares: asking the plugin to run it, with the pane in front.
     PluginCommand { plugin: String, command: String },
+    /// A panel that a running plugin declares: opened as a tab at the right of the panes.
+    PluginPanel { plugin: String, panel: String },
 }
 
 impl Choice {
@@ -791,7 +793,8 @@ impl Choice {
             | Choice::TmuxSocket
             | Choice::TmuxDetach
             | Choice::Family { .. }
-            | Choice::PluginCommand { .. } => Kind::Command,
+            | Choice::PluginCommand { .. }
+            | Choice::PluginPanel { .. } => Kind::Command,
             Choice::Tab(_) => Kind::Tab,
             Choice::Machine(_) | Choice::SshHost(_) => Kind::Computer,
             Choice::Setup(_) | Choice::Rig { .. } => Kind::Setup,
@@ -814,6 +817,7 @@ impl Choice {
             Choice::History(command) => format!("history:{command}"),
             Choice::Project(root) => format!("project:{}", root.display()),
             Choice::PluginCommand { plugin, command } => format!("plugin:{plugin}:{command}"),
+            Choice::PluginPanel { plugin, panel } => format!("plugin-panel:{plugin}:{panel}"),
             _ => return None,
         })
     }
@@ -1051,6 +1055,21 @@ impl Entry {
             title: spec.title.clone(),
             detail: Some(format!("Plugin \u{b7} {name}")),
             keywords: format!("plugin {plugin} {name} {} {about}", spec.keywords.join(" ")),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+        }
+    }
+
+    /// The way to a panel that a plugin that is running declares: found among the commands as `Open <title> panel`, with the name of the
+    /// plugin under it. It has no text to copy.
+    pub fn plugin_panel(plugin: &str, name: &str, spec: &crate::plugin_proto::PluginPanelSpec) -> Entry {
+        Entry {
+            choice: Choice::PluginPanel { plugin: plugin.to_string(), panel: spec.id.clone() },
+            title: format!("Open {} panel", spec.title),
+            detail: Some(format!("Plugin \u{b7} {name}")),
+            keywords: format!("plugin {plugin} {name} {} panel tab open show", spec.title),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2118,6 +2137,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Family { started: true, .. } => return "palette-family-started".to_string(),
         // `ctl palette-plugin-stand-hello`: a plugin's commands are not counted among the commands either.
         Choice::PluginCommand { plugin, command } => return format!("palette-plugin-{plugin}-{command}"),
+        // `ctl palette-plugin-panel-stand-main`: the way to a plugin's tab.
+        Choice::PluginPanel { plugin, panel } => return format!("palette-plugin-panel-{plugin}-{panel}"),
         other => other.kind().map_or("row", Kind::slug),
     };
     let place = counts.entry(kind).or_insert(0);
@@ -2314,7 +2335,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Schedule(_) => assets::PLAY,
         Choice::Rig { .. } | Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
         Choice::Family { .. } => assets::GIT_BRANCH,
-        Choice::PluginCommand { .. } => assets::ZAP,
+        Choice::PluginCommand { .. } | Choice::PluginPanel { .. } => assets::ZAP,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
         Choice::Setup(_) => assets::ZAP,
         Choice::Project(_) => assets::FOLDER,

@@ -77,7 +77,7 @@ mod turn;
 mod undo;
 mod unread;
 mod user_box;
-mod visual;
+pub(crate) mod visual;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;

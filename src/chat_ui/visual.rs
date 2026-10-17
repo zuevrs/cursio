@@ -14,12 +14,16 @@ use gpui_kit::{Image, ImageFormat, ImageSource, ObjectFit, StyledImage as _, img
 use std::fmt::Write as _;
 use std::sync::OnceLock;
 
+pub(crate) mod fence;
+
 /// What a fence can name that is shown as more than code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Visual {
     Mermaid,
     Svg,
     Table,
+    /// A block that a plugin draws (`fence`): its language is one that a running plugin declares.
+    Plugin,
 }
 
 impl Visual {
@@ -29,7 +33,8 @@ impl Visual {
             "mermaid" | "mmd" => Some(Visual::Mermaid),
             "svg" => Some(Visual::Svg),
             "csv" | "tsv" | "table" => Some(Visual::Table),
-            _ => None,
+            // What Cursio draws itself is never taken over: a plugin has the languages that are left.
+            _ => fence::declared(lang).then_some(Visual::Plugin),
         }
     }
 
@@ -39,6 +44,7 @@ impl Visual {
             Visual::Mermaid => "Mermaid",
             Visual::Svg => "SVG",
             Visual::Table => "Table",
+            Visual::Plugin => "Plugin",
         }
     }
 
@@ -46,6 +52,7 @@ impl Visual {
         match self {
             Visual::Mermaid | Visual::Svg => assets::FILE_IMAGE,
             Visual::Table => assets::FILE_TEXT,
+            Visual::Plugin => assets::ZAP,
         }
     }
 }
@@ -55,6 +62,8 @@ impl Visual {
 pub(super) enum Preview {
     Figure(Arc<Figure>),
     Table(Arc<Table>),
+    /// What a plugin drew for the block (see `fence`).
+    Plugin(Arc<fence::Drawn>),
     Off(String),
 }
 
@@ -74,6 +83,7 @@ impl Preview {
         match self {
             Preview::Figure(figure) => figure.about.clone(),
             Preview::Table(table) => table.about(),
+            Preview::Plugin(drawn) => format!("drawn by {}", drawn.plugin),
             Preview::Off(why) => why.clone(),
         }
     }
@@ -135,6 +145,8 @@ fn make(kind: Visual, code: &str, colors: Option<&mermaid::Colors>) -> Preview {
             Err(why) => Preview::Off(why),
         },
         Visual::Table => Table::parse(code).map_or_else(|| Preview::Off("Nothing to lay out".to_string()), |table| Preview::Table(Arc::new(table))),
+        // A plugin draws these, and is asked by `fence::preview`: nothing is made here.
+        Visual::Plugin => Preview::Off("Drawn by a plugin".to_string()),
     }
 }
 
@@ -543,7 +555,15 @@ pub(super) fn ends_open(text: &str) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: bool, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
-    let made = if writing { Preview::Off("writing\u{2026}".to_string()) } else { preview(kind, code, theme) };
+    let made = if writing {
+        Preview::Off("writing\u{2026}".to_string())
+    } else if kind == Visual::Plugin {
+        fence::preview(lang, code, row_of_part(id), view)
+    } else {
+        preview(kind, code, theme)
+    };
+    // The word at the left of the head: the kind, or for a block that a plugin draws, its language.
+    let title = if kind == Visual::Plugin { lang.trim().to_string() } else { kind.title().to_string() };
     let drawable = !matches!(made, Preview::Off(_));
     let chosen_source = view.read_with(cx, |this, _| this.is_open(&format!("visual-{id}-source"), false)).unwrap_or(false);
     let source = !drawable || chosen_source;
@@ -553,6 +573,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         Visual::Table if lang.eq_ignore_ascii_case("tsv") => "table.tsv".to_string(),
         Visual::Table if code.trim_start().starts_with('|') => "table.md".to_string(),
         Visual::Table => "table.csv".to_string(),
+        Visual::Plugin => "block.txt".to_string(),
     };
     // What the save keeps is what is shown: the source as it was written, or the picture that was drawn from it.
     let (save_name, save_bytes) = match (&made, source) {
@@ -596,7 +617,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         "Preview",
         !source,
         drawable,
-        if drawable { format!("The {} as it is drawn", kind.title().to_lowercase()) } else { why_not.clone() },
+        if drawable { format!("The {} as it is drawn", title.to_lowercase()) } else { why_not.clone() },
         false,
     );
     let save = {
@@ -643,7 +664,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         .text_size(px(META))
         .text_color(dim)
         .child(glyph(kind.icon(), 12.0, dim))
-        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(format!("{} \u{b7} {about}", kind.title()))))
+        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(format!("{title} \u{b7} {about}"))))
         .child(div().flex_none().flex().items_center().gap(px(S1)).child(source_pill).child(preview_pill))
         .child(copy)
         .child(save);
@@ -656,11 +677,15 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         match &made {
             Preview::Figure(figure) => figure_view(figure, kind, id, theme),
             Preview::Table(table) => table_view(table, id, theme, view, cx),
+            Preview::Plugin(drawn) => plugin_view(drawn, id, theme, mono, cx),
             Preview::Off(_) => div().into_any_element(),
         }
     };
     if source || !matches!(made, Preview::Figure(_)) {
         forget_named(&format!("chat-visual-picture-{id}"));
+    }
+    if source || !matches!(made, Preview::Plugin(_)) {
+        forget_named(&format!("chat-visual-plugin-{id}"));
     }
     if source || !matches!(made, Preview::Table(_)) {
         forget_named(&format!("chat-visual-table-{id}"));
@@ -691,6 +716,12 @@ fn figure_view(figure: &Figure, kind: Visual, id: usize, theme: Theme) -> AnyEle
             move || format!("chat-visual-picture-{id}"),
         ))
         .into_any_element()
+}
+
+/// What a plugin drew for a block, at the width of the card: the document is drawn with the node renderers of a plugin's panel, and
+/// what is in it that answers a click does nothing here (`tsp_view::draw_static`).
+fn plugin_view(drawn: &fence::Drawn, id: usize, theme: Theme, mono: &SharedString, cx: &App) -> AnyElement {
+    named(div().w_full().child(crate::tsp_view::draw_static(&drawn.doc, theme, mono, cx)), move || format!("chat-visual-plugin-{id}")).into_any_element()
 }
 
 /// A table as rows of cells: the head first, the numbers against the right edge, a few rows and the way to more. It scrolls along when it

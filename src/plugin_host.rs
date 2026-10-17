@@ -70,8 +70,27 @@
 //!   - `log { level, message }`
 //!   - `ui.toast { level, title, sub? }`
 //!   - `ui.rail.set { id, label, tone?, command? }` and `ui.rail.clear { id }`
-//!   - `ui.panel.set { id, title?, content }` (accepted and kept per plugin; drawn by `plugins_4_surfaces`)
+//!   - `ui.panel.set { panel, doc }` (`id` and `content` are read as `panel` and `doc`): the document of one of the
+//!     plugin's panels (declared in `[[panels]]` or in `init`), as the SDK's `Doc` writes it: `{ id, mode, listen, ops }`, or a
+//!     root node `{ k, p, c }`. See "Panels and fences" below.
+//!   - `ui.panel.close { panel }`: takes the document away; the tab stays and says that it waits.
 //!   - `ui.open { path_or_url }`
+//!
+//! ## Panels and fences (what a plugin's own screens ask of the host)
+//!
+//! - A panel is a document of Cursio's own blocks (`tsp`, see `src/tsp.rs`) that the window draws in a tab at the right. The
+//!   host checks each document (`tsp::panel::news`: at most 10,000 nodes and 1 MiB of text, depth `MAX_DEPTH`) and tells every
+//!   window the whole of it as `Reply::PluginSurface`, and a window that joins later. At most ten documents a second go out
+//!   for a panel and the newest wins: a document that comes sooner waits for its turn and is checked then. A document that is
+//!   not taken leaves the last good one in place and shows an error toast (one in five seconds for a panel).
+//!   A plugin that is turned off, fails or is removed has its panels closed at once.
+//! - What the person does in a panel (a click, a key, an edit) reaches the plugin as the notification
+//!   `input { panel, input }`, where `input` is the body that a pane's program would read (`tsp::input_body`):
+//!   `{ ev: "pointer", sf, id, btn, x, y, do? }`, `{ ev: "key", ... }` or `{ ev: "edit", ... }`. A click on a tab, a segment or
+//!   a choice of a `select` has the id `<node id>/<item id>`.
+//! - A fence is a block in the chat's markdown whose language the plugin declared in `[[fences]]`. The host asks the plugin
+//!   `fence { lang, code }` (a request: the plugin answers `{ doc }`, a document as above, or an error) and passes the answer
+//!   to the window that asked. The host waits for one second; the window gives up sooner.
 //!
 //! ## 4. Budgets & Supervision (`Budgets`)
 //!
@@ -99,6 +118,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::tsp;
 
 const KNOWN_TOP_KEYS: &[&str] = &[
     "id",
@@ -990,6 +1011,38 @@ pub enum EngineEffect {
         req_token: u64,
         result: Result<CliCallResult, String>,
     },
+    /// Tell every window what a plugin's panel now holds (`Reply::PluginSurface`); the server keeps it for a window that joins later.
+    PanelNews {
+        plugin: String,
+        panel: String,
+        news: tsp::Native,
+    },
+    /// A plugin's panel is gone: every window drops its document.
+    PanelClosed {
+        plugin: String,
+        panel: String,
+    },
+    /// The answer to a fence that a window asked about (`token` is what the window's request was given).
+    FenceDone {
+        token: u64,
+        result: Result<tsp::Native, String>,
+    },
+}
+
+/// How long the host waits for a plugin to draw a fence.
+pub const FENCE_WAIT: Duration = Duration::from_secs(1);
+/// How seldom the window is told, by a toast, that a panel's document was not taken.
+const PANEL_TOAST_EVERY: Duration = Duration::from_secs(5);
+
+/// What the host keeps of one panel's turn to speak: when the windows were last told of it, the newest document that waits for its
+/// turn (checked when it is sent), and when an error toast was last shown for it.
+#[derive(Clone, Debug, Default)]
+pub struct PanelFlow {
+    pub last_sent: Option<Instant>,
+    pub held: Option<Value>,
+    /// Whether the windows hold a document of this panel (so that closing it is worth saying).
+    pub shown: bool,
+    pub last_toast: Option<Instant>,
 }
 
 /// Runtime slot for one discovered plugin inside `Engine`.
@@ -1030,6 +1083,10 @@ pub struct PluginSlot {
     pub pending_cli: BTreeMap<u64, (u64, String, Instant)>,
     pub tool_timeout_streak: u32,
     pub clashing_tools: HashSet<String>,
+    /// The turn of each panel that has spoken (`ui.panel.set`).
+    pub panels: BTreeMap<String, PanelFlow>,
+    /// `rpc_id -> (token, deadline)` of the `fence` requests that wait for this plugin's answer.
+    pub fences: BTreeMap<u64, (u64, Instant)>,
 }
 
 impl PluginSlot {
@@ -1071,6 +1128,98 @@ impl PluginSlot {
             pending_cli: BTreeMap::new(),
             tool_timeout_streak: 0,
             clashing_tools: HashSet::new(),
+            panels: BTreeMap::new(),
+            fences: BTreeMap::new(),
+        }
+    }
+
+    /// The panels this plugin has: those it named in `init`, else those of its manifest.
+    fn declared_panels(&self) -> &[PluginPanelSpec] {
+        if !self.runtime_panels.is_empty() {
+            return &self.runtime_panels;
+        }
+        self.manifest.as_ref().map(|manifest| manifest.panels.as_slice()).unwrap_or(&[])
+    }
+
+    /// What the person sees this plugin called: its name, else its folder's.
+    fn shown_name(&self) -> String {
+        self.manifest.as_ref().ok().map(|manifest| manifest.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| self.id.clone())
+    }
+
+    /// A plugin's new document for a panel (`ui.panel.set`). The first one, and any that comes after a quiet tenth of a second, is
+    /// checked and sent at once, and what is wrong with it is the plugin's answer; one that comes sooner is held for its turn (the
+    /// newest wins), checked when it is sent, and a document that is then not taken is only told by a toast.
+    fn set_panel(&mut self, panel: &str, doc: &Value, now: Instant, effects: &mut Vec<EngineEffect>) -> Result<(), (String, String)> {
+        if !self.declared_panels().iter().any(|spec| spec.id == panel) {
+            return Err((ERR_BAD_PARAMS.to_string(), format!("`{panel}` is not a panel of this plugin: declare it in `[[panels]]`")));
+        }
+        let flow = self.panels.entry(panel.to_string()).or_default();
+        if flow.last_sent.is_some_and(|at| now.saturating_duration_since(at) < tsp::panel::PANEL_HOLD) {
+            flow.held = Some(doc.clone());
+            return Ok(());
+        }
+        flow.held = None;
+        self.push_panel(panel, doc, now, effects)
+    }
+
+    /// Checks a document and, when it is good, tells the windows. A document that is not taken leaves the last good one, takes its
+    /// turn all the same (so that a plugin that sends nothing else stays within ten a second), and shows a toast at most once in
+    /// five seconds.
+    fn push_panel(&mut self, panel: &str, doc: &Value, now: Instant, effects: &mut Vec<EngineEffect>) -> Result<(), (String, String)> {
+        let (plugin, name) = (self.id.clone(), self.shown_name());
+        let flow = self.panels.entry(panel.to_string()).or_default();
+        flow.last_sent = Some(now);
+        match tsp::panel::news(doc) {
+            Ok(news) => {
+                flow.shown = true;
+                effects.push(EngineEffect::PanelNews { plugin, panel: panel.to_string(), news });
+                Ok(())
+            }
+            Err(refused) => {
+                let code = if matches!(refused, tsp::panel::Refused::Budget(_)) { ERR_CAP_REACHED } else { ERR_BAD_PARAMS };
+                let why = refused.message().to_string();
+                effects.push(EngineEffect::Log { id: plugin.clone(), line: format!("[host] panel `{panel}` not shown: {why}") });
+                if flow.last_toast.is_none_or(|at| now.saturating_duration_since(at) >= PANEL_TOAST_EVERY) {
+                    flow.last_toast = Some(now);
+                    effects.push(EngineEffect::BroadcastToast {
+                        plugin,
+                        level: Tone::Bad.word().to_string(),
+                        title: format!("{name}: a panel was not shown"),
+                        sub: Some(why.clone()),
+                    });
+                }
+                Err((code.to_string(), why))
+            }
+        }
+    }
+
+    /// The plugin takes a panel's document away (`ui.panel.close`), or the plugin is gone.
+    fn close_panel(&mut self, panel: &str, effects: &mut Vec<EngineEffect>) {
+        if self.panels.remove(panel).is_some_and(|flow| flow.shown) {
+            effects.push(EngineEffect::PanelClosed { plugin: self.id.clone(), panel: panel.to_string() });
+        }
+    }
+
+    /// Sends the documents that waited for their turn and whose turn has come, and drops fences that were not answered in time.
+    fn flush_panels(&mut self, now: Instant, effects: &mut Vec<EngineEffect>) {
+        let due: Vec<String> = self
+            .panels
+            .iter()
+            .filter(|(_, flow)| {
+                flow.held.is_some() && flow.last_sent.is_none_or(|at| now.saturating_duration_since(at) >= tsp::panel::PANEL_HOLD)
+            })
+            .map(|(panel, _)| panel.clone())
+            .collect();
+        for panel in due {
+            if let Some(doc) = self.panels.get_mut(&panel).and_then(|flow| flow.held.take()) {
+                let _ = self.push_panel(&panel, &doc, now, effects);
+            }
+        }
+        let late: Vec<u64> = self.fences.iter().filter(|(_, (_, deadline))| now >= *deadline).map(|(rpc, _)| *rpc).collect();
+        for rpc in late {
+            if let Some((token, _)) = self.fences.remove(&rpc) {
+                effects.push(EngineEffect::FenceDone { token, result: Err("the plugin did not answer in time".to_string()) });
+            }
         }
     }
 
@@ -1346,6 +1495,15 @@ impl Engine {
         slot.init_deadline = None;
         slot.rail_chips.clear();
         slot.tool_timeout_streak = 0;
+        // A plugin that is off, failed or gone has no screen: its panels close at once, and a window that waits for a fence is told.
+        for (panel, flow) in std::mem::take(&mut slot.panels) {
+            if flow.shown {
+                effects.push(EngineEffect::PanelClosed { plugin: slot.id.clone(), panel });
+            }
+        }
+        for (_, (token, _)) in std::mem::take(&mut slot.fences) {
+            effects.push(EngineEffect::FenceDone { token, result: Err("plugin stopped".to_string()) });
+        }
         let pending = std::mem::take(&mut slot.pending_commands);
         for (_, (req_token, _, _)) in pending {
             effects.push(EngineEffect::CommandDone {
@@ -1766,6 +1924,41 @@ impl Engine {
         }])
     }
 
+    /// What the person did in a plugin's panel, told to the plugin as the notification `input { panel, input }`. It is passed on only
+    /// while the plugin runs and only for a panel that it has: anything else is a window that has not yet heard of a change.
+    pub fn panel_input(&mut self, id: &str, panel: &str, input: tsp::Input) -> Vec<EngineEffect> {
+        let Some(slot) = self.slots.get_mut(id) else { return Vec::new() };
+        let Some(run_id) = slot.run_id else { return Vec::new() };
+        if !slot.declared_panels().iter().any(|spec| spec.id == panel) {
+            return Vec::new();
+        }
+        let body = tsp::input_body(panel, &tsp::panel::bounded(input));
+        let line = RpcFrame::Request(RpcRequest::notify("input", json!({ "panel": panel, "input": body }))).to_line();
+        vec![EngineEffect::SendLine { id: id.to_string(), run_id, line }]
+    }
+
+    /// Asks a running plugin that declared the fence's language to draw it: `fence { lang, code }`, answered with `{ doc }`. The
+    /// answer comes back as `EngineEffect::FenceDone { token }`, and so does every way that it cannot.
+    pub fn fence(&mut self, id: &str, lang: &str, code: &str, token: u64, now: Instant) -> Result<Vec<EngineEffect>, String> {
+        let Some(slot) = self.slots.get_mut(id) else {
+            return Err(format!("no plugin is called `{id}`"));
+        };
+        let Some(run_id) = slot.run_id else {
+            return Err(format!("`{id}` is not running"));
+        };
+        if !slot.manifest.as_ref().is_ok_and(|manifest| manifest.fences.iter().any(|fence| fence.lang == lang)) {
+            return Err(format!("`{id}` does not draw `{lang}`"));
+        }
+        if code.len() > tsp::panel::FENCE_CODE {
+            return Err("the block is too long to draw".to_string());
+        }
+        let rpc_id = slot.next_rpc_id;
+        slot.next_rpc_id += 1;
+        slot.fences.insert(rpc_id, (token, now + FENCE_WAIT));
+        let line = RpcFrame::Request(RpcRequest::call(rpc_id, "fence", json!({ "lang": lang, "code": code }))).to_line();
+        Ok(vec![EngineEffect::SendLine { id: id.to_string(), run_id, line }])
+    }
+
     /// Records a failure for `(id, run_id)`, kills the process, and either schedules a 1s/2s backoff
     /// restart or trips the 3-failures-in-60s circuit breaker (`PluginStatus::Failed`).
     pub fn fail_plugin(&mut self, id: &str, run_id: u64, reason: impl Into<String>, permanent: bool, now: Instant) -> Vec<EngineEffect> {
@@ -1975,6 +2168,19 @@ impl Engine {
                         Ok(CliCallResult::default())
                     };
                     effects.push(EngineEffect::CliDone { req_token, result: res });
+                } else if let Some(rpc_id) = resp.id.as_u64()
+                    && let Some((token, _)) = slot.fences.remove(&rpc_id)
+                {
+                    // The answer to a fence is `{ doc }` (or the document itself); what is wrong with it is the window's to be told,
+                    // and a plugin is not failed for a block that it could not draw.
+                    let result = match resp.error {
+                        Some(err) => Err(format!("{}: {}", err.code, err.message)),
+                        None => {
+                            let answer = resp.result.unwrap_or(Value::Null);
+                            tsp::panel::news(answer.get("doc").unwrap_or(&answer)).map_err(|refused| refused.message().to_string())
+                        }
+                    };
+                    effects.push(EngineEffect::FenceDone { token, result });
                 }
                 (effects, None)
             }
@@ -1993,7 +2199,7 @@ impl Engine {
                         return (effects, None);
                     }
                 };
-                if let Some(reply_effect) = self.handle_local_call(id, run_id, req.id.clone(), &call, &mut effects) {
+                if let Some(reply_effect) = self.handle_local_call(id, run_id, req.id.clone(), &call, now, &mut effects) {
                     if let Some(line) = reply_effect {
                         effects.push(EngineEffect::SendLine {
                             id: id.to_string(),
@@ -2017,6 +2223,7 @@ impl Engine {
         _run_id: u64,
         req_id: Option<Value>,
         call: &HostCall,
+        now: Instant,
         effects: &mut Vec<EngineEffect>,
     ) -> Option<Option<String>> {
         let slot = self.slots.get_mut(id)?;
@@ -2124,15 +2331,23 @@ impl Engine {
                 title,
                 content,
             } => {
-                slot.panel_states.insert(
-                    panel_id.clone(),
-                    PluginPanelState {
-                        id: panel_id.clone(),
-                        title: title.clone(),
-                        content: content.clone(),
-                    },
-                );
-                effects.push(EngineEffect::BroadcastPlugins);
+                match slot.set_panel(panel_id, content, now, effects) {
+                    Ok(()) => {
+                        slot.panel_states.insert(
+                            panel_id.clone(),
+                            PluginPanelState {
+                                id: panel_id.clone(),
+                                title: title.clone(),
+                                content: Value::Null,
+                            },
+                        );
+                        Some(respond_ok(req_id, json!({ "ok": true })))
+                    }
+                    Err((code, msg)) => Some(respond_err(req_id, &code, msg)),
+                }
+            }
+            HostCall::UiPanelClose { id: panel_id } => {
+                slot.close_panel(panel_id, effects);
                 Some(respond_ok(req_id, json!({ "ok": true })))
             }
             HostCall::UiOpen { path_or_url } => {
@@ -2396,6 +2611,11 @@ impl Engine {
                     }
                 }
             }
+
+            // 5. Send the documents of panels that waited for their turn, and drop fences nobody answered.
+            if let Some(slot) = self.slots.get_mut(&id) {
+                slot.flush_panels(now, &mut effects);
+            }
         }
         effects
     }
@@ -2479,6 +2699,12 @@ pub trait HostBackend: Send + Sync + 'static {
     fn set_enabled_in_config(&self, id: &str, enabled: bool) -> Result<(), String>;
     /// Persists `[plugin.<id>] <key> = <value>` in `config.toml` via `config_edit`.
     fn set_setting_in_config(&self, id: &str, key: &str, value: &Value) -> Result<(), String>;
+    /// Tells every window what a plugin's panel now holds (`Reply::PluginSurface`), and keeps it for a window that joins later.
+    fn broadcast_panel(&self, _plugin: String, _panel: String, _news: tsp::Native) {}
+    /// A plugin's panel is gone: tells every window, and forgets what was kept.
+    fn close_panel(&self, _plugin: String, _panel: String) {}
+    /// Passes the answer to a fence to the window that asked (`token` is what the request was given).
+    fn fence_done(&self, _token: u64, _result: Result<tsp::Native, String>) {}
 }
 
 /// Configuration for starting a live plugin host supervisor thread.
@@ -2543,6 +2769,17 @@ enum ControlMsg {
         reply: Sender<Result<CliCallResult, String>>,
     },
     ListTools(Sender<Vec<PluginListedTool>>),
+    PanelInput {
+        id: String,
+        panel: String,
+        input: tsp::Input,
+    },
+    Fence {
+        id: String,
+        lang: String,
+        code: String,
+        token: u64,
+    },
 }
 
 struct LiveProcess {
@@ -2685,6 +2922,17 @@ impl Handle {
     /// Stops all running plugins and terminates the supervisor thread.
     pub fn shutdown(&self) {
         let _ = self.tx.send(ControlMsg::Stop);
+    }
+
+    /// Passes what the person did in a plugin's panel on to the plugin (`input { panel, input }`).
+    pub fn panel_input(&self, id: &str, panel: &str, input: tsp::Input) {
+        let _ = self.tx.send(ControlMsg::PanelInput { id: id.to_string(), panel: panel.to_string(), input });
+    }
+
+    /// Asks a plugin to draw a fence; the answer, or why there is none, is `HostBackend::fence_done(token, ..)`. False when the
+    /// host is not running, which is the one case where nothing will be said.
+    pub fn fence(&self, id: &str, lang: &str, code: &str, token: u64) -> bool {
+        self.tx.send(ControlMsg::Fence { id: id.to_string(), lang: lang.to_string(), code: code.to_string(), token }).is_ok()
     }
 }
 
@@ -3082,6 +3330,16 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
             }
             Ok(ControlMsg::StdoutEof { id, run_id }) => {
                 check_exited_proc(&id, Some(run_id), &mut engine, &mut procs, &mut pending_cmd_replies, &setup, &self_tx, now);
+            }
+            Ok(ControlMsg::PanelInput { id, panel, input }) => {
+                let effects = engine.panel_input(&id, &panel, input);
+                apply_effects(effects, &mut engine, &mut procs, &mut pending_cmd_replies, &setup, &self_tx, now);
+            }
+            Ok(ControlMsg::Fence { id, lang, code, token }) => {
+                let effects = engine
+                    .fence(&id, &lang, &code, token, now)
+                    .unwrap_or_else(|why| vec![EngineEffect::FenceDone { token, result: Err(why) }]);
+                apply_effects(effects, &mut engine, &mut procs, &mut pending_cmd_replies, &setup, &self_tx, now);
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -3482,6 +3740,9 @@ fn apply_effects(
                     let _ = reply.send(result);
                 }
             }
+            EngineEffect::PanelNews { plugin, panel, news } => setup.backend.broadcast_panel(plugin, panel, news),
+            EngineEffect::PanelClosed { plugin, panel } => setup.backend.close_panel(plugin, panel),
+            EngineEffect::FenceDone { token, result } => setup.backend.fence_done(token, result),
             EngineEffect::BuildAndStart {
                 id,
                 dir,
@@ -4456,5 +4717,188 @@ description = "Clashes with a-b fetch."
         );
         assert!(engine.slots["a-b"].clashing_tools.contains("fetch"));
         assert!(engine.slots["a"].clashing_tools.contains("b_fetch"));
+    }
+
+    // ---- screens: panels and fences --------------------------------------------------------------------------
+
+    /// An engine with one plugin, `demo`, that is running (its first run is 1) and declares the panel `main` and the fence `kanban`.
+    fn running_demo(name: &str, t0: Instant) -> (Engine, PathBuf, DiscoveredPlugin, HashSet<String>, ApprovalStore) {
+        let tmp = std::env::temp_dir().join(format!("cursio-plugin-surf-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let mut engine = Engine::new(Budgets::default(), tmp.clone(), None, false);
+        let manifest = parse_manifest(
+            "id = \"demo\"\nname = \"Demo\"\nversion = \"0.1.0\"\nrun = [\"sh\", \"-c\", \"true\"]\n[[panels]]\nid = \"main\"\ntitle = \"Main\"\n[[fences]]\nlang = \"kanban\"\n",
+            "demo",
+        )
+        .unwrap();
+        let disc = DiscoveredPlugin { id: "demo".to_string(), dir: tmp.clone(), manifest_sha256: Some("sha1".to_string()), manifest: Ok(manifest) };
+        let mut approvals = ApprovalStore::default();
+        approvals.approve("demo", "sha1", "cli", 1);
+        let enabled = HashSet::from(["demo".to_string()]);
+        engine.sync(vec![disc.clone()], &enabled, &approvals, &BTreeMap::new(), t0);
+        assert_eq!(engine.slots["demo"].status, PluginStatus::Running);
+        (engine, tmp, disc, enabled, approvals)
+    }
+
+    fn text_doc(text: &str) -> Value {
+        json!({ "k": "col", "c": [{ "id": "t", "k": "text", "p": { "text": text } }] })
+    }
+
+    /// One request from the plugin `demo` (its first run), as the host reads a line of its stdout.
+    fn said(engine: &mut Engine, method: &str, params: Value, now: Instant) -> Vec<EngineEffect> {
+        let line = json!({ "jsonrpc": "2.0", "id": 5, "method": method, "params": params }).to_string();
+        engine.on_stdout_line("demo", 1, &line, now).0
+    }
+
+    fn panel_news(effects: &[EngineEffect]) -> Vec<&tsp::Native> {
+        effects.iter().filter_map(|effect| match effect { EngineEffect::PanelNews { news, .. } => Some(news), _ => None }).collect()
+    }
+
+    fn words_of(news: &tsp::Native) -> String {
+        let mut doc = tsp::Doc::default();
+        doc.apply_native(news);
+        tsp::panel::describe(&doc)
+    }
+
+    #[test]
+    fn a_panel_is_told_at_once_and_what_comes_within_a_tenth_of_a_second_waits_and_the_last_one_wins() {
+        let t0 = Instant::now();
+        let (mut engine, tmp, ..) = running_demo("turns", t0);
+        let first = said(&mut engine, "ui.panel.set", json!({ "panel": "main", "doc": text_doc("one") }), t0);
+        let told = panel_news(&first);
+        assert_eq!(told.len(), 1, "the first document of a panel is told at once");
+        assert!(words_of(told[0]).contains("one"));
+        let (a, b) = (
+            said(&mut engine, "ui.panel.set", json!({ "panel": "main", "doc": text_doc("two") }), t0 + Duration::from_millis(10)),
+            said(&mut engine, "ui.panel.set", json!({ "panel": "main", "doc": text_doc("three") }), t0 + Duration::from_millis(20)),
+        );
+        assert!(panel_news(&a).is_empty() && panel_news(&b).is_empty(), "within a tenth of a second the windows are not told again");
+        assert!(panel_news(&engine.tick(t0 + Duration::from_millis(50))).is_empty());
+        let due = engine.tick(t0 + Duration::from_millis(110));
+        let told = panel_news(&due);
+        assert_eq!(told.len(), 1, "one document for the turn, not two");
+        let said_now = words_of(told[0]);
+        assert!(said_now.contains("three") && !said_now.contains("two"), "the last wins: {said_now}");
+        assert!(panel_news(&engine.tick(t0 + Duration::from_millis(400))).is_empty(), "nothing is told again when nothing was said");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_document_over_budget_is_refused_with_a_toast_at_most_every_five_seconds_and_the_last_good_one_stays() {
+        let t0 = Instant::now();
+        let (mut engine, tmp, ..) = running_demo("budget", t0);
+        said(&mut engine, "ui.panel.set", json!({ "panel": "main", "doc": text_doc("good") }), t0);
+        // As many nodes as a panel may hold and a little more, written short enough to go in one line of the plugin's output.
+        let rows: Vec<Value> = (0..tsp::panel::PANEL_NODES).map(|at| json!({ "id": format!("{at:x}"), "k": "text" })).collect();
+        let huge = json!({ "k": "col", "c": rows });
+        let refused = said(&mut engine, "ui.panel.set", json!({ "panel": "main", "doc": huge.clone() }), t0 + Duration::from_millis(200));
+        assert!(panel_news(&refused).is_empty(), "a document that is over budget is not told");
+        assert!(
+            refused.iter().any(|effect| matches!(effect, EngineEffect::BroadcastToast { level, sub: Some(sub), .. } if level == "bad" && sub.contains("nodes"))),
+            "{refused:?}"
+        );
+        assert!(
+            refused.iter().any(|effect| matches!(effect, EngineEffect::SendLine { line, .. } if line.contains("\"error\"") && line.contains("nodes"))),
+            "the plugin is answered with the error"
+        );
+        assert!(!refused.iter().any(|effect| matches!(effect, EngineEffect::PanelClosed { .. })), "the last good document is left");
+        assert!(engine.slots["demo"].panels["main"].shown);
+        let again = said(&mut engine, "ui.panel.set", json!({ "panel": "main", "doc": huge }), t0 + Duration::from_millis(400));
+        assert!(!again.iter().any(|effect| matches!(effect, EngineEffect::BroadcastToast { .. })), "a second toast within five seconds is not shown");
+        // A chain of nodes one inside the other, one more than the protocol allows, written as `add` ops so that the line stays shallow.
+        let mut ops = vec![json!(["add", "n0", "panel", null, { "id": "n0", "k": "col" }])];
+        for level in 1..=tsp::MAX_DEPTH {
+            ops.push(json!(["add", format!("n{level}"), format!("n{}", level - 1), null, { "id": format!("n{level}"), "k": "col" }]));
+        }
+        let too_deep = said(&mut engine, "ui.panel.set", json!({ "panel": "main", "doc": { "id": "panel", "ops": ops } }), t0 + Duration::from_secs(6));
+        assert!(panel_news(&too_deep).is_empty());
+        assert!(
+            too_deep.iter().any(|effect| matches!(effect, EngineEffect::SendLine { line, .. } if line.contains("deeper"))),
+            "a tree deeper than the protocol allows is refused with the reason"
+        );
+        assert!(
+            said(&mut engine, "ui.panel.set", json!({ "panel": "nothere", "doc": text_doc("x") }), t0 + Duration::from_secs(7))
+                .iter()
+                .any(|effect| matches!(effect, EngineEffect::SendLine { line, .. } if line.contains("not a panel of this plugin"))),
+            "a panel that the manifest does not declare is refused"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_panel_is_closed_at_once_when_the_plugin_closes_it_fails_is_turned_off_or_is_gone() {
+        let t0 = Instant::now();
+        let (mut engine, tmp, ..) = running_demo("closing", t0);
+        let closed = |effects: &[EngineEffect]| effects.iter().any(|effect| matches!(effect, EngineEffect::PanelClosed { plugin, panel } if plugin == "demo" && panel == "main"));
+        let shown = |engine: &mut Engine, at: Instant| {
+            said(engine, "ui.panel.set", json!({ "panel": "main", "doc": text_doc("here") }), at);
+        };
+        shown(&mut engine, t0);
+        assert!(closed(&said(&mut engine, "ui.panel.close", json!({ "panel": "main" }), t0 + Duration::from_millis(5))), "the plugin closes it");
+        assert!(!closed(&said(&mut engine, "ui.panel.close", json!({ "panel": "main" }), t0 + Duration::from_millis(6))), "what is not shown is not closed again");
+        shown(&mut engine, t0 + Duration::from_secs(1));
+        assert!(closed(&engine.fail_plugin("demo", 1, "boom", true, t0 + Duration::from_secs(2))), "a plugin that failed shows nothing");
+        // Turned off: taken out of the enabled ones.
+        let (mut engine, tmp2, disc2, _, approvals2) = running_demo("closing-off", t0);
+        shown(&mut engine, t0);
+        let off = engine.sync(vec![disc2.clone()], &HashSet::new(), &approvals2, &BTreeMap::new(), t0 + Duration::from_secs(1));
+        assert!(closed(&off), "a plugin that is turned off shows nothing");
+        let (mut engine, tmp3, _, enabled3, approvals3) = running_demo("closing-gone", t0);
+        shown(&mut engine, t0);
+        let gone = engine.sync(Vec::new(), &enabled3, &approvals3, &BTreeMap::new(), t0 + Duration::from_secs(1));
+        assert!(closed(&gone), "a plugin that was taken away shows nothing");
+        for dir in [tmp, tmp2, tmp3] {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn a_fence_is_asked_of_the_plugin_that_declares_it_and_answered_with_a_document_or_an_error_or_given_up_after_a_second() {
+        let t0 = Instant::now();
+        let (mut engine, tmp, ..) = running_demo("fence", t0);
+        let asked = engine.fence("demo", "kanban", "todo: a", 7, t0).expect("a fence that the plugin draws");
+        let line = asked.iter().find_map(|effect| match effect { EngineEffect::SendLine { line, .. } => Some(line.clone()), _ => None }).expect("the request");
+        let sent: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!((sent["method"].as_str(), sent["params"]["lang"].as_str(), sent["params"]["code"].as_str()), (Some("fence"), Some("kanban"), Some("todo: a")));
+        let answer = json!({ "jsonrpc": "2.0", "id": sent["id"], "result": { "doc": text_doc("drawn") } }).to_string();
+        let done = engine.on_stdout_line("demo", 1, &answer, t0 + Duration::from_millis(30)).0;
+        assert!(
+            done.iter().any(|effect| matches!(effect, EngineEffect::FenceDone { token: 7, result: Ok(news) } if words_of(news).contains("drawn"))),
+            "{done:?}"
+        );
+        // An error is the window's to be told; the plugin is not failed for a block that it could not draw.
+        let asked = engine.fence("demo", "kanban", "todo: b", 8, t0).unwrap();
+        let sent: Value = serde_json::from_str(&asked.iter().find_map(|effect| match effect { EngineEffect::SendLine { line, .. } => Some(line.clone()), _ => None }).unwrap()).unwrap();
+        let answer = json!({ "jsonrpc": "2.0", "id": sent["id"], "error": { "code": "bad", "message": "cannot" } }).to_string();
+        let done = engine.on_stdout_line("demo", 1, &answer, t0 + Duration::from_millis(30)).0;
+        assert!(done.iter().any(|effect| matches!(effect, EngineEffect::FenceDone { token: 8, result: Err(why) } if why.contains("cannot"))));
+        assert_eq!(engine.slots["demo"].status, PluginStatus::Running);
+        // Nobody answers: given up after a second.
+        engine.fence("demo", "kanban", "todo: c", 9, t0).unwrap();
+        assert!(!engine.tick(t0 + FENCE_WAIT / 2).iter().any(|effect| matches!(effect, EngineEffect::FenceDone { .. })));
+        assert!(engine.tick(t0 + FENCE_WAIT).iter().any(|effect| matches!(effect, EngineEffect::FenceDone { token: 9, result: Err(_) })));
+        // A language the plugin does not declare, a plugin that is not there, and a block that is too long are not asked.
+        assert!(engine.fence("demo", "rust", "x", 10, t0).is_err());
+        assert!(engine.fence("nobody", "kanban", "x", 11, t0).is_err());
+        assert!(engine.fence("demo", "kanban", &"x".repeat(tsp::panel::FENCE_CODE + 1), 12, t0).is_err());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn what_the_person_does_in_a_panel_goes_to_the_plugin_as_the_notification_input_and_only_for_a_panel_it_has() {
+        let t0 = Instant::now();
+        let (mut engine, tmp, ..) = running_demo("input", t0);
+        let click = tsp::Input::Pointer { id: "row-1".into(), act: Some("open".into()), button: "left", x: 1.0, y: 2.0 };
+        let effects = engine.panel_input("demo", "main", click.clone());
+        let line = effects.iter().find_map(|effect| match effect { EngineEffect::SendLine { line, .. } => Some(line.clone()), _ => None }).expect("a line for the plugin");
+        let sent: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(sent["method"], json!("input"));
+        assert!(sent.get("id").is_none(), "a notification: the plugin is not asked to answer");
+        assert_eq!(sent["params"]["panel"], json!("main"));
+        assert!(sent["params"]["input"].is_object());
+        assert!(engine.panel_input("demo", "other", click.clone()).is_empty(), "a panel the plugin does not have");
+        assert!(engine.panel_input("nobody", "main", click).is_empty());
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

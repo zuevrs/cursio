@@ -48,6 +48,7 @@ pub mod prompt_bar;
 mod switch_cover;
 mod managers;
 pub(crate) mod plugins;
+pub(crate) mod plugin_panels;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

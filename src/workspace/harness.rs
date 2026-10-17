@@ -56,6 +56,13 @@ impl Workspace {
         if self.browser_type(text, window, cx) {
             return;
         }
+        // The field of a plugin's panel at the right, when the keyboard is there: what is after its Return is the pane's.
+        let after_plugin = self.plugin_type(text, window, cx);
+        let text = match after_plugin.as_deref() {
+            Some("") => return,
+            Some(rest) => rest,
+            None => text,
+        };
         let Some(pane) = self.focused_pane() else {
             return;
         };
