@@ -6,8 +6,9 @@
 //! for an ask (nothing while it waits, a quiet line once it is answered).
 //!
 //! The keyboard. A card that appears while the field has the keyboard and nothing is written in it takes the keyboard, so that the keys
-//! `A` to `Z` and `1` to `9` pick a row; one that appears while something is written, or while the keyboard is anywhere else, does not take
-//! it (a half-typed message, or a terminal in another pane, is never taken). It is reached by a click, or by Tab. A character that the card has
+//! `A` to `Z` and `1` to `9` pick a row (a card that is one line to write and no row takes it into that line); one that appears while
+//! something is written, or while the keyboard is anywhere else, does not take it (a half-typed message, or a terminal in another pane,
+//! is never taken). It is reached by a click, or by Tab. A character that the card has
 //! no use for, typed while the card has the keyboard, is the start of a message: the keyboard goes to the field of the message and the
 //! character is written there (`ask_key_target` says which keys those are), and so does a paste. The card stays up, with what was picked
 //! kept, until the message is sent; sending it lets the question go and the words go on as a steer (`ask_gives_way`).
@@ -28,15 +29,119 @@ pub(super) struct AskState {
     pub draft: Draft,
     /// Where the keyboard is when it is in the card.
     pub focus: FocusHandle,
-    /// The field that words of the user's own are written in.
-    pub field: Entity<Field>,
+    /// The field that words of the user's own are written in: inside the last row of the card.
+    pub field: Entity<AskField>,
 }
 
 impl AskState {
-    pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<ChatView>) -> (AskState, Subscription) {
-        let field = cx.new(|cx| Field::new("Type your answer\u{2026}", theme, 13.0, window, cx));
-        let typing = cx.subscribe(&field, |this, _, _: &FieldEvent, cx| this.ask_typed(cx));
+    pub(super) fn new(_theme: Theme, window: &mut Window, cx: &mut Context<ChatView>) -> (AskState, Subscription) {
+        let field = cx.new(|cx| AskField::new(window, cx));
+        let typing = cx.subscribe_in(&field, window, |this, _, event: &AskFieldEvent, window, cx| match event {
+            AskFieldEvent::Changed => this.ask_typed(false, cx),
+            AskFieldEvent::Focused => this.ask_typed(true, cx),
+            AskFieldEvent::Entered => this.ask_entered(window, cx),
+        });
         (AskState { of: None, draft: Draft::default(), focus: cx.focus_handle(), field }, typing)
+    }
+}
+
+/// What the field of the last row tells the window.
+pub(super) enum AskFieldEvent {
+    /// The words are different.
+    Changed,
+    /// The keyboard came into the field: the row it is in is the one that is picked now.
+    Focused,
+    /// Return: what is picked and written is for sending (Shift and Return begin another line).
+    Entered,
+}
+
+/// The words of the user's own that a card takes as the answer, or as part of it. They are written in place, inside the last row of the
+/// list: a text area with no frame and no fill (the row has the tone), one line high until the words need more, and a few lines at the most.
+pub(super) struct AskField {
+    input: Entity<TextareaState>,
+    /// Where the keyboard is when it is in the field.
+    pub focus: FocusHandle,
+    /// The words as the last change left them, so that they can be read as a slice and without a window.
+    text: String,
+    /// What the field says while it is empty (the text area does not give it back).
+    placeholder: String,
+    _listening: Subscription,
+}
+
+impl EventEmitter<AskFieldEvent> for AskField {}
+
+impl AskField {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, ask_card::FIELD_LINES).submit_on_enter(true).placeholder("Type your answer\u{2026}"));
+        let focus = gpui_kit::Focusable::focus_handle(&input, cx);
+        let listening = cx.subscribe_in(&input, window, |this, input, event: &InputEvent, _, cx| match event {
+            InputEvent::Change => {
+                this.read_words(input.read(cx).value().as_ref(), cx);
+                cx.notify();
+            }
+            // Return sends; Shift and Return begin another line.
+            InputEvent::PressEnter { shift: false, .. } => cx.emit(AskFieldEvent::Entered),
+            InputEvent::Focus => cx.emit(AskFieldEvent::Focused),
+            _ => {}
+        });
+        AskField { input, focus, text: String::new(), placeholder: "Type your answer\u{2026}".to_string(), _listening: listening }
+    }
+
+    /// The words that are written.
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Takes the words as they are now, and says so when they are different.
+    fn read_words(&mut self, now: &str, cx: &mut Context<Self>) {
+        if now != self.text {
+            self.text = now.to_string();
+            cx.emit(AskFieldEvent::Changed);
+        }
+    }
+
+    /// Empties the field, saying so to whoever listens.
+    pub(super) fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.text.is_empty() {
+            self.input.update(cx, |input, cx| input.set_value("", window, cx));
+            self.read_words("", cx);
+        }
+        cx.notify();
+    }
+
+    /// Types text, as the input method would deliver it: where the caret is, or over what is selected.
+    pub(super) fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if text.is_empty() {
+            return;
+        }
+        let text = text.to_string();
+        self.input.update(cx, |input, cx| input.replace(text, window, cx));
+        let now = self.input.read(cx).value();
+        self.read_words(now.as_ref(), cx);
+        cx.notify();
+    }
+
+    /// What the field says while it is empty: the agent's own words for the row. Nothing is redrawn when they are the same as they were.
+    pub(super) fn set_placeholder(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if words.is_empty() || self.placeholder == words {
+            return;
+        }
+        self.placeholder = words.to_string();
+        let words = words.to_string();
+        self.input.update(cx, |input, cx| input.set_placeholder(words, window, cx));
+        cx.notify();
+    }
+}
+
+impl Render for AskField {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        // The text area keeps a padding of its own at the left and the right of its words (`Size::XSmall`: 4 points, and none above and below);
+        // it is let out over the row's padding by as much, so that the words begin where a label begins.
+        div().w_full().min_w_0().child(
+            div().mx(px(-ask_card::FIELD_PAD)).child(
+                Textarea::new(&self.input).xsmall().appearance(false).bordered(false).text_size(px(ROW)).line_height(px(ask_card::LINE_HEIGHT)),
+            ),
+        )
     }
 }
 
@@ -162,18 +267,29 @@ impl ChatView {
         self.ask.draft = Draft::default();
         self.ask.field.update(cx, |field, cx| field.clear(window, cx));
         match asked {
-            Some(_) if self.empty && self.focus.is_focused(window) => window.focus(&self.ask.focus, cx),
+            Some(_) if self.empty && self.focus.is_focused(window) => {
+                // A line to write and nothing else takes the keyboard into itself: what is typed next is the answer, and the keys of the
+                // card have no row to pick there.
+                let alone = self.ask_now(cx).is_some_and(|(ask, ix)| {
+                    let spec = self.ask_spec(&ask, ix, cx);
+                    spec.rows.is_empty() && spec.other.is_some() && !spec.permits()
+                });
+                let focus = if alone { self.ask.field.read(cx).focus.clone() } else { self.ask.focus.clone() };
+                window.focus(&focus, cx);
+            }
             None if had_the_keyboard => window.focus(&self.focus, cx),
             _ => {}
         }
         cx.notify();
     }
 
-    /// Words were written (or taken away) in the field of `Other…`: writing selects the row they belong to.
-    fn ask_typed(&mut self, cx: &mut Context<Self>) {
+    /// Words were written in the field of the last row, or the keyboard came into it: the row is the one that is picked now (and where one
+    /// is to be chosen, what was picked before it is let go of). Words that were taken away, or a field that was emptied by the card
+    /// itself, pick nothing.
+    fn ask_typed(&mut self, focused: bool, cx: &mut Context<Self>) {
         let Some((ask, ix)) = self.ask_now(cx) else { return };
         let spec = self.ask_spec(&ask, ix, cx);
-        let written = !self.ask.field.read(cx).text().trim().is_empty();
+        let written = focused || !self.ask.field.read(cx).text().trim().is_empty();
         if written && spec.other.is_some() && !self.ask.draft.other && !self.ask.draft.sent {
             if !spec.multi {
                 self.ask.draft.picks.clear();
@@ -182,6 +298,16 @@ impl ChatView {
             self.ask.draft.cursor = Some(spec.rows.len());
         }
         cx.notify();
+    }
+
+    /// Return in the field of the last row: what is picked and written is sent, when there is something to send.
+    fn ask_entered(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((ask, ix)) = self.ask_now(cx) else { return };
+        let spec = self.ask_spec(&ask, ix, cx);
+        let words = self.ask.field.read(cx).text().to_string();
+        if self.ask.of == Some(ask.id) && self.ask.draft.can_send(&spec, &words) {
+            self.ask_act(Act::Send, window, cx);
+        }
     }
 
     /// The card over the field, or the pill it is shut to. `None` while nothing asks.
@@ -198,8 +324,12 @@ impl ChatView {
         let words = self.ask.field.read(cx).text().to_string();
         // The rings of the rows are the keyboard's: they show while the card or its field has it, not while it is on a button.
         let focused = self.ask.focus.is_focused(window) || self.ask.field.read(cx).focus.is_focused(window);
-        let writing = spec.other.is_some() && (draft.other || spec.rows.is_empty());
-        let field = writing.then(|| self.ask.field.clone().into_any_element());
+        // The row for words has its field in it from the start: the agent's own words for the row are what it says until something is written.
+        if spec.other.is_some() {
+            let words = ask_card::field_words(&spec);
+            self.ask.field.update(cx, |field, cx| field.set_placeholder(&words, window, cx));
+        }
+        let field = spec.other.is_some().then(|| self.ask.field.clone().into_any_element());
         let look = Look { theme, mono: &self.mono, field, focused, on };
         if draft.shut {
             return Some(div().w_full().pb(px(S2)).child(ask_card::pill(&spec, &look)).into_any_element());
@@ -549,7 +679,8 @@ mod in_a_window {
     use super::*;
     use crate::chat::Event;
     use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{ClipboardItem, TestAppContext};
+    use gpui_kit::{ClipboardItem, InputEvent as _, TestAppContext};
+    use std::collections::BTreeMap;
 
     /// A question with three rows to pick from, any of them.
     fn which_parts() -> Event {
@@ -658,6 +789,284 @@ mod in_a_window {
             assert_eq!(view.recall.said, ["xyz"], "as a message of the user's own");
             // The question was let go of before the words went (the program ends the ask when it hears it; here nothing runs).
             assert!(terminal.read(cx).chat().is_some_and(|log| log.items.iter().any(|item| matches!(item, Item::Ask(_)))));
+        })
+        .unwrap();
+    }
+
+    /// A question of four rows (the second has a note long enough to wrap under its label) and the row for words of the user's own, which an
+    /// agent that asks one question of a set tells as it tells the others.
+    fn four_ways() -> Event {
+        Event::Ask {
+            id: 9,
+            what: AskKind::Question,
+            title: "What should this folder become?".into(),
+            details: vec![],
+            offers: vec!["A resume site".into(), "A PDF resume".into(), "Both".into(), "Neither".into()],
+            shape: chat::Shape {
+                head: Some("Goal".into()),
+                notes: vec![
+                    String::new(),
+                    "A typeset PDF that applicant tracking systems read well, with a note under it that is long enough to wrap under its label.".into(),
+                    String::new(),
+                    String::new(),
+                ],
+                pick: Some(0),
+                free: Some("Other (type your own)".into()),
+                ..chat::Shape::default()
+            },
+        }
+    }
+
+    /// Several may be picked, and one row is for words.
+    fn which_parts_or_more() -> Event {
+        Event::Ask {
+            id: 8,
+            what: AskKind::Question,
+            title: "Which parts?".into(),
+            details: vec![],
+            offers: vec!["Docs".into(), "Tests".into(), "Lint".into()],
+            shape: chat::Shape { multi: true, free: Some("Anything else".into()), ..chat::Shape::default() },
+        }
+    }
+
+    /// The boxes that the window drew, by the name a script knows them by: x, y, width, height. A text area knows its height a frame after
+    /// its words, so the window is drawn twice before what it named is forgotten, and once after.
+    fn drawn(window: &mut Window, cx: &mut App) -> BTreeMap<String, [f32; 4]> {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        crate::probe::all()
+            .lines()
+            .filter_map(|line| {
+                let (name, rest) = line.split_once(": ")?;
+                let numbers: Vec<f32> = rest.split_whitespace().filter_map(|number| number.parse().ok()).collect();
+                Some((name.to_string(), <[f32; 4]>::try_from(numbers).ok()?))
+            })
+            .collect()
+    }
+
+    /// A press and a release at the middle of what was drawn under `name`.
+    fn click(window: &mut Window, cx: &mut App, name: &str) {
+        let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"));
+        let position = gpui_kit::point(px(x), px(y));
+        let down = gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: Default::default(), click_count: 1, first_mouse: false };
+        window.dispatch_event(down.to_platform_input(), cx);
+        let up = gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: Default::default(), click_count: 1 };
+        window.dispatch_event(up.to_platform_input(), cx);
+        window.render_frame(cx);
+    }
+
+    #[gpui_kit::test]
+    fn the_row_for_words_is_a_row_of_the_list_with_the_height_the_place_and_the_letter_of_the_rows_beside_it_at_every_width(cx: &mut TestAppContext) {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), four_ways()]);
+        for width in [900.0f32, 560.0, 380.0] {
+            cx.update_window(handle, |_, window, cx| {
+                window.resize(gpui_kit::size(px(width), px(760.0)));
+                window.bounds_changed(cx);
+                view.update(cx, |view, cx| {
+                    window.focus(&view.focus, cx);
+                    view.ask_sync(window, cx);
+                });
+                let boxes = drawn(window, cx);
+                let at = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is not drawn at {width}: {boxes:?}"));
+                // The rows that have no note are of one height from one side of the list to the other, and the row for words is one of them.
+                let (first, last, other) = (at("chat-ask-9-0"), at("chat-ask-9-3"), at("chat-ask-9-other"));
+                for (name, row) in [("last", last), ("other", other)] {
+                    assert!((row[3] - first[3]).abs() <= 0.5, "the {name} row is {} high and the first {} at {width}", row[3], first[3]);
+                    assert!((row[0] - first[0]).abs() <= 0.5 && (row[2] - first[2]).abs() <= 0.5, "the {name} row is as wide as the first at {width}: {row:?} {first:?}");
+                }
+                assert!(at("chat-ask-9-1")[3] > first[3] + 8.0, "a long note wraps under its label and makes its row taller at {width}");
+                // The letter is the same size and in the same place of its row, in the row for words too.
+                let (badge, badge_other) = (at("chat-ask-9-0-badge"), at("chat-ask-9-other-badge"));
+                assert!((badge[2] - badge_other[2]).abs() <= 0.5 && (badge[3] - badge_other[3]).abs() <= 0.5, "one size of letter: {badge:?} {badge_other:?}");
+                assert!(((badge[0] - first[0]) - (badge_other[0] - other[0])).abs() <= 0.5, "one place across at {width}");
+                assert!(((badge[1] - first[1]) - (badge_other[1] - other[1])).abs() <= 0.5, "one place down at {width}");
+                // The field stands in the row, after its letter, with room on each side and as tall as a line: no box of its own.
+                let field = at("chat-ask-9-field");
+                assert!(field[0] >= badge_other[0] + badge_other[2] + 4.0, "the field is after the letter at {width}: {field:?} {badge_other:?}");
+                assert!(field[0] + field[2] <= other[0] + other[2] - 4.0, "the field is inside the row at {width}: {field:?} {other:?}");
+                assert!(field[1] >= other[1] && field[1] + field[3] <= other[1] + other[3] + 0.5, "and inside it down: {field:?} {other:?}");
+                // It is the same row after it was picked: nothing in the list moves when the field takes the keyboard.
+                view.update(cx, |view, cx| view.ask_act(Act::Row(4), window, cx));
+                let typing = drawn(window, cx);
+                for name in ["chat-ask-9-0", "chat-ask-9-1", "chat-ask-9-3", "chat-ask-9-other"] {
+                    let (before, now) = (boxes[name], typing[name]);
+                    assert!((before[1] - now[1]).abs() <= 0.5 && (before[3] - now[3]).abs() <= 0.5, "{name} moved when the row for words was picked at {width}: {before:?} {now:?}");
+                }
+                assert!((typing["chat-ask-9-field"][3] - field[3]).abs() <= 0.5, "the field is as tall picked as it was at rest at {width}");
+                view.update(cx, |view, cx| view.ask_act(Act::Row(0), window, cx));
+            })
+            .unwrap();
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_field_of_the_row_grows_with_its_words_to_a_few_lines_and_the_rows_beside_it_stay_as_they_were(cx: &mut TestAppContext) {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), four_ways()]);
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(900.0), px(760.0)));
+            window.bounds_changed(cx);
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+                view.ask_act(Act::Row(4), window, cx);
+            });
+            let rest = drawn(window, cx);
+            let write = |window: &mut Window, cx: &mut App, words: &str| {
+                view.update(cx, |view, cx| {
+                    view.ask.field.update(cx, |field, cx| {
+                        field.clear(window, cx);
+                        field.type_text(words, window, cx);
+                    })
+                });
+                drawn(window, cx)
+            };
+            let one = write(window, cx, "short");
+            assert!((one["chat-ask-9-other"][3] - rest["chat-ask-9-0"][3]).abs() <= 0.5, "a line of words is the height of a row: {:?}", one["chat-ask-9-other"]);
+            let wraps = write(window, cx, &"word ".repeat(70));
+            assert!(wraps["chat-ask-9-other"][3] > one["chat-ask-9-other"][3] + 12.0, "words that do not fit in a line make another: {:?}", wraps["chat-ask-9-other"]);
+            let lines = write(window, cx, &"line\n".repeat(4).trim_end().to_string());
+            assert!(lines["chat-ask-9-other"][3] > one["chat-ask-9-other"][3] + 30.0, "four lines are taller than one: {:?}", lines["chat-ask-9-other"]);
+            // A few lines and no more: a long text scrolls in the row.
+            let many = write(window, cx, &"line\n".repeat(12).trim_end().to_string());
+            let most = write(window, cx, &"line\n".repeat(40).trim_end().to_string());
+            assert!(many["chat-ask-9-other"][3] >= lines["chat-ask-9-other"][3], "more lines are not shorter");
+            assert!((most["chat-ask-9-other"][3] - many["chat-ask-9-other"][3]).abs() <= 0.5, "past a few lines it stays: {:?} {:?}", many["chat-ask-9-other"], most["chat-ask-9-other"]);
+            assert!(most["chat-ask-9-other"][3] <= 6.0 * 20.0 + 16.0, "it is a few lines, not the card's height: {:?}", most["chat-ask-9-other"]);
+            // The rows above it are as they were, and its own box is not larger than the card.
+            for name in ["chat-ask-9-0", "chat-ask-9-1", "chat-ask-9-3"] {
+                assert!((most[name][3] - rest[name][3]).abs() <= 0.5, "{name} stays as high as it was");
+            }
+            assert!(most["chat-ask-9-other"][1] + most["chat-ask-9-other"][3] <= most["chat-ask-9"][1] + most["chat-ask-9"][3], "the row is in the card");
+            // Emptied, it is one line again.
+            let again = write(window, cx, "");
+            assert!((again["chat-ask-9-other"][3] - rest["chat-ask-9-0"][3]).abs() <= 0.5, "{:?}", again["chat-ask-9-other"]);
+        })
+        .unwrap();
+    }
+
+    /// What the field and the text area tell of what was done reaches the window when the update that did it is over, so a test that
+    /// looks at what they told does it in the next one.
+    #[gpui_kit::test]
+    fn enter_in_the_row_for_words_sends_them_and_shift_enter_begins_another_line(cx: &mut TestAppContext) {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), four_ways()]);
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+                view.ask_act(Act::Row(4), window, cx);
+            });
+            drawn(window, cx);
+            assert!(view.read(cx).ask.field.read(cx).focus.is_focused(window), "picking the row put the keyboard in its field");
+            // Nothing is written yet: Enter has nothing to send.
+            window.press("enter", cx);
+        })
+        .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            assert!(!view.read(cx).ask.draft.sent, "an empty field sends nothing");
+            window.input("hi", cx);
+            window.press("shift-enter", cx);
+            window.input("y", cx);
+        })
+        .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            assert_eq!(view.read(cx).ask.field.read(cx).text(), "hi\ny", "shift-enter begins a line and does not send");
+            assert!(!view.read(cx).ask.draft.sent);
+            assert!(view.read(cx).ask.draft.other, "writing is the row for words, picked");
+            window.press("enter", cx);
+        })
+        .unwrap();
+        cx.update_window(handle, |_, _, cx| {
+            assert!(view.read(cx).ask.draft.sent, "enter sends what was written");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn several_rows_are_picked_with_a_click_and_a_key_and_a_click_in_the_field_of_a_picked_row_does_not_put_it_back(cx: &mut TestAppContext) {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), which_parts_or_more()]);
+        let picks = |view: &Entity<ChatView>, cx: &App| view.read(cx).ask.draft.picks.clone();
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(700.0), px(760.0)));
+            window.bounds_changed(cx);
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+            });
+            drawn(window, cx);
+            click(window, cx, "chat-ask-8-0");
+            click(window, cx, "chat-ask-8-2");
+            assert_eq!(picks(&view, cx), [0, 2], "a click picks a row, and several may be picked");
+            click(window, cx, "chat-ask-8-0");
+            assert_eq!(picks(&view, cx), [2], "a second click on a picked row puts it back");
+            // A key does the same on the row it names.
+            view.update(cx, |view, cx| window.focus(&view.ask.focus, cx));
+            window.press("b", cx);
+            assert_eq!(picks(&view, cx), [2, 1], "the key of a row picks it");
+            // The row for words is one more of them: a click on it puts the keyboard in its field, which is where the middle of the row is.
+            click(window, cx, "chat-ask-8-other");
+            assert!(view.read(cx).ask.field.read(cx).focus.is_focused(window), "a click on the row for words puts the keyboard in its field");
+            // The field tells the window that it has the keyboard when a frame shows it to an active window (a test window is not one until
+            // its executor runs), and the window then takes the row as picked, with what was picked before it left as it was: said here
+            // as the field says it.
+            view.update(cx, |view, cx| view.ask_typed(true, cx));
+            assert!(view.read(cx).ask.draft.other, "the row for words is picked");
+            assert_eq!(picks(&view, cx), [2, 1], "and several may be picked");
+            drawn(window, cx);
+            // A click in the field, to move the caret, is no second click on the row: it stays picked.
+            click(window, cx, "chat-ask-8-field");
+        })
+        .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            assert!(view.read(cx).ask.draft.other, "a click in the field does not put its row back");
+            assert!(view.read(cx).ask.field.read(cx).focus.is_focused(window), "and the field keeps the keyboard");
+            window.input("ok", cx);
+        })
+        .unwrap();
+        cx.update_window(handle, |_, _, cx| {
+            let (spec, draft, words) = {
+                let view = view.read(cx);
+                let (ask, ix) = view.ask_now(cx).expect("the card is up");
+                (view.ask_spec(&ask, ix, cx), view.ask.draft.clone(), view.ask.field.read(cx).text().to_string())
+            };
+            assert_eq!(draft.reply(&spec, &words), Some(Reply::Many(vec![1, 2], Some("ok".to_string()))), "the rows picked and the words with them");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_question_with_no_rows_is_a_row_for_words_alone_that_has_the_keyboard_and_enter_sends(cx: &mut TestAppContext) {
+        let event = Event::Ask {
+            id: 5,
+            what: AskKind::Question,
+            title: "What is the name of the project?".into(),
+            details: vec![],
+            offers: vec![],
+            shape: chat::Shape { free: Some("Type the name".into()), ..chat::Shape::default() },
+        };
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), event]);
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(700.0), px(760.0)));
+            window.bounds_changed(cx);
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+            });
+            let boxes = drawn(window, cx);
+            assert!(boxes.contains_key("chat-ask-5-field") && boxes.contains_key("chat-ask-5-other"), "the field is drawn: {:?}", boxes.keys().collect::<Vec<_>>());
+            assert!(!boxes.contains_key("chat-ask-5-other-badge"), "a line to write has no letter to pick it by");
+            assert!(!boxes.contains_key("chat-ask-5-0"), "and no rows");
+            // The card came up while the message field had the keyboard and nothing was written: a line to write alone takes it, so that what
+            // is typed next is the answer (the letters of the card's keys have no row to pick here).
+            assert!(view.read(cx).ask.field.read(cx).focus.is_focused(window), "the keyboard is in the line to write");
+            window.input("ab", cx);
+            window.press("enter", cx);
+        })
+        .unwrap();
+        cx.update_window(handle, |_, _, cx| {
+            assert_eq!(view.read(cx).ask.field.read(cx).text(), "ab");
+            assert!(view.read(cx).ask.draft.sent, "enter sends the words");
         })
         .unwrap();
     }
