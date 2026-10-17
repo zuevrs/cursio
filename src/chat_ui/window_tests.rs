@@ -1113,8 +1113,11 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                 window.bounds_changed(cx);
                 view.update(cx, |view, cx| {
                     view.set_theme(Theme::new(appearance), cx);
-                    // Open the run of work at index 1 so the timeline items inside it are laid out.
+                    // Open the run of work at index 1 so the timeline items inside it are laid out. While a turn is at work the end of the
+                    // list rests above the card with room under it, which takes the start of this short conversation out of sight at the
+                    // narrow widths: the test is of what the rows measure, so it stands at the beginning.
                     view.folds.insert(1, true);
+                    view.list.update(cx, |list, cx| list.scroll_to_item(0, cx));
                     cx.notify();
                 });
                 window.render_frame(cx);
