@@ -1479,9 +1479,10 @@ mod tests {
     fn the_pill_of_tools_names_what_the_level_gives() {
         use crate::config::ChatTools;
         assert_eq!(tools_words(ChatTools::None), None, "no tools, no pill");
-        assert_eq!(tools_words(ChatTools::Read).as_deref(), Some("panes, browser, project (read only)"));
-        assert_eq!(tools_words(ChatTools::Panes).as_deref(), Some("panes, browser, project"));
-        assert_eq!(tools_words(ChatTools::All).as_deref(), Some("panes, browser, screen, project, publish"));
+        // The tools of a plugin come with every level that has tools at all (read only: the ones the plugin says only read).
+        assert_eq!(tools_words(ChatTools::Read).as_deref(), Some("panes, browser, project, plugins (read only)"));
+        assert_eq!(tools_words(ChatTools::Panes).as_deref(), Some("panes, browser, project, plugins"));
+        assert_eq!(tools_words(ChatTools::All).as_deref(), Some("panes, browser, screen, project, publish, plugins"));
     }
 
     #[test]
