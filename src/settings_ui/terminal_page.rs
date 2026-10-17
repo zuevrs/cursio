@@ -155,6 +155,7 @@ impl SettingsView {
         let at_once = self.switch("history-at-once", config.terminal.history_at_once, Pick::HistoryAtOnce, cx);
         let notify_commands = self.switch("notify-commands", config.terminal.notify_commands, Pick::NotifyCommands, cx);
         let kept = self.switch("scrollback-saved", config.terminal.scrollback_saved > 0, Pick::ScrollbackSaved, cx);
+        let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
         let now = config.terminal.scrollback;
         let scrollback = self.stepper(
             "scrollback",
@@ -218,6 +219,12 @@ impl SettingsView {
                 "Restores the last 5,000 lines after a restart; off deletes them",
                 "scrollback history save disk persist restore restart crash lines private colours folder only you can read",
                 kept,
+            ),
+            self.row(
+                "Carry on agents after a restart",
+                "Starts each agent back in its session when Cursio reopens",
+                "resume restore restart session carry on continue reboot crash last agents",
+                resume_agents,
             ),
         ])
         .collect()

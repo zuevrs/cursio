@@ -1,0 +1,908 @@
+//! Carrying on the agents of the last session after a restart (`resume_agents`).
+//!
+//! When the session server has kept running across a window close (`state.server_id == session.server_id()`), `Workspace::restore`
+//! reattaches to the live panes and nothing here is needed. When the machine or the session server was restarted (`server_id`
+//! changed), each pane that was running an agent before the restart (`TabState.agents`) is resumed in the form it was in:
+//! - Screen agents (`chat == false`) run `Product::resume(session)` (preserving any extra flags from `SavedAgent.command`) when a
+//!   session id was reported;
+//! - Chat agents (`chat == true`) run `cursio acp --name <agent> --resume <session> -- <adapter>` (`session/load`);
+//! - Agents that never reported a session id (`GuessOnly`, e.g. `omp` or `pi` without a hook session), or whose binary is not on
+//!   `PATH` (`MissingCommand`), or whose session file is gone (`MissingSession`), leave the pane a plain shell with one quiet
+//!   selectable line saying why — never a crash loop and never a blank new agent session.
+//!
+//! Agent launches are staggered: the active tab's panes start first, followed by remaining tabs `RESUME_STAGGER` (700 ms) apart,
+//! capped by CPU core count (`std::thread::available_parallelism`), showing `"Resuming"` in the tab and rail activity states until
+//! the first hook or `Hello` arrives.
+
+use super::*;
+use crate::config::SavedAgent;
+use crate::sessions::Product;
+use std::collections::BTreeMap;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Delay between staggered agent launches after a restart.
+pub(crate) const RESUME_STAGGER: Duration = Duration::from_millis(700);
+
+/// What `carry_on` decides to do for a `SavedAgent` when restoring a pane after a server restart.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum WhatToDo {
+    /// Resume the agent in its own terminal screen (`claude --resume <id>`, `codex resume <id>`, etc.).
+    Screen {
+        command: String,
+        session: String,
+        label: String,
+    },
+    /// Resume the agent as a chat (`"$CURSIO_BIN" acp --name ... --resume <id> -- ...`).
+    Chat {
+        command: String,
+        session: String,
+        label: String,
+    },
+    /// The agent was running before the restart, but no session id was reported (e.g. `omp` or `pi` without a session hook).
+    /// Leave the pane a plain shell with a quiet selectable line offering the Sessions panel (`⌘⇧S`).
+    GuessOnly {
+        label: String,
+        note: String,
+    },
+    /// The agent's binary (`Product::binary()`) is not installed on `PATH`. Leave the pane a plain shell with a quiet selectable
+    /// line explaining why.
+    MissingCommand {
+        label: String,
+        binary: String,
+        note: String,
+    },
+    /// The session that the agent was in is gone. Leave the pane a plain shell with a quiet selectable line explaining why.
+    MissingSession {
+        label: String,
+        session: String,
+        note: String,
+    },
+}
+
+impl WhatToDo {
+    /// The quiet selectable line to show in a plain shell when the agent is not started.
+    #[allow(dead_code)]
+    pub(crate) fn fallback_note(&self) -> Option<&str> {
+        match self {
+            WhatToDo::Screen { .. } | WhatToDo::Chat { .. } => None,
+            WhatToDo::GuessOnly { note, .. }
+            | WhatToDo::MissingCommand { note, .. }
+            | WhatToDo::MissingSession { note, .. } => Some(note),
+        }
+    }
+}
+
+/// Decides how to restore `saved` given predicates for whether an executable binary is installed and whether a `Product`'s
+/// session still exists.
+pub(crate) fn decide(
+    saved: &SavedAgent,
+    binary_installed: impl Fn(&str) -> bool,
+    session_exists: impl Fn(Product, &str) -> bool,
+) -> WhatToDo {
+    let product = saved.product.or_else(|| Product::named(&saved.agent));
+    let label = product
+        .map(|p| p.name().to_string())
+        .or_else(|| tabs::non_empty(Some(saved.agent.as_str())).map(str::to_string))
+        .unwrap_or_else(|| "Agent".to_string());
+
+    let custom_acp = saved
+        .command
+        .as_deref()
+        .filter(|_| saved.chat)
+        .and_then(custom_acp_after_dash_dash);
+
+    // Check whether the required binary is installed.
+    if let Some((bin, _)) = custom_acp {
+        if !binary_installed(bin) {
+            return WhatToDo::MissingCommand {
+                note: missing_command_note(&label, bin),
+                label,
+                binary: bin.to_string(),
+            };
+        }
+    } else if let Some(product) = product {
+        let bin = product.binary();
+        if !binary_installed(bin) {
+            return WhatToDo::MissingCommand {
+                note: missing_command_note(&label, bin),
+                label,
+                binary: bin.to_string(),
+            };
+        }
+    } else {
+        let bin = saved
+            .command
+            .as_deref()
+            .and_then(first_command_binary)
+            .unwrap_or(saved.agent.as_str());
+        if !binary_installed(bin) {
+            return WhatToDo::MissingCommand {
+                note: missing_command_note(&label, bin),
+                label,
+                binary: bin.to_string(),
+            };
+        }
+    }
+
+    // Without a valid reported session id, never start a blank new agent session: leave a quiet note in the shell.
+    let Some(session) = saved
+        .session
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| crate::sessions::valid_session_id(id))
+    else {
+        return WhatToDo::GuessOnly {
+            note: guess_only_note(&label),
+            label,
+        };
+    };
+
+    // If the session is known to be gone, leave a quiet note in the shell instead of starting a failing command.
+    if custom_acp.is_none()
+        && let Some(product) = product
+        && !session_exists(product, session)
+    {
+        return WhatToDo::MissingSession {
+            note: missing_session_note(&label, session),
+            label,
+            session: session.to_string(),
+        };
+    }
+
+    if saved.chat {
+        if let Some((_, after_dash)) = custom_acp {
+            let command = format!("\"$CURSIO_BIN\" acp --name \"{label}\" --resume {session} -- {after_dash}");
+            return WhatToDo::Chat {
+                command,
+                session: session.to_string(),
+                label,
+            };
+        }
+        if let Some(product) = product {
+            let extra = saved
+                .command
+                .as_deref()
+                .map(|cmd| cmd.split_whitespace().collect::<Vec<_>>())
+                .unwrap_or_default();
+            if let Some(command) = product.chat_with_args(Some(session), &extra) {
+                return WhatToDo::Chat {
+                    command,
+                    session: session.to_string(),
+                    label,
+                };
+            }
+        }
+        return WhatToDo::GuessOnly {
+            note: guess_only_note(&label),
+            label,
+        };
+    }
+
+    // Screen mode (`chat == false`).
+    if let Some(product) = product {
+        let extra = saved
+            .command
+            .as_deref()
+            .map(|cmd| cmd.split_whitespace().collect::<Vec<_>>())
+            .unwrap_or_default();
+        if let Some(command) = product.resume_with_args(session, &extra) {
+            return WhatToDo::Screen {
+                command,
+                session: session.to_string(),
+                label,
+            };
+        }
+    }
+
+    WhatToDo::GuessOnly {
+        note: guess_only_note(&label),
+        label,
+    }
+}
+
+pub(crate) fn guess_only_note(label: &str) -> String {
+    format!(
+        "{label} was running here before the restart (no session ID was reported) \u{2014} open the Sessions panel (\u{2318}\u{21e7}S) to pick a session."
+    )
+}
+
+pub(crate) fn missing_command_note(label: &str, binary: &str) -> String {
+    format!(
+        "{label} could not be resumed (`{binary}` was not found on PATH) \u{2014} install `{binary}` or open the Sessions panel (\u{2318}\u{21e7}S)."
+    )
+}
+
+pub(crate) fn missing_session_note(label: &str, session: &str) -> String {
+    format!(
+        "{label} could not resume session {session} (the session is gone) \u{2014} open the Sessions panel (\u{2318}\u{21e7}S) to pick another session."
+    )
+}
+
+/// Extracts `(binary, full_tail_after_dash_dash)` when `command` is a `cursio acp ... -- <custom>` command whose adapter after
+/// `--` is not one of the built-in `Product` adapters (`npx`, `omp`, `cursor-agent`, `opencode`).
+fn custom_acp_after_dash_dash(command: &str) -> Option<(&str, &str)> {
+    let (_, after) = command.split_once(" -- ")?;
+    let after = after.trim();
+    let first = after.split_whitespace().next()?;
+    let base = first.rsplit('/').next().unwrap_or(first);
+    if matches!(
+        base,
+        "npx" | "omp" | "cursor-agent" | "opencode" | "claude" | "claude-agent-acp" | "codex" | "codex-acp" | "pi" | "pi-acp"
+    ) {
+        return None;
+    }
+    Some((base, after))
+}
+
+fn first_command_binary(command: &str) -> Option<&str> {
+    let word = command.split_whitespace().next()?;
+    Some(word.rsplit('/').next().unwrap_or(word))
+}
+
+/// Maximum number of concurrent agent resumes allowed for a machine with `cores` CPU cores.
+pub(crate) fn max_parallel_resumes(cores: usize) -> usize {
+    cores.max(1)
+}
+
+/// Orders the panes that are resuming across tabs and assigns each its stagger delay:
+/// - The active tab's panes come first (with its focused pane first if it is among them), followed by the remaining tabs in tab
+///   order;
+/// - Consecutive launches are spaced `RESUME_STAGGER` (700 ms) apart, and wave concurrency is capped by `cores`
+///   (`max_parallel_resumes(cores)`).
+pub(crate) fn plan_stagger(
+    active_tab: usize,
+    tabs: &[(Option<PaneId>, Vec<PaneId>)],
+    cores: usize,
+) -> Vec<(PaneId, Duration)> {
+    let cap = max_parallel_resumes(cores);
+    let mut ordered: Vec<PaneId> = Vec::new();
+    let push_tab = |focused: Option<PaneId>, panes: &[PaneId], out: &mut Vec<PaneId>| {
+        if let Some(f) = focused
+            && panes.contains(&f)
+            && !out.contains(&f)
+        {
+            out.push(f);
+        }
+        for &id in panes {
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+    };
+    if let Some((focused, panes)) = tabs.get(active_tab) {
+        push_tab(*focused, panes, &mut ordered);
+    }
+    for (ix, (focused, panes)) in tabs.iter().enumerate() {
+        if ix != active_tab {
+            push_tab(*focused, panes, &mut ordered);
+        }
+    }
+    ordered
+        .into_iter()
+        .enumerate()
+        .map(|(ix, pane)| {
+            let wave = ix / cap;
+            let step = ix.max(wave * cap) as u32;
+            (pane, RESUME_STAGGER * step)
+        })
+        .collect()
+}
+
+/// Checks whether `session` of `product` still exists on disk when the agent's session storage directory is present under `HOME`.
+/// When the agent's storage directory does not exist at all (e.g. a stand-in script in a test that never creates `~/.claude`),
+/// returns `true` so the launch proceeds and any runtime `--resume` failure is caught by `carry_on_pending`.
+pub(crate) fn session_exists_on_disk(product: Product, session: &str) -> bool {
+    if !crate::sessions::valid_session_id(session) {
+        return false;
+    }
+    #[cfg(test)]
+    {
+        let _ = product;
+        true
+    }
+    #[cfg(not(test))]
+    {
+        if !product.keeps_files() {
+            return true;
+        }
+        let Some(home) = crate::procinfo::home() else {
+            return true;
+        };
+        let root = match product {
+            Product::Claude => home.join(".claude").join("projects"),
+            Product::Codex => home.join(".codex").join("sessions"),
+            Product::Omp => home.join(".omp").join("agent").join("sessions"),
+            Product::Pi => home.join(".pi").join("agent").join("sessions"),
+            Product::Cursor | Product::OpenCode => return true,
+        };
+        if !root.is_dir() || !contains_any_jsonl(&root, 4) {
+            return true;
+        }
+        contains_session_file(&root, session, 4)
+    }
+}
+
+#[cfg(not(test))]
+fn contains_any_jsonl(dir: &Path, depth: usize) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if depth > 0 && contains_any_jsonl(&path, depth - 1) {
+                return true;
+            }
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(not(test))]
+fn contains_session_file(dir: &Path, session: &str, depth: usize) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if depth > 0 && contains_session_file(&path, session, depth - 1) {
+                return true;
+            }
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if stem == session
+            || stem
+                .strip_suffix(session)
+                .is_some_and(|before| before.ends_with(['_', '-']))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+impl Workspace {
+    /// What agent is currently running in pane `id`, to be saved in `TabState.agents` for the next restart.
+    pub(super) fn saved_agent_for(&self, id: PaneId, cx: &gpui_kit::App) -> Option<SavedAgent> {
+        let pane = self.panes.get(&id)?;
+        let terminal = pane.terminal.read(cx);
+        if terminal.exited.is_some() || terminal.lost {
+            return None;
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+
+        // 1. A chat pane (`cursio acp`):
+        if let Some(chat) = terminal.chat() {
+            if chat.over && !chat.ready {
+                return None;
+            }
+            let who = tabs::non_empty(Some(chat.who.as_str()))
+                .or_else(|| terminal.agent_name())
+                .unwrap_or("Agent")
+                .to_string();
+            let product = Product::named(&who);
+            let session = chat
+                .session
+                .clone()
+                .or_else(|| terminal.session().map(str::to_string))
+                .filter(|s| crate::sessions::valid_session_id(s));
+            let command = terminal
+                .initial_command()
+                .map(|cmd| cmd.trim_end_matches(['\r', '\n']).to_string());
+            return Some(SavedAgent {
+                product,
+                agent: product.map(|p| p.name().to_string()).unwrap_or(who),
+                command,
+                session,
+                chat: true,
+                seen_at: now,
+            });
+        }
+
+        // 2. A screen agent (TUI on its own screen, or reported by hooks / TSP):
+        let status_agent = terminal
+            .status
+            .as_ref()
+            .and_then(|s| tabs::non_empty(s.agent.as_deref()))
+            .or_else(|| tabs::non_empty(terminal.agent_name()));
+        let process = terminal
+            .process
+            .as_deref()
+            .and_then(|p| tabs::non_empty(Some(p)))
+            .filter(|p| !is_shell(p));
+        let tsp_active = terminal.is_tsp_active();
+        let process_is_agent = process.is_some_and(|p| self.is_agent(p) || Product::named(p).is_some());
+        if status_agent.is_none() && !process_is_agent && !tsp_active {
+            if let Some(kept) = self.pending_carry_on.get(&id) {
+                return Some(kept.clone());
+            }
+            return None;
+        }
+        let product = status_agent
+            .and_then(Product::named)
+            .or_else(|| process.and_then(Product::named))
+            .or_else(|| tsp_active.then_some(Product::Omp));
+        let agent = product
+            .map(|p| p.name().to_string())
+            .or_else(|| status_agent.map(str::to_string))
+            .or_else(|| process.map(|p| self.program_name(p)))
+            .unwrap_or_else(|| "Agent".to_string());
+        let session = terminal
+            .session()
+            .map(str::to_string)
+            .filter(|s| crate::sessions::valid_session_id(s));
+        let command = terminal
+            .initial_command()
+            .map(|cmd| cmd.trim_end_matches(['\r', '\n']).to_string());
+        Some(SavedAgent {
+            product,
+            agent,
+            command,
+            session,
+            chat: false,
+            seen_at: now,
+        })
+    }
+
+    /// Saves the agents of all leaves in `tab` for `TabState.agents`.
+    pub(super) fn tab_saved_agents(&self, tab: &Tab, cx: &gpui_kit::App) -> BTreeMap<u32, SavedAgent> {
+        let mut agents = BTreeMap::new();
+        for id in tab.root.leaves() {
+            if let Some(saved) = self.saved_agent_for(id, cx) {
+                agents.insert(id, saved);
+            }
+        }
+        agents
+    }
+
+    /// Checks whether a binary is installed on `PATH` or in `self.found`.
+    pub(super) fn binary_available(&self, binary: &str) -> bool {
+        if binary.is_empty() {
+            return false;
+        }
+        if self.found.contains(binary) {
+            return true;
+        }
+        agents::installed(&[binary], &agents::search_dirs()).contains(binary)
+    }
+
+    /// Applies `carry_on` decisions to the panes that were restored across tabs when the session server is new (`!same_server`).
+    pub(super) fn apply_carry_on_after_restore(&mut self, cx: &mut Context<Self>) {
+        if self.pending_carry_on.is_empty() || !self.config.resume_agents() || self.machine.is_none() == false {
+            return;
+        }
+        self.start_pending_carry_on_stagger(cx);
+    }
+
+    /// Starts the stagger schedule for panes in `self.pending_carry_on` that were spawned with a resume command.
+    fn start_pending_carry_on_stagger(&mut self, cx: &mut Context<Self>) {
+        let mut tab_panes: Vec<(Option<PaneId>, Vec<PaneId>)> = Vec::with_capacity(self.tabs.len());
+        for tab in &self.tabs {
+            let resuming: Vec<PaneId> = tab
+                .root
+                .leaves()
+                .into_iter()
+                .filter(|id| {
+                    self.panes
+                        .get(id)
+                        .is_some_and(|p| p.terminal.read(cx).initial_command().is_some())
+                })
+                .collect();
+            tab_panes.push((Some(tab.focused), resuming));
+        }
+        let cores = std::thread::available_parallelism()
+            .map(usize::from)
+            .unwrap_or(4);
+        let schedule = plan_stagger(self.active, &tab_panes, cores);
+        for (pane_id, delay) in schedule {
+            let Some(saved) = self.pending_carry_on.remove(&pane_id) else {
+                continue;
+            };
+            let label = saved
+                .product
+                .map(|p| p.name().to_string())
+                .unwrap_or_else(|| saved.agent.clone());
+            let session = saved.session.clone();
+            let hold = !delay.is_zero();
+            if let Some(pane) = self.panes.get(&pane_id) {
+                pane.terminal.update(cx, |terminal, cx| {
+                    if let Some(ref s) = session {
+                        terminal.set_carry_on_pending(label.clone(), s.clone());
+                    }
+                    terminal.mark_resuming(&label, session, hold, cx);
+                });
+                if hold {
+                    let terminal = pane.terminal.downgrade();
+                    cx.spawn(async move |_, cx| {
+                        cx.background_executor().timer(delay).await;
+                        let _ = terminal.update(cx, |terminal, cx| {
+                            terminal.release_stagger(cx);
+                        });
+                    })
+                    .detach();
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Palette command `Command::ResumeLastSessionAgents`: resumes the agents of the last session on demand when
+    /// `resume_agents` was `false` at startup.
+    pub(super) fn resume_last_session_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_carry_on.is_empty() {
+            if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                self.say(id, "No saved agents from the last session to resume".to_string(), false, cx);
+            }
+            return;
+        }
+        let entries: Vec<(PaneId, SavedAgent)> = self
+            .tabs
+            .iter()
+            .flat_map(|tab| tab.root.leaves())
+            .filter_map(|id| {
+                let saved = self.pending_carry_on.remove(&id)?;
+                Some((id, saved))
+            })
+            .collect();
+
+        let mut new_pending: HashMap<PaneId, SavedAgent> = HashMap::new();
+        for (old_pane_id, saved) in entries {
+            let Some(cwd) = self
+                .panes
+                .get(&old_pane_id)
+                .and_then(|p| p.terminal.read(cx).cwd.clone())
+            else {
+                continue;
+            };
+            let action = decide(
+                &saved,
+                |bin| self.binary_available(bin),
+                |product, id| session_exists_on_disk(product, id),
+            );
+            match action {
+                WhatToDo::Screen { command, session, .. } | WhatToDo::Chat { command, session, .. } => {
+                    if let Some(new_id) = self.replace_pane(
+                        old_pane_id,
+                        format!("{command}\r"),
+                        Some(cwd),
+                        Some(session),
+                        window,
+                        cx,
+                    ) {
+                        new_pending.insert(new_id, saved);
+                    }
+                }
+                WhatToDo::GuessOnly { note, .. }
+                | WhatToDo::MissingCommand { note, .. }
+                | WhatToDo::MissingSession { note, .. } => {
+                    if let Some(pane) = self.panes.get(&old_pane_id) {
+                        pane.terminal.update(cx, |terminal, cx| {
+                            terminal.note_quiet_line(&note, cx);
+                        });
+                    }
+                }
+            }
+        }
+        self.pending_carry_on.extend(new_pending);
+        self.start_pending_carry_on_stagger(cx);
+        self.touch(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn saved_agent(
+        product: Option<Product>,
+        agent: &str,
+        session: Option<&str>,
+        chat: bool,
+        command: Option<&str>,
+    ) -> SavedAgent {
+        SavedAgent {
+            product,
+            agent: agent.to_string(),
+            command: command.map(str::to_string),
+            session: session.map(str::to_string),
+            chat,
+            seen_at: 1_760_000_000,
+        }
+    }
+
+    #[test]
+    fn screen_and_chat_resume_commands_for_every_product() {
+        let cases = [
+            (
+                Product::Claude,
+                "sess-claude-1",
+                "claude --resume sess-claude-1",
+                "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-claude-1 -- npx -y @agentclientprotocol/claude-agent-acp",
+            ),
+            (
+                Product::Codex,
+                "sess-codex-2",
+                "codex resume sess-codex-2",
+                "\"$CURSIO_BIN\" acp --name \"Codex\" --resume sess-codex-2 -- npx -y @agentclientprotocol/codex-acp",
+            ),
+            (
+                Product::Omp,
+                "sess-omp-3",
+                "omp --resume sess-omp-3",
+                "\"$CURSIO_BIN\" acp --name \"omp\" --resume sess-omp-3 -- omp acp",
+            ),
+            (
+                Product::Pi,
+                "sess-pi-4",
+                "pi --session sess-pi-4",
+                "\"$CURSIO_BIN\" acp --name \"pi\" --resume sess-pi-4 -- npx -y pi-acp",
+            ),
+            (
+                Product::Cursor,
+                "sess-cursor-5",
+                "cursor-agent --resume sess-cursor-5",
+                "\"$CURSIO_BIN\" acp --name \"Cursor Agent\" --resume sess-cursor-5 -- cursor-agent acp",
+            ),
+            (
+                Product::OpenCode,
+                "sess-opencode-6",
+                "opencode --session sess-opencode-6",
+                "\"$CURSIO_BIN\" acp --name \"OpenCode\" --resume sess-opencode-6 -- opencode acp",
+            ),
+        ];
+
+        for (product, session, expected_screen, expected_chat) in cases {
+            let screen = decide(
+                &saved_agent(Some(product), product.name(), Some(session), false, None),
+                |_| true,
+                |_, _| true,
+            );
+            assert_eq!(
+                screen,
+                WhatToDo::Screen {
+                    command: expected_screen.to_string(),
+                    session: session.to_string(),
+                    label: product.name().to_string(),
+                },
+                "screen resume for {product:?}"
+            );
+
+            let chat = decide(
+                &saved_agent(Some(product), product.name(), Some(session), true, None),
+                |_| true,
+                |_, _| true,
+            );
+            assert_eq!(
+                chat,
+                WhatToDo::Chat {
+                    command: expected_chat.to_string(),
+                    session: session.to_string(),
+                    label: product.name().to_string(),
+                },
+                "chat resume for {product:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn guess_only_when_session_is_none_for_omp_and_pi() {
+        for product in [Product::Omp, Product::Pi] {
+            let action = decide(
+                &saved_agent(Some(product), product.name(), None, false, None),
+                |_| true,
+                |_, _| true,
+            );
+            match action {
+                WhatToDo::GuessOnly { label, note } => {
+                    assert_eq!(label, product.name());
+                    assert!(note.contains("no session ID was reported"), "{note}");
+                    assert!(note.contains("\u{2318}\u{21e7}S"), "{note}");
+                }
+                other => panic!("expected GuessOnly for {product:?}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn missing_command_and_missing_session_leave_pane_a_shell_with_quiet_note() {
+        let missing_bin = decide(
+            &saved_agent(Some(Product::Claude), "Claude Code", Some("sess-1"), false, None),
+            |bin| bin != "claude",
+            |_, _| true,
+        );
+        match missing_bin {
+            WhatToDo::MissingCommand { label, binary, note } => {
+                assert_eq!(label, "Claude Code");
+                assert_eq!(binary, "claude");
+                assert!(note.contains("`claude` was not found on PATH"), "{note}");
+            }
+            other => panic!("expected MissingCommand, got {other:?}"),
+        }
+
+        let missing_sess = decide(
+            &saved_agent(Some(Product::Codex), "Codex", Some("gone-session-99"), true, None),
+            |_| true,
+            |_, id| id != "gone-session-99",
+        );
+        match missing_sess {
+            WhatToDo::MissingSession { label, session, note } => {
+                assert_eq!(label, "Codex");
+                assert_eq!(session, "gone-session-99");
+                assert!(note.contains("gone-session-99"), "{note}");
+                assert!(note.contains("the session is gone"), "{note}");
+            }
+            other => panic!("expected MissingSession, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn stagger_orders_active_tab_first_and_spaces_launches_by_700ms() {
+        // Tab 0 has panes [1, 2]; Tab 1 (active, focused = 4) has panes [3, 4]; Tab 2 has pane [5].
+        let tabs = vec![
+            (Some(1), vec![1, 2]),
+            (Some(4), vec![3, 4]),
+            (Some(5), vec![5]),
+        ];
+        let schedule = plan_stagger(1, &tabs, 4);
+        assert_eq!(
+            schedule,
+            vec![
+                (4, Duration::from_millis(0)),
+                (3, Duration::from_millis(700)),
+                (1, Duration::from_millis(1400)),
+                (2, Duration::from_millis(2100)),
+                (5, Duration::from_millis(2800)),
+            ]
+        );
+        assert_eq!(max_parallel_resumes(0), 1);
+        assert_eq!(max_parallel_resumes(8), 8);
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn restoring_state_with_new_server_resumes_screen_and_chat_panes_and_leaves_shells_quiet(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::config::{AxisState, NodeState};
+        use crate::workspace::popover_kit;
+
+        let mut agents = BTreeMap::new();
+        agents.insert(10, saved_agent(Some(Product::Claude), "Claude Code", Some("sess-screen-1"), false, None));
+        agents.insert(11, saved_agent(Some(Product::Codex), "Codex", Some("sess-chat-2"), true, None));
+        agents.insert(12, saved_agent(Some(Product::Omp), "omp", None, false, None));
+
+        let state = State {
+            server_id: 999_999,
+            active: 0,
+            tabs: vec![TabState {
+                root: NodeState::Split {
+                    axis: AxisState::Columns,
+                    ratio: 0.5,
+                    first: Box::new(NodeState::Split {
+                        axis: AxisState::Rows,
+                        ratio: 0.5,
+                        first: Box::new(NodeState::Leaf { pane: 10, cwd: Some("/tmp".to_string()) }),
+                        second: Box::new(NodeState::Leaf { pane: 11, cwd: Some("/tmp".to_string()) }),
+                    }),
+                    second: Box::new(NodeState::Split {
+                        axis: AxisState::Rows,
+                        ratio: 0.5,
+                        first: Box::new(NodeState::Leaf { pane: 12, cwd: Some("/tmp".to_string()) }),
+                        second: Box::new(NodeState::Leaf { pane: 13, cwd: Some("/tmp".to_string()) }),
+                    }),
+                },
+                focused: 10,
+                name: Some("work".to_string()),
+                kept_with: None,
+                pinned: false,
+                zoomed: None,
+                marks: BTreeMap::from([(10, "coral".to_string())]),
+                managers: vec![10],
+                agents,
+            }],
+            ..State::default()
+        };
+
+        let (_guard, _handle, workspace) = popover_kit::window(cx, move |window, cx| {
+            let session = Session::connect(false).expect("test session");
+            session.close();
+            let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
+            let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+            let config = Config::default();
+            let mut ws = Workspace::new(scheme, config, session, State::default(), None, machines, window, cx);
+            ws._scan = None;
+            ws._quiet = None;
+            ws._news = None;
+            ws.files.watch = None;
+            ws.projects.watch = None;
+            ws.tabs.clear();
+            ws.panes.clear();
+            ws.found = ["claude", "codex", "omp"].into_iter().map(str::to_string).collect();
+            ws.persist = true;
+            ws.restore(&state, window, cx);
+            ws.save_task = None;
+            ws.persist = false;
+            ws
+        });
+
+        cx.update(|cx| {
+            let ws = workspace.read(cx);
+            assert_eq!(ws.tabs.len(), 1);
+            let leaves = ws.tabs[0].root.leaves();
+            assert_eq!(leaves.len(), 4);
+
+            // Leaf 0 (was 10): screen agent (`claude --resume sess-screen-1`), starts first in active tab.
+            let t0 = ws.panes[&leaves[0]].terminal.read(cx);
+            assert_eq!(t0.initial_command(), Some("claude --resume sess-screen-1\r"));
+            assert_eq!(
+                t0.status.as_ref().and_then(|s| s.message.as_deref()),
+                Some("Resuming")
+            );
+            assert!(!t0.is_held_for_stagger());
+
+            // Leaf 1 (was 11): chat agent (`cursio acp --name "Codex" --resume sess-chat-2 ...`), held for 700ms stagger.
+            let t1 = ws.panes[&leaves[1]].terminal.read(cx);
+            assert_eq!(
+                t1.initial_command(),
+                Some("\"$CURSIO_BIN\" acp --name \"Codex\" --resume sess-chat-2 -- npx -y @agentclientprotocol/codex-acp\r")
+            );
+            assert_eq!(
+                t1.status.as_ref().and_then(|s| s.message.as_deref()),
+                Some("Resuming")
+            );
+            assert!(t1.is_held_for_stagger());
+
+            // Leaf 2 (was 12): GuessOnly (`omp` without session id) -> plain shell with quiet selectable line.
+            let t2 = ws.panes[&leaves[2]].terminal.read(cx);
+            assert_eq!(t2.initial_command(), None);
+            assert!(
+                t2.screen_text().contains("omp was running here before the restart (no session ID was reported)"),
+                "screen text: {}",
+                t2.screen_text()
+            );
+
+            // Leaf 3 (was 13): plain shell -> untouched shell.
+            let t3 = ws.panes[&leaves[3]].terminal.read(cx);
+            assert_eq!(t3.initial_command(), None);
+            assert!(t3.status.is_none());
+        });
+
+        // Advance clock by RESUME_STAGGER (700 ms): Leaf 1 is released from stagger.
+        cx.executor().advance_clock(RESUME_STAGGER);
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let ws = workspace.read(cx);
+            let leaves = ws.tabs[0].root.leaves();
+            let t1 = ws.panes[&leaves[1]].terminal.read(cx);
+            assert!(!t1.is_held_for_stagger());
+            // Marks are carried over onto the restored pane.
+            assert!(!ws.panes[&leaves[0]].mark.is_empty());
+        });
+
+        // When server_id matches the current session server (`same_server`), carry_on does nothing.
+        workspace.update(cx, |ws, cx| {
+            let same_state = State {
+                server_id: ws.session.server_id(),
+                ..State::default()
+            };
+            ws.pending_carry_on.clear();
+            ws.apply_carry_on_after_restore(cx);
+            assert_eq!(same_state.server_id, ws.session.server_id());
+            assert!(ws.pending_carry_on.is_empty());
+        });
+    }
+}

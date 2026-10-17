@@ -322,6 +322,9 @@ pub struct TerminalConfig {
     /// How many lines of each pane the session server keeps on disk (the history and the screen, with their styles), so
     /// that a pane that ended with the server is shown as it was in the pane that replaces it. 0 keeps nothing.
     pub scrollback_saved: usize,
+    /// Optional `[terminal] resume_agents` alias for top-level `resume_agents`.
+    #[serde(default)]
+    pub resume_agents: Option<bool>,
 }
 
 impl Default for TerminalConfig {
@@ -340,6 +343,7 @@ impl Default for TerminalConfig {
             transient_prompts: false,
             notify_commands: false,
             scrollback_saved: crate::scrollsave::DEFAULT_LINES,
+            resume_agents: None,
         }
     }
 }
@@ -1412,6 +1416,8 @@ pub struct Config {
     /// Per-plugin configuration (`[plugin.<id>]`).
     #[serde(default)]
     pub plugin: std::collections::BTreeMap<String, PluginEntryConfig>,
+    /// Whether agents that were running in the panes are resumed in their sessions when Cursio opens with a new session server.
+    pub resume_agents: bool,
 }
 
 #[allow(clippy::derivable_impls)]
@@ -1469,11 +1475,17 @@ impl Default for Config {
             quick_entry: QuickEntryConfig::default(),
             plugins: PluginsConfig::default(),
             plugin: std::collections::BTreeMap::new(),
+            resume_agents: true,
         }
     }
 }
 
 impl Config {
+    /// Whether agents that were running in the panes are resumed in their sessions when Cursio opens with a new session server.
+    pub fn resume_agents(&self) -> bool {
+        self.terminal.resume_agents.unwrap_or(self.resume_agents)
+    }
+
     /// Whether a chat keeps a checkpoint of the project at each turn, within the limits: unless the config says no.
     pub fn checkpoints_in_chats(&self) -> bool {
         self.checkpoints != Some(false)
@@ -2231,6 +2243,35 @@ pub struct TabState {
     /// the pane when a new server has to make it again. Written as `managers`; a layout from before has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub managers: Vec<u32>,
+    /// The agents that were running in the tab's panes (`PaneId.0` -> `SavedAgent`), so that a new session server can
+    /// carry each on where it was.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub agents: std::collections::BTreeMap<u32, SavedAgent>,
+}
+
+/// What an agent pane had in it when the layout was saved, so that a new session server after a restart or a crash can
+/// carry the agent on in the same pane (`workspace/carry_on`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SavedAgent {
+    /// The known product when the agent is one of Cursio's six (`Claude`, `Codex`, `Omp`, `Pi`, `Cursor`, `OpenCode`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product: Option<crate::sessions::Product>,
+    /// The product's key (`claude`) or the chat agent's name (`Fake ACP`).
+    pub agent: String,
+    /// The command that starts a chat pane (`cursio acp ...`), when it is a chat or a custom ACP agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// The session identifier, kept only when the program told it (through `cursio hooks`, the chat's `Hello`, or
+    /// `--resume` when the pane was started to resume a known session): never a guess from which file in the folder is newest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// Whether the pane is a chat (`true`) or an agent in its own terminal screen (`false`).
+    #[serde(default)]
+    pub chat: bool,
+    /// When the agent was last seen in the pane, in seconds since the Unix epoch.
+    #[serde(default)]
+    pub seen_at: u64,
 }
 
 /// A tab that was closed, kept so that "Reopen Closed Tab" can bring one like it back: where it was, what it was
@@ -3371,6 +3412,7 @@ mod tests {
                 marks: [(1, "coral:rocket".to_string()), (2, "sky".to_string())].into(),
                 zoomed: Some(2),
                 managers: vec![2],
+                agents: std::collections::BTreeMap::new(),
             }],
             appearance: Some("dark".into()),
             font_size: Some(15.0),
@@ -3759,6 +3801,7 @@ mod tests {
                 pinned: false,
                 zoomed: None,
                 managers: Vec::new(),
+                agents: std::collections::BTreeMap::new(),
             }],
             closed_tabs: vec![ClosedTab {
                 title: "old".into(),
@@ -3791,7 +3834,39 @@ mod tests {
             NodeState::Leaf { cwd, .. } => assert_eq!(cwd.as_deref(), Some(live_copy.to_string_lossy().as_ref())),
             _ => panic!("expected leaf"),
         }
-        assert_eq!(state.closed_tabs[0].cwd.as_deref(), Some(archived_copy.to_string_lossy().as_ref()));
+        assert_eq!(state.closed_tabs[0].cwd.as_ref().map(String::as_str), Some(archived_copy.to_string_lossy().as_ref()));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn saved_agent_round_trips_and_old_state_json_loads_and_resume_agents_defaults_on() {
+        assert!(Config::default().resume_agents());
+        assert!(Config::parse("").unwrap().resume_agents());
+        assert!(!Config::parse("resume_agents = false\n").unwrap().resume_agents());
+        assert!(!Config::parse("[terminal]\nresume_agents = false\n").unwrap().resume_agents());
+
+        // An older state.json without `agents` deserializes with an empty map and omits `agents` when re-serialized.
+        let legacy_json = r#"{"server_id":7,"active":0,"tabs":[{"root":{"leaf":{"pane":1,"cwd":"/tmp"}},"focused":1}]}"#;
+        let legacy: State = serde_json::from_str(legacy_json).expect("legacy state loads");
+        assert!(legacy.tabs[0].agents.is_empty());
+        let reserialized = serde_json::to_string(&legacy).unwrap();
+        assert!(!reserialized.contains("\"agents\""));
+
+        // A TabState with SavedAgent entries round-trips cleanly.
+        let mut state = legacy;
+        state.tabs[0].agents.insert(
+            1,
+            SavedAgent {
+                product: Some(crate::sessions::Product::Claude),
+                agent: "Claude Code".to_string(),
+                command: Some("claude --dangerously-skip-permissions".to_string()),
+                session: Some("sess-123".to_string()),
+                chat: false,
+                seen_at: 1_760_000_000,
+            },
+        );
+        let json = serde_json::to_string(&state).unwrap();
+        let back: State = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.tabs[0].agents, state.tabs[0].agents);
     }
 }
