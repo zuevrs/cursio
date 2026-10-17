@@ -143,9 +143,9 @@ fn recent(history: &[Run], now: i64, most: usize) -> Vec<Recent> {
 /// A line for the tooltip of the bar's button: how many schedules there are, and what the person has not seen of their runs.
 pub(super) fn bar_words(schedules: usize, news: &[Run]) -> String {
     let count = match schedules {
-        0 => "No schedules yet".to_string(),
-        1 => "1 schedule".to_string(),
-        count => format!("{count} schedules"),
+        0 => "No automations yet".to_string(),
+        1 => "1 automation".to_string(),
+        count => format!("{count} automations"),
     };
     let failed = news.iter().filter(|run| went_of(run.status) == Went::Badly).count();
     let asking = news.iter().filter(|run| run.status == Status::NeedsYou).count();
@@ -321,7 +321,7 @@ impl SchedulesView {
             .items_center()
             .gap(px(8.0))
             .child(glyph(assets::CALENDAR_CLOCK, controls::ICON, theme.text_dim))
-            .child(div().flex_1().min_w_0().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Schedules"))
+            .child(div().flex_1().min_w_0().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Automations"))
             .child(probe::named(
                 widgets::button("schedules-pop-settings", "Open in Settings", widgets::Kind::Quiet, theme)
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SchedulesEvent::Settings(None)))),
@@ -348,12 +348,12 @@ impl SchedulesView {
                 .flex()
                 .flex_col()
                 .gap(px(4.0))
-                .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("No schedules yet"))
+                .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("No automations yet"))
                 .child(
                     div()
                         .text_size(px(12.0))
                         .text_color(theme.text_dim)
-                        .child("A schedule starts an agent or a command by itself, at a time or when something happens."),
+                        .child("An automation starts an agent or a command by itself, at a time or when something happens."),
                 )
                 .into_any_element(),
             self.title("Start from a template"),
@@ -510,7 +510,7 @@ impl SchedulesView {
     }
 }
 
-/// "1 schedule", "3 schedules".
+/// "1 automation", "3 automations".
 fn count_schedules(count: usize) -> String {
     format!("{count} {}", if count == 1 { "schedule" } else { "schedules" })
 }
@@ -652,12 +652,12 @@ mod tests {
     #[test]
     fn the_tooltip_of_the_bar_says_how_many_there_are_and_what_has_not_been_seen() {
         let news = |statuses: &[Status]| -> Vec<Run> { statuses.iter().enumerate().map(|(ix, status)| run(ix as u64, "a", *status, 1, Some(2), None)).collect() };
-        assert_eq!(bar_words(0, &[]), "No schedules yet");
-        assert_eq!(bar_words(1, &[]), "1 schedule");
+        assert_eq!(bar_words(0, &[]), "No automations yet");
+        assert_eq!(bar_words(1, &[]), "1 automation");
         assert_eq!(bar_words(3, &news(&[Status::Done, Status::Done])), "3 schedules \u{b7} 2 new");
         assert_eq!(bar_words(3, &news(&[Status::Done, Status::Failed, Status::TimedOut])), "3 schedules \u{b7} 2 failed");
-        assert_eq!(bar_words(2, &news(&[Status::NeedsYou])), "2 schedules \u{b7} 1 needs you");
-        assert_eq!(bar_words(2, &news(&[Status::NeedsYou, Status::NeedsYou, Status::Failed])), "2 schedules \u{b7} 1 failed \u{b7} 2 need you");
+        assert_eq!(bar_words(2, &news(&[Status::NeedsYou])), "2 automations \u{b7} 1 needs you");
+        assert_eq!(bar_words(2, &news(&[Status::NeedsYou, Status::NeedsYou, Status::Failed])), "2 automations \u{b7} 1 failed \u{b7} 2 need you");
     }
     /// The popover in a window of GPUI's test platform, over stand-ins for the history file and for the session server: nothing of this
     /// Mac is read, and no run is started (a real "Run now" asks the standing server of the person's own).

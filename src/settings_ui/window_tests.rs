@@ -470,7 +470,7 @@ fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_a
     drawn(cx, handle);
     click(cx, handle, "schedule-form-save");
     assert_eq!(picked.borrow().len(), 1);
-    assert!(said(cx, &view).contains("note: A schedule called Nightly is there already"));
+    assert!(said(cx, &view).contains("note: An automation called Nightly is there already"));
 
     // Cancel puts the form away with what was typed.
     drawn(cx, handle);
@@ -666,6 +666,36 @@ fn a_page_with_schedules_has_a_strip_of_three_figures_between_the_form_and_the_l
     let open = drawn(cx, handle);
     assert!(open.at("schedule-form").bottom() <= open.at("schedule-glance-active").y, "the form is over the strip");
     assert!(open.at("schedule-form-save").bottom() <= open.at("settings-body").bottom(), "Save is in the first screen");
+}
+
+/// The words of the settings changed (Automation for Schedule, Thread for Chat): a person who types an old word finds the row that
+/// has the new one, and the new word finds it too.
+#[gpui_kit::test]
+fn the_old_word_finds_the_row_that_has_the_new_one_in_the_settings(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &a_schedule());
+    let search = |cx: &mut TestAppContext, text: &str| {
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                view.search.update(cx, |field, cx| field.clear(window, cx));
+                view.type_search(text, window, cx);
+            })
+        })
+        .expect("the window is open");
+        drawn(cx, handle);
+        said(cx, &view)
+    };
+    for (typed, row) in [
+        ("schedule", "schedules/New automation"),
+        ("schedules", "schedules/Automations at a glance"),
+        ("automation", "schedules/New automation"),
+        ("chat", "agents/Thread agents"),
+        ("thread", "agents/Thread agents"),
+        ("chat", "tools/In Cursio's threads"),
+        ("chat", "agents/Add a thread agent"),
+    ] {
+        let seen = search(cx, typed);
+        assert!(seen.contains(row), "{typed:?} must find {row:?}: {seen}");
+    }
 }
 
 #[gpui_kit::test]

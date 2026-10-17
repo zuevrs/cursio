@@ -229,14 +229,18 @@ impl Page {
             Page::Tools => "Tools",
             Page::Computers => "Computers",
             Page::Library => "Library",
-            Page::Schedules => "Schedules",
+            Page::Schedules => "Automations",
             Page::Plugins => "Plugins",
         }
     }
 
-    /// The name that tests know it by.
+    /// The name that tests and scripts know it by: its title, except that the page of the automations keeps the name it had when it was
+    /// called Schedules (the dump says `page: schedules` and the controls are `page-schedules`).
     fn name(self) -> String {
-        self.title().to_lowercase()
+        match self {
+            Page::Schedules => "schedules".to_string(),
+            _ => self.title().to_lowercase(),
+        }
     }
 
     fn next(self, forward: bool) -> Page {
@@ -2363,8 +2367,8 @@ impl SettingsView {
                     None => widgets::Face::Initials(crate::rail::monogram(name)),
                 };
                 let (said, color) = match (on, here) {
-                    (true, false) => ("Opens as a chat, but it is not found on This Mac", theme.warn),
-                    (true, true) => ("Opens as a chat, drawn by Cursio", theme.text_dim),
+                    (true, false) => ("Opens as a thread, but it is not found on This Mac", theme.warn),
+                    (true, true) => ("Opens as a thread, drawn by Cursio", theme.text_dim),
                     (false, _) => ("Opens in the terminal", theme.text_dim),
                 };
                 self.list_row()
@@ -2401,11 +2405,11 @@ impl SettingsView {
             .gap(px(10.0))
             .child(self.block_title(
                 "How they start",
-                "On: Enter starts a chat, Alt-Enter the terminal. Off: the other way round",
+                "On: Enter starts a thread, Alt-Enter the terminal. Off: the other way round",
             ))
             .when(none, |column| {
                 column.child(self.list_card(vec![div().child(
-                    controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No chat agent found on This Mac", &theme)
+                    controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No thread agent found on This Mac", &theme)
                         .icon(assets::BOT)
                         .named("state-acp-none"),
                 )]))
@@ -2899,9 +2903,9 @@ impl SettingsView {
                 tools_set,
             ),
             self.row(
-                "In Cursio's chats",
-                "New chats get them too; a running chat keeps what it began with",
-                "mcp tools chat chats acp give agents panes browser screen",
+                "In Cursio's threads",
+                "New threads get them too; a running thread keeps what it began with",
+                "mcp tools thread threads chat chats acp give agents panes browser screen",
                 self.switch_for(
                     "chat-tools",
                     "chat-tools".to_string(),
@@ -3172,8 +3176,8 @@ impl SettingsView {
         // What the agents are taught about Cursio, and how far they may go in starting agents of their own.
         items.extend(self.teach_items(cx));
         items.push(Item::Block {
-            label: "Chat agents",
-            words: "acp protocol agent client own screen switch cursor gemini copilot goose over",
+            label: "Thread agents",
+            words: "thread threads chat chats acp protocol agent client own screen switch cursor gemini copilot goose over",
             body: self.over_acp(cx).into_any_element(),
         });
         // The agents that can be chatted with, one by one, go with how the ones above start.
@@ -3908,5 +3912,14 @@ mod tests {
                 ("After the group", "", None),
             ]
         );
+    }
+
+    #[test]
+    fn the_page_of_the_automations_keeps_the_name_that_scripts_know_it_by() {
+        assert_eq!(Page::Schedules.title(), "Automations");
+        assert_eq!(Page::Schedules.name(), "schedules");
+        for page in Page::ALL.into_iter().filter(|page| *page != Page::Schedules) {
+            assert_eq!(page.name(), page.title().to_lowercase(), "{}", page.title());
+        }
     }
 }

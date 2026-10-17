@@ -346,7 +346,7 @@ impl SettingsView {
                                     .text_size(px(13.5))
                                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(theme.text)
-                                    .child("Install from a repository or folder"),
+                                    .child("Install from a git repository or folder"),
                             )
                             .child(
                                 div()

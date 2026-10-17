@@ -77,7 +77,7 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
             checkpoints_state(facts.keeps_checkpoints, facts.remote).map(str::to_string),
             None,
         ),
-        line("Schedules", "bar-schedules", MoreDo::Schedules, assets::CALENDAR_CLOCK, true, Some(facts.schedules.clone()), None),
+        line("Automations", "bar-schedules", MoreDo::Schedules, assets::CALENDAR_CLOCK, true, Some(facts.schedules.clone()), None),
         line("Show the Agent the Screen", "point-screen", MoreDo::PointScreen, assets::SCAN, !facts.remote, mac_only(), facts.region_key.clone()),
     ];
     if facts.computers {
@@ -149,7 +149,7 @@ mod tests {
     use super::*;
 
     fn facts() -> MoreFacts {
-        MoreFacts { remote: false, keeps_checkpoints: true, schedules: "2 schedules".to_string(), region_key: None, computers: false }
+        MoreFacts { remote: false, keeps_checkpoints: true, schedules: "2 automations".to_string(), region_key: None, computers: false }
     }
 
     fn keys(lines: &[MoreLine]) -> Vec<&'static str> {

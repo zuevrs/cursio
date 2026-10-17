@@ -167,13 +167,13 @@ impl Draft {
             return Some(format!("The name is the front of the names of its panes: {} characters at most", config::MOST_SCHEDULE_NAME));
         }
         if others.iter().any(|other| config::rig_word(other).to_lowercase() == name.to_lowercase()) {
-            return Some(format!("A schedule called {name} is there already"));
+            return Some(format!("An automation called {name} is there already"));
         }
         if self.when.trim().is_empty() {
             return Some("It needs a time".to_string());
         }
         if let Err(error) = Spec::parse(&self.when) {
-            return Some(format!("The time is not a schedule: {error}"));
+            return Some(format!("The time is not one that Cursio can read: {error}"));
         }
         match self.starts {
             Starts::Agent if self.agent.trim().is_empty() => Some("It needs an agent to start".to_string()),
@@ -564,7 +564,7 @@ impl SettingsView {
                     .items_center()
                     .gap(px(12.0))
                     .child(named(
-                        widgets::button("schedule-new", "New schedule", if form.open { Kind::Secondary } else { Kind::Primary }, theme)
+                        widgets::button("schedule-new", "New automation", if form.open { Kind::Secondary } else { Kind::Primary }, theme)
                             .disabled(form.open && form.editing.is_none())
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_new(window, cx))),
                         || "schedule-new".to_string(),
@@ -637,7 +637,7 @@ impl SettingsView {
         let mono = SharedString::from(self.config.font.family.clone());
         let title = match &form.editing {
             Some(name) => format!("Change {name}"),
-            None => "New schedule".to_string(),
+            None => "New automation".to_string(),
         };
 
         let name = self.text_box("schedule-form-name", &form.name, false, window, cx).flex_none().w(px(FORM_NAME));
@@ -738,7 +738,7 @@ impl SettingsView {
                         .items_center()
                         .gap(px(8.0))
                         .child(named(
-                            widgets::button("schedule-form-save", "Save schedule", if problem.is_none() { Kind::Primary } else { Kind::Secondary }, theme)
+                            widgets::button("schedule-form-save", "Save automation", if problem.is_none() { Kind::Primary } else { Kind::Secondary }, theme)
                                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_submit(window, cx))),
                             || "schedule-form-save".to_string(),
                         ))
@@ -856,9 +856,9 @@ mod tests {
         assert_eq!(draft("  ", "daily 09:00").problem(&others).as_deref(), Some("It needs a name"));
         assert!(draft("a-name-of-more-than-twenty-characters", "daily 09:00").problem(&others).is_some_and(|why| why.contains("20 characters")));
         // A name is another's however it is cased or spaced, and a name with spaces is one word to the reader.
-        assert_eq!(draft("nightly", "daily 09:00").problem(&others).as_deref(), Some("A schedule called nightly is there already"));
-        assert_eq!(draft(" Docs ", "daily 09:00").problem(&others).as_deref(), Some("A schedule called Docs is there already"));
-        assert_eq!(draft("tidy up", "daily 09:00").problem(&["tidy-up".to_string()]).as_deref(), Some("A schedule called tidy-up is there already"));
+        assert_eq!(draft("nightly", "daily 09:00").problem(&others).as_deref(), Some("An automation called nightly is there already"));
+        assert_eq!(draft(" Docs ", "daily 09:00").problem(&others).as_deref(), Some("An automation called Docs is there already"));
+        assert_eq!(draft("tidy up", "daily 09:00").problem(&["tidy-up".to_string()]).as_deref(), Some("An automation called tidy-up is there already"));
         assert_eq!(draft("tidy", "").problem(&others).as_deref(), Some("It needs a time"));
         assert!(draft("tidy", "sometimes").problem(&others).is_some_and(|why| why.starts_with("The time is not a schedule: column 1:")));
         let agent = Draft { starts: Starts::Agent, ..draft("tidy", "daily 09:00") };
