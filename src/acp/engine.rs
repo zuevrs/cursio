@@ -293,7 +293,7 @@ impl Pending {
     /// What the agent is answered when the user gives the question up.
     fn given_up(&self) -> Value {
         match self.what {
-            What::Form { .. } => elicit::cancelled(),
+            What::Form { .. } | What::Link { .. } => elicit::cancelled(),
             _ => cancelled(),
         }
     }
@@ -313,6 +313,9 @@ enum What {
     Form { form: elicit::Form, at: usize, content: serde_json::Map<String, Value>, stage: Stage },
     /// The way to sign in to an agent that wants it, of those it offers; and what is said if none is chosen.
     SignIn { methods: Vec<AuthMethod>, words: String },
+    /// A link that the agent asks to have opened (`elicitation/create` of `mode: "url"`): opened if the user says yes, and never
+    /// otherwise.
+    Link { url: String },
 }
 
 /// How far the user is in filling in a field.
@@ -946,7 +949,8 @@ impl Engine {
             chat::Event::Titled { .. } => self.chat.titled = Some(event.clone()),
             // What it says is kept as the roster (`Telling::roster`), and is no part of the conversation.
             chat::Event::Subagents { .. } => {}
-            chat::Event::Reset | chat::Event::Login { .. } => {}
+            // A link is opened once, by the windows that are there when the user says yes: not by one that catches up later.
+            chat::Event::Reset | chat::Event::Login { .. } | chat::Event::OpenUrl { .. } => {}
             chat::Event::Done { .. } | chat::Event::Over => {
                 self.chat.working = None;
                 self.chat.keep(&event);

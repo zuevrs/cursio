@@ -1607,7 +1607,7 @@ fn dialog_of_two() -> Value {
 fn what_is_said_of_the_client_has_the_form_only_where_somebody_can_fill_it_in() {
     let mut talk = Talk::new(options(true));
     talk.ev(Ev::Start);
-    assert_eq!(talk.sent[0]["params"]["clientCapabilities"]["elicitation"], json!({"form": {}}));
+    assert_eq!(talk.sent[0]["params"]["clientCapabilities"]["elicitation"], json!({"form": {}, "url": {}}));
     let mut talk = Talk::new(Options { once: true, prompt: Some("go".into()), ..options(false) });
     talk.ev(Ev::Start);
     assert!(talk.sent[0]["params"]["clientCapabilities"].get("elicitation").is_none());
@@ -1620,7 +1620,7 @@ fn a_way_to_sign_in_at_the_terminal_is_said_to_be_one_only_where_somebody_is_at_
     let said = &talk.sent[0]["params"]["clientCapabilities"];
     assert_eq!(said["auth"], json!({"terminal": true}));
     // What else is said is what it was: the agent is not to run terminals for it.
-    assert_eq!((&said["terminal"], &said["elicitation"]), (&json!(false), &json!({"form": {}})));
+    assert_eq!((&said["terminal"], &said["elicitation"]), (&json!(false), &json!({"form": {}, "url": {}})));
     // Nobody to go through it: not said.
     let mut talk = Talk::new(Options { once: true, prompt: Some("go".into()), ..options(false) });
     talk.ev(Ev::Start);
@@ -1862,6 +1862,140 @@ fn a_form_is_given_up_with_the_turn_and_declined_where_nobody_is_or_it_is_not_on
     talk.hears(json!({"jsonrpc": "2.0", "id": 70, "method": "elicitation/create",
         "params": {"mode": "url", "message": "Sign in", "url": "https://example.com"}}));
     assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "decline"}));
+    // A link is no form either, and where nobody is to ask it is not opened.
+    talk.hears(opens(71, "Sign in", "https://example.com/login"));
+    assert_eq!(talk.sent.last().unwrap()["id"], 71);
+    assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "decline"}));
+    assert!(talk.plain().contains("not answered: Open example.com in your browser? (nobody to ask)"), "{}", talk.plain());
+}
+
+/// What an agent sends to have a link opened (`elicitation/create` of `mode: "url"`).
+fn opens(id: u64, message: &str, url: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": {
+        "mode": "url", "sessionId": "s1", "elicitationId": "e-1", "message": message, "url": url,
+    }})
+}
+
+const LOGIN: &str = "https://github.com/login/device?code=AB-12";
+
+fn opened(told: &[chat::Event]) -> Vec<&String> {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::OpenUrl { url } => Some(url),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_link_that_the_agent_asks_to_open_is_shown_and_opened_when_the_user_says_yes_and_not_before() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk.hears(opens(70, "Sign in to GitHub to go on", LOGIN));
+    let told = talk.heard();
+    let (ask, what, title, offers) = ask_of(&told);
+    assert_eq!((what, offers.as_slice()), (chat::AskKind::Question, ["Open link".to_string(), "Cancel".to_string()].as_slice()));
+    // What it says and where it leads are what the person decides by: the domain, the whole address, and the agent's words.
+    assert!(title.contains("github.com"), "{title}");
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::Ask { details, shape, .. }
+            if details == &vec![Detail::Output(LOGIN.into())] && shape.head.as_deref() == Some("Sign in to GitHub to go on"))),
+        "{told:?}"
+    );
+    // Nothing is opened, and nothing is answered, until the person has said.
+    assert!(opened(&told).is_empty(), "{told:?}");
+    assert!(talk.sent.iter().all(|sent| sent["id"] != 70), "{:?}", talk.sent);
+    assert!(!talk.asks_is_empty());
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    let answer = talk.sent.last().unwrap();
+    assert_eq!((&answer["id"], &answer["result"]), (&json!(70), &json!({"action": "accept"})));
+    let told = talk.heard();
+    assert_eq!(opened(&told), [LOGIN], "{told:?}");
+    assert!(told.contains(&chat::Event::Answered { id: ask, label: Some("Open link".into()), ok: true }), "{told:?}");
+    assert!(talk.asks_is_empty());
+    // A window that comes later is told what was said, and is not told to open it again.
+    talk.later(Duration::from_secs(5));
+    talk.says(chat::Input::Resend);
+    let told = talk.heard();
+    assert_eq!(told[0], chat::Event::Reset);
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Answered { id, ok: true, .. } if *id == ask)), "{told:?}");
+    assert!(opened(&told).is_empty(), "{told:?}");
+}
+
+#[test]
+fn a_link_that_the_user_does_not_want_is_not_opened() {
+    // The row that says no is a decline; a question that is let go of is a cancel.
+    for (choice, answer) in [(Some(1), json!({"action": "decline"})), (None, json!({"action": "cancel"}))] {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+        talk.up();
+        talk.heard();
+        talk.hears(opens(71, "Sign in", LOGIN));
+        let (ask, ..) = ask_of(&talk.heard());
+        talk.says(chat::Input::Answer { ask, choice });
+        let sent = talk.sent.last().unwrap();
+        assert_eq!((&sent["id"], &sent["result"]), (&json!(71), &answer), "{choice:?}");
+        let told = talk.heard();
+        assert!(opened(&told).is_empty(), "{told:?}");
+        assert!(told.iter().any(|event| matches!(event, chat::Event::Answered { id, ok: false, .. } if *id == ask)), "{told:?}");
+        assert!(talk.asks_is_empty());
+    }
+    // So is one that the turn's end gives up.
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.hears(opens(72, "Sign in", LOGIN));
+    talk.types(&[0x03]);
+    let answers: Vec<&Value> = talk.sent.iter().filter(|value| value["id"] == 72).collect();
+    assert_eq!(answers[0]["result"], json!({"action": "cancel"}));
+}
+
+#[test]
+fn a_link_is_answered_at_the_keyboard_and_said_on_the_screen_where_there_is_no_window() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.hears(opens(73, "Sign in", LOGIN));
+    let screen = talk.plain();
+    assert!(screen.contains("Open github.com in your browser?") && screen.contains(LOGIN) && screen.contains("Sign in"), "{screen}");
+    assert!(screen.contains("Open link") && screen.contains("Cancel"), "{screen}");
+    talk.types(b"1");
+    assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "accept"}));
+    assert!(talk.plain().contains(&format!("\u{2713} Open link: {LOGIN}")), "{}", talk.plain());
+    assert!(talk.asks_is_empty());
+}
+
+#[test]
+fn a_link_that_is_not_a_plain_web_address_is_declined_without_asking() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    let urls = ["file:///etc/passwd", "javascript:alert(1)", "https://good.example@evil.example/", "https://exa mple.com", ""];
+    for (at, url) in urls.into_iter().enumerate() {
+        let id = 80 + at as u64;
+        talk.hears(opens(id, "Open it", url));
+        let sent = talk.sent.last().unwrap();
+        assert_eq!((&sent["id"], &sent["result"]), (&json!(id), &json!({"action": "decline"})), "{url:?}");
+        let told = talk.heard();
+        assert!(!told.iter().any(|event| matches!(event, chat::Event::Ask { .. } | chat::Event::OpenUrl { .. })), "{url:?}: {told:?}");
+        assert!(talk.asks_is_empty());
+    }
+}
+
+#[test]
+fn the_end_of_an_elicitation_that_the_agent_tells_of_is_no_answer_and_no_harm() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.hears(opens(74, "Sign in", LOGIN));
+    let (ask, ..) = ask_of(&talk.heard());
+    let sent = talk.sent.len();
+    talk.hears(json!({"jsonrpc": "2.0", "method": "elicitation/complete", "params": {"elicitationId": "e-1"}}));
+    assert_eq!(talk.sent.len(), sent, "{:?}", talk.sent);
+    assert_eq!(talk.exit, None);
+    let told = talk.heard();
+    assert!(told.iter().all(|event| !matches!(event, chat::Event::Note { bad: true, .. })), "{told:?}");
+    // The question stays for the person to answer.
+    assert!(!talk.asks_is_empty());
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "accept"}));
 }
 
 // ---- what can be changed in the session
@@ -5515,4 +5649,105 @@ fn compact_turn_status_replies_become_quiet_notes_instead_of_assistant_bubbles()
     );
 }
 
+// ---- pictures that an agent sends in what it says and in what a tool gives back
 
+/// A picture of one pixel (a PNG), as an agent sends it: in base64.
+const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+fn pixel() -> Value {
+    json!({"type": "image", "data": PIXEL, "mimeType": "image/png"})
+}
+
+/// The file that a picture said as `![image](file://...)` is kept in.
+fn picture_in(text: &str) -> std::path::PathBuf {
+    let uri = text.strip_prefix("![image](").and_then(|rest| rest.strip_suffix(')')).unwrap_or_else(|| panic!("a picture in {text:?}"));
+    crate::osc::file_path(uri.as_bytes()).unwrap_or_else(|| panic!("a file in {uri:?}")).into()
+}
+
+fn said_in(told: &[chat::Event]) -> String {
+    told.iter()
+        .find_map(|event| match event {
+            chat::Event::Said { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("words in {told:?}"))
+}
+
+/// What a tool shows of what it gave back, as a line of its output.
+fn output_of(told: &[chat::Event]) -> Vec<Detail> {
+    told.iter()
+        .find_map(|event| match event {
+            chat::Event::ToolEnded { details, .. } => Some(details.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("a tool that ended in {told:?}"))
+}
+
+fn is_the_pixel_kept_privately(path: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    assert_eq!(std::fs::read(path).expect("the file"), crate::term_images::decode_base64(PIXEL.as_bytes()).unwrap());
+    assert_eq!(std::fs::metadata(path).unwrap().permissions().mode() & 0o777, 0o600, "{path:?}");
+    assert_eq!(std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700, "{path:?}");
+    assert_eq!(path.extension().and_then(|extension| extension.to_str()), Some("png"));
+}
+
+#[test]
+fn a_picture_that_the_agent_says_is_kept_in_a_file_of_the_users_alone_and_said_as_a_link_to_it() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk.update(json!({"sessionUpdate": "agent_message_chunk", "content": pixel()}));
+    let text = said_in(&talk.heard());
+    assert!(text.starts_with("![image](file:///"), "{text}");
+    let path = picture_in(&text);
+    is_the_pixel_kept_privately(&path);
+    // It is named by what it is made of: the same picture again is the one file, and it still is whole.
+    talk.update(json!({"sessionUpdate": "agent_message_chunk", "content": pixel()}));
+    assert_eq!(picture_in(&said_in(&talk.heard())), path);
+    is_the_pixel_kept_privately(&path);
+    // Words that go with it stay what they were.
+    talk.update(said("Here it is: "));
+    talk.heard();
+    talk.update(json!({"sessionUpdate": "agent_message_chunk", "content": pixel()}));
+    assert!(said_in(&talk.heard()).starts_with("![image](file:///"));
+}
+
+#[test]
+fn a_picture_that_a_tool_gives_back_is_a_link_to_a_file_in_what_the_tool_shows() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk.update(call("t1", "Take a screenshot", "other", "in_progress"));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed",
+        "content": [{"type": "content", "content": pixel()}]}));
+    let details = output_of(&talk.heard());
+    let [Detail::Output(line)] = details.as_slice() else { panic!("{details:?}") };
+    assert!(line.starts_with("![image](file:///"), "{line}");
+    is_the_pixel_kept_privately(&picture_in(line));
+}
+
+#[test]
+fn a_picture_that_cannot_be_kept_is_said_as_it_was() {
+    let too_big = "A".repeat((crate::acp::wire::MOST_IMAGE * 4 / 3 + 64) as usize);
+    let blocks = [
+        ("not base64", json!({"type": "image", "data": "!!not base64!!", "mimeType": "image/png"})),
+        ("too short to be a picture", json!({"type": "image", "data": "x", "mimeType": "image/png"})),
+        ("empty", json!({"type": "image", "data": "", "mimeType": "image/png"})),
+        ("no data", json!({"type": "image", "mimeType": "image/png"})),
+        ("no kind", json!({"type": "image", "data": PIXEL})),
+        ("not a picture", json!({"type": "image", "data": PIXEL, "mimeType": "text/html"})),
+        ("a drawing, which can ask for more", json!({"type": "image", "data": PIXEL, "mimeType": "image/svg+xml"})),
+        ("too big", json!({"type": "image", "data": too_big, "mimeType": "image/png"})),
+    ];
+    for (why, block) in blocks {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+        talk.up();
+        talk.heard();
+        talk.update(json!({"sessionUpdate": "agent_message_chunk", "content": block.clone()}));
+        assert_eq!(said_in(&talk.heard()), "[image]", "{why}");
+        talk.update(call("t1", "Take a screenshot", "other", "in_progress"));
+        talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed",
+            "content": [{"type": "content", "content": block}]}));
+        assert_eq!(output_of(&talk.heard()), [Detail::Output("[image]".into())], "{why}");
+    }
+}

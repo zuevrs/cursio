@@ -1,5 +1,10 @@
 use super::*;
 
+/// What a link is asked as: where it leads, which is what the person decides by, and that it is their browser.
+fn link_title(link: &elicit::Link) -> String {
+    format!("Open {} in your browser?", link.domain)
+}
+
 impl Engine {
     // ---- permissions
 
@@ -133,6 +138,9 @@ impl Engine {
     /// yes or no, a line of text). What was filled in is sent back when all of it is. Where nobody is, the agent
     /// is told that it was declined.
     pub(super) fn elicit(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
+        if text(params, "mode") == Some("url") {
+            return self.elicit_link(id, params, out);
+        }
         let Some(form) = elicit::form_of(params) else {
             out.push(Out::Agent(reply(&id, elicit::declined())));
             return;
@@ -148,6 +156,52 @@ impl Engine {
         let pending = self.field_pending(id, form, 0, serde_json::Map::new(), Stage::Field, chat_id);
         self.asks.push_back(pending);
         self.queued(out);
+    }
+
+    /// `elicitation/create` of `mode: "url"`: the agent asks to have a link opened, to sign in to a service, say. The person is asked, with
+    /// where it leads and the whole address in front of them, and nothing is opened that they did not say yes to. An address that is no
+    /// plain web link, and a place where nobody is to ask, are declined.
+    fn elicit_link(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
+        let Some(link) = elicit::link_of(params) else {
+            out.push(Out::Agent(reply(&id, elicit::declined())));
+            let shown = format!("  {}", self.look.dim("not opened: the agent asked for an address that is not a plain web link"));
+            self.line(out, Block::Tool, &shown);
+            return;
+        };
+        if !(self.opts.interactive || self.opts.chat && self.opts.omp_rpc) {
+            out.push(Out::Agent(reply(&id, elicit::declined())));
+            let shown = format!("  {}", self.look.dim(&format!("not answered: {} (nobody to ask)", cut(&link_title(&link), self.room()))));
+            self.line(out, Block::Tool, &shown);
+            return;
+        }
+        let chat_id = self.next_ask();
+        let pending = self.link_pending(id, link, chat_id);
+        self.asks.push_back(pending);
+        self.queued(out);
+    }
+
+    /// A link as it is put to the person: where it leads in the question, the agent's own words with it, and the whole address under it, a
+    /// line of it at a time so that none of it is cut off. The row that does not open it is the one that Enter is on, and none is
+    /// recommended: opening it is theirs to say.
+    fn link_pending(&self, id: Value, link: elicit::Link, chat_id: u64) -> Pending {
+        let room = self.room();
+        let title = link_title(&link);
+        let details = link
+            .url
+            .as_bytes()
+            .chunks(room.saturating_sub(8).max(12))
+            .map(|piece| Detail::Output(String::from_utf8_lossy(piece).into_owned()))
+            .collect();
+        let ask = Ask { details, ..standing_in("", &title) };
+        let mut lines = vec![cut(&title, room.saturating_sub(4))];
+        if !link.message.is_empty() {
+            lines.push(self.look.dim(&cut(&link.message, room.saturating_sub(4))));
+        }
+        let offers = vec![elicit::OPEN.to_string(), elicit::CANCEL.to_string()];
+        let mut choice = Choice::new(lines.join("\n"), offers.clone());
+        choice.cursor = 1;
+        let shape = chat::Shape { head: Some(link.message.clone()).filter(|message| !message.is_empty()), ..chat::Shape::default() };
+        Pending { id, ask, choice, what: What::Link { url: link.url }, chat_id, window: Some((offers, shape)) }
     }
 
     /// A field of a form as it is asked: the list or the line that the user answers, and what a window is told.
@@ -406,7 +460,7 @@ impl Engine {
             id: pending.chat_id,
             what: match pending.what {
                 What::Permission => AskKind::Permission,
-                What::Questions { .. } | What::Form { .. } | What::SignIn { .. } => AskKind::Question,
+                What::Questions { .. } | What::Form { .. } | What::SignIn { .. } | What::Link { .. } => AskKind::Question,
                 What::Plan => AskKind::Plan,
             },
             title: pending.ask.title.clone(),
@@ -463,7 +517,7 @@ impl Engine {
         }
         let what = first_line(&title).unwrap_or_default();
         let message = match self.asks.front().map(|pending| &pending.what) {
-            Some(What::Questions { .. } | What::Form { .. } | What::SignIn { .. }) => format!("Question: {what}"),
+            Some(What::Questions { .. } | What::Form { .. } | What::SignIn { .. } | What::Link { .. }) => format!("Question: {what}"),
             Some(What::Plan) => format!("Plan: {what}"),
             _ => format!("Permission: {what}"),
         };
@@ -507,6 +561,9 @@ impl Engine {
         if matches!(pending.what, What::SignIn { .. }) {
             return self.settle_sign_in(pending, picked, out);
         }
+        if matches!(pending.what, What::Link { .. }) {
+            return self.settle_link(pending, picked, out);
+        }
         let erase = pending.choice.erase();
         self.put(out, &erase);
         self.page.fresh = true;
@@ -525,7 +582,7 @@ impl Engine {
             (What::Plan, Picked::Option(0)) => (Some("Plan accepted".to_string()), true),
             (What::Plan, Picked::Option(_)) => (Some("Plan not accepted".to_string()), false),
             (What::Plan, Picked::Dismissed) => (Some(chat::SKIPPED.to_string()), false),
-            (What::Form { .. } | What::SignIn { .. }, _) => (None, false),
+            (What::Form { .. } | What::SignIn { .. } | What::Link { .. }, _) => (None, false),
             (What::Permission, _) | (What::Questions { .. }, _) | (What::Plan, _) => (None, false),
         };
         self.window(out, chat::Event::Answered { id: chat_id, label: answered.0, ok: answered.1 });
@@ -581,8 +638,8 @@ impl Engine {
                 ),
                 Picked::Dismissed | Picked::Text(_) => (cancelled(), format!("  {}", self.look.dim("\u{b7} not answered"))),
             },
-            // A form is settled where it is (`settle_form`), and a way to sign in (`settle_sign_in`).
-            What::Form { .. } | What::SignIn { .. } => (elicit::cancelled(), String::new()),
+            // A form is settled where it is (`settle_form`), a way to sign in (`settle_sign_in`), and a link (`settle_link`).
+            What::Form { .. } | What::SignIn { .. } | What::Link { .. } => (elicit::cancelled(), String::new()),
         };
         let _ = choice;
         out.push(Out::Agent(reply(&id, answer)));
@@ -652,6 +709,40 @@ impl Engine {
             let shown = format!("  {}", self.look.dim("\u{b7} not answered"));
             self.line(out, Block::Tool, &shown);
         }
+        self.on_to_the_next_ask(out);
+    }
+
+    /// The user said whether a link is opened. Yes is the only way that it is: the window is told to open it (where there is one), the
+    /// agent is told that the person agreed, and the address stays on the screen for a terminal to follow. A no is a decline, and a question
+    /// that was let go of is a cancel, as the protocol has them.
+    pub(super) fn settle_link(&mut self, pending: Pending, picked: Picked, out: &mut Vec<Out>) {
+        let erase = pending.choice.erase();
+        self.put(out, &erase);
+        self.page.fresh = true;
+        let Pending { id, what, chat_id, .. } = pending;
+        let What::Link { url } = what else {
+            return;
+        };
+        let opens = matches!(picked, Picked::Option(0));
+        let (answer, label, shown) = match picked {
+            Picked::Option(0) => (
+                elicit::agreed(),
+                Some(elicit::OPEN.to_string()),
+                format!("  {} {}: {url}", self.look.green("\u{2713}"), elicit::OPEN),
+            ),
+            Picked::Option(_) => (
+                elicit::declined(),
+                Some(elicit::CANCEL.to_string()),
+                format!("  {} Link not opened", self.look.red("\u{2717}")),
+            ),
+            _ => (elicit::cancelled(), None, format!("  {}", self.look.dim("\u{b7} not answered"))),
+        };
+        self.window(out, chat::Event::Answered { id: chat_id, label, ok: opens });
+        if opens {
+            self.window(out, chat::Event::OpenUrl { url });
+        }
+        out.push(Out::Agent(reply(&id, answer)));
+        self.line(out, Block::Tool, &shown);
         self.on_to_the_next_ask(out);
     }
 

@@ -148,7 +148,7 @@ pub(super) fn block_text(content: Option<&Value>) -> String {
     };
     match text(content, "type") {
         Some("text") | None => text(content, "text").unwrap_or_default().to_string(),
-        Some("image") => "[image]".to_string(),
+        Some("image") => picture_text(content),
         Some("audio") => "[audio]".to_string(),
         Some("resource_link") => {
             let what = text(content, "name").or_else(|| text(content, "uri")).unwrap_or("link");
@@ -164,6 +164,57 @@ pub(super) fn block_text(content: Option<&Value>) -> String {
         }
         Some(_) => String::new(),
     }
+}
+
+/// A picture that an agent sent inside what it said (a base64 `image` block) as Markdown that points at a file that holds it, which is
+/// what a window shows in its place. A picture that cannot be kept (see `kept_picture`) is `[image]`, as it always was.
+fn picture_text(content: &Value) -> String {
+    match kept_picture(content) {
+        Some(path) => format!("![image]({})", super::wire::file_uri(&path)),
+        None => "[image]".to_string(),
+    }
+}
+
+/// The file that the picture of an `image` block is kept in. A picture is kept only if it says that it is a kind that is shown as it is
+/// (a drawing can ask for more files, and so is not), is base64, is not empty and weighs no more than `MOST_IMAGE`.
+fn kept_picture(content: &Value) -> Option<std::path::PathBuf> {
+    let extension = match text(content, "mimeType")?.to_ascii_lowercase().as_str() {
+        "image/png" => "png",
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        _ => return None,
+    };
+    let data = text(content, "data")?;
+    // What weighs `MOST_IMAGE` is a third more as base64: a longer text is not read at all.
+    if data.len() as u64 > super::wire::MOST_IMAGE / 3 * 4 + 4 {
+        return None;
+    }
+    let bytes = crate::term_images::decode_base64(data.as_bytes())?;
+    if bytes.is_empty() || bytes.len() as u64 > super::wire::MOST_IMAGE {
+        return None;
+    }
+    keep_picture(&bytes, extension, &std::env::temp_dir().join("cursio-images")).ok()
+}
+
+/// A picture as a file in `dir`, named by what it is made of so that the same picture twice is the one file, and the user's alone: what
+/// an agent shows may be private. `dir` is among the temporary files, where everyone can write and another user can make the folder first,
+/// so one that is not the user's own, or that others can write in, is refused before anything is written in it. The file is written to a
+/// name of its own and renamed, so that what is there under its name is whole.
+fn keep_picture(bytes: &[u8], extension: &str, dir: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    let folder = std::fs::symlink_metadata(dir)?;
+    // SAFETY: geteuid takes nothing and cannot fail.
+    if !folder.is_dir() || folder.uid() != unsafe { libc::geteuid() } || folder.mode() & 0o077 != 0 {
+        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the folder for pictures is not the user's alone"));
+    }
+    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3));
+    let path = dir.join(format!("image-{:x}-{hash:016x}.{extension}", bytes.len()));
+    if !std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() == bytes.len() as u64) {
+        crate::scrollsave::write_atomic_file(&path, bytes, 0o600)?;
+    }
+    Ok(path)
 }
 
 /// A line cut to what can be shown of it.
