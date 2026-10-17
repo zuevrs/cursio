@@ -88,6 +88,8 @@ pub struct Facts {
     pub screen: Option<(bool, bool)>,
     pub machines: Vec<MachineFacts>,
     pub schedules: ScheduleFacts,
+    /// What is wrong with the `[prompts]` of the config (a key that is none of the asks, words that are not text).
+    pub prompts: Vec<String>,
     pub shell: ShellFacts,
 }
 
@@ -174,6 +176,9 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
     }
     for problem in &facts.schedules.problems {
         lines.push(line(Mark::Fix, "schedule", format!("{problem}; it does not run"), None));
+    }
+    for problem in &facts.prompts {
+        lines.push(line(Mark::Fix, "prompts", problem.clone(), None));
     }
     lines.push(if facts.found.is_empty() {
         line(
@@ -505,6 +510,7 @@ pub fn gather(try_machines: bool) -> Facts {
         screen: crate::screen::permissions(),
         machines,
         schedules: schedule_facts(&config),
+        prompts: config.prompts.problems.clone(),
         shell: ShellFacts { on: config.terminal.shell_integration, name: crate::pty::shell_name() },
     }
 }
@@ -570,8 +576,19 @@ mod tests {
             screen: Some((true, true)),
             machines: vec![MachineFacts { name: "devbox".into(), host: "me@devbox".into(), reached: None }],
             schedules: ScheduleFacts::default(),
+            prompts: Vec::new(),
             shell: ShellFacts { on: true, name: "zsh".into() },
         }
+    }
+
+    #[test]
+    fn a_key_of_prompts_that_is_none_of_the_asks_is_something_to_put_right() {
+        let mut facts = facts();
+        let (text, fine) = says(&facts);
+        assert!(fine && !text.contains("[prompts]"), "{text}");
+        facts.prompts = vec!["prompts.git_comit is not a key of [prompts]".to_string()];
+        let (text, fine) = says(&facts);
+        assert!(!fine && text.contains("!!  prompts") && text.contains("prompts.git_comit is not a key of [prompts]"), "{text}");
     }
 
     #[test]
