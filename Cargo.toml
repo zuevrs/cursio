@@ -31,6 +31,8 @@ ignore = "0.4"
 notify = { version = "8", optional = true }
 # Only for `--features offscreen`, below.
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+# `dsh` keeps its sessions as concatenated zstd frames (`session.v3.jsonl.zstd`).
+ruzstd = "0.8"
 
 [features]
 default = ["gui"]
