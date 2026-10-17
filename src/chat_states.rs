@@ -311,6 +311,95 @@ pub(crate) fn waiting_room(tile: Div, words: SharedString, look: Look, name: &'s
     )
 }
 
+// ---- the skeleton: the lines of the thread that is coming, while the session is asked for -----------------------------------------
+
+/// How wide the skeleton is at the most, and how tall a bar of it is: a few quiet lines of a thread, not a page.
+const SKELETON_WIDTH: f32 = 320.0;
+const SKELETON_BAR: f32 = 8.0;
+/// The bars, a group for each paragraph, each a part of the widest: three lines of which the last is short, and then two. They are
+/// not alike on purpose: it is a thread that is coming, and not a ruled page.
+const SKELETON_GROUPS: [&[f32]; 2] = [&[1.0, 0.94, 0.58], &[0.84, 0.36]];
+
+/// Whether a state is drawn with the skeleton under its words: only the wait for a session is. A failure keeps its words and its way to
+/// the agent's own screen and nothing moves in it; the others have nothing coming.
+fn has_skeleton(state: &State) -> bool {
+    matches!(state, State::Loading { .. })
+}
+
+/// One half of the band of light that passes over a bar: a ramp from `from` to `to` (parts of the bar's width, from its start) that is
+/// lit as much as `lit_from` at its start and `lit_to` at its end (`0.0` is the bar as it rests, `1.0` the middle of the band).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Ramp {
+    from: f32,
+    to: f32,
+    lit_from: f32,
+    lit_to: f32,
+}
+
+/// What of the band is over a bar when the shimmer is at `phase` (`widgets::shimmer_phase`, `0.0..=1.0`): the ramp up to the middle of
+/// the band and the ramp down from it, each cut where the bar ends. The band comes in from beyond the start and goes out beyond the end,
+/// as the shimmer of a text does, so that at the two ends of the sweep none of it is over the bar. It is the width of the text's
+/// (`widgets::SHIMMER_SPREAD` on each side of its middle), so that the two shimmers are one.
+fn band(phase: f32) -> [Option<Ramp>; 2] {
+    let half = widgets::SHIMMER_SPREAD;
+    let margin = half + 0.05;
+    let middle = phase.clamp(0.0, 1.0) * (1.0 + 2.0 * margin) - margin;
+    let lit = |at: f32| (1.0 - (at - middle).abs() / half).max(0.0);
+    let ramp = |start: f32, end: f32| {
+        let (from, to) = (start.max(0.0), end.min(1.0));
+        (to > from).then(|| Ramp { from, to, lit_from: lit(from), lit_to: lit(to) })
+    };
+    [ramp(middle - half, middle), ramp(middle, middle + half)]
+}
+
+/// Where the shimmer is over the bars while they move, which is by the one clock that the window's motion reads (so that every
+/// shimmer there is passes at one time), and nothing where motion is not wanted: the bars are then plain.
+fn skeleton_phase() -> Option<f32> {
+    widgets::moves().then(|| widgets::shimmer_phase(widgets::clock_elapsed()))
+}
+
+/// One ramp of the band, laid over the bar that it is on. Where it reaches an end of the bar it has the round corners of that end, as
+/// if it were cut by it: a box that is cut by its parent is cut square, and the bar is not.
+fn ramp_over(ramp: Ramp, light: gpui_kit::Hsla) -> Div {
+    let Ramp { from, to, lit_from, lit_to } = ramp;
+    let end = px(SKELETON_BAR / 2.0);
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left(gpui_kit::relative(from))
+        .w(gpui_kit::relative(to - from))
+        .bg(gpui_kit::linear_gradient(
+            90.0,
+            gpui_kit::linear_color_stop(design::fade(light, lit_from), 0.0),
+            gpui_kit::linear_color_stop(design::fade(light, lit_to), 1.0),
+        ))
+        .when(from <= 0.0, |ramp| ramp.rounded_l(end))
+        .when(to >= 1.0, |ramp| ramp.rounded_r(end))
+}
+
+/// The skeleton: a few quiet bars where the lines of the thread will be. Where motion is wanted (`phase` is where the shimmer is) a
+/// soft band of light passes over all of them at once, as the shimmer of a text does; at rest they are plain wells.
+fn skeleton(theme: Theme, phase: Option<f32>) -> Div {
+    let light = design::selected(&theme, Tone::Sunken);
+    let bar = |width: f32| {
+        div()
+            .relative()
+            .flex_none()
+            .h(px(SKELETON_BAR))
+            .w(gpui_kit::relative(width))
+            .rounded(px(SKELETON_BAR / 2.0))
+            .tone(&theme, Tone::Sunken)
+            .children(phase.into_iter().flat_map(band).flatten().map(|ramp| ramp_over(ramp, light)))
+    };
+    named(
+        div().w_full().max_w(px(SKELETON_WIDTH)).mt(px(S3)).flex().flex_col().gap(px(S4)).children(SKELETON_GROUPS.iter().map(|group| {
+            div().flex().flex_col().gap(px(S2)).children(group.iter().map(|width| bar(*width)))
+        })),
+        || "chat-state-skeleton".to_string(),
+    )
+}
+
 impl States {
     pub fn new(terminal: Entity<Terminal>, look: Look, mono: SharedString, local: bool, cx: &mut Context<Self>) -> States {
         let subscriptions = vec![cx.observe(&terminal, |this, _, cx| {
@@ -473,7 +562,10 @@ impl States {
 
     fn loading(&self, who: &str, _cwd: &str, waiting: Option<String>, loaded: usize, total: Option<u64>) -> AnyElement {
         let line = loading_words(waiting.as_deref(), loaded, total);
-        waiting_room(Self::mark(who, 32.0, self.look.theme), line.into(), self.look, "chat-state-loading", "chat-state-spin").into_any_element()
+        let room = waiting_room(Self::mark(who, 32.0, self.look.theme), line.into(), self.look, "chat-state-loading", "chat-state-spin");
+        // The lines to come, under the words. They are drawn only here, and when the first row is there the list is drawn and this
+        // is not: they are gone in that frame, and nothing fades.
+        room.child(skeleton(self.look.theme, skeleton_phase())).into_any_element()
     }
 
     fn failed(&self, who: &str, words: &str, details: &[String], cx: &mut Context<Self>) -> AnyElement {
@@ -956,10 +1048,15 @@ pub fn stopped_line_words(raw_words: &str) -> String {
 }
 
 impl Render for States {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The controls of a state that was left are not there any more.
         forget_named("chat-state-");
         let state = self.state(cx);
+        // The shimmer of the skeleton asks for the next frame as long as the state lasts. A run that steps the clock by hand draws
+        // its own frames; where motion is not wanted nothing passes over the bars.
+        if has_skeleton(&state) && widgets::moves() && !widgets::step_mode() {
+            window.request_animation_frame();
+        }
         let (who, cwd, commands, loaded, total) = self
             .terminal
             .read(cx)
@@ -1283,6 +1380,82 @@ mod tests {
         assert!(starters_for(true).is_empty(), "the slash lists what the agent can be asked: the starters would say it again");
         assert_eq!(starters_for(false).len(), STARTERS.len());
         assert_eq!(starters_for(false)[0].name, "explain", "in the order they were written in");
+    }
+
+    #[test]
+    fn the_skeleton_is_in_the_wait_for_a_session_and_in_no_other_state() {
+        // Asked for, and not up yet, with rows arriving or not: the skeleton stands until the list is drawn.
+        let asked = log(vec![hello(false, Some("old-1"))]);
+        assert!(has_skeleton(&state_of(&asked, None, false)));
+        let replaying = log(vec![hello(false, Some("old-1")), Event::Loading { total: 20 }, said("first"), note("starting\u{2026}", false)]);
+        assert!(has_skeleton(&state_of(&replaying, None, false)));
+        // Up: the list is drawn, and the skeleton is not.
+        let up = log(vec![hello(false, Some("old-1")), said("first"), hello(true, Some("old-1"))]);
+        assert_eq!(state_of(&up, None, false), State::Plain);
+        assert!(!has_skeleton(&state_of(&up, None, false)));
+        // A failure keeps its words and its way out, and nothing in it moves.
+        let failed = state_of(&log(vec![hello(false, Some("old-1")), note("the agent ended (exit code 1)", true), Event::Over]), None, false);
+        assert!(matches!(failed, State::Failed { .. }));
+        assert!(!has_skeleton(&failed));
+        for other in [State::Plain, State::Anew, State::Silent { only_resumed: false }, State::Silent { only_resumed: true }] {
+            assert!(!has_skeleton(&other), "{other:?}");
+        }
+    }
+
+    fn said(text: &str) -> Event {
+        Event::User { text: text.into(), queued: false, files: Vec::new() }
+    }
+
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-4
+    }
+
+    #[test]
+    fn the_band_is_off_the_bar_at_both_ends_of_the_sweep_and_whole_on_it_in_the_middle() {
+        // The rest of the cycle, and the instant that it starts again, are bars as they rest.
+        assert_eq!(band(0.0), [None, None]);
+        assert_eq!(band(1.0), [None, None]);
+        // In the middle the whole band is on the bar: the ramp up to its middle and the ramp down from it, as wide as the text's.
+        let [Some(up), Some(down)] = band(0.5) else { panic!("the band is on the bar at the middle of the sweep") };
+        assert!(near(up.from, 0.5 - widgets::SHIMMER_SPREAD) && near(up.to, 0.5), "{up:?}");
+        assert!(near(down.from, 0.5) && near(down.to, 0.5 + widgets::SHIMMER_SPREAD), "{down:?}");
+        assert!(near(up.lit_from, 0.0) && near(up.lit_to, 1.0) && near(down.lit_from, 1.0) && near(down.lit_to, 0.0), "{up:?} {down:?}");
+    }
+
+    #[test]
+    fn the_band_never_leaves_the_bar_is_lit_by_parts_of_one_and_only_goes_towards_the_end() {
+        let mut last_middle: Option<f32> = None;
+        let mut seen = 0;
+        for step in 0..=200 {
+            let phase = step as f32 / 200.0;
+            let ramps = band(phase);
+            for ramp in ramps.into_iter().flatten() {
+                assert!(0.0 <= ramp.from && ramp.from < ramp.to && ramp.to <= 1.0, "{phase}: {ramp:?} is not on the bar");
+                assert!((0.0..=1.0).contains(&ramp.lit_from) && (0.0..=1.0).contains(&ramp.lit_to), "{phase}: {ramp:?}");
+            }
+            if let [Some(up), Some(down)] = ramps {
+                // The two halves meet at the middle of the band, where it is lit all the way, and the middle only goes right.
+                assert!(near(up.to, down.from) && near(up.lit_to, 1.0) && near(down.lit_from, 1.0), "{phase}: {up:?} {down:?}");
+                assert!(last_middle.is_none_or(|last| up.to >= last), "{phase}: the band went back");
+                last_middle = Some(up.to);
+                seen += 1;
+            }
+        }
+        assert!(seen > 50, "the band is whole on the bar for most of the sweep, and it was for {seen} of 201 phases");
+    }
+
+    #[test]
+    fn the_band_follows_the_shimmer_of_the_text_one_second_at_a_time() {
+        let at = |ms: u64| widgets::shimmer_phase(std::time::Duration::from_millis(ms));
+        // 0, 500 and 1000 ms are a start, the middle of the sweep, and a start again: the first two pictures differ, the last is the first.
+        assert_eq!(band(at(0)), [None, None]);
+        assert!(band(at(500)).iter().all(Option::is_some));
+        assert_ne!(band(at(0)), band(at(500)));
+        assert_ne!(band(at(500)), band(at(1_000)));
+        assert_eq!(band(at(0)), band(at(1_000)));
+        // The last tenth of the cycle rests, and a band that was on the bar is gone.
+        assert_eq!(band(at(950)), [None, None]);
+        assert_ne!(band(at(300)), band(at(600)));
     }
 }
 
