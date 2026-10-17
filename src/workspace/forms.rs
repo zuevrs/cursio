@@ -330,7 +330,7 @@ fn agent_in_front(process: Option<&str>, said: Option<&str>) -> Option<crate::se
 /// The agent in a pane and the form it is in (`Form::Chat` when `cursio acp` tells a conversation, `Form::Terminal` when the
 /// agent runs on its own screen), only when the agent has both forms (`sessions::Product`) and the pane has not exited or lost
 /// its connection. A chat-only agent (`dsh`, Gemini CLI, a custom ACP server) has no terminal form of its own, so `None` is
-/// returned and the header shows no `Chat | Terminal` switch.
+/// returned and the header shows no `Thread | Terminal` switch.
 pub(super) fn switchable_form(
     exited: bool,
     lost_or_reconnecting: bool,
@@ -348,7 +348,7 @@ pub(super) fn switchable_form(
     }
 }
 
-/// Whether the pane header (and its overflow menu) should show the `Chat | Terminal` form choice.
+/// Whether the pane header (and its overflow menu) should show the `Thread | Terminal` form choice.
 pub(super) fn shows_form_switch(switch_to: Option<Form>) -> bool {
     switch_to.is_some()
 }

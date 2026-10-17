@@ -268,7 +268,7 @@ enum Piece {
     /// The word of a manager's badge, down to its crown, and then not even that (the pane's menu says it is one).
     Manager,
     Zoomed,
-    /// The words of the Chat | Terminal control, down to its two glyphs (they stay).
+    /// The words of the Thread | Terminal control, down to its two glyphs (they stay).
     FormWords,
     /// All the buttons but the `...` and the close button: zoom and the splits are in the menu of the `...` then.
     Buttons,
@@ -474,10 +474,13 @@ const FOLDER_LETTERS: usize = 24;
 const BRANCH_LETTERS: usize = 16;
 /// What a sentence of the agent needs to be worth reading, with the gap before it.
 const SENTENCE_ROOM: f32 = 168.0;
-/// The Chat | Terminal control with a glyph and a word in each half (measured: 168), with a shorter word for the second, and with the
-/// glyphs alone (measured: 56). A little over what they were measured at, so that the head is never short of room.
-const FORM_FULL: f32 = 170.0;
-const FORM_ELLIPSIS: f32 = 152.0;
+/// The Thread | Terminal control with a glyph and a word in each half (measured: 182; "Thread" is 14 wider than "Chat" was), with a
+/// shorter word for the second (measured: 164), and with the glyphs alone (measured: 56). The glyphs are a little over what they were
+/// measured at, so that the head is never short of room; the two with words are a little UNDER, because at 520 points (where the head
+/// keeps the folder, the branch and the control with its words) the other pieces are guessed about 4 points long and the real head has
+/// 3 to spare (`pane_head_gui`): at 184 the branch would go there for a word that fits.
+const FORM_FULL: f32 = 180.0;
+const FORM_ELLIPSIS: f32 = 162.0;
 const FORM_GLYPHS: f32 = 58.0;
 /// The badge of a manager: the crown and its word, and the crown alone.
 const MANAGER_FULL: f32 = 78.0;
@@ -1653,7 +1656,7 @@ mod tests {
     }
 
     /// The head of an agent in a repository, as the study draws it: `omp` in `~/projects/alpha`, on `main`, with a sentence to say and a
-    /// Chat | Terminal control; the pane is alone in its tab (no zoom button).
+    /// Thread | Terminal control; the pane is alone in its tab (no zoom button).
     fn an_agent_head() -> HeaderChips {
         HeaderChips { heading_chars: 3, form: true, folder_chars: 16, branch_chars: 4, sentence_chars: 40, ..Default::default() }
     }
