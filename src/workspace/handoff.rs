@@ -277,6 +277,15 @@ impl Workspace {
             self.say(id, notice, true, cx);
             return;
         }
+        if let Some(pane) = self.panes.get(&id) {
+            let term = pane.terminal.read(cx);
+            if let Some(inputs) = term.chat().and_then(|log| rewind_in_place_inputs(log, keep, &say)) {
+                for input in inputs {
+                    let _ = term.send_chat(&input);
+                }
+                return;
+            }
+        }
         let source = self.source_of_pane(id, cx);
         let Some((term_cmd, term_cwd, log_who, log_cwd, log_session, mut seed)) = self.panes.get(&id).and_then(|pane| {
             let term = pane.terminal.read(cx);
@@ -747,6 +756,24 @@ fn chat_is_working(log: &chat::ChatLog) -> bool {
     !log.over && (log.working.is_some() || log.asked().is_some())
 }
 
+/// When the active conversation supports native in-place DAG rewinding (`omp --mode rpc` `branch` command)
+/// and has not exited, returns the `chat::Input` sequence to send in place (`Truncate { keep }`, followed
+/// by `Say { text, files }` if a replacement message was submitted) instead of killing and replacing the pane.
+fn rewind_in_place_inputs(
+    log: &chat::ChatLog,
+    keep: usize,
+    say: &Option<(String, Vec<String>)>,
+) -> Option<Vec<chat::Input>> {
+    if log.over || !log.can_rewind {
+        return None;
+    }
+    let mut inputs = vec![chat::Input::Truncate { keep }];
+    if let Some((text, files)) = say {
+        inputs.push(chat::Input::Say { text: text.clone(), files: files.clone() });
+    }
+    Some(inputs)
+}
+
 fn working_notice(product: Product) -> String {
     format!("{} is at work: wait for the turn to end, or stop it first", product.name())
 }
@@ -838,6 +865,38 @@ mod tests {
         assert_eq!(carry_rows(None, true), [line("Hand off to\u{2026}", "handoff", Carry::Door)]);
         assert_eq!(carry_rows(Some("Fork"), false), [line("Fork", "fork", Carry::Fork)]);
         assert!(carry_rows(None, false).is_empty(), "nothing to carry on: no lines, so no separator and no empty menu");
+    }
+
+    #[test]
+    fn rewind_in_place_inputs_sends_truncate_and_say_without_restart_only_when_can_rewind_is_true() {
+        let mut log = chat::ChatLog::default();
+        assert_eq!(
+            rewind_in_place_inputs(&log, 2, &Some(("new prompt".into(), vec!["a.rs".into()]))),
+            None,
+            "non-rewindable agents must fall back to pane replacement"
+        );
+
+        log.apply(chat::Event::Rewindable { can: true });
+        assert_eq!(
+            rewind_in_place_inputs(&log, 2, &None),
+            Some(vec![chat::Input::Truncate { keep: 2 }]),
+            "delete-from-here on a rewindable agent sends Truncate in place"
+        );
+        assert_eq!(
+            rewind_in_place_inputs(&log, 2, &Some(("new prompt".into(), vec!["a.rs".into()]))),
+            Some(vec![
+                chat::Input::Truncate { keep: 2 },
+                chat::Input::Say { text: "new prompt".into(), files: vec!["a.rs".into()] },
+            ]),
+            "edit-and-submit on a rewindable agent sends Truncate then Say in place"
+        );
+
+        log.apply(chat::Event::Over);
+        assert_eq!(
+            rewind_in_place_inputs(&log, 2, &None),
+            None,
+            "an ended session cannot rewind in place and must fall back to pane replacement"
+        );
     }
 }
 

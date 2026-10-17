@@ -71,6 +71,8 @@ pub(super) struct Telling {
     todos: Option<chat::Event>,
     /// Whether the agent says it can fork a session (nor is this part of the conversation: a window that comes later is told it too).
     forkable: Option<chat::Event>,
+    /// Whether the agent supports in-place session DAG rewinding (`omp --mode rpc` `branch` command).
+    rewindable: Option<chat::Event>,
     /// The goal the agent works towards across turns (`omp --mode rpc`: `Event::Goal`).
     goal: Option<chat::Event>,
     /// Whether the agent takes pictures in a prompt (nor is this part of the conversation).
@@ -930,6 +932,9 @@ impl Engine {
         if !self.chat.on {
             return;
         }
+        let emit_rewindable = self.opts.omp_rpc
+            && self.chat.rewindable.is_none()
+            && matches!(&event, chat::Event::Hello { .. } | chat::Event::Forkable { .. });
         match &event {
             chat::Event::Working { .. } => self.chat.working = Some(event.clone()),
             chat::Event::Hello { ready, .. } => {
@@ -944,6 +949,7 @@ impl Engine {
             chat::Event::Usage { .. } => self.chat.usage = Some(event.clone()),
             chat::Event::Todos { .. } => self.chat.todos = Some(event.clone()),
             chat::Event::Forkable { .. } => self.chat.forkable = Some(event.clone()),
+            chat::Event::Rewindable { .. } => self.chat.rewindable = Some(event.clone()),
             chat::Event::Goal { .. } => self.chat.goal = Some(event.clone()),
             chat::Event::Takes { .. } => self.chat.takes = Some(event.clone()),
             chat::Event::Titled { .. } => self.chat.titled = Some(event.clone()),
@@ -962,6 +968,11 @@ impl Engine {
         match Telling::in_pieces(&event) {
             Some(pieces) => out.extend(pieces.into_iter().map(Out::Chat)),
             None => out.push(Out::Chat(event)),
+        }
+        if emit_rewindable {
+            let rev = chat::Event::Rewindable { can: true };
+            self.chat.rewindable = Some(rev.clone());
+            out.push(Out::Chat(rev));
         }
     }
 
@@ -1038,6 +1049,9 @@ impl Engine {
         }
         if let Some(forkable) = self.chat.forkable.clone() {
             out.push(Out::Chat(forkable));
+        }
+        if let Some(rewindable) = self.chat.rewindable.clone() {
+            out.push(Out::Chat(rewindable));
         }
         if let Some(goal) = self.chat.goal.clone() {
             out.push(Out::Chat(goal));
@@ -1123,6 +1137,10 @@ impl Engine {
                 }
             }
             chat::Input::Truncate { keep } => {
+                if self.opts.omp_rpc {
+                    let user_turn_index = self.user_turns_before(keep);
+                    out.push(Out::Agent(notice("omp/branch", json!({"userTurnIndex": user_turn_index}))));
+                }
                 self.window(out, chat::Event::Truncated { keep });
             }
             chat::Input::QueueMove { from, to } => {
@@ -1184,6 +1202,24 @@ impl Engine {
             }
             chat::Input::SendNow { at, text } => self.send_now(at, &text, out),
         }
+    }
+
+    /// Counts how many committed user messages (`chat::Item::User { queued: false, .. }`) precede `keep`
+    /// in the current `ChatLog`, which is the 0-based index into `omp`'s `get_branch_messages` list
+    /// for the user turn being truncated/edited.
+    fn user_turns_before(&self, keep: usize) -> usize {
+        let mut log = chat::ChatLog::default();
+        if let Some(hello) = self.chat.hello.clone() {
+            log.apply(hello);
+        }
+        for event in self.chat.kept.iter().cloned() {
+            log.apply(event);
+        }
+        let end = keep.min(log.items.len());
+        log.items[..end]
+            .iter()
+            .filter(|item| matches!(item, chat::Item::User { queued: false, .. }))
+            .count()
     }
 
     /// What waits for its turn is taken back, as the user asked: the message at this place, or, if it is not the one with these

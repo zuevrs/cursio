@@ -412,6 +412,10 @@ pub enum Event {
     OpenUrl {
         url: String,
     },
+    /// Whether the agent supports rewinding its session DAG in place (`omp --mode rpc` `branch` command).
+    Rewindable {
+        can: bool,
+    },
 }
 
 /// A goal that the agent works towards across turns (`omp --mode rpc`: `goal` command, `goal_updated`, `get_state.goal`).
@@ -915,6 +919,8 @@ pub struct ChatLog {
     /// The agent says that it can fork a session: a message then has a button that begins another session from it (see
     /// `Event::Forkable`). It stays false for an agent that does not say so.
     pub can_fork: bool,
+    /// The agent supports in-place session DAG rewinding (`omp --mode rpc` `branch` command) without restarting the process.
+    pub can_rewind: bool,
     /// The agent says that it takes no pictures in a prompt (see `Event::Takes`): a picture is then not offered to it. Until it says
     /// anything it is taken to take them, so that nothing is refused for what is not known.
     pub no_images: bool,
@@ -964,6 +970,11 @@ impl ChatLog {
         self.can_fork = can;
     }
 
+    /// Records whether the agent supports rewinding its session DAG in place (`Event::Rewindable`).
+    pub fn set_can_rewind(&mut self, can: bool) {
+        self.can_rewind = can;
+    }
+
     /// A note of the window's own (the program did not tell it), that stays: what could not be done and why. Said again
     /// straight after itself it is one note, so that a click that is tried three times says it once.
     pub fn say_here(&mut self, text: &str) {
@@ -982,9 +993,16 @@ impl ChatLog {
         match event {
             Event::Reset => {
                 // What the agent can do is not part of what was said, and is not told again with it.
-                *self = ChatLog { told: self.told, can_fork: self.can_fork, no_images: self.no_images, ..ChatLog::default() };
+                *self = ChatLog {
+                    told: self.told,
+                    can_fork: self.can_fork,
+                    can_rewind: self.can_rewind,
+                    no_images: self.no_images,
+                    ..ChatLog::default()
+                };
             }
             Event::Forkable { can } => self.set_can_fork(can),
+            Event::Rewindable { can } => self.set_can_rewind(can),
             Event::Takes { image } => self.no_images = !image,
             Event::Hello { who, cwd, ready, session } => {
                 // What was said about how it goes with starting (that it waits for a session to be let go of) is not of
