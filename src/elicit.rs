@@ -305,7 +305,7 @@ fn domain_of(url: &str) -> Option<String> {
     }
     let (host, port) = match authority.strip_prefix('[') {
         Some(inner) => {
-            let (inside, after) = inner.split_once(']')?;
+            let (inside, _) = inner.split_once(']')?;
             if inside.is_empty() || !inside.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b':' || byte == b'.') {
                 return None;
             }
