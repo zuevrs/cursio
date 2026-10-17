@@ -122,6 +122,16 @@ pub enum AskKind {
     Plan,
 }
 
+/// A picture that goes with what an agent asks, to be shown in the card.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskPicture {
+    #[serde(default)]
+    pub alt: String,
+    pub uri: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_uri: Option<String>,
+}
+
 /// How a question is answered, beyond choosing one of what it offers.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Shape {
@@ -151,6 +161,9 @@ pub struct Shape {
     /// How many more asks wait behind this one: the card says `N pending` once.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub behind: usize,
+    /// Pictures that go with what is asked: in the question's words, or in the tool call that asks to be allowed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<AskPicture>,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -2013,6 +2026,7 @@ mod tests {
                     step: Some((1, 2)),
                     ways: vec!["allow_once".into(), "reject_once".into()],
                     behind: 2,
+                    pictures: vec![],
                 },
             },
             Event::Over,
@@ -2231,5 +2245,73 @@ mod tests {
         let prompt = crate::chat_restart::restart_prompt("# Handoff brief\n\n## Goal\n\n> turn one\n\n## Where it stopped\n\n> ok\n", Some("turn two"));
         log.apply(Event::User { text: prompt, queued: false, files: Vec::new() });
         assert_eq!(log.items.last(), Some(&Item::User { text: "turn two".into(), queued: false, files: Vec::new() }));
+    }
+
+    #[test]
+    fn old_and_new_ask_frames_round_trip_with_and_without_pictures() {
+        #[derive(Debug, Default, PartialEq, Deserialize)]
+        struct OldShape {
+            #[serde(default)]
+            head: Option<String>,
+            #[serde(default)]
+            notes: Vec<String>,
+        }
+        #[derive(Debug, PartialEq, Deserialize)]
+        #[serde(tag = "t", rename_all = "snake_case")]
+        enum OldEvent {
+            Ask {
+                id: u32,
+                what: AskKind,
+                title: String,
+                #[serde(default)]
+                details: Vec<Detail>,
+                offers: Vec<String>,
+                #[serde(default)]
+                shape: OldShape,
+            },
+        }
+
+        let old_json = r#"{"t":"ask","id":7,"what":"question","title":"Pick one","offers":["A","B"],"shape":{"head":"UI"}}"#;
+        let parsed: Event = serde_json::from_str(old_json).expect("old frame without pictures parses");
+        match &parsed {
+            Event::Ask { id, what, title, offers, shape, .. } => {
+                assert_eq!((*id, *what, title.as_str()), (7, AskKind::Question, "Pick one"));
+                assert_eq!(offers, &["A", "B"]);
+                assert_eq!(shape.head.as_deref(), Some("UI"));
+                assert!(shape.pictures.is_empty());
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+        assert!(Shape::default().is_plain());
+
+        let picture = AskPicture {
+            alt: "Option A".into(),
+            uri: "file:///tmp/a.png".into(),
+            data_uri: Some("data:image/png;base64,iVBORw0KGgo=".into()),
+        };
+        let shaped = Shape { head: Some("UI".into()), pictures: vec![picture.clone()], ..Shape::default() };
+        assert!(!shaped.is_plain());
+        let new_event = Event::Ask {
+            id: 9,
+            what: AskKind::Question,
+            title: "Pick one".into(),
+            details: vec![],
+            offers: vec!["A".into(), "B".into()],
+            shape: shaped,
+        };
+        let new_json = serde_json::to_string(&new_event).expect("new frame serializes");
+        assert_eq!(serde_json::from_str::<Event>(&new_json).expect("new frame round-trips"), new_event);
+        let old_parsed: OldEvent = serde_json::from_str(&new_json).expect("old reader skips unknown pictures field");
+        assert_eq!(
+            old_parsed,
+            OldEvent::Ask {
+                id: 9,
+                what: AskKind::Question,
+                title: "Pick one".into(),
+                details: vec![],
+                offers: vec!["A".into(), "B".into()],
+                shape: OldShape { head: Some("UI".into()), notes: vec![] },
+            }
+        );
     }
 }

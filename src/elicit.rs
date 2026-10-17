@@ -42,6 +42,7 @@ pub struct Field {
     /// Beside a choice, a line of text that stands for the answer that is none of them
     /// ("Other (type your own)"): what it is called in what is sent back, and the words it is shown by.
     pub other: Option<(String, String)>,
+    pub pictures: Vec<crate::chat::AskPicture>,
 }
 
 /// A form: what it says, and what it asks.
@@ -49,6 +50,7 @@ pub struct Field {
 pub struct Form {
     pub message: String,
     pub fields: Vec<Field>,
+    pub pictures: Vec<crate::chat::AskPicture>,
 }
 
 /// How the words that go with an option are made: `label`, and `description` after it when there is one.
@@ -138,7 +140,7 @@ fn field_of(key: &str, schema: &Value) -> Field {
             None => Kind::Text { default: text(schema, "default").map(str::to_string) },
         },
     };
-    Field { key: key.to_string(), title, note, notes, kind, other: None }
+    Field { key: key.to_string(), title, note, notes, kind, other: None, pictures: Vec::new() }
 }
 
 /// The suffixes under which agents add a free-text companion property beside a choice property:
@@ -205,7 +207,35 @@ pub fn form_of(params: &Value) -> Option<Form> {
         return None;
     }
     let message = text(params, "message").unwrap_or_default().to_string();
-    Some(Form { message, fields })
+    Some(Form { message, fields, pictures: Vec::new() })
+}
+
+impl Form {
+    /// Extracts pictures from the form's message and each field's title and description using `extract`,
+    /// leaving option labels untouched.
+    pub fn take_pictures(&mut self, mut extract: impl FnMut(&str) -> (String, Vec<crate::chat::AskPicture>)) {
+        let (message, form_pics) = extract(&self.message);
+        self.message = message;
+        self.pictures = form_pics;
+        for field in &mut self.fields {
+            let mut pictures = Vec::new();
+            let (title, title_pics) = extract(&field.title);
+            field.title = if title.is_empty() { field.key.clone() } else { title };
+            pictures.extend(title_pics);
+            if let Some(note) = field.note.take() {
+                let (cleaned, note_pics) = extract(&note);
+                if !cleaned.is_empty() {
+                    field.note = Some(cleaned);
+                }
+                for pic in note_pics {
+                    if pictures.len() < 4 {
+                        pictures.push(pic);
+                    }
+                }
+            }
+            field.pictures = pictures;
+        }
+    }
 }
 
 /// What a form says it is asking, as a title: the message when there is one, or what its field is called.
@@ -573,5 +603,50 @@ mod tests {
         assert_eq!(declined(), json!({"action": "decline"}));
         assert_eq!(worded("A", "does a"), "A \u{2014} does a");
         assert_eq!(worded("A", ""), "A");
+    }
+
+    #[test]
+    fn form_of_in_extracts_pictures_from_message_title_and_description_without_touching_options() {
+        let opt_label = "Option A ![ignore](/tmp/one.png)".to_string();
+        let mut form = form_of(&json!({
+            "mode": "form",
+            "message": "Pick layout\n\n![Header](/tmp/one.png)",
+            "requestedSchema": {
+                "type": "object",
+                "properties": {
+                    "q0": {
+                        "type": "string",
+                        "title": "Which layout?",
+                        "description": "Compare carefully\n\n![Detail](/tmp/two.png)",
+                        "oneOf": [
+                            {"const": "a", "title": opt_label},
+                            {"const": "b", "title": "Option B"}
+                        ]
+                    }
+                }
+            }
+        }))
+        .expect("form");
+        form.take_pictures(|text| match text.split_once("\n\n![") {
+            Some((before, rest)) => {
+                let (alt, path) = rest.strip_suffix(')').unwrap().split_once("](").unwrap();
+                (
+                    before.to_string(),
+                    vec![crate::chat::AskPicture { alt: alt.to_string(), uri: format!("file://{path}"), data_uri: None }],
+                )
+            }
+            None => (text.to_string(), Vec::new()),
+        });
+
+        assert_eq!(form.message, "Pick layout");
+        assert_eq!(form.pictures.len(), 1);
+        assert_eq!(form.pictures[0].alt, "Header");
+        assert_eq!(form.fields[0].note.as_deref(), Some("Compare carefully"));
+        assert_eq!(form.fields[0].pictures.len(), 1);
+        assert_eq!(form.fields[0].pictures[0].alt, "Detail");
+        match &form.fields[0].kind {
+            Kind::One { options, .. } => assert_eq!(options[0].1, opt_label, "option labels must not be modified"),
+            other => panic!("unexpected kind: {other:?}"),
+        }
     }
 }

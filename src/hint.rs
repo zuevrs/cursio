@@ -25,6 +25,13 @@ macro_rules! cursio_hint_plugins_line {
 }
 
 #[macro_export]
+macro_rules! cursio_hint_pictures_line {
+    () => {
+        "When you ask the user a question, its text may include `![alt](/abs/path.png)` to show a picture in the card."
+    };
+}
+
+#[macro_export]
 macro_rules! cursio_hint_text {
     () => {
         concat!(
@@ -33,6 +40,8 @@ macro_rules! cursio_hint_text {
             $crate::cursio_hint_act_line!(),
             "\n",
             $crate::cursio_hint_plugins_line!(),
+            "\n",
+            $crate::cursio_hint_pictures_line!(),
         )
     };
 }
@@ -46,11 +55,14 @@ pub const ACT_LINE: &str = crate::cursio_hint_act_line!();
 /// Line 3: how to build a Cursio plugin and where the full guide lives.
 pub const PLUGINS_LINE: &str = crate::cursio_hint_plugins_line!();
 
-/// The three lines together, under 700 characters.
+/// Line 4: how to include a picture in a question card.
+pub const PICTURES_LINE: &str = crate::cursio_hint_pictures_line!();
+
+/// The four lines together, under 700 characters.
 pub const TEXT: &str = crate::cursio_hint_text!();
 
-/// The three lines as a slice.
-pub const LINES: [&str; 3] = [WHERE_LINE, ACT_LINE, PLUGINS_LINE];
+/// The four lines as a slice.
+pub const LINES: [&str; 4] = [WHERE_LINE, ACT_LINE, PLUGINS_LINE, PICTURES_LINE];
 
 const USAGE: &str = "\
 usage: cursio hint [--json]
@@ -111,7 +123,7 @@ mod tests {
     fn the_hint_is_three_short_lines_under_seven_hundred_characters() {
         assert!(TEXT.len() <= 700, "len = {}: {TEXT}", TEXT.len());
         let lines: Vec<&str> = TEXT.lines().collect();
-        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines.len(), 4, "{lines:?}");
         assert_eq!(lines.as_slice(), &LINES);
         for needle in [
             "$CURSIO_PANE",
@@ -123,6 +135,7 @@ mod tests {
             "cursio wait",
             "cursio plugin new",
             "cursio --skill",
+            "![alt](/abs/path.png)",
         ] {
             assert!(TEXT.contains(needle), "missing {needle:?} in {TEXT:?}");
         }
@@ -143,5 +156,6 @@ mod tests {
         assert_eq!(parsed["lines"][0], WHERE_LINE);
         assert_eq!(parsed["lines"][1], ACT_LINE);
         assert_eq!(parsed["lines"][2], PLUGINS_LINE);
+        assert_eq!(parsed["lines"][3], PICTURES_LINE);
     }
 }

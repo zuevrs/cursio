@@ -5998,5 +5998,221 @@ fn truncate_input_sends_omp_branch_with_user_turn_index_only_when_omp_rpc_is_ena
     assert_eq!(last_sent["params"]["userTurnIndex"], 0);
 }
 
+#[test]
+fn extract_pictures_accepts_local_and_file_uri_strips_tokens_caps_at_four_and_downscales_large_png() {
+    let base = std::env::temp_dir().join(format!("cursio-ask-pic-ok-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+
+    let small_png = crate::term_images::encode_uncompressed_png(1, 1, 2, &[10, 20, 30]).unwrap();
+    for i in 1..=5 {
+        std::fs::write(base.join(format!("p{i}.png")), &small_png).unwrap();
+    }
+    let file_uri_2 = super::wire::file_uri(&std::fs::canonicalize(base.join("p2.png")).unwrap());
+    let prompt = format!(
+        "Compare these designs:\n\n![One]({})\n![Two]({file_uri_2})\n![Three](p3.png)\n![Four](p4.png)\n![Five](p5.png)\n\nWhich one?",
+        base.join("p1.png").display()
+    );
+    let (cleaned, pics) = super::transcript::extract_pictures(&prompt, &base);
+    assert_eq!(cleaned, "Compare these designs:\n\nWhich one?");
+    assert_eq!(pics.len(), 4, "capped at 4 pictures");
+    assert_eq!(pics[0].alt, "One");
+    assert_eq!(pics[1].alt, "Two");
+    assert_eq!(pics[2].alt, "Three");
+    assert_eq!(pics[3].alt, "Four");
+    for pic in &pics {
+        assert!(pic.uri.starts_with("file:///"), "uri = {}", pic.uri);
+        let data = pic.data_uri.as_deref().expect("small png has data_uri");
+        assert!(data.starts_with("data:image/png;base64,"), "data_uri = {data}");
+        assert!(data.len() <= 128 * 1024);
+    }
+
+    // A PNG larger than 128 KiB is downscaled so data_uri <= 128 KiB.
+    let big_rgb = vec![180u8; 320 * 320 * 3];
+    let big_png = crate::term_images::encode_uncompressed_png(320, 320, 2, &big_rgb).unwrap();
+    assert!(big_png.len() > 128 * 1024, "big_png len = {}", big_png.len());
+    let big_path = base.join("big.png");
+    std::fs::write(&big_path, &big_png).unwrap();
+    let (big_text, big_pics) = super::transcript::extract_pictures(&format!("Big:\n![Big]({})", big_path.display()), &base);
+    assert_eq!(big_text, "Big:");
+    assert_eq!(big_pics.len(), 1);
+    let big_data = big_pics[0].data_uri.as_ref().expect("downscaled data_uri");
+    assert!(big_data.starts_with("data:image/png;base64,"));
+    assert!(big_data.len() <= 128 * 1024, "downscaled data_uri len = {}", big_data.len());
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn extract_pictures_refuses_https_svg_oversize_parent_escape_and_symlink_outside_cwd() {
+    let root = std::env::temp_dir().join(format!("cursio-ask-pic-refuse-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let cwd = root.join("project");
+    let outside = root.join("outside");
+    std::fs::create_dir_all(&cwd).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+
+    let png = crate::term_images::encode_uncompressed_png(1, 1, 2, &[1, 2, 3]).unwrap();
+    let outside_png = outside.join("secret.png");
+    std::fs::write(&outside_png, &png).unwrap();
+
+    let svg_path = cwd.join("vector.svg");
+    std::fs::write(&svg_path, b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>").unwrap();
+
+    let fake_png = cwd.join("not-really.png");
+    std::fs::write(&fake_png, b"<svg>not a png</svg>").unwrap();
+
+    let huge_path = cwd.join("huge.png");
+    let mut huge = png.clone();
+    huge.resize((10 << 20) + 64, 0);
+    std::fs::write(&huge_path, &huge).unwrap();
+
+    let symlink_path = cwd.join("linked.png");
+    std::os::unix::fs::symlink(&outside_png, &symlink_path).unwrap();
+
+    for token in [
+        "![web](https://example.com/pic.png)".to_string(),
+        format!("![svg]({})", svg_path.display()),
+        format!("![fake]({})", fake_png.display()),
+        format!("![huge]({})", huge_path.display()),
+        "![escape](../outside/secret.png)".to_string(),
+        format!("![outside]({})", outside_png.display()),
+        format!("![symlink]({})", symlink_path.display()),
+    ] {
+        let input = format!("Check this: {token}");
+        let (cleaned, pics) = super::transcript::extract_pictures(&input, &cwd);
+        assert!(pics.is_empty(), "must refuse {token}, got {pics:?}");
+        assert_eq!(cleaned, input, "refused token must stay in text: {token}");
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn ask_question_elicit_and_request_permission_carry_pictures_in_ask_event() {
+    let cwd = std::env::temp_dir().join(format!("cursio-ask-pic-engine-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&cwd);
+    std::fs::create_dir_all(&cwd).unwrap();
+    let png = crate::term_images::encode_uncompressed_png(1, 1, 2, &[9, 9, 9]).unwrap();
+    let pic_path = cwd.join("shot.png");
+    std::fs::write(&pic_path, &png).unwrap();
+
+    let mut talk = Talk::new(Options { cwd: cwd.clone(), ..chatty() });
+    talk.up();
+
+    // 1. cursor/ask_question with ![alt](/abs/path.png) in prompt (and an image token in option label that must NOT be stripped).
+    let opt_with_img = format!("Keep ![opt]({})", pic_path.display());
+    talk.hears(json!({
+        "jsonrpc": "2.0",
+        "id": 41,
+        "method": "cursor/ask_question",
+        "params": {
+            "toolCallId": "q-call-1",
+            "questions": [{
+                "id": "q1",
+                "prompt": format!("Which design should we ship?\n\n![Mock A]({})", pic_path.display()),
+                "options": [
+                    {"id": "a", "label": opt_with_img},
+                    {"id": "b", "label": "Discard"}
+                ]
+            }]
+        }
+    }));
+    let events = talk.heard();
+    let (ask_id, title, offers, shape) = events
+        .iter()
+        .find_map(|ev| match ev {
+            chat::Event::Ask { id, what: chat::AskKind::Question, title, offers, shape, .. } => {
+                Some((*id, title.clone(), offers.clone(), shape.clone()))
+            }
+            _ => None,
+        })
+        .expect("cursor/ask_question Event::Ask");
+    assert_eq!(title, "Which design should we ship?");
+    assert_eq!(offers[0], opt_with_img, "option labels must not be inspected");
+    assert_eq!(shape.pictures.len(), 1);
+    assert_eq!(shape.pictures[0].alt, "Mock A");
+    talk.says(chat::Input::Answer { ask: ask_id, choice: Some(0) });
+
+    // 2. elicitation/create with ![alt](/abs/path.png) in message.
+    talk.hears(json!({
+        "jsonrpc": "2.0",
+        "id": 42,
+        "method": "elicitation/create",
+        "params": {
+            "mode": "form",
+            "message": format!("Approve this diagram?\n\n![Diagram]({})", pic_path.display()),
+            "requestedSchema": {
+                "type": "object",
+                "properties": {
+                    "confirm": {"type": "boolean", "title": "confirm"}
+                }
+            }
+        }
+    }));
+    let events = talk.heard();
+    let (elicit_id, elicit_title, elicit_shape) = events
+        .iter()
+        .find_map(|ev| match ev {
+            chat::Event::Ask { id, what: chat::AskKind::Question, title, shape, .. } => {
+                Some((*id, title.clone(), shape.clone()))
+            }
+            _ => None,
+        })
+        .expect("elicitation/create Event::Ask");
+    assert_eq!(elicit_title, "Approve this diagram?");
+    assert_eq!(elicit_shape.pictures.len(), 1);
+    assert_eq!(elicit_shape.pictures[0].alt, "Diagram");
+    talk.says(chat::Input::Answer { ask: elicit_id, choice: Some(0) });
+
+    // 3. session/request_permission with an image block in toolCall.content.
+    talk.hears(json!({
+        "jsonrpc": "2.0",
+        "id": 43,
+        "method": "session/request_permission",
+        "params": {
+            "sessionId": "s1",
+            "toolCall": {
+                "toolCallId": "perm-pic-1",
+                "title": "Click Submit button",
+                "kind": "other",
+                "status": "pending",
+                "content": [
+                    {"type": "content", "content": {"type": "text", "text": "About to click (240, 180)"}},
+                    {"type": "content", "content": {"type": "image", "mimeType": "image/png", "data": crate::mcp::base64(&png)}},
+                    {"type": "content", "content": {"type": "image", "mimeType": "image/svg+xml", "data": crate::mcp::base64(b"<svg/>")}}
+                ]
+            },
+            "options": [
+                {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+                {"optionId": "no", "name": "Reject", "kind": "reject_once"}
+            ]
+        }
+    }));
+    let events = talk.heard();
+    let (perm_details, perm_shape) = events
+        .iter()
+        .find_map(|ev| match ev {
+            chat::Event::Ask { what: chat::AskKind::Permission, details, shape, .. } => Some((details.clone(), shape.clone())),
+            _ => None,
+        })
+        .expect("session/request_permission Event::Ask");
+    assert_eq!(perm_shape.pictures.len(), 1);
+    assert!(perm_shape.pictures[0].uri.starts_with("file:///"));
+    assert!(perm_shape.pictures[0].data_uri.as_deref().is_some_and(|d| d.starts_with("data:image/png;base64,")));
+    assert!(
+        !perm_details.iter().any(|d| matches!(d, Detail::Output(line) if line.contains("![image]("))),
+        "accepted permission image must not also appear as ![image](file:///...) in details: {perm_details:?}"
+    );
+    assert!(perm_details.contains(&Detail::Output("About to click (240, 180)".into())));
+    assert!(
+        perm_details.contains(&Detail::Output("[image]".into())),
+        "rejected permission image block must remain [image] in details: {perm_details:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(&cwd);
+}
+
+
 
 
