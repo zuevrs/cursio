@@ -998,6 +998,7 @@ impl SettingsView {
         ) + &self.machine_note.as_ref().map(|note| format!("  machine note: {note}\n")).unwrap_or_default()
             + &self.describe_form(cx)
             + &self.describe_font()
+            + &self.describe_quick_entry()
             + &self.describe_computers()
             + &self.library_describe()
             + &self.describe_schedules(cx)
@@ -1019,6 +1020,18 @@ impl SettingsView {
             font.weight.word(),
             crate::termfont::fallbacks(font, &installed).join(", "),
             self.mono.as_ref().map_or("not measured".to_string(), |list| format!("{} families", list.len())),
+        )
+    }
+
+    /// What the bar's two settings say, for tests: its key and what a click on the menu bar icon opens.
+    fn describe_quick_entry(&self) -> String {
+        let click = match self.config.menubar_click {
+            config::MenubarClick::Bar => "bar",
+            config::MenubarClick::Menu => "menu",
+        };
+        format!(
+            "  quick entry: key {}, click {click}\n",
+            describe_key(!self.config.quick_entry.key.trim().is_empty(), &self.config.quick_entry.key)
         )
     }
 
