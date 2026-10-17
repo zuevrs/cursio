@@ -170,7 +170,7 @@ impl Shell {
             let look = rail::look_by_queue(agent.look, standings.get(&agent.key));
             let waiting = self.asks.of_pane(&agent.key);
             let (secs, ask) = if look == Look::Waiting {
-                (waiting.map_or(agent.for_secs, |waiting| waiting.since.elapsed().as_secs()), Some(self.quick_ask(&agent, waiting, cx)))
+                (waiting.map_or(agent.for_secs, |waiting| waiting.since.elapsed().as_secs()), Some(self.quick_ask(&agent, waiting, way, cx)))
             } else {
                 (agent.for_secs, None)
             };
@@ -191,7 +191,7 @@ impl Shell {
 
     /// What a waiting agent asks, as the bar tells it: the question, its choices, and whether words can answer it. The queue has them for
     /// the asks of chats and of omp; what an agent says only of itself is read from its screen.
-    fn quick_ask(&self, agent: &rail::Agent, waiting: Option<&crate::waiting::Waiting>, cx: &App) -> Ask {
+    fn quick_ask(&self, agent: &rail::Agent, waiting: Option<&crate::waiting::Waiting>, way: Way, cx: &App) -> Ask {
         let menu = self.quick_menu(&agent.key, cx);
         let typed = menu.as_ref().is_some_and(|menu| menu.kind == menu::Kind::Text);
         let choices: Vec<String> = match waiting {
@@ -205,7 +205,7 @@ impl Shell {
             .or_else(|| menu.as_ref().and_then(|menu| menu.question.clone()))
             .or_else(|| agent.message.clone())
             .unwrap_or_else(|| "Needs you".to_string());
-        let words = choices.is_empty() || typed || waiting.is_some_and(|waiting| waiting.free_text);
+        let words = quick_entry::words_answer(way, &choices, typed, waiting.is_some_and(|waiting| waiting.free_text));
         Ask { question, choices, words }
     }
 
@@ -282,6 +282,10 @@ impl Shell {
         let Some(workspace) = self.workspace_of(&key.0) else {
             return Err("That computer is not open".to_string());
         };
+        // The reply of the rail is typed into a terminal: it does not answer the question of a chat, which is answered by its choices.
+        if workspace.read(cx).pane_chats(key.1) {
+            return Err("A chat's question is answered by its choices, or in the chat: open it with \u{2318}Return".to_string());
+        }
         self.asks_refused = None;
         if !self.take_reply(key, text, cx) {
             return Err(self.asks_refused.take().map_or_else(|| "That is not asked any more".to_string(), |refused| refused.words()));
