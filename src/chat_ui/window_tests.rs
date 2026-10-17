@@ -2614,7 +2614,8 @@ fn a_slash_offers_the_skills_of_every_agent_with_whose_they_are_and_a_foreign_on
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text("/", window, cx))).unwrap();
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
-        assert_eq!(view.read(cx).offers().unwrap().0, ["/ship", "/review"]);
+        // What the window does for the thread comes first (a thread with no settings and no message yet has these four), then the skills.
+        assert_eq!(view.read(cx).offers().unwrap().0, ["/compact", "/new", "/diff", "/checkpoint", "/ship", "/review"]);
         let mut drawn = false;
         for _ in 0..4 {
             window.render_frame(cx);
@@ -2627,7 +2628,7 @@ fn a_slash_offers_the_skills_of_every_agent_with_whose_they_are_and_a_foreign_on
         }
         assert!(drawn, "the rows are drawn");
         // The one of another agent's goes along as its file; the one of this agent's is only a word.
-        view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
+        view.update(cx, |view, cx| view.offer_accept(Some(4), window, cx));
         assert_eq!(view.read(cx).draft(cx), "/ship ");
         assert_eq!(view.read(cx).attached(), [skill.to_str().unwrap()]);
         view.update(cx, |view, cx| {
@@ -5425,3 +5426,351 @@ fn a_suggestion_is_a_quiet_one_line_chip_with_a_cross_that_turns_it_away_and_cha
     .unwrap();
 }
 
+// ---- R43: the commands of the window's own after a `/` ----
+
+thread_local! {
+    /// What `ChatView::tell` was asked to say to the agent, in order: no agent runs here, and nothing else shows what the window said.
+    static TOLD: std::cell::RefCell<Vec<chat::Input>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Called by `ChatView::tell` itself, before it sends.
+pub(super) fn told(input: &chat::Input) {
+    TOLD.with(|told| told.borrow_mut().push(input.clone()));
+}
+
+/// What was said to the agent since `forget_told`.
+fn said_so() -> Vec<chat::Input> {
+    TOLD.with(|told| told.borrow().clone())
+}
+
+fn forget_told() {
+    TOLD.with(|told| told.borrow_mut().clear());
+}
+
+/// A setting as an agent lists it, with the values that it may have.
+fn slash_setting(id: &str, name: &str, category: &str, current: &str, choices: &[(&str, &str)]) -> chat::Setting {
+    chat::Setting {
+        id: id.into(),
+        name: name.into(),
+        category: category.into(),
+        current: current.into(),
+        choices: choices.iter().map(|(value, name)| chat::Choose { value: (*value).into(), name: (*name).into(), note: String::new(), group: String::new() }).collect(),
+        note: String::new(),
+    }
+}
+
+/// What a session of Claude says it can change: its models, how much it thinks, and its modes (one of them is plan).
+fn claude_settings(mode: &str) -> Event {
+    Event::Settings {
+        items: vec![
+            slash_setting("model", "Model", "model", "sonnet", &[("sonnet", "Claude Sonnet 4.5"), ("opus", "Claude Opus 4.1"), ("haiku", "Claude Haiku 4.5")]),
+            slash_setting("effort", "Thinking", "thought_level", "high", &[("low", "Low"), ("medium", "Medium"), ("high", "High")]),
+            slash_setting("mode", "Mode", "mode", mode, &[("default", "Default"), ("acceptEdits", "Accept Edits"), ("plan", "Plan")]),
+        ],
+    }
+}
+
+/// A conversation with one finished turn in it.
+fn one_turn() -> Vec<Event> {
+    vec![
+        Event::User { text: "first".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "An answer.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ]
+}
+
+/// The notes of the window's own that say something quietly (not an error).
+fn quiet_notes(terminal: &Entity<Terminal>, cx: &App) -> Vec<String> {
+    let log = terminal.read(cx).chat().expect("a conversation");
+    log.items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Note { text, bad: false } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A window of an agent that is up, with no skills: the folders of the agents are read from the home of whoever runs the test, which is
+/// not what these are about.
+fn slash_window(cx: &mut TestAppContext, said: Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let (guard, handle, terminal, view) = chat_window(cx, true, said);
+    view.update(cx, |view, _| {
+        view.mentions.skilling = false;
+        view.mentions.skills = Some(Arc::new(Vec::new()));
+    });
+    (guard, handle, terminal, view)
+}
+
+/// What the window asks of its owner, by short names: a test reads them in order, once the update that asked is over (GPUI hands an
+/// event to its listeners when the outermost update ends, not before).
+fn watch_events(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (std::rc::Rc<std::cell::RefCell<Vec<String>>>, impl Sized + use<>) {
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let kept = seen.clone();
+    let listening = cx.update(|cx| {
+        cx.subscribe(view, move |_, event: &ChatEvent, _| {
+            let name = match event {
+                ChatEvent::NewChat => "new".to_string(),
+                ChatEvent::OpenTerminal => "terminal".to_string(),
+                ChatEvent::Review => "review".to_string(),
+                ChatEvent::Checkpoints => "checkpoints".to_string(),
+                ChatEvent::ForkFrom(ix) => format!("fork {ix}"),
+                ChatEvent::RestartFrom { keep, say } => format!("restart {keep} {}", say.is_some()),
+                _ => "other".to_string(),
+            };
+            kept.borrow_mut().push(name);
+        })
+    });
+    (seen, listening)
+}
+
+fn write_and_send(view: &Entity<ChatView>, text: &str, window: &mut Window, cx: &mut App) {
+    view.update(cx, |view, cx| {
+        view.composer.update(cx, |input, cx| input.set_value(text, window, cx));
+        view.send(window, cx);
+    });
+}
+
+#[gpui_kit::test]
+fn a_typed_model_that_names_one_is_switched_and_is_never_said_to_the_model(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        write_and_send(&view, "/model opus", window, cx);
+        assert_eq!(said_so(), [chat::Input::Set { id: "model".into(), value: "opus".into() }], "the model is switched and no word of it is said");
+        assert_eq!(view.read(cx).draft(cx), "", "the field is emptied, as a message that was sent empties it");
+        assert_eq!(quiet_notes(&terminal, cx), ["Model set to Claude Opus 4.1."]);
+        assert_eq!(view.read(cx).recall.said, ["/model opus"], "and the arrow up brings it back");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_model_that_many_fit_is_chosen_from_the_list_under_the_field_and_nothing_is_said_before(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        // Three fit `claude`: the words stay in the field, the three are listed, and nothing is switched or said.
+        write_and_send(&view, "/model claude", window, cx);
+        assert!(said_so().is_empty(), "{:?}", said_so());
+        assert_eq!(view.read(cx).draft(cx), "/model claude");
+        assert_eq!(view.read(cx).offers().unwrap().0, ["Claude Sonnet 4.5", "Claude Opus 4.1", "Claude Haiku 4.5"]);
+        // The second is chosen: the model is set, and the list and the field are done with.
+        view.update(cx, |view, cx| view.offer_accept(Some(1), window, cx));
+        assert_eq!(said_so(), [chat::Input::Set { id: "model".into(), value: "opus".into() }]);
+        assert_eq!(view.read(cx).draft(cx), "");
+        assert!(view.read(cx).offers().is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_model_row_of_the_menu_lists_the_models_and_how_much_they_think(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    forget_told();
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text("/mod", window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(view.read(cx).offers().unwrap().0, ["/model", "/mode", "/models", "/modelpreset"], "the window's two, then the screens of the agent's that begin so");
+        view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
+        assert_eq!(view.read(cx).draft(cx), "/model ", "the command asks which, and is not run");
+        assert_eq!(view.read(cx).offers().unwrap().0, ["Claude Sonnet 4.5", "Claude Opus 4.1", "Claude Haiku 4.5", "Low", "Medium", "High"]);
+        assert!(said_so().is_empty());
+        // How much it thinks is among them, and is set in the same way.
+        view.update(cx, |view, cx| view.offer_accept(Some(3), window, cx));
+        assert_eq!(said_so(), [chat::Input::Set { id: "effort".into(), value: "low".into() }]);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_new_thread_is_asked_for_by_the_window_and_the_word_is_not_said(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = slash_window(cx, one_turn());
+    let (seen, _listening) = watch_events(&view, cx);
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        write_and_send(&view, "/new", window, cx);
+        assert!(said_so().is_empty(), "nothing goes to the agent: {:?}", said_so());
+        assert_eq!(view.read(cx).draft(cx), "");
+    })
+    .unwrap();
+    assert_eq!(*seen.borrow(), ["new"]);
+    cx.update_window(handle, |_, window, cx| write_and_send(&view, "/clear", window, cx)).unwrap();
+    assert_eq!(*seen.borrow(), ["new", "new"], "clear is the other name of it");
+    assert!(said_so().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_command_of_the_agents_screen_that_is_typed_is_never_said_to_the_model_and_the_thread_says_where_it_is(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, one_turn());
+    let (seen, _listening) = watch_events(&view, cx);
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        write_and_send(&view, "/settings", window, cx);
+        assert!(said_so().is_empty(), "`/settings` does not reach the model: {:?}", said_so());
+        assert_eq!(view.read(cx).draft(cx), "");
+        assert_eq!(quiet_notes(&terminal, cx), ["/settings is a screen of Claude's terminal. Choose it from the / menu to open it."]);
+    })
+    .unwrap();
+    assert!(seen.borrow().is_empty(), "a typed command is not a choice in the list: the terminal is not opened behind the person's back");
+}
+
+#[gpui_kit::test]
+fn a_command_of_the_agents_screen_that_is_chosen_in_the_list_opens_the_terminal(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = slash_window(cx, one_turn());
+    let (seen, _listening) = watch_events(&view, cx);
+    forget_told();
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text("/set", window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(view.read(cx).offers().unwrap().0, ["/settings", "/setup"]);
+        view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
+        assert!(said_so().is_empty(), "{:?}", said_so());
+        assert_eq!(view.read(cx).draft(cx), "");
+    })
+    .unwrap();
+    assert_eq!(*seen.borrow(), ["terminal"]);
+}
+
+#[gpui_kit::test]
+fn an_agent_with_no_terminal_of_its_own_has_nowhere_to_go_for_a_screen_and_no_new_thread(cx: &mut TestAppContext) {
+    let mut said = vec![Event::Hello { who: "dsh".into(), cwd: "/w".into(), ready: true, session: Some("s-dsh".into()) }];
+    said.extend(one_turn());
+    let (_guard, handle, terminal, view) = slash_window(cx, said);
+    let (seen, _listening) = watch_events(&view, cx);
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        write_and_send(&view, "/settings", window, cx);
+        write_and_send(&view, "/new", window, cx);
+        assert!(said_so().is_empty(), "{:?}", said_so());
+        assert_eq!(quiet_notes(&terminal, cx), ["/settings is not available in a thread with dsh.", "dsh has no terminal to start a new thread in."]);
+        // Choosing the row in the list says the same, and opens nothing.
+        view.update(cx, |view, cx| view.add_text("/the", window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(view.read(cx).offers().unwrap().0, ["/theme"]);
+        view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
+        assert_eq!(quiet_notes(&terminal, cx).last().map(String::as_str), Some("/theme is not available in a thread with dsh."));
+    })
+    .unwrap();
+    assert!(seen.borrow().is_empty(), "nothing was opened or started: {:?}", seen.borrow());
+}
+
+#[gpui_kit::test]
+fn undo_takes_the_last_message_back_into_the_field_and_the_conversation_goes_back_to_before_it(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, one_turn());
+    let (seen, _listening) = watch_events(&view, cx);
+    let at = cx.update(|cx| terminal.read(cx).chat().unwrap().items.iter().rposition(|item| matches!(item, Item::User { .. })).unwrap());
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        write_and_send(&view, "/undo", window, cx);
+        assert!(said_so().is_empty(), "{:?}", said_so());
+        assert_eq!(view.read(cx).draft(cx), "first", "his words are back in the field, to be changed and said again");
+    })
+    .unwrap();
+    assert_eq!(*seen.borrow(), [format!("restart {at} false")], "the agent starts again from before the message, with nothing to say");
+}
+
+#[gpui_kit::test]
+fn diff_checkpoint_and_fork_are_asked_of_the_window_by_name_and_by_their_other_names(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, one_turn());
+    let (seen, _listening) = watch_events(&view, cx);
+    let at = cx.update(|cx| terminal.read(cx).chat().unwrap().items.iter().rposition(|item| matches!(item, Item::User { .. })).unwrap());
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        for text in ["/diff", "/changes", "/checkpoint", "/fork"] {
+            write_and_send(&view, text, window, cx);
+        }
+        assert!(said_so().is_empty(), "{:?}", said_so());
+    })
+    .unwrap();
+    assert_eq!(*seen.borrow(), ["review".to_string(), "review".to_string(), "checkpoints".to_string(), format!("fork {at}")], "a fork is of the last message");
+}
+
+#[gpui_kit::test]
+fn plan_switches_the_mode_of_the_agent_both_ways_and_says_so(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        write_and_send(&view, "/plan", window, cx);
+        assert_eq!(said_so(), [chat::Input::Set { id: "mode".into(), value: "plan".into() }]);
+        // The agent has said that it is in plan mode now: the same word goes back.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[claude_settings("plan")], cx));
+        write_and_send(&view, "/plan", window, cx);
+        assert_eq!(said_so()[1], chat::Input::Set { id: "mode".into(), value: "default".into() });
+        assert_eq!(quiet_notes(&terminal, cx), ["Plan mode on.", "Plan mode off."]);
+        // With words after it, plan mode is on and the words wait in the field to be said.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[claude_settings("default")], cx));
+        write_and_send(&view, "/plan add a retry", window, cx);
+        assert_eq!(said_so()[2], chat::Input::Set { id: "mode".into(), value: "plan".into() });
+        assert_eq!(view.read(cx).draft(cx), "add a retry");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_command_of_the_window_that_this_thread_cannot_run_says_why_and_is_not_said_either(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        // No fast mode in this thread, and no message yet to go back to.
+        write_and_send(&view, "/fast", window, cx);
+        write_and_send(&view, "/undo", window, cx);
+        assert!(said_so().is_empty(), "{:?}", said_so());
+        assert_eq!(quiet_notes(&terminal, cx), ["Claude has no fast mode to switch.", "There is no message yet to go back to."]);
+        // Words that name no model leave the field as it is, and say so.
+        write_and_send(&view, "/model zzz", window, cx);
+        assert_eq!(view.read(cx).draft(cx), "/model zzz");
+        assert_eq!(quiet_notes(&terminal, cx).last().map(String::as_str), Some("No model has these words."));
+        assert!(said_so().is_empty());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn what_is_not_the_windows_goes_to_the_agent_as_it_was_typed(cx: &mut TestAppContext) {
+    let commands = vec![chat::Command { name: "review".into(), about: "Review a change".into(), hint: None }];
+    let (_guard, handle, _terminal, view) = slash_window(cx, vec![claude_settings("default"), Event::Commands { items: commands }]);
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        for text in ["/review the diff", "/compact keep the tests", "hello /model", "/model\nuse opus"] {
+            write_and_send(&view, text, window, cx);
+        }
+        let said: Vec<String> = said_so().into_iter().filter_map(|input| if let chat::Input::Say { text, .. } = input { Some(text) } else { None }).collect();
+        assert_eq!(said, ["/review the diff", "/compact keep the tests", "hello /model", "/model\nuse opus"]);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_bare_slash_lists_three_parts_with_a_quiet_head_over_each_and_the_rows_keep_their_names(cx: &mut TestAppContext) {
+    let commands = vec![chat::Command { name: "review".into(), about: "Review a change".into(), hint: None }];
+    let mut said = vec![claude_settings("default"), Event::Commands { items: commands }];
+    said.extend(one_turn());
+    let (_guard, handle, _terminal, view) = slash_window(cx, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(700.0)));
+        view.update(cx, |view, cx| view.add_text("/", window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        let rows = view.read(cx).offers().unwrap().0;
+        assert_eq!(rows, ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/checkpoint", "/review"]);
+        let mut drawn = false;
+        for _ in 0..4 {
+            window.render_frame(cx);
+            crate::probe::forget();
+            window.render_frame(cx);
+            if crate::probe::all().contains("offer-0:") {
+                drawn = true;
+                break;
+            }
+        }
+        assert!(drawn, "the rows are drawn, under the names that they had");
+        assert!(crate::probe::all().contains("chat-offers:"), "and the list under its own");
+    })
+    .unwrap();
+}

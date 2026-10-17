@@ -75,6 +75,7 @@ mod omp_settings;
 mod rest;
 mod rich;
 mod selection;
+mod slash;
 mod slots;
 mod strip;
 mod turn;
@@ -349,6 +350,8 @@ fn offer_icon(offer: &Offer) -> &'static str {
             "symbol:" => assets::FILE_CODE,
             _ => assets::GLOBE,
         },
+        Offer::Builtin(_) | Offer::Pick(_) => assets::COMMAND,
+        Offer::TerminalOnly(_) => assets::PROMPT,
     }
 }
 
@@ -1597,6 +1600,10 @@ impl ChatView {
             }
             return;
         }
+        // A command of the window's own (`/model`, `/new`) is run here and is not said to the agent, which would take it for words.
+        if ready && self.files.is_empty() && self.run_typed(&text, window, cx) {
+            return;
+        }
         // What is written leaves the field only once it was sent: while the link to the session server is down or being mended it
         // stays where it is, with its files, and the chat says so (see `tell`).
         if !self.ask_gives_way(cx) {
@@ -1635,17 +1642,7 @@ impl ChatView {
         if !sent {
             return;
         }
-        self.recall.at = None;
-        self.draft_task = None;
-        let mut keys = self.current_draft_keys(cx);
-        for old in &self.draft_keys {
-            if !keys.contains(old) {
-                keys.push(old.clone());
-            }
-        }
-        crate::scrollsave::clear_draft_in(&crate::config::data_dir(), &keys);
-        self.composer.update(cx, |input, cx| input.set_value("", window, cx));
-        self.draft_edited = false;
+        self.clear_field(window, cx);
         // What was said straight into the conversation is at the end of it; what waits in the strip above the field leaves a
         // scrolled-up reader where they are. Either way, whatever was above has been seen enough to reply to.
         if let Some(len) = self.terminal.read(cx).chat().map(|log| log.items.len()) {
@@ -1658,6 +1655,21 @@ impl ChatView {
         }
         self.empty = true;
         cx.notify();
+    }
+
+    /// The field is emptied, and its draft with it: what was written was sent, or was run as a command (`slash`).
+    fn clear_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.recall.at = None;
+        self.draft_task = None;
+        let mut keys = self.current_draft_keys(cx);
+        for old in &self.draft_keys {
+            if !keys.contains(old) {
+                keys.push(old.clone());
+            }
+        }
+        crate::scrollsave::clear_draft_in(&crate::config::data_dir(), &keys);
+        self.composer.update(cx, |input, cx| input.set_value("", window, cx));
+        self.draft_edited = false;
     }
 
     /// The arrow up or down: it brings back what was sent, or goes forward again from there (see `Recall`). Whether the key
@@ -1718,6 +1730,8 @@ impl ChatView {
     /// Says something to the agent. Whether it was sent: when it was not (the link to the session server is down or being mended,
     /// or a sign-in goes on: see `Terminal::send_chat`) the chat says so in a note, and whoever meant to say it keeps what it had.
     fn tell(&mut self, input: &chat::Input, cx: &mut Context<Self>) -> bool {
+        #[cfg(all(test, feature = "offscreen"))]
+        window_tests::told(input);
         // What the program cannot take as one command is not sent: it would be dropped there, and the words would be gone from the field.
         if chat::too_long_to_say(input) {
             self.terminal.update(cx, |terminal, cx| terminal.note(NOT_SENT_TOO_LONG, cx));
@@ -2696,9 +2710,11 @@ impl ChatView {
     }
 
     /// What is written is read again: what is offered goes with the word that the caret is at the end of. At a `/` that begins the
-    /// message: the commands of the agent, and the skills and commands that the agents keep in their folders on this computer, each
-    /// with whose it is. At an `@` (where the agent is on this computer): the files and folders of the project, and the changes, the
-    /// nearest terminal, a page and a symbol, which go along as pills.
+    /// message: what the window does for the thread itself, the commands of the agent, and the skills and commands that the agents keep
+    /// in their folders on this computer, each with whose it is, and, once something is typed, the commands that only the agent's own
+    /// screen has (`chat_offer::offers`). After the name of a command of the window's own that lists values (`/model `): the values.
+    /// At an `@` (where the agent is on this computer): the files and folders of the project, and the changes, the nearest terminal, a
+    /// page and a symbol, which go along as pills.
     fn offer(&mut self, cx: &mut Context<Self>) {
         let (text, cursor) = {
             let composer = self.composer.read(cx);
@@ -2706,17 +2722,19 @@ impl ChatView {
         };
         // A question that waits is answered in the field, and the message is not what is written.
         let restarting = self.restarting;
-        let (commands, usable, who) = match self.terminal.read(cx).chat() {
-            Some(log) if (log.ready || restarting) && !log.over && log.asked().is_none() => (log.commands.clone(), true, log.who.clone()),
-            _ => (Vec::new(), false, String::new()),
+        let (talk, usable) = match self.terminal.read(cx).chat() {
+            Some(log) if (log.ready || restarting) && !log.over && log.asked().is_none() => (chat_offer::Talk::of(log), true),
+            _ => (chat_offer::Talk::default(), false),
         };
+        let who = talk.who.clone();
         let root = self.agent_root(cx);
         let word = if usable { chat_offer::word_at(&text, cursor) } else { None };
+        let argument = if usable && word.is_none() { chat_offer::argument_at(&text, cursor) } else { None };
         let rows = match &word {
             Some(word) if word.kind == OfferKind::Command => {
                 self.want_skills(root.as_deref(), &who, cx);
                 let skills = self.mentions.skills.clone().unwrap_or_default();
-                let rows = chat_offer::slash(&commands, &skills, &word.typed, OFFERS_MOST);
+                let rows = chat_offer::offers(&talk, &skills, &word.typed, OFFERS_MOST);
                 // In a thread of omp the window's own `/settings` is among them, in the place of omp's command of that name.
                 let rows = if self.is_omp_thread(cx) { chat_offer::with_omp_settings(rows, &word.typed, OFFERS_MOST) } else { rows };
                 // What is typed is all of the one command that goes with it: Enter is for sending it.
@@ -2751,6 +2769,14 @@ impl ChatView {
                 chat_offer::mentions(&chat_offer::Sources { files, folders, symbols, git, terminal }, &word.typed, OFFERS_MOST)
             }
             _ => Vec::new(),
+        };
+        // What follows `/model ` is not a word of its own: the values of the command are what is offered, and the one it fits is chosen.
+        let (word, rows) = match argument {
+            Some((which, argument)) => {
+                let picks = chat_offer::picks(&talk, which, &argument.typed);
+                (Some(argument), picks.into_iter().take(OFFERS_MOST).map(Offer::Pick).collect())
+            }
+            None => (word, rows),
         };
         self.offering = match word {
             Some(word) if !rows.is_empty() => Some(Offering { word, rows, at: 0 }),
@@ -2939,6 +2965,10 @@ impl ChatView {
         let Some(offer) = rows.get(at.unwrap_or(chosen)).cloned() else {
             return;
         };
+        // What the window runs (a command of its own, a value of one, a screen of the agent's) is run and not written into the field.
+        if self.accept_slash(&offer, window, cx) {
+            return;
+        }
         let text = self.composer.read(cx).value().to_string();
         // The editor counts in UTF-16 units.
         let units = |upto: usize| text.get(..upto).map_or(0, |head| head.encode_utf16().count());
@@ -2960,7 +2990,7 @@ impl ChatView {
             Offer::Url(url) => self.read_context(context::Want::Url(url.clone()), cx),
             Offer::Symbol(symbol) => self.read_context(context::Want::Symbol(symbol.clone()), cx),
             Offer::Skill(skill) if skill.foreign => self.attach(std::slice::from_ref(&skill.path), cx),
-            Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) => {}
+            Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) | Offer::Builtin(_) | Offer::Pick(_) | Offer::TerminalOnly(_) => {}
             Offer::OmpSettings => self.open_omp_settings(window, cx),
         }
         cx.notify();
@@ -2987,10 +3017,18 @@ impl ChatView {
         };
         let theme = self.theme;
         let top = if offering.at < OFFERS_SHOWN { 0 } else { offering.at + 1 - OFFERS_SHOWN };
-        let rows = offering.rows.iter().enumerate().skip(top).take(OFFERS_SHOWN).map(|(at, offer)| {
+        // A quiet head over each part of the list, where it has more than one (see `Offer::section`).
+        let parted = offering.rows.iter().filter_map(Offer::section).collect::<Vec<_>>().windows(2).any(|pair| pair[0] != pair[1]);
+        let mut under = None;
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (at, offer) in offering.rows.iter().enumerate().skip(top).take(OFFERS_SHOWN) {
+            if let Some(section) = offer.section().filter(|section| parted && under != Some(*section)) {
+                rows.push(self.offer_head(section));
+            }
+            under = offer.section();
             let chosen = at == offering.at;
             let (title, note) = (offer.title(), offer.note());
-            named(
+            rows.push(named(
                 div()
                     .id(("offer", at))
                     .h(px(OFFER_ROW))
@@ -3015,7 +3053,10 @@ impl ChatView {
                             .flex_none()
                             .text_size(px(ROW))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .when(matches!(offer, Offer::Command(_) | Offer::Skill(_) | Offer::Symbol(_) | Offer::OmpSettings), |this| this.font_family(self.mono.clone()))
+                            .when(
+                                matches!(offer, Offer::Command(_) | Offer::Skill(_) | Offer::Symbol(_) | Offer::OmpSettings | Offer::Builtin(_) | Offer::TerminalOnly(_)),
+                                |this| this.font_family(self.mono.clone()),
+                            )
                             .text_color(theme.text)
                             .child(SharedString::from(title)),
                     )
@@ -3042,7 +3083,8 @@ impl ChatView {
                     ),
                 move || format!("offer-{at}"),
             )
-        });
+            .into_any_element());
+        }
         Some(
             named(div(), || "chat-offers".to_string())
                 .absolute()
