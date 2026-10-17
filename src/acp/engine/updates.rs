@@ -95,7 +95,7 @@ impl Engine {
         }
     }
 
-    fn updated(&mut self, params: &Value, out: &mut Vec<Out>) {
+    pub(super) fn updated(&mut self, params: &Value, out: &mut Vec<Out>) {
         let Some(update) = params.get("update") else {
             return;
         };

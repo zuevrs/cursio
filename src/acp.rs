@@ -18,6 +18,7 @@ mod auth;
 mod child;
 mod cli;
 mod dialect;
+pub(crate) mod dsh_history;
 mod engine;
 #[cfg(test)]
 mod fuzz;

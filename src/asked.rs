@@ -326,7 +326,7 @@ const DSH: &str = "dsh";
 
 /// A string as one safe path segment, the way dsh writes one: letters, digits and `.`, `_`, `-` as they are, and every
 /// other UTF-16 unit (the `~` too) as `~` and four capital hex digits. A segment that is `.` or `..` is written out.
-fn dsh_segment(raw: &str) -> String {
+pub(crate) fn dsh_segment(raw: &str) -> String {
     match raw {
         "." => return "~002E".to_string(),
         ".." => return "~002E~002E".to_string(),
@@ -342,7 +342,7 @@ fn dsh_segment(raw: &str) -> String {
 
 /// The name of the folder dsh keeps a project's sessions in: the path with each run of `/`, `\` and `:` as one `-`, the
 /// other characters as a segment has them, no `-` at the start, at most 251 characters, between two `--`.
-fn dsh_project_key(cwd: &str) -> String {
+pub(crate) fn dsh_project_key(cwd: &str) -> String {
     let mut readable = String::new();
     let mut separator = false;
     for unit in cwd.encode_utf16() {
@@ -368,7 +368,7 @@ fn dsh_project_key(cwd: &str) -> String {
 }
 
 /// Where dsh keeps its sessions: `sessions` in its home (`DSH_HOME`, or `~/.dsh`).
-fn dsh_sessions() -> PathBuf {
+pub(crate) fn dsh_sessions() -> PathBuf {
     crate::plugins::dsh::folder().join("sessions")
 }
 

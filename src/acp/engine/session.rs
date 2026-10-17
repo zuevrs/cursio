@@ -401,6 +401,22 @@ impl Engine {
         for draw in self.transcript.whole_asked() {
             self.show(draw, out);
         }
+        // `dsh --profile acp` opens an existing session with `session/resume` (`!can_load`) and sends no `session/update`
+        // replay over the wire. When a resumed or forked session replayed nothing, read its local session log from disk if
+        // present and feed the updates through `replaying = true` before emitting `Event::Resumed`.
+        if (self.opts.resume.is_some() || self.forked.is_some())
+            && self.replayed == 0
+            && let Some(history) = super::super::dsh_history::load(&session, &self.opts.cwd)
+        {
+            self.replaying = true;
+            self.session = Some(session.clone());
+            for update in history.updates {
+                self.updated(&json!({"sessionId": session, "update": update}), out);
+            }
+            for draw in self.transcript.whole_asked() {
+                self.show(draw, out);
+            }
+        }
         // Whether the agent told what was said in the session: it did where it was asked to load it.
         let loaded = std::mem::replace(&mut self.replaying, false);
         self.session = Some(session);

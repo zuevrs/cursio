@@ -2765,25 +2765,99 @@ impl OmpRpcBridge {
                     for msg in messages {
                         let inner = msg.get("message").unwrap_or(msg);
                         let role = inner.get("role").and_then(Value::as_str).unwrap_or_default();
-                        let update_kind = match role {
-                            "user" => "user_message_chunk",
-                            "assistant" => "agent_message_chunk",
-                            _ => continue,
-                        };
-                        if let Some(text) = inner.get("content").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                            to_engine.push(session_update_notice(
-                                &self.session_id,
-                                json!({"sessionUpdate": update_kind, "content": {"type": "text", "text": text}}),
-                            ));
-                        } else if let Some(blocks) = inner.get("content").and_then(Value::as_array) {
-                            for block in blocks {
-                                if let Some(text) = block.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                        match role {
+                            "user" | "assistant" => {
+                                let update_kind = if role == "user" { "user_message_chunk" } else { "agent_message_chunk" };
+                                if let Some(text) = inner.get("content").and_then(Value::as_str).filter(|s| !s.is_empty()) {
                                     to_engine.push(session_update_notice(
                                         &self.session_id,
                                         json!({"sessionUpdate": update_kind, "content": {"type": "text", "text": text}}),
                                     ));
+                                } else if let Some(blocks) = inner.get("content").and_then(Value::as_array) {
+                                    for block in blocks {
+                                        match block.get("type").and_then(Value::as_str) {
+                                            Some("thinking" | "reasoning") if role == "assistant" => {
+                                                if let Some(thought) = block
+                                                    .get("thinking")
+                                                    .or_else(|| block.get("text"))
+                                                    .and_then(Value::as_str)
+                                                    .filter(|s| !s.is_empty())
+                                                {
+                                                    to_engine.push(session_update_notice(
+                                                        &self.session_id,
+                                                        json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": thought}}),
+                                                    ));
+                                                }
+                                            }
+                                            Some("toolCall" | "tool_use" | "tool-call") if role == "assistant" => {
+                                                if let Some(call_id) = block
+                                                    .get("id")
+                                                    .or_else(|| block.get("toolCallId"))
+                                                    .and_then(Value::as_str)
+                                                    .filter(|s| !s.is_empty())
+                                                {
+                                                    let name = block.get("name").and_then(Value::as_str).unwrap_or("tool");
+                                                    let args = block
+                                                        .get("arguments")
+                                                        .or_else(|| block.get("input"))
+                                                        .cloned()
+                                                        .unwrap_or_else(|| json!({}));
+                                                    to_engine.push(session_update_notice(
+                                                        &self.session_id,
+                                                        json!({
+                                                            "sessionUpdate": "tool_call",
+                                                            "toolCallId": call_id,
+                                                            "name": name,
+                                                            "title": name,
+                                                            "kind": "other",
+                                                            "status": "in_progress",
+                                                            "rawInput": args
+                                                        }),
+                                                    ));
+                                                }
+                                            }
+                                            _ => {
+                                                if let Some(text) = block.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                                                    to_engine.push(session_update_notice(
+                                                        &self.session_id,
+                                                        json!({"sessionUpdate": update_kind, "content": {"type": "text", "text": text}}),
+                                                    ));
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
+                            "toolResult" => {
+                                if let Some(call_id) = inner
+                                    .get("toolCallId")
+                                    .or_else(|| inner.get("tool_call_id"))
+                                    .and_then(Value::as_str)
+                                    .filter(|s| !s.is_empty())
+                                {
+                                    let is_err = inner.get("isError").and_then(Value::as_bool).unwrap_or(false);
+                                    let mut content = Vec::new();
+                                    if let Some(s) = inner.get("content").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                                        content.push(json!({"type": "content", "content": {"type": "text", "text": s}}));
+                                    } else if let Some(blocks) = inner.get("content").and_then(Value::as_array) {
+                                        for block in blocks {
+                                            if let Some(text) = block.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                                                content.push(json!({"type": "content", "content": {"type": "text", "text": text}}));
+                                            }
+                                        }
+                                    }
+                                    to_engine.push(session_update_notice(
+                                        &self.session_id,
+                                        json!({
+                                            "sessionUpdate": "tool_call_update",
+                                            "toolCallId": call_id,
+                                            "status": if is_err { "failed" } else { "completed" },
+                                            "content": content
+                                        }),
+                                    ));
+                                }
+                            }
+                            _ => {}
                         }
                     }
                 }
