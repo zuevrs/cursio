@@ -584,7 +584,7 @@ impl Workspace {
             let (label, key, target) = if shows_chat {
                 ("Show Terminal".to_string(), "form-screen".to_string(), Form::Terminal)
             } else {
-                ("Show Chat".to_string(), "form-chat".to_string(), Form::Chat)
+                ("Show Thread".to_string(), "form-chat".to_string(), Form::Chat)
             };
             rows.push((label, key, HeaderMenuDo::SwitchForm(target), true));
         }
@@ -1333,7 +1333,7 @@ impl Workspace {
                     })
             })
             // An agent that has both forms (Claude Code, Codex, omp, pi, Cursor Agent, OpenCode) can be switched
-            // between its conversation and its own screen; a chat-only agent has no terminal form to switch to.
+            // between its thread and its own screen; a thread-only agent has no terminal form to switch to.
             .when(has_form_switch && fit.form != ChipFit::Hidden, |this| {
                 // The two forms as one choice of two, raised where it is: the same control as the other choices of the app.
                 let choose = |want: Form| {
@@ -1363,8 +1363,8 @@ impl Workspace {
                 };
                 // While the other form opens the one that was asked for is the one that is lit.
                 let chat_seg = match fit.form {
-                    ChipFit::Full | ChipFit::Ellipsis => half("pane-view-chat", assets::CHAT, Some("Chat"), None, form_shown_is_chat),
-                    ChipFit::Icon | ChipFit::Hidden => half("pane-view-chat", assets::CHAT, None, Some("Chat"), form_shown_is_chat),
+                    ChipFit::Full | ChipFit::Ellipsis => half("pane-view-chat", assets::CHAT, Some("Thread"), None, form_shown_is_chat),
+                    ChipFit::Icon | ChipFit::Hidden => half("pane-view-chat", assets::CHAT, None, Some("Thread"), form_shown_is_chat),
                 };
                 let screen_seg = match fit.form {
                     ChipFit::Full => half("pane-view-screen", assets::PROMPT, Some("Terminal"), None, !form_shown_is_chat),

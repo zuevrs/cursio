@@ -110,7 +110,7 @@ impl Workspace {
             // The way to a new session: it is the one fill of the panel.
             .child(probe::named(
                 card::calm::primary_icon("session-new", assets::PLUS, theme)
-                    .tooltip(widgets::tip_for_icon("New session", None, theme))
+                    .tooltip(widgets::tip_for_icon("New thread", None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_palette(window, cx))),
                 || "session-new".to_string(),
             ))
