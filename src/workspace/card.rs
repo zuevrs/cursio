@@ -1614,8 +1614,9 @@ impl Workspace {
     }
 
     /// The sessions panel's body: the head (the filter, the scope), the list under it, and the foot of what was used. `rect` is
-    /// where the panel is, which says how much room a title has before it is cut short.
-    pub(super) fn card_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// where the panel is, which says how much room a title has before it is cut short. `in_sidebar` is that it is a section of
+    /// the sidebar: the tabs over it are the agents at work, so it has no Running block of its own.
+    pub(super) fn card_sessions(&self, rect: Rect, in_sidebar: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(root) = self.sessions_root() else {
             return state_block(Phase::Empty, Room::Panel, "Open a folder to see its sessions", &theme)
@@ -1624,7 +1625,7 @@ impl Workspace {
                 .into_any_element();
         };
         // What is at work in the project: the panes that an agent began stand under it, and are left out while they are folded.
-        let running = self.running_lines(&root, cx);
+        let running = if in_sidebar { Vec::new() } else { self.running_lines(&root, cx) };
         let mut list = div()
             .id("card-sessions-list")
             .flex_1()
