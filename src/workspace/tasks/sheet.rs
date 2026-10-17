@@ -157,7 +157,7 @@ impl Workspace {
         let home = crate::procinfo::home();
         let mut lines: Vec<(String, Line)> = Vec::new();
         if !form.copy {
-            lines.push((format!("No copy: the agent starts in {}.", worktree::shown(&form.folder, home.as_deref())), Line::Plain));
+            lines.push((format!("No worktree: the agent starts in {}.", worktree::shown(&form.folder, home.as_deref())), Line::Plain));
             return lines;
         }
         match &form.project {
@@ -283,7 +283,7 @@ impl Workspace {
                 probe::named(one, move || id.to_string())
             };
             probe::named(
-                controls::segmented(theme).child(segment("task-copy-copy", "A copy", true)).child(segment("task-copy-folder", "This folder", false)),
+                controls::segmented(theme).child(segment("task-copy-copy", "A new worktree", true)).child(segment("task-copy-folder", "This folder", false)),
                 || "task-copy".to_string(),
             )
         });
@@ -292,8 +292,8 @@ impl Workspace {
             // Not a control: what is being done, where Start was (a step towards the panel, so that it does not ask to be pressed), and
             // Cancel beside it.
             let (label, hint) = match form.step {
-                Step::Git => ("Waits for git, then stops", "The copy git is making is kept, and the setup is not run"),
-                Step::Setup => ("Stops the setup", "The copy is kept; Archive task removes it"),
+                Step::Git => ("Waits for git, then stops", "The worktree git is making is kept, and the setup is not run"),
+                Step::Setup => ("Stops the setup", "The worktree is kept; Archive Task removes it"),
             };
             let mut cancel = widgets::button("task-cancel", "Cancel", widgets::Kind::Quiet, theme)
                 .when(form.stop.asked(), |button| button.opacity(0.5))
