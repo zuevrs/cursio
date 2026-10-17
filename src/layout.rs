@@ -538,6 +538,103 @@ pub fn edge_zones(width: f32, height: f32) -> [(Side, Rect); 4] {
     ]
 }
 
+/// Whether `kind` names one of the tab layout presets (`top`, `row`, `col`, `grid`).
+#[allow(dead_code)]
+pub fn valid_preset(kind: &str) -> bool {
+    matches!(kind, "top" | "row" | "col" | "grid")
+}
+
+/// Default root split ratio for `kind` with `count` panes when the caller does not give one.
+#[allow(dead_code)]
+pub fn default_ratio(kind: &str, count: usize) -> f32 {
+    if count <= 1 {
+        0.5
+    } else {
+        match kind {
+            "row" | "col" => (1.0 / count as f32).clamp(0.1, 0.9),
+            _ => 0.5,
+        }
+    }
+}
+
+fn even_along(axis: Axis, ids: &[PaneId]) -> Node {
+    match ids {
+        [] => Node::Leaf(0),
+        [only] => Node::Leaf(*only),
+        [first, rest @ ..] => Node::Split {
+            axis,
+            ratio: (1.0 / ids.len() as f32).clamp(0.1, 0.9),
+            first: Box::new(Node::Leaf(*first)),
+            second: Box::new(even_along(axis, rest)),
+        },
+    }
+}
+
+fn preset_ids(kind: &str, ids: &[PaneId], ratio: f32) -> Node {
+    let ratio = ratio.clamp(0.1, 0.9);
+    let [first, rest @ ..] = ids else {
+        return Node::Leaf(0);
+    };
+    if rest.is_empty() {
+        return Node::Leaf(*first);
+    }
+    match kind {
+        "row" => Node::Split {
+            axis: Axis::Columns,
+            ratio,
+            first: Box::new(Node::Leaf(*first)),
+            second: Box::new(even_along(Axis::Columns, rest)),
+        },
+        "col" => Node::Split {
+            axis: Axis::Rows,
+            ratio,
+            first: Box::new(Node::Leaf(*first)),
+            second: Box::new(even_along(Axis::Rows, rest)),
+        },
+        "grid" if ids.len() >= 3 => {
+            let top_count = ids.len().div_ceil(2);
+            let (top, bottom) = ids.split_at(top_count);
+            Node::Split {
+                axis: Axis::Rows,
+                ratio,
+                first: Box::new(even_along(Axis::Columns, top)),
+                second: Box::new(even_along(Axis::Columns, bottom)),
+            }
+        }
+        "grid" => Node::Split {
+            axis: Axis::Columns,
+            ratio,
+            first: Box::new(Node::Leaf(*first)),
+            second: Box::new(even_along(Axis::Columns, rest)),
+        },
+        // "top" (and the fallback): one wide pane across the top, the others in a row under it.
+        _ => Node::Split {
+            axis: Axis::Rows,
+            ratio,
+            first: Box::new(Node::Leaf(*first)),
+            second: Box::new(even_along(Axis::Columns, rest)),
+        },
+    }
+}
+
+/// Builds a preset split tree (`top`, `row`, `col`, `grid`) for `count` panes numbered `0..count` in order,
+/// clamping `ratio` to `0.1..=0.9`.
+#[allow(dead_code)]
+pub fn preset(kind: &str, count: usize, ratio: f32) -> Node {
+    let ids: Vec<PaneId> = (0..count.max(1) as PaneId).collect();
+    preset_ids(kind, &ids, ratio)
+}
+
+/// Builds a preset split tree (`top`, `row`, `col`, `grid`) whose leaves are `panes` in order.
+#[allow(dead_code)]
+pub fn preset_panes(kind: &str, panes: &[PaneId], ratio: Option<f32>) -> Option<Node> {
+    if panes.is_empty() {
+        return None;
+    }
+    let ratio = ratio.unwrap_or_else(|| default_ratio(kind, panes.len()));
+    Some(preset_ids(kind, panes, ratio))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -850,5 +947,36 @@ mod tests {
 
         // Resetting a leaf path returns false and changes nothing.
         assert!(!root.reset_ratio(&[false]));
+    }
+
+    #[test]
+    fn presets_keep_leaves_in_order_make_one_command_a_leaf_and_clamp_ratios() {
+        for kind in ["top", "row", "col", "grid"] {
+            assert_eq!(preset(kind, 1, 0.5).leaves(), vec![0]);
+            assert!(matches!(preset(kind, 1, 0.5), Node::Leaf(0)));
+            for count in 1..=8 {
+                let node = preset(kind, count, default_ratio(kind, count));
+                let expected: Vec<PaneId> = (0..count as PaneId).collect();
+                assert_eq!(node.leaves(), expected, "{kind} with {count} leaves");
+            }
+            let low = preset(kind, 4, 0.01);
+            assert_eq!(low.ratio_at(&[]), Some(0.1), "{kind} clamps low ratio");
+            let high = preset(kind, 4, 2.5);
+            assert_eq!(high.ratio_at(&[]), Some(0.9), "{kind} clamps high ratio");
+        }
+        // In `top`, the first command spans the full width on top and the rest sit in a row below it.
+        let top = preset_panes("top", &[21, 22, 23, 24], Some(0.5)).unwrap();
+        assert_eq!(top.leaves(), vec![21, 22, 23, 24]);
+        let placed = top.layout(Rect::new(0.0, 0.0, 916.0, 608.0), 8.0);
+        let r21 = placed.rect_of(21).unwrap();
+        let r22 = placed.rect_of(22).unwrap();
+        let r23 = placed.rect_of(23).unwrap();
+        let r24 = placed.rect_of(24).unwrap();
+        assert_eq!(r21.w, 916.0);
+        assert_eq!(r21.y, 0.0);
+        assert_eq!(r22.y, r23.y);
+        assert_eq!(r23.y, r24.y);
+        assert!(r22.y > r21.bottom());
+        assert!(r22.x < r23.x && r23.x < r24.x);
     }
 }
