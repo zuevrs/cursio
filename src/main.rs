@@ -386,6 +386,8 @@ usage: cursio                 open the window
                               file (a .itermcolors, a Ghostty theme, an Alacritty colour
                               file); --undo puts the config back as it was before the last
                               import (a copy, config.toml.cursio-backup-TIME, is made first)
+       cursio omp-config [--machine NAME] [--profile DIR] [--json] list [--tab TAB] | get ID | set ID VALUE... | reset ID
+                              read, set and reset the settings of omp (cursio omp-config --help)
 ";
 
 const HELP_TAIL: &str = "\
@@ -489,6 +491,9 @@ fn main() {
         Some("completions") => std::process::exit(completions::command(&rest())),
         Some("report") => std::process::exit(report::command(&rest())),
         Some("import") => std::process::exit(import::command(&rest())),
+        Some("omp-config") => {
+            std::process::exit(on_machine("omp-config", &rest()).unwrap_or_else(|| omp_config::command(&rest())))
+        }
         Some(command) if control::run_known(command) => {
             std::process::exit(control::run(command, &rest()).unwrap_or(2))
         }

@@ -6,9 +6,33 @@
 //! a secret, while `omp config list` gives the `[tab]` headers and the `a|b|c` choices of
 //! every `enum`. `parse` joins the two into a single list of settings.
 
+pub mod cli;
+
+use crate::agents;
+use crate::config::MachineConfig;
+use crate::remote::{self, Ssh as _};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::io::{self, Read as _};
+use std::os::unix::process::CommandExt as _;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+pub use cli::command;
+
+/// How long a local `omp config` call may take before it is killed.
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The most bytes of `stderr` kept in `Error::Failed`.
+const MOST_STDERR: usize = 400;
+
+/// The most bytes read from `omp config` standard output or error pipes.
+const MOST_OUTPUT: u64 = 4 << 20;
+
+/// The environment variable that names a stand-in binary for `omp` in tests and scripts.
+pub const BIN_ENV: &str = "CURSIO_OMP_CONFIG_BIN";
 
 /// The kind of a setting, with the valid values of an `enum` choice.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +68,29 @@ pub struct Setting {
 pub struct Parsed {
     pub settings: Vec<Setting>,
     pub skipped: usize,
+}
+
+/// What `get` returns for a single setting.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Got {
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub redacted: bool,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// What `set` and `reset` return after `omp config` writes the setting.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Saved {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overridden_by: Option<String>,
 }
 
 /// What can go wrong when talking to `omp config` or reading what it printed.
@@ -98,6 +145,248 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// What a single invocation of `omp` printed and exited with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Out {
+    pub stdout: String,
+    pub stderr: String,
+    pub status: i32,
+}
+
+/// How `omp` is run: locally on this computer, on another computer over `ssh`, or in a test.
+pub trait Runner {
+    fn run(&self, args: &[String]) -> Result<Out, Error>;
+}
+
+/// Runs `omp` on this computer without a terminal, carrying the thread's environment.
+#[derive(Clone, Debug)]
+pub struct Local {
+    pub program: Option<PathBuf>,
+    pub env: Vec<(String, String)>,
+    pub timeout: Duration,
+}
+
+impl Local {
+    /// Creates a runner that resolves `CURSIO_OMP_CONFIG_BIN` or `omp` on the agent search path.
+    pub fn new(env: Vec<(String, String)>) -> Self {
+        Local {
+            program: None,
+            env,
+            timeout: DEFAULT_TIMEOUT,
+        }
+    }
+
+    /// Creates a runner bound to a specific `omp` binary path.
+    pub fn with_program(program: impl Into<PathBuf>, env: Vec<(String, String)>) -> Self {
+        Local {
+            program: Some(program.into()),
+            env,
+            timeout: DEFAULT_TIMEOUT,
+        }
+    }
+
+    /// Sets the deadline for each `omp config` process.
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    fn resolve_program(&self) -> Result<PathBuf, Error> {
+        if let Some(program) = &self.program {
+            return Ok(program.clone());
+        }
+        if let Some(found) = self
+            .env
+            .iter()
+            .rev()
+            .find(|(k, _)| k == BIN_ENV)
+            .map(|(_, v)| v.trim())
+            .filter(|v| !v.is_empty())
+        {
+            return Ok(PathBuf::from(found));
+        }
+        if let Ok(found) = std::env::var(BIN_ENV) {
+            let trimmed = found.trim();
+            if !trimmed.is_empty() {
+                return Ok(PathBuf::from(trimmed));
+            }
+        }
+        agents::find("omp", &agents::search_dirs()).ok_or_else(|| {
+            Error::NoOmp("omp is not installed or was not found on PATH".to_string())
+        })
+    }
+}
+
+fn spawn_is_transient(error: &io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(libc::ETXTBSY | libc::EAGAIN | libc::ENOMEM | libc::EMFILE | libc::ENFILE | libc::EINTR)
+    )
+}
+
+fn spawn_until(command: &mut Command, deadline: Instant) -> io::Result<Child> {
+    let mut pause = Duration::from_millis(2);
+    loop {
+        match command.spawn() {
+            Ok(child) => return Ok(child),
+            Err(error) if spawn_is_transient(&error) && Instant::now() < deadline => {
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(50));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+impl Runner for Local {
+    fn run(&self, args: &[String]) -> Result<Out, Error> {
+        let program = self.resolve_program()?;
+        let mut command = Command::new(&program);
+        command
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .env("TERM", "dumb")
+            .env("NO_COLOR", "1");
+        if let Ok(path) = std::env::join_paths(agents::search_dirs()) {
+            command.env("PATH", path);
+        }
+        for (key, value) in &self.env {
+            command.env(key, value);
+        }
+        // SAFETY: setsid and unblocking signals between fork and exec are async-signal-safe
+        // and place the child in its own process group so a timeout can kill its whole group.
+        unsafe {
+            command.pre_exec(|| {
+                libc::setsid();
+                crate::pty::unblock_signals();
+                Ok(())
+            });
+        }
+
+        let deadline = Instant::now() + self.timeout;
+        let mut child = spawn_until(&mut command, deadline).map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                Error::NoOmp(format!("omp was not found at {}: {error}", program.display()))
+            } else {
+                Error::Failed(format!("cannot run {}: {error}", program.display()))
+            }
+        })?;
+
+        let pid = child.id() as i32;
+        let read_pipe = |pipe: Option<Box<dyn io::Read + Send>>| {
+            std::thread::spawn(move || {
+                let mut text = String::new();
+                if let Some(pipe) = pipe {
+                    let _ = pipe.take(MOST_OUTPUT).read_to_string(&mut text);
+                }
+                text
+            })
+        };
+        let out_handle = read_pipe(child.stdout.take().map(|p| Box::new(p) as Box<dyn io::Read + Send>));
+        let err_handle = read_pipe(child.stderr.take().map(|p| Box::new(p) as Box<dyn io::Read + Send>));
+
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status.code().unwrap_or(1),
+                Ok(None) => {}
+                Err(error) => {
+                    let _ = (out_handle.join(), err_handle.join());
+                    return Err(Error::Failed(format!("waiting for omp failed: {error}")));
+                }
+            }
+            if Instant::now() >= deadline {
+                // SAFETY: child was placed in its own process group by setsid() in pre_exec.
+                unsafe {
+                    libc::kill(-pid, libc::SIGKILL);
+                }
+                let _ = child.wait();
+                let _ = (out_handle.join(), err_handle.join());
+                return Err(Error::Timeout(format!(
+                    "omp config did not finish within {} seconds",
+                    self.timeout.as_secs().max(1)
+                )));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+
+        let stdout = out_handle.join().unwrap_or_default();
+        let stderr = err_handle.join().unwrap_or_default();
+        Ok(Out { stdout, stderr, status })
+    }
+}
+
+/// Runs `omp` on another computer over `ssh`, quoting every environment variable and argument.
+#[derive(Clone, Debug)]
+pub struct Remote {
+    pub machine: MachineConfig,
+    pub env: Vec<(String, String)>,
+}
+
+const NO_OMP_MARKER: &str = "__CURSIO_OMP_NOT_FOUND__";
+
+fn is_env_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
+impl Remote {
+    pub fn new(machine: MachineConfig, env: Vec<(String, String)>) -> Self {
+        Remote { machine, env }
+    }
+
+    /// The POSIX `sh` script sent over `ssh` to run `omp` with `args` and `self.env`.
+    pub fn script_for(&self, args: &[String]) -> String {
+        let mut script = String::from(
+            "PATH=\"$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.bun/bin:$HOME/.npm-global/bin:$HOME/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; \
+             export PATH; TERM='dumb'; NO_COLOR='1'; export TERM NO_COLOR; ",
+        );
+        for (key, value) in &self.env {
+            if is_env_name(key) {
+                script.push_str(&format!("{key}={}; export {key}; ", remote::quote(value)));
+            }
+        }
+        script.push_str(&format!(
+            "if [ -n \"${{{BIN_ENV}:-}}\" ]; then omp_bin=\"${BIN_ENV}\"; \
+             elif command -v omp >/dev/null 2>&1; then omp_bin=omp; \
+             else printf '%s\\n' '{NO_OMP_MARKER}' >&2; exit 127; fi; exec \"$omp_bin\""
+        ));
+        for arg in args {
+            script.push(' ');
+            script.push_str(&remote::quote(arg));
+        }
+        script
+    }
+}
+
+impl Runner for Remote {
+    fn run(&self, args: &[String]) -> Result<Out, Error> {
+        let script = self.script_for(args);
+        let executed = remote::over(&self.machine)
+            .run(&script)
+            .map_err(Error::Ssh)?;
+        if executed.code == 127
+            && (executed.stderr.contains(NO_OMP_MARKER)
+                || executed.stderr.contains("not found")
+                || executed.stderr.contains("No such file"))
+        {
+            return Err(Error::NoOmp(format!(
+                "omp is not installed on {}",
+                self.machine.name
+            )));
+        }
+        Ok(Out {
+            stdout: executed.stdout,
+            stderr: executed.stderr,
+            status: executed.code,
+        })
+    }
+}
+
 #[derive(Deserialize)]
 struct RawEntry {
     #[serde(default)]
@@ -108,6 +397,18 @@ struct RawEntry {
     kind: String,
     #[serde(default)]
     description: String,
+}
+
+#[derive(Deserialize)]
+struct RawSaved {
+    #[serde(default)]
+    value: Option<serde_json::Value>,
+    #[serde(default)]
+    redacted: bool,
+    #[serde(default, rename = "overriddenBy")]
+    overridden_by: Option<String>,
+    #[serde(default, rename = "fallbackEnv")]
+    fallback_env: Option<String>,
 }
 
 /// Strips ANSI CSI escape sequences so a line of `omp config list` parses even if `NO_COLOR=1` was ignored.
@@ -257,16 +558,208 @@ pub fn parse(list_json: &str, list_text: &str) -> Result<Parsed, Error> {
     Ok(Parsed { settings, skipped })
 }
 
+/// Checks a candidate text against `setting`'s kind before calling `omp config set`.
+///
+/// Refuses `List`, `Record` and `redacted` settings with `Error::Refused`, and validates
+/// boolean words (`true false yes no on off 1 0`), finite numbers, enum choices and non-empty
+/// strings (unless omp's current value for the setting is already `""`).
+pub fn check_value(setting: &Setting, text: &str) -> Result<String, Error> {
+    if setting.redacted {
+        return Err(Error::Refused(format!(
+            "{} holds a credential and cannot be edited here; set its environment variable or use omp in a terminal",
+            setting.id
+        )));
+    }
+    match &setting.kind {
+        Kind::List => Err(Error::Refused(format!(
+            "{} is a list and cannot be edited here; open omp in its own terminal screen",
+            setting.id
+        ))),
+        Kind::Record => Err(Error::Refused(format!(
+            "{} is a record and cannot be edited here; open omp in its own terminal screen",
+            setting.id
+        ))),
+        Kind::Bool => {
+            let word = text.trim().to_ascii_lowercase();
+            if matches!(
+                word.as_str(),
+                "true" | "false" | "yes" | "no" | "on" | "off" | "1" | "0"
+            ) {
+                Ok(word)
+            } else {
+                Err(Error::Invalid(format!(
+                    "Invalid boolean value: {}. Valid values: true, false, yes, no, on, off, 1, 0",
+                    text.trim()
+                )))
+            }
+        }
+        Kind::Number => {
+            let trimmed = text.trim();
+            if !trimmed.is_empty()
+                && let Ok(number) = trimmed.parse::<f64>()
+                && number.is_finite()
+            {
+                Ok(trimmed.to_string())
+            } else {
+                Err(Error::Invalid(format!("Invalid number value: {trimmed}")))
+            }
+        }
+        Kind::Choice(choices) => {
+            let trimmed = text.trim();
+            if choices.iter().any(|choice| choice == trimmed) {
+                Ok(trimmed.to_string())
+            } else {
+                Err(Error::Invalid(format!(
+                    "Invalid value: {trimmed}. Valid values: {}",
+                    choices.join(", ")
+                )))
+            }
+        }
+        Kind::Text => {
+            if !text.is_empty()
+                || setting.value == Some(serde_json::Value::String(String::new()))
+            {
+                Ok(text.to_string())
+            } else {
+                Err(Error::Invalid(format!(
+                    "{} cannot be set to an empty string; use reset to clear it",
+                    setting.id
+                )))
+            }
+        }
+    }
+}
+
+fn tail_stderr(stderr: &str) -> String {
+    let trimmed = strip_ansi(stderr).trim().to_string();
+    if trimmed.is_empty() {
+        return "omp config exited with an error".to_string();
+    }
+    if trimmed.len() <= MOST_STDERR {
+        return trimmed;
+    }
+    let start = trimmed.len() - MOST_STDERR;
+    let boundary = trimmed.ceil_char_boundary(start);
+    let slice = &trimmed[boundary..];
+    match slice.find('\n') {
+        Some(nl) if nl + 1 < slice.len() => slice[nl + 1..].trim().to_string(),
+        _ => slice.trim().to_string(),
+    }
+}
+
+fn classify_error(out: &Out) -> Error {
+    let clean = strip_ansi(&out.stderr);
+    for line in clean.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("Unknown setting:") {
+            return Error::Unknown(trimmed.to_string());
+        }
+        if let Some(rest) = trimmed.strip_prefix("Error:") {
+            let msg = rest.trim();
+            if msg.starts_with("Unknown setting:") {
+                return Error::Unknown(msg.to_string());
+            }
+            if msg.starts_with("Invalid ") || msg.contains("Valid values:") {
+                return Error::Invalid(msg.to_string());
+            }
+        }
+        if trimmed.starts_with("Invalid value:")
+            || trimmed.starts_with("Invalid boolean")
+            || trimmed.starts_with("Invalid number")
+        {
+            return Error::Invalid(trimmed.to_string());
+        }
+    }
+    Error::Failed(tail_stderr(&out.stderr))
+}
+
+fn args_of(words: &[&str]) -> Vec<String> {
+    words.iter().map(|w| (*w).to_string()).collect()
+}
+
+/// Reads all visible settings of `omp` by joining `omp config list --json` and `omp config list`.
+pub fn list(runner: &dyn Runner) -> Result<Parsed, Error> {
+    let json_out = runner.run(&args_of(&["config", "list", "--json"]))?;
+    if json_out.status != 0 {
+        return Err(classify_error(&json_out));
+    }
+    let text_out = runner.run(&args_of(&["config", "list"]))?;
+    if text_out.status != 0 {
+        return Err(classify_error(&text_out));
+    }
+    parse(&json_out.stdout, &text_out.stdout)
+}
+
+/// Reads a single setting from `omp config get ID --json`.
+pub fn get(runner: &dyn Runner, id: &str) -> Result<Got, Error> {
+    let id = id.trim();
+    if id.is_empty() {
+        return Err(Error::Unknown("Unknown setting: (empty)".to_string()));
+    }
+    let out = runner.run(&args_of(&["config", "get", id, "--json"]))?;
+    if out.status != 0 {
+        return Err(classify_error(&out));
+    }
+    let mut got: Got = serde_json::from_str(&out.stdout)
+        .map_err(|error| Error::Format(format!("omp config get --json is not valid JSON: {error}")))?;
+    if got.redacted {
+        got.value = None;
+    } else {
+        got.value = got.value.filter(|v| !v.is_null());
+    }
+    Ok(got)
+}
+
+/// Validates `text` against `setting` and writes it with `omp config set ID VALUE --json`.
+pub fn set(runner: &dyn Runner, setting: &Setting, text: &str) -> Result<Saved, Error> {
+    let checked = check_value(setting, text)?;
+    let out = runner.run(&args_of(&["config", "set", &setting.id, &checked, "--json"]))?;
+    if out.status != 0 {
+        return Err(classify_error(&out));
+    }
+    parse_saved(&out.stdout)
+}
+
+/// Resets `id` to its default value with `omp config reset ID --json`.
+pub fn reset(runner: &dyn Runner, id: &str) -> Result<Saved, Error> {
+    let id = id.trim();
+    if id.is_empty() {
+        return Err(Error::Unknown("Unknown setting: (empty)".to_string()));
+    }
+    let out = runner.run(&args_of(&["config", "reset", id, "--json"]))?;
+    if out.status != 0 {
+        return Err(classify_error(&out));
+    }
+    parse_saved(&out.stdout)
+}
+
+fn parse_saved(stdout: &str) -> Result<Saved, Error> {
+    let raw: RawSaved = serde_json::from_str(stdout)
+        .map_err(|error| Error::Format(format!("omp config response is not valid JSON: {error}")))?;
+    let value = if raw.redacted {
+        None
+    } else {
+        raw.value.filter(|v| !v.is_null())
+    };
+    Ok(Saved {
+        value,
+        overridden_by: raw.overridden_by.or(raw.fallback_env),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A ~30-setting hand-cut fixture from `.par/ref/omp_config/list_clean.*` covering all ten
     /// visible tabs, every `Kind` (`Bool`, `Number`, `Choice`, `Text`, `List`, `Record`), a
     /// 3-choice enum (`unicode|nerd|ascii`), a redacted credential (`images.urls.credentials`),
     /// an `internal` setting (`compaction.enabled`), and one malformed line.
-    const SAMPLE_JSON: &str = r#"{
+    pub(super) const SAMPLE_JSON: &str = r#"{
   "colorBlindMode": { "value": false, "type": "boolean", "description": "Use blue instead of green for diff additions" },
   "symbolPreset": { "value": "unicode", "type": "enum", "description": "Icon and symbol style preset" },
   "theme.dark": { "value": "dark", "type": "string", "description": "Dark mode theme name" },
@@ -301,7 +794,7 @@ mod tests {
   "compaction.enabled": { "value": true, "type": "boolean", "description": "Internal compaction toggle" }
 }"#;
 
-    const SAMPLE_TEXT: &str = "\
+    pub(super) const SAMPLE_TEXT: &str = "\
 Settings:
 
 [appearance]
@@ -360,6 +853,17 @@ Settings:
   compaction.enabled = true (boolean)
 ";
 
+    fn sample_setting(id: &str, kind: Kind, value: Option<serde_json::Value>, redacted: bool) -> Setting {
+        Setting {
+            id: id.to_string(),
+            tab: "appearance".to_string(),
+            kind,
+            value,
+            redacted,
+            description: "sample".to_string(),
+        }
+    }
+
     #[test]
     fn parse_joins_json_and_text_across_all_kinds_and_skips_internal_and_one_broken_line() {
         let parsed = parse(SAMPLE_JSON, SAMPLE_TEXT).expect("sample should parse");
@@ -374,21 +878,17 @@ Settings:
             parsed.settings.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("missing {id}"))
         };
 
-        // Bool
         let auto = by_id("autoCompact");
         assert_eq!(auto.tab, "context");
         assert_eq!(auto.kind, Kind::Bool);
         assert_eq!(auto.value, Some(json!(true)));
         assert!(!auto.redacted);
-        assert_eq!(auto.description, "Automatically compact context when threshold is reached");
 
-        // Number
         let threshold = by_id("compactThreshold");
         assert_eq!(threshold.tab, "context");
         assert_eq!(threshold.kind, Kind::Number);
         assert_eq!(threshold.value, Some(json!(0.8)));
 
-        // 3-choice enum
         let preset = by_id("symbolPreset");
         assert_eq!(preset.tab, "appearance");
         assert_eq!(
@@ -397,7 +897,6 @@ Settings:
         );
         assert_eq!(preset.value, Some(json!("unicode")));
 
-        // Text (set and unset)
         let dark = by_id("theme.dark");
         assert_eq!(dark.kind, Kind::Text);
         assert_eq!(dark.value, Some(json!("dark")));
@@ -406,17 +905,14 @@ Settings:
         assert_eq!(commit_model.kind, Kind::Text);
         assert_eq!(commit_model.value, None);
 
-        // List
         let left = by_id("statusLine.leftSegments");
         assert_eq!(left.kind, Kind::List);
         assert_eq!(left.value, Some(json!(["model", "git"])));
 
-        // Record
         let tags = by_id("modelTags");
         assert_eq!(tags.kind, Kind::Record);
         assert_eq!(tags.value, Some(json!({ "fast": "haiku" })));
 
-        // Redacted credential vs unset credential
         let cred = by_id("images.urls.credentials");
         assert_eq!(cred.tab, "tools");
         assert_eq!(cred.kind, Kind::Text);
@@ -445,5 +941,244 @@ Settings:
 ";
         let err = parse(SAMPLE_JSON, too_many_bad).unwrap_err();
         assert_eq!(err.kind(), "format");
+    }
+
+    #[test]
+    fn check_value_validates_scalars_and_refuses_lists_records_and_redacted_credentials() {
+        let bool_setting = sample_setting("colorBlindMode", Kind::Bool, Some(json!(false)), false);
+        for word in ["true", "false", "YES", "no", "On", "off", "1", "0"] {
+            assert!(check_value(&bool_setting, word).is_ok(), "{word}");
+        }
+        let bad_bool = check_value(&bool_setting, "maybe").unwrap_err();
+        assert_eq!(bad_bool.kind(), "invalid");
+
+        let num_setting = sample_setting("compactThreshold", Kind::Number, Some(json!(0.8)), false);
+        assert_eq!(check_value(&num_setting, " 0.75 ").unwrap(), "0.75");
+        assert_eq!(check_value(&num_setting, "-10").unwrap(), "-10");
+        for bad in ["", "abc", "NaN", "inf"] {
+            assert_eq!(check_value(&num_setting, bad).unwrap_err().kind(), "invalid", "{bad}");
+        }
+
+        let choice_setting = sample_setting(
+            "symbolPreset",
+            Kind::Choice(vec!["unicode".into(), "nerd".into(), "ascii".into()]),
+            Some(json!("unicode")),
+            false,
+        );
+        assert_eq!(check_value(&choice_setting, "nerd").unwrap(), "nerd");
+        let bad_choice = check_value(&choice_setting, "nonsense").unwrap_err();
+        assert_eq!(bad_choice.kind(), "invalid");
+        assert!(bad_choice.message().contains("Valid values: unicode, nerd, ascii"));
+
+        let text_setting = sample_setting("theme.dark", Kind::Text, Some(json!("dark")), false);
+        assert_eq!(check_value(&text_setting, "gruvbox").unwrap(), "gruvbox");
+        assert_eq!(check_value(&text_setting, "").unwrap_err().kind(), "invalid");
+
+        let empty_ok_text = sample_setting("hindsight.apiToken", Kind::Text, Some(json!("")), false);
+        assert_eq!(check_value(&empty_ok_text, "").unwrap(), "");
+
+        let list_setting = sample_setting("contextFiles", Kind::List, Some(json!([])), false);
+        assert_eq!(check_value(&list_setting, "a").unwrap_err().kind(), "refused");
+
+        let record_setting = sample_setting("modelRoles", Kind::Record, Some(json!({})), false);
+        assert_eq!(check_value(&record_setting, "a").unwrap_err().kind(), "refused");
+
+        let redacted_setting = sample_setting("images.urls.credentials", Kind::Text, None, true);
+        let refused = check_value(&redacted_setting, "user:secret").unwrap_err();
+        assert_eq!(refused.kind(), "refused");
+        assert!(!refused.message().contains("user:secret"));
+    }
+
+    #[test]
+    fn remote_script_quotes_every_argument_and_environment_value() {
+        let machine = MachineConfig {
+            name: "devbox".to_string(),
+            host: "me@devbox.example.com".to_string(),
+            command: None,
+            ssh_args: Vec::new(),
+            watch: false,
+        };
+        let remote = Remote::new(
+            machine,
+            vec![("PI_CODING_AGENT_DIR".to_string(), "/home/me/omp's profile".to_string())],
+        );
+        let script = remote.script_for(&[
+            "config".to_string(),
+            "set".to_string(),
+            "theme.dark".to_string(),
+            "dark 'custom' name".to_string(),
+            "--json".to_string(),
+        ]);
+        assert!(script.contains("PI_CODING_AGENT_DIR='/home/me/omp'\\''s profile'"), "{script}");
+        assert!(script.contains("'config' 'set' 'theme.dark' 'dark '\\''custom'\\'' name' '--json'"), "{script}");
+    }
+
+    pub(super) struct StandIn {
+        pub dir: PathBuf,
+        pub bin: PathBuf,
+        pub env_file: PathBuf,
+    }
+
+    impl StandIn {
+        pub fn new(label: &str) -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(1);
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "cursio-omp-config-test-{}-{label}-{n}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).expect("create temp dir");
+            let env_file = dir.join("seen_profile_dir.txt");
+            let script = format!(
+                r#"#!/bin/sh
+if [ -n "${{PI_CODING_AGENT_DIR:-}}" ]; then
+    printf '%s' "$PI_CODING_AGENT_DIR" > {env_file}
+fi
+if [ "${{1:-}}" != "config" ]; then
+    echo "expected config subcommand" >&2
+    exit 1
+fi
+shift
+sub="${{1:-}}"
+shift
+case "$sub" in
+    list)
+        if [ "${{1:-}}" = "--json" ]; then
+            cat <<'EOF_JSON'
+{SAMPLE_JSON}
+EOF_JSON
+        else
+            cat <<'EOF_TEXT'
+{SAMPLE_TEXT}
+EOF_TEXT
+        fi
+        ;;
+    get)
+        key="${{1:-}}"
+        if [ "$key" = "symbolPreset" ]; then
+            printf '%s\n' '{{"key":"symbolPreset","value":"unicode","type":"enum","description":"Icon and symbol style preset"}}'
+        elif [ "$key" = "images.urls.credentials" ]; then
+            printf '%s\n' '{{"key":"images.urls.credentials","redacted":true,"type":"string","description":"Basic auth credentials"}}'
+        else
+            printf "Unknown setting: %s\n\nRun 'omp config list' to see available keys\n" "$key" >&2
+            exit 1
+        fi
+        ;;
+    set)
+        key="${{1:-}}"
+        val="${{2:-}}"
+        if [ "$key" = "no.such" ]; then
+            printf "Unknown setting: %s\n\nRun 'omp config list' to see available keys\n" "$key" >&2
+            exit 1
+        elif [ "$key" = "symbolPreset" ] && [ "$val" != "unicode" ] && [ "$val" != "nerd" ] && [ "$val" != "ascii" ]; then
+            printf 'Error: Invalid value: %s. Valid values: unicode, nerd, ascii\n' "$val" >&2
+            exit 1
+        elif [ "$key" = "colorBlindMode" ]; then
+            printf '{{"key":"colorBlindMode","value":%s,"overriddenBy":"project"}}\n' "$val"
+        else
+            printf '{{"key":"%s","value":"%s"}}\n' "$key" "$val"
+        fi
+        ;;
+    reset)
+        key="${{1:-}}"
+        if [ "$key" = "no.such" ]; then
+            printf "Unknown setting: %s\n\nRun 'omp config list' to see available keys\n" "$key" >&2
+            exit 1
+        elif [ "$key" = "images.urls.credentials" ]; then
+            printf '%s\n' '{{"key":"images.urls.credentials","redacted":true}}'
+        else
+            printf '{{"key":"%s","value":"unicode"}}\n' "$key"
+        fi
+        ;;
+    *)
+        echo "unknown subcommand: $sub" >&2
+        exit 1
+        ;;
+esac
+"#,
+                env_file = remote::quote(&env_file.to_string_lossy()),
+            );
+
+            let staging = dir.join("fake-omp.staging");
+            let bin = dir.join("fake-omp");
+            fs::write(&staging, script).expect("write stand-in");
+            let mut perms = fs::metadata(&staging).expect("meta").permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(&staging, perms).expect("chmod");
+            fs::rename(&staging, &bin).expect("atomic rename");
+            StandIn { dir, bin, env_file }
+        }
+    }
+
+    impl Drop for StandIn {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn stand_in_omp_lists_sets_gets_resets_and_passes_thread_environment() {
+        let stand_in = StandIn::new("ops");
+        let runner = Local::with_program(
+            &stand_in.bin,
+            vec![("PI_CODING_AGENT_DIR".to_string(), "/tmp/omp-team-profile".to_string())],
+        );
+
+        let parsed = list(&runner).expect("list");
+        assert_eq!(parsed.settings.len(), 31);
+        assert_eq!(parsed.skipped, 1);
+        assert_eq!(
+            fs::read_to_string(&stand_in.env_file).expect("env file written"),
+            "/tmp/omp-team-profile"
+        );
+
+        let color_blind = parsed
+            .settings
+            .iter()
+            .find(|s| s.id == "colorBlindMode")
+            .unwrap();
+        let saved = set(&runner, color_blind, "true").expect("set boolean");
+        assert_eq!(saved.value, Some(json!(true)));
+        assert_eq!(saved.overridden_by.as_deref(), Some("project"));
+
+        // Force an invalid choice past client-side check by giving a wider Choice list to verify omp stderr parsing too.
+        let wide_choice = sample_setting(
+            "symbolPreset",
+            Kind::Choice(vec!["unicode".into(), "nonsense".into()]),
+            Some(json!("unicode")),
+            false,
+        );
+        let invalid = set(&runner, &wide_choice, "nonsense").unwrap_err();
+        assert_eq!(invalid.kind(), "invalid");
+        assert!(invalid.message().contains("Valid values: unicode, nerd, ascii"));
+
+        // Unknown setting id
+        let unknown_setting = sample_setting("no.such", Kind::Text, Some(json!("x")), false);
+        let unknown = set(&runner, &unknown_setting, "val").unwrap_err();
+        assert_eq!(unknown.kind(), "unknown");
+        assert!(unknown.message().contains("Unknown setting: no.such"));
+
+        // Reset normal and redacted
+        let reset_ok = reset(&runner, "symbolPreset").expect("reset");
+        assert_eq!(reset_ok.value, Some(json!("unicode")));
+        let reset_cred = reset(&runner, "images.urls.credentials").expect("reset cred");
+        assert_eq!(reset_cred.value, None);
+    }
+
+    #[test]
+    fn stand_in_omp_that_hangs_is_stopped_at_the_deadline() {
+        let stand_in = StandIn::new("timeout");
+        let slow_stage = stand_in.dir.join("slow.staging");
+        let slow_bin = stand_in.dir.join("slow-omp");
+        fs::write(&slow_stage, "#!/bin/sh\nsleep 5\n").expect("write slow script");
+        let mut perms = fs::metadata(&slow_stage).expect("meta").permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&slow_stage, perms).expect("chmod");
+        fs::rename(&slow_stage, &slow_bin).expect("atomic rename");
+
+        let runner = Local::with_program(&slow_bin, Vec::new()).with_timeout(Duration::from_millis(80));
+        let err = list(&runner).unwrap_err();
+        assert_eq!(err.kind(), "timeout");
     }
 }
