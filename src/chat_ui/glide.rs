@@ -1,0 +1,458 @@
+//! What the list does while the agent writes at its end: the row at the end grows, and the rows above it rise with it over a moment, as the
+//! rows of Cursor's do, and do not jump by what the row grew.
+//!
+//! The list keeps itself at its end while the reader is there (`FollowMode::Tail`): at every layout it lays the rows out from the last one
+//! up, with the bottom of the last row at the bottom of the list. So a last row that is laid out a little taller in each frame lifts the
+//! rest by exactly that, and nothing of the list's own scroll has to move. `Glide` holds the row in a box whose height goes from what it
+//! was to what the row is (`Height`) while the row inside is laid out whole, at its own height, and drawn at once: it overflows the box at
+//! the bottom, over the room that the list keeps under its last row, and is clipped by the list where there is no room.
+
+use super::*;
+use gpui_kit::{Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, Style};
+use widgets::Tempo;
+
+/// A way of more than this many points takes `Tempo::FOLLOW_LONG`; one of this many or fewer, `Tempo::FOLLOW`.
+const LONG_ABOVE: f32 = 28.0;
+
+/// Two heights this near are one: the layout does not measure to the last bit.
+const SAME: f32 = 0.01;
+
+/// How tall the box of the row at the end is, from how tall the row is. The box is as tall as the row was when it was last laid out until
+/// the row says it is taller or shorter, and then goes to the new height over a `Tempo::FOLLOW`, from where it is (a move that is changed
+/// on its way goes on from the height that was laid out last, and not from an end).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Height {
+    /// Whether the row came (it was not there before, and is laid out at nothing until it says how tall it is) or was there (it is as tall as
+    /// it is from the first frame).
+    came: bool,
+    /// The height that was laid out last: where a move that begins now goes on from.
+    shown: f32,
+    from: f32,
+    /// The height the row said it has the last time it was looked at; none before it was looked at.
+    to: Option<f32>,
+    began: Instant,
+    tempo: Tempo,
+}
+
+impl Height {
+    pub fn new(came: bool, now: Instant) -> Self {
+        Self { came, shown: 0.0, from: 0.0, to: None, began: now, tempo: Tempo::FOLLOW }
+    }
+
+    /// Where the box is on its way to the height of the row at `now`: the row's own height, to the last bit, once the time of the move is gone.
+    fn at(&self, now: Instant) -> Option<f32> {
+        let to = self.to?;
+        let time = self.tempo.time.as_secs_f32();
+        let done = if time > 0.0 { now.saturating_duration_since(self.began).as_secs_f32() / time } else { 1.0 };
+        Some(if done >= 1.0 { to } else { self.from + (to - self.from) * self.tempo.curve.at(done) })
+    }
+
+    /// The height of the box in the frame of `now`; the box is as tall as its row, whatever it is, where this says none.
+    pub fn lay(&mut self, now: Instant) -> Option<f32> {
+        let height = match self.at(now) {
+            Some(height) => height,
+            None if self.came => 0.0,
+            None => return None,
+        };
+        self.shown = height;
+        Some(height)
+    }
+
+    /// The row says how tall it is when laid out whole, in the frame of `now`. Whether the box is still on its way to that (a frame is wanted).
+    pub fn see(&mut self, natural: f32, now: Instant) -> bool {
+        match self.to {
+            // A row that was there is as tall as it turns out to be from its first frame: nothing moves.
+            None if !self.came => (self.from, self.shown, self.to) = (natural, natural, Some(natural)),
+            Some(to) if (natural - to).abs() <= SAME => {}
+            _ => self.begin(natural, now),
+        }
+        self.at(now) != self.to
+    }
+
+    /// A move to `to` from the height that was laid out last.
+    fn begin(&mut self, to: f32, now: Instant) {
+        self.from = self.shown;
+        self.to = Some(to);
+        self.began = now;
+        self.tempo = if (to - self.from).abs() > LONG_ABOVE { Tempo::FOLLOW_LONG } else { Tempo::FOLLOW };
+    }
+}
+
+/// The clock of a glide: the window's own, which a script steps by hand; a test of this file sets its own.
+fn clock() -> Instant {
+    #[cfg(test)]
+    if let Some(now) = tests::STEPPED.with(|stepped| stepped.get()) {
+        return now;
+    }
+    widgets::now()
+}
+
+/// What tells the box of one row of the list from that of another: the item and the part of it.
+fn id_of(entry: RowEntry) -> ElementId {
+    ElementId::from(("chat-glide", (entry.ix << 20) | entry.part.min((1 << 20) - 1)))
+}
+
+/// A row held in a box that is as tall as the row is while it is at rest, and goes from one height to another while it grows (see the top
+/// of the file). It puts no id on GPUI's element stack, so that what is inside it keeps the ids it had (its popovers, its hover and its
+/// presses) when the box comes and goes with the end of the list.
+struct Glide {
+    id: ElementId,
+    came: bool,
+    child: Option<AnyElement>,
+}
+
+impl Glide {
+    /// What the box of this row remembers across frames, as the library keeps what an element asks it to: for as long as the row is drawn
+    /// in each frame, which it is while it is at the end of the list.
+    fn with_height<R>(&self, window: &mut Window, f: impl FnOnce(&mut Height) -> R) -> R {
+        let came = self.came;
+        window.with_global_id(self.id.clone(), |id, window| {
+            window.with_element_state(id, |state: Option<Height>, _| {
+                let mut height = state.unwrap_or_else(|| Height::new(came, clock()));
+                let out = f(&mut height);
+                (out, height)
+            })
+        })
+    }
+}
+
+impl IntoElement for Glide {
+    type Element = Glide;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl Element for Glide {
+    type RequestLayoutState = (AnyElement, LayoutId);
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let now = clock();
+        let height = self.with_height(window, |height| height.lay(now));
+        let mut child = self.child.take().expect("a glide is laid out once");
+        let inside = child.request_layout(window, cx);
+        let mut style = Style::default();
+        if let Some(height) = height {
+            style.size.height = gpui_kit::px(height).into();
+        }
+        (window.request_layout(style, [inside], cx), (child, inside))
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        (child, inside): &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        // The row was laid out at its own height, inside a box that is as tall as the move has got to: this is how tall it is.
+        let natural = f32::from(window.layout_bounds(*inside).size.height);
+        let now = clock();
+        let moving = self.with_height(window, |height| height.see(natural, now));
+        if moving && !widgets::step_mode() {
+            window.request_animation_frame();
+        }
+        child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        (child, _): &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        child.paint(window, cx);
+    }
+}
+
+/// The row as it is, or held in a box that glides where `on` is true: it is the row at the end of a list that follows its end, and motion
+/// is wanted. `came` is that the row was not there a moment ago.
+fn wrap(row: AnyElement, entry: RowEntry, came: bool, on: bool) -> AnyElement {
+    if on { Glide { id: id_of(entry), came, child: Some(row) }.into_any_element() } else { row }
+}
+
+/// What the window knows of the end of its list: which row it is while the list follows its end and motion is wanted (the item and the
+/// list row, set in each frame), and the row that was added to a run of the parts of one answer a moment ago (a block of a long answer that
+/// is written as it goes), with the time: what tells a row that came from one that was there.
+#[derive(Default)]
+pub(super) struct State {
+    end: Option<(usize, usize)>,
+    part: Option<(usize, Instant)>,
+}
+
+impl State {
+    /// The list grew by the row `row`; `continues` is that it is the next part of an answer that was already in parts (and not the first
+    /// part of an answer that is cut for the first time, whose earlier part gets shorter by what it hands on: that is no row that came).
+    pub fn grew(&mut self, row: usize, continues: bool, now: Instant) {
+        self.part = continues.then_some((row, now));
+    }
+}
+
+impl ChatView {
+    /// The item and the list row that are the end of what is drawn, while the list follows its end and motion is wanted; none otherwise.
+    /// The end is the last row of the last item that has a row of its own (the messages that wait have none). The list's own state cannot
+    /// be read while it lays rows out, so this is read in the frame's render and kept (`State::end`).
+    pub(super) fn follows_end(&self, cx: &App) -> Option<(usize, usize)> {
+        if !widgets::moves() || !self.list.read(cx).is_following_tail() {
+            return None;
+        }
+        let item = last_drawn(&self.slots)?;
+        let rows = self.list_rows_of(item)?;
+        Some((item, rows.end.checked_sub(1)?))
+    }
+
+    /// Whether the row `entry`, which is the list row `at`, came a moment ago: an item that arrived and is whole in its row, or the next
+    /// part of an answer that is in parts.
+    fn came_to_end(&self, entry: RowEntry, at: usize) -> bool {
+        let whole = entry.part == 0 && entry.parts_len == 1 && self.arrival(entry.ix).is_some();
+        whole || self.glide.part.is_some_and(|(row, when)| row == at && widgets::now().saturating_duration_since(when) < ARRIVED)
+    }
+
+    /// Whether the item `ix` is the end of what is drawn and glides in its box: it comes whole, as its row is not to fade in as well.
+    pub(super) fn glides(&self, ix: usize) -> bool {
+        self.glide.end.is_some_and(|(item, _)| item == ix)
+    }
+
+    /// Sets what is the end of the list in this frame (see `follows_end`).
+    pub(super) fn find_end(&mut self, cx: &App) {
+        self.glide.end = self.follows_end(cx);
+    }
+}
+
+/// The row at the list row `at`, held in a box that glides when it is the end of the list (`State::end`).
+pub(super) fn tail(row: AnyElement, entry: RowEntry, at: usize, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let (end, came) = view
+        .read_with(cx, |this, _| (this.glide.end.is_some_and(|(_, row)| row == at), this.came_to_end(entry, at)))
+        .unwrap_or((false, false));
+    wrap(row, entry, came, end)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::window_tests::chat_window;
+    use super::*;
+    use crate::chat::Event;
+    use gpui_kit::TestAppContext;
+    use gpui_kit::test::TestWindowExt as _;
+    use std::cell::Cell;
+
+    thread_local! {
+        /// The time that a glide reads in a test of this file, where one is set.
+        pub(super) static STEPPED: Cell<Option<Instant>> = const { Cell::new(None) };
+    }
+
+    fn after(start: Instant, ms: u64) -> Instant {
+        start + Duration::from_millis(ms)
+    }
+
+    /// A row that came and said it is `natural` tall in the frame that it was first laid out in.
+    fn came_and_seen(natural: f32) -> (Height, Instant) {
+        let start = Instant::now();
+        let mut height = Height::new(true, start);
+        assert_eq!(height.lay(start), Some(0.0), "a row that came is laid out at nothing in its first frame");
+        assert!(height.see(natural, start), "and it is on its way as it says how tall it is");
+        (height, start)
+    }
+
+    #[test]
+    fn a_row_that_came_rises_to_its_height_and_does_not_go_back_on_the_way() {
+        let (mut height, start) = came_and_seen(28.0);
+        let mut last = 0.0;
+        for ms in (0..=140).step_by(4) {
+            let shown = height.lay(after(start, ms)).expect("a row that came has a height");
+            assert!(shown >= last, "{ms} ms: {shown} is not less than {last}");
+            assert!(shown <= 28.0, "{ms} ms: {shown} is not more than the row is");
+            last = shown;
+        }
+        assert_eq!(last, 28.0);
+    }
+
+    #[test]
+    fn it_is_exactly_as_tall_as_the_row_when_the_time_of_the_move_is_gone() {
+        let (mut height, start) = came_and_seen(28.0);
+        assert!(height.lay(after(start, 90)).unwrap() < 28.0, "a move of 28 points is not over before its time");
+        assert_eq!(height.lay(after(start, 100)), Some(28.0), "FOLLOW takes 100 ms");
+        assert!(!height.see(28.0, after(start, 100)), "and nothing is on its way after it");
+        let (mut long, start) = came_and_seen(40.0);
+        assert!(long.lay(after(start, 110)).unwrap() < 40.0, "a move of more than 28 points takes FOLLOW_LONG, 120 ms");
+        assert_eq!(long.lay(after(start, 120)), Some(40.0));
+        assert_eq!(long.lay(after(start, 5_000)), Some(40.0), "and it stays");
+    }
+
+    #[test]
+    fn what_it_has_done_at_a_third_and_two_thirds_of_its_time_is_what_cursors_list_has_done() {
+        // The recording: 6, 74, 94 and 100 per cent at 0, 33, 67 and 100 ms, give or take a frame of 33 ms (study 5.5).
+        let (mut height, start) = came_and_seen(28.0);
+        for (ms, per_cent) in [(0u64, 0.0), (33, 74.0), (67, 94.0), (100, 100.0)] {
+            let done = height.lay(after(start, ms)).unwrap() / 28.0 * 100.0;
+            assert!((done - per_cent).abs() <= 12.0, "{ms} ms: {done:.1} per cent, Cursor's is {per_cent}");
+        }
+    }
+
+    #[test]
+    fn a_row_that_says_it_is_taller_on_its_way_goes_on_from_the_height_it_has() {
+        let (mut height, start) = came_and_seen(28.0);
+        let at_fifty = height.lay(after(start, 50)).unwrap();
+        assert!(at_fifty > 0.0 && at_fifty < 28.0);
+        assert!(height.see(60.0, after(start, 50)), "it grew while it came");
+        assert_eq!(height.at(after(start, 50)), Some(at_fifty), "the new move begins where the old one was, with no step");
+        let mut last = at_fifty;
+        for ms in (54..=170).step_by(4) {
+            let shown = height.lay(after(start, ms)).unwrap();
+            assert!(shown >= last && shown <= 60.0, "{ms} ms: {shown} between {last} and 60");
+            last = shown;
+        }
+        assert_eq!(last, 60.0);
+        assert!(height.at(after(start, 50 + 110)).unwrap() < 60.0, "a way of more than 28 points is a long one: 120 ms from where it turned");
+        assert_eq!(height.at(after(start, 50 + 120)), Some(60.0));
+    }
+
+    #[test]
+    fn a_row_that_says_it_is_shorter_goes_down_the_same_way() {
+        let start = Instant::now();
+        let mut height = Height::new(false, start);
+        assert!(!height.see(80.0, start));
+        assert!(height.see(60.0, after(start, 16)), "a row that shrank is on its way");
+        let mut last = 80.0;
+        for ms in (16..=140).step_by(4) {
+            let shown = height.lay(after(start, ms)).unwrap();
+            assert!(shown <= last && shown >= 60.0, "{ms} ms: {shown}");
+            last = shown;
+        }
+        assert_eq!(last, 60.0);
+    }
+
+    #[test]
+    fn a_row_seen_for_the_first_time_without_having_come_is_as_tall_as_it_is() {
+        // A conversation that is loading: nothing rises.
+        let start = Instant::now();
+        let mut height = Height::new(false, start);
+        assert_eq!(height.lay(start), None, "until it is looked at the box is as tall as its row, whatever that is");
+        assert!(!height.see(52.0, start), "it is not on its way anywhere");
+        assert_eq!(height.lay(after(start, 16)), Some(52.0));
+        assert_eq!(height.lay(after(start, 5_000)), Some(52.0));
+    }
+
+    #[test]
+    fn a_row_that_does_not_change_is_not_on_its_way_and_a_hair_of_change_is_not_a_change() {
+        let (mut height, start) = came_and_seen(28.0);
+        let end = after(start, 200);
+        assert!(!height.see(28.0, end));
+        assert!(!height.see(28.0 + SAME / 2.0, after(start, 216)), "a row that is measured a hair taller is the same row");
+        assert_eq!(height.lay(after(start, 232)), Some(28.0));
+        assert!(height.see(29.0, after(start, 248)), "a point is a change");
+    }
+
+    #[test]
+    fn where_motion_is_not_wanted_the_row_is_the_plain_row_and_where_it_is_it_is_held_in_a_box() {
+        let entry = RowEntry { ix: 4, part: 0, parts_len: 1, sig: 0 };
+        let mut plain = wrap(div().into_any_element(), entry, true, false);
+        assert!(plain.downcast_mut::<Div>().is_some(), "the natural height: no box round the row, so its height is its own");
+        let mut held = wrap(div().into_any_element(), entry, true, true);
+        assert!(held.downcast_mut::<Glide>().is_some(), "the row at the end is in a box");
+    }
+
+    #[test]
+    fn each_part_of_each_answer_has_a_box_of_its_own() {
+        let id = |ix, part| id_of(RowEntry { ix, part, parts_len: 3, sig: 0 });
+        assert_ne!(id(1, 0), id(1, 1));
+        assert_ne!(id(1, 1), id(2, 0));
+        assert_eq!(id(7, 2), id(7, 2));
+    }
+
+    /// A conversation of `turns` turns, each of three items (the question, the answer, the end of the turn): long enough to fill the list.
+    fn turns(turns: usize) -> Vec<Event> {
+        let mut said = Vec::new();
+        for n in 0..turns {
+            said.push(Event::User { text: format!("Question {n}"), queued: false, files: Vec::new() });
+            said.push(Event::Said { text: format!("Paragraph {n}: {}", "word ".repeat(30)), fresh: true });
+            said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+        }
+        said
+    }
+
+    /// Draws a frame of the window at `ms` of the clock that the glide reads.
+    fn frame(view: &Entity<ChatView>, start: Instant, ms: u64, window: &mut Window, cx: &mut App) {
+        STEPPED.with(|stepped| stepped.set(Some(after(start, ms))));
+        view.update(cx, |_, cx| cx.notify());
+        window.render_frame(cx);
+    }
+
+    fn top_of(view: &Entity<ChatView>, item: usize, cx: &App) -> f32 {
+        view.read(cx).spans.borrow().span_of(item).unwrap_or_else(|| panic!("the row of item {item} was drawn")).0
+    }
+
+    #[gpui_kit::test]
+    fn the_list_rises_by_what_came_to_its_end_in_an_ease_out_and_the_row_above_goes_with_it(cx: &mut TestAppContext) {
+        let (_guard, handle, terminal, view) = chat_window(cx, true, turns(16));
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(860.0), px(600.0)));
+            window.bounds_changed(cx);
+            let start = Instant::now();
+            for _ in 0..4 {
+                frame(&view, start, 0, window, cx);
+            }
+            assert!(view.read(cx).list.read(cx).is_following_tail(), "the list is at its end, which it follows");
+            let (answer, before) = (46, top_of(&view, 46, cx));
+            for ms in [17, 40, 80] {
+                frame(&view, start, ms, window, cx);
+                assert_eq!(top_of(&view, answer, cx), before, "{ms} ms: a conversation at rest does not move");
+            }
+            terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Said { text: "And one more thing to say.".into(), fresh: true }], cx));
+            view.update(cx, |view, cx| view.sync(cx));
+            let mut tops = Vec::new();
+            for ms in [0u64, 17, 33, 50, 67, 83, 100, 117, 133, 200] {
+                frame(&view, start, 100 + ms, window, cx);
+                assert!(!view.read(cx).list.read(cx).is_scrolled_up(), "{ms} ms: a list that follows its end is not scrolled up, so no pill comes");
+                assert!(!crate::probe::all().contains("chat-latest"), "{ms} ms: the way back to the latest is not offered while the list follows");
+                tops.push((ms, top_of(&view, answer, cx)));
+            }
+            let end = tops.last().unwrap().1;
+            let came = before - end;
+            assert!(came > 10.0, "the list rose by the row that came: {came} in {tops:?}");
+            let time = if came > LONG_ABOVE { 120.0 } else { 100.0 };
+            for (ms, top) in &tops {
+                let done = (before - top) / came;
+                let expected = Tempo::FOLLOW.curve.at((*ms as f32 / time).min(1.0));
+                assert!((done - expected).abs() < 0.05, "{ms} ms: the rows above have gone {:.0} per cent of {came} points, an ease-out has gone {:.0}: {tops:?}", done * 100.0, expected * 100.0);
+            }
+            for pair in tops.windows(2) {
+                assert!(pair[1].1 <= pair[0].1, "the rows above only go up while the row comes: {tops:?}");
+            }
+            STEPPED.with(|stepped| stepped.set(None));
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn a_part_that_is_added_to_a_cut_answer_came_and_the_first_cut_of_an_answer_did_not() {
+        let start = Instant::now();
+        let mut state = State::default();
+        state.grew(9, true, start);
+        assert_eq!(state.part, Some((9, start)));
+        state.grew(10, false, after(start, 20));
+        assert_eq!(state.part, None, "where the earlier part gets shorter by what it hands on, no row came");
+    }
+}

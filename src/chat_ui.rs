@@ -64,6 +64,7 @@ mod family_bar;
 mod feed_bar;
 mod field;
 mod find;
+mod glide;
 mod govern;
 mod handoff_bar;
 mod mermaid;
@@ -722,6 +723,8 @@ pub struct ChatView {
     read_mark: Option<usize>,
     /// The buttons that plugins put in the footer of the field, as the window last told them (`set_plugin_actions`).
     plugin_actions: Vec<ComposerAction>,
+    /// The end of the list, which glides while the reader follows it (see `glide`).
+    glide: glide::State,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1068,6 +1071,7 @@ impl ChatView {
             _subscriptions: subscriptions,
             read_mark,
             plugin_actions: Vec::new(),
+            glide: glide::State::default(),
         };
         view.address(window, cx);
         if let Some(log) = view.terminal.read(cx).chat() {
@@ -1519,6 +1523,11 @@ impl ChatView {
                 }
             }
             let added = self.rows.len() - before_rows.len();
+            if added == 1 {
+                // The one row that is added to the parts of an answer that was cut into rows already is a row that came (see `glide`).
+                let continues = before_rows.last().is_some_and(|last| last.parts_len > 1 && last.ix == self.rows[before_rows.len()].ix);
+                self.glide.grew(lead + before_rows.len(), continues, widgets::now());
+            }
             if added > 0 || !changed_ranges.is_empty() {
                 self.list.update(cx, |list, cx| {
                     if added > 0 {
@@ -4434,6 +4443,8 @@ impl Render for ChatView {
             })
             .unwrap_or_default();
 
+        // The end of the list glides in its box while the reader follows it and motion is wanted (see `glide`).
+        self.find_end(cx);
         let has_todos = terminal.read(cx).chat().is_some_and(|log| !log.todos.is_empty());
         let rows = {
             let (terminal, view, mono) = (terminal.clone(), view.clone(), mono.clone());
@@ -4462,17 +4473,18 @@ impl Render for ChatView {
                 };
                 if entry.parts_len > 1 {
                     let is_end = entry.part + 1 == entry.parts_len;
-                    return cursor::recorded_part(
+                    let part = cursor::recorded_part(
                         said_part_row(entry.ix, entry.part, entry.parts_len, theme, &mono, &view, window, cx),
                         entry.ix,
                         is_end,
                         &seen,
                         &view,
                     );
+                    return glide::tail(part, entry, at, &view, cx);
                 }
                 let item = terminal.read(cx).chat().and_then(|log| log.items.get(entry.ix)).cloned();
                 match item {
-                    Some(item) => cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view),
+                    Some(item) => glide::tail(cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view), entry, at, &view, cx),
                     None => div().into_any_element(),
                 }
             })
@@ -7362,7 +7374,8 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
     // a message that the agent took from the queue comes up from the line over the field as that line goes); the rest fades in.
     let come = match item {
         Item::Footer { .. } | Item::Ask(_) | Item::User { .. } => motion::arrive(outer, arrival),
-        _ => fade_in(outer, arrival),
+        // What the list glides in comes whole: the glide is its coming (see `glide`).
+        _ => fade_in(outer, arrival.filter(|_| !view.read_with(cx, |this, _| this.glides(ix)).unwrap_or(false))),
     };
     // The line of a run is as it is when the run opens: it is the rows under it that come, each as the line of the run opens or shuts them.
     let row = match slot.shown {
@@ -8445,7 +8458,7 @@ fn said_part_row(
             let writing = log.working.is_some() && ix + 1 == log.items.len();
             let open_block = writing && cached.ends_open && part + 1 == parts_len;
             let slot = this.slots.get(ix).copied().unwrap_or(Slot::ALONE);
-            let arrival = (part == 0).then(|| this.arrival(ix)).flatten();
+            let arrival = (part == 0 && !this.glides(ix)).then(|| this.arrival(ix)).flatten();
             let hit = this
                 .find
                 .hit(ix)
