@@ -1,13 +1,22 @@
-//! One vocabulary in the window, kept by a test. A person reads Project, Task, Copy, Chat and Session; the words of the machinery
-//! (worktree, workspace, ACP, TSP, OSC, hook, CoW, pty, stand-in) stay in Settings > Advanced, in the command line and in the logs.
-//! The same goes for how a line is written: no "Click to ...", no "Please", no "Successfully". `.par/ref/glossary.md` says what to
-//! write instead.
+//! One vocabulary in the window, kept by a test. A person reads Project, Task, Worktree, Thread, Automation and Session: a
+//! conversation with an agent is a Thread (not "chat", not "conversation"), the checkout a task works in is a Worktree (not "a
+//! copy"), a rule that repeats is an Automation (not "schedule"), a folder is a Project (not "workspace", not "repository") and
+//! another computer is a Computer (not "machine"). The words of the machinery (ACP, TSP, OSC, hook, CoW, pty, stand-in) stay in
+//! Settings > Advanced, in the command line and in the logs. The same goes for how a line is written: no "Click to ...", no
+//! "Please", no "Successfully". `.par/ref/glossary.md` says what to write instead.
 //!
 //! The test reads the source files of the window (`UI`) and looks at the string literals that can reach the screen: prose, not
 //! element ids, search keywords, key contexts, log lines or command lines. A literal that has to keep a banned word (the word is the
 //! thing itself: the name of a command a person types, a setting that is about hooks) is named in `src/words_allow.txt` with the
 //! file, a piece of its line and the reason. An entry that no longer matches anything fails too, so the list cannot go stale.
 //! It fails with the file, the line and the word.
+//!
+//! What it cannot see: a text put together from several literals or at run time (`format!("{n} {noun}")` is read as its pieces); a
+//! literal of a file that is not in `UI`; a lowercase literal of one word or of three or more words without punctuation (that is
+//! how a list of search words looks, so `"chat"` and `"start a new chat"` are read as names and not as prose: the search words of
+//! a renamed command keep the old word on purpose, see `the_old_word_still_finds_the_new_one` in `palette.rs`); a line of a dump
+//! for the scripts (`describe`: it ends with a newline); text that is not in a `.rs` file (the README, the docs, the pictures); and
+//! anything inside `#[cfg(test)]`.
 
 use std::path::{Path, PathBuf};
 
@@ -56,6 +65,8 @@ const UI: &[&str] = &[
     "src/worktree.rs",
     "src/project.rs",
     "src/projects.rs",
+    "src/quick_entry.rs",
+    "src/quick_entry_ui.rs",
 ];
 
 /// Files that are tests of the window or fixtures: what they say is what they check, not what a person reads.
@@ -73,28 +84,48 @@ struct Banned {
 }
 
 const BANNED: &[Banned] = &[
-    Banned { word: "worktree", exact: false, say: "copy" },
-    Banned { word: "worktrees", exact: false, say: "copies" },
     Banned { word: "workspace", exact: false, say: "project" },
     Banned { word: "workspaces", exact: false, say: "projects" },
-    Banned { word: "ACP", exact: true, say: "chat" },
+    Banned { word: "chat", exact: false, say: "thread" },
+    Banned { word: "chats", exact: false, say: "threads" },
+    Banned { word: "conversation", exact: false, say: "thread" },
+    Banned { word: "conversations", exact: false, say: "threads" },
+    Banned { word: "schedule", exact: false, say: "automation" },
+    Banned { word: "schedules", exact: false, say: "automations" },
+    Banned { word: "machine", exact: false, say: "computer" },
+    Banned { word: "machines", exact: false, say: "computers" },
+    // "git repository" is git's own word and stays (the diagnosis "not in a git repository"); anywhere else it is a project.
+    Banned { word: "repository", exact: false, say: "project" },
+    Banned { word: "repositories", exact: false, say: "projects" },
+    Banned { word: "ACP", exact: true, say: "thread" },
     Banned { word: "TSP", exact: true, say: "the agent's screen" },
     Banned { word: "OSC", exact: true, say: "what it does" },
     Banned { word: "hook", exact: false, say: "status" },
     Banned { word: "hooks", exact: false, say: "status" },
-    Banned { word: "CoW", exact: true, say: "copy" },
+    Banned { word: "CoW", exact: true, say: "worktree" },
     Banned { word: "pty", exact: false, say: "terminal" },
     Banned { word: "stand-in", exact: false, say: "sample agent" },
     Banned { word: "stand-ins", exact: false, say: "sample agents" },
 ];
 
+/// Words that are fine when the word before them is this one: `("repository", "git")` lets "not in a git repository" be said.
+const BANNED_UNLESS_AFTER: &[(&str, &str)] = &[("repository", "git"), ("repositories", "git")];
+
 /// Phrases of a line that is written the old way: the glossary's rules of writing. A button says what it does, and a tooltip does not
-/// tell a person to click.
+/// tell a person to click. The phrases of a copy in the sense of a task's checkout are here and not the word "copy": there is a Copy
+/// button, and "Copy path" is right.
 const BANNED_PHRASES: &[(&str, &str)] = &[
     ("click to", "a verb and an object, without \"Click to\""),
     ("click here", "a verb and an object, without \"Click here\""),
     ("please", "no \"Please\""),
     ("successfully", "no \"Successfully\""),
+    ("working directory", "folder"),
+    ("working directories", "folders"),
+    ("a copy of", "a worktree of"),
+    ("makes a copy", "makes a worktree"),
+    ("making a copy", "making a worktree"),
+    ("the copy", "the worktree"),
+    ("copies of the project", "worktrees of the project"),
 ];
 
 /// What a literal is the argument of, when that is a name, a key, a path, a command or a log line and so never read by a person.
@@ -435,9 +466,15 @@ fn is_command(text: &str) -> bool {
     t.starts_with("cursio ") || t.starts_with("\"$CURSIO_BIN\"") || t.starts_with("$CURSIO_BIN") || t.starts_with("--") || t.starts_with("$ ")
 }
 
-/// The text of a literal as a person reads it: without what is in braces (the name of an argument, `{hooks}`) and without what is
-/// between backticks (a command or a file, which is the thing itself).
+/// The text of a literal as a person reads it: without what is in braces (the name of an argument, `{hooks}`), without what is
+/// between backticks (a command or a file, which is the thing itself) and without a table of the config file (`[[schedule]]`: the
+/// name of a table does not change with the window's words).
 fn read_as_prose(text: &str) -> String {
+    let mut text = text.to_string();
+    while let Some(open) = text.find("[[") {
+        let Some(close) = text[open..].find("]]") else { break };
+        text.replace_range(open..open + close + 2, "");
+    }
     let mut out = String::with_capacity(text.len());
     let (mut braces, mut ticks) = (0, false);
     for c in text.chars() {
@@ -458,17 +495,26 @@ fn banned_in(text: &str) -> Option<(String, &'static str)> {
     // The words of a text: what is between blanks and marks. A chunk that is a path, a name or a key (`worktree_dir`, `a/b`,
     // `hooks.json`, `--cow`) is the thing itself and not a word.
     let marks = |c: char| c.is_whitespace() || "()[],;:!?\"\u{201c}\u{201d}\u{2026}\u{2014}\u{2013}\u{b7}".contains(c);
+    // The word before, for what is allowed after one word only ("git repository"); a chunk that is not a word breaks the pair.
+    let mut before = "";
     for chunk in plain.split(marks) {
         let word = chunk.trim_matches(|c: char| matches!(c, '.' | '\'' | '\u{2019}' | '-' | '*'));
         if word.is_empty() || word.contains(['/', '_', '=']) || word.trim_end_matches('.').contains('.') || chunk.starts_with("--") {
+            before = "";
             continue;
         }
-        for banned in BANNED {
-            let hit = if banned.exact { word == banned.word } else { word.eq_ignore_ascii_case(banned.word) };
-            if hit {
-                return Some((word.to_string(), banned.say));
+        // "the chat's footer" says chat; "chat-like" and "chat-based" say it too, and "stand-in" is a word of its own.
+        let bare = word.strip_suffix("'s").or_else(|| word.strip_suffix("\u{2019}s")).unwrap_or(word);
+        for candidate in std::iter::once(bare).chain(bare.split('-').filter(|part| *part != bare)) {
+            for banned in BANNED {
+                let hit = if banned.exact { candidate == banned.word } else { candidate.eq_ignore_ascii_case(banned.word) };
+                let excused = BANNED_UNLESS_AFTER.iter().any(|(word, after)| *word == banned.word && before.eq_ignore_ascii_case(after));
+                if hit && !excused {
+                    return Some((candidate.to_string(), banned.say));
+                }
             }
         }
+        before = bare;
     }
     let lower = plain.to_lowercase();
     for (phrase, say) in BANNED_PHRASES {
@@ -494,6 +540,10 @@ fn not_read(lit: &Literal) -> bool {
     }
     // A pattern: `"name" => ..`, `"a" | "b" =>`, `if x == "name"`.
     if lit.after.starts_with("=>") || lit.after.starts_with('|') || lit.before.ends_with("==") || lit.before.ends_with("!=") {
+        return true;
+    }
+    // A line of a dump for the scripts (`describe`, `dump`): it ends with a newline, which no sentence of the window does.
+    if lit.text.ends_with('\n') {
         return true;
     }
     is_not_prose(&lit.text) || is_command(&lit.text)
@@ -617,7 +667,7 @@ fn findings() -> (Vec<Hit>, Vec<String>) {
 }
 
 #[test]
-fn the_window_says_project_task_copy_chat_and_session() {
+fn the_window_says_project_task_worktree_thread_automation_and_session() {
     let (wrong, _) = findings();
     let report: Vec<String> = wrong
         .iter()
@@ -650,16 +700,58 @@ mod scanner {
 
     #[test]
     fn a_banned_word_in_what_a_control_says_is_found() {
-        assert_eq!(words(r#"fn f() { div().child("Open the worktree"); }"#), ["worktree"]);
-        assert_eq!(words(r#"fn f() { div().child(format!("{n} Worktrees")); }"#), ["Worktrees"]);
+        assert_eq!(words(r#"fn f() { div().child("Open the chat"); }"#), ["chat"]);
+        assert_eq!(words(r#"fn f() { div().child(format!("{n} Chats")); }"#), ["Chats"]);
         assert_eq!(words("fn f() { tip(\"Set up hooks\"); }"), ["hooks"]);
         assert_eq!(words("fn f() { block(\"Agents over ACP\"); }"), ["ACP"]);
     }
 
     #[test]
     fn a_planted_word_fails_and_the_same_line_without_it_does_not() {
-        assert_eq!(words(r#"fn f() { label("Archive the worktree of this task"); }"#), ["worktree"]);
-        assert!(words(r#"fn f() { label("Archive the copy of this task"); }"#).is_empty());
+        assert_eq!(words(r#"fn f() { label("Archive the chat of this task"); }"#), ["chat"]);
+        assert!(words(r#"fn f() { label("Archive the thread of this task"); }"#).is_empty());
+        assert_eq!(words(r#"fn f() { label("Archive the copy of this task"); }"#), ["the copy"]);
+        assert!(words(r#"fn f() { label("Archive the worktree of this task"); }"#).is_empty());
+    }
+
+    #[test]
+    fn the_words_the_owner_retired_are_found() {
+        for (text, word) in [
+            ("New chat", "chat"),
+            ("Resume as chats", "chats"),
+            ("Couldn't load this conversation", "conversation"),
+            ("No schedules yet", "schedules"),
+            ("Run a Schedule", "Schedule"),
+            ("Choose a machine first", "machine"),
+            ("No connection to these machines", "machines"),
+            ("Into the default branch of the repository", "repository"),
+            ("Open it in its working directory", "working directory"),
+            ("A workspace of its own", "workspace"),
+            ("The chat\u{2019}s footer", "chat"),
+            ("A chat-like view", "chat"),
+            ("Makes a copy of {project} from {base}", "a copy of"),
+            ("Making the copy", "the copy"),
+            ("Takes copies of the project", "copies of the project"),
+        ] {
+            assert_eq!(words(&format!("fn f() {{ say({text:?}); }}")), [word], "{text}");
+        }
+    }
+
+    #[test]
+    fn the_words_the_owner_chose_are_allowed() {
+        assert!(words(r#"fn f() { say("A new worktree for this task, and the worktrees of the project"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("Open as thread; the threads of this project; Thread | Terminal"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("New Automation, Automations and one automation run"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("Copy path; Copy session id; Copy the path; Copies the text"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("This folder is not in a git repository"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("Computers and sessions"); }"#).is_empty());
+    }
+
+    #[test]
+    fn a_repository_is_a_project_unless_it_is_git_s_own() {
+        assert_eq!(words(r#"fn f() { say("The repository is gone"); }"#), ["repository"]);
+        assert_eq!(words(r#"fn f() { say("A git repository, then the repository"); }"#), ["repository"]);
+        assert!(words(r#"fn f() { say("A folder with a Git repository"); }"#).is_empty());
     }
 
     #[test]
@@ -672,21 +764,25 @@ mod scanner {
 
     #[test]
     fn a_word_that_only_looks_like_a_banned_one_is_left_alone() {
-        assert!(words(r#"fn f() { say("A webhook, a hookup and a copy of Workspace-like"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("A webhook, a hookup and a Copy button; chatty and the scheduler are other words"); }"#).is_empty());
         assert!(words(r#"fn f() { say("The cow jumped; acp is a verb of the command line"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("Scheduled for tonight; a machinery of words"); }"#).is_empty());
     }
 
     #[test]
     fn what_a_person_never_reads_is_left_alone() {
         // names of controls, keys, key contexts, search words, commands, patterns
-        assert!(words(r#"fn f() { probe::named(div(), || "tsp-ask-tab".into()); }"#).is_empty());
+        assert!(words(r#"fn f() { probe::named(div(), || "sessions-new-chat".into()); }"#).is_empty());
         assert!(words(r#"fn f() { probe::named(div(), || format!("tsp-ask-{}", at)); }"#).is_empty());
         assert!(words(r#"fn f() { KeyBinding::new("cmd-k", Open, Some("Workspace")); }"#).is_empty());
-        assert_eq!(words(r#"fn f() { row("Worktrees", "copy worktree task branch archive remove delete finish done"); }"#), ["Worktrees"]);
-        assert!(words(r#"const KEYS: &str = "copy worktree task branch archive remove delete finish done";"#).is_empty());
-        assert!(words(r#"fn f() { run("cursio worktree new NAME [--agent AGENT]"); }"#).is_empty());
-        assert!(words(r#"fn f() { match name { "worktree" => 1, _ => 2 } }"#).is_empty());
+        assert_eq!(words(r#"fn f() { row("Chats", "chat chats thread talk conversation"); }"#), ["Chats"]);
+        assert!(words(r#"const KEYS: &str = "chat chats schedule schedules conversation machine repository";"#).is_empty());
+        assert!(words(r#"fn f() { run("cursio schedule list [--json]"); }"#).is_empty());
+        assert!(words(r#"fn f() { match name { "chat" => 1, _ => 2 } }"#).is_empty());
         assert!(words(r#"fn f() { if kind == "Hooks" { go() } }"#).is_empty());
+        // a line of a dump for the scripts ends with a newline
+        assert!(words("fn f() { out.push_str(\"  machine note: {note}\\n\"); }").is_empty());
+        assert_eq!(words("fn f() { out.push_str(\"  machine note: {note}\"); }"), ["machine"]);
         assert!(words(r#"fn f() { eprintln!("Hooks are set up in {}", dir); }"#).is_empty());
     }
 
@@ -694,33 +790,34 @@ mod scanner {
     fn names_placeholders_and_commands_inside_a_sentence_are_not_words() {
         assert!(words(r#"fn f() { say(format!("  {}: {}, {hooks}{button}\n", a, b)); }"#).is_empty());
         assert!(words(r#"fn f() { say("worktree_dir is a whole path, or begins with ~/"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("chat_tools is a key; [[schedule]] and --machine are written as they are"); }"#).is_empty());
         assert!(words(r#"fn f() { say("It has a setup command in .cursio/worktree.toml; pass --cow to run it"); }"#).is_empty());
         assert!(words(r#"fn f() { say("Run `cursio hooks install claude` to set it up by hand"); }"#).is_empty());
-        assert_eq!(words(r#"fn f() { say("The hooks, worktree and ACP are gone."); }"#), ["hooks"]);
+        assert_eq!(words(r#"fn f() { say("The hooks, chat and ACP are gone."); }"#), ["hooks"]);
     }
 
     #[test]
     fn comments_attributes_and_tests_are_not_the_window() {
-        assert!(words("// the worktree\n/// Set up hooks\n/* ACP */\nfn f() {}").is_empty());
-        assert!(words("#[cfg(feature = \"gui\")]\nfn f() {}\n#[doc = \"Worktree\"]\nfn g() {}").is_empty());
+        assert!(words("// the chat\n/// Set up hooks\n/* ACP */\nfn f() {}").is_empty());
+        assert!(words("#[cfg(feature = \"gui\")]\nfn f() {}\n#[doc = \"Chat\"]\nfn g() {}").is_empty());
         assert!(words("fn f() {}\n#[cfg(test)]\nmod tests {\n    fn t() { say(\"Set up hooks\"); }\n}\n").is_empty());
         assert_eq!(words("#[cfg(test)]\nmod tests {\n    fn t() {}\n}\nfn g() { say(\"Set up hooks\"); }\n"), ["hooks"]);
     }
 
     #[test]
     fn a_line_is_found_where_it_is() {
-        let hits = scan("src/x.rs", "fn f() {\n    let a = 1;\n    say(\"The worktree is gone\");\n}\n");
+        let hits = scan("src/x.rs", "fn f() {\n    let a = 1;\n    say(\"The chat is gone\");\n}\n");
         assert_eq!(hits.len(), 1);
         assert_eq!((hits[0].line, hits[0].file.as_str()), (3, "src/x.rs"));
-        assert_eq!(hits[0].code, "say(\"The worktree is gone\");");
+        assert_eq!(hits[0].code, "say(\"The chat is gone\");");
     }
 
     #[test]
     fn strings_with_escapes_raw_strings_and_continuations_are_read() {
-        assert_eq!(words("fn f() { say(\"A \\\"quoted\\\" worktree\"); }"), ["worktree"]);
-        assert_eq!(words("fn f() { say(r#\"A \"raw\" worktree\"#); }"), ["worktree"]);
-        assert_eq!(words("fn f() { say(\"The work\\\n            tree is made; a worktree\"); }"), ["worktree"]);
-        assert_eq!(words("fn f<'a>(x: &'a str) -> char { let c = 'x'; let d = '\\''; let e = '\u{b7}'; say(\"The worktree\"); c }"), ["worktree"]);
+        assert_eq!(words("fn f() { say(\"A \\\"quoted\\\" chat\"); }"), ["chat"]);
+        assert_eq!(words("fn f() { say(r#\"A \"raw\" chat\"#); }"), ["chat"]);
+        assert_eq!(words("fn f() { say(\"The cha\\\n            t is made; a chat\"); }"), ["chat"]);
+        assert_eq!(words("fn f<'a>(x: &'a str) -> char { let c = 'x'; let d = '\\''; let e = '\u{b7}'; say(\"The chat\"); c }"), ["chat"]);
     }
 
     #[test]
