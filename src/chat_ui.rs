@@ -1141,9 +1141,22 @@ impl ChatView {
 
     /// Puts text at the end of what is written, for the person to add to and send from here: a blank line stands
     /// between them when something is written (see `added`), what was written stays, and the caret is after the new
-    /// text. Nothing is sent, and what is put there is not an answer to what the agent asked.
+    /// text. When the box that edits an earlier message is open, the words go to that box instead. Nothing is sent,
+    /// and what is put there is not an answer to what the agent asked.
     pub fn add_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if text.is_empty() {
+            return;
+        }
+        if let Some((ix, field)) = self.editing.as_ref().map(|edit| (edit.ix, edit.field.clone())) {
+            let draft = field.read(cx).value().to_string();
+            let more = added(&draft, text);
+            field.update(cx, |input, cx| {
+                input.set_cursor_position(end_of(&draft), window, cx);
+                input.insert(more, window, cx);
+                input.focus(window, cx);
+            });
+            self.remeasure_message(ix, cx);
+            cx.notify();
             return;
         }
         let draft = self.composer.read(cx).value().to_string();
@@ -1162,6 +1175,13 @@ impl ChatView {
     /// What is written, for a test to read.
     pub fn draft(&self, cx: &App) -> String {
         self.composer.read(cx).value().to_string()
+    }
+
+    /// What is written in the open message-edit box (`(message_index, words)`), when one is open.
+    pub fn editing_draft(&self, cx: &App) -> Option<(usize, String)> {
+        self.editing
+            .as_ref()
+            .map(|edit| (edit.ix, edit.field.read(cx).value().to_string()))
     }
 
     fn current_draft_keys(&self, cx: &App) -> Vec<String> {

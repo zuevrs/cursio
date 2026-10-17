@@ -102,29 +102,76 @@ impl AgentLog {
     }
 }
 
+/// Appends one diagnostic line to `$TMPDIR/cursio.log` when `CURSIO_LOG=1` is set.
+pub(crate) fn cursio_log(line: impl AsRef<str>) {
+    if !std::env::var_os("CURSIO_LOG").is_some_and(|v| v == "1" || v == "true") {
+        return;
+    }
+    let clean = line.as_ref().replace(['\r', '\n'], " | ");
+    let path = std::env::temp_dir().join("cursio.log");
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        use std::io::Write as _;
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let _ = writeln!(file, "[{ms}] {clean}");
+    }
+}
+
 /// Builds the JS expression that inspects the DOM element at `(x, y)` CSS pixels.
-/// Pierces open Shadow DOM and skips full-viewport overlay wrappers (`html`, `body`, or a wrapper covering `>= 95%` of the
-/// viewport) when a more specific descendant element sits at `(x, y)`.
+/// Pierces open Shadow DOM and same-origin iframes, preserves `<canvas>`, `<svg>`, `<dialog>` and modal surfaces,
+/// and skips full-viewport transparent overlay wrappers (`html`, `body`, or a wrapper covering `>= 95%` of the
+/// viewport) when a more specific element sits at `(x, y)`.
 pub fn inspect_js(x: f64, y: f64) -> String {
     let x = if x.is_finite() { x } else { 0.0 };
     let y = if y.is_finite() { y } else { 0.0 };
     format!(
         r#"(() => {{
   let ox = 0, oy = 0, px = {x}, py = {y}, win = window, doc = document;
+  const frameChain = [];
+  const classListOf = (n) => {{
+    if (!n) return [];
+    const raw = (typeof n.getAttribute === 'function' && n.getAttribute('class'))
+      || (typeof n.className === 'string' ? n.className : '');
+    return raw ? raw.trim().split(/\s+/).filter(Boolean).slice(0, 6) : [];
+  }};
+  const KEEP_TAGS = new Set([
+    'canvas', 'svg', 'video', 'img', 'iframe', 'dialog',
+    'button', 'input', 'select', 'textarea', 'a', 'label', 'summary', 'details', 'audio', 'object', 'embed'
+  ]);
+  const SVG_SHAPES = new Set([
+    'path', 'g', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse', 'use', 'defs', 'stop', 'clippath', 'mask'
+  ]);
   const pickIn = (d, w, x, y) => {{
-    const stack = typeof d.elementsFromPoint === 'function'
+    const raw = typeof d.elementsFromPoint === 'function'
       ? d.elementsFromPoint(x, y)
       : [d.elementFromPoint(x, y)].filter(Boolean);
+    const stack = d.host ? raw.filter(n => n && n.getRootNode && n.getRootNode() === d) : raw;
     const vw = w.innerWidth || 1, vh = w.innerHeight || 1;
-    const isFull = (n) => {{
+    const isTransparent = (n) => {{
+      const cs = w.getComputedStyle ? w.getComputedStyle(n) : null;
+      if (!cs) return true;
+      const bg = (cs.backgroundColor || '').replace(/\s+/g, '');
+      const noBg = !bg || bg === 'transparent' || bg === 'rgba(0,0,0,0)';
+      const noImg = !cs.backgroundImage || cs.backgroundImage === 'none';
+      return noBg && noImg;
+    }};
+    const isSkippableFull = (n, idx) => {{
       if (!n || !n.getBoundingClientRect) return true;
       const t = (n.tagName || '').toLowerCase();
       if (t === 'html' || t === 'body') return true;
-      if (t === 'iframe' || n.shadowRoot) return false;
+      if (KEEP_TAGS.has(t) || n.shadowRoot) return false;
+      const role = (typeof n.getAttribute === 'function' && (n.getAttribute('role') || '').toLowerCase()) || '';
+      const modal = typeof n.getAttribute === 'function' && n.getAttribute('aria-modal') === 'true';
+      if (role === 'dialog' || role === 'alertdialog' || modal) return false;
       const b = n.getBoundingClientRect();
-      return b.width >= vw * 0.95 && b.height >= vh * 0.95;
+      if (b.width < vw * 0.95 || b.height < vh * 0.95) return false;
+      const wrapsEarlier = stack.slice(0, idx).some(m => m && m !== n && typeof n.contains === 'function' && n.contains(m));
+      if (wrapsEarlier) return true;
+      return isTransparent(n);
     }};
-    return stack.find(n => !isFull(n)) || stack[0] || d.elementFromPoint(x, y);
+    return stack.find((n, idx) => !isSkippableFull(n, idx)) || stack[0] || d.elementFromPoint(x, y);
   }};
   let el = pickIn(doc, win, px, py);
   for (let guard = 0; el && guard < 10; guard++) {{
@@ -133,51 +180,92 @@ pub fn inspect_js(x: f64, y: f64) -> String {
         const idoc = el.contentDocument, iwin = el.contentWindow;
         if (!idoc || !iwin) break;
         const ir = el.getBoundingClientRect();
-        const dx = ir.left + (el.clientLeft || 0), dy = ir.top + (el.clientTop || 0);
+        const ics = win.getComputedStyle ? win.getComputedStyle(el) : null;
+        const padL = ics ? (parseFloat(ics.paddingLeft) || 0) : 0;
+        const padT = ics ? (parseFloat(ics.paddingTop) || 0) : 0;
+        const dx = ir.left + (el.clientLeft || 0) + padL;
+        const dy = ir.top + (el.clientTop || 0) + padT;
         const inner = pickIn(idoc, iwin, px - dx, py - dy);
         if (!inner) break;
+        frameChain.push(el);
         ox += dx; oy += dy; px -= dx; py -= dy; doc = idoc; win = iwin; el = inner;
         continue;
       }} catch (_) {{ break; }}
     }}
     if (el.shadowRoot && typeof el.shadowRoot.elementFromPoint === 'function') {{
-      const inner = el.shadowRoot.elementFromPoint(px, py);
-      if (inner && inner !== el) {{ el = inner; continue; }}
+      const inner = pickIn(el.shadowRoot, win, px, py);
+      if (inner && inner !== el && (!inner.contains || !inner.contains(el))) {{ el = inner; continue; }}
     }}
     break;
   }}
-  if (!el) return {{ found: false }};
-  const tag = (el.tagName || '').toLowerCase();
+  if (!el) return {{ found: false, readyState: doc.readyState || '' }};
+  let rawTag = (el.tagName || '').toLowerCase();
+  if (SVG_SHAPES.has(rawTag) && !el.id && typeof el.closest === 'function') {{
+    const svgOwner = el.closest('svg');
+    if (svgOwner) {{ el = svgOwner; rawTag = 'svg'; }}
+  }}
+  const tag = rawTag;
   const id = el.id || '';
-  const classes = typeof el.className === 'string'
-    ? el.className.trim().split(/\s+/).filter(Boolean)
-    : [];
+  const classes = classListOf(el);
+  const tokenOf = (n, withCls) => {{
+    let part = (n.tagName || '').toLowerCase();
+    if (n.id) part += '#' + n.id;
+    if (withCls || !n.id) {{
+      const cls = classListOf(n).slice(0, 2).join('.');
+      if (cls) part += '.' + cls;
+    }}
+    return part;
+  }};
   const cssPath = (node) => {{
     const parts = [];
     let cur = node;
-    while (cur && cur.nodeType === 1 && parts.length < 5) {{
-      let part = cur.tagName.toLowerCase();
-      if (cur.id) {{
-        part += '#' + cur.id;
-        parts.unshift(part);
-        break;
-      }}
-      if (typeof cur.className === 'string' && cur.className.trim()) {{
-        const cls = cur.className.trim().split(/\s+/).slice(0, 2).join('.');
-        if (cls) part += '.' + cls;
-      }}
+    while (cur && cur.nodeType === 1 && parts.length < 6) {{
+      const isTarget = cur === node;
+      let part = tokenOf(cur, isTarget);
       const parent = cur.parentElement;
-      if (parent) {{
+      if (!cur.id && parent) {{
         const same = Array.from(parent.children).filter(c => c.tagName === cur.tagName);
         if (same.length > 1) {{
           part += ':nth-of-type(' + (same.indexOf(cur) + 1) + ')';
         }}
       }}
       parts.unshift(part);
-      cur = parent;
+      if (cur.id) {{
+        const curTag = (cur.tagName || '').toLowerCase();
+        if (SVG_SHAPES.has(curTag) || curTag === 'svg') {{
+          const ctrl = typeof cur.closest === 'function' ? cur.closest('button, a, [role="button"]') : null;
+          if (ctrl && ctrl !== cur) {{
+            if (curTag !== 'svg') {{
+              const svgEl = cur.closest('svg');
+              if (svgEl && svgEl !== cur && svgEl !== ctrl) parts.unshift(tokenOf(svgEl, true));
+            }}
+            parts.unshift(tokenOf(ctrl, true));
+          }}
+        }}
+        const root = cur.getRootNode ? cur.getRootNode() : null;
+        if (root && root.host) {{
+          cur = root.host;
+          continue;
+        }}
+        break;
+      }}
+      if (parent) {{
+        cur = parent;
+      }} else {{
+        const root = cur.getRootNode ? cur.getRootNode() : null;
+        cur = root && root.host ? root.host : null;
+      }}
+    }}
+    for (let i = frameChain.length - 1; i >= 0; i--) {{
+      parts.unshift(tokenOf(frameChain[i], true));
     }}
     return parts.join(' > ');
   }};
+  let enclosing = '';
+  if ((SVG_SHAPES.has(tag) || tag === 'svg') && typeof el.closest === 'function') {{
+    const ctrl = el.closest('button, a, [role="button"]');
+    if (ctrl && ctrl !== el) enclosing = tokenOf(ctrl, true);
+  }}
   const r = el.getBoundingClientRect();
   const cs = win.getComputedStyle(el);
   const styles = {{}};
@@ -192,10 +280,15 @@ pub fn inspect_js(x: f64, y: f64) -> String {
   const html = (el.outerHTML || '').slice(0, {MAX_INSPECT_HTML});
   return {{
     found: true,
+    readyState: doc.readyState || '',
     tag,
     id,
     classes,
     selector: cssPath(el),
+    enclosing,
+    src: tag === 'iframe' ? (el.getAttribute('src') || el.src || '') : '',
+    canvasWidth: tag === 'canvas' ? (el.width || 0) : 0,
+    canvasHeight: tag === 'canvas' ? (el.height || 0) : 0,
     rect: {{
       x: Math.round(r.left + ox),
       y: Math.round(r.top + oy),
@@ -307,6 +400,19 @@ pub fn format_inspected_element(value: &Value, x: f64, y: f64, page_url: &str) -
         head.push_str(&format!(" class=\"{}\"", classes.join(" ")));
     }
     head.push('>');
+    let cw = obj.get("canvasWidth").and_then(Value::as_i64).unwrap_or(0);
+    let ch = obj.get("canvasHeight").and_then(Value::as_i64).unwrap_or(0);
+    if tag == "canvas" && cw > 0 && ch > 0 {
+        head.push_str(&format!(" (canvas {cw}x{ch}px)"));
+    }
+    let src = squash(obj.get("src").and_then(Value::as_str).unwrap_or(""));
+    if tag == "iframe" && !src.is_empty() {
+        head.push_str(&format!(" (src: {src})"));
+    }
+    let enclosing = squash(obj.get("enclosing").and_then(Value::as_str).unwrap_or(""));
+    if !enclosing.is_empty() {
+        head.push_str(&format!(" (in {enclosing})"));
+    }
 
     let fallback_selector = {
         let mut sel = tag.clone();
@@ -708,16 +814,53 @@ impl Host {
                     .and_then(|p| p.get("url").and_then(Value::as_str).map(str::to_string))
             })
             .unwrap_or_default();
-        let said = self.evaluate(&session, &inspect_js(x, y))?;
+        let js = inspect_js(x, y);
+        let mut said = self.evaluate(&session, &js)?;
+        for _ in 0..8 {
+            let parsed = said
+                .as_str()
+                .and_then(|s| serde_json::from_str::<Value>(s).ok())
+                .unwrap_or_else(|| said.clone());
+            let found = parsed.get("found").and_then(Value::as_bool).unwrap_or(true);
+            let loading = parsed.get("readyState").and_then(Value::as_str) == Some("loading");
+            let tag = parsed.get("tag").and_then(Value::as_str).unwrap_or("");
+            if found && !(loading && (tag == "html" || tag == "body")) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(40));
+            if let Ok(next) = self.evaluate(&session, &js) {
+                said = next;
+            } else {
+                break;
+            }
+        }
         let rect = parse_inspect_box(&said, x, y);
-        let summary = format_inspected_element(&said, x, y, &page_url)?;
+        let summary = format_inspected_element(&said, x, y, &page_url);
+        match (&summary, &rect) {
+            (Ok(_), Some(r)) => cursio_log(format!(
+                "inspect_answer: kind=pick page=({x:.1},{y:.1}) found=true selector={:?} rect=({:.1},{:.1} {:.1}x{:.1})",
+                r.selector, r.x, r.y, r.width, r.height
+            )),
+            (Ok(_), None) => cursio_log(format!("inspect_answer: kind=pick page=({x:.1},{y:.1}) found=true rect=none")),
+            (Err(err), _) => cursio_log(format!("inspect_answer: kind=pick page=({x:.1},{y:.1}) found=false error={err:?}")),
+        }
+        let summary = summary?;
         Ok((summary, rect))
     }
 
     fn inspect_hover(&self, x: f64, y: f64) -> Option<stream::InspectBox> {
         let session = self.session_in_use().ok()?;
         let said = self.evaluate(&session, &inspect_js(x, y)).ok()?;
-        parse_inspect_box(&said, x, y)
+        let rect = parse_inspect_box(&said, x, y);
+        if let Some(ref r) = rect {
+            cursio_log(format!(
+                "inspect_answer: kind=hover page=({x:.1},{y:.1}) found=true selector={:?} rect=({:.1},{:.1} {:.1}x{:.1})",
+                r.selector, r.x, r.y, r.width, r.height
+            ));
+        } else {
+            cursio_log(format!("inspect_answer: kind=hover page=({x:.1},{y:.1}) found=false"));
+        }
+        rect
     }
 
     fn cursor_at(&self, x: f64, y: f64) -> Option<String> {
@@ -840,7 +983,25 @@ impl Host {
         let worker = {
             let (host, out, wake) = (self.clone(), out.clone(), wake.clone());
             std::thread::spawn(move || {
-                for cmd in work {
+                let mut pending = VecDeque::new();
+                loop {
+                    let cmd = if let Some(cmd) = pending.pop_front() {
+                        cmd
+                    } else {
+                        match work.recv() {
+                            Ok(cmd) => cmd,
+                            Err(_) => break,
+                        }
+                    };
+                    while let Ok(next) = work.try_recv() {
+                        pending.push_back(next);
+                    }
+                    // Skip stale InspectHover commands when a newer InspectHover or InspectAt is already queued.
+                    if matches!(cmd, Cmd::InspectHover { .. })
+                        && pending.iter().any(|c| matches!(c, Cmd::InspectHover { .. } | Cmd::InspectAt { .. }))
+                    {
+                        continue;
+                    }
                     host.run_window_cmd(cmd, &out, &wake);
                 }
             })
@@ -1021,6 +1182,20 @@ impl Host {
                 if let Some(old) = old {
                     self.unaim(&old);
                 }
+                if told_state.is_none()
+                    && let Some((tabs, at)) = self.look_at_tabs()
+                {
+                    now_at.tab = at;
+                    if let Some(current) = tabs.iter().find(|tab| tab.current) {
+                        now_at.title = current.title.clone();
+                        now_at.url = current.url.clone();
+                    }
+                    let _ = tell(out, &Header::Tabs { tabs: tabs.clone() });
+                    told_tabs = Some(tabs);
+                    let state = (now_at.tab, now_at.url.clone(), now_at.title.clone(), now_at.loading);
+                    let _ = tell(out, &Header::State { tab: state.0, url: state.1.clone(), title: state.2.clone(), loading: state.3 });
+                    told_state = Some(state);
+                }
                 resized = false;
                 if let Err(error) = self.aim(&session, size, quality) {
                     ended = Some(error);
@@ -1121,6 +1296,10 @@ impl Host {
                             }
                             looked_at = Instant::now() - LOOK_EVERY;
                             look_now = true;
+                            if let Some(aimed) = aimed.as_mut() {
+                                aimed.1 = Instant::now();
+                                aimed.2 = true;
+                            }
                             Ok(())
                         }
                         "Page.javascriptDialogOpening" => {
@@ -1197,7 +1376,12 @@ impl Host {
                         Ok(())
                     }
                     Wake::Look => {
+                        looked_at = Instant::now() - LOOK_EVERY;
                         look_now = true;
+                        if let Some(aimed) = aimed.as_mut() {
+                            aimed.1 = Instant::now();
+                            aimed.2 = true;
+                        }
                         Ok(())
                     }
                     Wake::Stop => Err("the window went away".to_string()),
@@ -2116,5 +2300,99 @@ mod tests {
 
         window.link.close();
         served.join().expect("over");
+    }
+
+    #[test]
+    fn format_inspected_element_reports_canvas_dimensions_iframe_src_and_enclosing_controls() {
+        let canvas = format_inspected_element(
+            &json!({
+                "tag": "canvas",
+                "id": "webgl-scene",
+                "classes": "viewport-canvas",
+                "role": "",
+                "aria": "3D Scene",
+                "name": "",
+                "type": "",
+                "href": "",
+                "src": "",
+                "enclosing": "",
+                "canvasWidth": 1920,
+                "canvasHeight": 1080,
+                "placeholder": "",
+                "text": "",
+                "selector": "body > canvas#webgl-scene.viewport-canvas",
+                "rect": { "x": 0, "y": 0, "width": 960, "height": 540 }
+            }),
+            480.0,
+            270.0,
+            "http://127.0.0.1:3000/",
+        )
+        .expect("canvas formatted");
+        assert!(canvas.contains("<canvas id=\"webgl-scene\" class=\"viewport-canvas\"> (canvas 1920x1080px)"), "{canvas}");
+        assert!(canvas.contains("Selector: body > canvas#webgl-scene.viewport-canvas"), "{canvas}");
+        assert!(canvas.contains("Bounds: (0, 0) 960x540px"), "{canvas}");
+
+        let svg_in_btn = format_inspected_element(
+            &json!({
+                "tag": "svg",
+                "id": "",
+                "classes": "icon-svg",
+                "role": "",
+                "ariaLabel": "",
+                "name": "",
+                "type": "",
+                "href": "",
+                "src": "",
+                "enclosing": "button#icon-btn.toolbar-btn",
+                "canvasWidth": 0,
+                "canvasHeight": 0,
+                "placeholder": "",
+                "text": "",
+                "selector": "button#icon-btn > svg.icon-svg",
+                "x": 24,
+                "y": 24,
+                "width": 16,
+                "height": 16
+            }),
+            32.0,
+            32.0,
+            "http://127.0.0.1:3000/",
+        )
+        .expect("svg formatted");
+        assert!(svg_in_btn.contains("<svg class=\"icon-svg\"> (in button#icon-btn.toolbar-btn)"), "{svg_in_btn}");
+
+        let xorigin_iframe = format_inspected_element(
+            &json!({
+                "tag": "iframe",
+                "id": "embed-frame",
+                "classes": "",
+                "role": "",
+                "ariaLabel": "",
+                "name": "",
+                "type": "",
+                "href": "",
+                "src": "https://widget.example.org/embed",
+                "enclosing": "",
+                "canvasWidth": 0,
+                "canvasHeight": 0,
+                "placeholder": "",
+                "text": "",
+                "selector": "div.card > iframe#embed-frame",
+                "x": 40,
+                "y": 100,
+                "width": 320,
+                "height": 180
+            }),
+            120.0,
+            160.0,
+            "http://127.0.0.1:3000/",
+        )
+        .expect("iframe formatted");
+        assert!(xorigin_iframe.contains("<iframe id=\"embed-frame\"> (src: https://widget.example.org/embed)"), "{xorigin_iframe}");
+
+        let js = inspect_js(10.0, 20.0);
+        assert!(js.contains("getAttribute('class')"), "SVG class fallback must be present");
+        assert!(js.contains("getRootNode"), "Shadow DOM root traversal must be present");
+        assert!(js.contains("paddingLeft"), "iframe padding offset must be present");
     }
 }
