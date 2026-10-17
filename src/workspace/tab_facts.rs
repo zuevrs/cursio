@@ -737,8 +737,8 @@ fn said_on_last_row(hint: &str, last: Option<&Last>) -> bool {
 struct CardState {
     /// What it does or waits for, in the colour of how it stands (`facts::state_line`); none for a tab with nothing to say.
     line: Option<(String, facts::Tone)>,
-    /// The pane that speaks for the tab waits for the person, or a pane that one of the tab's began does and none of the tab's own does
-    /// first: the card then has the two buttons that go to the question.
+    /// The pane that speaks for the tab waits for the person, or a pane that one of the tab's began does: the card then has the two
+    /// buttons that go to the question.
     asks: bool,
     /// The programs of the tab (see `facts::programs`), with what is a link among them.
     programs: Vec<Listed>,
@@ -752,8 +752,8 @@ impl Workspace {
     /// How the tab with the id `id` stands, as its card says it: what the vertical sidebar's row of it says under its name (the
     /// pane that speaks for the tab, in the words every place has for an agent, but not cut to one line: a question is read whole
     /// here), and the last step it took for when that says no more than that it works. A pane that one of the tab's began, in a tab of
-    /// its own, and asks, speaks for the tab when no pane of the tab asks: the line says its question in the colour of waiting, and
-    /// the buttons go to it. None when the tab is gone.
+    /// its own, and asks, speaks for the tab: the line says its question in the colour of waiting, and the buttons go to it. None when
+    /// the tab is gone.
     fn card_state(&self, id: u64, cx: &gpui_kit::App) -> Option<CardState> {
         let (ix, tab) = self.tabs.iter().enumerate().find(|(_, tab)| tab.id == id)?;
         let agents = self.agents(cx);
@@ -763,13 +763,12 @@ impl Workspace {
         // The pane that speaks for the tab is the one the sidebar picks: what asks, then what failed, then what is done, then what works.
         let lead = badges.iter().min_by_key(|badge| (badge.look.urgency(), agent_of(badge.pane).is_none(), badge.pane != tab.focused))?;
         let lines = self.program_lines(ix, &agents, cx);
-        let asking = (lead.look != rail::Look::Waiting)
-            .then(|| {
-                lines.iter().find(|line| {
-                    !own.contains(&line.pane) && line.agent.as_ref().is_some_and(|agent| agent.state == Some(AgentState::Waiting))
-                })
-            })
-            .flatten()
+        // A pane that one of the tab's began asks: the question is its, and so are the line and the button, also when the pane that began
+        // it waits as well. The server makes a pane wait whose helper asks (and the pane is not at work), saying the helper's question in
+        // its own words: it is the same question, and it is answered where it is asked.
+        let asking = lines
+            .iter()
+            .find(|line| !own.contains(&line.pane) && line.agent.as_ref().is_some_and(|agent| agent.state == Some(AgentState::Waiting)))
             .and_then(|line| Some((line, self.tab_of_pane(line.pane)?)));
         let (speaker, look, spoken_in) = match asking {
             Some((line, at)) => (line.pane, rail::Look::Waiting, at),
