@@ -2723,6 +2723,7 @@ mod tests {
                 ports: Vec::new(),
                 parent: None,
                 children: Vec::new(),
+                manager: false,
             };
             let theme = theme();
             let news = tsp::panel::news(&json!({ "k": "col", "c": [

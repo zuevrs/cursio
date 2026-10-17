@@ -1613,6 +1613,7 @@ mod tests {
             panes: Vec::new(),
             chat_tokens: true,
             parent_panes: vec![(2, 1)],
+            plugins: false,
             manager,
         };
         // The greeting of the server of the build before the managers, as it was on the wire (the keys and the parents were there, the
