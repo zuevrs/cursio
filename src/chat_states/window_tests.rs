@@ -331,7 +331,7 @@ fn asked_for(session: &str) -> Event {
 
 #[gpui_kit::test]
 fn the_skeleton_stands_under_the_wait_for_a_session_inside_the_pane_and_is_gone_in_the_frame_the_list_comes(cx: &mut TestAppContext) {
-    let room = room(cx, true, "/w", vec![asked_for("old-1")], ChatTools::None);
+    let room = room(cx, true, "/w", vec![asked_for("old-1")]);
     let seen = spots(cx, room.handle);
     let (pane, bars) = (seen["chat-state-loading"], *seen.get("chat-state-skeleton").unwrap_or_else(|| panic!("no skeleton: {seen:?}")));
     // As wide as it is made at most, in the middle of the pane, and inside it.
@@ -353,7 +353,7 @@ fn the_skeleton_stands_under_the_wait_for_a_session_inside_the_pane_and_is_gone_
 fn a_failure_to_go_back_keeps_its_words_and_its_way_out_and_has_no_skeleton_before_or_after_the_wait(cx: &mut TestAppContext) {
     // Failed from the first frame: the card and no skeleton.
     let failed = vec![asked_for("old-1"), Event::Note { text: "no session: Internal error (the session is gone)".into(), bad: true }, Event::Over];
-    let room = room(cx, true, "/w", failed, ChatTools::None);
+    let room = room(cx, true, "/w", failed);
     let seen = spots(cx, room.handle);
     // The way to the agent's own screen is the one that a known agent has (an unknown one is offered a new conversation).
     for name in ["chat-state-failed", "chat-state-card", "chat-state-terminal"] {
@@ -363,7 +363,7 @@ fn a_failure_to_go_back_keeps_its_words_and_its_way_out_and_has_no_skeleton_befo
     drop(room);
 
     // The wait that ends in a failure: the skeleton stands while it waits and the frame of the failure has the card without it.
-    let room = self::room(cx, true, "/w", vec![asked_for("old-2")], ChatTools::None);
+    let room = self::room(cx, true, "/w", vec![asked_for("old-2")]);
     assert!(spots(cx, room.handle).contains_key("chat-state-skeleton"));
     room.hears(cx, vec![Event::Note { text: "the agent ended (exit code 1)".into(), bad: true }, Event::Over]);
     let after = spots(cx, room.handle);
