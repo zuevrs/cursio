@@ -290,11 +290,16 @@ pub fn slash(list: &[Command], skills: &[Skill], typed: &str, most: usize) -> Ve
 const OMP_SETTINGS_ABOUT: &str = "Open omp's settings, in this thread";
 
 /// The row of omp's settings among the rows of a `/` that begins a message in a thread of omp. It stands where the word goes with
-/// `settings` as the commands do (before the first row that goes with the word no better), and a command of the agent that is
-/// also called `settings` is not offered beside it: the window's is the one that opens, and it is the one that is not said to the agent.
+/// `settings` as the commands do (before the first row that goes with the word no better, and before the commands of the agent's own
+/// screen, which are the last tier), and a command of the agent that is also called `settings`, and the row of the same name that
+/// says "Open in terminal", are not offered beside it: the window's is the one that opens, and it is the one that is not said to the agent.
 pub fn with_omp_settings(mut rows: Vec<Offer>, typed: &str, most: usize) -> Vec<Offer> {
     let typed = typed.to_lowercase();
-    rows.retain(|row| !matches!(row, Offer::Command(command) if command.name.eq_ignore_ascii_case("settings")));
+    rows.retain(|row| match row {
+        Offer::Command(command) => !command.name.eq_ignore_ascii_case("settings"),
+        Offer::TerminalOnly(away) => !away.name.eq_ignore_ascii_case("settings"),
+        _ => true,
+    });
     let Some(own) = rank_of(&typed, "settings", OMP_SETTINGS_ABOUT) else {
         return rows;
     };
@@ -303,7 +308,10 @@ pub fn with_omp_settings(mut rows: Vec<Offer>, typed: &str, most: usize) -> Vec<
         Offer::Skill(skill) => rank_of(&typed, &skill.name, &skill.about),
         _ => None,
     };
-    let at = rows.iter().position(|row| rank(row).is_some_and(|rank| rank >= own)).unwrap_or(rows.len());
+    let at = rows
+        .iter()
+        .position(|row| matches!(row, Offer::TerminalOnly(_)) || rank(row).is_some_and(|rank| rank >= own))
+        .unwrap_or(rows.len());
     rows.insert(at, Offer::OmpSettings);
     rows.truncate(most);
     rows
@@ -1065,6 +1073,23 @@ mod tests {
         let list = vec![command("set", "", None), command("settle", "", None)];
         let rows = with_omp_settings(slash(&list, &[], "set", 8), "set", 8);
         assert_eq!(rows.iter().map(Offer::title).collect::<Vec<_>>(), ["/set", "/settings", "/settle"]);
+    }
+
+    #[test]
+    fn in_a_thread_of_omp_the_sheet_takes_the_place_of_the_row_that_says_open_in_terminal() {
+        // The commands of the agent's screen list `/settings` as typed-only. In a thread of omp the window's own sheet is that command: the row
+        // that sends the pane to the terminal would stand first and be the one that Enter takes, and the sheet would never open.
+        let rows = with_omp_settings(offers(&omp(), &[], "settings", 40), "settings", 40);
+        assert_eq!(titles(&rows), ["/settings"]);
+        assert!(matches!(rows[0], Offer::OmpSettings), "{rows:?}");
+        assert!(is_all_typed(&rows, "/settings"), "Enter is for sending it, and sending it opens the sheet");
+        // Among the others of the last tier it stands before them.
+        let rows = with_omp_settings(offers(&omp(), &[], "set", 40), "set", 40);
+        assert_eq!(titles(&rows), ["/settings", "/setup"]);
+        assert!(matches!(rows[0], Offer::OmpSettings) && matches!(rows[1], Offer::TerminalOnly(_)), "{rows:?}");
+        // Another agent has no such sheet: the row that goes to its terminal stays.
+        let rows = offers(&claude(), &[], "settings", 40);
+        assert!(matches!(rows[0], Offer::TerminalOnly(_)), "{rows:?}");
     }
 
     #[test]
