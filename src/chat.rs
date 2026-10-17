@@ -401,6 +401,11 @@ pub enum Event {
     Loading {
         total: u64,
     },
+    /// The session title reported by the agent (`session_info_update.title`), or `None` when cleared.
+    Titled {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+    },
 }
 
 /// A goal that the agent works towards across turns (`omp --mode rpc`: `goal` command, `goal_updated`, `get_state.goal`).
@@ -914,6 +919,8 @@ pub struct ChatLog {
     pub loading_total: Option<u64>,
     /// Quiet notes that the window put into the conversation itself (`ChatLog::put`), which stay when the agent comes up (`Hello { ready: true }`).
     pub put_notes: Vec<String>,
+    /// The session title reported by the agent (`Event::Titled`), kept distinct from the agent's product identity (`who`).
+    pub title: Option<String>,
 }
 
 impl ChatLog {
@@ -1159,6 +1166,7 @@ impl ChatLog {
             Event::Goal { goal } => self.goal = goal,
             Event::EditorText { text } => self.editor_prefill = Some((self.told, text)),
             Event::Loading { total } => self.loading_total = (total > 0).then_some(total),
+            Event::Titled { title } => self.title = title,
         }
     }
 

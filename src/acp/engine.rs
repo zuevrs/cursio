@@ -75,6 +75,8 @@ pub(super) struct Telling {
     goal: Option<chat::Event>,
     /// Whether the agent takes pictures in a prompt (nor is this part of the conversation).
     takes: Option<chat::Event>,
+    /// The session title reported by the agent (`Event::Titled`).
+    titled: Option<chat::Event>,
     /// Total items expected during a session replay, when the agent reported it.
     pub(super) loading: Option<chat::Event>,
     /// The subagents that omp runs, as the agent's updates told of them: what a window is told is all of them, each time.
@@ -690,6 +692,8 @@ pub struct Engine {
     queue_paused: bool,
     /// Child `[cursio]` reports held while an Ask is open (`!self.asks.is_empty()`), flushed when the last Ask is answered.
     pub(super) held_wakes: VecDeque<String>,
+    /// Whether the active turn was started by a `/compact` prompt.
+    pub(super) compacting: bool,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -767,6 +771,7 @@ impl Engine {
             steered: Vec::new(),
             queue_paused: false,
             held_wakes: VecDeque::new(),
+            compacting: false,
         }
     }
 
@@ -938,6 +943,7 @@ impl Engine {
             chat::Event::Forkable { .. } => self.chat.forkable = Some(event.clone()),
             chat::Event::Goal { .. } => self.chat.goal = Some(event.clone()),
             chat::Event::Takes { .. } => self.chat.takes = Some(event.clone()),
+            chat::Event::Titled { .. } => self.chat.titled = Some(event.clone()),
             // What it says is kept as the roster (`Telling::roster`), and is no part of the conversation.
             chat::Event::Subagents { .. } => {}
             chat::Event::Reset | chat::Event::Login { .. } => {}
@@ -1034,6 +1040,9 @@ impl Engine {
         }
         if let Some(takes) = self.chat.takes.clone() {
             out.push(Out::Chat(takes));
+        }
+        if let Some(titled) = self.chat.titled.clone() {
+            out.push(Out::Chat(titled));
         }
         if !self.chat.roster.is_empty() {
             out.push(Out::Chat(chat::Event::Subagents { items: self.chat.roster.agents().to_vec() }));

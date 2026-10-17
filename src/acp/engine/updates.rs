@@ -474,10 +474,11 @@ impl Engine {
     }
 
     /// The agent names the session (`session_info_update`): a pane of Cursio is called that, as it is by the title that any
-    /// program sets (the pane's header and its tab say it), unless the owner named the agent himself (`--name`). A title that
-    /// is left out is not changed, and one that is taken away (null, or nothing) gives the pane the agent's own name again.
+    /// program sets (the pane's header and its tab say it), while the chat keeps both the session's title and the agent's
+    /// product identity (`self.who`). A title that is left out is not changed, and one that is taken away (null, or nothing)
+    /// gives the pane the agent's own name again.
     fn learn_title(&mut self, update: &Value, out: &mut Vec<Out>) {
-        if !self.chat.on || self.opts.name.is_some() {
+        if !self.chat.on {
             return;
         }
         let Some(said) = update.get("title") else {
@@ -489,10 +490,30 @@ impl Engine {
             return;
         }
         out.push(Out::Screen(format!("\x1b]2;{}\x07", title.as_deref().unwrap_or_default())));
+        self.window(out, chat::Event::Titled { title: title.clone() });
+        if let Some(task) = title.clone() {
+            let state = self.told.as_ref().and_then(|told| told.state).or(Some(AgentState::Done));
+            let message = self.told.as_ref().and_then(|told| told.message.clone());
+            let activity = self.told.as_ref().and_then(|told| told.activity.clone());
+            self.tell(
+                Told {
+                    state,
+                    message,
+                    task: Some(task),
+                    activity,
+                    session: self.session.clone(),
+                    ..Told::default()
+                },
+                out,
+            );
+        }
         self.titled = title;
     }
 
     pub(super) fn show(&mut self, draw: Draw, out: &mut Vec<Out>) {
+        if self.compacting && !self.replaying && matches!(draw, Draw::Said { .. }) {
+            return;
+        }
         self.window_draws(&draw, false, out);
         match draw {
             Draw::Said { text, fresh } => {

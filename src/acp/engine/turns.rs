@@ -71,6 +71,7 @@ impl Engine {
         self.thought_of = false;
         self.doing = None;
         self.steered.clear();
+        self.compacting = dialect::is_compact_prompt(&prompt.text);
         self.transcript.began_turn();
         let attached = if prompt.files.is_empty() {
             String::new()
@@ -109,6 +110,26 @@ impl Engine {
             }
             self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
         }
+        let compacting = std::mem::replace(&mut self.compacting, false);
+        let compact_note = if compacting {
+            let answer = self.transcript.answer().to_string();
+            match dialect::compaction_note(&answer) {
+                Some((note, bad)) => {
+                    self.window(out, chat::Event::Note { text: note.clone(), bad });
+                    let line = if bad { self.look.red(&note) } else { self.look.dim(&note) };
+                    self.line(out, Block::Tool, &line);
+                    Some((note, bad))
+                }
+                None => {
+                    if !answer.is_empty() {
+                        self.show(Draw::Said { text: answer, fresh: false }, out);
+                    }
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let took = self.now.saturating_sub(self.turn_began);
         let (reason, good) = match &result {
             Ok(value) => {
@@ -137,7 +158,11 @@ impl Engine {
                 failure.said(),
             ),
             (_, "end_turn") => {
-                let answer = first_line(self.transcript.answer()).unwrap_or_else(|| "Done".to_string());
+                let answer = compact_note
+                    .as_ref()
+                    .map(|(note, _)| note.clone())
+                    .or_else(|| first_line(self.transcript.answer()))
+                    .unwrap_or_else(|| "Done".to_string());
                 let words = result
                     .as_ref()
                     .ok()
