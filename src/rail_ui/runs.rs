@@ -146,7 +146,7 @@ impl CardView {
                             .line_height(px(20.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.text)
-                            .child("Schedules"),
+                            .child("Automations"),
                     )
                     .child(
                         div()

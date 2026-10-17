@@ -504,13 +504,13 @@ impl SettingsView {
             items.push(Item::Trouble(SharedString::from(problem.clone())));
         }
         items.push(Item::Block {
-            label: "Chat agents",
-            words: "catalogue chat agents acp list check sign in login install homepage default start new chat claude codex gemini goose",
+            label: "Thread agents",
+            words: "catalogue thread threads chat chats agents acp list check sign in login install homepage default start new claude codex gemini goose",
             body: self.catalogue_list(cx).into_any_element(),
         });
         items.push(Item::Block {
-            label: "Add a chat agent",
-            words: "catalogue add own custom agent acp command program arguments environment variable name",
+            label: "Add a thread agent",
+            words: "catalogue add own custom thread chat agent acp command program arguments environment variable name",
             body: self.catalogue_form(window, cx).into_any_element(),
         });
         items
@@ -530,12 +530,12 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.block_title(
-                "Chat agents",
+                "Thread agents",
                 "Check runs an agent once, with nothing to do, to see what it needs",
             ))
             .child(if empty {
                 self.list_card(vec![div().child(
-                    controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No chat agent was found on this Mac", &theme)
+                    controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No thread agent was found on this Mac", &theme)
                         .icon(assets::BOT)
                         .named("state-catalogue-none"),
                 )])
@@ -598,7 +598,7 @@ impl SettingsView {
         let detail: Option<(String, Hsla)> = match (&state, checked.and_then(|checked| checked.who.as_ref())) {
             (State::Failed(why), _) => Some((why.clone(), theme.danger)),
             (_, Some(who)) => Some((format!("It calls itself {who}"), theme.text_dim)),
-            _ if !chat => Some(("No chat: it runs in a tab".to_string(), theme.text_dim)),
+            _ if !chat => Some(("No thread: it runs in a tab".to_string(), theme.text_dim)),
             _ => None,
         };
 
@@ -611,7 +611,7 @@ impl SettingsView {
             actions.push(self.catalogue_button(
                 "catalogue-start",
                 &id,
-                if chat { "Start chat" } else { "Open in a tab" },
+                if chat { "Start thread" } else { "Open in a tab" },
                 Kind::Secondary,
                 cx,
                 |this, id, _, cx| this.catalogue_start(id, cx),
@@ -886,7 +886,7 @@ impl SettingsView {
             .gap(px(controls::SM))
             .child(self.block_title(
                 "Add an agent of your own",
-                "The command that runs a chat agent, as given and never in a shell",
+                "The command that runs a thread agent, as given and never in a shell",
             ))
             .child(div().flex().child(named(
                 widgets::button("catalogue-add", "Add an agent\u{2026}", Kind::Secondary, theme)

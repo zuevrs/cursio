@@ -38,8 +38,8 @@ impl SettingsView {
             Item::Heading("Checkpoints"),
             self.row(
                 "Keep a checkpoint at each turn",
-                "Lets Undo take a turn back. It reads the whole project at the start and end of each turn, and writes only objects and refs into the project's .git. On for chats unless you turn it off",
-                "checkpoint checkpoints undo turn snapshot git back restore revert chat",
+                "Lets Undo take a turn back. It reads the whole project at the start and end of each turn, and writes only objects and refs into the project's .git. On for threads unless you turn it off",
+                "checkpoint checkpoints undo turn snapshot git back restore revert thread chat",
                 on,
             ),
             self.row_told("Checkpoint limits", Some((said, theme.text_dim)), "checkpoint limits files megabytes mib size too big large", shown),

@@ -119,7 +119,7 @@ pub fn entry(machine: Option<&str>, rows: &[Row], now: i64, newest: i64) -> Opti
     let look = rows.iter().map(Row::look).min_by_key(|look| look.urgency())?;
     Some(Agent {
         key: (machine.map(str::to_string), ENTRY),
-        name: "Schedules".to_string(),
+        name: "Automations".to_string(),
         seat: None,
         place: machine.map(str::to_string),
         look,

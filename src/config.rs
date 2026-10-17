@@ -2013,18 +2013,18 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # agent_programs = ["my-agent"]
 
 # The agents that are started over ACP, so that Cursio knows exactly how they
-# stand (what they ask, what they do), in a screen of its own: a chat. The others
+# stand (what they ask, what they do), in a screen of its own: a thread. The others
 # are started as they are, in their own screen. Either way the other form is a key
 # away (Alt-Enter in the palette), and an agent in a pane can be switched to it.
-# (The settings, Agents, turn them on.) omp is a chat unless `own_screen_agents`
+# (The settings, Agents, turn them on.) omp is a thread unless `own_screen_agents`
 # has it.
 # acp_agents = ["Cursor Agent", "Gemini CLI"]
 # own_screen_agents = ["omp"]
-# Whether the agent of a chat is given Cursio's tools (the panes, the browser: the
-# Tools settings, above, say which) when the chat begins, through the chat itself
-# and for that chat alone. "none" (the default): no tools. "read": the panes and
+# Whether the agent of a thread is given Cursio's tools (the panes, the browser: the
+# Tools settings, above, say which) when the thread begins, through the thread itself
+# and for that thread alone. "none" (the default): no tools. "read": the panes and
 # the browser, to look at only. "panes": the panes and the browser. "all": those and
-# the screen. A chat that is running keeps what it began with. (The settings, Tools,
+# the screen. A thread that is running keeps what it began with. (The settings, Tools,
 # switch it on.)
 # chat_tools = "none"
 
@@ -2056,7 +2056,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # branches are not touched by it), so that what a turn changed can be seen apart from
 # what you did, and taken back with Undo. It costs a read of the project at the start
 # and the end of each turn (a few tenths of a second in a large one) and some space
-# in your .git. Chats keep them unless this is false; an agent in a terminal pane
+# in your .git. Threads keep them unless this is false; an agent in a terminal pane
 # only when it is true. A project with more files or megabytes than these two is
 # given none, and a file over 50 MB is left out.
 # checkpoints = true
@@ -2172,12 +2172,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # review/builder, review/reviewer, and so on: `cursio send review/builder "..."`
 # talks to it. What `run` says is typed into the pane's shell, and `prompt` is
 # what the agent is asked once it has come up. A seat that has `worktree` set
-# to true works in a git worktree of its own (a folder next to the repository,
+# to true works in a git worktree of its own (a folder next to the project,
 # on a branch called cursio/review-builder), so that agents side by side do not
 # step on each other's files; `rig down` leaves the folder for you to look at.
-# A seat, or the whole rig, runs on one of the machines above when it has
+# A seat, or the whole rig, runs on one of the computers above when it has
 # `machine` set to its name: its folders, its worktree and its agent are
-# there, and it is on the rail as long as the machine is open in a window.
+# there, and it is on the rail as long as the computer is open in a window.
 #
 # [[rig]]
 # name = "review"
@@ -2194,18 +2194,18 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # run = "codex"
 # prompt = "Review the changes the builder makes, and say what is wrong."
 
-# Schedules: a rig that starts by itself, on a time or on an event. The session
+# Automations: a rig that starts by itself, on a time or on an event. The session
 # server keeps them, so they go on when the window is shut (and run only while it
 # is running). `cursio schedule list` says when each is next, `cursio schedule
 # history` what they did, `cursio schedule check "daily 09:00"` what a time says.
 # The times: every 30m (also 2h, 1d), daily 09:00, weekdays 18:30, weekly mon
 # 10:00, a cron line of five fields, on file_changed "src/**/*.rs" debounce 30s,
 # on agent_done "review/builder". The time zone is this computer's unless tz
-# says one (Europe/Moscow). What a schedule starts is a rig, or an agent in a
+# says one (Europe/Moscow). What an automation starts is a rig, or an agent in a
 # project. A run that is due while the one before it goes on is skipped, or
 # with on_overlap set to queue, waits for it. A run is called timed out after
 # max_minutes, and its panes, which stay open to be looked at, are ended at
-# twice that. A schedule with a mistake is told by `cursio doctor` and does not
+# twice that. An automation with a mistake is told by `cursio doctor` and does not
 # run; the others do.
 #
 # [[schedule]]
@@ -2218,11 +2218,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # enabled = true
 
 # Agents of your own that speak the Agent Client Protocol. The catalogue (Settings,
-# Agents, Chat agents) lists them, checks one when you press Check, and starts a chat
+# Agents, Thread agents) lists them, checks one when you press Check, and starts a thread
 # with it. `command` is the program alone (a name or a path) and `args` are its words,
 # as a list: no shell line. `env` are the names of the variables it reads, never their
 # values. A name at the top of this file in default_chat_agent is the agent that New
-# Chat starts (the catalogue's Set as default writes it).
+# Thread starts (the catalogue's Set as default writes it).
 #
 # [[acp_agent]]
 # name = "My Agent"

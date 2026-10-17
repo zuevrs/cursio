@@ -20,7 +20,7 @@ const MOST_HISTORY: usize = 6;
 
 /// What the search of the settings finds the strip and the templates by, besides their words over them.
 const GLANCE_WORDS: &str = "schedules automations active runs ok failed next up due count";
-const TEMPLATE_WORDS: &str = "schedules templates template start example morning triage nightly test sweep repo health check weekly changelog";
+const TEMPLATE_WORDS: &str = "automations schedules templates template start example morning triage nightly test sweep repo health check weekly changelog";
 
 /// What the page keeps besides the config.
 pub(super) struct Extras {
@@ -211,11 +211,11 @@ impl SettingsView {
     /// What is on the page: the button that makes a schedule (and its form), then the strip of figures and the list, or what a
     /// schedule is and the templates to start from.
     pub(super) fn schedule_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
-        let words = "schedules schedule run runs every daily weekly cron when time timer automatic repeat history job inbox new add edit delete";
+        let words = "automations automation schedules schedule run runs every daily weekly cron when time timer automatic repeat history job inbox new add edit delete";
         let schedules = &self.config.schedules;
-        let top = Item::Block { label: "New schedule", words, body: self.schedule_top(window, cx).into_any_element() };
+        let top = Item::Block { label: "New automation", words, body: self.schedule_top(window, cx).into_any_element() };
         if schedules.list.is_empty() && schedules.problems.is_empty() {
-            let mut items = vec![top, Item::Block { label: "No schedules yet", words, body: self.no_schedules(cx).into_any_element() }];
+            let mut items = vec![top, Item::Block { label: "No automations yet", words, body: self.no_schedules(cx).into_any_element() }];
             // A card opens the form, so with the form open there is nothing left to pick from.
             if !self.schedules.form.open {
                 let body = self.schedule_templates(cx).into_any_element();
@@ -226,9 +226,9 @@ impl SettingsView {
         // The strip is under the form and not over it: the form is what a person came to the page for, and stays where it was.
         vec![
             top,
-            Item::Block { label: "Schedules at a glance", words: GLANCE_WORDS, body: self.schedule_glance().into_any_element() },
-            Item::Block { label: "Your schedules", words, body: self.schedule_list(cx).into_any_element() },
-            Item::Block { label: "Schedules are written in the config file", words, body: self.schedule_file_line(cx).into_any_element() },
+            Item::Block { label: "Automations at a glance", words: GLANCE_WORDS, body: self.schedule_glance().into_any_element() },
+            Item::Block { label: "Your automations", words, body: self.schedule_list(cx).into_any_element() },
+            Item::Block { label: "Automations are written in the config file", words, body: self.schedule_file_line(cx).into_any_element() },
         ]
     }
 
@@ -330,7 +330,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .child(self.caption("No schedules yet"))
+            .child(self.caption("No automations yet"))
             .child(
                 div()
                     .text_size(px(13.0))
@@ -350,7 +350,7 @@ impl SettingsView {
             .items_center()
             .gap(px(12.0))
             .child(div().flex_1().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(
-                "A schedule is a [[schedule]] in the config file; a time zone, a rig and a time limit stay as the file has them.",
+                "An automation is a [[schedule]] in the config file; a time zone, a rig and a time limit stay as the file has them.",
             ))
             .child(self.open_file_button(cx))
     }
@@ -512,7 +512,7 @@ impl SettingsView {
                     ),
             );
         }
-        div().flex_none().flex().flex_col().gap(px(8.0)).child(self.caption("Your schedules")).child(self.list_card(rows))
+        div().flex_none().flex().flex_col().gap(px(8.0)).child(self.caption("Your automations")).child(self.list_card(rows))
     }
 
     /// The schedules, for tests: one line each, what is said of the ones that were refused, what Run now answered, and the form.
