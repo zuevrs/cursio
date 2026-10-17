@@ -2189,7 +2189,7 @@ impl Workspace {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     fn browser_inspect_look(&self) -> (InspectState, Hsla, (&'static str, &'static str)) {
         let state = inspect_state(
             &self.browser.conn,
