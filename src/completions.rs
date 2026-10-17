@@ -194,6 +194,13 @@ pub const VERBS: &[Verb] = &[
     verb("name", "name a pane, or take its name away", &[], &[], More::Nothing),
     verb("close", "end a pane", &[], &["--subtree"], More::Nothing),
     verb(
+        "tab",
+        "open one tab with a pane for each command, list tab groups, or end one",
+        &["new", "ls", "close"],
+        &["--name", "--cwd", "--layout", "--ratio", "--idem", "--json", "--subtree"],
+        More::Paths,
+    ),
+    verb(
         "agent",
         "start an agent in a new pane, or give the one in a pane work",
         &["start", "prompt", "explain"],
