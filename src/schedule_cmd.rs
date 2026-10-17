@@ -23,6 +23,7 @@ usage: cursio schedule list [--json]
        cursio schedule check \"SPEC\" [--tz ZONE]
            read a `when`, and say when it would run next (the next five times)
        any of them: --machine NAME, on another computer
+       (the window calls a schedule an automation, and `cursio automation` is the same command)
 
 A schedule is a [[schedule]] in the config: a name, a `when` (`every 30m`, `daily 09:00`,
 `weekdays 18:30`, `weekly mon 10:00`, a cron line, `on file_changed \"src/**/*.rs\" debounce 30s`,

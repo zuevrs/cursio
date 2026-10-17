@@ -335,7 +335,8 @@ usage: cursio                 open the window
        cursio schedule list|run|history|enable|disable|check [--machine NAME]
                               runs that start by themselves, on a time or an event,
                               kept by the session server (`[[schedule]]` in the
-                              config; cursio schedule --help)
+                              config; cursio schedule --help; the window calls
+                              them automations, and `cursio automation` is the same)
        cursio tmux attach [NAME] [--socket NAME] [--machine NAME]
        cursio tmux sessions [--socket NAME] [--machine NAME] [--json]
                               a session of tmux as tabs of the windows, one for each
@@ -417,9 +418,19 @@ fn cli_args() -> Vec<String> {
     out
 }
 
+/// The verb that a word of the window stands for: an automation is what `cursio schedule` runs, a task what `cursio worktree` makes. The
+/// command line answers to both words and keeps its own (scripts and `--machine` ask the other computer for the old one).
+fn verb_of(word: &str) -> &str {
+    match word {
+        "automation" => "schedule",
+        "task" => "worktree",
+        other => other,
+    }
+}
+
 fn main() {
     let args = cli_args();
-    match args.first().map(String::as_str) {
+    match args.first().map(String::as_str).map(verb_of) {
         Some("--daemon") => {
             if let Err(error) = server::run_daemon() {
                 eprintln!("cursio: session server: {error}");
@@ -662,6 +673,22 @@ mod tests {
         let extra: Vec<_> = in_list.difference(&in_usage).collect();
         assert!(missing.is_empty(), "in the usage text and not in completions::VERBS: {missing:?}");
         assert!(extra.is_empty(), "in completions::VERBS and not in the usage text: {extra:?}");
+    }
+
+    #[test]
+    fn main_an_automation_is_a_schedule_and_a_task_a_worktree_on_the_command_line() {
+        assert_eq!(verb_of("automation"), "schedule");
+        assert_eq!(verb_of("task"), "worktree");
+        // every other word is left as it was: the verbs the two stand for, and the ones that only look like them
+        for word in ["schedule", "worktree", "tasks", "automations", "git", "--machine", ""] {
+            assert_eq!(verb_of(word), word);
+        }
+        // the aliases are said beside the verb they stand for, and are no verbs of their own for the completions
+        let usage = help();
+        let blocks = blocks_of(&usage);
+        assert!(blocks["schedule"].contains("`cursio automation` is the same"), "{}", blocks["schedule"]);
+        assert!(blocks["worktree"].contains("`cursio task` is the same command"), "{}", blocks["worktree"]);
+        assert!(!blocks.contains_key("automation") && !blocks.contains_key("task"));
     }
 
     #[test]
