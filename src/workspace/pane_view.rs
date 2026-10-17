@@ -51,11 +51,13 @@ pub(super) struct HeaderChips {
     pub sentence_chars: usize,
 }
 
-/// What the buttons of a pane's head do when the head is narrow: all of them are in it, or only the one that has the rest.
+/// What the buttons of a pane's head do when the head is narrow: all of them are in it, or only the `...` and the close button. The close
+/// button never goes behind the menu: a pane that is in the way must not take two clicks and a search through a menu to be closed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Buttons {
     Full,
-    /// Only the `...`: zoom, split right, split down and close are in its menu (see `header_menu_rows`).
+    /// Only the `...` and the close button, which is the last of the head as in `Full`: zoom, split right and split down are in the menu
+    /// of the `...` (see `header_menu_rows`).
     Folded,
 }
 
@@ -91,12 +93,23 @@ pub(super) enum HeaderMenuDo {
     Services,
     /// Opens the programs that run in the pane.
     Processes,
-    /// The buttons of the head that had no room (`Buttons::Folded`): split the pane beside, split it under, close it.
+    /// The buttons of the head that had no room (`Buttons::Folded`): split the pane beside, split it under.
     SplitRight,
     SplitDown,
-    Close,
     /// Copies the session identifier of the chat in the pane.
     CopySessionId(String),
+}
+
+/// The lines of the pane's menu for the buttons of the head that had no room: zoom is in the pane's menu already (`move_rows`) and the
+/// close button stays in the head, so the splits are what the `...` has to add.
+fn button_rows(buttons: Buttons) -> Vec<(String, String, HeaderMenuDo, bool)> {
+    match buttons {
+        Buttons::Full => Vec::new(),
+        Buttons::Folded => vec![
+            ("Split Right".to_string(), "split-right".to_string(), HeaderMenuDo::SplitRight, true),
+            ("Split Down".to_string(), "split-down".to_string(), HeaderMenuDo::SplitDown, true),
+        ],
+    }
 }
 
 pub(super) fn chat_session_id(shows_chat: bool, log: Option<&crate::chat::ChatLog>) -> Option<String> {
@@ -246,7 +259,7 @@ enum Piece {
     Zoomed,
     /// The words of the Chat | Terminal control, down to its two glyphs (they stay).
     FormWords,
-    /// All the buttons but the `...`: zoom, split and close are in its menu then.
+    /// All the buttons but the `...` and the close button: zoom and the splits are in the menu of the `...` then.
     Buttons,
     /// Where the pane is. The last of the quiet line to go, and what a pane that ended says in its place.
     Folder,
@@ -260,7 +273,9 @@ enum Piece {
 /// In the order they give way as the head narrows: what the agent said, the branch, what the head offers (a program that says nothing
 /// of itself, a program that may be an agent, a pane that was zoomed), the words of the control, the buttons behind the `...`, the folder,
 /// the words of a pane that needs a person, the control. The folder is behind the words and the buttons, not before them: at 360 points
-/// the head keeps the folder, the two glyphs and the `...`, and the buttons hold 102 points at rest that no one sees.
+/// the head keeps the folder, the two glyphs, the `...` and the close button, and the buttons hold 102 points at rest that no one sees.
+/// The close button is never given up (the buttons that go are the others), so the folder, the words and the control, which come after
+/// the buttons, give way 26 points sooner than they would if the head kept the `...` alone.
 const GIVEN_UP: [Piece; 10] = [
     Piece::Sentence,
     Piece::Branch,
@@ -333,8 +348,9 @@ pub(super) fn header_fit(width: f32, chips: HeaderChips) -> HeaderFit {
         let chips_here = [fit.state, fit.silence, fit.suggestion, fit.zoomed, fit.form].iter().filter(|chip| **chip != ChipFit::Hidden).count();
         PAD + TILE + (3 + chips_here) as f32 * GAP
     };
+    // 24 points for each button and 2 between them: the `...` and the close button, or all five (four when the pane is alone in its tab).
     let buttons_w = |fit: &HeaderFit| match (fit.buttons, chips.zoomable) {
-        (Buttons::Folded, _) => 24.0,
+        (Buttons::Folded, _) => 50.0,
         (Buttons::Full, true) => 128.0,
         (Buttons::Full, false) => 102.0,
     };
@@ -561,12 +577,7 @@ impl Workspace {
                 true,
             ));
         }
-        // The buttons that had no room: zoom is in the pane's menu already (`move_rows`), and the others come here.
-        if fit.buttons == Buttons::Folded {
-            rows.push(("Split Right".to_string(), "split-right".to_string(), HeaderMenuDo::SplitRight, true));
-            rows.push(("Split Down".to_string(), "split-down".to_string(), HeaderMenuDo::SplitDown, true));
-            rows.push(("Close Pane".to_string(), "close".to_string(), HeaderMenuDo::Close, true));
-        }
+        rows.extend(button_rows(fit.buttons));
         rows
     }
 
@@ -593,7 +604,6 @@ impl Workspace {
                 self.focus_pane(id, window, cx);
                 self.split(Axis::Rows, window, cx);
             }
-            HeaderMenuDo::Close => self.request_close_pane(id, false, window, cx),
             HeaderMenuDo::CopySessionId(session_id) => {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(session_id));
                 self.say(id, "Session ID copied".to_string(), false, cx);
@@ -853,8 +863,8 @@ impl Workspace {
         let buttons_full = fit.buttons == Buttons::Full;
         if !buttons_full {
             // Buttons that are not drawn are not where they were: a script that looks for them by their names finds nothing. Their
-            // lines are in the pane's menu (`header_menu_rows`).
-            for button in ["zoom", "split-right", "split-down", "close"] {
+            // lines are in the pane's menu (`header_menu_rows`). The close button is drawn at every width, so it is not one of them.
+            for button in ["zoom", "split-right", "split-down"] {
                 probe::forget_exact(&format!("pane-{button}-{id}"));
             }
         }
@@ -898,16 +908,17 @@ impl Workspace {
                         })),
                     move || format!("pane-split-down-{id}"),
                 ))
-                .child(probe::named(
-                    controls::icon_button(("pane-close", id), assets::CLOSE, theme)
-                        .shown_with(group.clone())
-                        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.request_close_pane(id, event.click_count() > 1, window, cx);
-                        })),
-                    move || format!("pane-close-{id}"),
-                ))
-            });
+            })
+            // The last of the head, and in it at every width: a pane is not closed by two clicks and a search through a menu.
+            .child(probe::named(
+                controls::icon_button(("pane-close", id), assets::CLOSE, theme)
+                    .shown_with(group.clone())
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.request_close_pane(id, event.click_count() > 1, window, cx);
+                    })),
+                move || format!("pane-close-{id}"),
+            ));
         // The chip of a chat that ended badly has no more to say of it than its word: the feed has the rest.
         let told = if keeps_line {
             line.clone()
@@ -1498,6 +1509,10 @@ mod tests {
         // Narrower, the buttons that no one sees at rest go behind the `...` before the folder goes.
         let narrower = header_fit(330.0, head);
         assert_eq!((narrower.folder, narrower.form, narrower.buttons), (ChipFit::Full, ChipFit::Icon, Buttons::Folded));
+        // Narrower still, the folder goes and then the control: the `...` and the close button are what the head keeps the longest, and they
+        // take 50 points (the folder was given up at 278 when the dots had 24, and the control at 186).
+        let narrowest = header_fit(200.0, head);
+        assert_eq!((narrowest.folder, narrowest.form, narrowest.buttons), (ChipFit::Hidden, ChipFit::Hidden, Buttons::Folded));
     }
 
     #[test]
@@ -1708,6 +1723,62 @@ mod tests {
         // Narrower still, the words go (the tile says it by its dot and its tooltip) and the control stays.
         let narrowest = header_fit(300.0, at_rest);
         assert_eq!((narrowest.state, narrowest.form), (ChipFit::Hidden, ChipFit::Icon));
+    }
+
+    /// What a head cannot do without, whatever its width: the padding, the tile, the gaps before the name, the line and the buttons, and the
+    /// two buttons that stay, the `...` and the close button. The name takes what is left of the pane after these.
+    const LEAST: f32 = PAD + TILE + 3.0 * GAP + 24.0 + 2.0 + 24.0;
+
+    #[test]
+    fn a_head_that_has_folded_its_buttons_keeps_the_dots_and_the_close_button_and_cuts_the_name_to_leave_them_room() {
+        // A tile and a name of three letters, nothing else: what the buttons take is all that is left to tell.
+        let bare = HeaderChips { heading_chars: 3, ..Default::default() };
+        assert_eq!(header_fit(200.0, bare).buttons, Buttons::Full, "all the buttons while they fit");
+        let folded = header_fit(190.0, bare);
+        assert_eq!(folded.buttons, Buttons::Folded);
+        // 190 - 22 of padding - 20 of tile - 3 gaps of 8 - 50 (the dots, 2, the close button) is what the name may take.
+        assert_eq!(folded.heading_max, 74.0);
+    }
+
+    #[test]
+    fn the_name_never_takes_the_room_of_the_dots_and_the_close_button_in_any_pane_the_layout_makes() {
+        // The narrowest pane that the layout makes has the room that the least head needs, and some for the name.
+        const { assert!(LEAST <= crate::layout::MIN_PANE) };
+        let heads = [
+            HeaderChips { heading_chars: 3, ..Default::default() },
+            HeaderChips { heading_chars: 40, form: true, zoomable: true, folder_chars: 30, branch_chars: 12, sentence_chars: 80, ..Default::default() },
+            an_agent_head(),
+            HeaderChips {
+                heading_chars: 10,
+                zoomed: true,
+                form: true,
+                state_chars: Some(18),
+                running: true,
+                silence: Some(true),
+                suggestion: true,
+                zoomable: true,
+                folder_chars: 16,
+                branch_chars: 4,
+                sentence_chars: 40,
+            },
+        ];
+        for head in heads {
+            for width in (crate::layout::MIN_PANE as usize)..1400 {
+                let fit = header_fit(width as f32, head);
+                assert!(
+                    fit.heading_max <= (width as f32 - LEAST).max(36.0),
+                    "at {width} the name may take {} and pushes the close button out ({head:?})",
+                    fit.heading_max
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_menu_of_a_folded_head_has_the_splits_and_not_the_close_button_that_stays_in_the_head() {
+        let keys = |buttons| button_rows(buttons).into_iter().map(|(_, key, _, _)| key).collect::<Vec<_>>();
+        assert_eq!(keys(Buttons::Folded), ["split-right", "split-down"]);
+        assert!(keys(Buttons::Full).is_empty(), "a head that has all its buttons has no row for them");
     }
 
     #[test]
