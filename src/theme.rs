@@ -571,9 +571,9 @@ pub fn scrollbar_motion(
         };
         ScrollbarMotion::default()
             .with_idle(Duration::from_secs(2))
-            .with_enter(Duration::from_millis(300))
-            .with_exit(Duration::from_millis(500))
-            .with_expand(Duration::from_millis(300))
+            .with_enter(crate::design::motion::SCROLLBAR_IN.time)
+            .with_exit(crate::design::motion::SCROLLBAR_OUT.time)
+            .with_expand(crate::design::motion::FAST)
             .with_entrance(ScrollbarEntrance::Fade)
             .with_thumb_hover_entrance(thumb_hover)
     }
@@ -1056,9 +1056,9 @@ mod tests {
 
             let moving = scrollbar_motion(mode, false);
             assert_eq!(moving.idle(), Duration::from_secs(2));
-            assert_eq!(moving.enter(), Duration::from_millis(300));
-            assert_eq!(moving.exit(), Duration::from_millis(500));
-            assert_eq!(moving.expand(), Duration::from_millis(300));
+            assert_eq!(moving.enter(), Duration::from_millis(100));
+            assert_eq!(moving.exit(), Duration::from_millis(800));
+            assert_eq!(moving.expand(), Duration::from_millis(100));
             assert_eq!(moving.entrance(), ScrollbarEntrance::Fade);
             let wanted_hover = match mode {
                 ScrollbarMode::Hover => ScrollbarEntrance::SlideAndFade,
@@ -1081,9 +1081,9 @@ mod tests {
 
             let moving = gpui_kit::base::Theme::global(cx).scrollbar.motion();
             assert_eq!(moving.idle(), Duration::from_secs(2));
-            assert_eq!(moving.enter(), Duration::from_millis(300));
-            assert_eq!(moving.exit(), Duration::from_millis(500));
-            assert_eq!(moving.expand(), Duration::from_millis(300));
+            assert_eq!(moving.enter(), Duration::from_millis(100));
+            assert_eq!(moving.exit(), Duration::from_millis(800));
+            assert_eq!(moving.expand(), Duration::from_millis(100));
 
             cx.set_reduce_motion(true);
             sync_scrollbar_motion(cx);

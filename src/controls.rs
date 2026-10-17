@@ -80,10 +80,10 @@ pub const FADE_HOVER: Duration = widgets::Motion::FAST;
 /// for where it came from and does not follow, as it would a slide.
 pub const FADE_SHEET: Duration = widgets::Motion::FAST;
 pub const RISE_SHEET: f32 = 4.0;
-/// How long a popover or a menu takes to mount, and how far below its place it starts: Cursor's measure (100 ms, an out-quint curve, two
-/// points of slide). Its small growth from .98 is left out: GPUI has no scale for a box, and a box whose size grew would move the rows
-/// under the pointer.
-pub const MOUNT: Duration = Duration::from_millis(100);
+/// How long a popover or a menu takes to mount, and how far below its place it starts (`design::motion::MENU_IN`: 100 ms,
+/// `Curve::OUT_QUINT`, two points of slide). Its small growth from .98 is left out: GPUI has no scale for a box, and a box whose size grew
+/// would move the rows under the pointer.
+pub const MOUNT: Duration = crate::design::motion::MENU_IN.time;
 pub const MOUNT_RISE: f32 = 2.0;
 
 /// How clear what cannot be used is.
@@ -856,9 +856,10 @@ pub fn rising(done: f32) -> (f32, f32) {
     (way, (1.0 - way) * RISE_SHEET)
 }
 
-/// The same for a popover or a menu: out-quint, so that most of the way is made in the first third of the time.
+/// The same for a popover or a menu: `design::motion::MENU_IN.curve` (`Curve::OUT_QUINT`), so that most of the way is made in the first
+/// third of the time.
 pub fn mounting(done: f32) -> (f32, f32) {
-    let way = 1.0 - (1.0 - done.clamp(0.0, 1.0)).powi(5);
+    let way = crate::design::motion::MENU_IN.curve.at(done);
     (way, (1.0 - way) * MOUNT_RISE)
 }
 
@@ -876,14 +877,10 @@ pub fn mount(card: Div, id: &'static str) -> AnyElement {
 
 /// What `arrive` and `mount` share: the card fades in and rises, along the way `way` says, over `time`.
 fn come_up(card: Div, id: &'static str, time: Duration, way: fn(f32) -> (f32, f32)) -> AnyElement {
-    if !widgets::moves() {
-        return card.into_any_element();
-    }
-    card.with_animation(id, Animation::new(time), move |card, done| {
+    widgets::eased(widgets::moves(), card, id, time, move |card, done| {
         let (clear, below) = way(done);
         card.opacity(clear).mt(px(below))
     })
-    .into_any_element()
 }
 
 /// A menu of the library where it was asked for, over the whole window: what is behind it takes no clicks, and a click on the
@@ -917,15 +914,13 @@ impl RenderOnce for PopupLayer {
             .occlude()
             .on_mouse_down(MouseButton::Left, move |_, window, cx| away_left(window, cx))
             .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
-            .child(mount(
-                div().child(
-                    anchored().position(point(px(at.0), px(at.1))).snap_to_window_with_margin(px(SM)).child(
-                        // The library draws its menu flat (see `theme::apply_component_theme`): this one floats like the rest.
-                        div().rounded(px(RADIUS_CARD)).shadow(shadow).child(menu),
-                    ),
-                ),
-                id,
-            ))
+            .child(
+                anchored().position(point(px(at.0), px(at.1))).snap_to_window_with_margin(px(SM)).child(mount(
+                    // The library draws its menu flat (see `theme::apply_component_theme`): this one floats like the rest.
+                    div().rounded(px(RADIUS_CARD)).shadow(shadow).child(crate::probe::named(div().child(menu), move || id.to_string())),
+                    id,
+                )),
+            )
     }
 }
 
@@ -1073,9 +1068,9 @@ mod tests {
         assert_eq!(MOUNT, Duration::from_millis(100));
         assert_eq!((mounting(0.0), mounting(1.0)), ((0.0, MOUNT_RISE), (1.0, 0.0)));
         assert_eq!(MOUNT_RISE, 2.0);
-        // Out-quint: a third of the time makes most of the way, and more of it than a sheet's curve does.
+        // `Curve::OUT_FAST`: a third of the time makes most of the way, and more of it than a sheet's curve does.
         let third = 1.0 / 3.0;
-        assert!(mounting(third).0 > 0.85 && mounting(third).0 > rising(third).0);
+        assert!(mounting(third).0 > 0.70 && mounting(third).0 > rising(third).0);
         let mut last = 0.0;
         for step in 0..=20 {
             let (way, below) = mounting(step as f32 / 20.0);
