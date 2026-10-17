@@ -53,7 +53,7 @@ impl Action {
         match self {
             Action::Copy => None,
             Action::Revert => Some("Go back to before this message. The agent is started again and told what was said before"),
-            Action::Fork => Some("Branch a new chat pane seeded up to this turn"),
+            Action::Fork => Some("Branch a new thread seeded up to this turn"),
             Action::SendNow => Some("Ask the agent to stop, and say this first. The others stay queued"),
         }
     }

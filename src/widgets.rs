@@ -2359,7 +2359,7 @@ mod tests {
         assert_eq!(said("tmp", Some("  tmp \n")), ("tmp".to_string(), None));
         assert_eq!(said(" fork  here ", Some("fork here")), ("fork here".to_string(), None));
         // A different line stays, and so does one that only begins like the label.
-        let line = "Branch a new chat pane seeded up to this turn";
+        let line = "Branch a new thread seeded up to this turn";
         assert_eq!(said("Fork from here", Some(line)), ("Fork from here".to_string(), Some(line.to_string())));
         assert_eq!(said("tmp", Some("tmp/src")), ("tmp".to_string(), Some("tmp/src".to_string())));
         // No line, or a line with nothing in it, is none.
@@ -2483,7 +2483,7 @@ mod tests {
         fn a_tooltip_that_fits_on_a_line_is_as_high_as_its_lines_and_not_as_its_words(cx: &mut TestAppContext) {
             let (_, label) = size_of(cx, "Close the tab", None, None);
             assert!(is(label, ONE), "a label of three words is {label} high");
-            let (_, both) = size_of(cx, "Fork from here", Some("Branch a new chat pane"), None);
+            let (_, both) = size_of(cx, "Fork from here", Some("Branch a new thread"), None);
             assert!(is(both, ONE + 3.0 + 16.0), "a label and a line of five words under it are {both} high");
             // The line that says the label again is not there: a tab named for its folder.
             let (_, again) = size_of(cx, "tmp project", Some("tmp  project"), None);

@@ -687,12 +687,12 @@ pub fn hunks_from_details(fallback_path: Option<&str>, details: &[Detail]) -> Ve
 
 fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::PathBuf, String> {
     if cwd.as_os_str().is_empty() {
-        return Err("No working directory for hunk path".to_string());
+        return Err("No folder for hunk path".to_string());
     }
     let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
     let direct = std::path::Path::new(cleaned);
     if direct.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
-        return Err(format!("Refused path outside working directory: {raw}"));
+        return Err(format!("Refused path outside the folder: {raw}"));
     }
     let candidate = if direct.is_absolute() {
         direct.to_path_buf()
@@ -710,10 +710,10 @@ fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::Path
     if std::fs::symlink_metadata(&candidate).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(format!("Refused symlink path: {raw}"));
     }
-    let canon_cwd = cwd.canonicalize().map_err(|err| format!("Could not resolve working directory: {err}"))?;
+    let canon_cwd = cwd.canonicalize().map_err(|err| format!("Could not resolve the folder: {err}"))?;
     let canon_target = candidate.canonicalize().map_err(|err| format!("Could not read {raw}: {err}"))?;
     if !canon_target.starts_with(&canon_cwd) {
-        return Err(format!("Refused path outside working directory: {raw}"));
+        return Err(format!("Refused path outside the folder: {raw}"));
     }
     Ok(candidate)
 }

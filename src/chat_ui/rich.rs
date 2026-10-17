@@ -1060,7 +1060,7 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .cursor_pointer()
         .text_size(px(META))
         .text_color(legible(theme.accent, theme))
-        .child("Go to the plan in the conversation")
+        .child("Go to the plan in the thread")
         .on_click(move |_: &ClickEvent, _, cx| {
             reveal.update(cx, |this, cx| this.reveal(item, cx)).ok();
         });

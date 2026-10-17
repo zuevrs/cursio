@@ -923,7 +923,7 @@ impl ChatView {
         let waiting = terminal.read(cx).chat().map_or(0, waiting_at_end);
         let told = terminal.read(cx).chat().map_or(0, |log| log.told);
         let states = cx.new(|cx| States::new(terminal.clone(), look_of(theme), mono.clone(), local, cx));
-        let find_field = cx.new(|cx| Field::new("Find in this chat", theme, 13.0, window, cx));
+        let find_field = cx.new(|cx| Field::new("Find in this thread", theme, 13.0, window, cx));
         let (ask, ask_typing) = ask_dock::AskState::new(theme, window, cx);
         let told_at_first = terminal.read(cx).chat().map_or(0, |log| log.told);
         let read_mark = terminal
@@ -2554,7 +2554,7 @@ impl ChatView {
         let button = round_button("chat-find-open", assets::SEARCH, theme, CHIP)
             .border_1()
             .border_color(if self.find.is_open() { theme.accent } else { theme.card_border })
-            .tooltip(widgets::tip("Find in this chat", None, Some("\u{2318}F".to_string()), theme))
+            .tooltip(widgets::tip("Find in this thread", None, Some("\u{2318}F".to_string()), theme))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_find(window, cx)));
         named(div().flex_none().child(button), || "chat-find-open".to_string()).into_any_element()
     }
@@ -2886,7 +2886,7 @@ impl ChatView {
     fn read_terminal(&mut self, cx: &mut Context<Self>) {
         let made = match self.mentions.terminal.as_ref().and_then(|source| source(cx, context::TERMINAL_LINES)) {
             Some((title, tail)) => context::terminal_snapshot(&title, &tail),
-            None => Err("there is no terminal beside this chat".to_string()),
+            None => Err("there is no terminal beside this thread".to_string()),
         };
         self.context_made(context::Kind::Terminal, made, cx);
     }
@@ -4301,7 +4301,7 @@ impl ChatView {
             .text_size(px(META))
             .text_color(dim(theme));
         if log.over {
-            return Some(pill.child(widgets::dot(theme.text_faint, 6.0)).child("The conversation has ended").into_any_element());
+            return Some(pill.child(widgets::dot(theme.text_faint, 6.0)).child("The thread has ended").into_any_element());
         }
         let term = self.terminal.read(cx);
         if term.reconnecting || term.lost {

@@ -149,10 +149,10 @@ pub fn silent_line(who: &str) -> String {
     format!("{who} does not show the earlier messages, but it remembers them")
 }
 
-/// The one quiet line of a conversation that began anew, for want of the id of the session it came from.
+/// The one quiet line of a thread that began anew, for want of the id of the session it came from.
 pub fn anew_line(who: &str) -> String {
     let who = if who.is_empty() { "The agent" } else { who };
-    format!("{who} began a new conversation: the earlier one was not known by its id.")
+    format!("{who} began a new thread: the earlier one was not known by its id.")
 }
 
 /// How many conversation items have arrived so far during a session replay, and the total expected when known.
@@ -169,7 +169,7 @@ pub fn loading_words(waiting: Option<&str>, loaded: usize, total: Option<u64>) -
             Some(total) => format!("Loading {} of {}", crate::chat::grouped(loaded as u64), crate::chat::grouped(total)),
             None => format!("Loading {}", crate::chat::grouped(loaded as u64)),
         },
-        _ => "Loading chat".to_string(),
+        _ => "Loading thread".to_string(),
     }
 }
 
@@ -624,7 +624,7 @@ impl States {
                             .font_weight(FontWeight::MEDIUM)
                             .text_size(px(PROSE))
                             .text_color(theme.text)
-                            .child("Couldn't load this conversation."),
+                            .child("Couldn't load this thread."),
                     ),
             )
             .child(div().text_size(px(META)).text_color(red).child(SharedString::from(clamped_err)))
@@ -634,7 +634,7 @@ impl States {
                 let action = if can_resume_in_terminal {
                     self.button("chat-state-terminal", "Open in terminal", Way::Terminal, cx)
                 } else {
-                    self.button("chat-state-new", "Start a new chat", Way::NewChat, cx)
+                    self.button("chat-state-new", "Start a new thread", Way::NewChat, cx)
                 };
                 div().pt(px(S1)).flex().items_center().child(action)
             });
@@ -1209,8 +1209,8 @@ mod tests {
         assert_eq!(state_of(&said, None, true), State::Plain);
         let ended = log(vec![hello(true, Some("new-1")), Event::Over]);
         assert_eq!(state_of(&ended, None, true), State::Plain);
-        assert_eq!(anew_line("Codex"), "Codex began a new conversation: the earlier one was not known by its id.");
-        assert_eq!(describe(&State::Anew, ""), "new: The agent began a new conversation: the earlier one was not known by its id.");
+        assert_eq!(anew_line("Codex"), "Codex began a new thread: the earlier one was not known by its id.");
+        assert_eq!(describe(&State::Anew, ""), "new: The agent began a new thread: the earlier one was not known by its id.");
     }
 
     #[test]
@@ -1352,8 +1352,8 @@ mod tests {
 
     #[test]
     fn loading_words_shows_grouped_progress_while_session_replay_arrives() {
-        assert_eq!(loading_words(None, 0, None), "Loading chat");
-        assert_eq!(loading_words(None, 0, Some(1_000)), "Loading chat");
+        assert_eq!(loading_words(None, 0, None), "Loading thread");
+        assert_eq!(loading_words(None, 0, Some(1_000)), "Loading thread");
         assert_eq!(loading_words(None, 240, None), "Loading 240");
         assert_eq!(loading_words(None, 240, Some(1_000)), "Loading 240 of 1,000");
         assert_eq!(loading_words(None, 1_250, Some(10_000)), "Loading 1,250 of 10,000");
