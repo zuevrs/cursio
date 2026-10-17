@@ -49,7 +49,8 @@ pub enum Target {
 }
 
 impl Target {
-    fn of(agent: &Agent) -> Target {
+    /// The target an agent is: one that waits carries what it asks.
+    pub fn of(agent: &Agent) -> Target {
         let (pane, name, place) = (agent.pane.clone(), agent.name.clone(), agent.place.clone());
         if agent.look != Look::Waiting {
             return Target::Agent { pane, name, place };
