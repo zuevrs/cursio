@@ -466,15 +466,34 @@ pub struct Recent {
     keys: Vec<String>,
 }
 
+/// What a command was remembered by before the window's words changed (a command is remembered by its title: Chat is Thread, Schedule is
+/// Automation, the two task commands are Title Case now and "End All Sessions" ends panes): a pick under the old title is the pick of
+/// the command that has the new one, so that what was picked lately is still there after the change.
+pub(crate) const RENAMED: &[(&str, &str)] = &[
+    ("cmd:New Chat", "cmd:New Thread"),
+    ("cmd:New Chat with...", "cmd:New Thread with..."),
+    ("cmd:Add a Chat Agent...", "cmd:Add a Thread Agent..."),
+    ("cmd:Run a Schedule...", "cmd:Run an Automation..."),
+    ("cmd:Show Schedule Runs", "cmd:Show Automation Runs"),
+    ("cmd:Quit and End All Sessions", "cmd:Quit and End All Panes"),
+    ("cmd:New task", "cmd:New Task..."),
+    ("cmd:Archive task", "cmd:Archive Task"),
+];
+
+/// The key that a kept key stands for now.
+fn current(key: &str) -> &str {
+    RENAMED.iter().find(|(old, _)| *old == key).map_or(key, |(_, new)| *new)
+}
+
 impl Recent {
     /// The most that are kept.
     pub const MOST: usize = 24;
 
-    /// What the layout that was kept had: cleaned, as it may have been edited by hand.
+    /// What the layout that was kept had: cleaned, as it may have been edited by hand, and with the keys that were renamed said anew.
     pub fn new(saved: &[String]) -> Recent {
         let mut recent = Recent::default();
         for key in saved.iter().rev() {
-            recent.touch(key);
+            recent.touch(current(key));
         }
         recent
     }
@@ -500,6 +519,15 @@ impl Recent {
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn a_pick_under_an_old_title_is_the_pick_of_the_command_that_has_the_new_one_and_is_kept_once() {
+        let saved: Vec<String> = ["cmd:New Chat", "history:ls", "cmd:New Thread", "cmd:Archive task", "cmd:New Tab"].map(String::from).to_vec();
+        assert_eq!(Recent::new(&saved).list(), ["cmd:New Thread", "history:ls", "cmd:Archive Task", "cmd:New Tab"]);
+        // A key that was never renamed is left as it was, and so is one that looks like an old one.
+        assert_eq!(current("cmd:New Tab"), "cmd:New Tab");
+        assert_eq!(current("cmd:New Chats"), "cmd:New Chats");
+    }
 
     fn titles(query: &str, all: &[&str]) -> Vec<String> {
         let ranked = rank(query, all.iter().map(|title| Cand { title, detail: "", keywords: "" }), usize::MAX);

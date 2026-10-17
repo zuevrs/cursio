@@ -3972,6 +3972,18 @@ mod tests {
     }
 
     #[test]
+    fn what_was_picked_under_a_title_that_changed_finds_the_command_that_has_the_new_one() {
+        let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
+        for (old, new) in goto::RENAMED {
+            assert!(entries.iter().any(|entry| entry.choice.key().as_deref() == Some(*new)), "no row has the key {new}");
+            assert!(entries.iter().all(|entry| entry.choice.key().as_deref() != Some(*old)), "{old} is a row's key still");
+            let recent = goto::Recent::new(&[old.to_string()]);
+            assert_eq!(recent.list(), [new.to_string()]);
+            assert!(recent.list().iter().all(|key| recalled(&entries, key).is_some()), "{old} is not found again");
+        }
+    }
+
+    #[test]
     fn the_new_kinds_of_row_say_what_they_are() {
         let session = a_session("abc", "fix the build");
         assert_eq!(session.detail, Some(format!("{} \u{b7} api \u{b7} 3d", crate::sessions::Product::Claude.name())));
