@@ -82,6 +82,9 @@ pub(super) struct HeaderFit {
     pub manager: ChipFit,
     /// The most points the name of the pane may take before it cuts with an ellipsis, so that the close button never goes out.
     pub heading_max: f32,
+    /// The buttons that plugins put in the head: `Full` (drawn, before the head's own) or `Hidden` (the pane's menu has a line for
+    /// each instead). Hidden also when there are none.
+    pub plugins: ChipFit,
 }
 
 /// What a line of the pane's menu does: the chips of the pane's header that had no room and went behind the menu, and what the
@@ -102,6 +105,8 @@ pub(super) enum HeaderMenuDo {
     SplitDown,
     /// Copies the session identifier of the chat in the pane.
     CopySessionId(String),
+    /// A button that a plugin put in the head and that had no room (`Piece::Plugins`): the plugin's command runs for this pane.
+    Plugin { plugin: String, action: String },
 }
 
 /// The lines of the pane's menu for the buttons of the head that had no room: zoom is in the pane's menu already (`move_rows`) and the
@@ -274,15 +279,20 @@ enum Piece {
     State,
     /// The control itself, behind the pane's menu: the last of all. The tile and the name are never given up.
     Form,
+    /// The buttons that plugins put in the head, all together: the first of all to give way (their lines are in the pane's menu), so
+    /// that a plugin never takes room from anything the head had before it.
+    Plugins,
 }
 
-/// In the order they give way as the head narrows: what the agent said, the branch, what the head offers (a program that says nothing
-/// of itself, a program that may be an agent, a pane that was zoomed), the words of the control, the buttons behind the `...`, the folder,
-/// the words of a pane that needs a person, the control. The folder is behind the words and the buttons, not before them: at 360 points
-/// the head keeps the folder, the two glyphs, the `...` and the close button, and the buttons hold 102 points at rest that no one sees.
-/// The close button is never given up (the buttons that go are the others), so the folder, the words and the control, which come after
-/// the buttons, give way 26 points sooner than they would if the head kept the `...` alone.
-const GIVEN_UP: [Piece; 11] = [
+/// In the order they give way as the head narrows: the buttons of plugins, what the agent said, the branch, what the head offers (a
+/// program that says nothing of itself, a program that may be an agent, a pane that was zoomed), the words of the control, the buttons
+/// behind the `...`, the folder, the words of a pane that needs a person, the control. The folder is behind the words and the buttons,
+/// not before them: at 360 points the head keeps the folder, the two glyphs, the `...` and the close button, and the buttons hold 102
+/// points at rest that no one sees. The close button is never given up (the buttons that go are the others), so the folder, the words
+/// and the control, which come after the buttons, give way 26 points sooner than they would if the head kept the `...` alone. A
+/// plugin's buttons are first, so that what comes after them goes in the order it always did, and as if they were not there.
+const GIVEN_UP: [Piece; 12] = [
+    Piece::Plugins,
     Piece::Sentence,
     Piece::Branch,
     Piece::Silence,
@@ -340,13 +350,21 @@ impl Piece {
             },
             Piece::Buttons => std::mem::replace(&mut fit.buttons, Buttons::Folded) != Buttons::Folded,
             Piece::Form => drop_whole(&mut fit.form),
+            Piece::Plugins => drop_whole(&mut fit.plugins),
         }
     }
 }
 
 /// How the pieces of a pane's head give way as the pane narrows, in the order of `GIVEN_UP`. The tile and the name never give way:
 /// the name is cut with an ellipsis at `heading_max`, so that nothing overlaps and the buttons are never pushed out.
+#[cfg(test)]
 pub(super) fn header_fit(width: f32, chips: HeaderChips) -> HeaderFit {
+    header_fit_with(width, chips, 0)
+}
+
+/// The same for a head that has `plugin_buttons` buttons that plugins put in it, drawn before the head's own. They are the first piece
+/// to give way, so a head that has lost them is the head that has none, at that width.
+pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: usize) -> HeaderFit {
     let present = |on: bool| if on { ChipFit::Full } else { ChipFit::Hidden };
     let mut fit = HeaderFit {
         zoomed: present(chips.zoomed),
@@ -360,6 +378,7 @@ pub(super) fn header_fit(width: f32, chips: HeaderChips) -> HeaderFit {
         buttons: Buttons::Full,
         manager: present(chips.manager),
         heading_max: 340.0,
+        plugins: present(plugin_buttons > 0),
     };
     let heading_w = (chips.heading_chars as f32 * 7.4 + 5.0).clamp(30.0, 96.0);
     // What stands round the pieces: the padding, the tile, and the gap that is before every piece but the first. The line that
@@ -423,7 +442,9 @@ pub(super) fn header_fit(width: f32, chips: HeaderChips) -> HeaderFit {
         };
         state_w + silence_w + suggestion_w + zoomed_w + form_w + manager_w
     };
-    let used = |fit: &HeaderFit| others(fit) + heading_w + buttons_w(fit) + chips_width(fit) + line_w(fit);
+    // Each plugin button is an icon button of the head's own size, with the gap that the buttons have between them.
+    let plugins_w = |fit: &HeaderFit| if fit.plugins == ChipFit::Hidden { 0.0 } else { plugin_buttons as f32 * PLUGIN_BUTTON };
+    let used = |fit: &HeaderFit| others(fit) + heading_w + buttons_w(fit) + plugins_w(fit) + chips_width(fit) + line_w(fit);
     while used(&fit) > width {
         if !GIVEN_UP.iter().any(|piece| piece.give_up(&mut fit, &chips)) {
             break;
@@ -441,6 +462,8 @@ const PAD: f32 = 22.0;
 const GAP: f32 = 8.0;
 /// The tile in front of the name.
 const TILE: f32 = 20.0;
+/// What a button that a plugin puts in the head takes: the button (24) and the gap before it (2).
+const PLUGIN_BUTTON: f32 = 26.0;
 /// One letter of the quiet line (12.5 points).
 const LETTER: f32 = 5.8;
 /// The most letters of a folder that are counted: a longer one is cut by the line.
@@ -528,7 +551,8 @@ impl Workspace {
         let dotted = running.as_ref().is_some_and(|running| running.loud);
         let state = state_chip(said, &chip, dead, dotted);
         let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());
-        let fit = header_fit(
+        let plugin_buttons = self.pane_plugin_buttons(id, cx);
+        let fit = header_fit_with(
             width,
             HeaderChips {
                 heading_chars: heading.chars().count(),
@@ -544,6 +568,7 @@ impl Workspace {
                 sentence_chars: letters(&quiet.sentence),
                 manager: self.session.is_manager(id),
             },
+            plugin_buttons.len(),
         );
         let mut rows = Vec::new();
         if services {
@@ -607,6 +632,10 @@ impl Workspace {
                 true,
             ));
         }
+        // The buttons that plugins put in the head and that had no room: a line for each, with the plugin's name beside it.
+        if fit.plugins == ChipFit::Hidden {
+            rows.extend(plugins::plugin_menu_rows(&plugin_buttons));
+        }
         rows.extend(button_rows(fit.buttons));
         rows
     }
@@ -639,6 +668,7 @@ impl Workspace {
                 self.say(id, "Session ID copied".to_string(), false, cx);
                 cx.emit(WorkspaceEvent::Tell("Session ID copied".to_string()));
             }
+            HeaderMenuDo::Plugin { plugin, action } => self.run_plugin_command_in(&plugin, &action, Some(id)),
         }
         cx.notify();
     }
@@ -863,7 +893,9 @@ impl Workspace {
         let (chip, line) = self.pane_says(id, active_said.map(|(word, _)| state_of_word(word)), cx, |view| (view.chip(), view.line()));
         let state = state_chip(active_said.map(|(word, _)| word), &chip, dead, dotted.is_some());
         let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());
-        let fit = header_fit(
+        // What plugins put in the head: icons before its own buttons, as many as the head has room for (else the pane's menu has them).
+        let plugin_buttons = self.pane_plugin_buttons(id, cx);
+        let fit = header_fit_with(
             rect.w,
             HeaderChips {
                 heading_chars: heading.chars().count(),
@@ -879,6 +911,7 @@ impl Workspace {
                 sentence_chars: letters(&words.sentence),
                 manager: self.session.is_manager(id),
             },
+            plugin_buttons.len(),
         );
         if !has_form_switch || fit.form == ChipFit::Hidden {
             probe::forget_exact(&format!("pane-chat-{id}"));
@@ -902,11 +935,19 @@ impl Workspace {
                 probe::forget_exact(&format!("pane-{button}-{id}"));
             }
         }
+        // The buttons of plugins stand first, so that the head's own keep their places at its right edge. (A name that is not drawn is
+        // not found: the window forgets every `pane-plugin-` name when it begins a frame.)
+        let plugin_icons: Vec<gpui_kit::AnyElement> = if fit.plugins == ChipFit::Hidden {
+            Vec::new()
+        } else {
+            plugin_buttons.iter().enumerate().map(|(at, button)| self.pane_plugin_button(id, at, button, group.clone(), cx)).collect()
+        };
         let controls = div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(2.0))
+            .children(plugin_icons)
             // What a pane can do shows while the pointer is on it: the buttons stay where they are, and only their pictures come.
             .when_some(zoom.filter(|_| buttons_full), |this, zoomed| this.child(self.zoom_button(id, zoomed, group.clone(), cx)))
             .child(probe::named(
@@ -1872,5 +1913,117 @@ mod tests {
         blank.session = Some("   ".into());
         assert_eq!(chat_session_id(true, Some(&blank)), None);
         assert_eq!(chat_session_id(true, None), None);
+    }
+
+    /// The crowded head of the tests above, with the zoom button and every chip a head has.
+    fn a_crowded_head() -> HeaderChips {
+        HeaderChips {
+            heading_chars: 10,
+            zoomed: true,
+            form: true,
+            state_chars: Some(9),
+            running: true,
+            silence: Some(true),
+            suggestion: true,
+            zoomable: true,
+            folder_chars: 16,
+            branch_chars: 4,
+            sentence_chars: 40,
+            manager: true,
+        }
+    }
+
+    #[test]
+    fn the_buttons_of_plugins_are_the_first_thing_the_head_gives_up_and_what_comes_after_goes_as_if_they_were_not_there() {
+        let heads = [a_crowded_head(), an_agent_head(), HeaderChips { heading_chars: 12, form: true, state_chars: Some(9), zoomable: true, ..Default::default() }];
+        for head in heads {
+            for count in [1usize, 2, 4, 12] {
+                let mut folded_at = None;
+                for width in (100..1700).rev() {
+                    let (with, without) = (header_fit_with(width as f32, head, count), header_fit(width as f32, head));
+                    assert_eq!(without.plugins, ChipFit::Hidden, "a head that has none of them draws none");
+                    if with.plugins == ChipFit::Hidden {
+                        // The head that lost them is the head that never had them: every piece, and the room the name has.
+                        assert_eq!(with, without, "{count} buttons, head folded at {width}");
+                        folded_at.get_or_insert(width);
+                        continue;
+                    }
+                    assert!(folded_at.is_none(), "{count} buttons came back at {width}");
+                    // While they are drawn nothing else has given way (the head without them is whole too), and no button of the head's
+                    // own is behind the `...`; the room the name has is what the buttons leave of it.
+                    assert_eq!(HeaderFit { plugins: ChipFit::Hidden, heading_max: without.heading_max, ..with }, without, "{count} buttons at {width}");
+                    assert_eq!(with.buttons, Buttons::Full);
+                    assert!(with.heading_max <= without.heading_max, "the name has the less room for them at {width}");
+                    assert!(with.heading_max >= 36.0, "the name keeps room at {width}");
+                }
+                assert!(folded_at.is_some(), "{count} buttons have to fold in a narrow head");
+            }
+        }
+        // More of them fold at a width where fewer still stand.
+        let at = |count: usize| (100..1700).rev().find(|width| header_fit_with(*width as f32, a_crowded_head(), count).plugins == ChipFit::Hidden).unwrap();
+        assert!(at(12) > at(4) && at(4) > at(1), "{} {} {}", at(12), at(4), at(1));
+        // None at all is the head of today: one that was whole at 860 still is, and loses what it did at 520.
+        let (wide, middle) = (header_fit_with(860.0, an_agent_head(), 0), header_fit_with(520.0, an_agent_head(), 0));
+        assert_eq!((wide.sentence, middle.sentence, wide.plugins), (ChipFit::Full, ChipFit::Hidden, ChipFit::Hidden));
+    }
+
+    #[test]
+    fn a_button_of_a_plugin_folds_before_any_button_the_head_has_and_leaves_the_order_of_the_others_as_it_was() {
+        let head = a_crowded_head();
+        let gives_way = |count: usize| {
+            let mut order: Vec<&'static str> = Vec::new();
+            let mut prev = header_fit_with(1700.0, head, count);
+            for width in (100..1700).rev() {
+                let cur = header_fit_with(width as f32, head, count);
+                let mut note = |name: &'static str, was: bool, now: bool| {
+                    if was && !now {
+                        order.push(name);
+                    }
+                };
+                note("plugins", prev.plugins != ChipFit::Hidden, cur.plugins != ChipFit::Hidden);
+                note("sentence", prev.sentence != ChipFit::Hidden, cur.sentence != ChipFit::Hidden);
+                note("branch", prev.branch != ChipFit::Hidden, cur.branch != ChipFit::Hidden);
+                note("silence", prev.silence != ChipFit::Hidden, cur.silence != ChipFit::Hidden);
+                note("suggestion", prev.suggestion != ChipFit::Hidden, cur.suggestion != ChipFit::Hidden);
+                note("zoomed", prev.zoomed != ChipFit::Hidden, cur.zoomed != ChipFit::Hidden);
+                note("buttons", prev.buttons == Buttons::Full, cur.buttons == Buttons::Full);
+                note("folder", prev.folder != ChipFit::Hidden, cur.folder != ChipFit::Hidden);
+                note("state", prev.state != ChipFit::Hidden, cur.state != ChipFit::Hidden);
+                note("form", prev.form != ChipFit::Hidden, cur.form != ChipFit::Hidden);
+                prev = cur;
+            }
+            order
+        };
+        let without = gives_way(0);
+        let with = gives_way(3);
+        assert_eq!(with.first(), Some(&"plugins"), "{with:?}");
+        assert_eq!(with[1..], without[..], "the others fold in the order they did: {with:?} against {without:?}");
+        assert!(with.iter().position(|piece| *piece == "plugins") < with.iter().position(|piece| *piece == "buttons"), "before the head's buttons");
+        // At the width where the head's own buttons are still all there, the plugin's are gone first.
+        let width = (100..1700).find(|width| header_fit_with(*width as f32, head, 3).plugins != ChipFit::Hidden).unwrap();
+        assert!(header_fit_with((width - 1) as f32, head, 3).buttons == Buttons::Full, "the narrower head still has the head's own buttons");
+    }
+
+    #[test]
+    fn a_pane_menu_line_for_a_plugin_button_runs_the_same_command_the_button_does() {
+        let button = plugins::ButtonView {
+            plugin: "demo".into(),
+            plugin_name: "Demo".into(),
+            action: "refresh".into(),
+            title: "Refresh".into(),
+            icon: "reload".into(),
+        };
+        let rows = plugins::plugin_menu_rows(&[button.clone()]);
+        assert_eq!(
+            rows,
+            vec![(
+                "Refresh \u{b7} Demo".to_string(),
+                "plugin-demo-refresh".to_string(),
+                HeaderMenuDo::Plugin { plugin: "demo".into(), action: "refresh".into() },
+                true
+            )]
+        );
+        assert_eq!(button.pane_probe(), "pane-plugin-demo-refresh");
+        assert!(plugins::plugin_menu_rows(&[]).is_empty());
     }
 }

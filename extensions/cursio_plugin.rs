@@ -1668,7 +1668,7 @@ impl<'a> Ctx<'a> {
 // what a click does with what it can already do:
 //
 //   [[pane_actions]]      id = "refresh"  title = "Refresh"  icon = "reload"  when = "agent"   # any | chat | terminal | agent
-//   [[composer_actions]]  id = "review"   title = "Review PR"  icon = "git-pull-request"
+//   [[composer_actions]]  id = "review"   title = "Review PR"  icon = "git"                     # a name Cursio knows, else a bolt
 //   [[openers]]           id = "tables"   title = "Tables"  glob = ["*.sqlite", "*.db"]
 //
 // A click on a pane or composer button runs the plugin's command of the same `id` (`Plugin::command`, with the pane), which answers by

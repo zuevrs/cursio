@@ -183,6 +183,146 @@ pub(crate) fn chips_that_fit(count: usize, width: f32) -> usize {
     count.min(room)
 }
 
+// ---- the buttons -----------------------------------------------------------------------------------------------------------
+
+/// A button that a plugin puts in the head of a pane or in the footer of a chat's composer, ready to be drawn: whose it is, what it is
+/// called, and what it looks like. A click runs the plugin's command `action` for the pane (`Request::PluginRunCommand`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ButtonView {
+    pub plugin: String,
+    /// The name of the plugin, which a tooltip and a line of a menu say the button is whose.
+    pub plugin_name: String,
+    pub action: String,
+    pub title: String,
+    /// The name of the picture, as the manifest wrote it (`icon_of` says which picture it is).
+    pub icon: String,
+}
+
+/// An id as a probe's name has it: the way a script writes it, with no space in it.
+fn probe_word(id: &str) -> String {
+    id.chars().map(|letter| if letter.is_whitespace() { '-' } else { letter }).collect()
+}
+
+impl ButtonView {
+    /// What the scripts call it in the head of a pane: `ctl pane-plugin-ID-ACTION`. Two panes that both draw it have one name, which is
+    /// the one drawn last; the menu of a pane is one at a time.
+    pub fn pane_probe(&self) -> String {
+        format!("pane-plugin-{}-{}", self.plugin, probe_word(&self.action))
+    }
+
+    /// What a line of the pane's menu is called after `pane-menu-` when the head had no room: `ctl pane-menu-plugin-ID-ACTION`.
+    pub fn menu_key(&self) -> String {
+        format!("plugin-{}-{}", self.plugin, probe_word(&self.action))
+    }
+}
+
+/// The picture that a name in a manifest means (`icon = "reload"`): the names that a plugin's documents know, and a few more. A name
+/// that is not known is a bolt, so that a button is never left bare.
+pub(crate) fn icon_of(name: &str) -> &'static str {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "check" | "tick" | "done" => assets::CHECK,
+        "x" | "close" | "cancel" => assets::CLOSE,
+        "plus" | "add" | "new" => assets::PLUS,
+        "minus" => assets::MINUS,
+        "search" | "find" => assets::SEARCH,
+        "folder" => assets::FOLDER,
+        "folder-open" => assets::FOLDER_OPEN,
+        "folder-plus" => assets::FOLDER_PLUS,
+        "file" => assets::FILE,
+        "file-plus" => assets::FILE_PLUS,
+        "code" => assets::FILE_CODE,
+        "text" | "doc" => assets::FILE_TEXT,
+        "image" => assets::FILE_IMAGE,
+        "config" => assets::FILE_CONFIG,
+        "lock" => assets::FILE_LOCK,
+        "alert" | "warning" | "error" => assets::ALERT,
+        "play" | "run" => assets::PLAY,
+        "stop" => assets::STOP,
+        "square" => assets::SQUARE,
+        "branch" | "git" | "git-branch" => assets::GIT_BRANCH,
+        "edit" | "pencil" => assets::PENCIL,
+        "square-pen" | "compose" => assets::SQUARE_PEN,
+        "settings" | "gear" => assets::SETTINGS,
+        "send" => assets::SEND,
+        "think" | "thinking" => assets::THINK,
+        "tool" | "wrench" => assets::WRENCH,
+        "globe" | "web" => assets::GLOBE,
+        "chevron-right" | "chevron" => assets::CHEVRON_RIGHT,
+        "chevron-down" => assets::CHEVRON_DOWN,
+        "chevron-up" => assets::CHEVRON_UP,
+        "eye" => assets::EYE,
+        "pin" => assets::PIN,
+        "bot" | "agent" => assets::BOT,
+        "reload" | "refresh" | "sync" => assets::RELOAD,
+        "undo" => assets::UNDO,
+        "history" => assets::HISTORY,
+        "calendar" | "schedule" => assets::CALENDAR_CLOCK,
+        "kanban" | "board" => assets::KANBAN,
+        "filter" => assets::FILTER,
+        "chat" => assets::CHAT,
+        "terminal" | "prompt" => assets::PROMPT,
+        "server" => assets::SERVER,
+        "laptop" => assets::LAPTOP,
+        "mic" => assets::MIC,
+        "open" | "external" => assets::OPEN,
+        "scan" => assets::SCAN,
+        "swap" => assets::SWAP,
+        "command" => assets::COMMAND,
+        "hexagon" => assets::HEXAGON,
+        "maximize" => assets::MAXIMIZE,
+        "minimize" => assets::MINIMIZE,
+        "arrow-left" => assets::ARROW_LEFT,
+        "arrow-right" => assets::ARROW_RIGHT,
+        "steer" => assets::STEER,
+        // `bolt` and `zap` are the bolt, as is every name that is not here.
+        _ => assets::ZAP,
+    }
+}
+
+/// The first twelve (`MAX_SHOWN_CONTROLS`) of the buttons that `pick` makes of the plugins that are running, in the order of the plugins
+/// and then of their manifests. A plugin that is off, failed, or waits for approval has none: a button for what cannot answer is a
+/// click that does nothing.
+fn buttons_of<'a>(plugins: &'a [PluginSummary], pick: impl Fn(&'a PluginSummary) -> Vec<(&'a str, &'a str, &'a str)>) -> Vec<ButtonView> {
+    plugins
+        .iter()
+        .filter(|plugin| plugin.status == PluginStatus::Running)
+        .flat_map(|plugin| {
+            pick(plugin).into_iter().filter(|(_, title, _)| !title.trim().is_empty()).map(move |(action, title, icon)| ButtonView {
+                plugin: plugin.id.clone(),
+                plugin_name: shown_name(plugin).to_string(),
+                action: action.to_string(),
+                title: cut(title, 60),
+                icon: icon.to_string(),
+            })
+        })
+        .take(crate::plugin_proto::MAX_SHOWN_CONTROLS)
+        .collect()
+}
+
+/// The buttons for the head of a pane that shows a chat (`chat`) or a screen, and has an agent in it (`agent`) or has none: those of
+/// the running plugins whose `when` holds for it. The twelve are counted among those this pane gets, so that a button for another kind
+/// of pane never takes the place of one for this.
+pub(crate) fn pane_buttons_of(plugins: &[PluginSummary], chat: bool, agent: bool) -> Vec<ButtonView> {
+    buttons_of(plugins, |plugin| {
+        plugin.pane_actions.iter().filter(|spec| spec.when.holds(chat, agent)).map(|spec| (spec.id.as_str(), spec.title.as_str(), spec.icon.as_str())).collect()
+    })
+}
+
+/// The lines that a pane's menu has for buttons that the head had no room for: the button's words and the plugin's name beside them.
+pub(super) fn plugin_menu_rows(buttons: &[ButtonView]) -> Vec<(String, String, pane_view::HeaderMenuDo, bool)> {
+    buttons
+        .iter()
+        .map(|button| {
+            (
+                format!("{} \u{b7} {}", button.title, button.plugin_name),
+                button.menu_key(),
+                pane_view::HeaderMenuDo::Plugin { plugin: button.plugin.clone(), action: button.action.clone() },
+                true,
+            )
+        })
+        .collect()
+}
+
 // ---- the messages ----------------------------------------------------------------------------------------------------------
 
 /// How serious a message of a plugin is.
@@ -435,8 +575,50 @@ impl Workspace {
     /// A row of the one search was chosen: the plugin is asked to run the command, with the pane in front.
     pub(super) fn run_plugin_command(&mut self, plugin: &str, command: &str) {
         let pane = self.tabs.get(self.active).map(|tab| tab.focused);
+        self.run_plugin_command_in(plugin, command, pane);
+    }
+
+    /// The plugin is asked to run the command for a pane (a button of that pane's head or of its composer): what it answers with is
+    /// a message, a chip, a screen, or words for the composer, and an error is told in plain words (`plugin_problem`). Nothing is typed
+    /// for the person and nothing is sent to an agent by this.
+    pub(super) fn run_plugin_command_in(&mut self, plugin: &str, command: &str, pane: Option<PaneId>) {
         self.plugin_state.remember(plugin, command, Instant::now());
         self.session.request(&Request::PluginRunCommand { id: plugin.to_string(), command: command.to_string(), pane });
+    }
+
+    /// The buttons that plugins put in the head of a pane: of the plugins that run, those whose `when` is for what is in the pane. A pane
+    /// that is not in this window has none.
+    pub(super) fn pane_plugin_buttons(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<ButtonView> {
+        if self.plugins.is_empty() {
+            return Vec::new();
+        }
+        let Some(pane) = self.panes.get(&id) else { return Vec::new() };
+        // An agent is in the pane when it has a chat, says how it is, or is a program that is known to be one: in either of its forms.
+        let agent = pane.chat.is_some() || {
+            let terminal = pane.terminal.read(cx);
+            terminal.status.is_some() || terminal.process.as_deref().is_some_and(|process| self.is_agent(process))
+        };
+        pane_buttons_of(&self.plugins, pane.shows_chat(), agent)
+    }
+
+    /// One plugin's button in the head of pane `id`, as an icon among the head's own (it shows with them while the pointer is on the
+    /// pane). A click runs the plugin's command for this pane.
+    pub(super) fn pane_plugin_button(&self, id: PaneId, at: usize, button: &ButtonView, group: SharedString, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let (plugin, action) = (button.plugin.clone(), button.action.clone());
+        let name = button.pane_probe();
+        probe::named(
+            controls::icon_button(("pane-plugin", (u64::from(id) << 8) | at as u64), icon_of(&button.icon), theme)
+                .shown_with(group)
+                .tooltip(widgets::tip_with(button.title.clone(), format!("Plugin \u{b7} {}", button.plugin_name), theme))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.run_plugin_command_in(&plugin, &action, Some(id));
+                    cx.notify();
+                })),
+            move || name.clone(),
+        )
+        .into_any_element()
     }
 
     /// The settings (or the strip) ask for something to be done to a plugin.
@@ -595,12 +777,21 @@ impl Workspace {
     pub(super) fn plugin_problem(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
         let (plugin, command) = self.plugin_state.whose(message, Instant::now()).unwrap_or_default();
         let name = self.plugins.iter().find(|known| known.id == plugin).map_or(plugin.clone(), |known| shown_name(known).to_string());
+        // A command is named by its title, and a button's command by the button's: the person pressed that, not a command.
         let title = self
             .plugins
             .iter()
             .find(|known| known.id == plugin)
-            .and_then(|known| known.commands.iter().find(|spec| spec.id == command))
-            .map_or(command.clone(), |spec| spec.title.clone());
+            .and_then(|known| {
+                known
+                    .commands
+                    .iter()
+                    .find(|spec| spec.id == command)
+                    .map(|spec| spec.title.clone())
+                    .or_else(|| known.pane_actions.iter().find(|spec| spec.id == command).map(|spec| spec.title.clone()))
+                    .or_else(|| known.composer_actions.iter().find(|spec| spec.id == command).map(|spec| spec.title.clone()))
+            })
+            .unwrap_or_else(|| command.clone());
         let words = failure_words(if name.is_empty() { "The plugin" } else { &name }, &title, message);
         self.plugin_say((&plugin, &name), Level::Error, &words, None, Some(window), cx);
     }
@@ -750,7 +941,7 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugin_proto::{PluginCommandSpec, RailChip};
+    use crate::plugin_proto::{PaneWhen, PluginCommandSpec, PluginPaneActionSpec, RailChip};
 
     fn running(id: &str, chips: &[(&str, &str, Option<PluginTone>)]) -> PluginSummary {
         PluginSummary {
@@ -916,5 +1107,75 @@ mod tests {
         assert_eq!(row.choice.key().as_deref(), Some("plugin:reviewer:review"));
         assert_eq!(row.copy, None);
         assert!(row.keywords.contains("diff") && row.keywords.contains("reader"));
+    }
+
+    fn with_pane_actions(id: &str, actions: &[(&str, &str, PaneWhen)]) -> PluginSummary {
+        PluginSummary {
+            pane_actions: actions
+                .iter()
+                .map(|(action, title, when)| PluginPaneActionSpec { id: action.to_string(), title: title.to_string(), icon: "reload".into(), when: *when })
+                .collect(),
+            ..running(id, &[])
+        }
+    }
+
+    #[test]
+    fn a_pane_gets_the_buttons_of_the_running_plugins_whose_when_holds_for_it_in_the_order_of_the_plugins() {
+        let plugins = vec![
+            with_pane_actions("a", &[("any", "Any", PaneWhen::Any), ("chat", "Chat", PaneWhen::Chat), ("shell", "Shell", PaneWhen::Terminal)]),
+            PluginSummary { status: PluginStatus::Off, ..with_pane_actions("off", &[("never", "Never", PaneWhen::Any)]) },
+            PluginSummary { status: PluginStatus::Failed("exited with code 1".into()), ..with_pane_actions("failed", &[("never", "Never", PaneWhen::Any)]) },
+            PluginSummary { status: PluginStatus::NeedsApproval, ..with_pane_actions("new", &[("never", "Never", PaneWhen::Any)]) },
+            with_pane_actions("b", &[("agent", "Agent", PaneWhen::Agent), ("blank", "  ", PaneWhen::Any)]),
+        ];
+        let names = |chat: bool, agent: bool| pane_buttons_of(&plugins, chat, agent).iter().map(|button| button.menu_key()).collect::<Vec<_>>();
+        assert_eq!(names(true, true), ["plugin-a-any", "plugin-a-chat", "plugin-b-agent"], "a chat is an agent's");
+        assert_eq!(names(false, true), ["plugin-a-any", "plugin-a-shell", "plugin-b-agent"], "an agent in its own screen");
+        assert_eq!(names(false, false), ["plugin-a-any", "plugin-a-shell"], "a plain shell");
+        // A plugin that is off, failed, or not yet approved has no buttons; one that is running has them with its name beside them.
+        let first = &pane_buttons_of(&plugins, true, true)[0];
+        assert_eq!((first.plugin.as_str(), first.plugin_name.as_str(), first.title.as_str(), first.icon.as_str()), ("a", "A", "Any", "reload"));
+        assert_eq!(first.pane_probe(), "pane-plugin-a-any");
+        assert!(pane_buttons_of(&[], true, true).is_empty());
+    }
+
+    #[test]
+    fn twelve_buttons_are_shown_of_all_the_plugins_together_and_those_of_other_panes_take_none_of_the_twelve() {
+        let many = |id: &str, count: usize, when: PaneWhen| {
+            let actions: Vec<(String, String, PaneWhen)> = (0..count).map(|at| (format!("{id}{at}"), format!("{id} {at}"), when)).collect();
+            let actions: Vec<(&str, &str, PaneWhen)> = actions.iter().map(|(a, t, w)| (a.as_str(), t.as_str(), *w)).collect();
+            with_pane_actions(id, &actions)
+        };
+        // Three plugins of four, and one of four for a screen only: a chat sees the first twelve, a screen sees the first twelve of its own.
+        let plugins = vec![many("a", 4, PaneWhen::Any), many("s", 4, PaneWhen::Terminal), many("b", 4, PaneWhen::Any), many("c", 4, PaneWhen::Any), many("d", 4, PaneWhen::Any)];
+        let chat = pane_buttons_of(&plugins, true, true);
+        assert_eq!(chat.len(), 12);
+        assert_eq!((chat[0].menu_key().as_str(), chat[11].menu_key().as_str()), ("plugin-a-a0", "plugin-c-c3"), "the first twelve, by plugin and then by manifest");
+        assert!(chat.iter().all(|button| button.plugin != "d" && button.plugin != "s"));
+        let screen = pane_buttons_of(&plugins, false, false);
+        assert_eq!(screen.len(), 12);
+        assert!(screen.iter().any(|button| button.plugin == "s") && screen.iter().all(|button| button.plugin != "d"), "the screen's own come in their turn");
+        assert_eq!(crate::plugin_proto::MAX_SHOWN_CONTROLS, 12);
+    }
+
+    #[test]
+    fn a_name_of_a_picture_is_one_the_pictures_know_and_any_other_is_a_bolt() {
+        assert_eq!(icon_of("reload"), assets::RELOAD);
+        assert_eq!(icon_of(" Refresh "), assets::RELOAD, "the case and the margins of a name do not matter");
+        assert_eq!(icon_of("git"), assets::GIT_BRANCH);
+        assert_eq!(icon_of("check"), assets::CHECK);
+        assert_eq!(icon_of("bolt"), assets::ZAP);
+        assert_eq!(icon_of("git-pull-request"), assets::ZAP, "a name that is not known is the bolt");
+        assert_eq!(icon_of(""), assets::ZAP);
+    }
+
+    #[test]
+    fn a_probe_has_no_space_in_its_name_and_a_title_is_cut_at_sixty_letters() {
+        let button = ButtonView { plugin: "demo".into(), plugin_name: "Demo".into(), action: "do it".into(), title: "T".into(), icon: String::new() };
+        assert_eq!((button.pane_probe().as_str(), button.menu_key().as_str()), ("pane-plugin-demo-do-it", "plugin-demo-do-it"));
+        let long = with_pane_actions("a", &[("go", &"w".repeat(100), PaneWhen::Any)]);
+        let shown = &pane_buttons_of(&[long], true, true)[0];
+        assert_eq!(shown.title.chars().count(), 60);
+        assert!(shown.title.ends_with('\u{2026}'));
     }
 }

@@ -1175,6 +1175,7 @@ impl Render for Workspace {
         probe::forget_named("review-");
         probe::forget_named("ship-");
         probe::forget_named("pane-menu-");
+        probe::forget_named("pane-plugin-");
         probe::forget_named("handoff-door");
         probe::forget_named("pick-");
         probe::forget_named("overview-");
