@@ -2275,11 +2275,19 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                         }
                     }
                     // Clear any prior failure circuit-breaker or failed-build state on explicit enable.
-                    let _ = std::fs::remove_file(crate::plugin_build::build_status_path(&setup.data_dir, &id));
+                    let status_path = crate::plugin_build::build_status_path(&setup.data_dir, &id);
+                    if let Ok(raw) = std::fs::read_to_string(&status_path)
+                        && let Ok(st) = serde_json::from_str::<BuildStatus>(&raw)
+                        && !st.ok
+                    {
+                        let _ = std::fs::remove_file(&status_path);
+                    }
                     if let Some(slot) = engine.slots.get_mut(&id) {
                         slot.failure_times.clear();
                         slot.restart_at = None;
-                        slot.last_build = None;
+                        if slot.last_build.as_ref().is_some_and(|b| !b.ok) {
+                            slot.last_build = None;
+                        }
                         if matches!(slot.status, PluginStatus::Failed(_)) {
                             slot.status = PluginStatus::Off;
                         }
@@ -2521,48 +2529,59 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
         }
 
         // Per-plugin `[plugin.<id>] watch = true` watchers (off by default).
-        let watched_plugins: Vec<(String, PathBuf, Option<Vec<String>>, Vec<String>)> = engine
+        struct WatchedSpec {
+            id: String,
+            dir: PathBuf,
+            build_argv: Option<Vec<String>>,
+            run_argv: Vec<String>,
+        }
+        let watched_plugins: Vec<WatchedSpec> = engine
             .slots
             .values()
             .filter(|s| s.enabled && s.approved && s.user_config.watch && s.manifest.is_ok())
             .filter_map(|s| {
                 let m = s.manifest.as_ref().ok()?;
-                Some((s.id.clone(), s.dir.clone(), m.build.clone(), m.run.clone()))
+                Some(WatchedSpec {
+                    id: s.id.clone(),
+                    dir: s.dir.clone(),
+                    build_argv: m.build.clone(),
+                    run_argv: m.run.clone(),
+                })
             })
             .collect();
-        watchers.retain(|id, _| watched_plugins.iter().any(|(wid, ..)| wid == id));
-        for (id, dir, build_argv, run_argv) in watched_plugins {
+        watchers.retain(|id, _| watched_plugins.iter().any(|w| &w.id == id));
+        for w in watched_plugins {
             let watcher = watchers
-                .entry(id.clone())
-                .or_insert_with(|| crate::plugin_build::HostPluginWatcher::new(dir.clone()));
-            if watcher.poll(now) {
-                if let Ok(outcome) = crate::plugin_build::build_plugin_dir(
-                    &id,
-                    &dir,
+                .entry(w.id.clone())
+                .or_insert_with(|| crate::plugin_build::HostPluginWatcher::new(w.dir.clone()));
+            if watcher.poll(now)
+                && let Ok(outcome) = crate::plugin_build::build_plugin_dir(
+                    &w.id,
+                    &w.dir,
                     &setup.data_dir,
-                    build_argv.as_deref(),
-                    Some(&run_argv),
+                    w.build_argv.as_deref(),
+                    Some(&w.run_argv),
                     &setup.budgets,
-                ) {
-                    if let Some(slot) = engine.slots.get_mut(&id) {
-                        slot.last_build = Some(outcome.status.clone());
+                )
+            {
+                if let Some(slot) = engine.slots.get_mut(&w.id) {
+                    slot.last_build = Some(outcome.status.clone());
+                }
+                if outcome.status.ok {
+                    let disc = discover_one(&w.id, &w.dir);
+                    if let Ok(reload_effects) = engine.reload(&w.id, disc, &approvals, Instant::now()) {
+                        apply_effects(
+                            reload_effects,
+                            &mut engine,
+                            &mut procs,
+                            &mut pending_cmd_replies,
+                            &setup,
+                            &self_tx,
+                            Instant::now(),
+                        );
                     }
-                    if outcome.status.ok {
-                        let disc = discover_one(&id, &dir);
-                        if let Ok(reload_effects) = engine.reload(&id, disc, &approvals, Instant::now()) {
-                            apply_effects(
-                                reload_effects,
-                                &mut engine,
-                                &mut procs,
-                                &mut pending_cmd_replies,
-                                &setup,
-                                &self_tx,
-                                Instant::now(),
-                            );
-                        }
-                    } else {
-                        setup.backend.broadcast_plugins(engine.summaries());
-                    }
+                } else {
+                    setup.backend.broadcast_plugins(engine.summaries());
                 }
             }
         }

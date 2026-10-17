@@ -458,6 +458,10 @@ fn doctor(rest: &[String]) -> Result<i32, String> {
 }
 
 fn new_plugin(rest: &[String]) -> Result<i32, String> {
+    if rest.iter().any(|w| w == "--skill") {
+        print!("{}", crate::plugin_scaffold::plugin_authoring_guide_md());
+        return Ok(0);
+    }
     for word in rest {
         if matches!(word.as_str(), "--ts" | "--js" | "--wasm") {
             return Err("Cursio plugins are Rust programs (`--rust` is the only template)".to_string());
