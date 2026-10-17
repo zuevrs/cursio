@@ -11,11 +11,12 @@ use super::peek::{Peek, Review};
 use super::*;
 use crate::controls::{Phase, Room, StateBlock, state_block};
 use crate::design::{self, Surface as _, Tone};
-use crate::{asked, diff, gitops, limits, sessions};
+use crate::{asked, diff, family, gitops, limits, sessions};
 use std::collections::BTreeMap;
 use std::time::SystemTime;
 
 pub(super) mod calm;
+mod family_rows;
 mod preview;
 mod session_marks;
 mod session_rows;
@@ -155,6 +156,9 @@ pub(super) struct Card {
     /// The menu of a session, and where the keyboard was before it.
     menu: Option<session_rows::SessionMenu>,
     menu_focus: Option<FocusHandle>,
+    /// What the person chose for the panes an agent began (by the agent's pane): open (true) or folded away (false). Where they chose
+    /// nothing, the panes are folded once all are done (`family::folded`).
+    family_open: HashMap<rail::Key, bool>,
     /// A click on a row that waits to see whether a second one comes (a double click names the session).
     pending: Option<Task<()>>,
     /// What the agents used lately, in the projects that are worked in: read now and then.
@@ -1574,23 +1578,6 @@ impl Workspace {
         Some(rows)
     }
 
-    /// The agents that are at work in the project: the panes that are in it, what asks first and what failed next, as every list of
-    /// agents has them (`activity::rank`), and of two alike in the order of the tabs.
-    fn card_running(&self, root: &Path, cx: &gpui_kit::App) -> Vec<rail::Agent> {
-        let mut found: Vec<rail::Agent> = self
-            .agents(cx)
-            .into_iter()
-            .filter(|agent| {
-                self.panes.get(&agent.key.1).is_some_and(|pane| {
-                    pane.project.as_ref().is_some_and(|found| projects::same_folder(&found.root, root))
-                        || pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| projects::belongs_to(root, cwd))
-                })
-            })
-            .collect();
-        found.sort_by_key(|agent| agent.look.urgency());
-        found
-    }
-
     /// The sessions panel's body: the head (the filter, the scope), the list under it, and the foot of what was used. `rect` is
     /// where the panel is, which says how much room a title has before it is cut short.
     pub(super) fn card_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -1601,7 +1588,8 @@ impl Workspace {
                 .named("state-sessions-nofolder")
                 .into_any_element();
         };
-        let running = self.card_running(&root, cx);
+        // What is at work in the project: the panes that an agent began stand under it, and are left out while they are folded.
+        let running = self.running_lines(&root, cx);
         let mut list = div()
             .id("card-sessions-list")
             .flex_1()
@@ -1614,8 +1602,8 @@ impl Workspace {
             .flex_col();
         if !running.is_empty() {
             list = list.child(heading_live("Running", true, theme));
-            for (ix, agent) in running.iter().enumerate() {
-                list = list.child(self.running_row(ix, agent, cx));
+            for (ix, line) in running.iter().enumerate() {
+                list = list.child(self.running_row(ix, line, cx));
             }
         }
         // What was before is under the day it was last at work (the rows are the newest first, so a day is a run).
@@ -1818,9 +1806,10 @@ impl Workspace {
 
     /// An agent at work in this project: its tile (ringed while it works or waits), what it is doing in one line, and, at the end,
     /// the state and how long it has been in it. A click goes to its pane. While the row is pointed at, the slot of the state is
-    /// the pencil that names its tab.
-    fn running_row(&self, ix: usize, agent: &rail::Agent, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// the pencil that names its tab. A row of a family (`family_rows`) says more under its name, and has its menu.
+    fn running_row(&self, ix: usize, line: &family_rows::Line, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let agent = &line.agent;
         let pane = agent.key.1;
         let ring = match agent.look {
             rail::Look::Working => Some(theme.accent),
@@ -1851,6 +1840,8 @@ impl Workspace {
         let field = tab_id.and_then(|id| self.naming_field(&NameFor::Tab(id), cx));
         let naming = field.is_some();
         let group: SharedString = format!("running-row-{ix}").into();
+        // A row of a family says more under its name (not while the tab is being named: the field is the whole of the row then).
+        let second = if naming { None } else { self.running_second(ix, &title, line, cx) };
         let words = match field {
             Some(field) => field,
             None => div()
@@ -1870,35 +1861,47 @@ impl Workspace {
             .child(widgets::dot(color, 5.0))
             .child(calm::meta_words(state, color))
             .into_any_element();
-        let actions: Vec<gpui_kit::AnyElement> = tab_id
-            .filter(|_| !naming)
-            .map(|id| {
-                let current = named.clone().unwrap_or_default();
-                probe::named(
-                    controls::icon_button(("session-running-rename", ix), assets::PENCIL, theme)
-                        .lifted()
-                        .tooltip(widgets::tip_for_icon("Name this tab", None, theme))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.start_naming(NameFor::Tab(id), &current, window, cx);
-                        })),
-                    move || format!("session-running-rename-{ix}"),
-                )
-                .into_any_element()
-            })
-            .into_iter()
-            .collect();
+        let rename = tab_id.filter(|_| !naming).map(|id| {
+            let current = named.clone().unwrap_or_default();
+            probe::named(
+                controls::icon_button(("session-running-rename", ix), assets::PENCIL, theme)
+                    .lifted()
+                    .tooltip(widgets::tip_for_icon("Name this tab", None, theme))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.start_naming(NameFor::Tab(id), &current, window, cx);
+                    })),
+                move || format!("session-running-rename-{ix}"),
+            )
+            .into_any_element()
+        });
+        let actions = if naming { Vec::new() } else { self.family_actions(ix, line, rename, cx) };
+        let kid = matches!(line.role, family_rows::Role::Kid { .. });
+        let in_family = !matches!(line.role, family_rows::Role::Alone);
+        let slot = calm::slot(meta, actions, group.clone());
+        let row = calm::list_row(("session-running", ix), calm::session_row_height(), theme)
+            .group(group)
+            .when(kid, |row| row.child(self.kid_lead()))
+            .child(session_badge(agent.tint(), face, ring, theme));
+        let row = match second {
+            Some(second) => row.child(self.family_cell(words, slot, second)),
+            None => row.child(words).child(slot),
+        };
         let shown = probe::named(
-            calm::list_row(("session-running", ix), calm::session_row_height(), theme)
-                .group(group.clone())
-                .child(session_badge(agent.tint(), face, ring, theme))
-                .child(words)
-                .child(calm::slot(meta, actions, group))
-                .when(!naming, |this| {
-                    this.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.reveal(pane, window, cx);
-                    }))
-                }),
+            row.when(in_family && !naming, |row| {
+                row.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_family_menu(pane, event.position, window, cx);
+                    }),
+                )
+            })
+            .when(!naming, |this| {
+                this.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.reveal(pane, window, cx);
+                }))
+            }),
             move || format!("session-running-{ix}"),
         );
         // An agent that has come to work arrives in the list: the row fades in, once, where motion is wanted.
@@ -2175,10 +2178,32 @@ impl Workspace {
             View::Sessions => {
                 let sessions_root = self.sessions_root();
                 if let Some(root) = &sessions_root {
-                    let running = self.card_running(root, cx);
+                    let running = self.running_lines(root, cx);
                     let told: Vec<String> =
-                        running.iter().map(|agent| format!("{} ({})", agent.title(), agent.look.word())).collect();
+                        running.iter().map(|line| format!("{} ({})", line.agent.title(), line.agent.look.word())).collect();
                     out.push_str(&format!("sessions running: {}: {}\n", running.len(), told.join(", ")));
+                    // How the rows stand among each other, for a script: who began whom, and whether they are listed or folded away.
+                    for line in &running {
+                        match &line.role {
+                            family_rows::Role::Alone => {}
+                            family_rows::Role::Head { kids, folded } => {
+                                let looks: Vec<rail::Look> = kids.iter().map(|kid| kid.look).collect();
+                                out.push_str(&format!(
+                                    "sessions family: pane {} {} ({})\n",
+                                    line.agent.key.1,
+                                    family::started_words(&looks),
+                                    if *folded { "folded" } else { "open" }
+                                ));
+                            }
+                            family_rows::Role::Kid { head, via } => out.push_str(&format!(
+                                "sessions kid: pane {} ({}) under pane {}{}\n",
+                                line.agent.key.1,
+                                line.agent.look.word(),
+                                head.1,
+                                via.as_deref().map(|name| format!(", {}", family::via_words(name))).unwrap_or_default()
+                            )),
+                        }
+                    }
                 }
                 // What the agents have told of their limits: a line each, as the foot of the sessions has it.
                 if self.machine.is_none() {

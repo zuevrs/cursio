@@ -161,6 +161,17 @@ pub fn via_words(name: &str) -> String {
     format!("via {name}")
 }
 
+/// The second line of a row of a pane that another one began: `via builder` when the one that began it is not the head (the rows
+/// are flattened under the head), and what the pane does or asks, in that order and on one line. None when there is nothing to say.
+pub fn kid_line(via: Option<&str>, doing: Option<&str>) -> Option<String> {
+    let doing = doing.map(str::trim).filter(|doing| !doing.is_empty());
+    match (via.map(via_words), doing) {
+        (Some(via), Some(doing)) => Some(format!("{via} \u{b7} {doing}")),
+        (Some(via), None) => Some(via),
+        (None, doing) => doing.map(str::to_string),
+    }
+}
+
 /// What a row says for the panes under it when the person is asked to end all of them with it: `End this and 2 it started`.
 pub fn end_words(kids: usize) -> String {
     match kids {
@@ -392,6 +403,16 @@ mod tests {
         assert_eq!(end_words(1), "End this and 1 it started");
         assert_eq!(end_words(3), "End this and 3 it started");
         assert_eq!(via_words("builder"), "via builder");
+    }
+
+    #[test]
+    fn the_second_line_of_a_pane_under_a_head_says_who_began_it_when_that_is_not_the_head_and_then_what_it_does() {
+        assert_eq!(kid_line(None, Some("Writing the settings page")).as_deref(), Some("Writing the settings page"));
+        assert_eq!(kid_line(Some("builder"), Some("Running the tests")).as_deref(), Some("via builder \u{b7} Running the tests"));
+        assert_eq!(kid_line(Some("builder"), None).as_deref(), Some("via builder"));
+        assert_eq!(kid_line(Some("builder"), Some("  ")).as_deref(), Some("via builder"));
+        assert_eq!(kid_line(None, None), None);
+        assert_eq!(kid_line(None, Some("")), None);
     }
 
     #[test]
