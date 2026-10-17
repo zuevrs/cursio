@@ -2235,7 +2235,7 @@ mod tests {
         git_ok(&top, &["worktree", "add", "-q", "-b", "mine", theirs.to_str().unwrap()]);
         assert!(archive(&top, &theirs, Mode::Force).unwrap_err().contains("not made by Cursio"));
         assert!(theirs.exists());
-        assert!(archive(&top, &dir, Mode::Force).unwrap_err().contains("not a copy of this project"));
+        assert!(archive(&top, &dir, Mode::Force).unwrap_err().contains("not a worktree of this project"));
         assert!(archive(&dir, &top, Mode::Force).is_err(), "a folder that is no repository has no tasks");
         let _ = fs::remove_dir_all(&dir);
     }
