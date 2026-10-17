@@ -229,12 +229,13 @@ pub fn refused(theme: &Theme) -> Hsla {
 
 // ---- the strokes that are allowed -------------------------------------------------------------------------------------
 
-/// The ring that says where the keyboard is: the accent, two points wide just inside the control's edge, drawn only while it
+/// The ring that says where the keyboard is: the text's own colour at the alpha that reads 3 : 1 (`Theme::focus`); the accent is for
+/// what you can press (`.par/ref/design_calm.md`, rule 5). Two points wide just inside the control's edge, drawn only while it
 /// has the keyboard and never for the mouse. It takes no room, and it is a ring and not a fill whether the control has a fill
 /// of its own or none (a shadow that is outside is drawn under the whole of the control).
 pub fn focus_ring(theme: &Theme) -> Vec<BoxShadow> {
     vec![BoxShadow {
-        color: theme.accent,
+        color: theme.focus,
         offset: point(px(0.0), px(0.0)),
         blur_radius: px(0.0),
         spread_radius: px(2.0),

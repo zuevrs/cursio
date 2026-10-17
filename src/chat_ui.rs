@@ -5317,10 +5317,11 @@ fn mode_chip_look(tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hs
 
 /// Returns `(hidden, shown)`: the colours of the ring round the composer card, as it is before the keyboard has the field and while it
 /// has it. The answer is the same for every tone of the mode, on purpose: the mode is said by its chip (`mode_chip_look`), and a card that
-/// changed its edge with the mode too would say it twice. `hidden` is the accent with no opacity, so that the ring comes and goes without
+/// changed its edge with the mode too would say it twice. The ring is `Theme::focus`, the text's own colour at the alpha that reads 3 : 1
+/// on the field (the accent is for what you can press); `hidden` is the same with no opacity, so that the ring comes and goes without
 /// another colour passing through it.
 pub(crate) fn composer_border_colors(_tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
-    (gpui_kit::Hsla { a: 0.0, ..theme.accent }, theme.accent)
+    (gpui_kit::Hsla { a: 0.0, ..theme.focus }, theme.focus)
 }
 
 /// Extracts up to 3 recent file paths and the latest failed command `(cmd, exit_code)` from the chat transcript.
@@ -6419,18 +6420,10 @@ fn green(theme: Theme) -> gpui_kit::Hsla {
     legible_on(theme.ok, pane(theme), theme)
 }
 
-/// What the field is filled with: the chip fill, except on the grey pane of the light scheme, where a field that is lighter than the
-/// pane stands off it as a card does, and one that is darker sinks into it.
-fn field_fill(theme: Theme) -> gpui_kit::Hsla {
-    match theme.appearance {
-        Appearance::Light => gpui_kit::white().opacity(0.62),
-        _ => theme.chip,
-    }
-}
-
-/// What the field is, as one colour: its fill over the pane. What is written in the field and on its pills is read on it.
+/// What the field is, as one colour: its fill over the pane (`Theme::field_ground`, which the ring of the keyboard is held to 3 : 1 on
+/// too, so that the theme's surface and this one are one definition). What is written in the field and on its pills is read on it.
 fn field_ground(theme: Theme) -> gpui_kit::Hsla {
-    over(field_fill(theme), pane(theme))
+    theme.field_ground()
 }
 
 /// The one line that stands where two of the pieces over the card meet and are of one tone, or of two that cannot be told apart (the
@@ -11372,9 +11365,11 @@ mod tests {
             // What is only a mark or a rule (the chevrons, the line of a quote, a step that is not yet done).
             check("a mark in the faint colour on the pane", theme.text_faint, ground, 3.0);
             // The field: its words and its quiet words on its fill.
-            let field = over(field_fill(theme), ground);
+            let field = field_ground(theme);
             check("text on the field", theme.text, field, READABLE);
             check("quiet words on the field", dim(theme), field, READABLE);
+            // The ring of the keyboard round it: drawn, so only seen, and `Theme::focus` is held to that.
+            check("the ring of the keyboard on the field", theme.focus, field, 3.0);
             // What is written on the card of a question, on a row of it that is picked, and on the key that is its letter; and on the
             // chips under the field.
             let card = over(ask_card::ground(theme), ground);
@@ -11522,12 +11517,13 @@ mod tests {
     }
 
     #[test]
-    fn the_ring_of_the_field_is_the_accent_in_every_mode_and_in_every_scheme_and_is_nothing_before_it_comes() {
+    fn the_ring_of_the_field_is_the_focus_colour_in_every_mode_and_in_every_scheme_and_is_nothing_before_it_comes() {
         for scheme in crate::theme::schemes::all() {
             let theme = Theme::from_scheme(scheme);
             for tone in ModeTone::ALL {
                 let (hidden, ring) = composer_border_colors(tone, theme);
-                assert_eq!(ring, theme.accent, "{tone:?} rings in the accent when the keyboard has the field ({})", scheme.id);
+                assert_eq!(ring, theme.focus, "{tone:?} rings in the text's own colour when the keyboard has the field ({})", scheme.id);
+                assert_ne!(ring, theme.accent, "the accent is for what you can press, not for where the keyboard is ({})", scheme.id);
                 assert_eq!(hidden.a, 0.0, "{tone:?} has no line at all before the ring comes ({})", scheme.id);
                 assert_eq!((hidden.h, hidden.s, hidden.l), (ring.h, ring.s, ring.l), "the ring fades in from nothing, not from another colour ({})", scheme.id);
             }

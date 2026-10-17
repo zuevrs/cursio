@@ -1068,7 +1068,7 @@ impl TerminalView {
                 .gap(px(8.0))
                 .rounded(px(6.0))
                 .cursor_pointer()
-                .when(chosen, |row| row.bg(theme.row_selected))
+                .when(chosen, |row| row.bg(design::selected(&theme, Tone::Floating)))
                 .when(!chosen, |row| row.hover(|style| style.bg(theme.pill_hover)))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -1248,7 +1248,7 @@ impl TerminalView {
                 .flex()
                 .gap(px(8.0))
                 .cursor_pointer()
-                .when(here, |row| row.bg(theme.row_selected))
+                .when(here, |row| row.bg(design::selected(&theme, Tone::Floating)))
                 .when(!here, |row| row.hover(|style| style.bg(theme.pill_hover)))
                 .on_mouse_down(MouseButton::Left, click(ask.pick(at)))
                 .child(div().flex_none().w(px(16.0)).text_color(if here { theme.accent } else { theme.text_faint }).child(marker))

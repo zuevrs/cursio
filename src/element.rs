@@ -587,12 +587,13 @@ impl Element for TerminalElement {
         let cursor = cursor_info.map(|(row, col, shape, ch, wide, is_bold)| {
             let width = if wide { 2.0 * cell_w } else { cell_w };
             let cursor_bounds = Bounds::new(cell_at(row, col), size(px(width), px(cell_h)));
-            let color = to_hsla(palette.cursor);
             let shape = if !focused && shape == CursorShape::Block {
                 CursorShape::HollowBlock
             } else {
                 shape
             };
+            // The block of the pane that has the keyboard is the accent; the outline of one that has lost it is the text's own colour, quiet.
+            let color = if shape == CursorShape::HollowBlock { palette.hollow_cursor() } else { to_hsla(palette.cursor) };
             let glyph = (shape == CursorShape::Block && !ch.is_whitespace() && ch != '\0').then(|| {
                 let run = TextRun {
                     len: ch.len_utf8(),

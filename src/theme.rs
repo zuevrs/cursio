@@ -106,7 +106,11 @@ pub struct Theme {
     // Window chrome.
     pub card: Hsla,
     pub card_border: Hsla,
-    pub card_focus_border: Hsla,
+    /// Where the keyboard is: the text's own colour at the alpha that reads 3 : 1 on every surface a field lies on (`focus_of`);
+    /// the accent is for what you can press (`.par/ref/design_calm.md`, rule 5). It is the ring of a field (`design::focus_ring`),
+    /// the edge of the composer and what the library draws as the edge of an input that has the keyboard (`colors.ring`). It carries
+    /// its alpha: it is drawn as it is, over what the field is on, never made more of itself.
+    pub focus: Hsla,
     pub card_shadow: Hsla,
     pub text: Hsla,
     pub text_dim: Hsla,
@@ -136,7 +140,6 @@ pub struct Theme {
     pub sidebar: Hsla,
     /// Dims the window behind the palette.
     pub scrim: Hsla,
-    pub row_selected: Hsla,
     /// Every match of a search, and the one the search is on.
     pub find_match: Hsla,
     pub find_current: Hsla,
@@ -172,6 +175,8 @@ impl Theme {
 
     fn light() -> Self {
         let (ground, raised, sunken) = tones(white(), false);
+        let (text, chip, overlay): (Hsla, Hsla, Hsla) = (rgb(0x1d1d1f).into(), black().opacity(0.05), white());
+        let focus = focus_of(text, &[sunken, overlay, raised, ground, field_ground_of(raised, chip, false)], false);
         Theme {
             appearance: Appearance::Light,
             scheme: schemes::CURSIO_LIGHT,
@@ -183,15 +188,15 @@ impl Theme {
             sunken,
             card: white().opacity(0.74),
             card_border: black().opacity(0.06),
-            card_focus_border: rgba(0x0a84ff66).into(),
+            focus,
             card_shadow: black().opacity(0.06),
-            text: rgb(0x1d1d1f).into(),
+            text,
             text_dim: hsla(0.0, 0.0, 0.0, 0.60),
             text_faint: hsla(0.0, 0.0, 0.0, 0.44),
             pill_active: white().opacity(0.92),
             pill_active_border: black().opacity(0.06),
             pill_hover: black().opacity(0.055),
-            chip: black().opacity(0.05),
+            chip,
             // Deep enough for white to be read on it (5 to 1): the system blue, 0a84ff, is 3.7.
             accent: rgb(0x0a6bdc).into(),
             on_fill: white(),
@@ -201,11 +206,10 @@ impl Theme {
             warn: rgb(0x9e5c00).into(),
             ok: rgb(0x1a7a42).into(),
             // What floats is as white as the pane it floats over, and the shadow says it is above: it was a hair under (fdfdfe).
-            overlay: white(),
+            overlay,
             overlay_border: black().opacity(0.10),
             sidebar: rgb(0xf2f3f6).into(),
             scrim: black().opacity(0.10),
-            row_selected: rgba(0x0a84ff1f).into(),
             find_match: rgba(0xffd60a73).into(),
             find_current: rgba(0xff9f0acc).into(),
             term: TermPalette {
@@ -241,6 +245,8 @@ impl Theme {
 
     fn dark() -> Self {
         let (ground, raised, sunken) = tones(to_hsla(c(0x131313)), true);
+        let (text, chip, overlay): (Hsla, Hsla, Hsla) = (rgb(0xf2f2f2).into(), white().opacity(0.08), hsla(0.0, 0.0, 0.105, 1.0));
+        let focus = focus_of(text, &[sunken, overlay, raised, ground, field_ground_of(raised, chip, true)], true);
         Theme {
             appearance: Appearance::Dark,
             scheme: schemes::CURSIO_DARK,
@@ -254,15 +260,15 @@ impl Theme {
             // their fills (r = g = b: no hue). Mostly solid, so that the desktop is a hint and not a tint.
             card: hsla(0.0, 0.0, 0.075, 0.78),
             card_border: white().opacity(0.055),
-            card_focus_border: rgba(0x7aa2f799).into(),
+            focus,
             card_shadow: transparent_black(),
-            text: rgb(0xf2f2f2).into(),
+            text,
             text_dim: white().opacity(0.62),
             text_faint: white().opacity(0.44),
             pill_active: white().opacity(0.15),
             pill_active_border: white().opacity(0.10),
             pill_hover: white().opacity(0.08),
-            chip: white().opacity(0.08),
+            chip,
             accent: rgb(0x7aa2f7).into(),
             on_fill: rgb(0x0e1220).into(),
             danger: rgb(0xff6b63).into(),
@@ -270,11 +276,10 @@ impl Theme {
             done: hsla(145.0 / 360.0, 0.62, 0.50, 1.0),
             warn: rgb(0xf0b45a).into(),
             ok: rgb(0x62d08c).into(),
-            overlay: hsla(0.0, 0.0, 0.105, 1.0),
+            overlay,
             overlay_border: white().opacity(0.09),
             sidebar: hsla(0.0, 0.0, 0.085, 1.0),
             scrim: black().opacity(0.30),
-            row_selected: rgba(0x7aa2f730).into(),
             find_match: rgba(0xe0af6860).into(),
             find_current: rgba(0xff9e64c0).into(),
             term: TermPalette {
@@ -333,19 +338,19 @@ impl Theme {
         let sidebar = mix(bg, black(), if dark { 0.06 } else { 0.04 });
         let pill_active = if dark { fg.opacity(0.15) } else { white().opacity(0.92) };
         let pill_hover = fg.opacity(if dark { 0.08 } else { 0.055 });
-        let row_selected = accent.opacity(if dark { 0.19 } else { 0.12 });
         let (ground, raised, sunken) = tones(bg, dark);
+        let chip = fg.opacity(if dark { 0.08 } else { 0.05 });
         // The pressed fill of a tone is the tone taken towards the text; the words are held to it as if the text were pure.
         let extreme = if dark { white() } else { black() };
-        // Words lie on what is picked, pointed at and chosen in a list as well: the quieter ones are held to those too. And on
-        // the tones of the Calm design, at their dimmest and brightest: the well, the window, and what floats once it is pressed.
+        // Words lie on what is pointed at as well: the quieter ones are held to that too. And on the tones of the Calm design, at
+        // their dimmest and brightest: the well, the window, and what floats once it is pressed (a row that is picked is that
+        // tone a step short of it, `SELECTED_STEP`, and is covered).
         let surfaces = [
             bg,
             overlay,
             sidebar,
             over(pill_active, bg),
             over(pill_hover, bg),
-            over(row_selected, overlay),
             ground,
             sunken,
             mix(sunken, extreme, PRESSED_STEP),
@@ -354,6 +359,7 @@ impl Theme {
         let text = readable(if dark { mix(fg, white(), 0.30) } else { mix(fg, black(), 0.25) }, &surfaces, 7.0);
         let text_dim = firm(text, &surfaces, if dark { 0.62 } else { 0.60 }, 4.6);
         let text_faint = firm(text, &surfaces, 0.44, 3.1);
+        let focus = focus_of(text, &[sunken, overlay, raised, ground, field_ground_of(raised, chip, dark)], dark);
         // What is written on the accent: white when the accent is deep, a dark of the background's own tone when not.
         let ink = mix(bg, black(), 0.85);
         let on_fill = if contrast(white(), accent) >= contrast(ink, accent) { white() } else { ink };
@@ -388,7 +394,7 @@ impl Theme {
             sunken,
             card: bg.opacity(if dark { 0.78 } else { 0.74 }),
             card_border: fg.opacity(if dark { 0.055 } else { 0.06 }),
-            card_focus_border: accent.opacity(if dark { 0.60 } else { 0.40 }),
+            focus,
             card_shadow: black().opacity(if dark { 0.0 } else { 0.06 }),
             text,
             text_dim,
@@ -396,7 +402,7 @@ impl Theme {
             pill_active,
             pill_active_border: fg.opacity(if dark { 0.10 } else { 0.06 }),
             pill_hover,
-            chip: fg.opacity(if dark { 0.08 } else { 0.05 }),
+            chip,
             accent,
             on_fill,
             danger: readable(danger, &surfaces, 4.5),
@@ -408,7 +414,6 @@ impl Theme {
             overlay_border: fg.opacity(if dark { 0.12 } else { 0.10 }),
             sidebar,
             scrim: black().opacity(if dark { 0.30 } else { 0.10 }),
-            row_selected,
             find_match: if dark { rgba(0xe0af6860).into() } else { rgba(0xffd60a73).into() },
             find_current: if dark { rgba(0xff9e64c0).into() } else { rgba(0xff9f0acc).into() },
             term: legible(scheme.term),
@@ -441,7 +446,15 @@ impl Theme {
         };
         theme.text_dim = fit(self.text_dim, 4.6);
         theme.text_faint = fit(self.text_faint, 3.1);
+        // The ring of the keyboard is held to its 3 : 1 on the worst desktop as well: it is the one cue of which field has the keyboard.
+        theme.focus = fit(self.focus, FOCUS_LEAST);
         theme
+    }
+
+    /// What the writing field of a conversation is on this theme, as one colour: its fill over the pane, which is the terminal's
+    /// background (`field_ground_of`).
+    pub fn field_ground(&self) -> Hsla {
+        field_ground_of(to_hsla(self.term.bg), self.chip, self.appearance == Appearance::Dark)
     }
 }
 
@@ -463,6 +476,32 @@ fn tones(bg: Hsla, dark: bool) -> (Hsla, Hsla, Hsla) {
     } else {
         (mix(solid, black(), 0.05), solid, mix(solid, black(), 0.09))
     }
+}
+
+/// The least that the ring of the keyboard may read on any surface it lies on, as the web counts contrast: WCAG 1.4.11 asks 3 : 1 of
+/// "visual information required to identify user interface components and states".
+pub const FOCUS_LEAST: f32 = 3.0;
+
+/// Where the keyboard is, as one colour: the scheme's own text at the alpha that reads `FOCUS_LEAST` to 1 on every one of the
+/// `surfaces` a field lies on (the four tones of the Calm design and the composer's own fill, `field_ground_of`). It starts at
+/// 0.38 on a dark scheme and 0.50 on a light one, where the first fit of every look is, and goes up in small steps only as far as
+/// it takes (`firm`), so it is a grey that is the scheme's own, with no part of the accent in it. A fainter line fails the floor:
+/// a hairline of 1.5 : 1 reads below 3 : 1 in every scheme, and the accent at 45 % reads 1.8 to 3.1.
+fn focus_of(text: Hsla, surfaces: &[Hsla], dark: bool) -> Hsla {
+    firm(text, surfaces, if dark { 0.38 } else { 0.50 }, FOCUS_LEAST)
+}
+
+/// What the writing field of a conversation is filled with: the chip on a dark scheme; on a light one white at 62 %, since a field
+/// that is lighter than the grey pane stands off it as a card does, and one that is darker sinks into it.
+pub fn field_fill_of(chip: Hsla, dark: bool) -> Hsla {
+    if dark { chip } else { white().opacity(0.62) }
+}
+
+/// What the field is, as one colour: its fill over the pane. What is written in the field and on its pills is read on it, and the
+/// ring of the keyboard is held to 3 : 1 on it (it is lighter than every tone of the ladder on a dark scheme, so the lightest
+/// ring is weakest there). `Theme::focus` and the composer both read this one definition.
+pub fn field_ground_of(pane: Hsla, chip: Hsla, dark: bool) -> Hsla {
+    over(field_fill_of(chip, dark), pane)
 }
 
 /// How bright a colour is, as the web counts it (its alpha is not looked at).
@@ -606,7 +645,8 @@ fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
     colors.muted_foreground = ours.text_dim;
     colors.border = transparent_black();
     colors.input = ours.sunken;
-    colors.ring = ours.accent;
+    // Where the keyboard is, in every widget of the library that draws it: the text's own colour, not the accent (`Theme::focus`).
+    colors.ring = ours.focus;
     #[cfg(feature = "offscreen")]
     let caret = if crate::widgets::deterministic_clock() { transparent_black() } else { ours.text };
     #[cfg(not(feature = "offscreen"))]
@@ -734,7 +774,17 @@ fn legible(term: TermPalette) -> TermPalette {
     term
 }
 
+/// How much of the pane's text the outline of its cursor is while the pane does not have the keyboard: about 45 % over its background.
+const HOLLOW_CURSOR: f32 = 0.45;
+
 impl TermPalette {
+    /// The outline of the block that stands where the cursor is while the pane does not have the keyboard: the terminal's own text at
+    /// about 45 % over its background, solid. The block of the pane that has the keyboard is the accent (`cursor`: "type here"); one that
+    /// has lost it only keeps its place, quietly, and does not shout from behind a sheet (the New Task sheet shows it).
+    pub fn hollow_cursor(&self) -> Hsla {
+        mix(to_hsla(self.bg), to_hsla(self.fg), HOLLOW_CURSOR)
+    }
+
     /// The colour of a palette slot: 0..16 are the ANSI colours, 16..232 the
     /// 6x6x6 cube, 232..256 the grey ramp.
     pub fn indexed(&self, index: usize) -> Rgb {
@@ -867,7 +917,7 @@ mod tests {
 
     /// Every pair of colours the chrome draws one on the other, with the least contrast it may have: words (4.5), the
     /// quieter words (3.0), words on a fill of the accent or of the danger red (4.5), the lines that the eye has to find
-    /// (the focus ring and the line round the pane that has the keyboard: 1.5), the twelve hues of a terminal on its
+    /// (the focus ring: 3.0, the line round the pane that has the keyboard: 1.5), the twelve hues of a terminal on its
     /// background (3.0) and the selection on it (1.5; the words in it, 2.5). The hairlines of a card are not here: they are
     /// 1.1 on purpose, a card is told by its fill, and `hairlines_are_there_and_no_more` holds them to that.
     fn chrome_pairs(theme: &Theme) -> Vec<(String, Hsla, Hsla, f32)> {
@@ -880,7 +930,7 @@ mod tests {
             ("the sidebar", theme.sidebar),
             ("a chip", over(theme.chip, ground)),
             ("what is pointed at", over(theme.pill_hover, ground)),
-            ("a lit row", over(theme.row_selected, theme.overlay)),
+            ("a picked row", crate::design::selected(theme, crate::design::Tone::Floating)),
         ];
         for (name, surface) in surfaces {
             pairs.push((format!("text on {name}"), theme.text, surface, 4.5));
@@ -897,8 +947,8 @@ mod tests {
         pairs.push(("on_fill on the accent".to_string(), theme.on_fill, theme.accent, 4.5));
         pairs.push(("on_fill on the danger red".to_string(), theme.on_fill, theme.danger, 4.5));
         pairs.push(("on_pick on the picked row".to_string(), theme.on_pick, theme.pick, 4.5));
-        pairs.push(("the focus ring on the terminal".to_string(), theme.accent, ground, 1.5));
-        pairs.push(("the focus ring on the sheet".to_string(), theme.accent, theme.overlay, 1.5));
+        pairs.push(("the focus ring on the terminal".to_string(), theme.focus, ground, FOCUS_LEAST));
+        pairs.push(("the focus ring on the sheet".to_string(), theme.focus, theme.overlay, FOCUS_LEAST));
         pairs.push(("the line round the focused pane".to_string(), theme.pane_focus, ground, 1.5));
         for (at, hue) in theme.term.ansi.iter().enumerate() {
             if matches!(at, 0 | 7 | 8 | 15) {
@@ -958,6 +1008,28 @@ mod tests {
             }
         }
         assert!(misses.is_empty(), "pairs that cannot be read (scheme, pair, contrast):\n{misses}");
+    }
+
+    #[test]
+    fn the_outline_of_the_cursor_of_a_pane_without_the_keyboard_is_its_own_text_and_quiet() {
+        let mut quietest = (f32::MAX, "");
+        for scheme in schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let (ground, text) = (to_hsla(theme.term.bg), to_hsla(theme.term.fg));
+            let hollow = theme.term.hollow_cursor();
+            assert_eq!(hollow.a, 1.0, "{}: an outline is solid", scheme.name);
+            assert_ne!(hollow, to_hsla(theme.term.cursor), "{}: it is not the block of the pane that has the keyboard", scheme.name);
+            let seen = contrast(hollow, ground);
+            assert!(seen < contrast(text, ground), "{}: quieter than the text itself", scheme.name);
+            assert!(seen >= 2.0, "{}: still there ({seen:.2}:1)", scheme.name);
+            if seen < quietest.0 {
+                quietest = (seen, scheme.id);
+            }
+            // Half of the way to the text's own colour, as the doc says: no part of it is the accent.
+            let towards = mix(ground, text, 0.45);
+            assert_eq!(hollow, towards, "{}", scheme.name);
+        }
+        eprintln!("the least that the hollow cursor reads on its pane: {:.2}:1 ({})", quietest.0, quietest.1);
     }
 
     #[test]
