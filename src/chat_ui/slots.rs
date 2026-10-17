@@ -363,9 +363,9 @@ fn more_button(theme: Theme, menu: impl Fn(PopupMenu, &mut Window, &mut Context<
         .size(px(MORE))
         .p_0()
         .cursor_pointer()
-        .tab_stop(false)
-        .dropdown_menu_with_anchor(Anchor::BottomLeft, menu);
-    let wrapper = div().id("chat-more").flex_none().tooltip(widgets::tip("More", Some("What did not fit in this width"), None, theme)).child(button);
+        .tab_stop(false);
+    // Its tooltip is not drawn over the list it opens: the list says what the dots are (`widgets::TipGate`).
+    let wrapper = widgets::list_button("chat-more", button, Anchor::BottomLeft, menu, widgets::tip("More", Some("What did not fit in this width"), None, theme));
     named(wrapper, || "chat-more".to_string()).into_any_element()
 }
 

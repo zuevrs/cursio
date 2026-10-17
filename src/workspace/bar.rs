@@ -700,6 +700,7 @@ impl Workspace {
                                         controls::icon_button("bar-more", assets::MORE, theme)
                                             .on(Tone::Ground)
                                             .selected(menu_open)
+                                            .opens_list(menu_open)
                                             .tooltip(widgets::tip("More", None, None, theme))
                                             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                                                 this.open_more_menu(event.position(), window, cx);

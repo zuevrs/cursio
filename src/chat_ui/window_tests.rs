@@ -4595,6 +4595,109 @@ fn what_a_model_is_for_is_the_tooltip_of_its_row_and_a_row_that_has_no_such_word
     }
 }
 
+/// The pointer put at a point of the window, as a hand puts it, and the frame that follows.
+fn point_to(window: &mut Window, cx: &mut App, x: f32, y: f32) {
+    let position = gpui_kit::point(px(x), px(y));
+    window.dispatch_event(gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: gpui_kit::Modifiers::none() }), cx);
+    window.render_frame(cx);
+}
+
+/// Waited for, as a hand rests: past the half second GPUI keeps before it builds a tooltip and the tenth of one that the window adds.
+fn rested(cx: &mut TestAppContext) {
+    cx.executor().advance_clock(std::time::Duration::from_millis(1500));
+    cx.run_until_parked();
+}
+
+/// A bar of 360 points that has the sandbox, the approval, the ring and the voice behind its three dots.
+fn crowded_bar() -> Vec<Event> {
+    let items = vec![
+        setting("mode", "Mode", "mode", "auto", "Auto (balanced)"),
+        setting("model", "Model", "model", "opus", "Claude 4.5 Opus (extended)"),
+        setting("effort", "Effort", "thought_level", "high", "High effort"),
+        setting("sandbox", "Sandbox", "other", "ws", "workspace-write"),
+        setting("approval", "Approval", "other", "ask", "on-request"),
+    ];
+    vec![Event::Settings { items }, Event::Usage { used: 42_000, size: 100_000, cost: None }]
+}
+
+#[gpui_kit::test]
+fn the_dots_have_no_tooltip_over_the_list_they_opened_whether_the_press_came_before_the_tooltip_or_after(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, crowded_bar());
+    // The control: a pointer that rests on the dots with nothing pressed is told what they are.
+    cx.update_window(handle, |_, window, cx| {
+        drawn_at(window, cx, 360.0);
+        point_at(window, cx, "chat-more");
+    })
+    .unwrap();
+    rested(cx);
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_again(window, cx);
+        assert!(boxes.contains_key("tooltip"), "a pointer at rest on the dots is told what they are: {:?}", names_with(&boxes, ""));
+        // A press after the tooltip came: the list opens, and the window takes the tooltip away with the press.
+        click_on(window, cx, "chat-more");
+        let open = drawn_again(window, cx);
+        assert!(open.contains_key("chat-setting-sandbox-ws"), "the press opened the list: {:?}", names_with(&open, "chat-"));
+        assert!(!open.contains_key("tooltip"), "the tooltip is gone with the press: {:?}", names_with(&open, ""));
+        window.press("escape", cx);
+        point_to(window, cx, 4.0, 4.0);
+    })
+    .unwrap();
+    rested(cx);
+    // A press that came before the tooltip did: the pointer arrives and the press is on it at once, as a hand clicks what it aims at.
+    cx.update_window(handle, |_, window, cx| {
+        let shut = drawn_again(window, cx);
+        assert!(!shut.contains_key("chat-setting-sandbox-ws") && !shut.contains_key("tooltip"), "the list is shut and the pointer is away: {:?}", names_with(&shut, ""));
+        point_at(window, cx, "chat-more");
+        click_on(window, cx, "chat-more");
+        let open = drawn_again(window, cx);
+        assert!(open.contains_key("chat-setting-sandbox-ws"), "the press opened the list: {:?}", names_with(&open, "chat-"));
+    })
+    .unwrap();
+    // GPUI builds the tooltip half a second after the pointer came, and the list is open then.
+    rested(cx);
+    cx.update_window(handle, |_, window, cx| {
+        let open = drawn_again(window, cx);
+        assert!(open.contains_key("chat-setting-sandbox-ws"), "the list is still open: {:?}", names_with(&open, "chat-"));
+        assert!(!open.contains_key("tooltip"), "the dots say nothing over the list they opened: {:?}", names_with(&open, ""));
+        window.press("escape", cx);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_tooltip_of_the_dots_does_not_come_back_as_their_list_closes_under_a_pointer_that_has_not_moved_and_comes_when_it_has_rested_again(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, crowded_bar());
+    // The press that opens the list and the press that shuts it, one after the other, with the pointer where it came: GPUI is still
+    // waiting for the half second after which it builds the tooltip, and the list is shut by then.
+    cx.update_window(handle, |_, window, cx| {
+        drawn_at(window, cx, 360.0);
+        point_at(window, cx, "chat-more");
+        click_on(window, cx, "chat-more");
+        let open = drawn_again(window, cx);
+        assert!(open.contains_key("chat-setting-sandbox-ws"), "the first press opened the list: {:?}", names_with(&open, "chat-"));
+        click_on(window, cx, "chat-more");
+        let shut = drawn_again(window, cx);
+        assert!(!shut.contains_key("chat-setting-sandbox-ws"), "the second press shut it: {:?}", names_with(&shut, "chat-"));
+    })
+    .unwrap();
+    rested(cx);
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_again(window, cx);
+        assert!(!boxes.contains_key("tooltip"), "no tooltip at the moment the list closes, under a pointer that has not moved: {:?}", names_with(&boxes, ""));
+        // The pointer goes away and comes back to the dots, a little off the place where it pressed, and rests.
+        point_to(window, cx, 4.0, 4.0);
+        let (x, y) = crate::probe::centre("chat-more").expect("the dots are drawn");
+        point_to(window, cx, x + 3.0, y);
+    })
+    .unwrap();
+    rested(cx);
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_again(window, cx);
+        assert!(boxes.contains_key("tooltip"), "the dots say what they are once the pointer has gone and rested on them again: {:?}", names_with(&boxes, ""));
+    })
+    .unwrap();
+}
+
 #[gpui_kit::test]
 fn how_much_it_thinks_is_a_part_of_the_menu_of_the_model_with_one_line_levels_and_the_note_of_omp_under_them(cx: &mut TestAppContext) {
     use crate::chat_options::fixtures;

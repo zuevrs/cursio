@@ -878,6 +878,7 @@ impl Workspace {
             .child(probe::named(
                 controls::icon_button(("pane-move", id), assets::MORE, theme)
                     .shown_with(group.clone())
+                    .opens_list(false)
                     .tooltip(widgets::tip("More", Some("Move, services, programs"), None, theme))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();

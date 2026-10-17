@@ -5,6 +5,7 @@ use crate::config::AgentIcons;
 use crate::design::{self, Surface as _, Tone};
 use crate::theme::Theme;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Size, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -15,7 +16,7 @@ use gpui_kit::{
     IntoElement, KeyDownEvent, LayoutId, MouseButton, ParentElement, Pixels, Point, Render, RenderOnce, ScrollHandle,
     SharedString, Stateful, StyleRefinement, Styled, Window, canvas, div, point,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -612,16 +613,22 @@ pub struct Tip {
     beside: Option<Beside>,
     /// The words the element shows itself, when it has said (`Anchor::shows`): what repeats them is left out.
     shown: Option<SharedString>,
+    /// The gate of an element that opens a list, and what it said when this was built (`TipGate`).
+    gate: Option<(Rc<Cell<TipGate>>, Admitted)>,
 }
 
 impl Tip {
     fn new(label: SharedString, hint: Option<SharedString>, key: Option<SharedString>, theme: Theme, cut: bool) -> Self {
-        Tip { label, hint, key, theme, cut, held: tip_held(cut, moves()), beside: None, shown: None }
+        Tip { label, hint, key, theme, cut, held: tip_held(cut, moves()), beside: None, shown: None, gate: None }
     }
 }
 
 impl Render for Tip {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        if self.gate.as_ref().is_some_and(|(gate, admitted)| !gate.get().speaks(*admitted)) {
+            // The list that the element opened is open (or was when this was built): the list says what the element is.
+            return div().into_any_element();
+        }
         let theme = self.theme;
         let Some((label, hint)) = tip_said(&self.label, self.hint.as_deref(), self.cut, self.shown.as_deref()) else {
             // Everything it would say is in front of the pointer already: there is no card.
@@ -742,6 +749,161 @@ pub fn tip_for_icon(
     theme: Theme,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     tip(label, None, shortcut.map(str::to_string), theme)
+}
+
+// ---- a tooltip that keeps out of a list's way ---------------------------------------------------------------------------
+
+/// Where the pointer is, in the points of the window. The same place twice is a pointer that has not moved.
+pub type Pointer = (f32, f32);
+
+/// Where the pointer is now.
+pub(crate) fn pointer(window: &Window) -> Pointer {
+    let at = window.mouse_position();
+    (f32::from(at.x), f32::from(at.y))
+}
+
+/// What a control that opens a list tells its tooltip, so that the two are never up together. A tooltip says what a control is; once
+/// the control has been used, its list says it, and a second small card beside the list is noise. GPUI builds a tooltip half a second
+/// after the pointer came onto a control and does not take back one that is on its way when the control is pressed, so a press that
+/// opens a list is followed by the tooltip, and so is a pointer that goes off the control and back while the list stays open. The one
+/// rule, for every control that opens a list:
+///   - a tooltip that is built while the list is open says nothing, for as long as GPUI keeps it (until the pointer is off the
+///     control), whatever the list does after; and so does one that was up when the list opened;
+///   - one that is built for a pointer that has not moved since the control was pressed, or its list closed, says nothing either: it
+///     was on its way when the press came, and the pointer has not rested again;
+///   - one that is built for a pointer that has moved is the control's tooltip as ever, and comes after the pointer has rested.
+/// A hand that closes the list and leaves the pointer where it is sees nothing come back at that moment; one that moves, and rests
+/// again, sees the tooltip.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TipGate {
+    /// The list is open.
+    open: bool,
+    /// How many times it has been opened: a tooltip that was built before the last time is over.
+    opened: u32,
+    /// Where the pointer was when the control was last pressed or its list last closed, for as long as the pointer has not moved.
+    used: Option<Pointer>,
+}
+
+/// What a tooltip was told when it was built (`TipGate::admit`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Admitted {
+    hushed: bool,
+    opened: u32,
+}
+
+impl TipGate {
+    /// The control was pressed, with the pointer at `at`.
+    pub fn pressed(&mut self, at: Pointer) {
+        self.used = Some(at);
+    }
+
+    /// The list opened.
+    pub fn opened(&mut self) {
+        self.open = true;
+        self.opened += 1;
+    }
+
+    /// The list closed, with the pointer at `at`.
+    pub fn closed(&mut self, at: Pointer) {
+        self.open = false;
+        self.used = Some(at);
+    }
+
+    /// What a control that keeps whether its list is open says each time it is drawn: `open` is how it is now.
+    pub fn seen_open(&mut self, open: bool, at: Pointer) {
+        match (self.open, open) {
+            (false, true) => self.opened(),
+            (true, false) => self.closed(at),
+            _ => {}
+        }
+    }
+
+    /// GPUI built a tooltip for the pointer resting at `at`: whether it may speak, for as long as GPUI keeps it.
+    pub fn admit(&mut self, at: Pointer) -> Admitted {
+        let still = self.used == Some(at);
+        if !still {
+            self.used = None;
+        }
+        Admitted { hushed: self.open || still, opened: self.opened }
+    }
+
+    /// Whether a tooltip that was admitted as `admitted` may be drawn now.
+    pub fn speaks(&self, admitted: Admitted) -> bool {
+        !admitted.hushed && admitted.opened == self.opened
+    }
+}
+
+/// The gate of the control with this id, kept for as long as the control is drawn. A control is made again every time its parent is
+/// drawn, so what the gate has learnt cannot be in the control.
+pub(crate) fn gate_of(id: impl Into<ElementId>, window: &mut Window, cx: &mut App) -> Rc<Cell<TipGate>> {
+    let key = ElementId::NamedChild(std::sync::Arc::new(id.into()), "tip-gate".into());
+    window.use_keyed_state(key, cx, |_, _| Rc::new(Cell::new(TipGate::default()))).read(cx).clone()
+}
+
+/// A button that opens a list, with the tooltip of the control that keeps out of the list's way (`TipGate`). It is as wide as its
+/// button, in the id a script knows it by; what a script needs to find it by (`probe::named`) is added as a child, as to a `div`.
+/// The tooltip is set 12 points from the pointer, as any tooltip is that was not given where its element is.
+#[derive(IntoElement)]
+pub struct ListButton {
+    el: Stateful<Div>,
+    id: ElementId,
+    button: Button,
+    corner: gpui_kit::Anchor,
+    menu: Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>,
+    tip: Rc<dyn Fn(&mut Window, &mut App) -> AnyView>,
+    marks: Vec<AnyElement>,
+}
+
+/// The button `button`, opening the list that `menu` fills from the `corner` of it, and saying what it is with `tip` (one of `tip`,
+/// `tip_of`, `tip_with`) when it is rested on, unless the list is open.
+pub fn list_button(
+    id: impl Into<ElementId>,
+    button: Button,
+    corner: gpui_kit::Anchor,
+    menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+    tip: impl Fn(&mut Window, &mut App) -> AnyView + 'static,
+) -> ListButton {
+    let id = id.into();
+    ListButton {
+        el: div().id(id.clone()).flex_none(),
+        id,
+        button,
+        corner,
+        menu: Rc::new(menu),
+        tip: Rc::new(tip),
+        marks: Vec::new(),
+    }
+}
+
+impl ParentElement for ListButton {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.marks.extend(elements)
+    }
+}
+
+impl RenderOnce for ListButton {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let gate = gate_of(self.id.clone(), window, cx);
+        let (menu, told) = (self.menu.clone(), gate.clone());
+        let popover = self
+            .button
+            .dropdown_menu_with_anchor(self.corner, move |popup, window, cx| menu(popup, window, cx))
+            // The list tells when it opens and when it shuts, by a press on the button, a key or a click away from it.
+            .on_open_change(move |open, window, _| {
+                let mut now = told.get();
+                if *open {
+                    now.opened();
+                } else {
+                    now.closed(pointer(window));
+                }
+                told.set(now);
+            });
+        let anchor = Anchor::default();
+        anchor.gated(&gate);
+        let tip = self.tip.clone();
+        anchor.hang(self.el.interactivity(), move |window, cx| tip(window, cx));
+        self.el.child(popover).children(self.marks)
+    }
 }
 
 /// A dot of a colour: how something stands.
@@ -1152,9 +1314,17 @@ struct Beside {
 pub struct Anchor {
     seen: Rc<Cell<Option<Bounds<Pixels>>>>,
     shown: Option<SharedString>,
+    /// The gate of the element when it opens a list, put here each time it is drawn (`gated`): the anchor is made again with the
+    /// element, and the gate is not.
+    gate: Rc<RefCell<Option<Rc<Cell<TipGate>>>>>,
 }
 
 impl Anchor {
+    /// The element opens a list and `gate` (from `gate_of`) is what it has learnt of it: a tooltip hung on it keeps to `TipGate`.
+    pub fn gated(&self, gate: &Rc<Cell<TipGate>>) {
+        *self.gate.borrow_mut() = Some(gate.clone());
+    }
+
     /// The words the element shows itself: what its tooltip says is not what these say (`tip_said`).
     pub fn shows(mut self, words: impl Into<SharedString>) -> Self {
         self.shown = Some(words.into());
@@ -1177,14 +1347,22 @@ impl Anchor {
     /// what it shows. GPUI builds a tooltip at the moment that it reads where the pointer is, so the pointer is where the tooltip
     /// is set from.
     pub fn hang(&self, element: &mut Interactivity, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) {
-        let (seen, shown) = (self.seen.clone(), self.shown.clone());
+        let (seen, shown, gate) = (self.seen.clone(), self.shown.clone(), self.gate.clone());
         element.tooltip(move |window, cx| {
             let view = build(window, cx);
             if let Ok(tip) = view.clone().downcast::<Tip>() {
                 let corner = window.mouse_position() + point(gpui_kit::px(1.0), gpui_kit::px(1.0));
+                // The pointer has rested: the gate says whether what is built for it may speak.
+                let told = gate.borrow().clone().map(|gate| {
+                    let mut now = gate.get();
+                    let admitted = now.admit(pointer(window));
+                    gate.set(now);
+                    (gate, admitted)
+                });
                 tip.update(cx, |tip, _| {
                     tip.beside = seen.get().map(|on| Beside { on, corner });
                     tip.shown = shown.clone();
+                    tip.gate = told;
                 });
             }
             view
@@ -1619,6 +1797,94 @@ mod tests {
         assert_eq!((tip_held(false, false), tip_held(true, false)), (Duration::ZERO, Duration::ZERO));
     }
 
+    /// Where the pointer rests, and a place a little way from it (a hand that moves is never at the same point twice).
+    const HERE: Pointer = (120.0, 40.0);
+    const THERE: Pointer = (121.5, 40.0);
+
+    #[test]
+    fn a_control_that_nobody_used_says_what_it_is_to_a_pointer_that_rests_on_it() {
+        let mut gate = TipGate::default();
+        let built = gate.admit(HERE);
+        assert!(gate.speaks(built));
+        // And as often as the pointer rests: nothing was used, so nothing is kept.
+        let again = gate.admit(THERE);
+        assert!(gate.speaks(again) && gate.speaks(built));
+    }
+
+    #[test]
+    fn a_tooltip_that_was_on_its_way_when_the_control_was_pressed_says_nothing_and_one_for_a_pointer_that_moved_does() {
+        let mut gate = TipGate::default();
+        // The pointer came, a press on the control opens a list, GPUI builds the tooltip half a second after the pointer came: for the
+        // place where the press was.
+        gate.pressed(HERE);
+        let on_its_way = gate.admit(HERE);
+        assert!(!gate.speaks(on_its_way), "a tooltip for a pointer that has not moved since the press");
+        // The pointer moves and rests: that is a tooltip as ever, and it does not wake the other.
+        let rested = gate.admit(THERE);
+        assert!(gate.speaks(rested), "a tooltip for a pointer that has moved since the press");
+        assert!(!gate.speaks(on_its_way), "the first stays as it was built");
+        // The press is forgotten once the pointer has moved: back at the first place, a tooltip is the control's.
+        let back = gate.admit(HERE);
+        assert!(gate.speaks(back));
+    }
+
+    #[test]
+    fn a_tooltip_built_while_the_list_is_open_says_nothing_not_even_when_the_list_has_closed() {
+        let mut gate = TipGate::default();
+        gate.pressed(HERE);
+        gate.opened();
+        // The pointer goes off the control and comes back while the list stays open: GPUI builds a tooltip for it.
+        let beside_the_list = gate.admit(THERE);
+        assert!(!gate.speaks(beside_the_list), "no tooltip beside an open list");
+        // The list closes, the pointer on the control where it is: what GPUI kept is not the control's to say.
+        gate.closed(THERE);
+        assert!(!gate.speaks(beside_the_list), "it does not come back at the moment the list closes");
+        // A tooltip for the place where the pointer rests as the list closed is the same: it was on its way.
+        let on_its_way = gate.admit(THERE);
+        assert!(!gate.speaks(on_its_way));
+        // The pointer moves and rests again: now the control says what it is.
+        let rested = gate.admit(HERE);
+        assert!(gate.speaks(rested), "after the pointer moved and rested");
+        assert!(!gate.speaks(beside_the_list), "and the one that was built beside the list stays quiet until GPUI lets go of it");
+    }
+
+    #[test]
+    fn a_tooltip_that_was_up_when_the_list_opened_is_over_for_good() {
+        let mut gate = TipGate::default();
+        let up = gate.admit(HERE);
+        assert!(gate.speaks(up));
+        // Something other than a press on the control opens the list (a key): the tooltip that is up goes.
+        gate.opened();
+        assert!(!gate.speaks(up), "not while the list is open");
+        gate.closed(HERE);
+        assert!(!gate.speaks(up), "and not when it has closed: it is the tooltip of a visit that the list ended");
+        gate.opened();
+        gate.closed(THERE);
+        assert!(!gate.speaks(up), "however often the list opens and closes");
+    }
+
+    #[test]
+    fn a_control_that_keeps_whether_its_list_is_open_tells_the_gate_by_what_it_sees_each_time_it_is_drawn() {
+        let mut gate = TipGate::default();
+        gate.seen_open(false, HERE);
+        let before = gate.admit(HERE);
+        assert!(gate.speaks(before), "a list that was never open leaves the gate as it was");
+        gate.seen_open(true, HERE);
+        let open = gate.admit(THERE);
+        assert!(!gate.speaks(before) && !gate.speaks(open), "the list opened, and both are over");
+        // Drawn again and again with the list open: it was opened once.
+        gate.seen_open(true, THERE);
+        gate.seen_open(true, THERE);
+        let still_open = gate.admit(THERE);
+        assert!(!gate.speaks(still_open));
+        // It shuts with the pointer at THERE: a tooltip for that place is on its way, one for another place is the control's.
+        gate.seen_open(false, THERE);
+        let on_its_way = gate.admit(THERE);
+        assert!(!gate.speaks(on_its_way) && !gate.speaks(open));
+        let rested = gate.admit(HERE);
+        assert!(gate.speaks(rested), "after the pointer has moved and rested again");
+    }
+
     #[test]
     fn what_names_a_control_is_one_short_line_and_what_was_cut_from_a_title_is_all_of_it() {
         let long = "Open the settings window of this project and its folders";
@@ -1931,6 +2197,7 @@ mod tests {
                 held: Duration::ZERO,
                 beside: None,
                 shown: None,
+                gate: None,
             };
             let (_, cx) = cx.add_window_view(|_, _| Blank);
             let view = cx.new(|_| tip);
@@ -1999,6 +2266,7 @@ mod tests {
                 held: Duration::ZERO,
                 beside: Some(beside),
                 shown: None,
+                gate: None,
             };
             let view = cx.new(|_| tip);
             for _ in 0..8 {
@@ -2047,6 +2315,7 @@ mod tests {
                     held: Duration::ZERO,
                     beside: None,
                     shown: Some(shown.to_string().into()),
+                    gate: None,
                 };
                 let view = cx.new(|_| tip);
                 let mut seen = false;

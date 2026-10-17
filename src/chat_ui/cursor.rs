@@ -901,9 +901,9 @@ pub(super) fn usage_ring(
         .when(bare, |this| this.p_0())
         .when(!bare, |this| this.px(px(S2)))
         .tab_stop(false)
-        .child(mark)
-        .dropdown_menu_with_anchor(Anchor::BottomRight, usage_menu(usage.clone(), breakdown, theme, can_compact, view.clone()));
-    let chip = div().id("chat-usage").flex_none().tooltip(widgets::tip_with(words, usage.details(), theme)).child(button);
+        .child(mark);
+    let menu = usage_menu(usage.clone(), breakdown, theme, can_compact, view.clone());
+    let chip = widgets::list_button("chat-usage", button, Anchor::BottomRight, menu, widgets::tip_with(words, usage.details(), theme));
     Some(named(named(chip, || "chat-usage".to_string()), || "chat-context-ring".to_string()).into_any_element())
 }
 
@@ -1224,14 +1224,10 @@ impl ChatView {
                                     .gap(px(S1))
                                     .child(glyph(assets::WRENCH, 11.0, dim))
                                     .child("Tools"),
-                            )
-                            .dropdown_menu_with_anchor(Anchor::BottomLeft, tools_menu(mcp_servers.clone(), theme));
+                            );
+                        let menu = tools_menu(mcp_servers.clone(), theme);
                         let chip = named(
-                            div()
-                                .id("chat-footer-tools")
-                                .flex_none()
-                                .tooltip(widgets::tip_with("Cursio tools".to_string(), words, theme))
-                                .child(button),
+                            widgets::list_button("chat-footer-tools", button, Anchor::BottomLeft, menu, widgets::tip_with("Cursio tools".to_string(), words, theme)),
                             || "chat-footer-tools".to_string(),
                         );
                         chips.push(chip.into_any_element());
