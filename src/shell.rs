@@ -846,6 +846,12 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.show_checkpoints(window, cx));
                 }
             }
+            WorkspaceEvent::TeachAgents => {
+                self.open_settings(window, cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.show_teach(window, cx));
+                }
+            }
         }
     }
 

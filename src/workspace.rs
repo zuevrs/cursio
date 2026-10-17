@@ -419,6 +419,9 @@ pub enum WorkspaceEvent {
     CheckpointSettings,
     /// The quick-entry bar is to be opened, or put away when it is open (the palette's way to the menu bar's row).
     QuickEntry,
+    /// The settings are to be opened where the agents are taught about Cursio and the caps on agents that start agents are (the
+    /// palette's Teach My Agents About Cursio, and the note on a row that was refused a start).
+    TeachAgents,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
