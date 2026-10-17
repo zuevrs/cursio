@@ -488,3 +488,8 @@ mod tests {
         assert_eq!(arr[0]["dir"], "/Users/test/.config/cursio/plugins/linear-tasks");
     }
 }
+
+#[cfg(test)]
+#[path = "plugin_sdk_tests.rs"]
+mod plugin_sdk_tests;
+
