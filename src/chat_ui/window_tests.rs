@@ -5273,6 +5273,67 @@ fn codex_2_2_2_has_its_model_and_its_mode_in_the_bar_and_what_is_as_it_is_by_def
         assert_eq!((fast.3, fast.1), (mode.3, mode.1), "it is a chip like the mode: as high, on the same row");
         assert!(fast.0 > mode.0 + mode.2, "after the mode, in the order of the agent: {fast:?} {mode:?}");
         assert!(fast.2 < 100.0, "a short word and not `Fast mode: On`: {fast:?}");
+#[gpui_kit::test]
+fn chat_rows_overlap_never_draws_sticky_prompt_over_short_turns_or_inter_turn_notes(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::User { text: "@claude coordinate the team.".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Understood.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+        Event::Checkpoint { scope: "s1".into(), root: "/tmp".into(), turn: 1, files: 0 },
+        Event::Note { text: "Started claude in a new pane beside this one.".into(), bad: false },
+        Event::Note { text: "Subagent pane 1048577 (reviewer) is waiting for you.".into(), bad: false },
+        Event::User {
+            text: "[cursio] pane 1048577 (reviewer) is waiting for the person: Question: Ship it?\nWait for or handle this subagent.".into(),
+            queued: false,
+            files: Vec::new(),
+        },
+        Event::Said { text: "Noted.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+        Event::Checkpoint { scope: "s1".into(), root: "/tmp".into(), turn: 2, files: 0 },
+        Event::Note { text: "Subagent pane 1048578 (fixer) failed (exit 1).".into(), bad: true },
+        Event::User {
+            text: "[cursio] pane 1048578 (fixer) failed (exit 1).\nLast lines:\n...\nDecide whether to retry, inspect, or report.".into(),
+            queued: false,
+            files: Vec::new(),
+        },
+        Event::Said { text: "Noted.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    let check_height = |window: &mut Window, cx: &mut App, h: f32| {
+        window.resize(gpui_kit::size(px(1018.0), px(h)));
+        window.bounds_changed(cx);
+        let mut boxes = Default::default();
+        for _ in 0..3 {
+            boxes = frames_of(window, cx);
+        }
+        // Collect vertical spans of all visible message boxes, answers, and sticky prompt card.
+        let mut rows: Vec<(&str, (f32, f32, f32, f32))> = boxes
+            .iter()
+            .filter(|(name, b)| {
+                b.3 > 0.0
+                    && (*name == "chat-sticky-prompt"
+                        || name.starts_with("msg-box-")
+                        || name.starts_with("chat-said-"))
+            })
+            .map(|(name, b)| (name.as_str(), *b))
+            .collect();
+        rows.sort_by(|a, b| a.1.1.partial_cmp(&b.1.1).unwrap());
+        for pair in rows.windows(2) {
+            let (name_a, a) = pair[0];
+            let (name_b, b) = pair[1];
+            assert!(
+                a.1 + a.3 <= b.1 + 1.0,
+                "at window height {h}, {name_a} ({a:?}) overlaps {name_b} ({b:?})"
+            );
+        }
+    };
+    cx.update_window(handle, |_, window, cx| {
+        // Height 230 gives a ~195px transcript in standalone ChatView (matching `golden_manager_feed_chat` / `apart-a3.png`);
+        // heights 310 and 395 give ~275px and ~360px transcripts (matching `apart-a4.png` and taller).
+        check_height(window, cx, 230.0);
+        check_height(window, cx, 310.0);
+        check_height(window, cx, 395.0);
     })
     .unwrap();
 }
@@ -5353,3 +5414,4 @@ fn a_suggestion_is_a_quiet_one_line_chip_with_a_cross_that_turns_it_away_and_cha
     })
     .unwrap();
 }
+
