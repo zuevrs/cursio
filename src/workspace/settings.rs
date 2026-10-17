@@ -82,7 +82,6 @@ impl Workspace {
                 open
             },
             closed_tabs: self.closed.clone(),
-            overview: overview::remembered_mode().saved(),
         }
     }
 

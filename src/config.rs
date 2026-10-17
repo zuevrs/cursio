@@ -2403,10 +2403,6 @@ pub struct State {
     /// The tabs that were closed lately, the latest first: "Reopen Closed Tab" brings the first back.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub closed_tabs: Vec<ClosedTab>,
-    /// How the overview of every tab was laid out when it was last left: "board" for the Kanban columns. The grid, which a layout
-    /// from before the Board reads as, is not written. A word that is not known (a newer Cursio wrote it) reads as the grid.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub overview: Option<String>,
 }
 
 impl State {
@@ -2686,6 +2682,21 @@ mod tests {
         assert_eq!(State::load_from(&path), State::default(), "second load after crash must break the restore loop");
         assert!(!path.exists() && bad.exists(), "looping state file must be moved aside to .bad");
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_layout_from_the_days_the_overview_was_remembered_is_read_whole_and_its_word_is_not_written_again() {
+        let dir = state_folder("overview_word");
+        let path = dir.join("state.json");
+        // What a Cursio that remembered how the overview was laid out kept: the word `overview` among the rest.
+        std::fs::write(&path, r#"{"server_id":9,"files":true,"overview":"board"}"#).unwrap();
+        let state = State::load_from(&path);
+        assert_eq!((state.server_id, state.files), (9, true), "the rest of the layout is read, not lost with a word nobody reads");
+        state.save_to(&path).unwrap();
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(!written.contains("overview"), "the next write leaves the word out: {written}");
+        assert_eq!(serde_json::from_str::<State>(&written).unwrap().server_id, 9, "{written}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3401,14 +3412,11 @@ mod tests {
                 session: Some("5f2c".into()),
                 chat: false,
             }],
-            overview: Some("board".into()),
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
-        // The layout of the overview is written when it is the Board; the grid is what a layout without it reads as.
-        assert!(text.contains(r#""overview":"board""#));
-        assert!(!serde_json::to_string(&State { overview: None, ..state.clone() }).unwrap().contains("overview"));
-        assert_eq!(serde_json::from_str::<State>(r#"{"tabs":[]}"#).unwrap().overview, None);
+        // Which view the overview was in is not kept: the doors say which to open.
+        assert!(!text.contains("overview"), "{text}");
         // The panel of the sessions has its own place in the layout, apart from the files' and the changes', and is written
         // only when it is open and when it was made another width.
         assert!(text.contains(r#""sessions":true"#) && text.contains(r#""sessions_width":280.0"#));
