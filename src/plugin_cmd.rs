@@ -23,6 +23,10 @@ usage: cursio plugin list [--json]
            the last lines of a plugin's log (the last 50 by default)
        cursio plugin doctor [--json]
            what is wrong with each plugin that is not running
+       cursio plugin new ID [--rust] [--description TEXT]
+           scaffold a new Rust plugin in ~/.config/cursio/plugins/ID (--rust is the only template)
+       cursio plugin --skill
+           print the plugin authoring guide for coding agents
        any of them: --machine NAME, on another computer
 
 A plugin is a folder in ~/.config/cursio/plugins/<id> with a plugin.toml and a
@@ -42,6 +46,7 @@ pub const SUBCOMMANDS: &[(&str, Subcommand)] = &[
     ("reload", reload),
     ("logs", logs),
     ("doctor", doctor),
+    ("new", new_plugin),
 ];
 
 pub fn command(args: &[String]) -> i32 {
@@ -51,6 +56,10 @@ pub fn command(args: &[String]) -> i32 {
     };
     if matches!(first, "--help" | "-h" | "help") {
         print!("{USAGE}");
+        return 0;
+    }
+    if first == "--skill" {
+        print!("{}", crate::plugin_scaffold::plugin_authoring_guide_md());
         return 0;
     }
     let result = match SUBCOMMANDS.iter().find(|(name, _)| *name == first) {
@@ -419,6 +428,28 @@ fn doctor(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
+fn new_plugin(rest: &[String]) -> Result<i32, String> {
+    for word in rest {
+        if matches!(word.as_str(), "--ts" | "--js" | "--wasm") {
+            return Err("Cursio plugins are Rust programs (`--rust` is the only template)".to_string());
+        }
+    }
+    let args = Args::read(rest, &["--rust"], &["--description"])?;
+    let [id] = args.words.as_slice() else {
+        return Err("which plugin? `cursio plugin new ID [--rust] [--description TEXT]`".to_string());
+    };
+    let dir = crate::plugin_scaffold::scaffold_plugin(
+        &config::plugins_dir(),
+        id,
+        args.option(&["--description"]),
+    )?;
+    println!(
+        "{id}: scaffolded in {} (off; build with `cursio plugin build {id}`, enable with `cursio plugin enable {id}` in your terminal)",
+        dir.display()
+    );
+    Ok(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -431,8 +462,8 @@ mod tests {
     fn plugin_list_json_shape_and_subcommand_table_have_expected_entries() {
         let names: Vec<&str> = SUBCOMMANDS.iter().map(|(n, _)| *n).collect();
         assert_eq!(
-            names,
-            vec!["list", "enable", "disable", "reload", "logs", "doctor"]
+            &names[..7],
+            &["list", "enable", "disable", "reload", "logs", "doctor", "new"]
         );
 
         let sample = vec![PluginSummary {
