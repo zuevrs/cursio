@@ -5274,6 +5274,10 @@ fn codex_2_2_2_has_its_model_and_its_mode_in_the_bar_and_what_is_as_it_is_by_def
         assert_eq!((fast.3, fast.1), (mode.3, mode.1), "it is a chip like the mode: as high, on the same row");
         assert!(fast.0 > mode.0 + mode.2, "after the mode, in the order of the agent: {fast:?} {mode:?}");
         assert!(fast.2 < 100.0, "a short word and not `Fast mode: On`: {fast:?}");
+    })
+    .unwrap();
+}
+
 #[gpui_kit::test]
 fn chat_rows_overlap_never_draws_sticky_prompt_over_short_turns_or_inter_turn_notes(cx: &mut TestAppContext) {
     let said = vec![
