@@ -109,6 +109,7 @@ mod zone;
 mod catalogue;
 mod tailscale;
 mod wake;
+mod omp_config;
 
 // The window.
 #[cfg(feature = "gui")]
