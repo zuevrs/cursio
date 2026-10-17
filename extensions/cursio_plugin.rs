@@ -564,7 +564,8 @@ pub struct PaneFocusedReply {
 /// Wire wrapper for `panes.read`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaneReadReply {
-    pub pane: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<u32>,
     pub text: String,
 }
 
@@ -813,12 +814,14 @@ impl Doc {
     /// Builds the `serde_json::Value` tree consumed by `src/tsp.rs` and `ui.panel.set`.
     pub fn to_value(&self) -> Value {
         let mut next_id = 1usize;
-        let root_id = if self.root.id.as_deref() == Some(self.id.as_str()) || self.root.id.is_none() {
-            "root".to_string()
+        let main_id = if self.id == "main" { "root" } else { "main" };
+        let main_node = if self.root.kind == "col" && self.root.id.is_none() {
+            self.root.clone().id(main_id)
         } else {
-            self.root.id.clone().unwrap()
+            Node::col([self.root.clone()]).id(main_id)
         };
-        let root_val = self.root.to_numbered_value(Some(&root_id), &mut next_id);
+        let main_val = main_node.to_numbered_value(Some(main_id), &mut next_id);
+        let root_val = self.root.to_value();
         let k = root_val.get("k").cloned().unwrap_or_else(|| json!("col"));
         let p = root_val.get("p").cloned().unwrap_or_else(|| json!({}));
         let c = root_val.get("c").cloned().unwrap_or_else(|| json!([]));
@@ -830,7 +833,7 @@ impl Doc {
             "p": p,
             "c": c,
             "ops": [
-                ["add", root_id, self.id, null, root_val]
+                ["add", main_id, self.id, null, main_val]
             ]
         })
     }
@@ -964,6 +967,11 @@ impl Node {
     /// Markdown prose block (`md`) rendered with Cursio's chat typography.
     pub fn markdown(text: impl Into<String>) -> Self {
         Self::custom("md").prop("text", text.into())
+    }
+
+    /// Short alias for [`Node::markdown`].
+    pub fn md(text: impl Into<String>) -> Self {
+        Self::markdown(text)
     }
 
     /// Syntax-highlighted code block (`code`) with an optional language name.
@@ -1361,6 +1369,11 @@ impl<'a> Ctx<'a> {
         Ok(reply.settings)
     }
 
+    /// Short alias for [`Ctx::settings_get`].
+    pub fn settings(&mut self) -> Result<BTreeMap<String, Value>, Error> {
+        self.settings_get()
+    }
+
     /// Appends a structured line to `<data_dir>/plugins/<id>/log.txt` (`log`).
     pub fn log(&mut self, level: &str, message: &str) -> Result<(), Error> {
         let _: OkReply = self.call("log", json!({ "level": level, "message": message }))?;
@@ -1394,16 +1407,31 @@ impl<'a> Ctx<'a> {
         Ok(())
     }
 
+    /// Short alias for [`Ctx::ui_toast`].
+    pub fn toast(&mut self, level: Tone, title: &str, sub: Option<&str>) -> Result<(), Error> {
+        self.ui_toast(level, title, sub)
+    }
+
     /// Sets or updates one of the plugin's rail status chips (`ui.rail.set`).
     pub fn ui_rail_set(&mut self, chip: RailChip) -> Result<(), Error> {
         let _: OkReply = self.call("ui.rail.set", serde_json::to_value(chip)?)?;
         Ok(())
     }
 
+    /// Short alias for [`Ctx::ui_rail_set`].
+    pub fn rail_set(&mut self, chip: RailChip) -> Result<(), Error> {
+        self.ui_rail_set(chip)
+    }
+
     /// Clears a rail status chip by slot id (`ui.rail.clear`).
     pub fn ui_rail_clear(&mut self, id: &str) -> Result<(), Error> {
         let _: OkReply = self.call("ui.rail.clear", json!({ "id": id }))?;
         Ok(())
+    }
+
+    /// Short alias for [`Ctx::ui_rail_clear`].
+    pub fn rail_clear(&mut self, id: &str) -> Result<(), Error> {
+        self.ui_rail_clear(id)
     }
 
     /// Updates the declarative `tsp` surface of one of the plugin's right-dock panels (`ui.panel.set`).
@@ -1423,16 +1451,41 @@ impl<'a> Ctx<'a> {
         Ok(())
     }
 
+    /// Short alias for [`Ctx::ui_panel_set`].
+    pub fn panel_set(
+        &mut self,
+        id: &str,
+        title: Option<&str>,
+        content: impl Into<Value>,
+    ) -> Result<(), Error> {
+        self.ui_panel_set(id, title, content)
+    }
+
     /// Opens a file path or `https://` URL in the window (`ui.open`).
     pub fn ui_open(&mut self, path_or_url: &str) -> Result<(), Error> {
         let _: OkReply = self.call("ui.open", json!({ "path_or_url": path_or_url }))?;
         Ok(())
     }
+
+    /// Short alias for [`Ctx::ui_open`].
+    pub fn open(&mut self, path_or_url: &str) -> Result<(), Error> {
+        self.ui_open(path_or_url)
+    }
 }
 
 // ---- Framing and main loop (`run` and `serve`) ------------------------------------------------
 
-fn write_frame<W: Write, T: Serialize>(writer: &mut W, frame: &T) -> Result<(), Error> {
+fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "plugin panicked".to_string()
+    }
+}
+
+fn write_frame<W: Write + ?Sized, T: Serialize>(writer: &mut W, frame: &T) -> Result<(), Error> {
     let line = serde_json::to_string(frame)?;
     if line.len() > MAX_LINE_BYTES {
         return Err(Error::new(
@@ -1449,8 +1502,26 @@ fn write_frame<W: Write, T: Serialize>(writer: &mut W, frame: &T) -> Result<(), 
 fn read_bounded_line<R: BufRead + ?Sized>(reader: &mut R) -> Result<Option<String>, Error> {
     let mut buf = Vec::new();
     let limit = MAX_LINE_BYTES + 1;
-    let bytes = reader.take(limit as u64).read_until(b'\n', &mut buf)?;
-    if bytes == 0 {
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            break;
+        }
+        let max_take = limit.saturating_sub(buf.len());
+        if max_take == 0 {
+            break;
+        }
+        let slice = &available[..available.len().min(max_take)];
+        if let Some(pos) = slice.iter().position(|&b| b == b'\n') {
+            buf.extend_from_slice(&slice[..=pos]);
+            reader.consume(pos + 1);
+            break;
+        }
+        let n = slice.len();
+        buf.extend_from_slice(slice);
+        reader.consume(n);
+    }
+    if buf.is_empty() {
         return Ok(None);
     }
     if buf.len() > MAX_LINE_BYTES && !buf.ends_with(b"\n") {
@@ -1465,7 +1536,8 @@ fn read_bounded_line<R: BufRead + ?Sized>(reader: &mut R) -> Result<Option<Strin
 }
 
 /// Runs a [`Plugin`] over process `stdin` and `stdout` until the host closes the pipe or sends
-/// `shutdown`.
+/// `shutdown`. Turns an unhandled panic or protocol error into a stderr log line and exits with
+/// `101` on panic or `1` on protocol error.
 pub fn run(plugin: impl Plugin) {
     let stdin = io::stdin();
     let stdout = io::stdout();
@@ -1473,7 +1545,8 @@ pub fn run(plugin: impl Plugin) {
     let mut writer = stdout.lock();
     if let Err(err) = serve(plugin, &mut reader, &mut writer) {
         let _ = writeln!(io::stderr(), "cursio-plugin: {err}");
-        std::process::exit(1);
+        let code = if err.code == "panic" { 101 } else { 1 };
+        std::process::exit(code);
     }
 }
 
@@ -1503,39 +1576,62 @@ pub fn serve<R: BufRead, W: Write>(
         match req.method.as_str() {
             "init" => {
                 let id = req.id.unwrap_or(Value::from(1));
-                let resp = match serde_json::from_value::<Init>(req.params) {
-                    Ok(init) => match plugin.init(&mut ctx, init) {
-                        Ok(mut reply) => {
-                            reply.protocol = PROTOCOL_VERSION;
-                            match serde_json::to_value(reply) {
-                                Ok(val) => RpcResponse { id, result: Some(val), error: None },
-                                Err(e) => RpcResponse { id, result: None, error: Some(Error::from(e)) },
-                            }
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    match serde_json::from_value::<Init>(req.params) {
+                        Ok(init) => plugin.init(&mut ctx, init),
+                        Err(err) => Err(Error::from(err)),
+                    }
+                }));
+                let resp = match outcome {
+                    Ok(Ok(mut reply)) => {
+                        reply.protocol = PROTOCOL_VERSION;
+                        match serde_json::to_value(reply) {
+                            Ok(val) => RpcResponse { id, result: Some(val), error: None },
+                            Err(e) => RpcResponse { id, result: None, error: Some(Error::from(e)) },
                         }
-                        Err(err) => RpcResponse { id, result: None, error: Some(err) },
-                    },
-                    Err(err) => RpcResponse { id, result: None, error: Some(Error::from(err)) },
+                    }
+                    Ok(Err(err)) => RpcResponse { id, result: None, error: Some(err) },
+                    Err(payload) => {
+                        let msg = panic_message(payload);
+                        let err = Error::new("panic", format!("panic in init: {msg}"));
+                        let _ = write_frame(ctx.writer, &RpcResponse { id, result: None, error: Some(err.clone()) });
+                        return Err(err);
+                    }
                 };
                 write_frame(ctx.writer, &resp)?;
             }
             "command" => {
                 let id = req.id.unwrap_or(Value::from(1));
-                let resp = match serde_json::from_value::<CommandCall>(req.params) {
-                    Ok(call) => match plugin.command(&mut ctx, &call.id, call.pane) {
-                        Ok(()) => RpcResponse {
-                            id,
-                            result: Some(json!({ "ok": true })),
-                            error: None,
-                        },
-                        Err(err) => RpcResponse { id, result: None, error: Some(err) },
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    match serde_json::from_value::<CommandCall>(req.params) {
+                        Ok(call) => plugin.command(&mut ctx, &call.id, call.pane),
+                        Err(err) => Err(Error::from(err)),
+                    }
+                }));
+                let resp = match outcome {
+                    Ok(Ok(())) => RpcResponse {
+                        id,
+                        result: Some(json!({ "ok": true })),
+                        error: None,
                     },
-                    Err(err) => RpcResponse { id, result: None, error: Some(Error::from(err)) },
+                    Ok(Err(err)) => RpcResponse { id, result: None, error: Some(err) },
+                    Err(payload) => {
+                        let msg = panic_message(payload);
+                        let err = Error::new("panic", format!("panic in command: {msg}"));
+                        let _ = write_frame(ctx.writer, &RpcResponse { id, result: None, error: Some(err.clone()) });
+                        return Err(err);
+                    }
                 };
                 write_frame(ctx.writer, &resp)?;
             }
             "event" => {
                 if let Ok(event) = serde_json::from_value::<Event>(req.params) {
-                    plugin.event(&mut ctx, event);
+                    if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        plugin.event(&mut ctx, event);
+                    })) {
+                        let msg = panic_message(payload);
+                        return Err(Error::new("panic", format!("panic in event: {msg}")));
+                    }
                 }
                 if let Some(id) = req.id {
                     let resp = RpcResponse { id, result: Some(json!({ "ok": true })), error: None };
@@ -1543,7 +1639,9 @@ pub fn serve<R: BufRead, W: Write>(
                 }
             }
             "shutdown" => {
-                plugin.shutdown(&mut ctx);
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    plugin.shutdown(&mut ctx);
+                }));
                 if let Some(id) = req.id {
                     let resp = RpcResponse { id, result: Some(json!({ "ok": true })), error: None };
                     write_frame(ctx.writer, &resp)?;
