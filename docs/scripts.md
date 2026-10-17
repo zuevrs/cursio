@@ -76,7 +76,7 @@ clipboard /tmp/c.txt   the text on the clipboard; `clipboard set TEXT` puts
 describe /tmp/s.txt    the tabs and panes, which one is focused
 tabnames /tmp/s.txt    what each tab says of itself, as the strip, the sidebar and the lists draw it
 facts /tmp/s.txt       what each tab knows about itself: its branch, its ports, the last thing its agent said
-chat /tmp/s.txt     the conversation of the agent in the pane in front, when it tells one
+chat /tmp/s.txt     the thread of the agent in the pane in front, when it tells one
 window /tmp/w.txt      where the window is: x y width height
 resize 900 600      resize the window (points)
 hover 400 300       move the pointer without pressing (also takes `cmd`)
@@ -90,9 +90,9 @@ render /tmp/s.png [backdrop]   draw a frame to a file, over a colour such
 theme               switch between light and dark
 bell                ring the bell in the focused pane, as a program would
 sever               cut the connection to the session server
-machine devbox      bring a machine of the config to the front
-letgo devbox        let go of a machine, as its chip's close button does
-machines /tmp/m.txt    the machines, which one is in front
+machine devbox      bring a computer of the config to the front
+letgo devbox        let go of a computer, as its chip's close button does
+machines /tmp/m.txt    the computers, which one is in front
 hotkey              what the global shortcut does: show, or hide
 show, hide          bring the window, or send it away
 style dropdown      the window that drops down, or `window`

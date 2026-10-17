@@ -41,7 +41,7 @@ Where the agents' settings live is the agents' own business, and each has a vari
 
 ## ACP: any agent that speaks the Agent Client Protocol
 
-An agent that speaks ACP (Gemini CLI, Cursor Agent, OpenCode, and others) can be a conversation in a pane instead of a
+An agent that speaks ACP (Gemini CLI, Cursor Agent, OpenCode, and others) can be a thread in a pane instead of a
 terminal screen: it has its tab, it is on the rail, it is driven from the command line, it keeps running when the window is
 closed, and it may be on another computer. The pane's program is `cursio acp`, which starts the agent and speaks to it:
 
@@ -49,18 +49,18 @@ closed, and it may be on another computer. The pane's program is `cursio acp`, w
 cursio acp --help
 ```
 
-`acp_agents` in `[tools]` lists the agents that the palette starts as a chat (`["Cursor Agent", "Gemini CLI"]` in the template;
+`acp_agents` in `[tools]` lists the agents that the palette starts as a thread (`["Cursor Agent", "Gemini CLI"]` in the template;
 Settings, Agents turns them on). The others start as they are, in their own screen; the other form is a key away (Alt-Enter in
 the palette), and an agent in a pane can be switched to it. `cursio acp -- AGENT...` is the same by hand; it starts that agent,
 so it is not shown with a real one here. `--approve ask|read|all` says what the agent may do without asking, and
 `--prompt TEXT --once` sends one prompt and ends.
 
-A chat can be given Cursio's own tools (panes, browser, screen, through MCP) with `chat_tools` in `[tools]`
+A thread can be given Cursio's own tools (panes, browser, screen, through MCP) with `chat_tools` in `[tools]`
 (`none`, `read`, `panes` or `all`; `none` by default).
 
 ## TSP: omp
 
-omp needs nothing: it says how it is by itself, and `cursio hooks` has no settings of its to change. It is a chat unless
+omp needs nothing: it says how it is by itself, and `cursio hooks` has no settings of its to change. It is a thread unless
 `own_screen_agents` in `[tools]` has it. Besides that, omp, when `TERM_PROGRAM` says `tern`, can describe its screen as a tree of
 nodes in the Tern Surface Protocol instead of printing it. A pane that was started for that (`tsp_agents` in `[tools]`) has the
 messages cut out of the bytes before the emulator sees them, and what is not drawn natively is written into the pane as plain
