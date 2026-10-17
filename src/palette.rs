@@ -228,6 +228,14 @@ pub enum Command {
     OpenPlugins,
     /// Starts the agents that were running in the panes when the last session server ended, when `resume_agents` is off.
     ResumeLastSessionAgents,
+    /// The folder of the project, or the file the card shows at the line that was picked in it, in Cursor.
+    OpenInCursor,
+    /// The same, in Zed.
+    OpenInZed,
+    /// The same, in VS Code.
+    OpenInVsCode,
+    /// The same, in the editor that the config chooses (`editor`), else the first of the three that is installed.
+    OpenInEditor,
 }
 
 impl Command {
@@ -332,6 +340,10 @@ impl Command {
         Command::BriefManager,
         Command::OpenPlugins,
         Command::ResumeLastSessionAgents,
+        Command::OpenInCursor,
+        Command::OpenInZed,
+        Command::OpenInVsCode,
+        Command::OpenInEditor,
     ];
 
     pub fn title(self) -> &'static str {
@@ -436,6 +448,10 @@ impl Command {
             Command::BriefManager => "Brief This Manager",
             Command::OpenPlugins => "Settings: Open Plugins Page",
             Command::ResumeLastSessionAgents => "Resume Agents of the Last Session",
+            Command::OpenInCursor => "Open in Cursor",
+            Command::OpenInZed => "Open in Zed",
+            Command::OpenInVsCode => "Open in VS Code",
+            Command::OpenInEditor => "Open in Editor",
         }
     }
 
@@ -539,6 +555,10 @@ impl Command {
             | Command::BriefManager
             | Command::OpenPlugins
             | Command::ResumeLastSessionAgents
+            | Command::OpenInCursor
+            | Command::OpenInZed
+            | Command::OpenInVsCode
+            | Command::OpenInEditor
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -682,6 +702,10 @@ impl Command {
             Command::BriefManager => "manager lead brief tell teach skill presets team teams how to start agents family type words",
             Command::OpenPlugins => "plugins plugin extensions add-ons commands chips tabs turn on off enable disable reload logs write one settings page",
             Command::ResumeLastSessionAgents => "resume restore restart session agents carry on continue last reboot crash",
+            Command::OpenInCursor => "editor ide project folder file code edit cursor",
+            Command::OpenInZed => "editor ide project folder file code edit zed",
+            Command::OpenInVsCode => "editor ide project folder file code edit vscode visual studio",
+            Command::OpenInEditor => "editor ide project folder file code edit chosen open in my",
         }
     }
 }
@@ -3140,6 +3164,28 @@ mod tests {
             scheme_titles(&entries, "next agent that waits").first().map(String::as_str),
             Some("Go to the Next Agent That Waits for You")
         );
+    }
+
+    #[test]
+    fn the_doors_to_the_editors_are_found_by_their_names_and_the_words_for_them_and_come_after_what_was_there() {
+        let doors = [Command::OpenInCursor, Command::OpenInZed, Command::OpenInVsCode, Command::OpenInEditor];
+        assert_eq!(doors.map(Command::title), ["Open in Cursor", "Open in Zed", "Open in VS Code", "Open in Editor"]);
+        let at = |wanted: Command| Command::ALL.iter().position(|command| *command == wanted);
+        for door in doors {
+            assert!(at(door) > at(Command::OpenPlugins), "{door:?}");
+            assert_eq!(Command::ALL.iter().filter(|command| **command == door).count(), 1, "{door:?}");
+            assert!(door.shortcut().is_none() && !door.opens_a_list(), "{door:?}");
+        }
+        let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
+        assert_eq!(scheme_titles(&entries, "open in zed").first().map(String::as_str), Some("Open in Zed"));
+        assert_eq!(scheme_titles(&entries, "open in editor").first().map(String::as_str), Some("Open in Editor"));
+        assert_eq!(scheme_titles(&entries, "open in vs code").first().map(String::as_str), Some("Open in VS Code"));
+        for (query, title) in [("editor", "Open in Editor"), ("ide", "Open in Editor"), ("vscode", "Open in VS Code"), ("cursor", "Open in Cursor")] {
+            assert!(scheme_titles(&entries, query).iter().any(|found| found == title), "{query}");
+        }
+        // The title is what the recent ones are remembered by, so no two are alike.
+        let titles: std::collections::HashSet<&str> = Command::ALL.iter().map(|command| command.title()).collect();
+        assert_eq!(titles.len(), Command::ALL.len());
     }
 
     #[test]

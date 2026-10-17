@@ -176,6 +176,10 @@ impl Workspace {
             Command::AddChatAgent => cx.emit(WorkspaceEvent::ChatAgents),
             Command::TeachAgents => cx.emit(WorkspaceEvent::TeachAgents),
             Command::OpenPlugins => cx.emit(WorkspaceEvent::OpenPlugins),
+            Command::OpenInCursor => self.open_in_editor_door(crate::editor::Which::Is(crate::editor::Editor::Cursor), cx),
+            Command::OpenInZed => self.open_in_editor_door(crate::editor::Which::Is(crate::editor::Editor::Zed), cx),
+            Command::OpenInVsCode => self.open_in_editor_door(crate::editor::Which::Is(crate::editor::Editor::VsCode), cx),
+            Command::OpenInEditor => self.open_in_editor_door(crate::editor::Which::Chosen, cx),
             Command::TogglePromptBar => {
                 if let Some(view) = self.focused_pane().filter(|p| !p.shows_chat()).map(|p| p.view.clone()) {
                     view.update(cx, |view, cx| view.toggle_prompt_bar(window, cx));

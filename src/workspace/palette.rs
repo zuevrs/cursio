@@ -321,7 +321,7 @@ impl Workspace {
     }
 
     /// A command's row, with what it tells at its right: that its mode is on, or what it is set to now.
-    fn command_entry(&self, command: Command) -> Entry {
+    fn command_entry(&self, command: Command, editors: &[crate::editor::Found]) -> Entry {
         let entry = Entry::command(command);
         let there = self.machine.as_deref().unwrap_or("this computer");
         match command {
@@ -329,6 +329,9 @@ impl Workspace {
             Command::SendFile => Entry { title: format!("Send File to {there}..."), ..entry },
             Command::FetchFile => Entry { title: format!("Fetch File from {there}..."), ..entry },
             Command::ForwardPort => Entry { title: "Forward a Port...".to_string(), detail: Some(format!("from {there}")), ..entry },
+            Command::OpenInCursor | Command::OpenInZed | Command::OpenInVsCode | Command::OpenInEditor => {
+                self.editor_command_entry(command, entry, editors)
+            }
             Command::Files if self.files.open => entry.showing(Show::On),
             Command::ToggleGlass if self.look.glass => entry.showing(Show::On),
             Command::ToggleDensity if crate::scale::density() == crate::config::Density::Compact => entry.showing(Show::On),
@@ -431,6 +434,7 @@ impl Workspace {
         // can be archived from a tab that is in one that Cursio made.
         let in_task = self.task_here(cx).is_some();
         let front = self.tabs.get(self.active);
+        let editors = crate::editor::found();
         entries.extend(
             Command::ALL
                 .iter()
@@ -459,6 +463,11 @@ impl Workspace {
                     // Only where there is an agent's session to carry on.
                     Command::HandOff => front.is_some_and(|tab| self.switch_of(tab.focused, cx).is_some()),
                     Command::DesignGallery => crate::design::gallery::available(),
+                    // The editors that are installed, for the file in the card or the folder of the project.
+                    Command::OpenInCursor => self.editor_door_listed(crate::editor::Which::Is(crate::editor::Editor::Cursor), &editors),
+                    Command::OpenInZed => self.editor_door_listed(crate::editor::Which::Is(crate::editor::Editor::Zed), &editors),
+                    Command::OpenInVsCode => self.editor_door_listed(crate::editor::Which::Is(crate::editor::Editor::VsCode), &editors),
+                    Command::OpenInEditor => self.editor_door_listed(crate::editor::Which::Chosen, &editors),
                     Command::CopySessionId => front
                         .and_then(|tab| self.panes.get(&tab.focused))
                         .is_some_and(|pane| super::pane_view::chat_session_id(pane.shows_chat(), pane.terminal.read(cx).chat()).is_some()),
@@ -468,7 +477,7 @@ impl Workspace {
                     Command::UnmakeManager | Command::BriefManager => front.is_some_and(|tab| self.session.is_manager(tab.focused)),
                     _ => true,
                 })
-                .map(|command| self.command_entry(*command)),
+                .map(|command| self.command_entry(*command, &editors)),
         );
         // What runs in this pane, when it is not known to be an agent: it may
         // be told to be one.

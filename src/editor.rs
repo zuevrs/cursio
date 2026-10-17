@@ -412,6 +412,14 @@ pub fn plan(which: Which, word: Option<&str>, found: &[Found], place: &Place) ->
     Ok(Launch { editor: have.editor, program: have.launcher, args: launch_args(have.editor, &target) })
 }
 
+/// Plans `place` and starts what is planned. The line to say when that cannot be done, and nothing when it is.
+pub fn go(which: Which, word: Option<&str>, found: &[Found], place: &Place) -> Option<String> {
+    match plan(which, word, found, place) {
+        Ok(launch) => start(&launch.program, &launch.args).err().map(|error| failed(launch.editor, &error)),
+        Err(said) => Some(said),
+    }
+}
+
 pub fn absent(editor: Editor) -> String {
     format!("{} was not found", editor.name())
 }
@@ -918,6 +926,36 @@ mod tests {
         assert_eq!(cursor.args[0], OsString::from("--folder-uri"));
         assert_eq!(cursor.args.len(), 2);
         assert_eq!(plan(Which::Is(Editor::Zed), None, &some, &place(false, None)), Err("devbox is not connected".to_string()));
+    }
+
+    #[test]
+    fn going_to_a_project_of_another_computer_starts_the_remote_form_and_a_refusal_starts_nothing() {
+        let some = have(&[Editor::Zed, Editor::VsCode]);
+        let there = |up: bool| Some(There { machine: machine("me@devbox", &["-p", "2222"]), up });
+        let place = |up: bool| Place { path: PathBuf::from("/home/me/my proj"), line: None, there: there(up) };
+        let (told, caught) = catching(|| go(Which::Is(Editor::VsCode), None, &some, &place(true)));
+        assert_eq!(told, None);
+        let hex = "7b22686f73744e616d65223a22646576626f78222c2275736572223a226d65222c22706f7274223a323232327d";
+        assert_eq!(caught, vec![(PathBuf::from("/launch/vscode"), args(&["--folder-uri", &format!("vscode-remote://ssh-remote+{hex}/home/me/my%20proj")]))]);
+        // Not connected, not installed, nobody: a line each, and no start.
+        let (told, caught) = catching(|| go(Which::Is(Editor::VsCode), None, &some, &place(false)));
+        assert_eq!((told.as_deref(), caught.len()), (Some("devbox is not connected"), 0));
+        let (told, caught) = catching(|| go(Which::Is(Editor::Cursor), None, &some, &place(true)));
+        assert_eq!((told.as_deref(), caught.len()), (Some("Cursor was not found"), 0));
+        let (told, caught) = catching(|| go(Which::Chosen, None, &[], &place(true)));
+        assert_eq!((told.as_deref(), caught.len()), (Some("No editor was found: Cursor, Zed or VS Code"), 0));
+    }
+
+    #[test]
+    fn going_to_a_file_of_this_mac_starts_the_editor_with_the_line_and_the_name_as_one_argument() {
+        let dir = scratch("go");
+        let file = dir.join("my file.rs");
+        std::fs::write(&file, "fn main() {}\n").unwrap();
+        let here = Place { path: file.clone(), line: Some(1), there: None };
+        let (told, caught) = catching(|| go(Which::Chosen, Some("zed"), &have(&[Editor::Cursor, Editor::Zed]), &here));
+        assert_eq!(told, None);
+        assert_eq!(caught, vec![(PathBuf::from("/launch/zed"), vec![OsString::from(format!("{}:1", file.display()))])]);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     // ---- the words the window says ------------------------------------------------------------------------------------
