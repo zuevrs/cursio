@@ -994,11 +994,52 @@ pub struct Listing<T> {
 #[derive(Clone, Debug)]
 pub struct Library {
     root: PathBuf,
+    /// Optional explicit `(plugins_dir, enabled_plugin_ids)` override for tests; when `None`, uses `config::plugins_dir()` and `Config::load()`.
+    plugins_override: Option<(PathBuf, BTreeSet<String>)>,
 }
 
 impl Library {
     pub fn at(root: impl Into<PathBuf>) -> Library {
-        Library { root: root.into() }
+        Library {
+            root: root.into(),
+            plugins_override: None,
+        }
+    }
+
+    /// Creates a `Library` with an explicit plugins directory and enabled plugin set (used by unit tests).
+    #[allow(dead_code)]
+    pub fn with_plugins(
+        mut self,
+        plugins_dir: impl Into<PathBuf>,
+        enabled: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Library {
+        self.plugins_override = Some((
+            plugins_dir.into(),
+            enabled.into_iter().map(Into::into).collect(),
+        ));
+        self
+    }
+
+    /// Returns `(plugins_dir, enabled_plugin_ids)` for this library.
+    pub fn plugins_source(&self) -> (PathBuf, BTreeSet<String>) {
+        if let Some((dir, enabled)) = &self.plugins_override {
+            return (dir.clone(), enabled.clone());
+        }
+        let dir = crate::config::plugins_dir();
+        let enabled = crate::config::Config::load()
+            .0
+            .enabled_plugins_set()
+            .into_iter()
+            .collect();
+        (dir, enabled)
+    }
+
+    /// Returns the `plugins_dir` associated with this library.
+    pub fn plugins_dir(&self) -> PathBuf {
+        match &self.plugins_override {
+            Some((dir, _)) => dir.clone(),
+            None => crate::config::plugins_dir(),
+        }
     }
 
     /// Cursio's own: `library/` in its state folder (`CURSIO_HOME` moves it, which is how a script stays away from
@@ -1104,23 +1145,74 @@ impl Library {
 
     pub fn skills(&self) -> Listing<Skill> {
         let mut listing = Listing { items: Vec::new(), problems: Vec::new() };
-        let Ok(read) = std::fs::read_dir(self.skills_dir()) else { return listing };
-        for entry in read.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') || !path.is_dir() {
+        if let Ok(read) = std::fs::read_dir(self.skills_dir()) {
+            for entry in read.flatten() {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.starts_with('.') || !path.is_dir() {
+                    continue;
+                }
+                match self.read_skill(&name) {
+                    Ok(skill) => listing.items.push(skill),
+                    Err(why) => listing.problems.push(format!("{}: {why}", path.display())),
+                }
+                if listing.items.len() >= MAX_ITEMS {
+                    break;
+                }
+            }
+        }
+        for (_, item, folder) in self.plugin_skill_items() {
+            if listing.items.iter().any(|s| s.name == item.name) {
                 continue;
             }
-            match self.read_skill(&name) {
-                Ok(skill) => listing.items.push(skill),
-                Err(why) => listing.problems.push(format!("{}: {why}", path.display())),
-            }
+            let (files, bytes) = measure_tree(&folder).map(|(f, b, _)| (f, b)).unwrap_or((1, item.body.len() as u64));
+            listing.items.push(Skill {
+                name: item.name.clone(),
+                description: item.tagged_description(),
+                files,
+                bytes,
+            });
             if listing.items.len() >= MAX_ITEMS {
                 break;
             }
         }
         listing.items.sort_by(|a, b| a.name.cmp(&b.name));
         listing
+    }
+
+    /// Returns the on-disk folder of a skill in an enabled plugin (`<plugins_dir>/<id>/skills/<name>`), if any.
+    pub fn plugin_skill_dir(&self, name: &str) -> Option<PathBuf> {
+        for (_, item, folder) in self.plugin_skill_items() {
+            if item.name == name {
+                return Some(folder);
+            }
+        }
+        None
+    }
+
+    /// Returns `(plugin_id, NativeItem, skill_folder)` for every skill under `<plugins_dir>/<id>/skills/<name>/SKILL.md`
+    /// across enabled plugins.
+    pub fn plugin_skill_items(&self) -> Vec<(String, NativeItem, PathBuf)> {
+        let (plugins_dir, enabled) = self.plugins_source();
+        let mut out = Vec::new();
+        for id in enabled {
+            let skills_root = plugins_dir.join(&id).join("skills");
+            for entry in sorted_dir_entries(&skills_root) {
+                let folder = entry.path();
+                if !folder.is_dir() {
+                    continue;
+                }
+                let stem = entry.file_name().to_string_lossy().into_owned();
+                let skill_md = folder.join("SKILL.md");
+                if !skill_md.is_file() {
+                    continue;
+                }
+                if let Some(item) = parse_native_file(&skill_md, &stem, NativeKind::Skill, NativeSource::Plugin, false) {
+                    out.push((id.clone(), item, folder));
+                }
+            }
+        }
+        out
     }
 
     fn read_skill(&self, name: &str) -> Result<Skill, String> {
@@ -1143,6 +1235,19 @@ impl Library {
             }
             if name == BUILTIN_CURSIO_PLUGINS_SKILL_NAME {
                 return Ok(builtin_cursio_plugins_skill());
+            }
+            for (_, item, folder) in self.plugin_skill_items() {
+                if item.name == name {
+                    let (files, bytes) = measure_tree(&folder)
+                        .map(|(f, b, _)| (f, b))
+                        .unwrap_or((1, item.body.len() as u64));
+                    return Ok(Skill {
+                        name: item.name.clone(),
+                        description: item.tagged_description(),
+                        files,
+                        bytes,
+                    });
+                }
             }
             return Err(format!("there is no skill called {name}"));
         }
@@ -1265,13 +1370,39 @@ impl Library {
         let Ok(target) = std::fs::read_link(link) else { return false };
         let target = if target.is_absolute() { target } else { link.parent().unwrap_or(Path::new("")).join(target) };
         let root = std::fs::canonicalize(self.skills_dir()).unwrap_or_else(|_| self.skills_dir());
+        let plugins_root = std::fs::canonicalize(self.plugins_dir()).unwrap_or_else(|_| self.plugins_dir());
         let found = std::fs::canonicalize(&target).unwrap_or_else(|_| {
             match (target.parent().and_then(|folder| std::fs::canonicalize(folder).ok()), target.file_name()) {
                 (Some(folder), Some(name)) => folder.join(name),
                 _ => target.clone(),
             }
         });
-        found.starts_with(&root)
+        found.starts_with(&root) || found.starts_with(&plugins_root)
+    }
+
+    /// Whether `link` is a symlink pointing into `<plugins_dir>/<plugin_id>/skills/` (or into any plugin's `skills/` when `plugin_id` is `None`).
+    pub fn is_plugin_skill_link(&self, link: &Path, plugin_id: Option<&str>) -> bool {
+        let Ok(meta) = std::fs::symlink_metadata(link) else { return false };
+        if !meta.file_type().is_symlink() {
+            return false;
+        }
+        let Ok(target) = std::fs::read_link(link) else { return false };
+        let target = if target.is_absolute() { target } else { link.parent().unwrap_or(Path::new("")).join(target) };
+        let plugins_root = std::fs::canonicalize(self.plugins_dir()).unwrap_or_else(|_| self.plugins_dir());
+        let found = std::fs::canonicalize(&target).unwrap_or_else(|_| {
+            match (target.parent().and_then(|folder| std::fs::canonicalize(folder).ok()), target.file_name()) {
+                (Some(folder), Some(name)) => folder.join(name),
+                _ => target.clone(),
+            }
+        });
+        match plugin_id {
+            Some(id) => {
+                let plugin_skills = std::fs::canonicalize(self.plugins_dir().join(id).join("skills"))
+                    .unwrap_or_else(|_| plugins_root.join(id).join("skills"));
+                found.starts_with(&plugin_skills)
+            }
+            None => found.starts_with(&plugins_root),
+        }
     }
 
     pub fn remove_skill(&self, name: &str) -> Result<(), String> {
@@ -1471,6 +1602,7 @@ pub enum NativeSource {
     Codex,
     Omp,
     Project,
+    Plugin,
 }
 
 #[allow(dead_code)]
@@ -1483,6 +1615,7 @@ impl NativeSource {
             NativeSource::Codex => "[Codex]",
             NativeSource::Omp => "[omp]",
             NativeSource::Project => "[Project]",
+            NativeSource::Plugin => "[Plugin]",
         }
     }
 
@@ -1493,6 +1626,7 @@ impl NativeSource {
             NativeSource::Codex => "Codex",
             NativeSource::Omp => "omp",
             NativeSource::Project => "Project",
+            NativeSource::Plugin => "Plugin",
         }
     }
 
@@ -1502,7 +1636,7 @@ impl NativeSource {
             NativeSource::Cursor => Some(Agent::Cursor),
             NativeSource::Codex => Some(Agent::Codex),
             NativeSource::Omp => Some(Agent::Omp),
-            NativeSource::Project => None,
+            NativeSource::Project | NativeSource::Plugin => None,
         }
     }
 }
@@ -1670,6 +1804,17 @@ pub fn discover_native(project_root: Option<&Path>, home: &Path) -> Vec<NativeIt
     scan_skill_dirs(&home.join(".codex").join("skills"), NativeSource::Codex, false, &mut seen_paths, &mut items);
     scan_skill_dirs(&home.join(".omp").join("skills"), NativeSource::Omp, false, &mut seen_paths, &mut items);
     scan_skill_dirs(&home.join(".omp").join("agent").join("skills"), NativeSource::Omp, false, &mut seen_paths, &mut items);
+
+    let (plugins_dir, enabled) = Library::current().plugins_source();
+    for id in enabled {
+        scan_skill_dirs(
+            &plugins_dir.join(&id).join("skills"),
+            NativeSource::Plugin,
+            false,
+            &mut seen_paths,
+            &mut items,
+        );
+    }
 
     items
 }

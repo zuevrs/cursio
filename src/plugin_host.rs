@@ -2751,6 +2751,9 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
      -> Vec<EngineEffect> {
         let discovered = discover_plugins(&setup.plugins_dir);
         let (enabled, user_configs) = setup.backend.load_config();
+        let lib = crate::library::Library::at(setup.data_dir.join("library"))
+            .with_plugins(&setup.plugins_dir, enabled.iter().cloned());
+        let _ = crate::library_skills::prune_disabled_plugin_skills(&lib, &crate::library::Folders::current());
         engine.sync(discovered, &enabled, approvals, &user_configs, now)
     };
 
@@ -2844,6 +2847,13 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                 if let Err(e) = setup.backend.set_enabled_in_config(&id, enabled) {
                     let _ = reply.send(Err(e));
                     continue;
+                }
+                if !enabled {
+                    let _ = crate::library_skills::forget_plugin_skills(
+                        &crate::library::Library::current(),
+                        &crate::library::Folders::current(),
+                        &id,
+                    );
                 }
                 let effects = resync_all(&mut engine, &approvals, &setup, now);
                 apply_effects(
