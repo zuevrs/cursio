@@ -44,6 +44,13 @@ const TABS_WIDTH: f32 = 176.0;
 const FIELD_WIDTH: f32 = 168.0;
 /// An enum of this many choices or fewer is a row of segments; one of more is a menu.
 const MOST_SEGMENTS: usize = 4;
+/// How tall a choice of the menu is, and what the menu has besides its choices, and the most of it that is shown before it scrolls.
+const MENU_ITEM: f32 = 30.0;
+const MENU_PAD: f32 = 8.0;
+const MENU_MOST: f32 = 320.0;
+/// The page, in design points, below which a wide control (a field, a row of choices, a menu button) goes under the words of its row:
+/// beside them it would leave the words a sliver.
+const STACK_BELOW: f32 = 380.0;
 /// The most rows that are drawn at once: a search for one letter finds nearly all of the settings, and the page is not a list that
 /// is cut into what is in sight.
 const MOST_ROWS: usize = 150;
@@ -103,8 +110,9 @@ pub(in crate::chat_ui) struct Sheet {
     scroll: ScrollHandle,
     /// How big the pane under the sheet was when it was last drawn, in design points: the sheet is made to fit it.
     room: Rc<Cell<(f32, f32)>>,
-    /// Where the button of each menu was drawn (its left and its bottom, in design points), for the menu to open under it.
-    places: Rc<RefCell<HashMap<String, (f32, f32)>>>,
+    /// Where the button of each menu was drawn (its left, its top and its bottom, in design points), for the menu to open under it, or
+    /// over it where the window has no room below.
+    places: Rc<RefCell<HashMap<String, (f32, f32, f32)>>>,
     reading: Option<Task<()>>,
     calling: Option<Task<()>>,
     _search_changes: Subscription,
@@ -156,6 +164,18 @@ impl Sheet {
         sheet
     }
 
+    /// The look of the window changed (a colour scheme, light or dark): the sheet and the fields in it are drawn in the new one, and a
+    /// menu that was open is let go, as it was made in the old.
+    pub(in crate::chat_ui) fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
+        self.search.update(cx, |field, cx| field.set_theme(theme, cx));
+        if let Some(edit) = &self.edit {
+            edit.field.update(cx, |field, cx| field.set_theme(theme, cx));
+        }
+        self.menu = None;
+        cx.notify();
+    }
+
     // ---- what is read and written -------------------------------------------------------------------------------------
 
     /// Asks omp for its settings, in the background; the sheet says that it is reading until they come.
@@ -173,9 +193,9 @@ impl Sheet {
         self.reading = None;
         self.load = match outcome {
             Ok(parsed) => {
-                let model = Model::new(parsed.settings);
-                self.cursor = model.rows().first().map(|row| row.setting.id.clone());
-                Load::Ready(model)
+                // No row is the keyboard's until an arrow puts it there: a ring on the first one would say that something is chosen.
+                self.cursor = None;
+                Load::Ready(Model::new(parsed.settings))
             }
             Err(error) => {
                 let (title, why) = read_failed(&error, self.machine.as_deref());
@@ -236,14 +256,14 @@ impl Sheet {
 
     // ---- search, tabs, rows -------------------------------------------------------------------------------------------
 
-    /// The words of the search changed: the page lists what they find, from its top, and the keyboard is on the first row.
+    /// The words of the search changed: the page lists what they find, from its top, and the arrows start again from the first row.
     fn searched(&mut self, cx: &mut Context<Self>) {
         let text = self.search.read(cx).text().to_string();
         self.edit = None;
         if let Load::Ready(model) = &mut self.load {
             model.search(&text);
         }
-        self.cursor = self.visible().first().cloned();
+        self.cursor = None;
         self.scroll.scroll_to_item(0);
         cx.notify();
     }
@@ -258,7 +278,7 @@ impl Sheet {
         if let Load::Ready(model) = &mut self.load {
             model.select(tab);
         }
-        self.cursor = self.visible().first().cloned();
+        self.cursor = None;
         self.scroll.scroll_to_item(0);
         window.focus(&self.focus, cx);
         cx.notify();
@@ -505,10 +525,14 @@ impl Sheet {
         let Some(setting) = model.setting(id).cloned() else { return };
         let Kind::Choice(choices) = setting.kind else { return };
         let current = model.text(id);
-        let at = self.places.borrow().get(id).copied().unwrap_or((scale::design(200.0), scale::design(200.0)));
+        let (left, top, bottom) = self.places.borrow().get(id).copied().unwrap_or((200.0, 200.0, 220.0));
+        // Under the button; over it where the window has no room below, so that the menu does not hide the button it belongs to.
+        let height = (choices.len() as f32 * MENU_ITEM + MENU_PAD).min(MENU_MOST);
+        let below = bottom + height + controls::SM <= f32::from(scale::viewport(window).height);
+        let at = (left, if below { bottom } else { (top - height).max(controls::SM) });
         let (view, key, id_owned) = (cx.entity().downgrade(), slug(id, || "setting".to_string()), id.to_string());
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.min_w(px(200.0)).max_h(px(320.0)).scrollable(true);
+            menu = menu.min_w(px(200.0)).max_h(px(MENU_MOST)).scrollable(true);
             for choice in &choices {
                 let (view, id, value) = (view.clone(), id_owned.clone(), choice.clone());
                 let name = format!("omp-set-{key}-{}", slug(choice, || "value".to_string()));
@@ -598,6 +622,8 @@ impl Render for Sheet {
         let width = (room_width - 2.0 * MARGIN).clamp(280.0, WIDTH);
         let height = (room_height - 2.0 * MARGIN).clamp(240.0, HEIGHT);
         let narrow = width < NARROW;
+        // The page is the card less the tabs (when they are at its left) and the room around the rows.
+        let stacked = (if narrow { width } else { width - TABS_WIDTH }) - 2.0 * (controls::SM + controls::MD) < STACK_BELOW;
         let measure = {
             let room = self.room.clone();
             canvas(
@@ -610,7 +636,7 @@ impl Render for Sheet {
             .size_full()
         };
         let header = self.header(window, cx);
-        let body = self.body(narrow, window, cx);
+        let body = self.body(narrow, stacked, window, cx);
         let foot = div()
             .flex_none()
             .px(px(controls::LG))
@@ -725,9 +751,9 @@ impl Sheet {
     }
 
     /// The tabs, and the page that goes with them: at the left of it, or over it as a row of chips when the sheet is narrow.
-    fn body(&mut self, narrow: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn body(&mut self, narrow: bool, stacked: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let tabs = self.tabs_view(narrow, cx);
-        let page = self.page(window, cx);
+        let page = self.page(stacked, window, cx);
         div()
             .flex_1()
             .min_h_0()
@@ -816,7 +842,7 @@ impl Sheet {
     }
 
     /// What the page says: that it is reading, that it could not, that nothing goes with the words, or the rows.
-    fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn page(&mut self, stacked: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let mono = self.mono.clone();
         let model = match &self.load {
@@ -872,7 +898,7 @@ impl Sheet {
         });
         let more = rows.len().saturating_sub(MOST_ROWS);
         let keyboard = window.last_input_was_keyboard();
-        let lines: Vec<AnyElement> = rows.iter().take(MOST_ROWS).enumerate().map(|(at, row)| self.row(at, row, model, keyboard, cx)).collect();
+        let lines: Vec<AnyElement> = rows.iter().take(MOST_ROWS).enumerate().map(|(at, row)| self.row(at, row, model, keyboard, stacked, cx)).collect();
         let list = div()
             .id("omp-page")
             .track_scroll(&self.scroll)
@@ -902,20 +928,22 @@ impl Sheet {
 
     /// One setting: its words at the left (what it is called, what it does, who decides when it is not the file, why a change was not
     /// made), its control at the right, and between them the mark of a change that is under way or was made.
-    fn row(&self, at: usize, row: &Row<'_>, model: &Model, keyboard: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn row(&self, at: usize, row: &Row<'_>, model: &Model, keyboard: bool, stacked: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let setting = row.setting;
+        // A switch and a word are small and stay beside the words; a field, a row of choices and a menu button are wide.
+        let stack = stacked && !setting.redacted && matches!(setting.kind, Kind::Number | Kind::Text | Kind::Choice(_));
         let id = setting.id.clone();
         let key = slug(&id, || at.to_string());
         let change = model.change(&id);
         let on_cursor = self.cursor.as_deref() == Some(id.as_str());
-        let editing = self.edit.as_ref().is_some_and(|edit| edit.id == id);
         let failure = match change {
             Change::Failed(why) => Some(why.clone()),
             _ => None,
         };
         let described = SharedString::from(setting.description.clone());
-        let long = setting.description.chars().count() > 120;
+        // Two lines of it are shown; what does not fit is in the tip.
+        let long = setting.description.chars().count() > 80;
         let title = div()
             .id(("omp-label", at))
             .min_w_0()
@@ -945,6 +973,7 @@ impl Sheet {
                         .line_height(px(17.0))
                         .text_color(theme.text_dim)
                         .line_clamp(2)
+                        .text_ellipsis()
                         .when(long, |about| about.tooltip(widgets::tip_of(setting.description.clone(), None, theme)))
                         .child(described.clone()),
                 )
@@ -988,7 +1017,7 @@ impl Sheet {
                 })),
                 _ => None,
             });
-        let control = self.control(at, setting, model, editing, cx);
+        let control = self.control(at, setting, model, cx);
         let row_id = id.clone();
         named(
             div()
@@ -1001,8 +1030,8 @@ impl Sheet {
                 .py(px(scale::row_pad(scale::Row::Setting)))
                 .rounded(px(controls::RADIUS_CARD))
                 .flex()
-                .items_start()
-                .gap(px(controls::XL))
+                .when(stack, |line| line.flex_col().gap(px(controls::XS)))
+                .when(!stack, |line| line.items_start().gap(px(controls::XL)))
                 .when(on_cursor, |line| line.selected_tone(&theme, Tone::Floating))
                 .when(!on_cursor, |line| line.hover_tone(&theme, Tone::Floating))
                 .when(on_cursor && keyboard, |line| line.shadow(controls::focus_ring(&theme)))
@@ -1018,16 +1047,11 @@ impl Sheet {
                     }),
                 )
                 .child(words)
-                .child(
-                    div()
-                        .flex_none()
-                        .h(px(TITLE_LINE))
-                        .flex()
-                        .items_center()
-                        .gap(px(controls::SM))
-                        .child(mark)
-                        .child(control),
-                ),
+                .child({
+                    let line = div().flex_none().h(px(TITLE_LINE)).flex().items_center().gap(px(controls::SM));
+                    // Under the words the control starts where they do and the mark follows it; beside them the mark is the control's left.
+                    if stack { line.child(control).child(mark) } else { line.child(mark).child(control) }
+                }),
             move || format!("omp-row-{key}"),
         )
         .into_any_element()
@@ -1035,7 +1059,7 @@ impl Sheet {
 
     /// The control of a setting by its kind: a switch, a row of segments for up to four choices or a menu for more, a thin field for
     /// a number or a text, and a word for what cannot be edited here.
-    fn control(&self, at: usize, setting: &Setting, model: &Model, editing: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn control(&self, at: usize, setting: &Setting, model: &Model, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let id = setting.id.clone();
         let key = slug(&id, || at.to_string());
@@ -1093,7 +1117,7 @@ impl Sheet {
                         move |bounds, _, _| {
                             places
                                 .borrow_mut()
-                                .insert(id.clone(), (scale::design(f32::from(bounds.left())), scale::design(f32::from(bounds.bottom()))));
+                                .insert(id.clone(), (scale::design(f32::from(bounds.left())), scale::design(f32::from(bounds.top())), scale::design(f32::from(bounds.bottom()))));
                         },
                         |_, _, _, _| {},
                     )
@@ -1137,7 +1161,6 @@ impl Sheet {
                     )
                     .into_any_element();
                 }
-                let _ = editing;
                 let shown = if text.is_empty() { "Not set".to_string() } else { text.clone() };
                 named(
                     controls::field_well(&theme, FieldState::Rest)
