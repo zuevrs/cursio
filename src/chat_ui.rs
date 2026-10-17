@@ -5823,7 +5823,7 @@ fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: us
         let mut offset = 0;
         while offset < tail_len {
             let at = from + offset;
-            if paired(items, at) || nested[offset] || parked(items, at) {
+            if paired(items, at) || nested[offset] || waits(items, at) || parked(items, at) {
                 shown[offset] = Shown::Hidden;
             }
             let mut end = offset;
@@ -11887,6 +11887,32 @@ Final paragraph";
         assert_eq!(long.chars().count(), SUGGESTION_COMMAND, "{long}");
         assert!(long.ends_with('\u{2026}') && !long.contains('\n'));
         assert_eq!(suggestion_command(""), "");
+    }
+
+    #[test]
+    fn slots_from_incremental_hides_unanswered_ask_matching_full_slots() {
+        let mut log = chat::ChatLog::default();
+        log.items.push(user("first"));
+        log.items.push(Item::Said("first answer".into()));
+        log.items.push(footer());
+        let first_len = log.items.len();
+        let base_tree = chat_tools::Tree::of(&log.items);
+        let base_slots = slots_from(&log.items, &[], &base_tree, 0, &[], None);
+
+        log.items.push(user("second"));
+        log.items.push(Item::Ask(chat::Ask {
+            id: "a1".into(),
+            what: AskKind::Permission,
+            title: "Run rm".into(),
+            details: Vec::new(),
+            options: Vec::new(),
+            questions: Vec::new(),
+            answer: None,
+        }));
+        let tree = chat_tools::Tree::of(&log.items);
+        let full = slots_from(&log.items, &[], &tree, 0, &[], None);
+        let inc = slots_from(&log.items, &[], &tree, first_len, &base_slots, None);
+        assert_eq!(inc, full, "incremental slots_from must mark unanswered Item::Ask as Shown::Hidden like full slots_from");
     }
 }
 
