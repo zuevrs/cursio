@@ -943,7 +943,7 @@ mod tests {
         assert_eq!(first.carry.pick, Pick::Option(0));
         let second = queue.answer(&id, Place::Rail, Pick::Option(2), now);
         assert_eq!(second, Err(Refused::Already { by: Place::Chat, label: "Allow once".into() }));
-        assert_eq!(second.unwrap_err().words(), "Already answered from the chat: Allow once");
+        assert_eq!(second.unwrap_err().words(), "Already answered from the thread: Allow once");
         // Nothing of it is left to carry, and nothing else was touched.
         assert_eq!(queue.count(), 0);
         // An ask that was never there is another thing to say.

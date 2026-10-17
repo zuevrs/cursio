@@ -921,7 +921,7 @@ mod tests {
         let target =
             Target::Waiting { pane: key_of(1), name: "Claude".into(), place: None, ask: "Why?".into(), choices: vec![], words: false };
         match plan(&target, "because", false) {
-            Plan::Refuse(why) => assert!(why.contains("Claude") && why.contains("chat"), "{why}"),
+            Plan::Refuse(why) => assert!(why.contains("Claude") && why.contains("thread"), "{why}"),
             other => panic!("words must not be pasted into a chat: {other:?}"),
         }
     }
