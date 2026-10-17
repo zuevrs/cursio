@@ -6,6 +6,7 @@
 //! (`Session::speaks_plugins`), and `Workspace::plugins_known` is what a page asks to tell the person.
 
 use super::*;
+use crate::chat_ui::ComposerAction;
 use crate::design::Tone;
 use crate::plugin_proto::{PluginStatus, PluginSummary, Tone as PluginTone};
 use crate::settings_ui::plugins_page::PluginDo;
@@ -214,6 +215,11 @@ impl ButtonView {
     pub fn menu_key(&self) -> String {
         format!("plugin-{}-{}", self.plugin, probe_word(&self.action))
     }
+
+    /// What the scripts call it in the footer of a chat's composer: `ctl composer-plugin-ID-ACTION`.
+    pub fn composer_probe(&self) -> String {
+        format!("composer-plugin-{}-{}", self.plugin, probe_word(&self.action))
+    }
 }
 
 /// The picture that a name in a manifest means (`icon = "reload"`): the names that a plugin's documents know, and a few more. A name
@@ -306,6 +312,28 @@ pub(crate) fn pane_buttons_of(plugins: &[PluginSummary], chat: bool, agent: bool
     buttons_of(plugins, |plugin| {
         plugin.pane_actions.iter().filter(|spec| spec.when.holds(chat, agent)).map(|spec| (spec.id.as_str(), spec.title.as_str(), spec.icon.as_str())).collect()
     })
+}
+
+/// The buttons for the footer of a chat's composer: those of the running plugins, twelve at most in all.
+pub(crate) fn composer_buttons_of(plugins: &[PluginSummary]) -> Vec<ButtonView> {
+    buttons_of(plugins, |plugin| {
+        plugin.composer_actions.iter().map(|spec| (spec.id.as_str(), spec.title.as_str(), spec.icon.as_str())).collect()
+    })
+}
+
+/// The same, as the chat is told of them (`ChatView::set_plugin_actions`).
+pub(crate) fn composer_actions_of(plugins: &[PluginSummary]) -> Vec<ComposerAction> {
+    composer_buttons_of(plugins)
+        .into_iter()
+        .map(|button| ComposerAction {
+            probe: button.composer_probe(),
+            icon: icon_of(&button.icon),
+            plugin: button.plugin,
+            plugin_name: button.plugin_name,
+            action: button.action,
+            title: button.title,
+        })
+        .collect()
 }
 
 /// The lines that a pane's menu has for buttons that the head had no room for: the button's words and the plugin's name beside them.
@@ -534,8 +562,18 @@ impl Workspace {
         }
         self.plugins = list;
         self.plugin_panels_follow(cx);
+        self.plugin_composers_follow(cx);
         cx.emit(WorkspaceEvent::PluginsChanged);
         cx.notify();
+    }
+
+    /// The chats are told which buttons plugins put in the footers of their fields, now that the list is another.
+    fn plugin_composers_follow(&mut self, cx: &mut Context<Self>) {
+        let actions = composer_actions_of(&self.plugins);
+        let chats: Vec<Entity<ChatView>> = self.panes.values().filter_map(|pane| pane.chat.clone()).collect();
+        for chat in chats {
+            chat.update(cx, |chat, cx| chat.set_plugin_actions(actions.clone(), cx));
+        }
     }
 
     /// What the window shows of plugins, as text for a script: the plugins and how each stands, the chips that are drawn, the commands
@@ -941,7 +979,7 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugin_proto::{PaneWhen, PluginCommandSpec, PluginPaneActionSpec, RailChip};
+    use crate::plugin_proto::{PaneWhen, PluginCommandSpec, PluginComposerActionSpec, PluginPaneActionSpec, RailChip};
 
     fn running(id: &str, chips: &[(&str, &str, Option<PluginTone>)]) -> PluginSummary {
         PluginSummary {
@@ -1156,6 +1194,49 @@ mod tests {
         assert_eq!(screen.len(), 12);
         assert!(screen.iter().any(|button| button.plugin == "s") && screen.iter().all(|button| button.plugin != "d"), "the screen's own come in their turn");
         assert_eq!(crate::plugin_proto::MAX_SHOWN_CONTROLS, 12);
+    }
+
+    fn with_composer_actions(id: &str, actions: &[(&str, &str)]) -> PluginSummary {
+        PluginSummary {
+            composer_actions: actions
+                .iter()
+                .map(|(action, title)| PluginComposerActionSpec { id: action.to_string(), title: title.to_string(), icon: "send".into() })
+                .collect(),
+            ..running(id, &[])
+        }
+    }
+
+    #[test]
+    fn the_footer_of_a_composer_has_the_buttons_of_the_running_plugins_in_order_and_twelve_in_all() {
+        let plugins = vec![
+            with_composer_actions("a", &[("one", "One"), ("do it", "Do it"), ("blank", "  ")]),
+            PluginSummary { status: PluginStatus::Off, ..with_composer_actions("off", &[("never", "Never")]) },
+            PluginSummary { status: PluginStatus::Failed("exited with code 1".into()), ..with_composer_actions("failed", &[("never", "Never")]) },
+            // A plugin that has pane buttons only has none in the footer, and the other way round.
+            with_pane_actions("head", &[("only", "Only", PaneWhen::Any)]),
+            with_composer_actions("b", &[("go", "Go")]),
+        ];
+        let shown = composer_actions_of(&plugins);
+        let probes: Vec<&str> = shown.iter().map(|action| action.probe.as_str()).collect();
+        assert_eq!(probes, ["composer-plugin-a-one", "composer-plugin-a-do-it", "composer-plugin-b-go"], "no space in a name, nothing blank, nothing of a plugin that is not running");
+        let first = &shown[0];
+        assert_eq!((first.plugin.as_str(), first.plugin_name.as_str(), first.action.as_str(), first.title.as_str(), first.icon), ("a", "A", "one", "One", assets::SEND));
+        assert!(composer_actions_of(&[with_pane_actions("head", &[("only", "Only", PaneWhen::Any)])]).is_empty());
+        assert!(pane_buttons_of(&[with_composer_actions("foot", &[("only", "Only")])], true, true).is_empty(), "and the head has none of the footer's");
+        assert!(composer_actions_of(&[]).is_empty());
+        // Four plugins of four: the footer has the first twelve, by plugin and then by manifest.
+        let many: Vec<PluginSummary> = ["a", "b", "c", "d"]
+            .iter()
+            .map(|id| {
+                let actions: Vec<(String, String)> = (0..4).map(|at| (format!("{id}{at}"), format!("{id} {at}"))).collect();
+                let actions: Vec<(&str, &str)> = actions.iter().map(|(a, t)| (a.as_str(), t.as_str())).collect();
+                with_composer_actions(id, &actions)
+            })
+            .collect();
+        let twelve = composer_actions_of(&many);
+        assert_eq!(twelve.len(), crate::plugin_proto::MAX_SHOWN_CONTROLS);
+        assert_eq!((twelve[0].probe.as_str(), twelve[11].probe.as_str()), ("composer-plugin-a-a0", "composer-plugin-c-c3"));
+        assert!(twelve.iter().all(|action| action.plugin != "d"));
     }
 
     #[test]

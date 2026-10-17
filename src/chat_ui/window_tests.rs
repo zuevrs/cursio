@@ -664,6 +664,101 @@ fn the_overflow_is_there_only_while_something_is_behind_it_and_a_control_that_fi
     .unwrap();
 }
 
+/// A button that a plugin puts in the footer, as the window hands it to a chat.
+fn plugin_button(plugin: &str, action: &str, title: &str) -> ComposerAction {
+    ComposerAction {
+        plugin: plugin.into(),
+        plugin_name: plugin.to_uppercase(),
+        action: action.into(),
+        title: title.into(),
+        icon: crate::assets::ZAP,
+        probe: format!("composer-plugin-{plugin}-{action}"),
+    }
+}
+
+#[gpui_kit::test]
+fn a_button_that_a_plugin_put_in_the_footer_stands_after_the_settings_goes_behind_the_overflow_and_sends_nothing(cx: &mut TestAppContext) {
+    let items = vec![
+        setting("mode", "Mode", "mode", "default", "Default"),
+        setting("model", "Model", "model", "sonnet", "Claude Sonnet"),
+        setting("effort", "Effort", "thought_level", "default", "Default"),
+    ];
+    let said = vec![Event::Settings { items }, Event::Usage { used: 42_000, size: 100_000, cost: None }];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(String, String)>::new()));
+    let listening = heard.clone();
+    cx.update(|cx| {
+        cx.subscribe(&view, move |_, event: &ChatEvent, _| {
+            if let ChatEvent::PluginAction { plugin, action } = event {
+                listening.borrow_mut().push((plugin.clone(), action.clone()));
+            }
+        })
+        .detach()
+    });
+    let before = cx.update(|cx| terminal.read(cx).chat().unwrap().items.len());
+    // A chat that has no plugin's button is the bar that it always was.
+    cx.update_window(handle, |_, window, cx| {
+        let plain = drawn_at(window, cx, 860.0);
+        assert_eq!(names_with(&plain, "composer-plugin-"), Vec::<String>::new(), "no plugin, no button: {:?}", names_with(&plain, "chat-"));
+        assert_eq!(assert_the_bar(&plain, "at 860px"), ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-usage", "chat-voice", "chat-send"]);
+    })
+    .unwrap();
+    cx.update(|cx| view.update(cx, |view, cx| view.set_plugin_actions(vec![plugin_button("demo", "review", "Review this")], cx)));
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_at(window, cx, 860.0);
+        let (mode, button, ring) = (boxes["chat-setting-mode"], boxes["composer-plugin-demo-review"], boxes["chat-usage"]);
+        assert!((button.2 - slots::HEIGHT).abs() <= 0.5 && (button.3 - slots::HEIGHT).abs() <= 0.5, "round, and as high as the bar: {button:?}");
+        assert!((button.0 - (mode.0 + mode.2) - slots::GAP).abs() <= 0.5, "4 points after the last setting: {mode:?} {button:?}");
+        assert!(button.0 + button.2 + slots::GAP <= ring.0 + 0.5, "and before the ring: {button:?} {ring:?}");
+        assert!(!boxes.contains_key("chat-more"), "it has room, so nothing is behind the overflow: {:?}", bar_names(&boxes));
+        // The names of the others stand as they stood, in the same row.
+        assert_eq!(assert_the_bar(&boxes, "at 860px with a button"), ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-usage", "chat-voice", "chat-send"]);
+        click_on(window, cx, "composer-plugin-demo-review");
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(*heard.borrow(), [("demo".to_string(), "review".to_string())], "the press is told to the window, which runs the plugin's command");
+    // The press typed nothing and sent nothing for the person.
+    cx.update(|cx| {
+        let chat = view.read(cx);
+        assert_eq!(chat.draft(cx), "", "nothing in the field");
+        assert!(chat.recall.said.is_empty() && !chat.spoke, "nothing was sent");
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), before, "and the conversation is as it was");
+    });
+    // In a pane of 360 points the button is the first to go behind the overflow, and the list has it, with the plugin's name.
+    cx.update_window(handle, |_, window, cx| {
+        let shut = drawn_at(window, cx, 360.0);
+        assert!(!shut.contains_key("composer-plugin-demo-review") && shut.contains_key("chat-more"), "no room in 360 points: {:?}", bar_names(&shut));
+        click_on(window, cx, "chat-more");
+        let open = drawn_again(window, cx);
+        assert!(open.contains_key("chat-more-plugin-demo-review"), "the overflow lists it: {:?}", names_with(&open, "chat-"));
+        click_on(window, cx, "chat-more-plugin-demo-review");
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(heard.borrow().len(), 2, "the row of the list does what the button does");
+    assert_eq!(heard.borrow()[1], ("demo".to_string(), "review".to_string()));
+    cx.update(|cx| assert!(view.read(cx).recall.said.is_empty(), "and still nothing was sent"));
+    // What a plugin puts in the field is added to what is there, on a line of its own, and is not sent.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.add_text("Review the diff", window, cx);
+            assert_eq!(view.draft(cx), "Review the diff", "a field with nothing in it has the words and nothing before them");
+            view.add_text("and the tests", window, cx);
+            assert_eq!(view.draft(cx), "Review the diff\n\nand the tests", "the next words come after, never in place of what is written");
+            assert!(view.recall.said.is_empty() && !view.spoke, "and none of it is sent");
+        });
+    })
+    .unwrap();
+    // A chat that is told that the plugin is gone has no button and no row.
+    cx.update(|cx| view.update(cx, |view, cx| view.set_plugin_actions(Vec::new(), cx)));
+    cx.update_window(handle, |_, window, cx| {
+        let gone = drawn_at(window, cx, 860.0);
+        assert!(names_with(&gone, "composer-plugin-").is_empty(), "{:?}", names_with(&gone, "composer-"));
+    })
+    .unwrap();
+}
+
 #[gpui_kit::test]
 fn a_bar_too_narrow_for_the_model_the_overflow_and_the_send_has_a_second_row_for_the_model_alone(cx: &mut TestAppContext) {
     let items = vec![

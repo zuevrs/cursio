@@ -31,6 +31,7 @@ impl Workspace {
                     feed.upgrade().map(|workspace| workspace.read(cx).manager_feed(id, cx)).unwrap_or_default()
                 }));
                 chat.set_machine(self.machine.clone(), cx);
+                chat.set_plugin_actions(super::plugins::composer_actions_of(&self.plugins), cx);
             });
             let focused = cx.subscribe_in(&chat, window, move |this, _, event: &ChatEvent, window, cx| match event {
                 ChatEvent::Focused => this.note_focus(id, cx),
@@ -68,6 +69,11 @@ impl Workspace {
                 }
                 ChatEvent::FamilyStop(pane) => this.interrupt_pane(*pane, cx),
                 ChatEvent::FamilyAnswer(pane, words) => this.reply_to(*pane, words, cx),
+                // A button that a plugin put in the footer: its command runs for this pane, and nothing is sent for the person.
+                ChatEvent::PluginAction { plugin, action } => {
+                    this.note_focus(id, cx);
+                    this.run_plugin_command_in(plugin, action, Some(id));
+                }
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

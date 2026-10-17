@@ -27,6 +27,8 @@ pub(super) const MORE: f32 = HEIGHT;
 const MODEL_LEAST: f32 = 96.0;
 /// What a width is let go over by, so that a sum of fractions that comes to the width does not tip a control out of its row.
 const EPS: f32 = 0.01;
+/// Where the buttons of plugins begin in the order of keeping: after any setting that an agent has (a place is a handful at most).
+const PLUGINS_LAST: usize = 64;
 
 /// A control of the bar. They are listed in the order that they stand in, from the left, so that the order of the type is the order of
 /// the bar; what is kept first when the room is short is another order (`keeping`).
@@ -40,6 +42,9 @@ pub(super) enum Slot {
     Mode,
     /// Any other setting, by its place among the agent's others.
     Other(usize),
+    /// A button that a plugin put here, by its place among the plugins' (`ChatView::set_plugin_actions`): the end of the left, after the
+    /// settings. It stands before the overflow, and not at the end of this list, because the order of the type is the order of the bar.
+    Plugin(usize),
     /// The overflow: where the controls that did not fit are, as a list.
     More,
     /// How full the context is.
@@ -60,7 +65,8 @@ impl Slot {
     }
 
     /// How early it is kept when the room is short, the first being 0: the send, the model with how much it thinks, the `+`, the mode,
-    /// the voice, the ring, and then the other settings in their own order (the sandbox, how it asks). What a person reaches for to say
+    /// the voice, the ring, and then the other settings in their own order (the sandbox, how it asks), and last the buttons of plugins
+    /// in their own order, so that a plugin never takes the room of what the bar had before it. What a person reaches for to say
     /// something stays longest; a setting that is read and not changed goes first. The overflow is not kept: it is there when
     /// something is not.
     fn keeping(self) -> usize {
@@ -74,6 +80,7 @@ impl Slot {
             Slot::Other(place) => 6 + place,
             // Never in the bar: where it would be kept makes no difference.
             Slot::Menu(place) => usize::MAX / 2 + place,
+            Slot::Plugin(place) => PLUGINS_LAST + place,
         }
     }
 }
@@ -387,6 +394,21 @@ fn attach_row(view: &WeakEntity<ChatView>) -> PopupMenuItem {
         })
 }
 
+/// A plugin's button as a row of the list, for a bar that has no room for it: the button's words and the plugin's name beside them.
+fn plugin_row(view: &WeakEntity<ChatView>, action: &ComposerAction) -> PopupMenuItem {
+    let (view, plugin, command) = (view.clone(), action.plugin.clone(), action.action.clone());
+    let words = SharedString::from(format!("{} \u{b7} {}", action.title, action.plugin_name));
+    let name = format!("chat-more-{}", action.probe.trim_start_matches("composer-"));
+    PopupMenuItem::element(move |_, _| {
+        let name = name.clone();
+        named(div().w_full().text_size(px(MENU_WORDS)).child(words.clone()), move || name.clone())
+    })
+    .on_click(move |_, _, cx| {
+        let (plugin, action) = (plugin.clone(), command.clone());
+        view.update(cx, |_, cx| cx.emit(ChatEvent::PluginAction { plugin, action })).ok();
+    })
+}
+
 /// The voice as a row of the list.
 fn voice_row() -> PopupMenuItem {
     PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child("Dictate"), || "chat-more-voice".to_string()))
@@ -402,7 +424,7 @@ impl ChatView {
         let view = cx.entity().downgrade();
         // A control that the bar leaves out is not drawn, and its box is not where it was: the names are made again by the ones drawn now.
         // (`render` does the same for the chips of the settings, `chat-setting-`, `chat-opt-` and `chat-model-`.)
-        for name in ["chat-attach", "chat-voice", "chat-usage", "chat-context-ring", "chat-more"] {
+        for name in ["chat-attach", "chat-voice", "chat-usage", "chat-context-ring", "chat-more", "composer-plugin-"] {
             forget_named(name);
         }
         let mut entries = Vec::new();
@@ -411,12 +433,36 @@ impl ChatView {
             entries.push(Entry::new(Slot::Attach, clip).listed(move |menu, _, _| menu.item(attach_row(&view))));
         }
         entries.extend(self.settings_row(cx).unwrap_or_default());
+        entries.extend(self.plugin_entries(cx));
         entries.extend(self.ring_entry(can_compact, cx));
         if let Some(voice) = voice {
             entries.push(Entry::new(Slot::Voice, voice).listed(move |menu, _, _| menu.item(voice_row())));
         }
         entries.push(Entry::new(Slot::Send, action));
         Bar::new(entries, self.behind.clone(), theme, cx).into_any_element()
+    }
+
+    /// The buttons that plugins put in the footer, each a control of the bar after the settings, a round button like the `+`, and each a
+    /// row of the overflow's list (the button's words with the plugin's name beside them) where it did not fit. A press tells the window,
+    /// which runs the plugin's command for this pane: nothing is typed or sent by it.
+    fn plugin_entries(&mut self, cx: &mut Context<Self>) -> Vec<Entry> {
+        let theme = self.theme;
+        let view = cx.entity().downgrade();
+        let mut entries = Vec::new();
+        for (place, action) in self.plugin_actions.iter().enumerate() {
+            let (plugin, command, name) = (action.plugin.clone(), action.action.clone(), action.probe.clone());
+            let button = named(
+                round_button(("chat-plugin", place), action.icon, theme, HEIGHT)
+                    .tooltip(widgets::tip_with(action.title.clone(), format!("Plugin \u{b7} {}", action.plugin_name), theme))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        cx.emit(ChatEvent::PluginAction { plugin: plugin.clone(), action: command.clone() });
+                    })),
+                move || name.clone(),
+            );
+            let (view, action) = (view.clone(), action.clone());
+            entries.push(Entry::new(Slot::Plugin(place), button.into_any_element()).listed(move |menu, _, _| menu.item(plugin_row(&view, &action))));
+        }
+        entries
     }
 
     /// The ring of the context as a control of the bar, with its menu for the list of the overflow: what the session has used of its
@@ -655,5 +701,78 @@ mod tests {
         let plan = plan(bar_in(860.0), &some);
         assert_eq!(plan.behind, vec![Slot::Menu(0), Slot::Menu(1)]);
         assert!(plan.shown().contains(&Slot::Other(2)));
+    }
+
+    /// The controls of `five_settings` and `count` buttons of plugins, round like the `+`.
+    fn with_plugins(count: usize) -> Vec<Item> {
+        let mut items = five_settings();
+        items.extend((0..count).map(|place| Item { slot: Slot::Plugin(place), width: HEIGHT }));
+        items
+    }
+
+    #[test]
+    fn a_button_of_a_plugin_stands_after_the_settings_before_the_overflow_and_the_ring() {
+        let plan = plan(bar_in(860.0), &with_plugins(1));
+        assert_eq!(plan.behind, vec![], "one more round button has room in 860 points");
+        assert_eq!(
+            plan.rows,
+            vec![vec![Slot::Attach, Slot::Model, Slot::Mode, Slot::Other(0), Slot::Other(1), Slot::Plugin(0), Slot::Ring, Slot::Voice, Slot::Send]],
+            "at the end of the left"
+        );
+        let mut slots = vec![Slot::Ring, Slot::Plugin(1), Slot::More, Slot::Other(5), Slot::Plugin(0), Slot::Mode];
+        slots.sort();
+        assert_eq!(
+            slots,
+            vec![Slot::Mode, Slot::Other(5), Slot::Plugin(0), Slot::Plugin(1), Slot::More, Slot::Ring],
+            "the settings, then the buttons of plugins in their own order, then the overflow that stands for what is behind it"
+        );
+    }
+
+    #[test]
+    fn the_buttons_of_plugins_are_the_last_to_be_kept_and_go_behind_the_overflow_before_anything_the_bar_had() {
+        // 764 points hold the bar and one button of a plugin and not two: both are behind the overflow, and the bar has all it had.
+        let two = plan(bar_in(860.0), &with_plugins(2));
+        assert_eq!(two.behind, vec![Slot::Plugin(0), Slot::Plugin(1)]);
+        assert_eq!(two.rows, vec![vec![Slot::Attach, Slot::Model, Slot::Mode, Slot::Other(0), Slot::Other(1), Slot::More, Slot::Ring, Slot::Voice, Slot::Send]]);
+        // At every width a button of a plugin stands only where nothing but buttons of plugins is behind the overflow, and the buttons
+        // that stand are the first of them.
+        let items = with_plugins(3);
+        for pane in 140..1000 {
+            let plan = plan(bar_in(pane as f32), &items);
+            let standing: Vec<Slot> = plan.shown().into_iter().filter(|slot| matches!(slot, Slot::Plugin(_))).collect();
+            if !standing.is_empty() {
+                assert!(plan.behind.iter().all(|slot| matches!(slot, Slot::Plugin(_))), "a button of a plugin stands while something else is behind the overflow, at {pane}: {plan:?}");
+            }
+            let want: Vec<Slot> = (0..standing.len()).map(Slot::Plugin).collect();
+            assert_eq!(standing, want, "the buttons that stand are the first of them, at {pane}");
+        }
+    }
+
+    #[test]
+    fn with_buttons_of_plugins_the_controls_of_the_bar_leave_in_the_same_order_and_none_stays_that_would_not_without_them() {
+        let (plain, with) = (five_settings(), with_plugins(2));
+        let had = |plan: &Plan| -> Vec<Slot> { plan.shown().into_iter().filter(|slot| !matches!(slot, Slot::More | Slot::Plugin(_))).collect() };
+        let order = [Slot::Send, Slot::Model, Slot::Attach, Slot::Mode, Slot::Voice, Slot::Ring, Slot::Other(0), Slot::Other(1)];
+        for pane in 140..1000 {
+            let (without, held) = (had(&plan(bar_in(pane as f32), &plain)), had(&plan(bar_in(pane as f32), &with)));
+            for slot in &held {
+                assert!(without.contains(slot), "{slot:?} stands beside buttons of plugins and not without them, at {pane}");
+            }
+            let kept: Vec<Slot> = order.iter().copied().filter(|slot| held.contains(slot)).collect();
+            assert_eq!(kept, order[..kept.len()].to_vec(), "what stands is the first of the order of keeping, with the buttons of plugins as well, at {pane}");
+        }
+    }
+
+    #[test]
+    fn a_button_behind_the_overflow_costs_the_room_of_the_overflow_so_the_last_setting_goes_too_where_the_bar_was_just_wide_enough() {
+        // The five settings, the ring, the voice and the send are 702 wide in all: nothing is behind the overflow, and so there is none.
+        assert_eq!(plan(702.0, &five_settings()).behind, vec![]);
+        // With a button of a plugin that has no room, the overflow is needed, and it takes the room of the last setting: that is as
+        // much as a button costs the bar, between 702 and 734 points of it, and the order in which the others leave does not change.
+        let plan = plan(702.0, &with_plugins(1));
+        assert_eq!(plan.behind, vec![Slot::Other(1), Slot::Plugin(0)]);
+        assert!(plan.shown().contains(&Slot::More));
+        // A bar that has room for the button has room for the whole of it: 702 and the button and its gap.
+        assert_eq!(super::plan(734.0, &with_plugins(1)).behind, vec![]);
     }
 }
