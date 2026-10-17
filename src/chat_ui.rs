@@ -4298,16 +4298,16 @@ impl ChatView {
         // that it is at work.
         let verb = working.doing.as_deref().map(doing_parts).filter(|(verb, _)| !verb.is_empty());
         let label = if widgets::moves() && verb.is_none() {
-            ShimmerText::new("Working").id("chat-working").duration(widgets::Dur::SHIMMER).font_weight(FontWeight::MEDIUM).into_any_element()
+            ShimmerText::new("Working").id("chat-working").duration(widgets::Dur::SHIMMER).spread(widgets::SHIMMER_SPREAD).font_weight(FontWeight::MEDIUM).into_any_element()
         } else {
             div().font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Working").into_any_element()
         };
         Some(
-            pill.child(widgets::spinner(12.0, theme.accent, "chat-working-spin"))
+            pill.child(widgets::dot_grid(12.0, theme.accent, "chat-working-spin"))
                 .child(label)
                 .when_some(verb, |this, (verb, rest)| {
                     let verb: AnyElement = if widgets::moves() {
-                        ShimmerText::new(verb.to_string()).id("chat-doing").duration(widgets::Dur::SHIMMER).into_any_element()
+                        ShimmerText::new(verb.to_string()).id("chat-doing").duration(widgets::Dur::SHIMMER).spread(widgets::SHIMMER_SPREAD).into_any_element()
                     } else {
                         SharedString::from(verb.to_string()).into_any_element()
                     };
@@ -9196,7 +9196,7 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
     let toggle = view.clone();
     let words = thought_words(thinking, took, turn::thought_title(text).as_deref());
     let label: AnyElement = if thinking && widgets::moves() {
-        ShimmerText::new(words).id(("thought-shimmer", ix)).duration(widgets::Dur::SHIMMER).into_any_element()
+        ShimmerText::new(words).id(("thought-shimmer", ix)).duration(widgets::Dur::SHIMMER).spread(widgets::SHIMMER_SPREAD).into_any_element()
     } else {
         SharedString::from(words).into_any_element()
     };
