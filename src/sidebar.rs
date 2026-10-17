@@ -60,6 +60,43 @@ pub fn top(vertical: bool, drawn: bool, front_listed: bool) -> Top {
     }
 }
 
+/// How tall the head of the Sessions section is: a row of the column's own height (the fold arrow, the word, the project, the
+/// search and the plus).
+pub const SECTION_HEAD: f32 = 36.0;
+/// The least the section is given while it is open and the tabs leave room for it: its head, three rows of its list and the
+/// gap under them.
+pub const SECTION_LEAST: f32 = SECTION_HEAD + 3.0 * 36.0 + 8.0;
+/// The most of the column the tabs take while the section is open, as a share of it.
+pub const TABS_SHARE: f32 = 0.6;
+/// The tabs are cut no lower than three rows of one line for the section's sake (when they want that many).
+pub const TABS_LEAST: f32 = 3.0 * 36.0;
+
+/// How the part of the column between the first row and the foot (`total` points) is shared by the list of the tabs and the
+/// Sessions section under it, as the heights of each. `tabs_want` is what the list would take to show all its rows. The two
+/// always add up to `total`.
+///
+/// Shut, the tabs have it all; folded, the section is its head. Open, the tabs take what they want, at most `TABS_SHARE` of the
+/// column, and the section the rest, which is never under `SECTION_LEAST`: the tabs give up the difference, but are not cut
+/// under three rows (or what they want, when that is less), and the section is cut instead. A column too small for both keeps
+/// the section's head: it says that the section is there and it is what folds it.
+pub fn split(total: f32, tabs_want: f32, open: bool, folded: bool) -> (f32, f32) {
+    let total = total.max(0.0);
+    if !open {
+        return (total, 0.0);
+    }
+    let head = SECTION_HEAD.min(total);
+    if folded {
+        return (total - head, head);
+    }
+    let want = tabs_want.max(0.0);
+    let mut tabs = want.min(total * TABS_SHARE);
+    if total - tabs < SECTION_LEAST {
+        let floor = want.min(TABS_LEAST).min(total);
+        tabs = (total - SECTION_LEAST).max(floor).min(total - head);
+    }
+    (tabs, total - tabs)
+}
+
 /// Whether the list has the row: all rows are listed, except that with `activity` only what is going on is.
 pub fn is_listed(row: &Row, activity: bool) -> bool {
     !activity || is_active(row)
@@ -598,6 +635,116 @@ mod tests {
                         assert!((drawn && front_listed) || at.front_in_bar, "nothing names the tab in front");
                     }
                 }
+            }
+        }
+    }
+
+    /// Two heights are the same to a hundredth of a point (three fifths of a column is not exact in f32).
+    fn is(got: (f32, f32), want: (f32, f32)) {
+        assert!((got.0 - want.0).abs() < 0.01 && (got.1 - want.1).abs() < 0.01, "{got:?} is not {want:?}");
+    }
+
+    /// One case of the split: what the column is, what the tabs want, and the two heights that are given.
+    fn shared(total: f32, tabs_want: f32, open: bool, folded: bool) -> (f32, f32) {
+        let (tabs, section) = split(total, tabs_want, open, folded);
+        assert!((tabs + section - total.max(0.0)).abs() < 0.001, "{total} {tabs_want}: {tabs} + {section} is not the column");
+        (tabs, section)
+    }
+
+    #[test]
+    fn with_the_sessions_shut_the_tabs_have_the_whole_column() {
+        is(shared(710.0, 317.0, false, false), (710.0, 0.0));
+        is(shared(710.0, 2000.0, false, false), (710.0, 0.0));
+        // Whether it was folded is nothing while it is shut.
+        is(shared(710.0, 317.0, false, true), (710.0, 0.0));
+        is(shared(0.0, 317.0, false, false), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_few_tabs_take_what_they_want_and_the_section_has_the_rest() {
+        // Five tabs of two projects in a window 800 high: 710 between the first row and the foot.
+        is(shared(710.0, 317.0, true, false), (317.0, 393.0));
+        // One tab alone.
+        is(shared(710.0, 52.0, true, false), (52.0, 658.0));
+        // No tab at all (the eye on, nothing going on): the section has it all.
+        is(shared(710.0, 0.0, true, false), (0.0, 710.0));
+    }
+
+    #[test]
+    fn many_tabs_are_held_to_three_fifths_of_the_column() {
+        is(shared(710.0, 2000.0, true, false), (426.0, 284.0));
+        is(shared(500.0, 1000.0, true, false), (300.0, 200.0));
+        // They want exactly their share: the same.
+        is(shared(500.0, 300.0, true, false), (300.0, 200.0));
+        // At the column where the section is just its least by that, nothing is moved.
+        is(shared(380.0, 1000.0, true, false), (228.0, SECTION_LEAST));
+        assert_eq!(SECTION_LEAST, 152.0);
+    }
+
+    #[test]
+    fn a_folded_section_is_its_head_and_the_tabs_have_the_rest() {
+        is(shared(710.0, 317.0, true, true), (674.0, SECTION_HEAD));
+        // However many tabs there are: the head is what the section is, and a list of tabs is not held to its share.
+        is(shared(710.0, 2000.0, true, true), (674.0, SECTION_HEAD));
+        is(shared(710.0, 0.0, true, true), (674.0, SECTION_HEAD));
+    }
+
+    #[test]
+    fn a_short_column_gives_the_section_its_least_out_of_the_tabs_share() {
+        // Three fifths of 360 would leave the section 144, which is under its least: the tabs give up the difference.
+        is(shared(360.0, 1000.0, true, false), (208.0, SECTION_LEAST));
+        // The tabs want less than that, so it has more than its least and nothing is cut.
+        is(shared(360.0, 150.0, true, false), (150.0, 210.0));
+    }
+
+    #[test]
+    fn the_tabs_are_not_cut_under_three_rows_for_the_section_and_the_section_is_cut_instead() {
+        // Its least would leave the tabs 88: they keep three rows (108) and the section is what is left.
+        is(shared(240.0, 355.0, true, false), (TABS_LEAST, 132.0));
+        // The tabs that want less than three rows keep what they want: the cut is the section's.
+        is(shared(200.0, 52.0, true, false), (52.0, 148.0));
+        assert!(shared(200.0, 52.0, true, false).1 < SECTION_LEAST);
+        assert_eq!(TABS_LEAST, 108.0);
+    }
+
+    #[test]
+    fn a_column_too_small_for_both_keeps_the_head_of_the_section_and_gives_the_tabs_the_rest() {
+        // It cannot be three rows of tabs and a head: the head, which says the section is there and folds it, stays.
+        is(shared(100.0, 200.0, true, false), (64.0, SECTION_HEAD));
+        is(shared(144.0, 200.0, true, false), (108.0, SECTION_HEAD));
+        // Less than a head: the section has all of it, as a folded one would.
+        is(shared(20.0, 100.0, true, true), (0.0, 20.0));
+        is(shared(20.0, 100.0, true, false), (0.0, 20.0));
+        // Nothing at all, whatever is asked, and a negative column is none.
+        for (open, folded) in [(false, false), (true, false), (true, true)] {
+            is(shared(0.0, 100.0, open, folded), (0.0, 0.0));
+            assert_eq!(split(-30.0, 100.0, open, folded), (0.0, 0.0));
+        }
+    }
+
+    #[test]
+    fn whatever_the_column_and_the_tabs_the_split_keeps_its_promises() {
+        for total in (0..1600).step_by(13).map(|n| n as f32) {
+            for want in (0..2400).step_by(37).map(|n| n as f32) {
+                let (tabs, section) = shared(total, want, true, false);
+                assert!(tabs >= 0.0 && section >= 0.0, "{total} {want}: {tabs} {section}");
+                // The section always has its head, if the column has room for one.
+                assert!(section >= SECTION_HEAD.min(total) - 0.001, "{total} {want}: the section is {section}");
+                // The tabs are never given more than they want.
+                assert!(tabs <= want + 0.001, "{total} {want}: the tabs have {tabs}");
+                // Where the column has room for both, the section has its least and the tabs three fifths at most, or three rows.
+                if total >= TABS_LEAST + SECTION_LEAST {
+                    assert!(section >= SECTION_LEAST - 0.001, "{total} {want}: the section is {section}");
+                    assert!(tabs <= (total * TABS_SHARE).max(TABS_LEAST) + 0.001, "{total} {want}: the tabs have {tabs}");
+                    // And the tabs are not made to give more than the section's least needs: none is wasted.
+                    if want <= total * TABS_SHARE && total - want >= SECTION_LEAST {
+                        assert_eq!(tabs, want, "{total} {want}");
+                    }
+                }
+                // Folded, it is its head whatever else; shut, it is nothing.
+                let (_, folded) = shared(total, want, true, true);
+                assert_eq!(folded, SECTION_HEAD.min(total), "{total} {want}");
+                assert_eq!(shared(total, want, false, false).1, 0.0, "{total} {want}");
             }
         }
     }
