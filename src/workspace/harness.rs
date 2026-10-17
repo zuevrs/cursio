@@ -457,6 +457,8 @@ impl Workspace {
                 .map(|(label, _, _, _, enabled)| (label, enabled))
                 // Then what is done to the pane itself: zoom, the moves.
                 .chain(self.move_rows(menu.pane, cx).into_iter().map(|(label, _, _, _, enabled)| (label, enabled)))
+                // And what it says of managers: a line that the server cannot take is there, and not now.
+                .chain(self.manager_lines(menu.pane, cx).into_iter().filter(|_| !menu.own_only).map(|line| (line.label, line.why_not.is_none())))
                 .map(|(label, enabled)| if enabled { label } else { format!("{label} (not now)") })
                 .collect();
             out.push_str(&format!("pane menu: open (pane {}): {}\n", menu.pane, items.join(", ")));

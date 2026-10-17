@@ -2830,6 +2830,13 @@ impl Server {
         if pane.parent() == Some(parent) {
             return Ok(());
         }
+        // The manager it leaves keeps no word of it: the last of them (a "waiting for you") would stand as the pane's state in a feed that
+        // can no longer answer it, and what the pane says after goes to its new parent.
+        if let Some(old) = pane.parent()
+            && let Some(ring) = lock(&self.feeds).get_mut(&old)
+        {
+            ring.forget(id);
+        }
         *lock(&pane.parent_pane) = Some(parent);
         self.tell_everyone(&Reply::Parent { pane: id, parent: Some(parent) });
         Ok(())
@@ -2843,6 +2850,10 @@ impl Server {
     /// Keeps what happened to the pane `child` in the feed of `parent`, and, when `parent` is marked as a manager, tells the windows that
     /// asked for a feed the new line. Nothing is told for what is no news (the same word twice).
     fn note_feed(&self, parent: u32, child: u32, name: &str, kind: FeedKind, took: Option<Duration>, said: Option<&str>) {
+        // A pane whose parent was closed has nobody to report to: no ring is made for a pane that is not there (it would never be freed).
+        if self.pane(parent).is_none() {
+            return;
+        }
         let line = lock(&self.feeds).entry(parent).or_default().note(Instant::now(), child, name, kind, took, said);
         let Some(line) = line else { return };
         if self.pane(parent).is_some_and(|pane| pane.is_manager()) {
@@ -2860,7 +2871,9 @@ impl Server {
     fn feed_state(&self, parent: u32, child: u32, name: &str, state: AgentState, took: Duration, said: Option<&str>) {
         let kind = match state {
             AgentState::Working => {
-                lock(&self.feeds).entry(parent).or_default().working(child);
+                if self.pane(parent).is_some() {
+                    lock(&self.feeds).entry(parent).or_default().working(child);
+                }
                 return;
             }
             AgentState::Waiting => FeedKind::Waiting,
@@ -3534,6 +3547,7 @@ impl Server {
             chat_tokens: true,
             parent_panes: self.parent_panes_list(),
             plugins: true,
+            manager: true,
         });
         lock(&self.clients).push(client.clone());
         std::thread::Builder::new()
@@ -7179,6 +7193,154 @@ sleep 6
         assert_eq!(server.adopt(192, 190, &settings(2, 2)), Ok(()));
         assert!(other.wait_for(within, |reply| matches!(reply, Reply::Parent { pane: 192, parent: Some(190) }).then_some(())).is_some());
         assert_eq!(server.pane(192).and_then(|pane| pane.parent()), Some(190));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What a test of the feed does to a status: `quiet` says it to the server and is answered.
+    fn said_by(window: &mut Window, pane: u32, state: AgentState, message: Option<&str>) {
+        window.send(&Request::Status {
+            pane,
+            state: Some(state),
+            agent: Some("claude".into()),
+            message: message.map(str::to_string),
+            task: None,
+            activity: None,
+            subagent: None,
+            session: None,
+            act: None,
+        });
+        assert!(window.wait_for(Duration::from_secs(5), |reply| matches!(reply, Reply::Ok).then_some(())).is_some(), "the status of {pane} is answered");
+    }
+
+    /// A pane of `server` that an agent runs in, begun by `parent_pane` (without a pseudo-terminal).
+    fn agent_in(server: &Server, pane: u32, parent_pane: Option<u32>) -> Arc<Pane> {
+        let Request::Spawn(spec) = spawn(pane, Some("claude\r")) else { unreachable!() };
+        seated_without_pty(server, &Spawn { parent_pane, ..spec }).0
+    }
+
+    /// The settings of the computer as a test wants them: what `orchestration` says, and the rest as it is by default.
+    fn caps(max_depth: u32, max_children: u32) -> config::Config {
+        config::Config { orchestration: config::OrchestrationConfig { enabled: true, max_depth, max_children }, ..config::Config::default() }
+    }
+
+    #[test]
+    fn a_pane_put_under_another_manager_leaves_the_feed_it_was_in_and_speaks_in_the_feed_of_the_new_one() {
+        use crate::wire::FeedKind;
+        let dir = folder("adopt-moves");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        let (_old, _new) = (agent_in(&server, 210, None), agent_in(&server, 211, None));
+        let child = agent_in(&server, 212, Some(210));
+        let (within, brief) = (Duration::from_secs(5), Duration::from_millis(300));
+        let (mut watching, mut quiet) = (Window::open(&path), Window::open(&path));
+        for lead in [210, 211] {
+            watching.send(&Request::Manager { pane: lead, on: true });
+            assert!(watching.wait_for(within, |reply| matches!(reply, Reply::Manager { pane, on: true } if *pane == lead).then_some(())).is_some());
+        }
+        let kinds = |pane: u32| server.feed_of(pane).iter().map(|event| (event.pane, event.kind)).collect::<Vec<_>>();
+        // 212 began under 210 and asked a question there.
+        server.note_feed(210, 212, "builder", FeedKind::Started, None, None);
+        said_by(&mut quiet, 212, AgentState::Waiting, Some("Run the tests?"));
+        assert_eq!(kinds(210), [(212, FeedKind::Waiting), (212, FeedKind::Started)]);
+
+        // Put under 211: it moves. What 210's feed said of it goes (the last word was "waiting for you", which 210 can no longer answer),
+        // and 211's feed has nothing made up for what happened before.
+        assert_eq!(server.adopt(212, 211, &caps(1, 6)), Ok(()));
+        assert_eq!(server.pane(212).and_then(|pane| pane.parent()), Some(211));
+        assert!(kinds(210).is_empty(), "{:?}", kinds(210));
+        assert!(kinds(211).is_empty(), "{:?}", kinds(211));
+        let listed = server.infos();
+        assert_eq!(listed.iter().find(|info| info.id == 210).map(|info| info.children.clone()), Some(Vec::new()));
+        assert_eq!(listed.iter().find(|info| info.id == 211).map(|info| info.children.clone()), Some(vec![212]));
+
+        // What it does now is the new manager's: a line in its feed, told to the window that asked, and nothing in the old one.
+        watching.send(&Request::Feed { pane: 211 });
+        assert!(watching.wait_for(within, |reply| matches!(reply, Reply::Feed { pane: 211, events } if events.is_empty()).then_some(())).is_some());
+        said_by(&mut quiet, 212, AgentState::Working, None);
+        lock(&child.inner).turn_started_at = Instant::now() - Duration::from_secs(90);
+        said_by(&mut quiet, 212, AgentState::Done, Some("All green"));
+        let line = watching.wait_for(within, |reply| match reply {
+            Reply::Feed { pane: 211, events } if events.len() == 1 => Some(events[0].clone()),
+            _ => None,
+        });
+        let line = line.expect("what the pane did after it moved is a line in the feed of the new manager");
+        assert_eq!((line.pane, line.kind, line.took, line.said.as_deref()), (212, FeedKind::Finished, Some(90), Some("All green")));
+        assert!(kinds(210).is_empty(), "{:?}", kinds(210));
+
+        // Put back, it asks at once (no work in between): that is a line in the feed of 210, and not "the same word twice" from before.
+        assert_eq!(server.adopt(212, 210, &caps(1, 6)), Ok(()));
+        assert!(kinds(211).is_empty(), "{:?}", kinds(211));
+        said_by(&mut quiet, 212, AgentState::Waiting, Some("Run the tests?"));
+        assert_eq!(kinds(210), [(212, FeedKind::Waiting)]);
+        assert!(watching.wait_for(brief, |reply| matches!(reply, Reply::Feed { pane: 211, .. }).then_some(())).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_pane_that_has_a_parent_is_not_moved_over_the_children_of_the_settings_and_the_feed_it_is_in_stays_as_it_was() {
+        use crate::wire::FeedKind;
+        let dir = folder("adopt-capped");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        // 213 leads 215 and 214 leads 216; the setting lets a lead have one pane under it.
+        let _leads = (agent_in(&server, 213, None), agent_in(&server, 214, None));
+        let _kids = (agent_in(&server, 215, Some(213)), agent_in(&server, 216, Some(214)));
+        let (within, brief) = (Duration::from_secs(5), Duration::from_millis(300));
+        let mut asking = Window::open(&path);
+        asking.send(&Request::Manager { pane: 213, on: true });
+        assert!(asking.wait_for(within, |reply| matches!(reply, Reply::Manager { pane: 213, on: true }).then_some(())).is_some());
+        server.note_feed(213, 215, "builder", FeedKind::Started, None, None);
+        let kinds = |pane: u32| server.feed_of(pane).iter().map(|event| (event.pane, event.kind)).collect::<Vec<_>>();
+
+        let said = server.adopt(215, 214, &caps(1, 1)).unwrap_err();
+        assert!(said.starts_with("refused:") && said.contains("pane 214 already started 1 agents") && said.contains("`orchestration.max_children`"), "{said}");
+        // Nothing moved: it is under 213 as it was, nobody was told it had a new parent, and neither feed changed.
+        assert_eq!(server.pane(215).and_then(|pane| pane.parent()), Some(213));
+        assert_eq!(kinds(213), [(215, FeedKind::Started)]);
+        assert!(kinds(214).is_empty());
+        let listed = server.infos();
+        assert_eq!(listed.iter().find(|info| info.id == 213).map(|info| info.children.clone()), Some(vec![215]));
+        assert_eq!(listed.iter().find(|info| info.id == 214).map(|info| info.children.clone()), Some(vec![216]));
+        assert!(asking.wait_for(brief, |reply| matches!(reply, Reply::Parent { .. }).then_some(())).is_none());
+        // One more place in the setting, and the same request goes through.
+        assert_eq!(server.adopt(215, 214, &caps(1, 2)), Ok(()));
+        assert_eq!(server.pane(215).and_then(|pane| pane.parent()), Some(214));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_child_that_is_closed_leaves_its_ended_line_and_a_child_of_a_closed_parent_makes_no_ring_for_it() {
+        use crate::wire::FeedKind;
+        let dir = folder("feed-closed");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        let _lead = agent_in(&server, 217, None);
+        let (_first, _second) = (agent_in(&server, 218, Some(217)), agent_in(&server, 219, Some(217)));
+        let (within, brief) = (Duration::from_secs(5), Duration::from_millis(300));
+        let (mut watching, mut quiet) = (Window::open(&path), Window::open(&path));
+        watching.send(&Request::Manager { pane: 217, on: true });
+        assert!(watching.wait_for(within, |reply| matches!(reply, Reply::Manager { pane: 217, on: true }).then_some(())).is_some());
+        watching.send(&Request::Feed { pane: 217 });
+        assert!(watching.wait_for(within, |reply| matches!(reply, Reply::Feed { pane: 217, events } if events.is_empty()).then_some(())).is_some());
+
+        // A child is closed while the feed is open: the line that says it ended is told, and stays when the pane is gone.
+        assert!(server.close_one(218));
+        let ended = watching.wait_for(within, |reply| match reply {
+            Reply::Feed { pane: 217, events } if events.len() == 1 => Some(events[0].clone()),
+            _ => None,
+        });
+        assert_eq!(ended.map(|line| (line.pane, line.kind)), Some((218, FeedKind::Ended)));
+        assert!(server.pane(218).is_none());
+        assert_eq!(server.feed_of(217).iter().map(|event| (event.pane, event.kind)).collect::<Vec<_>>(), [(218, FeedKind::Ended)]);
+
+        // The parent is closed: its ring goes with it, and the child that is left goes on working, asking, finishing and ending without
+        // one being made for a pane that is not there (nothing would ever free it) and without a word to anyone.
+        assert!(server.close_one(217));
+        assert!(lock(&server.feeds).get(&217).is_none());
+        said_by(&mut quiet, 219, AgentState::Working, None);
+        said_by(&mut quiet, 219, AgentState::Waiting, Some("Run the tests?"));
+        said_by(&mut quiet, 219, AgentState::Done, Some("All green"));
+        assert!(server.close_one(219));
+        assert!(lock(&server.feeds).get(&217).is_none(), "a ring for a pane that is gone");
+        assert!(lock(&server.feeds).is_empty());
+        assert!(watching.wait_for(brief, |reply| matches!(reply, Reply::Feed { .. }).then_some(())).is_none(), "nothing is told of a manager that is gone");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

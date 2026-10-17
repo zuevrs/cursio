@@ -104,6 +104,14 @@ impl Ring {
         Some(told)
     }
 
+    /// A pane that is not one of the panes this ring is about any more (the person put it under another manager): its lines go, and what
+    /// stood for it, so that what it says if it ever comes back is news. What the feed said of it was true then, but it would stand here
+    /// as the last word on a pane that is somebody else's now (a "waiting for you" that nobody in this feed can answer).
+    pub fn forget(&mut self, pane: u32) {
+        self.kept.retain(|entry| entry.pane != pane);
+        self.standing.remove(&pane);
+    }
+
     /// What is kept, newest first, with how long ago each line was at `now`.
     pub fn events(&self, now: Instant) -> Vec<FeedEvent> {
         self.kept.iter().rev().map(|entry| entry.event(now)).collect()
@@ -687,6 +695,24 @@ mod tests {
         let kinds: Vec<FeedKind> = ring.events(at(base, 501)).iter().map(|event| event.kind).collect();
         assert_eq!(kinds, [FeedKind::Ended, FeedKind::Finished, FeedKind::Finished, FeedKind::Waiting, FeedKind::Started]);
         assert_eq!(ring.events(at(base, 501))[0].name, "builder");
+    }
+
+    #[test]
+    fn a_pane_that_goes_to_another_manager_leaves_no_word_in_the_ring_and_is_news_if_it_comes_back() {
+        let base = Instant::now();
+        let mut ring = Ring::default();
+        ring.note(at(base, 0), 7, "builder", FeedKind::Started, None, None).expect("started");
+        ring.note(at(base, 1), 8, "reviewer", FeedKind::Started, None, None).expect("started");
+        ring.note(at(base, 10), 7, "builder", FeedKind::Waiting, None, Some("Run the tests?")).expect("asked");
+        ring.forget(7);
+        // Nothing of the pane stays, and what is of the others does, in its order.
+        let left = ring.events(at(base, 20));
+        assert_eq!(left.iter().map(|event| (event.pane, event.kind)).collect::<Vec<_>>(), [(8, FeedKind::Started)]);
+        // It went on waiting over there; when it is back it asks the same thing, and that is a line, not "the same word twice".
+        assert!(ring.note(at(base, 30), 7, "builder", FeedKind::Waiting, None, Some("Run the tests?")).is_some());
+        // A pane that was never in it is no matter, and the numbers go on.
+        ring.forget(99);
+        assert_eq!(ring.events(at(base, 31)).iter().map(|event| event.n).collect::<Vec<_>>(), [4, 2]);
     }
 
     #[test]
