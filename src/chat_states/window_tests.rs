@@ -31,6 +31,7 @@ fn model(name: &str) -> Event {
             category: "model".into(),
             current: "m".into(),
             choices: vec![Choose { value: "m".into(), name: name.into(), note: String::new(), group: String::new() }],
+            note: String::new(),
         }],
     }
 }

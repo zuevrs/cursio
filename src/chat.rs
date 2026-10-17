@@ -175,6 +175,10 @@ pub struct Setting {
     /// The value that is chosen now.
     pub current: String,
     pub choices: Vec<Choose>,
+    /// What the option is for, in the agent's words (its `description`): its menu says it once, at its head. The values of an
+    /// option that is a plain on/off carry no note of their own.
+    #[serde(default)]
+    pub note: String,
 }
 
 impl Setting {
@@ -1956,6 +1960,7 @@ mod tests {
                     category: "model".into(),
                     current: "a".into(),
                     choices: vec![Choose { value: "a".into(), name: "A".into(), note: String::new(), group: String::new() }],
+                    note: String::new(),
                 }],
             },
             Event::Ask {

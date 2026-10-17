@@ -399,6 +399,7 @@ fn setting(id: &str, name: &str, category: &str, current: &str, shown: &str) -> 
         category: category.into(),
         current: current.into(),
         choices: vec![chat::Choose { value: current.into(), name: shown.into(), note: String::new(), group: String::new() }],
+        note: String::new(),
     }
 }
 
@@ -1604,6 +1605,7 @@ fn dashed_context_suggestion_pills_attach_file_and_insert_error_and_working_spin
                 category: "mode".into(),
                 current: "plan".into(),
                 choices: vec![choose("default", "Default"), choose("plan", "Plan Mode"), choose("auto", "Auto")],
+                note: String::new(),
             }],
         },
         Event::User { text: "Check chat_ui".into(), queued: false, files: Vec::new() },
@@ -2891,6 +2893,7 @@ fn the_model_menu_lists_its_models_and_has_no_rows_to_switch_agent(cx: &mut Test
             chat::Choose { value: "sonnet".into(), name: "Claude Sonnet".into(), note: String::new(), group: String::new() },
             chat::Choose { value: "opus".into(), name: "Claude Opus".into(), note: String::new(), group: String::new() },
         ],
+        note: String::new(),
     };
     let (_guard, handle, _terminal, _view) = chat_window(
         cx,
@@ -4360,6 +4363,7 @@ fn models_of(list: &[(&str, &str, &str, &str)], current: &str) -> chat::Setting 
             .iter()
             .map(|(group, value, name, note)| chat::Choose { value: (*value).into(), name: (*name).into(), note: (*note).into(), group: (*group).into() })
             .collect(),
+        note: String::new(),
     }
 }
 
@@ -4369,7 +4373,7 @@ fn levels_of(current: &str) -> chat::Setting {
         .iter()
         .map(|level| chat::Choose { value: (*level).into(), name: level.to_uppercase()[..1].to_string() + &level[1..], note: String::new(), group: String::new() })
         .collect();
-    chat::Setting { id: "effort".into(), name: "Effort".into(), category: "thought_level".into(), current: current.into(), choices }
+    chat::Setting { id: "effort".into(), name: "Effort".into(), category: "thought_level".into(), current: current.into(), choices, note: String::new() }
 }
 
 /// The thirty models of a gateway, in groups, as the stand-in of the scripts lists them (`FAKE_MODELS=30`): a few say what they are for.
@@ -5122,6 +5126,62 @@ fn a_drag_along_a_note_selects_its_words_and_brings_no_bar(cx: &mut TestAppConte
     .unwrap();
 }
 
+// ---- the footer of Codex 2.2.2, one family of chips (chat_footer_codex)
+
+#[gpui_kit::test]
+fn codex_2_2_2_has_its_model_and_its_mode_in_the_bar_and_what_is_as_it_is_by_default_only_behind_the_three_dots(cx: &mut TestAppContext) {
+    use crate::chat_options::fixtures;
+    let items = fixtures::learned(&fixtures::codex_new());
+    let said = vec![Event::Settings { items }, Event::User { text: "split the parser".into(), queued: false, files: Vec::new() }];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        let shut = drawn_at(window, cx, 860.0);
+        // The model, and the mode that edits without asking with its quiet marker, and the three dots for what is as it is by default.
+        for name in ["chat-setting-model", "chat-setting-mode", "chat-opt-mode-mark", "chat-more"] {
+            assert!(shut.contains_key(name), "{name} is in the bar: {:?}", names_with(&shut, "chat-"));
+        }
+        for name in ["chat-setting-collaboration_mode", "chat-setting-fast-mode", "chat-opt-fast-mode-mark"] {
+            assert!(!shut.contains_key(name), "{name} is as it is by default and not in the bar: {:?}", names_with(&shut, "chat-"));
+        }
+        let (model, mode, mark) = (shut["chat-setting-model"], shut["chat-setting-mode"], shut["chat-opt-mode-mark"]);
+        assert_eq!((model.3, mode.3), (slots::HEIGHT, slots::HEIGHT), "the chips are one height");
+        assert!((mark.2 - 6.0).abs() < 0.5 && (mark.3 - 6.0).abs() < 0.5, "the marker is a small dot: {mark:?}");
+        assert!(mark.0 >= mode.0 && mark.0 + mark.2 <= mode.0 + mode.2, "and it is in the chip of the mode: {mark:?} {mode:?}");
+
+        // The three dots list what is not in the bar, each as its own menu in the order of the agent: a choice with its words once at its head,
+        // and Fast mode as one row that is a switch, with what it is for said under its name once.
+        click_on(window, cx, "chat-more");
+        let open = drawn_again(window, cx);
+        for row in ["chat-setting-collaboration_mode-default", "chat-setting-collaboration_mode-plan", "chat-setting-fast-mode-switch"] {
+            assert!(open.contains_key(row), "{row} is in the list: {:?}", names_with(&open, "chat-"));
+        }
+        assert!(
+            !open.contains_key("chat-setting-fast-mode-true") && !open.contains_key("chat-setting-fast-mode-false"),
+            "a switch is one row: there is no On and no Off: {:?}",
+            names_with(&open, "chat-")
+        );
+        assert_eq!(names_with(&open, "chat-menu-fast-mode-switch-note"), ["chat-menu-fast-mode-switch-note"], "what Fast mode is for is said once");
+        assert!(open.contains_key("chat-menu-collaboration_mode-note"), "and what the collaboration mode is for, once, under its name");
+        let (collaboration, fast) = (open["chat-setting-collaboration_mode-default"], open["chat-setting-fast-mode-switch"]);
+        assert!(collaboration.1 < fast.1, "in the order of the agent, the collaboration mode first: {collaboration:?} {fast:?}");
+        window.press("escape", cx);
+
+        // Fast mode turned on: it is in the bar, a short word with the marker, and the other is still not.
+        let mut on = fixtures::learned(&fixtures::codex_new());
+        on.iter_mut().find(|setting| setting.id == "fast-mode").unwrap().current = "true".into();
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: on }], cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        let lit = drawn_again(window, cx);
+        assert!(lit.contains_key("chat-setting-fast-mode") && lit.contains_key("chat-opt-fast-mode-mark"), "Fast mode is on: {:?}", names_with(&lit, "chat-"));
+        assert!(!lit.contains_key("chat-setting-collaboration_mode"), "the collaboration mode is not: {:?}", names_with(&lit, "chat-"));
+        let (fast, mode) = (lit["chat-setting-fast-mode"], lit["chat-setting-mode"]);
+        assert_eq!((fast.3, fast.1), (mode.3, mode.1), "it is a chip like the mode: as high, on the same row");
+        assert!(fast.0 > mode.0 + mode.2, "after the mode, in the order of the agent: {fast:?} {mode:?}");
+        assert!(fast.2 < 100.0, "a short word and not `Fast mode: On`: {fast:?}");
+    })
+    .unwrap();
+}
+
 /// A drag that begins in a note and is let go over the answer under it takes the words of both, the note's first: the notes are rows of
 /// the list like the others, and the selection goes over the rows in the order that they stand in. The bar is the answer's, where the
 /// drag was let go, and it holds all that was selected.
@@ -5151,6 +5211,50 @@ fn a_drag_from_a_note_down_over_the_answer_takes_the_words_of_both_in_order(cx: 
         let words = view.read(cx).picked.as_ref().map(|picked| picked.text.clone()).expect("the bar is up over the answer, where the drag was let go");
         let (first, second) = (words.find("not a git repository"), words.find("The answer"));
         assert!(first.is_some() && second.is_some() && first < second, "the note's words and then the answer's, in order: {words:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_suggestion_is_a_quiet_one_line_chip_with_a_cross_that_turns_it_away_and_changes_nothing_else(cx: &mut TestAppContext) {
+    // A command of many lines that failed, as a heredoc is, and a file that was read: what the field offers to add.
+    let heredoc = "python3 - <<'PY'\nimport os\nprint(os.getcwd())\nPY";
+    let said = vec![
+        Event::Hello { who: "Codex".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-quiet".into()) },
+        Event::User { text: "Check it".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::ToolBegan { id: "t-read".into(), title: "Read src/chat_ui.rs".into(), kind: "read".into(), parent: None, agent: None, args: None },
+        Event::ToolEnded { id: "t-read".into(), title: "Read src/chat_ui.rs".into(), ok: true, details: vec![Detail::File("src/chat_ui.rs".into())], stopped: false },
+        Event::ToolBegan { id: "t-exec".into(), title: heredoc.into(), kind: "execute".into(), parent: None, agent: None, args: None },
+        Event::ToolEnded { id: "t-exec".into(), title: heredoc.into(), ok: false, details: vec![Detail::Exit(1)], stopped: false },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        let seen = drawn_at(window, cx, 860.0);
+        let chip = *seen.get("chat-suggest-error").unwrap_or_else(|| panic!("the failed command is offered: {:?}", names_with(&seen, "chat-")));
+        // One line: the chip is as high as a pill is, and the command in it is a line of its words, not the lines of a heredoc.
+        assert!((chip.3 - PILL).abs() <= 0.5, "the chip is {} high, not {PILL}: {chip:?}", chip.3);
+        let command = seen["chat-suggest-error-command"];
+        assert!(command.3 < 20.0, "the command is one line, not {} high: {command:?}", command.3);
+        assert!(chip.2 <= SUGGESTION_MAX + 0.5, "and the chip is no wider than a chip is: {chip:?}");
+        // The cross is at the end of the chip, in it, and as high as it.
+        let cross = seen["chat-suggest-error-dismiss"];
+        assert!(cross.0 > chip.0 + chip.2 / 2.0 && cross.0 + cross.2 <= chip.0 + chip.2 + 0.5, "the cross is at the end of the chip: {cross:?} {chip:?}");
+        assert!((cross.3 - PILL).abs() <= 0.5, "{cross:?}");
+        assert!(seen.contains_key("chat-suggest-file-0") && seen.contains_key("chat-suggest-file-0-dismiss"), "the file has its chip and its cross: {:?}", names_with(&seen, "chat-suggest"));
+
+        // The cross turns the failed command away: no chip, nothing added to the draft, and the file's chip is as it was.
+        click_on(window, cx, "chat-suggest-error-dismiss");
+        let after = drawn_again(window, cx);
+        assert!(!after.contains_key("chat-suggest-error") && !after.contains_key("chat-suggest-error-dismiss"), "the chip is gone: {:?}", names_with(&after, "chat-suggest"));
+        assert_eq!(view.read(cx).draft(cx), "", "a cross adds nothing to the draft");
+        assert!(after.contains_key("chat-suggest-file-0"), "and takes only what it is the cross of: {:?}", names_with(&after, "chat-suggest"));
+
+        // And the file's cross turns the file away without attaching it.
+        click_on(window, cx, "chat-suggest-file-0-dismiss");
+        let last = drawn_again(window, cx);
+        assert!(!last.contains_key("chat-suggest-file-0"), "{:?}", names_with(&last, "chat-suggest"));
+        assert!(view.read(cx).attached().is_empty(), "a cross does not attach the file");
     })
     .unwrap();
 }

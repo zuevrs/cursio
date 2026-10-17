@@ -554,6 +554,7 @@ impl Engine {
                             category: "mode".into(),
                             current: current.to_string(),
                             choices,
+                            note: String::new(),
                         },
                     );
                     older.push(("mode".to_string(), "session/set_mode"));
@@ -579,6 +580,7 @@ impl Engine {
                         category: "model".into(),
                         current: current.to_string(),
                         choices,
+                        note: String::new(),
                     });
                     older.push(("model".to_string(), "session/set_model"));
                 }
