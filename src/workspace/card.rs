@@ -1840,6 +1840,7 @@ impl Workspace {
         let tab_id = tab.map(|tab| tab.id);
         let named = tab.and_then(|tab| tabs::non_empty(tab.name.as_deref()).map(str::to_string));
         let title = running_title(named.as_deref(), agent);
+        let drag_label = SharedString::from(title.clone());
         let field = tab_id.and_then(|id| self.naming_field(&NameFor::Tab(id), cx));
         let naming = field.is_some();
         let group: SharedString = format!("running-row-{ix}").into();
@@ -1891,6 +1892,8 @@ impl Workspace {
             Some(second) => row.child(self.family_cell(words, slot, second)),
             None => row.child(words).child(slot),
         };
+        // The row carries its agent, and the row of a manager takes what is dropped on it: an agent goes under it.
+        let row = if naming { row } else { self.family_drag(row, pane, drag_label, cx) };
         let shown = probe::named(
             row.when(in_family && !naming, |row| {
                 row.on_mouse_down(

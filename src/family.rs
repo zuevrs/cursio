@@ -262,6 +262,20 @@ pub fn ways_from(front: u32, panes: &[u32], parent_of: impl Fn(u32) -> Option<u3
     (up, down)
 }
 
+/// Whether `pane` is under `head` in the family as the window has it: `head` began it, or began one that began it, and so on up. A pane is
+/// not under itself. `parent_of` may be wrong or say a circle (two panes that each say the other began it): the walk is cut short.
+pub fn is_under(pane: u32, head: u32, parent_of: impl Fn(u32) -> Option<u32>) -> bool {
+    let mut at = pane;
+    for _ in 0..64 {
+        match parent_of(at) {
+            Some(parent) if parent == head && parent != pane => return true,
+            Some(parent) if parent != at => at = parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// The number that follows `label` in a refusal of the server (`max_depth = 1`, `already started 6 agents`), if any.
 fn number_after(message: &str, label: &str) -> Option<u32> {
     let rest = message.split(label).nth(1)?;
@@ -513,6 +527,26 @@ mod tests {
         assert_eq!(kid_line(Some("builder"), Some("  ")).as_deref(), Some("via builder"));
         assert_eq!(kid_line(None, None), None);
         assert_eq!(kid_line(None, Some("")), None);
+    }
+
+    #[test]
+    fn a_pane_is_under_the_panes_that_began_it_and_the_ones_that_began_those_and_never_under_itself() {
+        let parents = |pane: u32| match pane {
+            11 | 12 => Some(1),
+            21 => Some(11),
+            // Two panes that say each other began them, and a pane that says it began itself.
+            31 => Some(32),
+            32 => Some(31),
+            41 => Some(41),
+            _ => None,
+        };
+        assert!(is_under(11, 1, parents) && is_under(21, 11, parents) && is_under(21, 1, parents));
+        assert!(!is_under(1, 11, parents) && !is_under(12, 11, parents) && !is_under(21, 12, parents));
+        assert!(!is_under(1, 1, parents) && !is_under(99, 1, parents));
+        assert!(!is_under(41, 41, parents) && !is_under(41, 1, parents));
+        // A circle in what the window was told ends the walk; it does not go round for ever.
+        assert!(is_under(31, 32, parents));
+        assert!(!is_under(31, 1, parents) && !is_under(32, 1, parents));
     }
 
     #[test]

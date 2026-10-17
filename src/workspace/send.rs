@@ -7,7 +7,7 @@ impl Workspace {
     /// keyboard is in first when it is one, then those in the same tab as they
     /// stand, then those in other tabs: the one that asks something of the
     /// user before the one that was lately at something.
-    fn agent_choices(&self, cx: &gpui_kit::App) -> Vec<Recipient> {
+    pub(super) fn agent_choices(&self, cx: &gpui_kit::App) -> Vec<Recipient> {
         let Some(tab) = self.tabs.get(self.active) else {
             return Vec::new();
         };
@@ -210,6 +210,11 @@ impl Workspace {
                 let base = self.current_directory(cx).unwrap_or_default();
                 files::mention(path, &base, true)
             }
+            // No words for a line: `pane` is the manager that the agent in `child` is put under.
+            Send::Adopt(child) => {
+                self.adopt_under(*child, pane, cx);
+                return;
+            }
         };
         // Lines that are not kept as one paste would run there as commands.
         if text.contains('\n') && !self.keeps_pastes(pane, cx) {
@@ -350,7 +355,7 @@ impl Workspace {
 
     /// Opens the list of agents that something is to be sent to one of, with
     /// the keyboard in it.
-    fn open_pick(&mut self, send: Send, choices: Vec<Recipient>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_pick(&mut self, send: Send, choices: Vec<Recipient>, window: &mut Window, cx: &mut Context<Self>) {
         let size = crate::scale::viewport(window);
         let at = (f32::from(size.width) / 2.0 - 140.0, f32::from(size.height) * 0.26);
         self.pick = Some(AgentPick { send, choices, cursor: 0, at });

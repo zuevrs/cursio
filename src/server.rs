@@ -401,6 +401,47 @@ pub(crate) fn check_orchestration_caps(
     Ok(())
 }
 
+/// Checks that the person may put the pane `pane` under the pane `parent` after the fact (`Request::Adopt`). The guards are those of a
+/// start (`check_orchestration_caps`), with the sentences that name the setting: how deep the family may go, counting the panes that
+/// are under `pane` already, and how many live panes `parent` may have. A start cannot meet the one guard that is added: a pane cannot go
+/// under itself, nor under a pane that it started (that would be a circle). The switch `orchestration.enabled` is not asked: it says
+/// whether agents may start agents, and this is the person's own doing. A pane that is under `parent` already is no change, and is
+/// never refused.
+pub(crate) fn check_adoption(config: &config::OrchestrationConfig, relations: &[Relation], pane: u32, parent: u32) -> Result<(), String> {
+    if pane == parent {
+        return Err("refused: a pane cannot go under itself".to_string());
+    }
+    let (Some(this), Some(_)) = (relations.iter().find(|rel| rel.id == pane), relations.iter().find(|rel| rel.id == parent)) else {
+        return Err("no such pane".to_string());
+    };
+    if this.parent == Some(parent) {
+        return Ok(());
+    }
+    let pairs: Vec<(u32, Option<u32>)> = relations.iter().map(|rel| (rel.id, rel.parent)).collect();
+    let below = wire::subtree_panes(pane, &pairs);
+    if below.contains(&parent) {
+        return Err(format!("refused: pane {parent} is under pane {pane} already; a pane cannot go under one that it began"));
+    }
+    // Where each pane of the family that moves would stand, counted as a start counts: by the agents above it.
+    let moved: Vec<Relation> =
+        relations.iter().map(|rel| if rel.id == pane { Relation { parent: Some(parent), ..rel.clone() } } else { rel.clone() }).collect();
+    let deepest = below.iter().map(|id| agent_depth_of(&moved, *id)).max().unwrap_or(0);
+    if deepest > config.max_depth {
+        return Err(format!(
+            "refused: that would put a pane at subagent depth {deepest} (max_depth = {}); raise `orchestration.max_depth` in config.toml or Settings",
+            config.max_depth
+        ));
+    }
+    // A pane that has ended is not a live child, and takes no room.
+    let live_children = live_children_of(relations, parent).len() as u32;
+    if this.exited.is_none() && live_children >= config.max_children {
+        return Err(format!(
+            "refused: pane {parent} already started {live_children} agents; raise `orchestration.max_children` in config.toml or Settings"
+        ));
+    }
+    Ok(())
+}
+
 /// Maximum character length of a child's answer, ask, or error reason in a parent report.
 pub(crate) const REPORT_MAX_CHARS: usize = 1200;
 
@@ -892,6 +933,8 @@ pub struct Server {
     launched: AtomicU32,
     /// Held while a pane is given a name, so that two never get the same.
     naming: Mutex<()>,
+    /// Held while a pane is given a parent after the fact (`Request::Adopt`): two that were each allowed alone could make a circle together.
+    adopting: Mutex<()>,
     /// Whether the process ends with the server: the standalone one does.
     standalone: bool,
     /// The agents that were started outside Cursio, and said so through their hooks.
@@ -926,6 +969,7 @@ impl Server {
             statuses: AtomicU64::new(0),
             launched: AtomicU32::new(wire::LAUNCHED_FROM),
             naming: Mutex::new(()),
+            adopting: Mutex::new(()),
             standalone,
             outside: Mutex::new(Outside {
                 table: outside::Table::new(outside::Rules::current()),
@@ -2254,6 +2298,22 @@ impl Server {
         Ok(())
     }
 
+    /// Puts the pane `id` under the pane `parent` as if `parent` had started it (`Request::Adopt`): the guards are `check_adoption`'s,
+    /// by the caps in `orchestration`. Every window is told who the parent is now, and from here on the pane's turns are reported to
+    /// `parent` as a started pane's are, and counted in its feed. A pane that is under `parent` already is no change.
+    fn adopt(&self, id: u32, parent: u32, config: &config::Config) -> Result<(), String> {
+        let _one_at_a_time = lock(&self.adopting);
+        let pane = self.pane(id).ok_or("no such pane")?;
+        self.pane(parent).ok_or("no such pane")?;
+        check_adoption(&config.orchestration, &self.relations(config), id, parent)?;
+        if pane.parent() == Some(parent) {
+            return Ok(());
+        }
+        *lock(&pane.parent_pane) = Some(parent);
+        self.tell_everyone(&Reply::Parent { pane: id, parent: Some(parent) });
+        Ok(())
+    }
+
     /// What the panes that `pane` started did lately, newest first.
     fn feed_of(&self, pane: u32) -> Vec<wire::FeedEvent> {
         lock(&self.feeds).get(&pane).map(|ring| ring.events(Instant::now())).unwrap_or_default()
@@ -2623,6 +2683,24 @@ impl Server {
                 // From now on this window is told each new line of the feeds of managers, as well as this one.
                 client.feeds.store(true, Ordering::Release);
                 client.reply(&Reply::Feed { pane, events: self.feed_of(pane) });
+            }
+            Request::Adopt { pane, parent } => {
+                let config = config::Config::load().0;
+                match self.adopt(pane, parent, &config) {
+                    Ok(()) => {
+                        client.reply(&Reply::Ok);
+                    }
+                    // What the caps refuse is said as a start's refusal is, to the window that asked: the row of the manager has it. What
+                    // is not there is said with the number of the pane that is not (an error told with the number of a pane that is there
+                    // would be printed into it).
+                    Err(message) if message.starts_with("refused:") => {
+                        client.reply(&Reply::Refused { parent, message });
+                    }
+                    Err(message) => {
+                        let missing = if self.pane(pane).is_none() { pane } else { parent };
+                        client.reply(&Reply::Error { pane: Some(missing), message });
+                    }
+                }
             }
             Request::Shutdown => {
                 self.shutdown();
@@ -3544,9 +3622,11 @@ fn answers(request: &Request, reply: &Reply) -> bool {
                     | Request::CloseSubtree { .. }
                     | Request::Status { .. }
                     | Request::Manager { .. }
+                    | Request::Adopt { .. }
                     | Request::ReadRuns { .. },
                 Reply::Ok,
             )
+            | (Request::Adopt { .. }, Reply::Refused { .. })
     )
 }
 
@@ -6049,6 +6129,196 @@ sleep 6
         assert!(server.close_one(180));
         assert_eq!(ring_of(&mut watching), Some(Vec::new()));
         drop(lead);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn relation(id: u32, parent: Option<u32>, is_agent: bool) -> Relation {
+        Relation { id, parent, is_agent, exited: None }
+    }
+
+    #[test]
+    fn a_pane_is_put_under_another_unless_that_is_a_circle_or_over_the_depth_or_over_the_children_of_the_settings() {
+        let orch = |max_depth: u32, max_children: u32| config::OrchestrationConfig { enabled: true, max_depth, max_children };
+        // 1 leads: it began 2 and 3 (agents). 5 is an agent that began 6 (an agent) and 7 (a shell); 8 is a shell; 9 is another lead.
+        let relations = vec![
+            relation(1, None, true),
+            relation(2, Some(1), true),
+            relation(3, Some(1), true),
+            relation(5, None, true),
+            relation(6, Some(5), true),
+            relation(7, Some(5), false),
+            relation(8, None, false),
+            relation(9, None, true),
+        ];
+        let ok = |orch: &config::OrchestrationConfig, pane: u32, parent: u32| check_adoption(orch, &relations, pane, parent);
+
+        // A pane that nobody began goes under a lead, a shell as well as an agent.
+        assert_eq!(ok(&orch(1, 6), 8, 1), Ok(()));
+        assert_eq!(ok(&orch(1, 6), 9, 1), Ok(()), "a lead may be under another when the depth lets it");
+        // What is there already is no change, whatever the caps say; and what is not there is said so.
+        assert_eq!(ok(&orch(1, 2), 2, 1), Ok(()));
+        assert_eq!(ok(&orch(1, 6), 99, 1), Err("no such pane".to_string()));
+        assert_eq!(ok(&orch(1, 6), 8, 99), Err("no such pane".to_string()));
+        // A circle: not under itself, not under a pane that it began, nor under one that one of them began.
+        assert_eq!(ok(&orch(9, 9), 1, 1), Err("refused: a pane cannot go under itself".to_string()));
+        for under in [2, 3] {
+            let said = ok(&orch(9, 9), 1, under).unwrap_err();
+            assert!(said.starts_with("refused:") && said.contains(&format!("pane {under} is under pane 1 already")), "{said}");
+        }
+        let relations_deep = vec![relation(1, None, true), relation(2, Some(1), false), relation(3, Some(2), false)];
+        assert!(check_adoption(&orch(9, 9), &relations_deep, 1, 3).unwrap_err().contains("under pane 1 already"));
+
+        // The depth: 5 is an agent with an agent under it, so under 1 the one under it would be two agents down.
+        let said = ok(&orch(1, 6), 5, 1).unwrap_err();
+        assert!(said.starts_with("refused:") && said.contains("subagent depth 2 (max_depth = 1)") && said.contains("`orchestration.max_depth`"), "{said}");
+        assert_eq!(ok(&orch(2, 6), 5, 1), Ok(()));
+        // A pane that is under a pane that is under a lead is two down for what it would begin; 6 itself is one down from 5, and it goes up to 1.
+        assert_eq!(ok(&orch(1, 6), 6, 1), Ok(()));
+        assert!(ok(&orch(1, 6), 9, 2).unwrap_err().contains("max_depth = 1"), "under a pane that is under a lead");
+
+        // The children: 1 has two, and the setting says that is all.
+        let said = ok(&orch(1, 2), 8, 1).unwrap_err();
+        assert!(said.starts_with("refused:") && said.contains("pane 1 already started 2 agents") && said.contains("`orchestration.max_children`"), "{said}");
+        assert_eq!(ok(&orch(1, 3), 8, 1), Ok(()));
+        // Only live panes are counted: one that ended makes room, and one that ended takes none.
+        let after_end_of = |pane: u32| {
+            let mut ended = relations.clone();
+            ended.iter_mut().find(|rel| rel.id == pane).unwrap().exited = Some(0);
+            ended
+        };
+        assert_eq!(check_adoption(&orch(1, 2), &after_end_of(2), 8, 1), Ok(()), "a pane that ended makes room");
+        assert_eq!(check_adoption(&orch(1, 2), &after_end_of(7), 7, 1), Ok(()), "a pane that ended takes no room");
+
+        // The switch of the agents that start agents is not what the person is asked: it is the person's own doing.
+        let off = config::OrchestrationConfig { enabled: false, max_depth: 1, max_children: 6 };
+        assert_eq!(ok(&off, 8, 1), Ok(()));
+        // And what a start is told is the same sentence: the one that names the setting.
+        let start = check_orchestration_caps(&orch(1, 2), &relations, Some(1)).unwrap_err();
+        assert_eq!(start, ok(&orch(1, 2), 8, 1).unwrap_err());
+    }
+
+    #[test]
+    fn a_pane_that_the_person_gave_a_parent_is_the_childs_of_it_in_what_every_window_is_told_and_in_its_feed() {
+        use crate::wire::FeedKind;
+        let dir = folder("adopt");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        let spec_of = |pane: u32, input: Option<&str>| match spawn(pane, input) {
+            Request::Spawn(spec) => spec,
+            _ => unreachable!(),
+        };
+        let (_lead, _) = seated_without_pty(&server, &spec_of(190, Some("claude\r")));
+        let (_shell, _) = seated_without_pty(&server, &spec_of(191, None));
+        let (_worker, _) = seated_without_pty(&server, &spec_of(192, Some("claude\r")));
+        let (_nested, _) = seated_without_pty(&server, &Spawn { parent_pane: Some(192), ..spec_of(193, Some("claude\r")) });
+        let within = Duration::from_secs(5);
+        let brief = Duration::from_millis(300);
+        let mut asking = Window::open(&path);
+        let mut other = Window::open(&path);
+        let is_ok = |window: &Window| window.wait_for(within, |reply| matches!(reply, Reply::Ok).then_some(())).is_some();
+        // The feed of the lead is asked for by `other`, which is told as it goes.
+        other.send(&Request::Feed { pane: 190 });
+        assert!(other.wait_for(within, |reply| matches!(reply, Reply::Feed { pane: 190, .. }).then_some(())).is_some());
+        asking.send(&Request::Manager { pane: 190, on: true });
+        assert!(is_ok(&asking));
+
+        // Given: told to every window (before the answer of the one who asked, as the server says it), and what the server lists says so.
+        asking.send(&Request::Adopt { pane: 191, parent: 190 });
+        for window in [&asking, &other] {
+            assert!(window.wait_for(within, |reply| matches!(reply, Reply::Parent { pane: 191, parent: Some(190) }).then_some(())).is_some());
+        }
+        assert!(is_ok(&asking), "the one who asked is answered");
+        let listed = server.infos();
+        assert_eq!(listed.iter().find(|info| info.id == 191).map(|info| info.parent), Some(Some(190)));
+        assert_eq!(listed.iter().find(|info| info.id == 190).map(|info| info.children.clone()), Some(vec![191]));
+        // The same again changes nothing, and nobody is told of it.
+        asking.send(&Request::Adopt { pane: 191, parent: 190 });
+        assert!(is_ok(&asking));
+        assert!(other.wait_for(brief, |reply| matches!(reply, Reply::Parent { .. }).then_some(())).is_none());
+
+        // What the adopted pane does after is the lead's to hear, as of a pane that it started: a line in its feed, told to the window.
+        asking.send(&says(191, Some(AgentState::Waiting), Some("Run the tests?".into())));
+        let line = other.wait_for(within, |reply| match reply {
+            Reply::Feed { pane: 190, events } if events.len() == 1 => Some(events[0].clone()),
+            _ => None,
+        });
+        let line = line.expect("what the adopted pane asks is a line in the feed of the lead");
+        assert_eq!((line.pane, line.kind, line.said.as_deref()), (191, FeedKind::Waiting, Some("Run the tests?")));
+
+        // A circle is refused with the sentence that says so, to the window that asked, and nothing changes.
+        asking.send(&Request::Adopt { pane: 190, parent: 191 });
+        let said = asking.wait_for(within, |reply| match reply {
+            Reply::Refused { parent: 191, message } => Some(message.clone()),
+            _ => None,
+        });
+        assert!(said.is_some_and(|said| said.contains("pane 191 is under pane 190 already")));
+        assert!(other.wait_for(brief, |reply| matches!(reply, Reply::Refused { .. }).then_some(())).is_none(), "a refusal is for the one who asked");
+        assert_eq!(server.pane(190).and_then(|pane| pane.parent()), None);
+        // A pane that is not there is said with the number of the one that is not.
+        asking.send(&Request::Adopt { pane: 99, parent: 190 });
+        let said = asking.wait_for(within, |reply| match reply {
+            Reply::Error { pane: Some(99), message } => Some(message.clone()),
+            _ => None,
+        });
+        assert_eq!(said.as_deref(), Some("no such pane"));
+        asking.send(&Request::Adopt { pane: 191, parent: 98 });
+        let said = asking.wait_for(within, |reply| match reply {
+            Reply::Error { pane: Some(98), message } => Some(message.clone()),
+            _ => None,
+        });
+        assert_eq!(said.as_deref(), Some("no such pane"));
+
+        // The caps are those of the settings it is given (the handler reads the config of the computer; this is the same call with
+        // the settings in hand): 192 has an agent under it, which would be two agents down from 190.
+        let settings = |max_depth: u32, max_children: u32| config::Config {
+            orchestration: config::OrchestrationConfig { enabled: true, max_depth, max_children },
+            ..config::Config::default()
+        };
+        let said = server.adopt(192, 190, &settings(1, 6)).unwrap_err();
+        assert!(said.starts_with("refused:") && said.contains("max_depth = 1") && said.contains("`orchestration.max_depth`"), "{said}");
+        assert_eq!(server.pane(192).and_then(|pane| pane.parent()), None);
+        // 190 has 191 under it, and one is all that this setting lets it have.
+        let said = server.adopt(192, 190, &settings(2, 1)).unwrap_err();
+        assert!(said.contains("pane 190 already started 1 agents") && said.contains("`orchestration.max_children`"), "{said}");
+        assert_eq!(server.adopt(192, 190, &settings(2, 2)), Ok(()));
+        assert!(other.wait_for(within, |reply| matches!(reply, Reply::Parent { pane: 192, parent: Some(190) }).then_some(())).is_some());
+        assert_eq!(server.pane(192).and_then(|pane| pane.parent()), Some(190));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn two_panes_that_are_each_put_under_the_other_at_once_are_not_both_let_through() {
+        let dir = folder("adopt-race");
+        let Some((_path, server)) = serve_with(&dir, None) else { return };
+        let settings = config::Config {
+            orchestration: config::OrchestrationConfig { enabled: true, max_depth: 9, max_children: 9 },
+            ..config::Config::default()
+        };
+        let mut seated = Vec::new();
+        for pane in 194..202 {
+            let spec = match spawn(pane, Some("claude\r")) {
+                Request::Spawn(spec) => spec,
+                _ => unreachable!(),
+            };
+            seated.push(seated_without_pty(&server, &spec).0);
+        }
+        // Four pairs, each asked both ways at the same moment: whichever comes first is let through, and the other is a circle.
+        for pair in (194..202).step_by(2) {
+            let gate = Arc::new(std::sync::Barrier::new(2));
+            let ways: Vec<_> = [(pair, pair + 1), (pair + 1, pair)]
+                .into_iter()
+                .map(|(pane, parent)| {
+                    let (server, gate, settings) = (server.clone(), gate.clone(), settings.clone());
+                    std::thread::spawn(move || {
+                        gate.wait();
+                        server.adopt(pane, parent, &settings)
+                    })
+                })
+                .collect();
+            let said: Vec<Result<(), String>> = ways.into_iter().map(|way| way.join().unwrap()).collect();
+            assert_eq!(said.iter().filter(|said| said.is_ok()).count(), 1, "{said:?}");
+            let one_under_other = |pane: u32, parent: u32| server.pane(pane).and_then(|pane| pane.parent()) == Some(parent);
+            assert!(one_under_other(pair, pair + 1) != one_under_other(pair + 1, pair), "pane {pair}: not a circle, not neither");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

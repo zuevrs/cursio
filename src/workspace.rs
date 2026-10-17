@@ -636,6 +636,8 @@ enum Send {
     /// The picture of a part of the screen: where it is, as it is typed, and the file. A chat takes the file along with
     /// the next message, as a pasted picture is; a terminal is typed the path.
     Picture(String, PathBuf),
+    /// No words at all: the agent in this pane goes under the manager that is picked (`adopt_under`), as if it had started it.
+    Adopt(PaneId),
 }
 
 impl Send {
@@ -646,6 +648,7 @@ impl Send {
             Send::Mention(_) => "Put the name in which agent's prompt?",
             Send::Hunk(_) | Send::Review(_) => "Send to which agent?",
             Send::Picture(..) => "Show the picture to which agent?",
+            Send::Adopt(_) => "Add to which manager?",
         }
     }
 
@@ -657,6 +660,7 @@ impl Send {
             Send::Hunk(_) => "Put on the line: add to it, and send it",
             Send::Review(_) => "Comments put on the line: add to them, and send",
             Send::Picture(..) => "Picture put on the line: say what about it",
+            Send::Adopt(_) => "Added to the manager",
         }
     }
 }
@@ -775,6 +779,9 @@ pub struct Workspace {
     /// The list of agents that something is to be sent to one of.
     pick: Option<AgentPick>,
     pick_focus: FocusHandle,
+    /// The last pane the person asked to put under a manager, the manager, and when: what the server says of it (the pane has a
+    /// parent, or the caps refused) is said once, where the person is looking, and not for what other windows or agents do.
+    adopting: Option<(PaneId, PaneId, std::time::Instant)>,
     /// How many times a copy told that it can be asked about.
     ask_hints: u8,
     /// Where the keyboard is while a change is looked at.
