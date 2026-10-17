@@ -192,7 +192,8 @@ impl Workspace {
         };
         let far = self.far.is_some();
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let items = Self::files_menu_items(dir, far, mark.is_some(), &agent);
+        let door = self.editor_door_words().map(|(editor, title, _)| (editor, title));
+        let items = Self::files_menu_items(dir, far, mark.is_some(), &agent, door.as_ref());
         // What running plugins offer to open the file with: a line each, `Open with NAME`, before the ones that copy its path.
         let openers = if dir { Vec::new() } else { plugins::openers_for(&self.plugins, &path.to_string_lossy()) };
         let popup = PopupMenu::build(window, cx, {
@@ -210,7 +211,7 @@ impl Workspace {
                         PopupMenuItem::element(move |_, _| {
                             probe::named(controls::menu_line(label.clone(), controls::MenuLook::default(), true, theme), {
                                 let key = key.clone();
-                                move || format!("files-menu-{key}")
+                                move || files_menu_probe(&key)
                             })
                         })
                         .on_click(move |_, window, cx| {
@@ -246,8 +247,19 @@ impl Workspace {
 
     /// What the menu of a file has, in the order it is shown: the label, the
     /// name the probes know it by, and what it does.
-    pub(super) fn files_menu_items(dir: bool, far: bool, changed: bool, agent: &Who) -> Vec<(String, String, FilesDo)> {
+    ///
+    /// `door` is the editor that is chosen and what its entry says ("Open in Zed", "Open in Zed on devbox"): it comes next to
+    /// "Show in Finder", for a file or a folder, here or on another computer, and takes the place of the entry of the same
+    /// editor that opens a file of this Mac as the Mac does.
+    pub(super) fn files_menu_items(
+        dir: bool,
+        far: bool,
+        changed: bool,
+        agent: &Who,
+        door: Option<&(crate::editor::Editor, String)>,
+    ) -> Vec<(String, String, FilesDo)> {
         let item = |label: &str, key: &str, what: FilesDo| (label.to_string(), key.to_string(), what);
+        let door_item = door.map(|(_, title)| item(title, "open-editor", FilesDo::OpenInEditor(dir)));
         let mut items = vec![item("Put its name in the prompt", "mention", FilesDo::Mention)];
         match agent {
             Who::One(name) => {
@@ -268,13 +280,20 @@ impl Workspace {
             } else {
                 items.push(item("Download\u{2026}", "download", FilesDo::Download));
             }
+            items.extend(door_item);
         } else if dir {
             items.push(item("Open a tab here", "tab", FilesDo::Tab));
             items.push(item("Show in Finder", "show", FilesDo::Show));
+            items.extend(door_item);
         } else {
             items.push(item("Show in Finder", "show", FilesDo::Show));
             items.push(item("Open", "open", FilesDo::Open));
+            items.extend(door_item);
             for editor in files::editors() {
+                // The editor that has its own entry above is not offered twice.
+                if door.is_some_and(|(chosen, _)| crate::editor::Editor::from_word(editor.app) == Some(*chosen)) {
+                    continue;
+                }
                 items.push((format!("Open in {}", editor.name), format!("edit-{}", probe::slug(editor.name, || "editor".into())), FilesDo::Edit(editor.app)));
             }
         }
@@ -297,6 +316,8 @@ impl Workspace {
             FilesDo::Show => files::open(&path, files::Open::Show),
             FilesDo::Open => files::open(&path, files::Open::Default),
             FilesDo::Edit(app) => files::open(&path, files::Open::With(app)),
+            // A file is opened at its first line.
+            FilesDo::OpenInEditor(dir) => self.open_in_editor(crate::editor::Which::Chosen, path.clone(), (!dir).then_some(1), cx),
             FilesDo::CopyPath | FilesDo::CopyRelative => {
                 let text = match (what, self.files.tree.as_ref()) {
                     (FilesDo::CopyRelative, Some(tree)) => {
@@ -423,6 +444,16 @@ impl Workspace {
         // What was woken for is looked at again now that the list is as git says: a change that is looked at, and the
         // counts of the lines.
         self.card_catch_up(cx);
+    }
+}
+
+/// The name a script knows an entry of the menu of a file by: `files-menu-` and its key, except that the entry that opens the
+/// file or the folder in an editor is `files-open-editor`.
+pub(super) fn files_menu_probe(key: &str) -> String {
+    if key == "open-editor" {
+        "files-open-editor".to_string()
+    } else {
+        format!("files-menu-{key}")
     }
 }
 

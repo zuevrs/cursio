@@ -50,6 +50,7 @@ mod managers;
 pub(crate) mod plugins;
 pub(crate) mod plugin_panels;
 mod carry_on;
+mod editor_door;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -714,6 +715,8 @@ enum FilesDo {
     CopyRelative,
     /// A file of another computer, fetched to this Mac: the sheet that fetches is shown, with the file in it.
     Download,
+    /// In the editor that is chosen (`editor`), on this Mac or over ssh; true for a folder.
+    OpenInEditor(bool),
 }
 
 pub struct Workspace {
@@ -1439,7 +1442,7 @@ mod tests {
     #[test]
     fn the_menu_of_a_file_is_for_the_computer_it_is_on() {
         let keys = |dir: bool, far: bool, changed: bool, agent: &Who| -> Vec<String> {
-            Workspace::files_menu_items(dir, far, changed, agent).into_iter().map(|(_, key, _)| key).collect()
+            Workspace::files_menu_items(dir, far, changed, agent, None).into_iter().map(|(_, key, _)| key).collect()
         };
         // A folder on another computer has no Finder in its menu; one on this Mac has.
         assert_eq!(keys(true, true, false, &Who::Nobody), ["mention", "tab", "copy", "copy-relative"]);
@@ -1453,5 +1456,31 @@ mod tests {
         assert!(!keys(true, false, true, &Who::Nobody).contains(&"diff".to_string()));
         // An agent that is not in front is another place its name can go.
         assert_eq!(keys(true, true, false, &Who::Many)[1], "mention-agent");
+    }
+
+    #[test]
+    fn the_chosen_editor_is_in_the_menu_of_a_file_or_a_folder_here_or_on_another_computer_next_to_the_finder() {
+        use crate::editor::Editor;
+        let zed = (Editor::Zed, "Open in Zed on devbox".to_string());
+        let items = |dir: bool, far: bool, door: Option<&(Editor, String)>| Workspace::files_menu_items(dir, far, false, &Who::Nobody, door);
+        let keys = |list: &[(String, String, FilesDo)]| list.iter().map(|(_, key, _)| key.clone()).collect::<Vec<_>>();
+        // After the Finder where there is one, and after what stands in for it on another computer.
+        assert_eq!(keys(&items(true, false, Some(&zed))), ["mention", "tab", "show", "open-editor", "copy", "copy-relative"]);
+        assert_eq!(keys(&items(true, true, Some(&zed))), ["mention", "tab", "open-editor", "copy", "copy-relative"]);
+        assert_eq!(keys(&items(false, true, Some(&zed))), ["mention", "download", "open-editor", "copy", "copy-relative"]);
+        let file = items(false, false, Some(&zed));
+        let at = keys(&file).iter().position(|key| key == "open-editor").unwrap();
+        assert_eq!(keys(&file)[at - 2..at], ["show", "open"]);
+        // It says what the door says, and opens a file or a folder as such.
+        assert_eq!(file[at].0, "Open in Zed on devbox");
+        assert_eq!(file[at].2, FilesDo::OpenInEditor(false));
+        assert_eq!(items(true, true, Some(&zed))[2].2, FilesDo::OpenInEditor(true));
+        // With no editor there is no entry; the editor of the door is not also offered as an app of the Mac.
+        assert!(!keys(&items(true, false, None)).contains(&"open-editor".to_string()));
+        let cursor = (Editor::Cursor, "Open in Cursor".to_string());
+        assert!(!keys(&items(false, false, Some(&cursor))).contains(&"edit-cursor".to_string()));
+        // A script finds it by the name the task gave it, and the rest by the name the menu gives them.
+        assert_eq!(menus::files_menu_probe("open-editor"), "files-open-editor");
+        assert_eq!(menus::files_menu_probe("show"), "files-menu-show");
     }
 }

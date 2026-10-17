@@ -340,12 +340,34 @@ impl Workspace {
         self.mention_path(&path, window, cx);
     }
 
-    /// The file is opened to be worked on: by the editor that was asked for in the config, or that the environment names, or as
-    /// the Mac would open it. An editor of a terminal is run in a tab of its own.
+    /// The file the card shows, and the line that was picked in it (the first when none): what the doors to the editor open.
+    pub(in crate::workspace) fn preview_subject(&self) -> Option<(PathBuf, u32)> {
+        let preview = self.files.card.preview.as_ref()?;
+        let line = preview.picked.map_or(1, |picked| picked.range().first);
+        Some((preview.path.clone(), u32::try_from(line).unwrap_or(1)))
+    }
+
+    /// Whether the button of the head goes through the doors to the editor (`editor::wants_door`): always for a file of another
+    /// computer, which no app of this Mac can open. What the config names that is not one of the three (an app, a program for a
+    /// terminal) is left to what it did before the doors.
+    fn preview_uses_door(&self) -> bool {
+        let far = self.files.card.preview.as_ref().is_some_and(|preview| preview.far);
+        let named = |name: &str| std::env::var(name).is_ok_and(|text| !text.trim().is_empty());
+        far || crate::editor::wants_door(self.config.editor.as_deref(), named("VISUAL") || named("EDITOR"), &crate::editor::found())
+    }
+
+    /// The file is opened to be worked on: in the editor that the config chooses (Cursor, Zed or VS Code), at the line that was
+    /// picked, on this Mac or over ssh; else by the app or the program that the config or the environment names, or as the Mac
+    /// would open it. An editor of a terminal is run in a tab of its own.
     fn preview_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((path, root)) = self.files.card.preview.as_ref().map(|preview| (preview.path.clone(), preview.root.clone())) else {
             return;
         };
+        if self.preview_uses_door() {
+            let line = self.preview_subject().map_or(1, |(_, line)| line);
+            self.open_in_editor(crate::editor::Which::Chosen, path, Some(line), cx);
+            return;
+        }
         let visual = std::env::var("VISUAL").ok();
         let editor = std::env::var("EDITOR").ok();
         match editing(self.config.editor.as_deref(), visual.as_deref(), editor.as_deref()) {
@@ -636,6 +658,35 @@ impl Workspace {
         }
     }
 
+    /// "Open in editor" in the head. When it goes through the doors its tip says which editor and where ("Open in Zed", "Open in
+    /// Zed on devbox"); the word on the button stays short.
+    fn preview_editor_button(&self, compact: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let id = "preview-open-editor";
+        let words = if self.preview_uses_door() { self.editor_door_words() } else { None };
+        let (title, hint) = match words {
+            Some((_, title, hint)) => (title, hint),
+            None => (
+                "Open in editor".to_string(),
+                "Opens the file in the editor from the config (editor), or $VISUAL or $EDITOR, or as the Mac opens it".to_string(),
+            ),
+        };
+        let act = cx.listener(|this, _: &ClickEvent, window, cx| this.preview_edit(window, cx));
+        if compact {
+            probe::named(
+                controls::icon_button(id, assets::OPEN, theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act),
+                move || id.to_string(),
+            )
+            .into_any_element()
+        } else {
+            probe::named(
+                small_action(id, assets::OPEN, "Open in editor", theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act),
+                move || id.to_string(),
+            )
+            .into_any_element()
+        }
+    }
+
     /// "Send to agent" in the head. With lines picked it names them and is lit; with none it sends the file by its name.
     fn preview_send_button(&self, picked: Option<LineRange>, name: &str, compact: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -832,17 +883,7 @@ impl Workspace {
             .children(plugin_switch)
             .children(flip)
             .child(send)
-            .child(self.preview_button(
-                (
-                    "preview-open-editor",
-                    assets::OPEN,
-                    "Open in editor",
-                    "Opens the file in the editor from the config (editor), or $VISUAL or $EDITOR, or as the Mac opens it",
-                ),
-                compact,
-                Workspace::preview_edit,
-                cx,
-            ))
+            .child(self.preview_editor_button(compact, cx))
             .child(self.preview_button(
                 ("preview-mention", assets::SEND, "Add to the chat", "Puts the name of the file in the prompt of the pane in front"),
                 compact,
