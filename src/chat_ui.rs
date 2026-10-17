@@ -4382,7 +4382,7 @@ impl ChatView {
                 } else {
                     self.tree.running(&log.items)
                 }).map(|words| {
-                    named(div().flex_none().text_color(legible(theme.accent, theme)).child(SharedString::from(format!("\u{b7} {words}"))), || "chat-subagents".to_string())
+                    named(div().flex_none().child(SharedString::from(format!("\u{b7} {words}"))), || "chat-subagents".to_string())
                 }))
                 .child(div().flex_none().child(SharedString::from(format!("\u{b7} {secs}s"))))
                 .child(div().flex_none().child("\u{b7} esc to stop"))
