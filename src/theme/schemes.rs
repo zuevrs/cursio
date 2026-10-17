@@ -286,11 +286,11 @@ mod tests {
         assert!(misses.is_empty(), "what cannot be read or seen (scheme, tone, what, contrast):\n{misses}");
     }
 
-    /// The ring of the keyboard is the scheme's own grey, as bright as it needs to be to be seen: `Theme::focus` laid over each of the five
+    /// The ring of the keyboard is the scheme's own text, as strong as it needs to be to be seen: `Theme::focus` laid over each of the five
     /// surfaces a field lies on (the four tones of the ladder and the composer's own fill, which is lighter than all of them on a dark scheme)
-    /// reads at least 3 to 1, and over the worst desktop behind a glass window it does too. It is not the accent and has none of its hue: where
-    /// it lies, its saturation is 0.2 at most. The accent is for what you can press (`.par/ref/design_calm.md`, rule 5). The lowest reading is
-    /// named, as the test of the focus mark names its own.
+    /// reads at least 3 to 1, and over the worst desktop behind a glass window it does too. It is not the accent: its colour is the text's,
+    /// only its alpha is its own (so a scheme with a soft or a warm text has a soft or a warm ring, and no ring has the accent's hue). The
+    /// accent is for what you can press (`.par/ref/design_calm.md`, rule 5). The lowest reading is named, as the test of the focus mark names its own.
     #[test]
     fn the_ring_of_the_keyboard_is_the_schemes_own_grey_and_reads_3_to_1_on_every_surface() {
         use crate::design::{Tone, fill};
@@ -303,9 +303,14 @@ mod tests {
         };
         let mut misses = String::new();
         let mut lowest = (f32::MAX, "", "", "");
-        let mut greyest = (0.0_f32, "", "");
+        let mut warmest = (0.0_f32, "");
         for scheme in all() {
             let flat = Theme::from_scheme(scheme);
+            let text = flat.text;
+            let own = saturation(Hsla { a: 1.0, ..text });
+            if own > warmest.0 {
+                warmest = (own, scheme.name);
+            }
             let glass = flat.glassy();
             let dark = scheme.family == Appearance::Dark;
             // On glass the card lets the desktop through, and words are held to the worst there could be: white behind a dark card, black behind a light one.
@@ -314,6 +319,8 @@ mod tests {
             ladder.push(("the composer's own fill", flat.field_ground()));
             for (look, theme, surfaces) in [("flat", flat, ladder), ("glass", glass, vec![("the worst desktop", worst)])] {
                 assert_ne!(theme.focus, theme.accent, "{}: the ring of the keyboard is not the accent", scheme.name);
+                let colour = (theme.focus.h, theme.focus.s, theme.focus.l);
+                assert!(colour == (text.h, text.s, text.l) || colour == (theme.text.h, theme.text.s, theme.text.l), "{}: the ring of the keyboard is the scheme's own text, with an alpha of its own", scheme.name);
                 for (what, surface) in surfaces {
                     let seen = over(theme.focus, surface);
                     let got = contrast(seen, surface);
@@ -323,19 +330,12 @@ mod tests {
                     if got < FOCUS_LEAST {
                         misses.push_str(&format!("{:<18} {look}: on {what} the ring reads {got:.2}:1 (least {FOCUS_LEAST})\n", scheme.name));
                     }
-                    let grey = saturation(seen);
-                    if grey > greyest.0 {
-                        greyest = (grey, scheme.name, what);
-                    }
-                    if grey > 0.2 {
-                        misses.push_str(&format!("{:<18} {look}: on {what} the ring has a saturation of {grey:.2} (most 0.2): it is not the scheme's own grey\n", scheme.name));
-                    }
                 }
             }
         }
         println!("lowest reading of the ring of the keyboard: {:.2}:1 ({}, {}, on {})", lowest.0, lowest.1, lowest.2, lowest.3);
-        println!("most colour in the ring of the keyboard: saturation {:.2} ({}, on {})", greyest.0, greyest.1, greyest.2);
-        assert!(misses.is_empty(), "what is not seen or is not grey (scheme, surface, reading):\n{misses}");
+        println!("most colour in the ring of the keyboard: saturation {:.2} ({}: the text's own)", warmest.0, warmest.1);
+        assert!(misses.is_empty(), "what is not seen (scheme, surface, reading):\n{misses}");
     }
 
     #[test]

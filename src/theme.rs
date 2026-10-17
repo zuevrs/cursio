@@ -781,15 +781,22 @@ fn legible(term: TermPalette) -> TermPalette {
     term
 }
 
-/// How much of the pane's text the outline of its cursor is while the pane does not have the keyboard: about 45 % over its background.
+/// How much of the pane's text the outline of its cursor is while the pane does not have the keyboard: about 45 % over its background,
+/// and more in a look whose text is quiet itself, until the outline reads `HOLLOW_LEAST` to 1.
 const HOLLOW_CURSOR: f32 = 0.45;
+const HOLLOW_LEAST: f32 = 2.0;
 
 impl TermPalette {
     /// The outline of the block that stands where the cursor is while the pane does not have the keyboard: the terminal's own text at
-    /// about 45 % over its background, solid. The block of the pane that has the keyboard is the accent (`cursor`: "type here"); one that
-    /// has lost it only keeps its place, quietly, and does not shout from behind a sheet (the New Task sheet shows it).
+    /// about 45 % over its background, solid, and no quieter than 2 to 1 (Solarized Light's text is itself soft, so its outline takes a few
+    /// steps more). The block of the pane that has the keyboard is the accent (`cursor`: "type here"); one that has lost it only keeps its
+    /// place, quietly, and does not shout from behind a sheet (the New Task sheet shows it).
     pub fn hollow_cursor(&self) -> Hsla {
-        mix(to_hsla(self.bg), to_hsla(self.fg), HOLLOW_CURSOR)
+        let (ground, text) = (to_hsla(self.bg), to_hsla(self.fg));
+        (0..=22)
+            .map(|step| mix(ground, text, HOLLOW_CURSOR + step as f32 * 0.025))
+            .find(|outline| contrast(*outline, ground) >= HOLLOW_LEAST)
+            .unwrap_or(text)
     }
 
     /// The colour of a palette slot: 0..16 are the ANSI colours, 16..232 the
@@ -1032,9 +1039,11 @@ mod tests {
             if seen < quietest.0 {
                 quietest = (seen, scheme.id);
             }
-            // Half of the way to the text's own colour, as the doc says: no part of it is the accent.
-            let towards = mix(ground, text, 0.45);
-            assert_eq!(hollow, towards, "{}", scheme.name);
+            // Half of the way to the text's own colour, as the doc says (a look whose text is soft goes on to 2 : 1): no part of it is the accent.
+            let towards = mix(ground, text, HOLLOW_CURSOR);
+            if contrast(towards, ground) >= HOLLOW_LEAST {
+                assert_eq!(hollow, towards, "{}", scheme.name);
+            }
         }
         eprintln!("the least that the hollow cursor reads on its pane: {:.2}:1 ({})", quietest.0, quietest.1);
     }
