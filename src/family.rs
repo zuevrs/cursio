@@ -284,11 +284,6 @@ pub fn refusal_note(message: &str) -> String {
     format!("refused: {cut}")
 }
 
-/// Whether a message of the server is a refusal of a start (they all begin so), and so is a note for a parent's row.
-pub fn is_refusal(message: &str) -> bool {
-    message.trim_start().starts_with("refused:")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -536,14 +531,6 @@ mod tests {
         let note = refusal_note(&long);
         assert!(note.starts_with("refused: xxx") && note.chars().count() <= "refused: ".len() + 91, "{note}");
         assert!(note.ends_with('\u{2026}'));
-    }
-
-    #[test]
-    fn only_a_message_that_begins_with_refused_is_a_refusal() {
-        assert!(is_refusal("refused: pane 3 already started 6 agents"));
-        assert!(is_refusal("  refused: x"));
-        assert!(!is_refusal("no such pane"));
-        assert!(!is_refusal("the start was refused: x"));
     }
 
     fn kin(pane: u32, look: Look, said: Option<&str>) -> Kin {

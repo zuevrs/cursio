@@ -119,6 +119,8 @@ pub enum News {
     TmuxProblem(String),
     /// The server is a new one (`server_id` changed): any tmux links the window knew are from the old server and are gone.
     TmuxReset,
+    /// A start that this pane asked for was refused by the caps (`asked::refusal_of` has the words): its row says so.
+    Refused(u32),
 }
 
 /// How the conversation with the server stands, for what shows it: the chip of the computer, and a banner over its panes.
@@ -1227,6 +1229,7 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 lock(&shared.subagent_wakes).retain(|w| w.child_pane != pane && w.parent_pane != pane);
                 lock(&shared.shell_pids).remove(&pane);
                 crate::asked::clear_subagent_asks_for(pane);
+                crate::asked::clear_refusal(pane);
                 bring_news(shared, News::Gone(pane));
             }
             Outgoing::Reply(Reply::Parent { pane, parent }) => {
@@ -1234,11 +1237,17 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 match parent.filter(|&p| p != pane) {
                     Some(p) => {
                         map.insert(pane, p);
+                        // It got what it asked for after all: the note of an earlier refusal would be a stale one.
+                        crate::asked::clear_refusal(p);
                     }
                     None => {
                         map.remove(&pane);
                     }
                 }
+            }
+            Outgoing::Reply(Reply::Refused { parent, message }) => {
+                crate::asked::record_refusal(parent, &message);
+                bring_news(shared, News::Refused(parent));
             }
             Outgoing::Reply(Reply::SubagentWake(wake)) => {
                 if wake.child_pane != wake.parent_pane {
@@ -2291,6 +2300,31 @@ sleep 30
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!((session.shell_pid(21), session.parent_pane(21)), (None, None));
+    }
+
+    #[test]
+    fn a_refusal_the_server_tells_stays_with_the_pane_that_asked_until_a_pane_of_its_starts_or_it_goes() {
+        // What is kept of a refusal is for the whole process (`asked`): these panes are no other test's.
+        let server = fake(43);
+        let _session = server.session(Duration::from_secs(2));
+        let until_is = |wanted: bool, pane: u32| {
+            let until = Instant::now() + Duration::from_secs(5);
+            while crate::asked::refusal_of(pane).is_some() != wanted && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(crate::asked::refusal_of(pane).is_some(), wanted, "pane {pane}");
+        };
+        server.say(&Reply::Refused { parent: 130, message: "refused: pane 130 already started 6 agents; raise `orchestration.max_children`".into() });
+        until_is(true, 130);
+        assert!(crate::asked::refusal_of(131).is_none(), "only the pane that asked has it");
+        // A pane that it started after all: what was said is stale.
+        server.say(&Reply::Parent { pane: 132, parent: Some(130) });
+        until_is(false, 130);
+        // Refused once more, and then the pane is closed.
+        server.say(&Reply::Refused { parent: 131, message: "refused: subagent orchestration is disabled".into() });
+        until_is(true, 131);
+        server.say(&Reply::Gone { pane: 131 });
+        until_is(false, 131);
     }
 
     #[test]
