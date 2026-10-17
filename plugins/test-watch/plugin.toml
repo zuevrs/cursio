@@ -1,0 +1,35 @@
+id = "test-watch"
+name = "Test Watch"
+version = "0.1.0"
+description = "Track test runs in terminal panes and summarize pass/fail counts"
+protocol = 1
+run = ["target/release/test-watch"]
+build = ["cargo", "build", "--release"]
+
+[[commands]]
+id = "rerun"
+title = "Re-run Last Test"
+
+[[commands]]
+id = "clear"
+title = "Clear Test Results"
+
+[[rail]]
+id = "tests"
+label = "Tests —"
+
+[[panels]]
+id = "tests"
+title = "Tests"
+
+[[pane_actions]]
+id = "rerun"
+title = "Re-run Tests"
+icon = "play"
+when = "terminal"
+
+[[settings]]
+key = "patterns"
+label = "Test Command Patterns"
+kind = "text"
+default = "cargo test,nextest,pytest,vitest,jest,npm test,pnpm test,yarn test,bun test,go test"
