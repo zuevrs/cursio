@@ -307,23 +307,28 @@ pub struct StatusItem {
     asking: Cell<bool>,
 }
 
+/// The shortcuts that the menu shows beside its rows; `None` is a shortcut that is off or was not had.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Keys {
+    /// Shows and hides the window.
+    pub window: Option<Hotkey>,
+    /// Whether to offer dictation, with its shortcut when it has one.
+    pub dictation: Option<Option<Hotkey>>,
+    /// Brings the card of the agent that wants the user most.
+    pub inbox: Option<Hotkey>,
+    /// Whether to offer drawing a frame round something on the screen, with its shortcut.
+    pub region: Option<Option<Hotkey>>,
+    /// Goes to the agent that has waited longest.
+    pub waiting: Option<Hotkey>,
+    /// Opens the quick-entry bar.
+    pub quick: Option<Hotkey>,
+}
+
 impl StatusItem {
     /// `problems` are things to tell at the top of the menu: the shortcuts
-    /// that could not be had. `dictation` is whether to offer dictation, with
-    /// its shortcut when it has one; `inbox` is the shortcut that brings the
-    /// card of the agent that wants the user most; `region`, whether to offer
-    /// drawing a frame round something on the screen, with its shortcut;
-    /// `waiting`, the shortcut that goes to the agent that has waited longest; `quick`, the one that opens the quick-entry bar.
-    pub fn new(
-        hotkey: Option<Hotkey>,
-        dictation: Option<Option<Hotkey>>,
-        inbox: Option<Hotkey>,
-        region: Option<Option<Hotkey>>,
-        waiting: Option<Hotkey>,
-        quick: Option<Hotkey>,
-        problems: &[String],
-        mtm: MainThreadMarker,
-    ) -> StatusItem {
+    /// that could not be had; `keys` are the ones that could.
+    pub fn new(keys: Keys, problems: &[String], mtm: MainThreadMarker) -> StatusItem {
+        let Keys { window: hotkey, dictation, inbox, region, waiting, quick } = keys;
         let target = Target::new();
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(-1.0);
 

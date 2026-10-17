@@ -1600,16 +1600,15 @@ impl Shell {
     #[cfg(target_os = "macos")]
     fn make_status_item(&mut self) {
         if let Some(mtm) = objc2::MainThreadMarker::new() {
-            self.status = Some(crate::statusbar::StatusItem::new(
-                self.hotkey,
-                self.config.voice.enabled.then_some(self.voice_hotkey),
-                self.inbox_hotkey,
-                self.config.region.enabled.then_some(self.region_hotkey),
-                self.waiting_hotkey,
-                self.quick.hotkey,
-                &self.problems(),
-                mtm,
-            ));
+            let keys = crate::statusbar::Keys {
+                window: self.hotkey,
+                dictation: self.config.voice.enabled.then_some(self.voice_hotkey),
+                inbox: self.inbox_hotkey,
+                region: self.config.region.enabled.then_some(self.region_hotkey),
+                waiting: self.waiting_hotkey,
+                quick: self.quick.hotkey,
+            };
+            self.status = Some(crate::statusbar::StatusItem::new(keys, &self.problems(), mtm));
         }
     }
 
