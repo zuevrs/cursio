@@ -9757,7 +9757,7 @@ fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntity<ChatView>
             let key = key.clone();
             toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
         })
-        .child(widgets::ring(percent, 16.0, theme.accent))
+        .child(widgets::ring(percent, 16.0, if !steps.is_empty() && done == steps.len() { theme.ok } else { theme.text_dim }))
         .child(div().text_size(px(ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Plan"))
         .child(div().text_size(px(META)).text_color(dim).child(SharedString::from(format!("{done}/{}", steps.len()))))
         .child(div().flex_1())

@@ -988,7 +988,7 @@ impl SettingsView {
                             .w_full()
                             .rounded(px(controls::HAIR))
                             .tone(&theme, Tone::Sunken)
-                            .child(div().h_full().rounded(px(controls::HAIR)).bg(theme.accent).w(gpui_kit::relative(fraction))),
+                            .child(div().h_full().rounded(px(controls::HAIR)).bg(theme.text_dim).w(gpui_kit::relative(fraction))),
                     )
                     .child(div().flex().child(cancel("Cancel", cx)))
             }

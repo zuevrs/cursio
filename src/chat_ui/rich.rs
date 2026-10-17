@@ -1013,7 +1013,7 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_strip(cx)).ok();
         })
-        .child(widgets::ring(percent, 14.0, theme.accent))
+        .child(widgets::ring(percent, 14.0, if strip.finished { theme.ok } else { theme.text_dim }))
         .child(div().flex_none().text_size(px(META)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(strip.words())))
         .when_some(strip.doing.clone().filter(|_| !strip.finished), |this, doing| {
             this.child(div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(format!("\u{b7} {doing}"))))
@@ -1025,7 +1025,7 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .w_full()
         .h(px(2.0))
         .bg(theme.card_border)
-        .child(div().h_full().w(relative(strip.done as f32 / strip.of.max(1) as f32)).bg(if strip.finished { theme.ok } else { theme.accent }));
+        .child(div().h_full().w(relative(strip.done as f32 / strip.of.max(1) as f32)).bg(if strip.finished { theme.ok } else { theme.text_dim }));
     let list = div()
         .id("plan-steps")
         .w_full()
@@ -1102,7 +1102,7 @@ pub(super) fn todos_drawer(
     } else if finished {
         theme.ok
     } else {
-        theme.accent
+        theme.text_dim
     };
     let toggle = view.clone();
     // The chevron says where the drawer is going, not where it has been while it gets there.
