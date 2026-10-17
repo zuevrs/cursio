@@ -680,12 +680,12 @@ const COMMIT_ASKS: [(&str, &str, &str); 2] = [
     (
         "Create branch & commit",
         "chat-above-commit-branch",
-        "Create a new git branch for the changes you made in this conversation, and commit them there with a clear message.",
+        "Create a new git branch for the changes you made in this thread, and commit them there with a clear message.",
     ),
     (
         "Commit to this branch",
         "chat-above-commit-here",
-        "Commit the changes you made in this conversation to the current branch with a clear message.",
+        "Commit the changes you made in this thread to the current branch with a clear message.",
     ),
 ];
 
@@ -1152,7 +1152,7 @@ impl ChatView {
                     .hover(|style| style.bg(theme.pill_hover))
                     .tooltip(widgets::tip_with(
                         "Review the changes".to_string(),
-                        format!("{files} {} changed in this conversation", if files == 1 { "file" } else { "files" }),
+                        format!("{files} {} changed in this thread", if files == 1 { "file" } else { "files" }),
                         theme,
                     ))
                     .on_click(move |_: &ClickEvent, _, cx| {
