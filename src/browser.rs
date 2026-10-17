@@ -2560,7 +2560,14 @@ mod tests {
             .stderr(Stdio::null())
             .spawn()
             .expect("a shell");
-        let found = was_started_for(child.id() as i32, dir);
+        // The kernel gives a program's arguments a moment after the program has begun (on Linux a read of `/proc/PID/cmdline` right after the
+        // spawn can find it empty, more often on a busy machine): wait for them, and only then ask the question that has to say no.
+        let began = std::time::Instant::now();
+        let mut found = was_started_for(child.id() as i32, dir);
+        while !found && began.elapsed() < std::time::Duration::from_secs(10) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            found = was_started_for(child.id() as i32, dir);
+        }
         let other = was_started_for(child.id() as i32, Path::new("/tmp/cursio-browser-profile-of-someone-else"));
         let _ = child.kill();
         let _ = child.wait();
