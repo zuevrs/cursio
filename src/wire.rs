@@ -500,6 +500,30 @@ pub enum Request {
     /// this is the person's own doing. Answered with `Ok` and told to every window as `Parent`; a refusal is answered with `Refused`
     /// (its words name the setting), and a pane that is not there with `Error`.
     Adopt { pane: u32, parent: u32 },
+    /// Lists all discovered plugins and their current state. Answered with `Plugins`.
+    PluginList,
+    /// Enables or disables a plugin. Enabling from an agent pane (`from_pane = true`) is refused.
+    PluginSetEnabled {
+        id: String,
+        enabled: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        from_pane: bool,
+    },
+    /// Reloads an enabled, approved plugin. Answered with `Plugins` or `Error`.
+    PluginReload { id: String },
+    /// Invokes a command declared by a running plugin. Answered with `Text` or `Error`.
+    PluginRunCommand {
+        id: String,
+        command: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane: Option<u32>,
+    },
+    /// Sets a key in `[plugin.<id>]` and reloads or notifies the plugin. Answered with `Plugins` or `Error`.
+    PluginSetting {
+        id: String,
+        key: String,
+        value: serde_json::Value,
+    },
 }
 
 /// Exact diagnostic signals contributing to a pane's current agent state (`cursio agent explain`).
@@ -728,6 +752,18 @@ pub enum Reply {
     /// new line of a pane that is marked as a manager. Told only to a window that asked for a feed, so a window of an older build,
     /// which never does, is never told it.
     Feed { pane: u32, events: Vec<FeedEvent> },
+    /// The discovered plugins and their current state: sent after `Welcome`, on every change, and on `PluginList`.
+    Plugins {
+        plugins: Vec<crate::plugin_proto::PluginSummary>,
+    },
+    /// A toast notification emitted by a running plugin (`ui.toast`).
+    PluginToast {
+        plugin: String,
+        level: String,
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sub: Option<String>,
+    },
 }
 
 fn frame(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
@@ -1541,5 +1577,86 @@ mod tests {
     fn a_huge_length_is_refused() {
         let header = [0_u8, 255, 255, 255, 255];
         assert!(read_raw(&mut &header[..]).is_err());
+    }
+
+    #[test]
+    fn plugin_requests_and_replies_round_trip() {
+        let requests = [
+            Request::PluginList,
+            Request::PluginSetEnabled {
+                id: "git-pulse".into(),
+                enabled: true,
+                from_pane: false,
+            },
+            Request::PluginSetEnabled {
+                id: "git-pulse".into(),
+                enabled: true,
+                from_pane: true,
+            },
+            Request::PluginReload {
+                id: "git-pulse".into(),
+            },
+            Request::PluginRunCommand {
+                id: "git-pulse".into(),
+                command: "refresh".into(),
+                pane: Some(3),
+            },
+            Request::PluginSetting {
+                id: "git-pulse".into(),
+                key: "branch".into(),
+                value: serde_json::json!("main"),
+            },
+        ];
+        for req in requests {
+            let bytes = control(&req);
+            let Incoming::Request(decoded) = read_raw(&mut &bytes[..]).unwrap().into_incoming().unwrap() else {
+                panic!("not a request");
+            };
+            assert_eq!(decoded, req);
+        }
+
+        let summary = crate::plugin_proto::PluginSummary {
+            id: "git-pulse".into(),
+            name: "Git Pulse".into(),
+            version: "0.1.0".into(),
+            description: "Shows git status".into(),
+            dir: "/tmp/plugins/git-pulse".into(),
+            enabled: true,
+            approved: true,
+            status: crate::plugin_proto::PluginStatus::Running,
+            pid: Some(4242),
+            rss_bytes: Some(4_194_304),
+            restarts: 0,
+            commands: vec![crate::plugin_proto::CommandSpec {
+                id: "refresh".into(),
+                title: "Refresh Git".into(),
+                keywords: vec!["git".into()],
+            }],
+            rail_chips: vec![],
+            panels: vec![],
+            fences: vec![],
+            settings_schema: vec![],
+            settings_values: std::collections::BTreeMap::new(),
+            env_vars: vec!["GITHUB_TOKEN".into()],
+            ignored_note: None,
+        };
+        let replies = [
+            Reply::Plugins {
+                plugins: vec![summary],
+            },
+            Reply::PluginToast {
+                plugin: "git-pulse".into(),
+                level: "info".into(),
+                title: "Synced".into(),
+                sub: Some("main is up to date".into()),
+            },
+        ];
+        for rep in replies {
+            let bytes = control(&rep);
+            let Outgoing::Reply(decoded) = read_raw(&mut &bytes[..]).unwrap().into_outgoing().unwrap() else {
+                panic!("not a reply");
+            };
+            assert_eq!(decoded, rep);
+        }
     }
 }
