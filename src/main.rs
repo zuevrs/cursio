@@ -107,6 +107,8 @@ mod wire;
 mod worktree;
 mod zone;
 mod catalogue;
+mod tailscale;
+mod wake;
 
 // The window.
 #[cfg(feature = "gui")]
@@ -494,6 +496,7 @@ fn main() {
         Some("--skill" | "skill") => print!("{}", control::skill_markdown()),
         Some("hint") => std::process::exit(hint::command(&rest())),
         Some("--help" | "-h") => print!("{}", help()),
+        Some("wake") => std::process::exit(wake::command(&rest())),
         Some(other) => {
             eprintln!("cursio: unknown option {other}\n\n{}", help());
             std::process::exit(2);

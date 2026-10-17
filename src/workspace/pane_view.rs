@@ -1434,7 +1434,7 @@ impl Workspace {
                     // select all) are not the find field's.
                     .children(pane.view.read(cx).find.clone().filter(|_| !shows_chat))
                     .children(self.render_pane_hud_overlays(id, rect, focused, shows_chat, exited.is_some() || lost, cx))
-                    .when_some(pane.note.as_ref(), |this, note| {
+                    .when_some(pane.note.as_ref().filter(|n| n.id != u64::MAX), |this, note| {
                         this.child(pane_note(note, theme, cx.reduce_motion()))
                     })
                     .when_some(banner, |this, (veil, banner)| this.child(veil).child(banner))
@@ -1454,8 +1454,69 @@ impl Workspace {
         let Some((headline, rest, button)) = link_words(machine, &self.session.condition()) else {
             // The button of a computer that is back is not where it was.
             probe::forget_named(&format!("pane-reconnect-{id}"));
+            probe::forget_exact("machine-wake");
+            probe::forget_exact("machine-wake-sent");
+            probe::forget_named("machine-tailscale-");
+            if self.panes.get(&id).and_then(|p| p.note.as_ref()).is_some_and(|n| n.id == u64::MAX) {
+                cx.spawn(async move |this, cx| {
+                    let _ = this.update(cx, |this, _| {
+                        if let Some(pane) = this.panes.get_mut(&id)
+                            && pane.note.as_ref().is_some_and(|n| n.id == u64::MAX)
+                        {
+                            pane.note = None;
+                        }
+                    });
+                })
+                .detach();
+            }
             return None;
         };
+        if let Some(cfg) = self.config.machines.iter().find(|m| m.name.trim() == machine) {
+            let (tx, rx) = futures::channel::oneshot::channel();
+            crate::tailscale::ask_once(machine, &cfg.host, move |note| {
+                let _ = tx.send(note);
+            });
+            cx.spawn(async move |this, cx| {
+                if let Ok(Some(_)) = rx.await {
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                }
+            })
+            .detach();
+        }
+        let ts_note = crate::tailscale::note_for(machine);
+        if ts_note.is_none() {
+            probe::forget_named("machine-tailscale-");
+        }
+        let wake_info = crate::config::State::wake_for(machine);
+        if wake_info.is_none() {
+            probe::forget_exact("machine-wake");
+        }
+        let wake_sent = crate::wake::wake_sent(machine);
+        if !wake_sent {
+            probe::forget_exact("machine-wake-sent");
+        }
+        let banner_note = match (&ts_note, wake_sent) {
+            (Some(ts), true) => Some(format!("{ts} \u{b7} {}", crate::wake::WAKE_SENT_MESSAGE)),
+            (Some(ts), false) => Some(ts.clone()),
+            (None, true) => Some(crate::wake::WAKE_SENT_MESSAGE.to_string()),
+            (None, false) => None,
+        };
+        if self.panes.get(&id).and_then(|p| p.note.as_ref()).map(|n| n.text.as_str()) != banner_note.as_deref() {
+            let next_note = banner_note.map(|text| PaneNote {
+                id: u64::MAX,
+                text,
+                bad: false,
+                lasts: std::time::Duration::from_secs(60),
+            });
+            cx.spawn(async move |this, cx| {
+                let _ = this.update(cx, |this, _| {
+                    if let Some(pane) = this.panes.get_mut(&id) {
+                        pane.note = next_note;
+                    }
+                });
+            })
+            .detach();
+        }
         let stuck = button == "Try again";
         // The server there was made by another build: a new Cursio put there is the way out (it is used by the next connection).
         let build_differs = matches!(self.session.condition(), crate::session::Condition::Stuck { short, .. } if short == crate::remote::Needs::Build.short());
@@ -1490,8 +1551,39 @@ impl Workspace {
                             .text_color(theme.text)
                             .child(SharedString::from(headline)),
                     )
-                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(rest))),
+                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(rest)))
+                    .when_some(ts_note, |col, ts| {
+                        let slug = probe::slug(&ts, || "tailscale".into());
+                        col.child(probe::named(
+                            div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(ts)),
+                            move || format!("machine-tailscale-{slug}"),
+                        ))
+                    })
+                    .when(wake_sent, |col| {
+                        col.child(probe::named(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(theme.text_dim)
+                                .child(crate::wake::WAKE_SENT_MESSAGE),
+                            || "machine-wake-sent".into(),
+                        ))
+                    }),
             )
+            .when_some(wake_info, |banner, info| {
+                let machine_name = machine.to_string();
+                banner.child(probe::named(
+                    crate::machines::again_button(("pane-wake", id), "Wake", color, 22.0, theme)
+                        .tooltip(widgets::tip(crate::wake::WAKE_TOOLTIP, None, None, theme))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            let _ = crate::wake::wake(&info.mac, &info.broadcast);
+                            crate::wake::mark_sent(&machine_name);
+                            this.reconnect_now(cx);
+                            cx.notify();
+                        })),
+                    || "machine-wake".into(),
+                ))
+            })
             .when(build_differs, |banner| {
                 banner.child(probe::named(
                     crate::machines::again_button(("pane-update", id), format!("Update Cursio on {machine}"), color, 22.0, theme).on_click(cx.listener(

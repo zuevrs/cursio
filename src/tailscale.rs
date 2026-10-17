@@ -1,0 +1,347 @@
+//! Tailscale status reader and classification for unreachable computers.
+//!
+//! Asked at most once per failure episode on a background thread with a 2-second limit;
+//! never on the UI thread, never in a loop, and silent when Tailscale is not installed.
+
+use serde::Deserialize;
+use std::collections::{BTreeMap, HashMap};
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+const STATUS_TIMEOUT: Duration = Duration::from_secs(2);
+const MACOS_TAILSCALE_APP: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+
+#[derive(Deserialize)]
+struct StatusDoc {
+    #[serde(rename = "BackendState", default)]
+    backend_state: Option<String>,
+    #[serde(rename = "Peer", default)]
+    peer: Option<BTreeMap<String, PeerNode>>,
+}
+
+#[derive(Deserialize)]
+struct PeerNode {
+    #[serde(rename = "HostName", default)]
+    host_name: String,
+    #[serde(rename = "DNSName", default)]
+    dns_name: String,
+    #[serde(rename = "TailscaleIPs", default)]
+    tailscale_ips: Vec<String>,
+    #[serde(rename = "Online", default)]
+    online: bool,
+}
+
+type Waiter = Box<dyn FnOnce(Option<String>) + Send>;
+
+enum Episode {
+    Running(Vec<Waiter>),
+    Done(Option<String>),
+}
+
+fn episodes() -> &'static Mutex<HashMap<String, Episode>> {
+    static STATE: OnceLock<Mutex<HashMap<String, Episode>>> = OnceLock::new();
+    STATE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Clears the failure-episode state and note for `machine` when a connection succeeds or a fresh retry is requested.
+pub fn clear_episode(machine: &str) {
+    let key = machine.trim();
+    if key.is_empty() {
+        return;
+    }
+    episodes()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(key);
+}
+
+/// Returns the Tailscale classification note recorded for `machine` in its current failure episode, if any.
+pub fn note_for(machine: &str) -> Option<String> {
+    let key = machine.trim();
+    if key.is_empty() {
+        return None;
+    }
+    match episodes()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(key)
+    {
+        Some(Episode::Done(note)) => note.clone(),
+        _ => None,
+    }
+}
+
+/// Asks `tailscale status --json` at most once per failure episode for `machine` on a background thread
+/// with a 2-second timeout. If a query for this episode is already in flight, registers `on_done` to run
+/// when it finishes; if it already completed in this episode, returns immediately without spawning again.
+pub fn ask_once(machine: &str, host: &str, on_done: impl FnOnce(Option<String>) + Send + 'static) {
+    let name = machine.trim().to_string();
+    let host = host.trim().to_string();
+    if name.is_empty() || host.is_empty() {
+        return;
+    }
+    {
+        let mut state = episodes().lock().unwrap_or_else(|e| e.into_inner());
+        match state.get_mut(&name) {
+            Some(Episode::Done(_)) => return,
+            Some(Episode::Running(waiters)) => {
+                waiters.push(Box::new(on_done));
+                return;
+            }
+            None => {
+                state.insert(name.clone(), Episode::Running(vec![Box::new(on_done)]));
+            }
+        }
+    }
+    let _ = std::thread::Builder::new()
+        .name("tailscale status".into())
+        .spawn(move || {
+            let note = query_status(&name, &host);
+            let waiters = {
+                let mut state = episodes().lock().unwrap_or_else(|e| e.into_inner());
+                let prev = state.insert(name.clone(), Episode::Done(note.clone()));
+                match prev {
+                    Some(Episode::Running(waiters)) => waiters,
+                    _ => Vec::new(),
+                }
+            };
+            for waiter in waiters {
+                waiter(note.clone());
+            }
+        });
+}
+
+fn query_status(name: &str, host: &str) -> Option<String> {
+    let bin = find_tailscale_binary()?;
+    let json = run_status_json(&bin, STATUS_TIMEOUT)?;
+    classify_status(&json, name, host)
+}
+
+fn find_tailscale_binary() -> Option<PathBuf> {
+    if let Some(path_os) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_os) {
+            let candidate = dir.join("tailscale");
+            if is_executable(&candidate) {
+                return Some(candidate);
+            }
+        }
+    }
+    if std::env::var_os("CURSIO_SCRIPT").is_none() {
+        let app = PathBuf::from(MACOS_TAILSCALE_APP);
+        if is_executable(&app) {
+            return Some(app);
+        }
+    }
+    None
+}
+
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::metadata(path)
+        .map(|meta| meta.is_file() && (meta.permissions().mode() & 0o111) != 0)
+        .unwrap_or(false)
+}
+
+fn run_status_json(bin: &Path, timeout: Duration) -> Option<String> {
+    let mut child = Command::new(bin)
+        .arg("status")
+        .arg("--json")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = std::thread::Builder::new()
+        .name("tailscale stdout".into())
+        .spawn(move || {
+            let mut buf = String::new();
+            let _ = stdout.read_to_string(&mut buf);
+            let _ = tx.send(buf);
+        });
+
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    return None;
+                }
+                return rx.recv_timeout(Duration::from_millis(200)).ok();
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+fn extract_ssh_target(host: &str) -> &str {
+    let s = host.trim();
+    let s = s.strip_prefix("ssh://").unwrap_or(s);
+    let s = match s.rsplit_once('@') {
+        Some((_, after)) => after,
+        None => s,
+    };
+    let s = if let Some(bracketed) = s.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or(s)
+    } else if s.matches(':').count() == 1 {
+        s.split(':').next().unwrap_or(s)
+    } else {
+        s
+    };
+    s.trim_end_matches('.')
+}
+
+fn peer_matches(peer: &PeerNode, target: &str) -> bool {
+    if target.is_empty() {
+        return false;
+    }
+    if peer.host_name.trim_end_matches('.').eq_ignore_ascii_case(target) {
+        return true;
+    }
+    let dns = peer.dns_name.trim_end_matches('.');
+    if !dns.is_empty() {
+        if dns.eq_ignore_ascii_case(target) {
+            return true;
+            }
+        if let Some((short, _)) = dns.split_once('.')
+            && short.eq_ignore_ascii_case(target)
+        {
+            return true;
+        }
+    }
+    peer.tailscale_ips
+        .iter()
+        .any(|ip| ip.trim().eq_ignore_ascii_case(target))
+}
+
+fn peer_ipv4(peer: &PeerNode) -> Option<&str> {
+    peer.tailscale_ips
+        .iter()
+        .map(|s| s.trim())
+        .find(|ip| !ip.is_empty() && !ip.contains(':'))
+        .or_else(|| peer.tailscale_ips.first().map(|s| s.trim()).filter(|s| !s.is_empty()))
+}
+
+/// Pure parser of `tailscale status --json` output for a machine named `name` with ssh `host`.
+pub fn classify_status(json: &str, name: &str, host: &str) -> Option<String> {
+    let trimmed = json.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let doc: StatusDoc = serde_json::from_str(trimmed).ok()?;
+    let backend = doc.backend_state.as_deref().map(str::trim).unwrap_or("");
+    if !backend.is_empty() && backend != "Running" {
+        return Some("Tailscale is off on this Mac".to_string());
+    }
+    let peers = doc.peer?;
+    let target = extract_ssh_target(host);
+    let matched = peers
+        .values()
+        .find(|peer| peer_matches(peer, target) || peer_matches(peer, name.trim().trim_end_matches('.')))?;
+    let display_name = name.trim();
+    if !matched.online {
+        Some(format!("{display_name} is asleep or off (Tailscale lists it as offline)"))
+    } else {
+        let ip = peer_ipv4(matched)?;
+        Some(format!(
+            "{display_name} is on Tailscale at {ip}; the ssh name in your config is not reaching it"
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stopped_backend_reports_tailscale_is_off_on_this_mac() {
+        let json = r#"{
+            "BackendState": "Stopped",
+            "Peer": {}
+        }"#;
+        assert_eq!(
+            classify_status(json, "box", "me@box"),
+            Some("Tailscale is off on this Mac".to_string())
+        );
+    }
+
+    #[test]
+    fn offline_peer_matches_by_hostname_dnsname_user_at_host_and_tailscale_ip() {
+        let json = r#"{
+            "BackendState": "Running",
+            "Peer": {
+                "nodekey:abc": {
+                    "HostName": "devbox",
+                    "DNSName": "devbox.tail1234.ts.net.",
+                    "TailscaleIPs": ["100.64.0.7", "fd7a:115c:a1e0::7"],
+                    "Online": false
+                }
+            }
+        }"#;
+        let expected = Some("box is asleep or off (Tailscale lists it as offline)".to_string());
+        // Match by HostName
+        assert_eq!(classify_status(json, "box", "devbox"), expected);
+        // Match by user@host
+        assert_eq!(classify_status(json, "box", "romanzuev@devbox"), expected);
+        // Match by short DNSName
+        assert_eq!(classify_status(json, "box", "devbox.tail1234.ts.net"), expected);
+        // Match by full DNSName. with trailing dot
+        assert_eq!(classify_status(json, "box", "me@devbox.tail1234.ts.net."), expected);
+        // Match by TailscaleIPs entry
+        assert_eq!(classify_status(json, "box", "me@100.64.0.7"), expected);
+        assert_eq!(classify_status(json, "box", "fd7a:115c:a1e0::7"), expected);
+    }
+
+    #[test]
+    fn online_peer_reports_tailscale_ipv4_when_ssh_name_is_not_reaching_it() {
+        let json = r#"{
+            "BackendState": "Running",
+            "Peer": {
+                "nodekey:abc": {
+                    "HostName": "devbox",
+                    "DNSName": "devbox.tail1234.ts.net.",
+                    "TailscaleIPs": ["100.64.0.7", "fd7a:115c:a1e0::7"],
+                    "Online": true
+                }
+            }
+        }"#;
+        assert_eq!(
+            classify_status(json, "box", "me@devbox"),
+            Some("box is on Tailscale at 100.64.0.7; the ssh name in your config is not reaching it".to_string())
+        );
+    }
+
+    #[test]
+    fn unknown_peer_malformed_json_and_empty_output_return_none() {
+        let json = r#"{
+            "BackendState": "Running",
+            "Peer": {
+                "nodekey:abc": {
+                    "HostName": "devbox",
+                    "DNSName": "devbox.tail1234.ts.net.",
+                    "TailscaleIPs": ["100.64.0.7"],
+                    "Online": false
+                }
+            }
+        }"#;
+        assert_eq!(classify_status(json, "other", "me@unknown-host"), None);
+        assert_eq!(classify_status("not json {", "box", "me@devbox"), None);
+        assert_eq!(classify_status("", "box", "box"), None);
+    }
+}

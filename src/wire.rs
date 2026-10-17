@@ -812,6 +812,9 @@ pub enum Reply {
         /// this one is never sent them (the person is told, where the control is, to start the server again).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         manager: bool,
+        /// The hardware and IPv4 broadcast address of the server's main network interface, for Wake-on-LAN.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wake: Option<crate::wake::WakeInfo>,
     },
     Panes(Vec<PaneInfo>),
     Info {
@@ -1334,7 +1337,17 @@ mod tests {
         // The word is said only by a server that hosts them: what a server of this build says is read back, and what it does
         // not say is not in the bytes.
         let hosting = |plugins: bool| {
-            control(&Reply::Welcome { version: 2, server_id: 7, pid: 1, panes: Vec::new(), chat_tokens: true, parent_panes: Vec::new(), plugins, manager: false })
+            control(&Reply::Welcome {
+                version: 2,
+                server_id: 7,
+                pid: 1,
+                panes: Vec::new(),
+                chat_tokens: true,
+                parent_panes: Vec::new(),
+                plugins,
+                manager: false,
+                wake: None,
+            })
         };
         assert!(String::from_utf8_lossy(&hosting(true)).contains(r#""plugins":true"#));
         assert!(!String::from_utf8_lossy(&hosting(false)).contains("plugins"));
@@ -1653,6 +1666,7 @@ mod tests {
             parent_panes: vec![(2, 1)],
             plugins: false,
             manager,
+            wake: None,
         };
         // The greeting of the server of the build before the managers, as it was on the wire (the keys and the parents were there, the
         // word was not): a window of this build reads it, and takes it for a server that cannot be sent a manager request.
