@@ -189,6 +189,96 @@ pub(super) fn step_list(by_col: &[Vec<usize>; 4], at: usize, way: Way) -> usize 
     rows[next]
 }
 
+/// How a tab stands on the Board for the place of its card: the tray it is in on its own, how it stands in the one order of agents, and
+/// the tab that holds a pane which began a pane of this tab (the head of its family), when that is another tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Placed {
+    pub(super) column: Column,
+    pub(super) stand: crate::activity::Stand,
+    pub(super) head: Option<usize>,
+}
+
+/// How the cards of the Board and the rows of the List lie. A family is together: the card of the head, and under it the cards of the
+/// tabs that it began (smaller, each saying how it stands itself), in the tray of the member of the family that most wants the person,
+/// so that what asks is found where it always is. The keys go through the trays in this order, down a family from its head, and
+/// `step_board` and `step_list` need no other rule for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Laid {
+    /// The tabs of each tray, in the order they are drawn: a family together, its head first, then the tabs that it began.
+    pub(super) by_col: [Vec<usize>; 4],
+    /// The tab that each tab stands under, when its card is one of a family (a tab that nothing else began, or that began others, is the
+    /// head of its own).
+    pub(super) under: Vec<Option<usize>>,
+    /// The tabs that stand under each tab, in the order of their cards.
+    pub(super) kids: Vec<Vec<usize>>,
+    /// The tray that each tab is in by what it does itself, as its card says it (a card under a head can be in another tray than its
+    /// head's).
+    pub(super) own: Vec<Column>,
+}
+
+/// For each of the tabs, whose panes are `tabs`, the tab that holds a pane which began one of its panes, when that is another tab: the
+/// head of its family, as the window is told who began whom (`parent_of`). A pane that began one of its own tab's makes no other card.
+pub(super) fn heads_of(tabs: &[Vec<PaneId>], parent_of: impl Fn(PaneId) -> Option<PaneId>) -> Vec<Option<usize>> {
+    tabs.iter()
+        .enumerate()
+        .map(|(ix, panes)| {
+            panes.iter().find_map(|&pane| {
+                let parent = parent_of(pane)?;
+                tabs.iter().position(|other| other.contains(&parent)).filter(|&head| head != ix)
+            })
+        })
+        .collect()
+}
+
+/// Where each card goes: families, with what the Board says of them (see `Laid`). The head of a tab is found all the way up, so that a tab
+/// that a tab under a head began stands under the head too (one level is drawn; a family is not a tree of cards). A tab whose heads go
+/// round (what the window was told cannot be right) or lead to a tab that is not there is alone. Of the tabs that are alone and of the
+/// heads, what asks comes first in the first tray, as everywhere (`activity::Stand`), and the cards of the others stay in the order of
+/// the tabs, so that they do not move while their agents work; under a head, the cards are in the same order by how each stands.
+pub(super) fn lay_out(tabs: &[Placed]) -> Laid {
+    let count = tabs.len();
+    let slot_of = |column: Column| Column::ALL.iter().position(|&one| one == column).unwrap_or(0);
+    let top_of = |from: usize| {
+        let mut at = from;
+        for _ in 0..=count {
+            match tabs[at].head.filter(|&head| head < count && head != at) {
+                Some(head) => at = head,
+                None => return at,
+            }
+        }
+        from
+    };
+    let mut under: Vec<Option<usize>> = vec![None; count];
+    let mut kids: Vec<Vec<usize>> = vec![Vec::new(); count];
+    for ix in 0..count {
+        let top = top_of(ix);
+        if top != ix {
+            under[ix] = Some(top);
+            kids[top].push(ix);
+        }
+    }
+    for kin in &mut kids {
+        kin.sort_by_key(|&ix| (tabs[ix].stand, ix));
+    }
+    // A family stands in the tray, and in the place of the order, of the member that most wants a look.
+    let mut families: Vec<(usize, Option<crate::activity::Stand>, usize)> = (0..count)
+        .filter(|&ix| under[ix].is_none())
+        .map(|top| {
+            let members = || std::iter::once(top).chain(kids[top].iter().copied());
+            let slot = members().map(|ix| slot_of(tabs[ix].column)).min().unwrap_or(0);
+            let stand = members().map(|ix| tabs[ix].stand).min();
+            (slot, stand.filter(|_| slot == 0), top)
+        })
+        .collect();
+    families.sort();
+    let mut by_col: [Vec<usize>; 4] = Default::default();
+    for (slot, _, top) in families {
+        by_col[slot].push(top);
+        by_col[slot].extend(kids[top].iter().copied());
+    }
+    Laid { by_col, under, kids, own: tabs.iter().map(|placed| placed.column).collect() }
+}
+
 /// The rows (first, and one past the last) that show in a room `room` high when the grid is scrolled `top` down, with
 /// rows of `row_h`: the ones that are even partly in view.
 pub(super) fn visible_rows(top: f32, room: f32, row_h: f32, rows: usize) -> (usize, usize) {
@@ -683,7 +773,7 @@ impl Workspace {
             }
             ViewMode::Board | ViewMode::List => {
                 let agents = self.agents(cx);
-                let by_col = self.board_columns(&agents, cx);
+                let by_col = self.board_layout(&agents, cx).by_col;
                 let next = if mode == ViewMode::List { step_list(&by_col, cursor, way) } else { step_board(&by_col, cursor, way) };
                 if let Some(overview) = self.overview.as_mut() {
                     overview.cursor = next;
@@ -785,23 +875,19 @@ impl Workspace {
         Alerts::of((0..self.tabs.len()).map(|ix| self.tab_column(ix, agents, cx)))
     }
 
-    /// Groups tab indices into the four Kanban board columns (`NeedsInput`, `Working`, `ReviewReady`, `IdleDone`).
-    fn board_columns(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> [Vec<usize>; 4] {
-        let mut by_col: [Vec<usize>; 4] = Default::default();
-        for ix in 0..self.tabs.len() {
-            let col = self.tab_column(ix, agents, cx);
-            let slot = match col {
-                Column::NeedsInput => 0,
-                Column::Working => 1,
-                Column::ReviewReady => 2,
-                Column::IdleDone => 3,
-            };
-            by_col[slot].push(ix);
-        }
-        // What asks comes before what failed and before what ended unseen, in the first column, as everywhere (`activity::Stand`); the
-        // cards of the others stay in the order of the tabs, so that they do not move while their agents work.
-        by_col[0].sort_by_key(|&ix| self.tab_looks(ix, agents).map_or(crate::activity::Stand::Draft, |(looks, attention)| stand_of(&looks, attention)));
-        by_col
+    /// How the cards lie: into the four Kanban board columns (`NeedsInput`, `Working`, `ReviewReady`, `IdleDone`), with the family of an
+    /// agent that began other tabs together under its head (`lay_out`).
+    fn board_layout(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> Laid {
+        let panes: Vec<Vec<PaneId>> = self.tabs.iter().map(|tab| tab.root.leaves()).collect();
+        let heads = heads_of(&panes, |pane| self.session.parent_pane(pane));
+        let placed: Vec<Placed> = (0..self.tabs.len())
+            .map(|ix| Placed {
+                column: self.tab_column(ix, agents, cx),
+                stand: self.tab_looks(ix, agents).map_or(crate::activity::Stand::Draft, |(looks, attention)| stand_of(&looks, attention)),
+                head: heads[ix],
+            })
+            .collect();
+        lay_out(&placed)
     }
 
     /// The whole overview: the panel over the panes, with the grid of cards or the four-column Kanban board in it.
@@ -1568,6 +1654,154 @@ mod tests {
         assert_eq!(step_board(&by_col, 2, Way::Left), 0, "wraps left from NeedsInput row 0 to IdleDone row 0");
         // Out-of-bounds cursor (e.g. tabs.len() from Grid '+' card) snaps into the first non-empty column.
         assert_eq!(step_board(&by_col, 6, Way::Down), 5);
+    }
+
+    fn placed(column: Column, stand: crate::activity::Stand, head: Option<usize>) -> Placed {
+        Placed { column, stand, head }
+    }
+
+    /// 0 works alone. 1 works and began 2 (works), 3 (asks) and 4 (done). 5 is done alone.
+    fn a_family_of_four() -> Vec<Placed> {
+        use crate::activity::Stand::*;
+        vec![
+            placed(Column::Working, Running, None),
+            placed(Column::Working, Running, None),
+            placed(Column::Working, Running, Some(1)),
+            placed(Column::NeedsInput, NeedsYou, Some(1)),
+            placed(Column::IdleDone, Done, Some(1)),
+            placed(Column::IdleDone, Done, None),
+        ]
+    }
+
+    #[test]
+    fn the_cards_of_what_a_tab_began_stand_under_it_in_the_tray_of_the_one_of_them_that_most_wants_the_person() {
+        let laid = lay_out(&a_family_of_four());
+        // 3 asks, so the family is in the first tray, with its head first and what it began after it, what asks first.
+        assert_eq!(laid.by_col, [vec![1, 3, 2, 4], vec![0], vec![], vec![5]]);
+        assert_eq!(laid.under, [None, None, Some(1), Some(1), Some(1), None]);
+        assert_eq!(laid.kids[1], [3, 2, 4]);
+        assert!(laid.kids[0].is_empty() && laid.kids[5].is_empty(), "a tab that began nothing has nothing under it");
+        // Each card still says how its own tab stands: 2 works under a head that is in the first tray.
+        assert_eq!(laid.own, [Column::Working, Column::Working, Column::Working, Column::NeedsInput, Column::IdleDone, Column::IdleDone]);
+    }
+
+    #[test]
+    fn a_family_that_asks_for_nothing_stays_where_its_head_is_in_the_order_of_the_tabs() {
+        use crate::activity::Stand::*;
+        let laid = lay_out(&[
+            placed(Column::Working, Running, None),
+            placed(Column::Working, Running, None),
+            placed(Column::Working, Running, Some(1)),
+            placed(Column::NeedsInput, Failed, None),
+            placed(Column::NeedsInput, NeedsYou, None),
+        ]);
+        // What asks, then what failed, in the first tray; the tabs of the second in their own order, a family as one.
+        assert_eq!(laid.by_col, [vec![4, 3], vec![0, 1, 2], vec![], vec![]]);
+        // A head that runs with a card that is done under it stays in its tray, and does not go to the one of what is done.
+        let laid = lay_out(&[placed(Column::Working, Running, None), placed(Column::IdleDone, Done, Some(0))]);
+        assert_eq!(laid.by_col, [vec![], vec![0, 1], vec![], vec![]]);
+        // A family of what is done is in the last tray, a head that is done with a card that is in review under it, in review.
+        let laid = lay_out(&[placed(Column::IdleDone, Done, None), placed(Column::ReviewReady, Unread, Some(0))]);
+        assert_eq!(laid.by_col, [vec![], vec![], vec![0, 1], vec![]]);
+    }
+
+    #[test]
+    fn what_a_tab_under_a_head_began_stands_under_the_head_too_and_not_under_a_card_that_is_a_kid() {
+        use crate::activity::Stand::*;
+        let laid = lay_out(&[
+            placed(Column::Working, Running, None),
+            placed(Column::Working, Running, Some(0)),
+            placed(Column::Working, Running, Some(1)),
+        ]);
+        assert_eq!(laid.under, [None, Some(0), Some(0)]);
+        assert_eq!(laid.kids, [vec![1, 2], vec![], vec![]]);
+        assert_eq!(laid.by_col[1], [0, 1, 2]);
+        // The kids are in the order of how each stands, and in the order of the tabs where they stand alike.
+        let laid = lay_out(&[
+            placed(Column::Working, Running, None),
+            placed(Column::Working, Draft, Some(0)),
+            placed(Column::Working, Running, Some(0)),
+            placed(Column::Working, Running, Some(0)),
+        ]);
+        assert_eq!(laid.kids[0], [2, 3, 1]);
+    }
+
+    #[test]
+    fn heads_that_go_round_or_that_are_not_there_leave_a_tab_alone() {
+        use crate::activity::Stand::Running;
+        let laid = lay_out(&[
+            placed(Column::Working, Running, Some(1)),
+            placed(Column::Working, Running, Some(0)),
+            placed(Column::Working, Running, Some(9)),
+            placed(Column::Working, Running, Some(3)),
+            // Under a cycle: it cannot be told whom it stands under.
+            placed(Column::Working, Running, Some(0)),
+        ]);
+        assert!(laid.under.iter().all(Option::is_none), "{:?}", laid.under);
+        assert_eq!(laid.by_col[1], [0, 1, 2, 3, 4], "each card is drawn once, in the order of the tabs");
+        assert_eq!(lay_out(&[]), Laid::default(), "no tabs, no cards");
+    }
+
+    #[test]
+    fn the_heads_of_the_tabs_are_found_from_the_panes_that_began_them_and_never_from_a_pane_of_their_own_tab() {
+        // Tab 0 holds panes 1 and 2, tab 1 pane 3, tab 2 panes 4 and 5.
+        let tabs = vec![vec![1, 2], vec![3], vec![4, 5]];
+        let began = |pane: PaneId| match pane {
+            3 => Some(2),     // pane 3 was begun by pane 2, which is in tab 0
+            5 => Some(4),     // pane 5 was begun by pane 4, which is in its own tab
+            4 => Some(77),    // pane 4 was begun by a pane that is in no tab
+            _ => None,
+        };
+        assert_eq!(heads_of(&tabs, began), [None, Some(0), None]);
+        assert_eq!(heads_of(&[], began), Vec::<Option<usize>>::new());
+    }
+
+    #[test]
+    fn the_arrows_go_down_a_family_from_its_head_and_through_its_trays_and_every_card_is_in_a_tray_once() {
+        let laid = lay_out(&a_family_of_four());
+        let by_col = &laid.by_col;
+        assert_eq!(step_board(by_col, 1, Way::Down), 3, "the head goes to the first card under it");
+        assert_eq!(step_board(by_col, 3, Way::Down), 2);
+        assert_eq!(step_board(by_col, 4, Way::Down), 1, "and the last card of the family goes round to the head");
+        assert_eq!(step_board(by_col, 1, Way::Up), 4);
+        assert_eq!(step_board(by_col, 2, Way::Right), 0, "right goes to the next tray at the row it is on, or the last one there");
+        assert_eq!(step_board(by_col, 0, Way::Left), 1, "left from the second tray goes back to the family's tray");
+        // The List goes through the same rows, one at a time.
+        let (mut rows, mut at) = (Vec::new(), 1);
+        for _ in 0..6 {
+            rows.push(at);
+            at = step_list(by_col, at, Way::Down);
+        }
+        assert_eq!(rows, [1, 3, 2, 4, 0, 5]);
+        assert_eq!(step_list(by_col, 5, Way::Down), 1, "past the last row it is the first");
+        // However the heads are, every tab is in one tray, once, and what stands under a head follows its head or a card beside it.
+        let mut seed = 0x9e37_79b9_u32;
+        let mut next = move |below: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) % below
+        };
+        for round in 0..300 {
+            let count = 1 + next(8) as usize;
+            let tabs: Vec<Placed> = (0..count)
+                .map(|_| {
+                    let head = (next(3) != 0).then(|| next(count as u32 + 1) as usize);
+                    let stand = [crate::activity::Stand::NeedsYou, crate::activity::Stand::Running, crate::activity::Stand::Done][next(3) as usize];
+                    placed(Column::ALL[next(4) as usize], stand, head)
+                })
+                .collect();
+            let laid = lay_out(&tabs);
+            let mut all: Vec<usize> = laid.by_col.iter().flatten().copied().collect();
+            all.sort();
+            assert_eq!(all, (0..count).collect::<Vec<_>>(), "round {round}: {tabs:?} -> {:?}", laid.by_col);
+            for (ix, under) in laid.under.iter().enumerate() {
+                let Some(head) = *under else { continue };
+                assert!(laid.under[head].is_none(), "round {round}: a head is not under another");
+                let (slot, row) = laid.by_col.iter().enumerate().find_map(|(slot, tray)| tray.iter().position(|&one| one == ix).map(|row| (slot, row))).unwrap();
+                let tray = &laid.by_col[slot];
+                let head_row = tray.iter().position(|&one| one == head).expect("a card is in the tray of its head");
+                assert!(head_row < row && tray[head_row..=row].iter().all(|&one| one == head || laid.under[one] == Some(head)), "round {round}: {tray:?}");
+            }
+        }
     }
 
     #[test]
