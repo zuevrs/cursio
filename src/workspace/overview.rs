@@ -1412,6 +1412,7 @@ impl Workspace {
                 out.push_str(&format!("      board: {}\n", glance.describe(column)));
                 if let Some(laid) = &laid {
                     out.push_str(&format!("      kin: {}, own tray {}\n", self.kin_words(ix, laid, &agents), laid.own[ix].label()));
+                    out.push_str(&format!("      foot: {}\n", self.foot_words(ix, laid, &agents)));
                 }
             }
         }
