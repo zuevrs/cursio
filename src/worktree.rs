@@ -1475,6 +1475,7 @@ pub const USAGE: &str = "\
                               branch with it when it is merged
        (--repo DIR is the project's folder, the current one by default; --pane PANE instead says it by
        a pane, a number or a name from `cursio ps`: the project that pane is in)
+       (the window calls a worktree with an agent in it a task, and `cursio task` is the same command)
 ";
 
 /// What the command line says when the project has a setup that it did not run.
