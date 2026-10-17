@@ -618,6 +618,16 @@ pub struct AgentStartOpts {
     pub idem: Option<String>,
 }
 
+impl AgentStartOpts {
+    pub fn new(command: impl Into<String>, prompt: impl Into<String>) -> Self {
+        Self {
+            command: Some(command.into()),
+            prompt: Some(prompt.into()),
+            ..Self::default()
+        }
+    }
+}
+
 /// Options for `Ctx::agents_wait` (`agents.wait`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentWaitOpts {
