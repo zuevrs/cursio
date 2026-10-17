@@ -2466,6 +2466,7 @@ fn dispatch_server_call(
     res
 }
 
+#[allow(clippy::too_many_arguments)]
 fn check_exited_proc(
     id: &str,
     expected_run_id: Option<u64>,
