@@ -571,6 +571,9 @@ impl Request {
                 | Request::PluginReload { .. }
                 | Request::PluginRunCommand { .. }
                 | Request::PluginSetting { .. }
+                | Request::PluginListTools
+                | Request::PluginTool { .. }
+                | Request::PluginCli { .. }
         )
     }
 }
@@ -1697,6 +1700,9 @@ mod tests {
                 key: "branch".into(),
                 value: serde_json::json!("main"),
             },
+            Request::PluginListTools,
+            Request::PluginTool { id: "git-pulse".into(), tool: "status".into(), arguments: serde_json::json!({ "short": true }) },
+            Request::PluginCli { id: "git-pulse".into(), name: "status".into(), args: vec!["--short".into()] },
         ];
         for req in requests {
             let bytes = control(&req);
