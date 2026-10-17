@@ -4680,8 +4680,7 @@ fn what_a_model_is_for_is_the_tooltip_of_its_row_and_a_row_that_has_no_such_word
         })
         .unwrap();
         // The tooltip of the window comes after the pointer has rested on a row.
-        cx.executor().advance_clock(std::time::Duration::from_millis(1500));
-        cx.run_until_parked();
+        rested(cx);
         cx.update_window(handle, |_, window, cx| {
             let boxes = drawn_again(window, cx);
             assert_eq!(boxes.contains_key("tooltip"), tip, "{who}: {row} has a tooltip where the agent says what the model is for, and none where it does not: {boxes:?}");
@@ -4703,9 +4702,12 @@ fn point_to(window: &mut Window, cx: &mut App, x: f32, y: f32) {
     window.render_frame(cx);
 }
 
-/// Waited for, as a hand rests: past the half second GPUI keeps before it builds a tooltip and the tenth of one that the window adds.
+/// Waited for, as a hand rests: past the half second GPUI keeps before it builds a tooltip and the tenth of one that the window adds,
+/// and past the time that the tooltip is kept out of sight by the clock of the window's motion (`widgets::now`), which is not the test's.
 fn rested(cx: &mut TestAppContext) {
-    cx.executor().advance_clock(std::time::Duration::from_millis(1500));
+    let time = std::time::Duration::from_millis(1500);
+    cx.executor().advance_clock(time);
+    crate::widgets::advance_clock(time);
     cx.run_until_parked();
 }
 
