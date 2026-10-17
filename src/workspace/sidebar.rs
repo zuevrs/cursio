@@ -17,6 +17,11 @@ const MACHINE: f32 = 32.0;
 const SIDE: f32 = model::INSET;
 /// How wide the edge is that is taken to make the column wider or narrower.
 const EDGE: f32 = 6.0;
+/// How tall the foot of the column is (the way to a new tab), and how much room the list of the tabs keeps under its last row.
+const FOOT: f32 = 46.0;
+const LIST_END: f32 = 6.0;
+/// How tall the one block is that the list says when no tab is listed (the eye is on and nothing is going on).
+const NO_ROWS: f32 = 64.0;
 /// How often the ages are painted again while the window is in front.
 const AGES_EVERY: Duration = Duration::from_secs(60);
 /// The size of the branch that a tab has before its title when another pane began it.
@@ -99,6 +104,9 @@ pub(super) struct SidebarState {
     swayed: u64,
     /// Asks for the last frame of a sway, which no animation would ask for once it is over.
     end: Option<Task<()>>,
+    /// How high the last frame made the list of the tabs and the Sessions section under it, when the section was there: what
+    /// a scripted run reads of how the column was shared (`model::split`).
+    split: Cell<Option<(f32, f32)>>,
 }
 
 /// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
@@ -141,6 +149,7 @@ impl SidebarState {
             laid: None,
             swayed: 0,
             end: None,
+            split: Cell::new(None),
         }
     }
 }
@@ -210,6 +219,13 @@ fn closed_line(title: &str, detail: &str, theme: Theme) -> gpui_kit::Div {
 /// knows of itself makes it one line more.
 fn row_height(two: bool, with_facts: bool) -> f32 {
     crate::scale::row_height(if two { crate::scale::Row::TabTwo } else { crate::scale::Row::Tab }) + if with_facts { ROW_FACTS } else { 0.0 }
+}
+
+/// How much of its height the picture of a tab that was closed a moment ago still has: the room it takes in the list as it
+/// narrows (`side_leaving` draws it with the same look), none once it is gone.
+fn ghost_height(ghost: &tab_ops::Leaving) -> f32 {
+    let done = (ghost.since.elapsed().as_secs_f32() / tabs::CLOSING.as_secs_f32()).min(1.0);
+    ghost.height * tabs::closing_look(done).0
 }
 
 impl Workspace {
@@ -770,6 +786,136 @@ impl Workspace {
         .into_any_element()
     }
 
+    /// What the head of the Sessions section names: the project of the pane in front, as the head of the panel at the left did;
+    /// the computer, on another computer that has no folder yet; and nothing while there is no folder to name.
+    fn sessions_project(&self) -> Option<String> {
+        match (&self.machine, self.files.tree.as_ref()) {
+            (None, Some(_)) => Some(
+                self.focused_pane()
+                    .and_then(|pane| pane.project.as_ref())
+                    .map(|found| found.project().name)
+                    .unwrap_or_else(|| crate::projects::NO_PROJECT.to_string()),
+            ),
+            (_, Some(tree)) => {
+                Some(tree.root().file_name().map_or_else(|| "/".to_string(), |name| name.to_string_lossy().into_owned()))
+            }
+            (Some(machine), None) => Some(machine.clone()),
+            (None, None) => None,
+        }
+    }
+
+    /// The Sessions section is folded to its head, or comes back: the rows are put away and the tabs have the room, or the other
+    /// way round. It is not kept for the next window.
+    fn fold_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.files.sessions.folded = !self.files.sessions.folded;
+        // The keyboard does not stay in a filter that is put away with the rows.
+        if self.files.sessions.folded && self.files.card.filter_field().is_some_and(|field| field.read(cx).focus.is_focused(window)) {
+            self.focus_current(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// The search glyph of the section's head: the keyboard goes to the filter that stands under the head, and a section that is
+    /// folded comes back first, as the filter is among the rows.
+    fn side_sessions_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.files.sessions.folded = false;
+        if let Some(field) = self.files.card.filter_field().cloned() {
+            let focus = field.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// The sessions as a section of the column, under the tabs: a head of one row (the arrow that folds it, the word, the project,
+    /// the search and the plus) and under it the list as the panel at the left had it, on the ground of the column: no card, no
+    /// corners, no shadow, and no second plus or close button (the button in the first row puts the section away). `top` and
+    /// `height` are where `model::split` put it; folded, it is its head and nothing else.
+    fn side_sessions(&self, width: f32, top: f32, height: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let folded = self.files.sessions.folded;
+        let switchable = self.machine.is_none() || self.far.is_some();
+        let fold = probe::named(
+            div()
+                .id("side-sessions-fold")
+                .h(px(controls::ICON_BUTTON))
+                .pl(px(controls::MD))
+                .pr(px(controls::SM))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(controls::XS))
+                .rounded(px(design::R_CONTROL))
+                .cursor_pointer()
+                .hover_tone(&theme, Tone::Ground)
+                .pressed_tone(&theme, Tone::Ground)
+                .text_size(px(12.0))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(theme.text_dim)
+                .child(glyph(if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, controls::ICON_SMALL, theme.text_faint))
+                .child("Sessions")
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.fold_sessions(window, cx))),
+            || "side-sessions-fold".to_string(),
+        );
+        let project = self.sessions_project().map(|name| {
+            probe::named(
+                div()
+                    .id("sessions-project")
+                    .h(px(controls::ICON_BUTTON))
+                    .px(px(controls::XS))
+                    .min_w_0()
+                    .flex_shrink(1.0)
+                    .flex()
+                    .items_center()
+                    .rounded(px(design::R_CONTROL))
+                    .text_size(px(11.5))
+                    .text_color(theme.text_faint)
+                    .child(div().truncate().child(SharedString::from(name)))
+                    .when(switchable, |this| {
+                        this.cursor_pointer()
+                            .hover_tone(&theme, Tone::Ground)
+                            .pressed_tone(&theme, Tone::Ground)
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
+                    }),
+                || "sessions-project".to_string(),
+            )
+        });
+        let head = probe::named(
+            div()
+                .flex_none()
+                .h(px(model::SECTION_HEAD))
+                .mx(px(SIDE))
+                .flex()
+                .items_center()
+                .child(fold)
+                .children(project)
+                .child(div().flex_1().min_w_0())
+                .child(probe::named(
+                    controls::icon_button("side-sessions-search", assets::SEARCH, theme)
+                        .on(Tone::Ground)
+                        .tooltip(widgets::tip_for_icon("Filter sessions", None, theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.side_sessions_search(window, cx))),
+                    || "side-sessions-search".to_string(),
+                ))
+                .child(probe::named(
+                    controls::icon_button("session-new", assets::PLUS, theme)
+                        .on(Tone::Ground)
+                        .tooltip(widgets::tip_for_icon("New session", None, theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_palette(window, cx))),
+                    || "session-new".to_string(),
+                )),
+            || "side-sessions-head".to_string(),
+        );
+        let body = (!folded).then(|| {
+            let rect = Rect::new(0.0, top + model::SECTION_HEAD, width, (height - model::SECTION_HEAD).max(0.0));
+            div().flex_1().min_h_0().flex().flex_col().child(self.card_sessions(rect, true, window, cx))
+        });
+        probe::named(
+            div().flex_none().w_full().h(px(height)).flex().flex_col().overflow_hidden().child(head).children(body),
+            || "side-sessions".to_string(),
+        )
+        .into_any_element()
+    }
+
     /// The sidebar: the eye over a list of the machines and their tabs, and the way to a new tab under it. It takes the
     /// left of the window from top to bottom, so that the traffic lights are on it.
     pub(super) fn render_sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -786,10 +932,13 @@ impl Workspace {
 
         let mut list: Vec<gpui_kit::AnyElement> = Vec::new();
         let mut heading = 0;
+        // How high the list would be if it showed every row, for the share of the column that the Sessions section leaves it.
+        let mut want = LIST_END;
         for machine in 0..count {
             // The computers are told apart only when there is more than one: with this Mac alone its name would say nothing.
             if count > 1 {
                 list.push(self.side_machine(machine, machine == 0, cx));
+                want += MACHINE + if machine == 0 { 2.0 } else { 14.0 };
             }
             if machine != front {
                 continue;
@@ -806,26 +955,33 @@ impl Workspace {
                         )
                         .into_any_element(),
                 );
+                want += NO_ROWS;
             }
             for section in &sections {
                 for group in &section.groups {
                     if group.headed {
                         list.push(Self::side_heading(&group.name, theme, heading));
                         heading += 1;
+                        want += HEADING;
                     }
                     // A picture of a tab that was just closed stands where its row was: under the row that was above it.
                     let here = (group.pinned, group.project.clone());
-                    let pictures = |above: Option<u64>| -> Vec<gpui_kit::AnyElement> {
-                        self.leaving
-                            .iter()
-                            .filter(|ghost| ghost.group == here && ghost.above == above)
-                            .map(|ghost| self.side_leaving(ghost))
-                            .collect()
+                    let ghosts = |above: Option<u64>| {
+                        let here = &here;
+                        self.leaving.iter().filter(move |ghost| ghost.group == *here && ghost.above == above)
                     };
+                    let pictures = |above: Option<u64>| -> Vec<gpui_kit::AnyElement> {
+                        ghosts(above).map(|ghost| self.side_leaving(ghost)).collect()
+                    };
+                    // It still takes the room it has left, so that what is under the list does not jump when it is gone.
+                    let narrowing = |above: Option<u64>| -> f32 { ghosts(above).map(ghost_height).sum() };
                     list.extend(pictures(None));
+                    want += narrowing(None);
                     for at in &group.rows {
                         list.push(self.side_row(&rows[*at], activity, twins[*at], window, cx));
+                        want += self.side_row_height(&rows[*at], cx);
                         list.extend(pictures(Some(rows[*at].tab)));
+                        want += narrowing(Some(rows[*at].tab));
                     }
                 }
             }
@@ -877,7 +1033,7 @@ impl Workspace {
             // panes has neither.
             .child(self.sessions_toggle(cx))
             .child(eye);
-        let foot = div().flex_none().h(px(46.0)).px(px(14.0)).flex().items_center().child(probe::named(
+        let foot = div().flex_none().h(px(FOOT)).px(px(14.0)).flex().items_center().child(probe::named(
             controls::icon_button("new-tab", assets::PLUS, theme)
                 .on(Tone::Ground)
                 .tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), Some("\u{2318}T".to_string()), theme))
@@ -906,15 +1062,25 @@ impl Workspace {
                 })),
             || "new-tab".to_string(),
         ));
+        // The sessions are a section under the tabs, in the same column, while the sidebar is on the screen and they are open: the
+        // list of the tabs and the section share what is between the first row and the foot (`model::split`).
+        let viewport = crate::scale::viewport(window);
+        let shown = self.files.sessions.open && self.side_width(f32::from(viewport.width)) > 0.0;
+        let column = (f32::from(viewport.height) - BAR_HEIGHT - FOOT).max(0.0);
+        let (tabs_height, section_height) = model::split(column, want, shown, self.files.sessions.folded);
+        self.sidebar.split.set(shown.then_some((tabs_height, section_height)));
+        let section = shown.then(|| self.side_sessions(width, BAR_HEIGHT + tabs_height, section_height, window, cx));
         let scrolling = div()
             .id("side-list")
-            .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
             .overflow_y_scroll()
             .track_scroll(&self.sidebar.scroll)
-            .pb(px(6.0))
+            .pb(px(LIST_END))
+            // Alone it has all that the first row and the foot leave; over the section, the height it was given.
+            .when(!shown, |this| this.flex_1())
+            .when(shown, |this| this.flex_none().h(px(tabs_height)))
             .children(list);
         let edge_group = SharedString::from("side-edge");
         let edge = probe::named(
@@ -957,6 +1123,7 @@ impl Workspace {
                 .flex_col()
                 .child(top)
                 .child(scrolling)
+                .children(section)
                 .child(foot)
                 .child(edge),
             || "sidebar".to_string(),
@@ -1229,6 +1396,13 @@ impl Workspace {
             if self.sidebar.activity { ", activity" } else { "" },
             model::unread(&rows)
         );
+        // How the last frame shared the column, while the sessions were a section of it.
+        if let Some((tabs, section)) = self.sidebar.split.get() {
+            out.push_str(&format!(
+                "  sessions section: tabs {tabs:.0} | section {section:.0}{}\n",
+                if self.files.sessions.folded { " | folded" } else { "" }
+            ));
+        }
         let machines = self.machines.read(cx);
         for (ix, chip) in machines.chips.iter().enumerate() {
             let front = ix == machines.active;
