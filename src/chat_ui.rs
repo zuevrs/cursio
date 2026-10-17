@@ -70,6 +70,7 @@ mod mermaid;
 mod model_search;
 mod motion;
 mod notes;
+mod omp_settings;
 mod rich;
 mod selection;
 mod slots;
