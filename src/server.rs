@@ -964,6 +964,20 @@ pub struct Server {
     last_focused_pane: AtomicU32,
     /// What the plugins' panels hold, and the fences that wait for an answer.
     plugin_surfaces: Mutex<PluginSurfaces>,
+    /// Number of the next tab group opened via `OpenTab`.
+    next_tab: AtomicU32,
+    /// Active tab groups (`OpenTab`), kept until their last pane ends so late-joining windows build one tab per group.
+    tabs: Mutex<Vec<TabGroup>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TabGroup {
+    pub id: u32,
+    pub name: Option<String>,
+    pub layout: String,
+    pub ratio: Option<f32>,
+    pub panes: Vec<u32>,
+    pub focus: bool,
 }
 
 /// What the server keeps for a plugin's own screens: the news of each panel as the windows were last told it, so that a window that
@@ -1158,6 +1172,8 @@ impl Server {
             plugins: Mutex::new(None),
             last_focused_pane: AtomicU32::new(0),
             plugin_surfaces: Mutex::new(PluginSurfaces::default()),
+            next_tab: AtomicU32::new(1),
+            tabs: Mutex::new(Vec::new()),
         })
     }
 
@@ -1533,6 +1549,7 @@ impl Server {
     }
 
     fn infos(&self) -> Vec<PaneInfo> {
+        self.prune_tabs();
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
         let mut infos: Vec<PaneInfo> = panes.iter().map(|pane| pane.info()).collect();
         infos.sort_by_key(|info| info.id);
@@ -1547,7 +1564,75 @@ impl Server {
                 .map(|&(_, child)| child)
                 .collect();
         }
+        let tabs = lock(&self.tabs).clone();
+        for group in &tabs {
+            let mut named_one = false;
+            for &pid in &group.panes {
+                if let Some(info) = infos.iter_mut().find(|i| i.id == pid) {
+                    info.tab = Some(group.id);
+                    if !named_one && info.name.is_none() {
+                        info.name = group.name.clone();
+                        named_one = true;
+                    } else if info.name.is_some() {
+                        named_one = true;
+                    }
+                }
+            }
+        }
         infos
+    }
+
+    fn prune_tabs(&self) {
+        let panes = lock(&self.panes);
+        let mut tabs = lock(&self.tabs);
+        for group in tabs.iter_mut() {
+            group.panes.retain(|id| panes.get(id).is_some_and(|p| lock(&p.inner).exited.is_none()));
+        }
+        tabs.retain(|group| !group.panes.is_empty());
+    }
+
+    fn tab_opened_for(&self, tab_id: u32) -> Option<Reply> {
+        let infos = self.infos();
+        let group = lock(&self.tabs).iter().find(|g| g.id == tab_id).cloned()?;
+        let panes: Vec<PaneInfo> = group
+            .panes
+            .iter()
+            .filter_map(|id| infos.iter().find(|i| i.id == *id).cloned())
+            .collect();
+        if panes.is_empty() {
+            return None;
+        }
+        Some(Reply::TabOpened {
+            tab: group.id,
+            name: group.name,
+            panes,
+            layout: Some(group.layout),
+            ratio: group.ratio,
+            focus: group.focus,
+        })
+    }
+
+    fn tabs_opened(&self) -> Vec<Reply> {
+        let infos = self.infos();
+        let groups = lock(&self.tabs).clone();
+        groups
+            .into_iter()
+            .filter_map(|group| {
+                let panes: Vec<PaneInfo> = group
+                    .panes
+                    .iter()
+                    .filter_map(|id| infos.iter().find(|i| i.id == *id).cloned())
+                    .collect();
+                (!panes.is_empty()).then_some(Reply::TabOpened {
+                    tab: group.id,
+                    name: group.name,
+                    panes,
+                    layout: Some(group.layout),
+                    ratio: group.ratio,
+                    focus: group.focus,
+                })
+            })
+            .collect()
     }
 
     fn parent_panes_list(&self) -> Vec<(u32, u32)> {
@@ -1610,11 +1695,23 @@ impl Server {
         spec: &Spawn,
         name: Option<String>,
     ) -> Result<(), String> {
+        self.start_with_caps(client, spec, name, true)
+    }
+
+    fn start_with_caps(
+        self: &Arc<Self>,
+        client: Option<&Arc<Client>>,
+        spec: &Spawn,
+        name: Option<String>,
+        check_agent_caps: bool,
+    ) -> Result<(), String> {
         if lock(&self.panes).contains_key(&spec.pane) {
             return Err(format!("pane {} exists", spec.pane));
         }
         let parent_pane = self.valid_parent_pane(spec.pane, spec.parent_pane);
-        self.check_caps(parent_pane)?;
+        if check_agent_caps {
+            self.check_caps(parent_pane)?;
+        }
         let size = Size {
             cols: spec.cols.max(2),
             rows: spec.rows.max(1),
@@ -1645,7 +1742,7 @@ impl Server {
             pid,
             parent_pane: Mutex::new(parent_pane),
             manager: AtomicBool::new(false),
-            started_as_agent: spec.input.is_some(),
+            started_as_agent: check_agent_caps && spec.input.is_some(),
             inner: Mutex::new(PaneInner {
                 term,
                 parser: Processor::new(),
@@ -2408,6 +2505,7 @@ impl Server {
         let Some(pane) = lock(&self.panes).remove(&id) else {
             return false;
         };
+        self.prune_tabs();
         lock(&self.parent_reports).remove(&id);
         lock(&self.held_inputs).remove(&id);
         lock(&self.feeds).remove(&id);
@@ -2831,6 +2929,156 @@ impl Server {
             self.tell_everyone(&Reply::Appeared(pane.info()));
         }
         Ok(id)
+    }
+
+    /// Starts several panes at once as one tab (`Request::OpenTab`), remembering the group until its last pane ends.
+    fn open_tab(self: &Arc<Self>, spec: wire::TabSpec) -> Result<Reply, String> {
+        let cfg = config::Config::load().0;
+        let me = self.clone();
+        self.open_tab_with(spec, &cfg, |spawn_spec, name| {
+            me.start_with_caps(None, spawn_spec, name, false)
+        })
+    }
+
+    pub(crate) fn open_tab_with(
+        self: &Arc<Self>,
+        spec: wire::TabSpec,
+        config: &config::Config,
+        mut starter: impl FnMut(&Spawn, Option<String>) -> Result<(), String>,
+    ) -> Result<Reply, String> {
+        let _naming = lock(&self.naming);
+        self.prune_tabs();
+        if spec.panes.is_empty() {
+            return Err("tab new wants at least one command".into());
+        }
+        let parent_pane = spec.panes.iter().find_map(|p| p.parent_pane);
+        let idem_key = spec
+            .idem
+            .as_deref()
+            .map(str::trim)
+            .filter(|k| !k.is_empty())
+            .map(|k| format!("tab:{k}"));
+        let idem_sig = spec
+            .panes
+            .iter()
+            .map(|p| p.input.as_deref().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\0");
+        if let Some(ref key) = idem_key {
+            let mut table = lock(&self.idem);
+            match check_idem_table(&mut table, parent_pane, key, Some(&idem_sig), Instant::now()) {
+                IdemOutcome::Replay(tab_id) => {
+                    drop(table);
+                    if let Some(reply) = self.tab_opened_for(tab_id) {
+                        return Ok(reply);
+                    }
+                }
+                IdemOutcome::Mismatch(err) => {
+                    return Err(err.replace("idempotence key `tab:", "idempotence key `"));
+                }
+                IdemOutcome::Fresh => {}
+            }
+        }
+        let max_panes = config.orchestration.max_tab_panes as usize;
+        if spec.panes.len() > max_panes {
+            let message = format!(
+                "refused: a tab may open at most {} panes ({} asked for); raise `orchestration.max_tab_panes` in config.toml or Settings",
+                config.orchestration.max_tab_panes,
+                spec.panes.len()
+            );
+            if let Some(parent) = parent_pane {
+                self.tell_everyone(&Reply::Refused { parent, message: message.clone() });
+            }
+            return Err(message);
+        }
+        if let Some(parent) = parent_pane {
+            let relations = self.relations(config);
+            if !config.orchestration.enabled {
+                let message = "refused: subagent orchestration is disabled; set `orchestration.enabled = true` in config.toml or Settings".to_string();
+                self.tell_everyone(&Reply::Refused { parent, message: message.clone() });
+                return Err(message);
+            }
+            let child_depth = spawn_depth_from(&relations, parent);
+            if child_depth > config.orchestration.max_depth {
+                let parent_depth = agent_depth_of(&relations, parent);
+                let message = format!(
+                    "refused: pane {parent} is at subagent depth {parent_depth} (max_depth = {}); raise `orchestration.max_depth` in config.toml or Settings",
+                    config.orchestration.max_depth
+                );
+                self.tell_everyone(&Reply::Refused { parent, message: message.clone() });
+                return Err(message);
+            }
+        }
+        let layout = match spec.layout.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            None => "top".to_string(),
+            Some(raw) => {
+                let lower = raw.to_lowercase();
+                if !crate::layout::valid_preset(&lower) {
+                    return Err(format!("{raw} is not a tab layout (expected top, row, col, or grid)"));
+                }
+                lower
+            }
+        };
+        let tab_name = match spec.name.as_deref().map(wire::tidy_name) {
+            Some(None) => return Err("that is not a name".into()),
+            Some(Some(name)) => {
+                if self.name_taken(&name, None) {
+                    return Err(format!("a pane is already called {name}"));
+                }
+                Some(name)
+            }
+            None => None,
+        };
+        let tab_id = self.next_tab.fetch_add(1, Ordering::Relaxed);
+        let mut pane_ids = Vec::with_capacity(spec.panes.len());
+        for launch in spec.panes {
+            let pane_name = match launch.name.as_deref().map(wire::tidy_name) {
+                Some(None) => return Err("that is not a name".into()),
+                Some(Some(name)) => {
+                    if self.name_taken(&name, None) {
+                        return Err(format!("a pane is already called {name}"));
+                    }
+                    Some(name)
+                }
+                None => None,
+            };
+            let id = self.launched.fetch_add(1, Ordering::Relaxed);
+            let tsp = crate::tsp::wanted(&config.tsp_agents, launch.input.as_deref());
+            let spawn_spec = Spawn {
+                pane: id,
+                cols: UNSEEN_SIZE.cols,
+                rows: UNSEEN_SIZE.rows,
+                cell_w: UNSEEN_SIZE.cell_w,
+                cell_h: UNSEEN_SIZE.cell_h,
+                cwd: launch.cwd.map(|cwd| crate::rigs::expand(&cwd, procinfo::home().as_deref())),
+                input: launch.input,
+                scrollback: 10_000,
+                history_at_once: true,
+                shell_integration: config.terminal.shell_integration,
+                tsp,
+                revive: None,
+                parent_pane: launch.parent_pane.or(parent_pane),
+            };
+            starter(&spawn_spec, pane_name)?;
+            pane_ids.push(id);
+        }
+        lock(&self.tabs).push(TabGroup {
+            id: tab_id,
+            name: tab_name,
+            layout,
+            ratio: spec.ratio,
+            panes: pane_ids,
+            focus: spec.focus,
+        });
+        if let Some(key) = idem_key {
+            lock(&self.idem).insert(
+                (parent_pane, key),
+                IdemEntry { pane: tab_id, input: Some(idem_sig), at: Instant::now() },
+            );
+        }
+        let reply = self.tab_opened_for(tab_id).ok_or_else(|| "the tab has no panes".to_string())?;
+        self.tell_everyone(&reply);
+        Ok(reply)
     }
 
     /// Marks the agent in a pane as a manager, or takes the mark away. The mark is the person's word and changes nothing about the pane;
@@ -3363,7 +3611,14 @@ impl Server {
                     client.reply(&Reply::PluginOpened { plugin, opener, path, doc: None, error: Some("the plugin host is not running".into()) });
                 }
             }
-            Request::OpenTab(_) => {}
+            Request::OpenTab(spec) => match self.open_tab(spec) {
+                Ok(reply) => {
+                    client.reply(&reply);
+                }
+                Err(message) => {
+                    client.reply(&Reply::Error { pane: None, message });
+                }
+            },
             Request::Shutdown => {
                 self.shutdown();
                 return false;
@@ -3618,6 +3873,9 @@ impl Server {
             // than what that said just before).
             for ((plugin, panel), news) in lock(&self.plugin_surfaces).kept.clone() {
                 client.reply(&Reply::PluginSurface { plugin, panel, news });
+            }
+            for opened in self.tabs_opened() {
+                client.reply(&opened);
             }
         }
 
@@ -4016,6 +4274,7 @@ fn wait_pane(server: Arc<Server>, pane: Arc<Pane>, mut child: Child) {
     if let Some(parent) = pane.parent() {
         server.note_feed(parent, pane.id, &called, FeedKind::Ended, None, None);
     }
+    server.prune_tabs();
     server.notify_plugin_event(crate::plugin_proto::PluginEvent::PaneExited {
         pane: pane.id,
         ts: crate::plugin_host::now_ms(),
@@ -4507,6 +4766,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
             | (Request::List, Reply::Panes(_))
             | (Request::Explain { .. }, Reply::Explained(_))
             | (Request::Launch(_), Reply::Launched { .. })
+            | (Request::OpenTab(_), Reply::TabOpened { .. })
             | (Request::Read { .. }, Reply::Text { .. })
             | (Request::RunSchedule { .. }, Reply::Text { .. })
             | (Request::PluginRunCommand { .. }, Reply::Text { .. })
@@ -6396,7 +6656,7 @@ sleep 6
             _ => unreachable!(),
         };
         let cfg = config::Config::default();
-        let orch = config::OrchestrationConfig { enabled: true, max_depth: 1, max_children: 6 };
+        let orch = config::OrchestrationConfig { enabled: true, max_depth: 1, max_children: 6, max_tab_panes: 8 };
 
         // Plain shell pane 1 (not an agent): spawning a child from it gives depth 0, not 1.
         let (shell, _) = seated_without_pty(&server, &spec_of(1, None, None));
@@ -6461,7 +6721,7 @@ sleep 6
             _ => unreachable!(),
         };
         let cfg = config::Config::default();
-        let orch = config::OrchestrationConfig { enabled: true, max_depth: 2, max_children: 2 };
+        let orch = config::OrchestrationConfig { enabled: true, max_depth: 2, max_children: 2, max_tab_panes: 8 };
         let (_parent, _) = seated_without_pty(&server, &spec_of(1, None, Some("claude\r")));
 
         // First two children succeed.
@@ -6480,7 +6740,7 @@ sleep 6
         assert!(check_orchestration_caps(&orch, &server.relations(&cfg), Some(1)).is_ok());
 
         // When orchestration.enabled = false, any spawn with parent_pane = Some(_) is refused, while None works.
-        let disabled = config::OrchestrationConfig { enabled: false, max_depth: 2, max_children: 6 };
+        let disabled = config::OrchestrationConfig { enabled: false, max_depth: 2, max_children: 6, max_tab_panes: 8 };
         let err = check_orchestration_caps(&disabled, &server.relations(&cfg), Some(1)).unwrap_err();
         assert!(err.starts_with("refused:") && err.contains("orchestration.enabled = true"), "{err}");
         assert!(check_orchestration_caps(&disabled, &server.relations(&cfg), None).is_ok());
@@ -7090,7 +7350,7 @@ sleep 6
 
     #[test]
     fn a_pane_is_put_under_another_unless_that_is_a_circle_or_over_the_depth_or_over_the_children_of_the_settings() {
-        let orch = |max_depth: u32, max_children: u32| config::OrchestrationConfig { enabled: true, max_depth, max_children };
+        let orch = |max_depth: u32, max_children: u32| config::OrchestrationConfig { enabled: true, max_depth, max_children, max_tab_panes: 8 };
         // 1 leads: it began 2 and 3 (agents). 5 is an agent that began 6 (an agent) and 7 (a shell); 8 is a shell; 9 is another lead.
         let relations = vec![
             relation(1, None, true),
@@ -7142,7 +7402,7 @@ sleep 6
         assert_eq!(check_adoption(&orch(1, 2), &after_end_of(7), 7, 1), Ok(()), "a pane that ended takes no room");
 
         // The switch of the agents that start agents is not what the person is asked: it is the person's own doing.
-        let off = config::OrchestrationConfig { enabled: false, max_depth: 1, max_children: 6 };
+        let off = config::OrchestrationConfig { enabled: false, max_depth: 1, max_children: 6, max_tab_panes: 8 };
         assert_eq!(ok(&off, 8, 1), Ok(()));
         // And what a start is told is the same sentence: the one that names the setting.
         let start = check_orchestration_caps(&orch(1, 2), &relations, Some(1)).unwrap_err();
@@ -7222,7 +7482,7 @@ sleep 6
         // The caps are those of the settings it is given (the handler reads the config of the computer; this is the same call with
         // the settings in hand): 192 has an agent under it, which would be two agents down from 190.
         let settings = |max_depth: u32, max_children: u32| config::Config {
-            orchestration: config::OrchestrationConfig { enabled: true, max_depth, max_children },
+            orchestration: config::OrchestrationConfig { enabled: true, max_depth, max_children, max_tab_panes: 8 },
             ..config::Config::default()
         };
         let said = server.adopt(192, 190, &settings(1, 6)).unwrap_err();
@@ -7261,7 +7521,7 @@ sleep 6
 
     /// The settings of the computer as a test wants them: what `orchestration` says, and the rest as it is by default.
     fn caps(max_depth: u32, max_children: u32) -> config::Config {
-        config::Config { orchestration: config::OrchestrationConfig { enabled: true, max_depth, max_children }, ..config::Config::default() }
+        config::Config { orchestration: config::OrchestrationConfig { enabled: true, max_depth, max_children, max_tab_panes: 8 }, ..config::Config::default() }
     }
 
     #[test]
@@ -7390,7 +7650,7 @@ sleep 6
         let dir = folder("adopt-race");
         let Some((_path, server)) = serve_with(&dir, None) else { return };
         let settings = config::Config {
-            orchestration: config::OrchestrationConfig { enabled: true, max_depth: 9, max_children: 9 },
+            orchestration: config::OrchestrationConfig { enabled: true, max_depth: 9, max_children: 9, max_tab_panes: 8 },
             ..config::Config::default()
         };
         let mut seated = Vec::new();
@@ -7540,6 +7800,87 @@ sleep 6
         assert_eq!(ERR_NOT_YOURS, "not_yours");
         let ancestors_2 = crate::plugin_host::HostBackend::pane_ancestors(&backend, 2);
         assert!(engine.owns_pane("demo", 2, &ancestors_2));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn open_tab_groups_panes_enforces_cap_replays_idem_and_drops_when_last_pane_ends() {
+        let dir = folder("open-tab");
+        let Some((_path, server)) = serve_with(&dir, None) else { return };
+        let parent_spec = match spawn(10, Some("claude\r")) {
+            Request::Spawn(spec) => spec,
+            _ => unreachable!(),
+        };
+        let (_parent, _) = seated_without_pty(&server, &parent_spec);
+
+        let mut cfg = config::Config::default();
+        cfg.orchestration.max_tab_panes = 4;
+
+        let make_spec = |cmds: &[&str], idem: Option<&str>| wire::TabSpec {
+            name: Some("agent-fleet".into()),
+            layout: Some("top".into()),
+            panes: cmds
+                .iter()
+                .map(|c| Launch {
+                    cwd: Some("/work".into()),
+                    name: None,
+                    input: Some(format!("{c}\r")),
+                    parent_pane: Some(10),
+                    idem: None,
+                })
+                .collect(),
+            focus: false,
+            idem: idem.map(str::to_string),
+            ratio: Some(0.5),
+        };
+        let fake_open = |spec: wire::TabSpec, cfg: &config::Config| {
+            server.open_tab_with(spec, cfg, |spawn_spec, name| {
+                let (pane, _) = seated_without_pty(&server, spawn_spec);
+                lock(&pane.inner).name = name;
+                Ok(())
+            })
+        };
+
+        // Five over the cap (max_tab_panes = 4) is refused and names `orchestration.max_tab_panes`.
+        let err = fake_open(make_spec(&["a", "b", "c", "d", "e"], None), &cfg).unwrap_err();
+        assert!(err.starts_with("refused:") && err.contains("orchestration.max_tab_panes"), "{err}");
+        assert!(lock(&server.tabs).is_empty());
+
+        // Four commands make ONE group with four panes, keeping `parent_pane`.
+        let reply = fake_open(make_spec(&["a", "b", "c", "d"], Some("fleet-1")), &cfg).expect("open_tab");
+        let Reply::TabOpened { tab, name, panes, layout, .. } = reply.clone() else {
+            panic!("expected TabOpened, got {reply:?}");
+        };
+        assert_eq!(tab, 1);
+        assert_eq!(name.as_deref(), Some("agent-fleet"));
+        assert_eq!(layout.as_deref(), Some("top"));
+        assert_eq!(panes.len(), 4);
+        assert_eq!(lock(&server.tabs).len(), 1);
+        for p in &panes {
+            assert_eq!(p.tab, Some(1));
+            assert_eq!(p.parent, Some(10));
+            assert!(p.id >= wire::LAUNCHED_FROM);
+        }
+
+        // Repeating the same `--idem` key and commands returns the same tab without spawning new panes.
+        let replay = fake_open(make_spec(&["a", "b", "c", "d"], Some("fleet-1")), &cfg).expect("replay");
+        assert_eq!(replay, reply);
+        assert_eq!(lock(&server.tabs).len(), 1);
+
+        // Repeating the same `--idem` key with different commands is refused.
+        let mismatch = fake_open(make_spec(&["a", "b", "c", "different"], Some("fleet-1")), &cfg).unwrap_err();
+        assert!(mismatch.starts_with("refused: idempotence key `fleet-1`"), "{mismatch}");
+
+        // Closing the first three panes keeps the group; closing the last pane drops the group.
+        let ids: Vec<u32> = panes.iter().map(|p| p.id).collect();
+        for &id in &ids[..3] {
+            assert!(server.close_one(id));
+        }
+        assert_eq!(lock(&server.tabs).len(), 1);
+        assert_eq!(lock(&server.tabs)[0].panes, vec![ids[3]]);
+        assert!(server.close_one(ids[3]));
+        assert!(lock(&server.tabs).is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
