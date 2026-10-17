@@ -85,6 +85,11 @@ pub fn config_path() -> PathBuf {
         .join("cursio/config.toml")
 }
 
+/// Where plugin folders (`<id>/plugin.toml`) live, beside `config.toml`.
+pub fn plugins_dir() -> PathBuf {
+    crate::plugin_host::plugins_dir_for(&config_path())
+}
+
 // ---- config --------------------------------------------------------------
 
 /// The ids of the named looks of the window, in the order the picker lists them. The looks themselves are
@@ -1225,6 +1230,45 @@ impl BrowserPanel {
     }
 }
 
+/// Which plugins are enabled (`[plugins] enabled = ["id", ...]`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct PluginsConfig {
+    pub enabled: Vec<String>,
+}
+
+/// Per-plugin configuration in `[plugin.<id>]`: granted environment variable names (`env = [...]`)
+/// and arbitrary setting values passed to the plugin in `init` and `settings.get`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PluginEntryConfig {
+    pub env: Vec<String>,
+    pub settings: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+impl<'de> Deserialize<'de> for PluginEntryConfig {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let table = toml::Table::deserialize(deserializer)?;
+        let mut entry = PluginEntryConfig::default();
+        for (key, value) in table {
+            if key == "env" {
+                if let toml::Value::Array(items) = value {
+                    for item in items {
+                        if let toml::Value::String(name) = item {
+                            let trimmed = name.trim();
+                            if !trimmed.is_empty() && !entry.env.iter().any(|e| e == trimmed) {
+                                entry.env.push(trimmed.to_string());
+                            }
+                        }
+                    }
+                }
+            } else if let Ok(json_val) = serde_json::to_value(&value) {
+                entry.settings.insert(key, json_val);
+            }
+        }
+        Ok(entry)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
@@ -1355,6 +1399,11 @@ pub struct Config {
     pub menubar_click: MenubarClick,
     /// The quick-entry bar's own settings.
     pub quick_entry: QuickEntryConfig,
+    /// Which plugins are enabled (`[plugins] enabled = ["id", ...]`).
+    pub plugins: PluginsConfig,
+    /// Per-plugin configuration (`[plugin.<id>]`).
+    #[serde(default)]
+    pub plugin: std::collections::BTreeMap<String, PluginEntryConfig>,
 }
 
 #[allow(clippy::derivable_impls)]
@@ -1410,6 +1459,8 @@ impl Default for Config {
             orchestration: OrchestrationConfig::default(),
             menubar_click: MenubarClick::default(),
             quick_entry: QuickEntryConfig::default(),
+            plugins: PluginsConfig::default(),
+            plugin: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -1575,7 +1626,33 @@ impl Config {
             !rig.name.is_empty() && rigs.insert(rig.name.to_lowercase())
         });
         config.schedules.settle(&config.rigs, &config.machines);
+        let mut enabled_plugins = std::collections::HashSet::new();
+        config.plugins.enabled.retain_mut(|id| {
+            *id = id.trim().to_string();
+            crate::plugin_host::is_valid_plugin_id(id) && enabled_plugins.insert(id.clone())
+        });
         Ok(config)
+    }
+
+    /// Set of enabled plugin IDs from `[plugins] enabled`.
+    pub fn enabled_plugins_set(&self) -> std::collections::HashSet<String> {
+        self.plugins.enabled.iter().cloned().collect()
+    }
+
+    /// Per-plugin user config (`env` + `settings`) converted for `plugin_host`.
+    pub fn plugin_user_configs(&self) -> std::collections::BTreeMap<String, crate::plugin_host::PluginUserConfig> {
+        self.plugin
+            .iter()
+            .map(|(id, entry)| {
+                (
+                    id.clone(),
+                    crate::plugin_host::PluginUserConfig {
+                        env: entry.env.clone(),
+                        settings: entry.settings.clone(),
+                    },
+                )
+            })
+            .collect()
     }
 }
 
@@ -2056,6 +2133,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # enabled = true
 # max_depth = 1
 # max_children = 6
+
+# Plugins: extensions in ~/.config/cursio/plugins/<id>/plugin.toml. Each plugin
+# runs in its own supervised process and stays off until you enable and approve
+# it (`cursio plugin list`, `cursio plugin enable <id>`, or Settings -> Plugins).
+# Per-plugin tables under `plugin.<id>` pass settings and the names of any
+# environment variables (`env`) that plugin is allowed to read.
+# [plugins]
+# enabled = []
 "##;
 
 /// Makes sure a config file exists to be edited, and says where it is.
