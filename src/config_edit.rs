@@ -272,6 +272,8 @@ pub enum Pick {
     ResumeAgents(bool),
     /// Whether the start-of-session hook tells an agent in a Cursio pane where it is and what it can do (`tell_agents`).
     TellAgents(bool),
+    /// The editor that "Open in Editor" means, by its word: `cursor`, `zed` or `vscode` (`editor`).
+    Editor(String),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -393,6 +395,7 @@ impl Pick {
                 ),
             ),
             Pick::MenuBarIcon(on) => one("menubar", "icon", Setting::Bool(*on)),
+            Pick::Editor(word) => one("", "editor", Setting::Text(word.clone())),
             Pick::Dictation(on) => one("voice", "enabled", Setting::Bool(*on)),
             Pick::DictationMode(mode) => one(
                 "voice",
@@ -1819,6 +1822,18 @@ mod tests {
         assert_eq!(Config::parse(&bar).unwrap().menubar_click, config::MenubarClick::Bar, "{bar}");
         // It is a key at the top of the file, not one of the table above it.
         assert!(bar.lines().take_while(|line| !line.starts_with('[')).any(|line| line.starts_with("menubar_click")), "{bar}");
+    }
+
+    #[test]
+    fn the_editor_is_picked_by_its_word_as_a_key_at_the_top_of_the_file_and_what_was_there_stays() {
+        let start = "[font]\nsize = 14\n";
+        let zed = apply(start, &Pick::Editor("zed".to_string()).changes()).unwrap();
+        assert_eq!(Config::parse(&zed).unwrap().editor.as_deref(), Some("zed"), "{zed}");
+        assert_eq!(Config::parse(&zed).unwrap().font.size, 14.0, "{zed}");
+        assert!(zed.lines().take_while(|line| !line.starts_with('[')).any(|line| line.starts_with("editor")), "{zed}");
+        let code = apply(&zed, &Pick::Editor("vscode".to_string()).changes()).unwrap();
+        assert_eq!(Config::parse(&code).unwrap().editor.as_deref(), Some("vscode"), "{code}");
+        assert_eq!(code.matches("editor").count(), 1, "one key, changed and not added again:\n{code}");
     }
 
     #[test]

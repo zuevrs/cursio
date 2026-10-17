@@ -1373,9 +1373,11 @@ pub struct Config {
     /// `.next`) from the main worktree using APFS Copy-on-Write (`clonefile(2)` / `cp -cR`), falling back cleanly when
     /// across volumes or on another filesystem. Default `true` on macOS.
     pub worktree_cow: bool,
-    /// The editor that "Open in editor" (the head of a file that is read over the panes) opens a file in: the name of an app of
-    /// the Mac (`Zed`, `Visual Studio Code`), or a program of a terminal (`nvim`), which runs in a tab. Left out, it is `$VISUAL`, then
-    /// `$EDITOR`, and when neither is set the app the Mac has for the file.
+    /// The editor that "Open in Editor" (the palette, the Files panel, the head of a file that is read over the panes) opens a
+    /// folder or a file in: `cursor`, `zed` or `vscode`, on this Mac or, for a project of another computer, over ssh. Left out, it is
+    /// the first of the three that is installed. What else the head of a file takes is still taken: the name of an app of the Mac
+    /// (`Sublime Text`), or a program of a terminal (`nvim`), which runs in a tab; then `$VISUAL`, `$EDITOR`, and the app the Mac
+    /// has for the file.
     pub editor: Option<String>,
     /// Runs that start by themselves, one `[[schedule]]` each; the session server keeps them.
     #[serde(rename = "schedule")]
@@ -2039,10 +2041,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the number away. With over_fullscreen, the menu bar icon carries the number instead of the Dock.
 # dock_badge = true
 
-# What "Open in editor" uses, in the head of a file that is read in Cursio (click a file in
-# Files): the name of an app of the Mac, or a program that runs in a terminal tab.
-# Left out, it is $VISUAL, then $EDITOR, then the app the Mac has for the file.
-# editor = "Zed"
+# The editor that "Open in Editor" uses (the palette, the menu of Files, the head of a file that
+# is read in Cursio): cursor, zed or vscode. A project on another computer is opened over ssh.
+# Left out, it is the first of the three that is installed. The head of a file also takes the
+# name of an app of the Mac or a program that runs in a terminal tab, as it did before.
+# editor = "zed"
 
 # Your own agents, or a known one started differently. The command is typed
 # into a new shell, so aliases and version managers apply.
@@ -3141,6 +3144,10 @@ mod tests {
         assert_eq!(Config::default().editor, None);
         assert_eq!(Config::parse("editor = \"  Zed \"").unwrap().editor.as_deref(), Some("Zed"));
         assert_eq!(Config::parse("editor = \" \"").unwrap().editor, None);
+        // The three words are kept as written; another word is an app or a program, as it was before the doors to the editor.
+        for word in ["cursor", "zed", "vscode", "Sublime Text", "nvim"] {
+            assert_eq!(Config::parse(&format!("editor = \"{word}\"")).unwrap().editor.as_deref(), Some(word));
+        }
         assert_eq!(Config::default().worktree_dir, None);
         assert_eq!(Config::parse("").unwrap().worktree_dir, None);
         assert_eq!(Config::parse("worktree_dir = \"  ~/tasks \"").unwrap().worktree_dir.as_deref(), Some("~/tasks"));
