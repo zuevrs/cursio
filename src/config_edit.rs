@@ -232,6 +232,12 @@ pub enum Pick {
     UpdateSchedule { name: String, fields: ScheduleFields },
     /// The schedule of that name taken out of the file.
     ForgetSchedule(String),
+    /// Whether an agent in a pane may start other agents at all (`[orchestration] enabled`).
+    AgentsMayStartAgents(bool),
+    /// How many levels down agents may start agents: 1 is an agent and the ones it started, no more (`[orchestration] max_depth`).
+    AgentLevels(u32),
+    /// How many agents one agent may have started at once (`[orchestration] max_children`).
+    AgentsEach(u32),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -425,6 +431,9 @@ impl Pick {
             Pick::AddSchedule(fields) => vec![Change::AddSchedule(fields.clone())],
             Pick::UpdateSchedule { name, fields } => vec![Change::UpdateSchedule { name: name.clone(), fields: fields.clone() }],
             Pick::ForgetSchedule(name) => vec![Change::RemoveSchedule(name.clone())],
+            Pick::AgentsMayStartAgents(on) => one("orchestration", "enabled", Setting::Bool(*on)),
+            Pick::AgentLevels(levels) => one("orchestration", "max_depth", Setting::Int(i64::from(*levels))),
+            Pick::AgentsEach(count) => one("orchestration", "max_children", Setting::Int(i64::from(*count))),
         }
     }
 }
@@ -1868,5 +1877,26 @@ mod tests {
         let auto = apply(&manual, &Pick::BrowserPanel(config::BrowserPanel::Auto).changes()).unwrap();
         assert_eq!(Config::parse(&auto).unwrap().browser_panel, config::BrowserPanel::Auto);
         assert_eq!(auto.replace("\"auto\"", "\"manual\""), manual, "one word changed");
+    }
+
+    #[test]
+    fn the_caps_on_agents_that_start_agents_are_the_keys_of_the_orchestration_table() {
+        assert_eq!(
+            Pick::AgentLevels(2).changes(),
+            [Change::Set { table: "orchestration", key: "max_depth", value: Setting::Int(2) }]
+        );
+        // They are written the way a person would, once each, on the template (where the table is a comment) and on a file without it.
+        for start in [config::TEMPLATE, SAMPLE] {
+            let mut text = start.to_string();
+            for pick in [Pick::AgentLevels(2), Pick::AgentsEach(8), Pick::AgentsMayStartAgents(false)] {
+                text = apply(&text, &pick.changes()).unwrap();
+            }
+            let orchestration = Config::parse(&text).unwrap().orchestration;
+            assert_eq!((orchestration.enabled, orchestration.max_depth, orchestration.max_children), (false, 2, 8), "{text}");
+            // Raised again: the same keys, not new lines.
+            text = apply(&text, &Pick::AgentsEach(9).changes()).unwrap();
+            assert_eq!(text.lines().filter(|line| line.starts_with("max_children")).count(), 1, "{text}");
+            assert_eq!(Config::parse(&text).unwrap().orchestration.max_children, 9);
+        }
     }
 }

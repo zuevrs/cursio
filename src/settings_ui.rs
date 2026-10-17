@@ -43,6 +43,7 @@ mod schedules;
 mod schedule_form;
 mod browser_card;
 mod catalogue_page;
+mod teach_page;
 pub(crate) mod presets;
 mod terminal_page;
 #[cfg(all(test, feature = "offscreen"))]
@@ -432,9 +433,13 @@ struct Flash {
     page: Page,
     title: &'static str,
     epoch: usize,
-    /// Whether the page was scrolled to it already: it is once, and the person's own scrolling is let be after.
-    scrolled: std::cell::Cell<bool>,
+    /// How many times the page was scrolled to it already: twice, and the person's own scrolling is let be after. A scroll goes by
+    /// where the page stands in the window, which a page that is drawn for the first time does not know: the second is the right one.
+    scrolled: std::cell::Cell<u8>,
 }
+
+/// How many frames in a row the page is scrolled to the row that a search went to.
+const SCROLLS: u8 = 2;
 
 /// How long the row that was gone to stays lit.
 const FLASH: std::time::Duration = std::time::Duration::from_millis(1800);
@@ -554,6 +559,8 @@ pub struct SettingsView {
     library: library_page::LibraryPage,
     /// The Chat agents list of the Agents page: how each agent stands, and the form of one of your own.
     catalogue: catalogue_page::CataloguePage,
+    /// Teach my agents about Cursio, on the Agents page: which agents are ticked, and what the last run said.
+    teach: teach_page::TeachPage,
 }
 
 impl SettingsView {
@@ -645,6 +652,7 @@ impl SettingsView {
             expanded_advanced: HashSet::new(),
             library,
             catalogue,
+            teach: Default::default(),
         };
         window.focus(&view.focus, cx);
         let mut view = view;
@@ -1911,7 +1919,7 @@ impl SettingsView {
     /// once: `at` is where that is laid out).
     fn lit_at(&self, title: &'static str, at: usize) -> bool {
         let Some(flash) = self.flash.as_ref().filter(|flash| flash.page == self.page && flash.title == title) else { return false };
-        if !flash.scrolled.get() {
+        if flash.scrolled.get() < SCROLLS {
             self.flash_at.set(Some(at));
         }
         true
@@ -3109,12 +3117,14 @@ impl SettingsView {
                 "welcome hooks claude codex pi opencode",
                 welcome,
             ),
-            Item::Block {
-                label: "Chat agents",
-                words: "acp protocol agent client own screen switch cursor gemini copilot goose over",
-                body: self.over_acp(cx).into_any_element(),
-            },
         ];
+        // What the agents are taught about Cursio, and how far they may go in starting agents of their own.
+        items.extend(self.teach_items(cx));
+        items.push(Item::Block {
+            label: "Chat agents",
+            words: "acp protocol agent client own screen switch cursor gemini copilot goose over",
+            body: self.over_acp(cx).into_any_element(),
+        });
         // The agents that can be chatted with, one by one, go with how the ones above start.
         items.extend(self.catalogue_items(window, cx));
         items.extend(self.checkpoint_items(cx));
@@ -3259,7 +3269,7 @@ impl SettingsView {
         window.focus(&self.focus, cx);
         self.flash_epoch = self.flash_epoch.wrapping_add(1);
         let epoch = self.flash_epoch;
-        self.flash = Some(Flash { page, title, epoch, scrolled: std::cell::Cell::new(false) });
+        self.flash = Some(Flash { page, title, epoch, scrolled: std::cell::Cell::new(0) });
         self._flash_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FLASH).await;
             let _ = this.update(cx, |this, cx| {
@@ -3535,7 +3545,11 @@ impl Render for SettingsView {
         if let Some(at) = self.flash_at.take() {
             self.scroll.scroll_to_top_of_item(at);
             if let Some(flash) = &self.flash {
-                flash.scrolled.set(true);
+                flash.scrolled.set(flash.scrolled.get() + 1);
+                // The next frame scrolls once more, now that the window knows where the page stands.
+                if flash.scrolled.get() < SCROLLS {
+                    cx.notify();
+                }
             }
         }
 

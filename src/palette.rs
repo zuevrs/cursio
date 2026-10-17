@@ -213,6 +213,9 @@ pub enum Command {
     CopySessionId,
     /// The quick-entry bar over every window: words to an agent, an answer to what one asks, or a new chat, without Cursio coming forward.
     QuickEntry,
+    /// The settings, at the Agents page, where the agents are given a thin skill about Cursio (`cursio library install cursio`) and
+    /// the two caps on agents that start agents are.
+    TeachAgents,
 }
 
 impl Command {
@@ -311,6 +314,7 @@ impl Command {
         Command::TogglePromptBar,
         Command::DesignGallery,
         Command::CopySessionId,
+        Command::TeachAgents,
     ];
 
     pub fn title(self) -> &'static str {
@@ -405,6 +409,7 @@ impl Command {
             Command::NewChat => "New Chat",
             Command::NewChatWith => "New Chat with...",
             Command::AddChatAgent => "Add a Chat Agent...",
+            Command::TeachAgents => "Teach My Agents About Cursio",
             Command::TogglePromptBar => "Toggle Prompt Bar",
             Command::DesignGallery => "Design Gallery",
             Command::CopySessionId => "Copy Session ID",
@@ -502,6 +507,7 @@ impl Command {
             | Command::NewChat
             | Command::NewChatWith
             | Command::AddChatAgent
+            | Command::TeachAgents
             | Command::TogglePromptBar
             | Command::DesignGallery
             | Command::CopySessionId
@@ -637,6 +643,9 @@ impl Command {
             Command::NewChat => "chat new agent conversation acp default start talk",
             Command::NewChatWith => "chat new agent conversation acp choose pick start talk catalogue ready",
             Command::AddChatAgent => "chat agent acp add own custom catalogue program command register new",
+            Command::TeachAgents => {
+                "teach skill skills cursio library install agents start subagents orchestration depth levels children limit cap family spawn how to"
+            }
             Command::TogglePromptBar => "prompt bar input editor bottom shell agent mode mention file history warp",
             Command::DesignGallery => "design gallery calm tones sheet parts states look",
             Command::CopySessionId => "copy session id identifier clipboard resume chat conversation",
