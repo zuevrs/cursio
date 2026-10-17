@@ -5,15 +5,16 @@
 //! draft that is the card's own state (`Draft`), and one thing out (`Act`): it knows nothing of the window that holds it, so any view can
 //! draw it from a `Spec` of its own.
 //!
-//! What it does that the old card did not: a pick only SELECTS (the row takes the selected tone and a check; `Continue`, Enter or a second
-//! tap on the picked row sends it), a card that has been answered does not vanish but leaves one quiet line of the conversation, and
-//! nothing about it is said twice (no kind label, no pill, no hint line, one `Always allow` and never two).
+//! What it does that the old card did not: a pick only SELECTS (the row takes the selected tone and its letter is filled; `Continue`, Enter
+//! or a second tap on the picked row sends it), a card that has been answered does not vanish but leaves one quiet line of the conversation,
+//! and nothing about it is said twice (no kind label, no pill, no hint line, one `Always allow` and never two). Every row of the list is of
+//! one family, the one for words of the user's own too: the field is inside its row, with no box of its own.
 //!
 //! What is decided here is plain functions with tests (what the buttons are, what a key does, what is sent, what the line says); the
 //! drawing is thin.
 
 use super::*;
-use crate::controls::{self, FieldState};
+use crate::controls;
 use crate::theme::{HOVER_STEP, PRESSED_STEP, SELECTED_STEP};
 use crate::design::{self, R_CONTROL, R_PANEL, Tone};
 use gpui_kit::component::Disableable as _;
@@ -31,6 +32,14 @@ const CODE_LINES: usize = 6;
 
 /// How tall a row of the card is.
 const ROW_HEIGHT: f32 = controls::ROW;
+/// One line of what a row says: the label of a choice, and a line of the words that are written in the last row. A row is this and the
+/// padding above and below it.
+pub(super) const LINE_HEIGHT: f32 = ROW_HEIGHT - 10.0;
+/// How many lines the words of the last row grow to before they scroll in it.
+pub(super) const FIELD_LINES: usize = 5;
+/// What the text area keeps of its own at the left and the right of its words; the row lets it out by as much, so that the words begin where
+/// a label does.
+pub(super) const FIELD_PAD: f32 = 4.0;
 /// How many rows a card shows before its list scrolls.
 const ROWS_SHOWN: usize = 7;
 
@@ -43,6 +52,22 @@ pub(super) fn ground(theme: Theme) -> gpui_kit::Hsla {
 /// What a thing on the card is filled with in a state: a step of the text's colour over the card's own ground.
 pub(super) fn lit(theme: Theme, step: f32) -> gpui_kit::Hsla {
     mix(ground(theme), theme.text, step)
+}
+
+/// How far the card's edge is taken towards the text's colour, on a dark scheme and on a light one: a little more than the 6 per cent that
+/// a divider is (`design::line`), because this is the one line that tells the card from the pane under it where the card's own fill is
+/// hardly a step from the pane's.
+const EDGE_STEP: f32 = 0.08;
+const EDGE_STEP_LIGHT: f32 = 0.10;
+
+/// The hairline round the card: calm, and seen on the pane and on the card in every scheme. A dark card is lit over the pane, so its line is
+/// its own colour a step brighter, lighter than both; a light card is the lighter of the two, so its line is the pane's colour a step darker,
+/// darker than both.
+pub(super) fn edge(theme: Theme) -> gpui_kit::Hsla {
+    match theme.appearance {
+        Appearance::Light => mix(pane(theme), theme.text, EDGE_STEP_LIGHT),
+        _ => lit(theme, EDGE_STEP),
+    }
 }
 
 // ---- what the card is told ------------------------------------------------------------------
@@ -95,6 +120,8 @@ pub(crate) struct Spec {
     /// `Subagent` where a child agent asks.
     pub badge: Option<String>,
     pub question: String,
+    /// The label the agent put over the question (`Goal`, `Scope`): the card's quiet title, read before the question and not a note under it.
+    pub title: Option<String>,
     /// Words that go with the question, quiet.
     pub notes: Vec<String>,
     /// A command or a change, in a sunken block.
@@ -217,7 +244,8 @@ impl Draft {
                 self.picks.clear();
                 self.other = true;
             }
-            return Press::Typing;
+            // Picked, the field has the keyboard; put back (where several may be picked), it is left as it is.
+            return if self.other { Press::Typing } else { Press::Picked };
         }
         if spec.multi {
             match self.picks.iter().position(|picked| *picked == at) {
@@ -328,6 +356,13 @@ impl Draft {
 /// The badge of row `at`: its letter.
 pub(crate) fn badge_of(at: usize) -> String {
     char::from(b'A' + (at % LETTERS) as u8).to_string()
+}
+
+/// What the row for words of the user's own says while nothing is written in it: the agent's own words for it, with one ellipsis.
+pub(crate) fn field_words(spec: &Spec) -> String {
+    let words = spec.other.as_deref().unwrap_or_default();
+    let words = words.trim_end_matches(['\u{2026}', '.']).trim();
+    if words.is_empty() { String::new() } else { format!("{words}\u{2026}") }
 }
 
 // ---- what a permission's buttons are --------------------------------------------------------
@@ -474,6 +509,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         id: ask.id,
         badge,
         question: String::new(),
+        title: None,
         notes: Vec::new(),
         code: Vec::new(),
         rows: Vec::new(),
@@ -515,11 +551,9 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
                 // The select of an extension (`pi-acp` asks it as a permission whose offers are its choices, and one that cancels) is a
                 // question in the words of its title, headed as the engine heads it. Its offer that cancels is the card's `Skip`.
                 _ if shape.head.is_some() => {
-                    let (question, mut notes) = question_of(&ask.title);
+                    let (question, notes) = question_of(&ask.title);
                     spec.question = question;
-                    if let Some(head) = shape.head.clone().filter(|head| !head.is_empty()) {
-                        notes.insert(0, head);
-                    }
+                    spec.title = shape.head.clone().filter(|head| !head.is_empty());
                     spec.notes = notes;
                     rows_of(&mut spec, plan.reject);
                 }
@@ -548,11 +582,9 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
             }
         }
         AskKind::Question => {
-            let (question, mut notes) = question_of(&ask.title);
+            let (question, notes) = question_of(&ask.title);
             spec.question = question;
-            if let Some(head) = shape.head.clone().filter(|head| !head.is_empty()) {
-                notes.insert(0, head);
-            }
+            spec.title = shape.head.clone().filter(|head| !head.is_empty());
             spec.notes = notes;
             spec.code = ask.details.clone();
             rows_of(&mut spec, None);
@@ -674,15 +706,38 @@ fn code_lines(lines: &[Detail]) -> usize {
     lines.iter().filter(|line| !matches!(line, Detail::File(_))).count()
 }
 
-/// One row to choose from: its badge, its words, what it means, and a check when it is picked. It has no fill at rest; pointed at it is
-/// one step lit, picked it is the selected tone. The ring is drawn on the row that the keyboard is on, and only once the keyboard moved.
-fn choice_row(spec: &Spec, draft: &Draft, at: usize, choice: &Choice, look: &Look<'_>) -> AnyElement {
-    let theme = look.theme;
-    let picked = draft.picks.contains(&at);
-    let cursor = look.focused && draft.keys && draft.cursor == Some(at);
-    let on = look.on.clone();
-    let off = draft.sent;
-    let id = spec.id;
+/// What a row of the list is drawn from. Every row is of one family, whatever it holds: the same height at rest, radius, padding, letter
+/// and tones, so that the row for words is told from the others by what is in it and not by how it is drawn.
+struct Frame {
+    theme: Theme,
+    on: On,
+    id: u64,
+    at: usize,
+    /// What a script calls it: `chat-ask-ID-NAME`, and its letter `chat-ask-ID-NAME-badge`.
+    name: String,
+    /// The row is selected: a step lit, and its letter filled.
+    picked: bool,
+    /// The keyboard's ring is on it (it is drawn once the keyboard moved something, and not before).
+    ring: bool,
+    /// The card was answered: nothing in it can be pressed.
+    off: bool,
+    /// It has a letter that picks it. A line to write that is the whole of the card has none, and has a tone of its own at rest: there is
+    /// no other row for it to be like.
+    letter: bool,
+}
+
+/// The letter of a row: faint on a step lit until the row is picked, and then filled, the card's ground on the text's colour. It says
+/// "this one" beyond what the row's tone says, and it needs no accent.
+fn letter_of(theme: Theme, at: usize, picked: bool) -> Div {
+    let (ink, fill) = if picked { (ground(theme), theme.text) } else { (theme.text_faint, lit(theme, SELECTED_STEP)) };
+    controls::key_cap_over(badge_of(at), ink, fill)
+}
+
+/// A row of the list, round what it says (`inside`). It has no fill at rest; pointed at it is one step lit, picked it is the selected
+/// tone, and the letter is where the first line of its words is.
+fn row_of(frame: Frame, inside: impl IntoElement) -> AnyElement {
+    let Frame { theme, on, id, at, name, picked, ring, off, letter } = frame;
+    let (row_name, letter_name) = (format!("chat-ask-{id}-{name}"), format!("chat-ask-{id}-{name}-badge"));
     let row = div()
         .id(("ask-row", id as usize * 64 + at))
         .w_full()
@@ -694,111 +749,88 @@ fn choice_row(spec: &Spec, draft: &Draft, at: usize, choice: &Choice, look: &Loo
         .py(px(5.0))
         .rounded(px(R_CONTROL))
         .text_size(px(ROW))
-        .when(!off, |this| this.cursor_pointer().hover(move |style| style.bg(lit(theme, HOVER_STEP))).active(move |style| style.bg(lit(theme, PRESSED_STEP))))
+        .when(!letter, |this| this.bg(lit(theme, HOVER_STEP)))
+        .when(!off, |this| {
+            this.cursor_pointer()
+                .hover(move |style| style.bg(lit(theme, if picked { SELECTED_STEP } else { HOVER_STEP })))
+                .active(move |style| style.bg(lit(theme, PRESSED_STEP)))
+        })
         .when(picked, |this| this.bg(lit(theme, SELECTED_STEP)))
-        .when(cursor, |this| this.shadow(design::focus_ring(&theme)))
-        .child(
-            div().h(px(ROW_HEIGHT - 10.0)).flex_none().flex().items_center().child(controls::key_cap_over(
-                badge_of(at),
-                theme.text_faint,
-                lit(theme, if picked { PRESSED_STEP } else { HOVER_STEP }),
-            )),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .min_h(px(ROW_HEIGHT - 10.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(design::SM))
-                        .text_color(theme.text)
-                        .child(div().min_w_0().child(SharedString::from(choice.label.clone())))
-                        .when(choice.best, |this| this.child(div().flex_none().text_size(px(META)).text_color(dim(theme)).child("Recommended"))),
-                )
-                .when_some(choice.note.clone(), |this, note| {
-                    this.child(div().text_size(px(META)).line_height(relative(1.4)).text_color(dim(theme)).child(SharedString::from(note)))
-                }),
-        )
-        .child(
-            div()
-                .h(px(ROW_HEIGHT - 10.0))
-                .w(px(16.0))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(picked, |this| this.child(glyph(assets::CHECK, 13.0, theme.text))),
-        )
+        .when(ring, |this| this.shadow(design::focus_ring(&theme)))
+        .when(letter, |this| {
+            this.child(named(
+                div().h(px(LINE_HEIGHT)).flex_none().flex().items_center().child(letter_of(theme, at, picked)),
+                move || letter_name.clone(),
+            ))
+        })
+        .child(inside)
         .on_click(move |_: &ClickEvent, window, cx| on(Act::Row(at), window, cx));
-    named(row, move || format!("chat-ask-{id}-{at}")).into_any_element()
+    named(row, move || row_name.clone()).into_any_element()
 }
 
-/// The last row, `Other…`: a row like the others until it is the one that is picked, and then a sunken field to write in.
+/// One row to choose from: its letter, its words, and what it means in words under them (they wrap under the label, quiet).
+fn choice_row(spec: &Spec, draft: &Draft, at: usize, choice: &Choice, look: &Look<'_>) -> AnyElement {
+    let theme = look.theme;
+    let frame = Frame {
+        theme,
+        on: look.on.clone(),
+        id: spec.id,
+        at,
+        name: at.to_string(),
+        picked: draft.picks.contains(&at),
+        ring: look.focused && draft.keys && draft.cursor == Some(at),
+        off: draft.sent,
+        letter: true,
+    };
+    let inside = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .min_h(px(LINE_HEIGHT))
+                .flex()
+                .items_center()
+                .gap(px(design::SM))
+                .text_color(theme.text)
+                .child(div().min_w_0().child(SharedString::from(choice.label.clone())))
+                .when(choice.best, |this| this.child(div().flex_none().text_size(px(META)).text_color(dim(theme)).child("Recommended"))),
+        )
+        .when_some(choice.note.clone(), |this, note| {
+            this.child(div().text_size(px(META)).line_height(relative(1.4)).text_color(dim(theme)).child(SharedString::from(note)))
+        });
+    row_of(frame, inside)
+}
+
+/// The last row, for words of the user's own: a row like the others, with its letter, and the field in the place of the label, with no
+/// box of its own (the words and the caret are all there is of it, and the agent's own words for it dim until something is written). It
+/// grows by a line when the words need one, and the rows do not move for it.
 fn other_row(spec: &Spec, draft: &Draft, look: &mut Look<'_>) -> AnyElement {
     let theme = look.theme;
-    let at = spec.rows.len();
-    let id = spec.id;
-    let on = look.on.clone();
-    let picked = draft.other;
-    let cursor = look.focused && draft.keys && draft.cursor == Some(at);
-    let writes = spec.rows.is_empty();
-    let field = look.field.take();
-    let badge = (!writes).then(|| {
-        div().h(px(ROW_HEIGHT - 10.0)).flex_none().flex().items_center().child(controls::key_cap_over(badge_of(at), theme.text_faint, lit(theme, if picked { PRESSED_STEP } else { HOVER_STEP })))
-    });
-    let words = spec.other.clone().unwrap_or_default();
-    let label = if writes { None } else { Some(format!("{}\u{2026}", words.trim_end_matches(['\u{2026}', '.']).trim())) };
-    let row = div()
-        .id(("ask-row", id as usize * 64 + at))
-        .w_full()
-        .min_h(px(ROW_HEIGHT))
-        .flex()
-        .items_start()
-        .gap(px(design::MD))
-        .px(px(design::SM))
-        .py(px(if picked || writes { 1.0 } else { 5.0 }))
-        .rounded(px(R_CONTROL))
-        .text_size(px(ROW))
-        .when(!picked && !writes && !draft.sent, |this| {
-            this.cursor_pointer().hover(move |style| style.bg(lit(theme, HOVER_STEP))).active(move |style| style.bg(lit(theme, PRESSED_STEP)))
-        })
-        .when(picked && !writes, |this| this.bg(lit(theme, SELECTED_STEP)))
-        .when(cursor && !picked, |this| this.shadow(design::focus_ring(&theme)))
-        .children(badge)
-        .child(match (picked || writes, field) {
-            (true, Some(field)) => {
-                let state = if look.focused && draft.keys { FieldState::Focused } else { FieldState::Rest };
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(controls::field_well(&theme, state).child(div().flex_1().min_w_0().child(field)))
-                    .into_any_element()
-            }
-            _ => div()
-                .flex_1()
-                .min_w_0()
-                .min_h(px(ROW_HEIGHT - 10.0))
-                .flex()
-                .items_center()
-                .text_color(theme.text)
-                .child(SharedString::from(label.unwrap_or_default()))
-                .into_any_element(),
-        })
-        .when(!writes, |this| this.on_click(move |_: &ClickEvent, window, cx| on(Act::Row(at), window, cx)));
-    named(row, move || format!("chat-ask-{id}-other")).into_any_element()
-}
-
-/// The dots of a set of questions, the one that is asked now filled.
-fn dots(at: usize, of: usize, theme: Theme) -> Div {
-    div().flex().items_center().gap(px(design::XS)).children((0..of).map(move |step| {
-        let ink = if step == at { theme.text } else { theme.text_faint };
-        div().size(px(6.0)).flex_none().rounded_full().bg(ink)
-    }))
+    let (id, at) = (spec.id, spec.rows.len());
+    let alone = spec.rows.is_empty();
+    let frame = Frame {
+        theme,
+        on: look.on.clone(),
+        id,
+        at,
+        name: "other".to_string(),
+        picked: draft.other,
+        ring: look.focused && draft.keys && draft.cursor == Some(at),
+        off: draft.sent,
+        letter: !alone,
+    };
+    let inside = match look.field.take() {
+        // A press in the field is the field's own (the caret, a selection): it is no press on the row, which would put a picked row back.
+        Some(field) => named(
+            div().flex_1().min_w_0().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(field),
+            move || format!("chat-ask-{id}-field"),
+        )
+        .into_any_element(),
+        None => div().flex_1().min_w_0().min_h(px(LINE_HEIGHT)).flex().items_center().text_color(dim(theme)).child(SharedString::from(field_words(spec))).into_any_element(),
+    };
+    row_of(frame, inside)
 }
 
 /// A quiet word that is a button of the head: the chevron that shuts the card to its pill.
@@ -852,12 +884,17 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     // What the question is, cut after a few lines until it is asked for whole.
     let long = spec.question.lines().count() > QUESTION_LINES || spec.question.chars().count() > QUESTION_LINES * 80;
     let cut_question = long && !draft.whole_question;
+    // The label the agent put over the question is the card's quiet title, read first.
+    let title = spec.title.clone().map(|title| {
+        div().text_size(px(META)).line_height(relative(1.4)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(title))
+    });
     let question = div()
         .flex_1()
         .min_w_0()
         .flex()
         .flex_col()
         .gap(px(design::XS))
+        .children(title)
         .child(
             div()
                 .text_size(px(PROSE))
@@ -951,14 +988,8 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     });
     // The foot: where in a set it is, what is said once if the answer could not go, and the buttons.
     let note = draft.failed.map(|why| div().text_size(px(META)).text_color(red(theme)).child(why));
-    let steps = spec.step.map(|(at, of)| {
-        div()
-            .flex()
-            .items_center()
-            .gap(px(design::SM))
-            .child(div().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1))))
-            .child(dots(at, of, theme))
-    });
+    // Where it is in a set of questions is said in words. The engine asks them one at a time, so there is nothing to go back to: no arrows.
+    let steps = spec.step.map(|(at, of)| div().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1))));
     let pending = (spec.behind > 0).then(|| div().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("{} pending", spec.pending()))));
     let buttons = match &spec.foot {
         Foot::Pick => {
@@ -966,7 +997,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             let sendable = draft.can_send(spec, words);
             vec![
                 foot_button(
-                    Btn { id: ("ask-skip", id as usize).into(), name: format!("chat-ask-{id}-skip"), label: "Skip".to_string(), weight: Weight::Quiet, tip: None, off },
+                    Btn { id: ("ask-skip", id as usize).into(), name: format!("chat-ask-{id}-skip"), label: "Skip".to_string(), weight: Weight::Ghost, tip: None, off },
                     theme,
                     cx,
                     move |window, cx| skip(Act::Skip, window, cx),
@@ -1029,6 +1060,8 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         .p(px(design::MD))
         .rounded(px(R_PANEL))
         .bg(ground(theme))
+        .border_1()
+        .border_color(edge(theme))
         .child(head)
         .children(code)
         .children(list)
@@ -1068,6 +1101,7 @@ mod tests {
             id: 7,
             badge: None,
             question: "Which parser?".to_string(),
+            title: None,
             notes: Vec::new(),
             code: Vec::new(),
             rows: rows.iter().enumerate().map(|(at, label)| Choice { label: label.to_string(), note: None, best: false, offer: at }).collect(),
@@ -1344,7 +1378,7 @@ mod tests {
             answer: None,
         };
         let spec = spec_of(&ask, "other", None, None);
-        assert_eq!((spec.question.as_str(), spec.notes.as_slice()), ("Pick a theme", &["Extension UI".to_string()][..]));
+        assert_eq!((spec.question.as_str(), spec.title.as_deref(), spec.notes.is_empty()), ("Pick a theme", Some("Extension UI"), true));
         assert_eq!(spec.foot, Foot::Pick);
         // The offer that cancels is no row: the card's `Skip` sends it (the engine answers a dismissal with the refusal).
         assert_eq!(spec.rows.iter().map(|row| (row.label.as_str(), row.offer)).collect::<Vec<_>>(), [("Dark", 0), ("Light", 1)]);
@@ -1396,5 +1430,66 @@ mod tests {
         };
         let spec = spec_of(&ask, "execute", None, None);
         assert_eq!((spec.foot.clone(), spec.rows.len()), (Foot::Pick, 3));
+    }
+
+    #[test]
+    fn the_label_the_agent_puts_over_a_question_is_the_cards_title_and_is_no_note_under_it() {
+        let ask = Ask {
+            id: 14,
+            what: AskKind::Question,
+            title: "What should this folder become?\n\nThe notes stay quiet.".into(),
+            details: vec![],
+            offers: strings(&["A site", "A PDF"]),
+            shape: chat::Shape { head: Some("Goal".into()), free: Some("Other (type your own)".into()), ..chat::Shape::default() },
+            answer: None,
+        };
+        let spec = spec_of(&ask, "", None, None);
+        assert_eq!(spec.title.as_deref(), Some("Goal"));
+        assert_eq!((spec.question.as_str(), spec.notes.as_slice()), ("What should this folder become?", &["The notes stay quiet.".to_string()][..]));
+        // No label, or an empty one, is no title: the card does not draw a blank line for it.
+        let without = Ask { shape: chat::Shape { head: Some(String::new()), ..ask.shape.clone() }, ..ask.clone() };
+        assert_eq!(spec_of(&without, "", None, None).title, None);
+        let never = Ask { shape: chat::Shape { head: None, ..ask.shape.clone() }, ..ask };
+        assert_eq!(spec_of(&never, "", None, None).title, None);
+    }
+
+    #[test]
+    fn the_edge_of_the_card_is_told_from_the_pane_and_from_the_card_and_is_a_hairline_in_every_scheme() {
+        let mut wrong: Vec<String> = Vec::new();
+        for scheme in crate::theme::schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let (card, pane, edge) = (ground(theme), pane(theme), edge(theme));
+            let (on_card, on_pane) = (crate::theme::contrast(edge, card), crate::theme::contrast(edge, pane));
+            // It is seen against both of what it stands between, and it is no louder than the line that dividers are (a hairline, not a frame).
+            if !(1.04..=1.5).contains(&on_card) {
+                wrong.push(format!("{}: edge on card {on_card:.2}", scheme.id));
+            }
+            if on_pane < 1.12 {
+                wrong.push(format!("{}: edge on pane {on_pane:.2}", scheme.id));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn the_row_for_words_that_is_put_back_does_not_take_the_keyboard_and_the_one_that_is_picked_does() {
+        let spec = spec(&["docs", "tests"], true, true);
+        let mut draft = Draft::default();
+        assert_eq!(draft.press(&spec, 2), Press::Typing, "picked: the field has the keyboard");
+        assert!(draft.other);
+        assert_eq!(draft.press(&spec, 2), Press::Picked, "put back: the keyboard stays where it was");
+        assert!(!draft.other);
+    }
+
+    #[test]
+    fn the_words_of_the_row_for_an_answer_are_the_agents_own_with_one_ellipsis() {
+        let mut spec = spec(&["a"], false, true);
+        assert_eq!(field_words(&spec), "Other (type your own)\u{2026}");
+        spec.other = Some("Type the name\u{2026}".to_string());
+        assert_eq!(field_words(&spec), "Type the name\u{2026}", "an ellipsis that is there is not doubled");
+        spec.other = Some("Type the name.".to_string());
+        assert_eq!(field_words(&spec), "Type the name\u{2026}");
+        spec.other = None;
+        assert_eq!(field_words(&spec), "");
     }
 }
