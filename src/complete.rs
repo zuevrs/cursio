@@ -1089,32 +1089,30 @@ fn is_executable(path: &Path) -> bool {
     path.is_file()
 }
 
-const GIT_SUBCOMMANDS: &[(&str, &str)] = &[
+const GIT_MAIN_SUBCOMMANDS: &[(&str, &str)] = &[
     ("add", "add file contents to the index"),
     ("am", "apply a series of patches from a mailbox"),
     ("archive", "create an archive of files from a named tree"),
     ("bisect", "use binary search to find the commit that introduced a bug"),
-    ("blame", "show what revision and author last modified each line of a file"),
     ("branch", "list, create, or delete branches"),
-    ("check-attr", "display gitattributes information"),
-    ("check-ignore", "debug gitignore / exclude files"),
-    ("check-ref-format", "ensure that a reference name is well formed"),
+    ("bundle", "move objects and refs by archive"),
     ("checkout", "switch branches or restore working tree files"),
-    ("cherry", "find commits yet to be applied to upstream"),
     ("cherry-pick", "apply the changes introduced by some existing commits"),
+    ("citool", "graphical alternative to git-commit"),
     ("clean", "remove untracked files from the working tree"),
     ("clone", "clone a repository into a new directory"),
     ("commit", "record changes to the repository"),
-    ("config", "get and set repository or global options"),
     ("describe", "give an object a human readable name based on an available ref"),
     ("diff", "show changes between commits, commit and working tree, etc"),
     ("fetch", "download objects and refs from another repository"),
     ("format-patch", "prepare patches for e-mail submission"),
     ("gc", "cleanup unnecessary files and optimize the local repository"),
+    ("gitk", "the Git repository browser"),
     ("grep", "print lines matching a pattern"),
+    ("gui", "a portable graphical interface to Git"),
     ("init", "create an empty Git repository or reinitialize an existing one"),
     ("log", "show commit logs"),
-    ("ls-files", "show information about files in the index and the working tree"),
+    ("maintenance", "run tasks to optimize Git repository data"),
     ("merge", "join two or more development histories together"),
     ("mv", "move or rename a file, a directory, or a symlink"),
     ("notes", "add or inspect object notes"),
@@ -1122,14 +1120,11 @@ const GIT_SUBCOMMANDS: &[(&str, &str)] = &[
     ("push", "update remote refs along with associated objects"),
     ("range-diff", "compare two commit ranges"),
     ("rebase", "reapply commits on top of another base tip"),
-    ("reflog", "manage reflog information"),
-    ("remote", "manage set of tracked repositories"),
     ("reset", "reset current HEAD to the specified state"),
     ("restore", "restore working tree files"),
     ("revert", "revert some existing commits"),
-    ("rev-list", "list commit objects in reverse chronological order"),
-    ("rev-parse", "pick out and massage parameters"),
     ("rm", "remove files from the working tree and from the index"),
+    ("scalar", "a tool for managing large Git repositories"),
     ("shortlog", "summarize git log output"),
     ("show", "show various types of objects"),
     ("sparse-checkout", "reduce your working tree to a subset of tracked files"),
@@ -1139,6 +1134,22 @@ const GIT_SUBCOMMANDS: &[(&str, &str)] = &[
     ("switch", "switch branches"),
     ("tag", "create, list, delete or verify a tag object signed with GPG"),
     ("worktree", "manage multiple working trees"),
+];
+
+const GIT_OTHER_SUBCOMMANDS: &[(&str, &str)] = &[
+    ("blame", "show what revision and author last modified each line of a file"),
+    ("check-attr", "display gitattributes information"),
+    ("check-ignore", "debug gitignore / exclude files"),
+    ("check-ref-format", "ensure that a reference name is well formed"),
+    ("cherry", "find commits yet to be applied to upstream"),
+    ("config", "get and set repository or global options"),
+    ("count-objects", "count unpacked number of objects and their disk consumption"),
+    ("fsck", "verifies the connectivity and validity of the objects in the database"),
+    ("ls-files", "show information about files in the index and the working tree"),
+    ("reflog", "manage reflog information"),
+    ("remote", "manage set of tracked repositories"),
+    ("rev-list", "list commit objects in reverse chronological order"),
+    ("rev-parse", "pick out and massage parameters"),
 ];
 
 const GIT_COMMON_FLAGS: &[(&str, &str)] = &[
@@ -1214,10 +1225,12 @@ fn complete_git(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<Can
             );
         }
         return arrange(
-            GIT_SUBCOMMANDS
+            GIT_MAIN_SUBCOMMANDS
                 .iter()
-                .filter(|(name, _)| name.starts_with(word))
-                .map(|(name, note)| Candidate::with_group(name, note, "main porcelain commands", false))
+                .map(|&(name, note)| (name, note, "main porcelain commands"))
+                .chain(GIT_OTHER_SUBCOMMANDS.iter().map(|&(name, note)| (name, note, "other commands")))
+                .filter(|(name, _, _)| name.starts_with(word))
+                .map(|(name, note, group)| Candidate::with_group(name, note, group, false))
                 .collect(),
         );
     };
@@ -2403,6 +2416,46 @@ mod tests {
         assert_eq!(words(&cursio_subs), ["worktree"]);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn git_subcommands_put_main_porcelain_before_other_commands_and_keep_in_band_and_ordered_rules() {
+        let dir = Path::new("/tmp");
+        assert_eq!(words(&complete_in_process(dir, "git cher")), ["cherry-pick", "cherry"]);
+        assert_eq!(
+            words(&complete_in_process(dir, "git ch")),
+            ["checkout", "cherry-pick", "check-attr", "check-ignore", "check-ref-format", "cherry"]
+        );
+        let mut ch_choices = Choices::new(complete_in_process(dir, "git ch"), "ch");
+        assert!(ch_choices.type_text("e"));
+        assert_eq!(
+            ch_choices.shown().iter().map(|c| c.word.as_str()).collect::<Vec<_>>(),
+            ["checkout", "cherry-pick", "check-attr", "check-ignore", "check-ref-format", "cherry"]
+        );
+        assert!(ch_choices.type_text("r"));
+        assert_eq!(
+            ch_choices.shown().iter().map(|c| c.word.as_str()).collect::<Vec<_>>(),
+            ["cherry-pick", "cherry"]
+        );
+        let count = complete_in_process(dir, "git count");
+        assert_eq!(words(&count), ["count-objects"]);
+        assert_eq!(count[0].group, "other commands");
+
+        // The in-band APC path preserves the shell's order without re-grouping by built-in tables.
+        let tsv = "cursio;complete;line=git cher\n\
+            cherry\tfind commits\t\tfirst_group\t\n\
+            cherry-pick\tapply commits\t\tsecond_group\t\n";
+        let (_, in_band) = parse_apc_completion(tsv).expect("valid APC completion");
+        assert_eq!(words(&in_band), ["cherry", "cherry-pick"]);
+
+        // Within a group, `ordered` candidates preserve source order rather than sorting alphabetically.
+        let mut first = Candidate::with_group("cherry", "find commits", "main porcelain commands", false);
+        first.ordered = true;
+        let mut second = Candidate::with_group("cherry-pick", "apply commits", "main porcelain commands", false);
+        second.ordered = true;
+        let mut third = Candidate::with_group("checkout", "switch branches", "main porcelain commands", false);
+        third.ordered = true;
+        assert_eq!(words(&arrange(vec![first, second, third])), ["cherry", "cherry-pick", "checkout"]);
     }
 
     #[test]
