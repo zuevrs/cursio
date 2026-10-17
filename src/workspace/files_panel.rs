@@ -114,11 +114,13 @@ pub(super) fn docks_saved(state: &State) -> (Dock, Dock) {
         open: state.sessions || (state.files && was_sessions),
         width: state.sessions_width.or(state.files_width.filter(|_| was_sessions)),
         resizing: false,
+        folded: false,
     };
     let files = Dock {
         open: state.files && !was_sessions,
         width: state.files_width.filter(|_| !was_sessions),
         resizing: false,
+        folded: false,
     };
     (sessions, files)
 }
