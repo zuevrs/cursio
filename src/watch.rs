@@ -257,6 +257,55 @@ fn sort(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut rules: Rule
     }
 }
 
+/// Starts listening to a plugin folder (`src/`, `Cargo.toml`, `plugin.toml`) with a 300 ms
+/// debounce using `Debounce`, without requiring the folder to be a git clone.
+pub fn start_plugin(root: &Path) -> Result<(Watch, mpsc::Receiver<()>), String> {
+    let root = root.canonicalize().map_err(|why| why.to_string())?;
+    let (heard, sorted) = mpsc::channel();
+    let sender = heard.clone();
+    let mut watcher = ::notify::recommended_watcher(move |event: ::notify::Result<Event>| {
+        if let Ok(event) = event {
+            let _ = sender.send(Heard::Event(event));
+        }
+    })
+    .map_err(|why| why.to_string())?;
+    watcher
+        .watch(&root, RecursiveMode::Recursive)
+        .map_err(|why| why.to_string())?;
+    let (wake_tx, wake_rx) = mpsc::channel();
+    let debounce = Debounce::new(Duration::from_millis(300), EVERY);
+    std::thread::Builder::new()
+        .name("cursio-plugin-watch".to_string())
+        .spawn(move || {
+            let mut debounce = debounce;
+            loop {
+                let got = match debounce.due() {
+                    Some(due) => sorted.recv_timeout(due.saturating_duration_since(Instant::now())),
+                    None => sorted.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                };
+                match got {
+                    Ok(Heard::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+                    Ok(Heard::Event(event)) => {
+                        if matters(&event.kind)
+                            && event
+                                .paths
+                                .iter()
+                                .any(|p| crate::plugin_build::is_plugin_source_path(&root, p))
+                        {
+                            debounce.event(Instant::now());
+                        }
+                    }
+                    Err(RecvTimeoutError::Timeout) => {}
+                }
+                if debounce.take(Instant::now()) && wake_tx.send(()).is_err() {
+                    return;
+                }
+            }
+        })
+        .map_err(|why| why.to_string())?;
+    Ok((Watch { _watcher: watcher, stop: heard }, wake_rx))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

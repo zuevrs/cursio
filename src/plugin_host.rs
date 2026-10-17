@@ -798,6 +798,7 @@ pub fn save_plugin_kv(data_dir: &Path, id: &str, kv: &BTreeMap<String, Value>) -
 pub struct PluginUserConfig {
     pub env: Vec<String>,
     pub settings: BTreeMap<String, Value>,
+    pub watch: bool,
 }
 
 /// Actions the pure `Engine` instructs the `Host` to perform.
@@ -842,6 +843,13 @@ pub enum EngineEffect {
     CommandDone {
         req_token: u64,
         result: Result<CommandResult, String>,
+    },
+    /// Build a plugin once when enabled with a missing binary, then start it if the build succeeds.
+    BuildAndStart {
+        id: String,
+        dir: PathBuf,
+        build_argv: Option<Vec<String>>,
+        run_argv: Vec<String>,
     },
 }
 
@@ -1110,7 +1118,7 @@ impl Engine {
             }
             if slot.run_id.is_none()
                 && slot.restart_at.is_none()
-                && !matches!(slot.status, PluginStatus::Failed(_))
+                && !matches!(slot.status, PluginStatus::Failed(_) | PluginStatus::Building)
             {
                 self.start_slot(&id, now, &mut effects);
             }
@@ -1164,6 +1172,25 @@ impl Engine {
         let (program, args) = match resolve_run_argv(manifest, &slot.dir) {
             Ok(pair) => pair,
             Err(err) => {
+                if manifest.build.is_some() || slot.dir.join("Cargo.toml").is_file() {
+                    if let Some(ref lb) = slot.last_build
+                        && !lb.ok
+                        && lb.state.as_deref() != Some("not built")
+                    {
+                        slot.status = PluginStatus::Failed(
+                            lb.message.clone().unwrap_or_else(|| err.clone()),
+                        );
+                        return;
+                    }
+                    slot.status = PluginStatus::Building;
+                    effects.push(EngineEffect::BuildAndStart {
+                        id: id.to_string(),
+                        dir: slot.dir.clone(),
+                        build_argv: manifest.build.clone(),
+                        run_argv: manifest.run.clone(),
+                    });
+                    return;
+                }
                 slot.status = PluginStatus::Failed(err);
                 return;
             }
@@ -1216,6 +1243,43 @@ impl Engine {
         }
     }
 
+    /// Completes an initial build triggered when a plugin with a missing binary was enabled.
+    pub fn on_build_finished(
+        &mut self,
+        id: &str,
+        outcome: &crate::plugin_build::BuildOutcome,
+        now: Instant,
+    ) -> Vec<EngineEffect> {
+        let mut effects = Vec::new();
+        let Some(slot) = self.slots.get_mut(id) else {
+            return effects;
+        };
+        slot.last_build = Some(outcome.status.clone());
+        if outcome.status.ok {
+            let can_run = slot
+                .manifest
+                .as_ref()
+                .ok()
+                .map(|m| resolve_run_argv(m, &slot.dir));
+            match can_run {
+                Some(Ok(_)) => self.start_slot(id, now, &mut effects),
+                Some(Err(err)) => {
+                    slot.status = PluginStatus::Failed(err);
+                }
+                None => {}
+            }
+        } else {
+            let reason = outcome
+                .status
+                .message
+                .clone()
+                .unwrap_or_else(|| "build failed".to_string());
+            slot.status = PluginStatus::Failed(reason);
+        }
+        effects.push(EngineEffect::BroadcastPlugins);
+        effects
+    }
+
     /// Reloads an enabled, approved plugin (clears failure history and restarts).
     pub fn reload(&mut self, id: &str, disc: DiscoveredPlugin, approvals: &ApprovalStore, now: Instant) -> Result<Vec<EngineEffect>, String> {
         let Some(slot) = self.slots.get_mut(id) else {
@@ -1258,6 +1322,11 @@ impl Engine {
         Self::stop_slot(slot, &mut effects);
         slot.failure_times.clear();
         slot.restart_at = None;
+        if let Some(ref mut lb) = slot.last_build
+            && !lb.ok
+        {
+            lb.state = Some("not built".into());
+        }
         self.start_slot(id, now, &mut effects);
         effects.push(EngineEffect::BroadcastPlugins);
         Ok(effects)
@@ -2121,6 +2190,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
     );
     let mut approvals = ApprovalStore::load(&setup.data_dir);
     let mut procs: BTreeMap<String, LiveProcess> = BTreeMap::new();
+    let mut watchers: BTreeMap<String, crate::plugin_build::HostPluginWatcher> = BTreeMap::new();
     let mut pending_cmd_replies: BTreeMap<u64, Sender<Result<CommandResult, String>>> = BTreeMap::new();
     let mut next_req_token: u64 = 1;
     let mut last_mem_poll = Instant::now();
@@ -2204,10 +2274,12 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                             continue;
                         }
                     }
-                    // Clear any prior failure circuit-breaker state on explicit enable.
+                    // Clear any prior failure circuit-breaker or failed-build state on explicit enable.
+                    let _ = std::fs::remove_file(crate::plugin_build::build_status_path(&setup.data_dir, &id));
                     if let Some(slot) = engine.slots.get_mut(&id) {
                         slot.failure_times.clear();
                         slot.restart_at = None;
+                        slot.last_build = None;
                         if matches!(slot.status, PluginStatus::Failed(_)) {
                             slot.status = PluginStatus::Off;
                         }
@@ -2446,6 +2518,53 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                 &self_tx,
                 now,
             );
+        }
+
+        // Per-plugin `[plugin.<id>] watch = true` watchers (off by default).
+        let watched_plugins: Vec<(String, PathBuf, Option<Vec<String>>, Vec<String>)> = engine
+            .slots
+            .values()
+            .filter(|s| s.enabled && s.approved && s.user_config.watch && s.manifest.is_ok())
+            .filter_map(|s| {
+                let m = s.manifest.as_ref().ok()?;
+                Some((s.id.clone(), s.dir.clone(), m.build.clone(), m.run.clone()))
+            })
+            .collect();
+        watchers.retain(|id, _| watched_plugins.iter().any(|(wid, ..)| wid == id));
+        for (id, dir, build_argv, run_argv) in watched_plugins {
+            let watcher = watchers
+                .entry(id.clone())
+                .or_insert_with(|| crate::plugin_build::HostPluginWatcher::new(dir.clone()));
+            if watcher.poll(now) {
+                if let Ok(outcome) = crate::plugin_build::build_plugin_dir(
+                    &id,
+                    &dir,
+                    &setup.data_dir,
+                    build_argv.as_deref(),
+                    Some(&run_argv),
+                    &setup.budgets,
+                ) {
+                    if let Some(slot) = engine.slots.get_mut(&id) {
+                        slot.last_build = Some(outcome.status.clone());
+                    }
+                    if outcome.status.ok {
+                        let disc = discover_one(&id, &dir);
+                        if let Ok(reload_effects) = engine.reload(&id, disc, &approvals, Instant::now()) {
+                            apply_effects(
+                                reload_effects,
+                                &mut engine,
+                                &mut procs,
+                                &mut pending_cmd_replies,
+                                &setup,
+                                &self_tx,
+                                Instant::now(),
+                            );
+                        }
+                    } else {
+                        setup.backend.broadcast_plugins(engine.summaries());
+                    }
+                }
+            }
         }
     }
 }
@@ -2689,6 +2808,48 @@ fn apply_effects(
             EngineEffect::CommandDone { req_token, result } => {
                 if let Some(reply) = pending_cmd_replies.remove(&req_token) {
                     let _ = reply.send(result);
+                }
+            }
+            EngineEffect::BuildAndStart {
+                id,
+                dir,
+                build_argv,
+                run_argv,
+            } => {
+                setup.backend.broadcast_plugins(engine.summaries());
+                match crate::plugin_build::build_plugin_dir(
+                    &id,
+                    &dir,
+                    &setup.data_dir,
+                    build_argv.as_deref(),
+                    Some(&run_argv),
+                    &setup.budgets,
+                ) {
+                    Ok(outcome) => {
+                        follow_up.extend(engine.on_build_finished(&id, &outcome, Instant::now()));
+                    }
+                    Err(err) => {
+                        let status = BuildStatus {
+                            ok: false,
+                            when: Some(now_ms() / 1000),
+                            message: Some(err.clone()),
+                            binary: run_argv
+                                .first()
+                                .map(|r| dir.join(r).to_string_lossy().into_owned()),
+                            seconds: Some(0.0),
+                            error: Some(err.clone()),
+                            state: Some("failed".into()),
+                        };
+                        crate::plugin_build::save_build_status(&setup.data_dir, &id, &status);
+                        let outcome = crate::plugin_build::BuildOutcome {
+                            exit_code: 1,
+                            timed_out: false,
+                            status,
+                            stdout_summary: err,
+                            log_path: crate::plugin_build::build_log_path(&setup.data_dir, &id),
+                        };
+                        follow_up.extend(engine.on_build_finished(&id, &outcome, Instant::now()));
+                    }
                 }
             }
         }
@@ -3177,6 +3338,7 @@ title = "Sync"
             PluginUserConfig {
                 env: vec!["HOME".to_string()],
                 settings: BTreeMap::new(),
+                watch: false,
             },
         );
         let user_configs = Arc::new(Mutex::new(user_cfg));

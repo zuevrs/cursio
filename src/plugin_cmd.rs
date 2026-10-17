@@ -27,6 +27,8 @@ usage: cursio plugin list [--json]
            scaffold a new Rust plugin in ~/.config/cursio/plugins/ID (--rust is the only template)
        cursio plugin build ID [--release] [--json]
            build a plugin in a scrubbed environment and print compiler diagnostics
+       cursio plugin dev ID
+           watch src/, Cargo.toml and plugin.toml, rebuild on change and reload when on
        cursio plugin --skill
            print the plugin authoring guide for coding agents
        any of them: --machine NAME, on another computer
@@ -50,6 +52,7 @@ pub const SUBCOMMANDS: &[(&str, Subcommand)] = &[
     ("doctor", doctor),
     ("new", new_plugin),
     ("build", build_plugin),
+    ("dev", dev_plugin),
 ];
 
 pub fn command(args: &[String]) -> i32 {
@@ -292,13 +295,25 @@ fn enable(rest: &[String]) -> Result<i32, String> {
         },
         Err(_) => {
             // When no session server can be started (e.g. headless offline setup), write approval and config directly.
+            let data_dir = config::data_dir();
             if let Some(sha) = &disc.manifest_sha256 {
-                let data_dir = config::data_dir();
                 let mut approvals = ApprovalStore::load(&data_dir);
                 approvals.approve(id, sha, "cli", plugin_host::now_ms() / 1000);
                 approvals.save(&data_dir).map_err(|e| e.to_string())?;
             }
             config_edit::set_plugin_enabled(id, true)?;
+            if plugin_host::resolve_run_argv(manifest, &dir).is_err()
+                && (manifest.build.is_some() || dir.join("Cargo.toml").is_file())
+            {
+                let _ = crate::plugin_build::build_plugin_dir(
+                    id,
+                    &dir,
+                    &data_dir,
+                    manifest.build.as_deref(),
+                    Some(&manifest.run),
+                    &Budgets::default(),
+                );
+            }
             println!("{id}: enabled");
             Ok(0)
         }
@@ -510,6 +525,22 @@ fn build_plugin(rest: &[String]) -> Result<i32, String> {
     Ok(outcome.exit_code)
 }
 
+fn dev_plugin(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &[], &[])?;
+    let [id] = args.words.as_slice() else {
+        return Err("which plugin? `cursio plugin dev ID`".to_string());
+    };
+    let dir = config::plugins_dir().join(id);
+    if !dir.is_dir() {
+        return Err(format!("no plugin is called `{id}`"));
+    }
+    let disc = plugin_host::discover_one(id, &dir);
+    if let Err(reason) = &disc.manifest {
+        return Err(format!("plugin `{id}` has an invalid manifest ({reason})"));
+    }
+    crate::plugin_build::run_dev_loop(id, &dir, &config::data_dir(), &Budgets::default())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -522,8 +553,8 @@ mod tests {
     fn plugin_list_json_shape_and_subcommand_table_have_expected_entries() {
         let names: Vec<&str> = SUBCOMMANDS.iter().map(|(n, _)| *n).collect();
         assert_eq!(
-            &names[..7],
-            &["list", "enable", "disable", "reload", "logs", "doctor", "new"]
+            names,
+            vec!["list", "enable", "disable", "reload", "logs", "doctor", "new", "build", "dev"]
         );
 
         let sample = vec![PluginSummary {
