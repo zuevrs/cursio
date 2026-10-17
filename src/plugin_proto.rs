@@ -323,12 +323,13 @@ impl PaneWhen {
 }
 
 /// A button in the head of a pane, declared in `[[pane_actions]]` of `plugin.toml`. A click is the plugin's command `id`, run for that
-/// pane (the same request as `PluginRunCommand`): the plugin must declare a command of that id, or the button says that it cannot.
+/// pane (the same request as `PluginRunCommand`, with the pane): a plugin that does not know the command answers with an error, and the
+/// person is told in plain words that the button's command did not run.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginPaneActionSpec {
     pub id: String,
     pub title: String,
-    /// The name of a picture Cursio knows (`bolt`, `sparkles`, `gear`, `play` ...); one it does not know is drawn as a bolt.
+    /// The name of a picture Cursio knows (`reload`, `gear`, `play`, `git` ...); one it does not know is drawn as a bolt.
     #[serde(default)]
     pub icon: String,
     #[serde(default)]
