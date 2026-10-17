@@ -189,7 +189,7 @@ fn refusal_line(note: &str, theme: Theme) -> AnyElement {
 }
 
 /// A small word in a box with an edge: Open, Stop, Send.
-fn word_button(
+pub(super) fn word_button(
     what: &'static str,
     pane: u32,
     label: &'static str,

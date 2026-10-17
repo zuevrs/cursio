@@ -20,10 +20,15 @@ impl Workspace {
             let workspace = cx.entity().downgrade();
             // The panes this chat started, for the roster over its field (the window knows who started whom; the chat does not).
             let family = workspace.clone();
+            // What those panes did, for the strip over its field when its agent is a manager.
+            let feed = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
                 chat.set_family_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
                     family.upgrade().map(|workspace| workspace.read(cx).chat_family(id, cx)).unwrap_or_default()
+                }));
+                chat.set_feed_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
+                    feed.upgrade().map(|workspace| workspace.read(cx).manager_feed(id, cx)).unwrap_or_default()
                 }));
                 chat.set_machine(self.machine.clone(), cx);
             });

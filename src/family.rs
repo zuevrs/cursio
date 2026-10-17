@@ -5,6 +5,7 @@
 //! that was begun by a pane that was begun by another stands under the head of the line.
 
 use crate::rail::Look;
+use crate::wire::FeedKind;
 
 /// A pane that no listed pane began, and the listed panes that stand under it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,6 +205,21 @@ impl Bar {
 
 /// What the window gives a chat, so that the chat can ask at each drawing who it started: the chat knows no panes.
 pub type Source = std::rc::Rc<dyn Fn(&gpui_kit::App) -> Bar>;
+
+/// What the window gives the chat of a manager, so that the chat can ask at each drawing what the panes under it did lately.
+pub type FeedSource = std::rc::Rc<dyn Fn(&gpui_kit::App) -> crate::manager::Feed>;
+
+/// How a line of the feed looks: the look of what the pane became, so that its dot has the colour that the same state has in every list
+/// of agents. A pane that began, or that ended, is no state of its own: the one is at work, and the other has nothing to say.
+pub fn feed_look(kind: FeedKind) -> Look {
+    match kind {
+        FeedKind::Started => Look::Working,
+        FeedKind::Finished => Look::Done,
+        FeedKind::Waiting => Look::Waiting,
+        FeedKind::Failed => Look::Error,
+        FeedKind::Ended => Look::Idle,
+    }
+}
 
 /// What a row of the roster says between the name of a pane and its buttons: what it does, or how it stands when it says nothing; a pane
 /// that asks says that it does (the question stands under its row, with the place to answer it).
@@ -557,6 +573,15 @@ mod tests {
         // With panes started, the head counts them: the refusal is a line of its own under it.
         let both = Bar::new(vec![kin(7, Look::Working, None)], refused.refused.clone());
         assert_eq!(both.head(), "1 agent started from this chat");
+    }
+
+    #[test]
+    fn a_line_of_the_feed_has_the_colour_of_what_the_pane_became() {
+        assert_eq!(feed_look(FeedKind::Started), Look::Working);
+        assert_eq!(feed_look(FeedKind::Finished), Look::Done);
+        assert_eq!(feed_look(FeedKind::Waiting), Look::Waiting);
+        assert_eq!(feed_look(FeedKind::Failed), Look::Error);
+        assert_eq!(feed_look(FeedKind::Ended), Look::Idle);
     }
 
     #[test]

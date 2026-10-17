@@ -108,6 +108,36 @@ impl Workspace {
         family::Bar::new(kids, refused)
     }
 
+    /// What the two views of a manager's feed say (the section of its row in the Sessions panel, the strip over the field of its chat): how
+    /// the panes under it stand now, counted from the family as the window has it, and the lines that the server told of what they did,
+    /// newest first, each named as the window calls the pane when it has it. Nothing for a pane that is no manager.
+    pub(in crate::workspace) fn manager_feed(&self, manager: PaneId, cx: &gpui_kit::App) -> crate::manager::Feed {
+        if !self.session.is_manager(manager) {
+            return crate::manager::Feed::default();
+        }
+        let relations: Vec<(u32, Option<u32>)> = self.panes.keys().map(|id| (*id, self.session.parent_pane(*id))).collect();
+        let agents = self.agents(cx);
+        let mut count = crate::manager::Count::default();
+        for pane in crate::wire::subtree_panes(manager, &relations).into_iter().skip(1) {
+            match agents.iter().find(|agent| agent.key.1 == pane).map(|agent| agent.look) {
+                Some(rail::Look::Working) => count.working += 1,
+                Some(rail::Look::Waiting) => count.asking += 1,
+                Some(rail::Look::Error) => count.failed += 1,
+                Some(rail::Look::Done) => count.done += 1,
+                // A pane that has said nothing is not at work, and has finished nothing.
+                Some(rail::Look::Idle) | None => {}
+            }
+        }
+        let told = self.session.feed_of(manager);
+        let name_of = |pane: PaneId| {
+            let shown = self.panes.get(&pane)?;
+            let by_agent = agents.iter().find(|agent| agent.key.1 == pane).map(|agent| self.family_name(agent));
+            Some(by_agent.unwrap_or_else(|| self.name_of(pane, &shown.terminal.read(cx).heading())))
+        };
+        let lines = crate::manager::lines(&told, std::time::Instant::now(), name_of, |pane| self.panes.contains_key(&pane));
+        crate::manager::Feed { count, lines }
+    }
+
     /// The agents that are at work in the project as lines of a list: what asks first and what failed next, as every list of agents
     /// has them, with the panes that an agent began under it (see `family::lines`). Of two alike, the order of the tabs.
     pub(super) fn running_lines(&self, root: &Path, cx: &gpui_kit::App) -> Vec<Line> {
