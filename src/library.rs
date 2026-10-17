@@ -84,12 +84,13 @@ impl Agent {
         Agent::ALL.into_iter().find(|agent| agent.word() == word.to_ascii_lowercase())
     }
 
-    /// Whether the agent has a folder of skills to be linked into: Claude Code, Codex and Cursor name it in their
-    /// documents (`skills/NAME/SKILL.md` in their own folder), and pi and omp, which Cursio already knows the
-    /// folders of, read the same layout. Gemini CLI keeps skills behind an experimental flag and OpenCode has
-    /// renamed its folder between versions, so neither is offered: a link in a folder that is not read is noise.
+    /// Whether the agent has a folder of skills to be linked into: Claude Code (`~/.claude/skills`), Codex
+    /// (`~/.codex/skills`), Cursor (`~/.cursor/skills`), OpenCode (`~/.config/opencode/skills`), omp
+    /// (`~/.omp/agent/skills`) and pi (`~/.pi/agent/skills`) each have a folder of their own that `SKILL.md`
+    /// folders are read from. Gemini CLI keeps skills behind an experimental flag, so it is not offered: a link in a
+    /// folder that is not read is noise.
     pub fn has_skills(self) -> bool {
-        matches!(self, Agent::Claude | Agent::Codex | Agent::Cursor | Agent::Omp | Agent::Pi)
+        matches!(self, Agent::Claude | Agent::Codex | Agent::Cursor | Agent::OpenCode | Agent::Omp | Agent::Pi)
     }
 
     /// Whether the agent has a start-of-session hook in its own settings that can take Cursio's hint.
@@ -101,7 +102,6 @@ impl Agent {
     pub fn no_skills_because(self) -> Option<&'static str> {
         match self {
             Agent::Gemini => Some("its skills are behind an experimental flag and have no settled folder"),
-            Agent::OpenCode => Some("it has renamed its skills folder between versions, and also reads Claude Code's"),
             _ => None,
         }
     }
@@ -172,7 +172,12 @@ impl Folders {
             || (matches!(agent, Agent::Omp | Agent::Pi) && self.folder(agent).parent().is_some_and(Path::is_dir))
     }
 
-    /// Where the agent looks for skills, when it has such a folder.
+    /// Where the agent looks for skills, when it has such a folder. Each agent gets its own private folder rather
+    /// than shared `~/.agents/skills`: Codex's loader (`codex-rs/ext/skills/src/host_roots.rs`) still scans
+    /// `$CODEX_HOME/skills` (`~/.codex/skills`) first and deduplicates symlinked `SKILL.md` targets by `realpath`
+    /// (`host_merge.rs`), so linking into `~/.codex/skills` reaches Codex without exposing the skill in
+    /// `~/.agents/skills` to unticked Pi, omp, OpenCode or Cursor; and Cursor's Cloud Agents only sync
+    /// `~/.cursor/skills` (not `~/.agents/skills`), making `~/.cursor/skills` the right primary target.
     pub fn skills_dir(&self, agent: Agent) -> Option<PathBuf> {
         agent.has_skills().then(|| self.folder(agent).join("skills"))
     }
@@ -2268,13 +2273,13 @@ mod tests {
         assert_eq!(folders.skills_dir(Agent::Claude), Some(PathBuf::from("/h/.claude/skills")));
         assert_eq!(folders.skills_dir(Agent::Codex), Some(PathBuf::from("/h/.codex/skills")));
         assert_eq!(folders.skills_dir(Agent::Cursor), Some(PathBuf::from("/h/.cursor/skills")));
+        assert_eq!(folders.skills_dir(Agent::OpenCode), Some(PathBuf::from("/h/.config/opencode/skills")));
         assert_eq!(folders.skills_dir(Agent::Omp), Some(PathBuf::from("/h/.omp/agent/skills")));
         assert_eq!(folders.skills_dir(Agent::Pi), Some(PathBuf::from("/h/.pi/agent/skills")));
-        // The two that are not offered say why.
-        for agent in [Agent::Gemini, Agent::OpenCode] {
-            assert_eq!(folders.skills_dir(agent), None);
-            assert!(agent.no_skills_because().is_some());
-        }
+        // The one that is not offered says why.
+        assert_eq!(folders.skills_dir(Agent::Gemini), None);
+        assert!(Agent::Gemini.no_skills_because().is_some());
+        assert_eq!(Agent::OpenCode.no_skills_because(), None);
         assert_eq!(folders.mcp_file(Agent::Claude), PathBuf::from("/h/.claude.json"));
         assert_eq!(folders.mcp_file(Agent::Codex), PathBuf::from("/h/.codex/config.toml"));
         assert_eq!(folders.mcp_file(Agent::Cursor), PathBuf::from("/h/.cursor/mcp.json"));
