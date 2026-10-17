@@ -1092,7 +1092,7 @@ impl TerminalView {
                         .text_size(px(12.5))
                         .whitespace_nowrap()
                         .text_color(theme.text)
-                        .child(div().text_color(theme.accent).font_weight(FontWeight::BOLD).child(hit))
+                        .child(div().font_weight(FontWeight::BOLD).child(hit))
                         .child(rest),
                 )
                 .child(

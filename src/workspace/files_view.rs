@@ -512,7 +512,6 @@ impl Workspace {
         let marked = files::marks(relative, query);
         let name_first = if folders.is_empty() { 0 } else { folders.chars().count() + 1 };
         let strong = gpui_kit::HighlightStyle {
-            color: Some(theme.accent),
             font_weight: Some(gpui_kit::FontWeight::BOLD),
             ..Default::default()
         };

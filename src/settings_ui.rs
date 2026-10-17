@@ -3273,7 +3273,6 @@ impl SettingsView {
             // The letters are marked by their place among the characters; the text takes places among the bytes.
             let at: Vec<usize> = hit.title.char_indices().map(|(at, _)| at).chain(Some(hit.title.len())).collect();
             let strong = HighlightStyle {
-                color: Some(theme.accent),
                 font_weight: Some(gpui_kit::FontWeight::BOLD),
                 ..Default::default()
             };
