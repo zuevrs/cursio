@@ -37,6 +37,8 @@ usage: cursio plugin list [--json]
            restore the newest snapshot of a plugin
        cursio plugin outdated [--json]
            check each installed plugin with a source.json against its remote
+       cursio plugin search [WORDS...] [--json] [--refresh]
+           search configured [plugins] catalogs (by name, id, tags and description)
        cursio plugin --skill
            print the plugin authoring guide for coding agents
        cursio plugin run ID NAME [ARGS...] [--json]
@@ -68,6 +70,7 @@ pub const SUBCOMMANDS: &[(&str, Subcommand)] = &[
     ("update", update_plugin_cmd),
     ("rollback", rollback_plugin_cmd),
     ("outdated", outdated_plugin_cmd),
+    ("search", search_plugin_cmd),
 ];
 
 pub fn command(args: &[String]) -> i32 {
@@ -818,6 +821,54 @@ fn outdated_plugin_cmd(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
+fn search_plugin_cmd(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &["--json", "--refresh"], &[])?;
+    let from_pane = control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some();
+    let (cfg, _) = Config::load();
+    let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, from_pane);
+    let query = args.words.join(" ");
+    let (entries, warnings) =
+        crate::plugin_install::search_catalogs(&query, &opts, args.flag(&["--refresh"]));
+    for w in &warnings {
+        eprintln!("cursio: {w}");
+    }
+    if args.flag(&["--json"]) {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())?
+        );
+        return Ok(0);
+    }
+    if entries.is_empty() {
+        if opts.catalogs.is_empty() {
+            println!("no catalogs configured in [plugins] catalogs");
+        } else {
+            println!("no matching plugins found");
+        }
+        return Ok(0);
+    }
+    let mut rows = vec![vec![
+        "ID".to_string(),
+        "NAME".to_string(),
+        "SOURCE".to_string(),
+        "DESCRIPTION".to_string(),
+    ]];
+    for e in &entries {
+        rows.push(vec![
+            e.id.clone(),
+            e.name.clone(),
+            e.source.clone(),
+            if e.description.is_empty() {
+                "-".to_string()
+            } else {
+                e.description.clone()
+            },
+        ]);
+    }
+    print!("{}", table(&rows));
+    Ok(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -833,7 +884,7 @@ mod tests {
             names,
             vec![
                 "list", "enable", "disable", "reload", "logs", "doctor", "new", "build", "dev", "run", "install",
-                "update", "rollback", "outdated"
+                "update", "rollback", "outdated", "search"
             ]
         );
 

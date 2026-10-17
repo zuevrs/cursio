@@ -1230,11 +1230,13 @@ impl BrowserPanel {
     }
 }
 
-/// Which plugins are enabled (`[plugins] enabled = ["id", ...]`).
+/// Which plugins are enabled (`[plugins] enabled = ["id", ...]`) and which catalog indices
+/// (`[plugins] catalogs = ["owner/repo", "/path/to/catalog"]`) are searched.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct PluginsConfig {
     pub enabled: Vec<String>,
+    pub catalogs: Vec<String>,
 }
 
 /// Per-plugin configuration in `[plugin.<id>]`: granted environment variable names (`env = [...]`),
@@ -2148,6 +2150,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # environment variables (`env`) that plugin is allowed to read.
 # [plugins]
 # enabled = []
+# catalogs = []
 # [plugin.example]
 # watch = false
 "##;
