@@ -31,6 +31,8 @@ usage: cursio plugin list [--json]
            watch src/, Cargo.toml and plugin.toml, rebuild on change and reload when on
        cursio plugin --skill
            print the plugin authoring guide for coding agents
+       cursio plugin run ID NAME [ARGS...] [--json]
+           run a CLI subcommand (`[[cli]]`) of an enabled, running plugin
        any of them: --machine NAME, on another computer
 
 A plugin is a folder in ~/.config/cursio/plugins/<id> with a plugin.toml and a
@@ -53,6 +55,7 @@ pub const SUBCOMMANDS: &[(&str, Subcommand)] = &[
     ("new", new_plugin),
     ("build", build_plugin),
     ("dev", dev_plugin),
+    ("run", run),
 ];
 
 pub fn command(args: &[String]) -> i32 {
@@ -545,6 +548,98 @@ fn dev_plugin(rest: &[String]) -> Result<i32, String> {
     crate::plugin_build::run_dev_loop(id, &dir, &config::data_dir(), &Budgets::default())
 }
 
+/// Parses `cursio plugin run ID NAME [ARGS...] [--json]` arguments.
+/// Accepts `--json` before `ID` or between `ID`/`NAME`; once `NAME` is seen, remaining tokens are passed through
+/// to the plugin CLI subcommand (except a standalone `--json` when no `--` separator was given).
+pub fn parse_run_args(rest: &[String]) -> Result<(String, String, Vec<String>, bool), String> {
+    let mut json_flag = false;
+    let mut id: Option<String> = None;
+    let mut name: Option<String> = None;
+    let mut cli_args: Vec<String> = Vec::new();
+    let mut after_dashdash = false;
+    for token in rest {
+        if after_dashdash {
+            cli_args.push(token.clone());
+            continue;
+        }
+        if token == "--" {
+            after_dashdash = true;
+            continue;
+        }
+        if token == "--json" {
+            json_flag = true;
+            continue;
+        }
+        if id.is_none() {
+            if token.starts_with('-') {
+                return Err(format!("unknown option `{token}` (usage: `cursio plugin run ID NAME [ARGS...] [--json]`)"));
+            }
+            id = Some(token.clone());
+        } else if name.is_none() {
+            if token.starts_with('-') {
+                return Err(format!("unknown option `{token}` (usage: `cursio plugin run ID NAME [ARGS...] [--json]`)"));
+            }
+            name = Some(token.clone());
+        } else {
+            cli_args.push(token.clone());
+        }
+    }
+    let Some(id) = id else {
+        return Err("which plugin and command? `cursio plugin run ID NAME [ARGS...] [--json]`".to_string());
+    };
+    let Some(name) = name else {
+        return Err(format!("which command of `{id}`? `cursio plugin run {id} NAME [ARGS...] [--json]`"));
+    };
+    Ok((id, name, cli_args, json_flag))
+}
+
+fn run(rest: &[String]) -> Result<i32, String> {
+    let (id, name, args, json_flag) = parse_run_args(rest)?;
+    let mut line =
+        Line::open(true).map_err(|e| format!("no session server to run `{id} {name}` ({e})"))?;
+    match line
+        .call(&Request::PluginCli {
+            id: id.clone(),
+            name: name.clone(),
+            args,
+        })
+        .map_err(|e| e.to_string())?
+    {
+        Reply::PluginCliResult {
+            stdout,
+            stderr,
+            code,
+        } => {
+            if json_flag {
+                let out = serde_json::json!({
+                    "stdout": stdout,
+                    "stderr": stderr.unwrap_or_default(),
+                    "code": code,
+                });
+                println!("{}", out);
+            } else {
+                if let Some(err_text) = stderr.as_deref()
+                    && !err_text.is_empty()
+                {
+                    eprint!("{err_text}");
+                    if !err_text.ends_with('\n') {
+                        eprintln!();
+                    }
+                }
+                if !stdout.is_empty() {
+                    print!("{stdout}");
+                    if !stdout.ends_with('\n') {
+                        println!();
+                    }
+                }
+            }
+            Ok(code)
+        }
+        Reply::Error { message, .. } => Err(message),
+        _ => Err("the session server answered something else".to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -558,8 +653,31 @@ mod tests {
         let names: Vec<&str> = SUBCOMMANDS.iter().map(|(n, _)| *n).collect();
         assert_eq!(
             names,
-            vec!["list", "enable", "disable", "reload", "logs", "doctor", "new", "build", "dev"]
+            vec!["list", "enable", "disable", "reload", "logs", "doctor", "new", "build", "dev", "run"]
         );
+
+        let (id, cmd, args, json_flag) = parse_run_args(&[
+            "linear".into(),
+            "issue".into(),
+            "ENG-42".into(),
+            "--json".into(),
+        ])
+        .unwrap();
+        assert_eq!(id, "linear");
+        assert_eq!(cmd, "issue");
+        assert_eq!(args, vec!["ENG-42"]);
+        assert!(json_flag);
+
+        let (_, _, passthrough, json_flag2) = parse_run_args(&[
+            "linear".into(),
+            "issue".into(),
+            "--".into(),
+            "--json".into(),
+            "-v".into(),
+        ])
+        .unwrap();
+        assert_eq!(passthrough, vec!["--json", "-v"]);
+        assert!(!json_flag2);
 
         let sample = vec![PluginSummary {
             id: "linear-tasks".into(),
