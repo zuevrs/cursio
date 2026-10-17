@@ -62,6 +62,7 @@ mod mcp_setup;
 mod menu;
 mod osc;
 mod outside;
+mod plugin_build;
 mod plugin_cmd;
 mod plugin_host;
 mod plugin_proto;

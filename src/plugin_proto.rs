@@ -890,7 +890,7 @@ impl PluginStatus {
 }
 
 /// Last build result recorded for a plugin (used by `plugins_2_rust_sdk`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct BuildStatus {
     pub ok: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -899,6 +899,27 @@ pub struct BuildStatus {
     pub message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+}
+
+impl BuildStatus {
+    /// Default state for a plugin with a `build` command that has not been built yet.
+    pub fn not_built(binary: Option<String>) -> Self {
+        Self {
+            ok: false,
+            when: None,
+            message: Some("not built".into()),
+            binary,
+            seconds: None,
+            error: None,
+            state: Some("not built".into()),
+        }
+    }
 }
 
 /// Summary of one discovered plugin, sent in `Reply::Plugins` and printed by `cursio plugin list`.

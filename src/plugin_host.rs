@@ -135,6 +135,8 @@ pub struct Budgets {
     pub max_spawns_per_10s: usize,
     /// Rolling window for `max_spawns_per_10s` (default 10 s).
     pub spawn_window: Duration,
+    /// Maximum wall-clock duration for `cursio plugin build` before its process group is killed (default 5 min).
+    pub build_timeout: Duration,
 }
 
 impl Default for Budgets {
@@ -155,6 +157,7 @@ impl Default for Budgets {
             kill_grace: Duration::from_millis(200),
             max_spawns_per_10s: 2,
             spawn_window: Duration::from_secs(10),
+            build_timeout: Duration::from_secs(300),
         }
     }
 }
@@ -1066,6 +1069,12 @@ impl Engine {
             slot.enabled = enabled;
             slot.approved = approved;
             slot.user_config = user_cfg;
+            slot.last_build = crate::plugin_build::load_build_status(
+                &self.data_dir,
+                &id,
+                &slot.dir,
+                slot.manifest.as_ref().ok(),
+            );
 
             if let Err(reason) = &slot.manifest {
                 let reason = reason.clone();
@@ -1216,6 +1225,12 @@ impl Engine {
         slot.manifest_sha256 = disc.manifest_sha256;
         slot.manifest = disc.manifest;
         slot.approved = approvals.is_approved(id, slot.manifest_sha256.as_deref());
+        slot.last_build = crate::plugin_build::load_build_status(
+            &self.data_dir,
+            id,
+            &slot.dir,
+            slot.manifest.as_ref().ok(),
+        );
 
         let mut effects = Vec::new();
         if let Err(reason) = &slot.manifest {
