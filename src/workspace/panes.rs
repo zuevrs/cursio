@@ -209,7 +209,7 @@ impl Workspace {
                             let action = carry_on::decide(
                                 saved,
                                 |bin| self.binary_available(bin),
-                                |product, id| carry_on::session_exists_on_disk(product, id),
+                                carry_on::session_exists_on_disk,
                             );
                             match action {
                                 carry_on::WhatToDo::Screen { command, .. }

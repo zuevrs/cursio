@@ -929,11 +929,11 @@ mod in_a_window {
             assert!((one["chat-ask-9-other"][3] - rest["chat-ask-9-0"][3]).abs() <= 0.5, "a line of words is the height of a row: {:?}", one["chat-ask-9-other"]);
             let wraps = write(window, cx, &"word ".repeat(70));
             assert!(wraps["chat-ask-9-other"][3] > one["chat-ask-9-other"][3] + 12.0, "words that do not fit in a line make another: {:?}", wraps["chat-ask-9-other"]);
-            let lines = write(window, cx, &"line\n".repeat(4).trim_end().to_string());
+            let lines = write(window, cx, "line\n".repeat(4).trim_end());
             assert!(lines["chat-ask-9-other"][3] > one["chat-ask-9-other"][3] + 30.0, "four lines are taller than one: {:?}", lines["chat-ask-9-other"]);
             // A few lines and no more: a long text scrolls in the row.
-            let many = write(window, cx, &"line\n".repeat(12).trim_end().to_string());
-            let most = write(window, cx, &"line\n".repeat(40).trim_end().to_string());
+            let many = write(window, cx, "line\n".repeat(12).trim_end());
+            let most = write(window, cx, "line\n".repeat(40).trim_end());
             assert!(many["chat-ask-9-other"][3] >= lines["chat-ask-9-other"][3], "more lines are not shorter");
             assert!((most["chat-ask-9-other"][3] - many["chat-ask-9-other"][3]).abs() <= 0.5, "past a few lines it stays: {:?} {:?}", many["chat-ask-9-other"], most["chat-ask-9-other"]);
             assert!(most["chat-ask-9-other"][3] <= 6.0 * 20.0 + 16.0, "it is a few lines, not the card's height: {:?}", most["chat-ask-9-other"]);

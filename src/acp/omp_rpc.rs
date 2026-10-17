@@ -2066,6 +2066,8 @@ pub fn stats_to_chat_usage(stats: &Value, context_window: u64) -> Option<chat::E
 }
 
 /// Builds ACP `configOptions` for `mode` (`default|plan`), `model`, and `thinking` (`off|auto|minimal|low|medium|high|xhigh`) from RPC state.
+/// The session builds them with `build_config_options_with_mode`; this one, in the default mode, is what the tests ask.
+#[cfg(test)]
 pub fn build_config_options(current_model: &str, models: &[Value], thinking: ThinkingLevel, levels: &[ThinkingLevel]) -> Vec<Value> {
     build_config_options_with_mode("default", current_model, models, thinking, levels, None)
 }
