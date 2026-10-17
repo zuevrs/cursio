@@ -3266,6 +3266,7 @@ impl Server {
             panes: self.infos(),
             chat_tokens: true,
             parent_panes: self.parent_panes_list(),
+            plugins: true,
         });
         lock(&self.clients).push(client.clone());
         std::thread::Builder::new()

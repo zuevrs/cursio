@@ -1,0 +1,663 @@
+//! The Plugins page of the settings: small programs that add commands, chips and tabs to Cursio, a card for each, and the
+//! way to turn one on (which only a person can do: an agent can write a plugin, but not enable it).
+//!
+//! The page keeps what the window last said of the plugins and asks for nothing itself: a click is a `SettingsEvent::Plugin` that
+//! the window turns into a request, and what changes comes back as the next list. Turning a plugin on opens a card that says what
+//! that means, and only its `Turn on` sends the request; turning one off is at once.
+
+use super::*;
+use crate::plugin_proto::{PluginSettingSummary, PluginStatus, PluginSummary, SettingKind};
+use crate::workspace::plugins::{self as plugin_words, Mood};
+use serde_json::{Number, Value};
+
+/// What the page, the strip and the one search ask of the window about a plugin.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PluginDo {
+    /// Turn it on: only after the person said yes on the confirmation card.
+    Enable(String),
+    Disable(String),
+    Reload(String),
+    ReloadAll,
+    Setting { id: String, key: String, value: Value },
+    /// Show its log.
+    Logs(String),
+    /// Run a command of a plugin.
+    Command { plugin: String, command: String },
+    /// A chat is opened, with the start of the plugin the agent is to write on its line, not sent.
+    New,
+}
+
+/// What the Plugins page remembers between frames.
+#[derive(Default)]
+pub(super) struct PluginsPage {
+    /// What the window last said of the plugins on this Mac.
+    list: Vec<PluginSummary>,
+    /// Whether the server of this Mac hosts plugins at all: an older one is not asked, and the page says what to do about it.
+    known: bool,
+    /// The plugins whose cards are open, with their settings.
+    open: HashSet<String>,
+    /// The plugin that the person is being asked about: the card that says what turning it on means is up.
+    asking: Option<String>,
+    /// The fields of the settings that are text, by plugin and key: what is typed is sent with Enter.
+    fields: HashMap<(String, String), Entity<Field>>,
+}
+
+/// The step of a number setting: a whole one unless its default is not whole.
+fn step_of(setting: &PluginSettingSummary) -> f64 {
+    match setting.default.as_f64() {
+        Some(default) if default.fract() != 0.0 => 0.1,
+        _ => 1.0,
+    }
+}
+
+/// A number setting moved one step (down or up), kept between its least and its most; none where it cannot move that way.
+pub(crate) fn stepped(setting: &PluginSettingSummary, up: bool) -> Option<f64> {
+    let now = setting.value.as_f64().or_else(|| setting.default.as_f64())?;
+    let step = step_of(setting);
+    let next = if up { now + step } else { now - step };
+    let next = (next * 1000.0).round() / 1000.0;
+    let next = next.max(setting.min.unwrap_or(f64::MIN)).min(setting.max.unwrap_or(f64::MAX));
+    ((next - now).abs() > 1e-9).then_some(next)
+}
+
+/// A number as a JSON value: a whole number as an integer, so that `[plugin.id]` keeps `3` and not `3.0`.
+pub(crate) fn number_value(number: f64) -> Value {
+    if number.fract() == 0.0 && number.abs() < 1e15 {
+        Value::Number(Number::from(number as i64))
+    } else {
+        Number::from_f64(number).map_or(Value::Null, Value::Number)
+    }
+}
+
+/// How a setting's value is shown on its control.
+fn shown_number(value: &Value) -> String {
+    match value.as_f64() {
+        Some(number) if number.fract() == 0.0 => format!("{}", number as i64),
+        Some(number) => format!("{number:.1}"),
+        None => value.to_string(),
+    }
+}
+
+impl SettingsView {
+    /// The window says what the plugins are (and whether the server hosts them at all).
+    pub fn set_plugins(&mut self, list: Vec<PluginSummary>, known: bool, cx: &mut Context<Self>) {
+        // A card that asks about a plugin that is running now, or is gone, has nothing to ask.
+        if let Some(asking) = &self.plugins.asking
+            && !list.iter().any(|plugin| &plugin.id == asking && !matches!(plugin.status, PluginStatus::Running | PluginStatus::Building))
+        {
+            self.plugins.asking = None;
+        }
+        self.plugins.open.retain(|id| list.iter().any(|plugin| &plugin.id == id));
+        self.plugins.list = list;
+        self.plugins.known = known;
+        cx.notify();
+    }
+
+    /// The page of the plugins.
+    pub fn show_plugins(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Plugins, window, cx);
+        cx.notify();
+    }
+
+    fn plugin_do(&mut self, what: PluginDo, cx: &mut Context<Self>) {
+        cx.emit(SettingsEvent::Plugin(what));
+    }
+
+    /// The switch of a card was flipped: off is at once, and on asks first.
+    fn plugin_flip(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
+        if on {
+            self.plugins.asking = Some(id.to_string());
+            self.scroll.set_offset(point(px(0.0), px(0.0)));
+            cx.notify();
+        } else {
+            self.plugins.asking = None;
+            self.plugin_do(PluginDo::Disable(id.to_string()), cx);
+        }
+    }
+
+    /// `Turn on` on the card: the only way a plugin is turned on from here.
+    fn plugin_confirm(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.plugins.asking.take() {
+            self.plugin_do(PluginDo::Enable(id), cx);
+        }
+        cx.notify();
+    }
+
+    fn plugin_cancel(&mut self, cx: &mut Context<Self>) {
+        self.plugins.asking = None;
+        cx.notify();
+    }
+
+    fn plugin_toggle_card(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.plugins.open.remove(id) {
+            self.plugins.open.insert(id.to_string());
+        }
+        cx.notify();
+    }
+
+    /// The fields of the text settings, made before the page is laid out (a page is laid out from `&self`, and a field needs the
+    /// window): each is set to what the host says the value is when it is made, and left alone after, for what is typed in it.
+    pub(super) fn plugins_prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page != Page::Plugins {
+            return;
+        }
+        let theme = self.theme;
+        let wanted: Vec<(String, String, String)> = self
+            .plugins
+            .list
+            .iter()
+            .flat_map(|plugin| {
+                plugin
+                    .settings
+                    .iter()
+                    .filter(|setting| setting.kind == SettingKind::Text)
+                    .map(move |setting| (plugin.id.clone(), setting.key.clone(), setting.value.as_str().unwrap_or_default().to_string()))
+            })
+            .collect();
+        for (id, key, shown) in wanted {
+            if self.plugins.fields.contains_key(&(id.clone(), key.clone())) {
+                continue;
+            }
+            let field = cx.new(|cx| Field::new("Type, then press Enter", theme, 13.0, window, cx));
+            field.update(cx, |field, cx| field.preset(&shown, window, cx));
+            self.plugins.fields.insert((id, key), field);
+        }
+    }
+
+    /// What the page says, for tests and scripts.
+    pub(super) fn plugins_describe(&self) -> String {
+        if self.page != Page::Plugins {
+            return String::new();
+        }
+        let mut out = format!("  plugins: {}\n", if self.plugins.known { "hosted" } else { "not hosted by this server" });
+        for plugin in &self.plugins.list {
+            let (words, _) = plugin_words::standing(&plugin.status);
+            out.push_str(&format!(
+                "  plugin {}: {words}{}{}\n",
+                plugin.id,
+                if self.plugins.open.contains(&plugin.id) { " (open)" } else { "" },
+                plugin.settings.iter().map(|setting| format!(" [{}={}]", setting.key, setting.value)).collect::<String>(),
+            ));
+        }
+        if let Some(asking) = &self.plugins.asking {
+            out.push_str(&format!("  plugins asking: turn on {asking}\n"));
+        }
+        out
+    }
+
+    // ---- what is drawn -------------------------------------------------------------------------
+
+    pub(super) fn plugins_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        let mut items: Vec<Item> = Vec::new();
+        if !self.plugins.known {
+            items.push(Item::Block {
+                label: "Plugins",
+                words: "plugins plugin small programs commands chips tabs extensions older server app quit end sessions",
+                body: self.lead("Small programs that add commands, chips and tabs to Cursio. An agent can write one for you.").into_any_element(),
+            });
+            items.push(Item::Trouble(SharedString::from(plugin_words::OLDER_SERVER)));
+            return items;
+        }
+        items.push(Item::Block {
+            label: "Plugins",
+            words: "plugins plugin small programs commands chips tabs extensions new write agent reload all folder",
+            body: self.plugins_head(cx).into_any_element(),
+        });
+        if let Some(asking) = self.plugins.asking.clone()
+            && let Some(plugin) = self.plugins.list.iter().find(|plugin| plugin.id == asking).cloned()
+        {
+            items.push(Item::Block {
+                label: "Turn on a plugin",
+                words: "plugins turn on enable trust approve code runs account",
+                body: self.plugin_confirmation(&plugin, cx).into_any_element(),
+            });
+        }
+        if self.plugins.list.is_empty() {
+            items.push(Item::Block {
+                label: "No plugins yet",
+                words: "plugins none empty folder config cursio plugins new",
+                body: self.plugins_empty().into_any_element(),
+            });
+            return items;
+        }
+        let list = self.plugins.list.clone();
+        let cards: Vec<Div> = list.iter().map(|plugin| self.plugin_card(plugin, window, cx)).collect();
+        items.push(Item::Block {
+            label: "Installed plugins",
+            words: "plugins installed running off failed needs approval invalid safe mode reload logs switch settings",
+            body: div().w_full().flex_none().flex().flex_col().gap(px(controls::MD)).children(cards).into_any_element(),
+        });
+        items
+    }
+
+    /// The line about plugins, and the two things that are done to all of them.
+    fn plugins_head(&self, cx: &mut Context<Self>) -> Div {
+        let new = named(
+            widgets::button("plugins-new", "New plugin\u{2026}", Kind::Primary, self.theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::New, cx))),
+            || "plugins-new".to_string(),
+        );
+        let reload = named(
+            widgets::button("plugins-reload-all", "Reload all", Kind::Secondary, self.theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::ReloadAll, cx))),
+            || "plugins-reload-all".to_string(),
+        );
+        div()
+            .w_full()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
+            .child(div().flex_1().min_w_0().child(self.lead("Small programs that add commands, chips and tabs to Cursio. An agent can write one for you.")))
+            .child(div().flex_none().flex().items_center().gap(px(controls::SM)).child(reload).child(new))
+    }
+
+    /// What the page says when there is no plugin: where they live, and that one can be written.
+    fn plugins_empty(&self) -> Div {
+        let theme = self.theme;
+        div()
+            .w_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .px(px(controls::MD))
+            .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child("No plugins yet"))
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .line_height(px(17.0))
+                    .text_color(theme.text_dim)
+                    .child("Plugins live in ~/.config/cursio/plugins, a folder for each. New plugin\u{2026} has an agent write one for you."),
+            )
+    }
+
+    /// The card that says what turning a plugin on means: only its `Turn on` does it.
+    fn plugin_confirmation(&self, plugin: &PluginSummary, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let name = plugin_words::shown_name(plugin).to_string();
+        let cancel = named(
+            widgets::button("plugin-cancel", "Cancel", Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_cancel(cx))),
+            || "plugin-cancel".to_string(),
+        );
+        let turn_on = named(
+            widgets::button("plugin-confirm", "Turn on", Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_confirm(cx))),
+            || "plugin-confirm".to_string(),
+        );
+        let changed = matches!(plugin.status, PluginStatus::NeedsApproval);
+        div()
+            .w_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .p(px(controls::LG))
+            .rounded(px(controls::RADIUS_CARD))
+            .border_1()
+            .border_color(theme.accent.opacity(0.65))
+            .bg(design::fill(&theme, Tone::Raised))
+            .child(
+                div()
+                    .text_size(px(15.0))
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .text_color(theme.text)
+                    .child(SharedString::from(format!("Turn on \u{201c}{name}\u{201d}?"))),
+            )
+            .when(changed, |card| {
+                card.child(div().text_size(px(12.5)).text_color(theme.waiting).child("Its manifest changed since you turned it on."))
+            })
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .line_height(px(18.0))
+                    .text_color(theme.text)
+                    .child("This plugin runs its own code on this Mac, with your user account\u{2019}s access, whenever Cursio is open. Turn on only plugins that you wrote or that you trust."),
+            )
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .line_height(px(17.0))
+                    .text_color(theme.text_dim)
+                    .child("Only you can turn a plugin on: an agent can write one, but not enable it."),
+            )
+            .child(div().flex().items_center().justify_end().gap(px(controls::SM)).child(cancel).child(turn_on))
+    }
+
+    /// One plugin: its tile, name and status, what can be done to it, and (when it is open) its settings.
+    fn plugin_card(&self, plugin: &PluginSummary, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let id = plugin.id.clone();
+        let (words, mood) = plugin_words::standing(&plugin.status);
+        let ink = match mood {
+            Mood::Calm => theme.text_dim,
+            Mood::Good => theme.done,
+            Mood::Busy => theme.accent,
+            Mood::Warn => theme.waiting,
+            Mood::Bad => theme.danger,
+        };
+        let failed = matches!(plugin.status, PluginStatus::Failed(_));
+        let on = matches!(plugin.status, PluginStatus::Running | PluginStatus::Building | PluginStatus::Failed(_));
+        let can_flip = !matches!(plugin.status, PluginStatus::Invalid(_) | PluginStatus::SafeMode);
+        let can_reload = matches!(plugin.status, PluginStatus::Running | PluginStatus::Failed(_));
+        let open = self.plugins.open.contains(&plugin.id);
+        let has_settings = !plugin.settings.is_empty();
+        let name = plugin_words::shown_name(plugin).to_string();
+        let initial: String = name.chars().next().map(|letter| letter.to_uppercase().collect()).unwrap_or_default();
+
+        let tile = div()
+            .flex_none()
+            .size(px(32.0))
+            .rounded(px(8.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(ink.opacity(0.16))
+            .text_size(px(14.0))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(ink)
+            .child(SharedString::from(initial));
+        let pill = div()
+            .flex_none()
+            .h(px(20.0))
+            .px(px(8.0))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .text_size(px(11.5))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(ink)
+            .bg(ink.opacity(0.14))
+            .child(SharedString::from(words));
+        let title = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(name.clone())))
+            .when(!plugin.version.is_empty(), |row| {
+                row.child(div().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(plugin.version.clone())))
+            })
+            .child(pill);
+        let head_id = id.clone();
+        let head = named(
+            div()
+                .id(SharedString::from(format!("plugin-card-{id}")))
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(controls::MD))
+                .when(has_settings, |head| {
+                    head.cursor_pointer().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.plugin_toggle_card(&head_id, cx)))
+                })
+                .child(tile)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.0))
+                        .child(title)
+                        .when(!plugin.description.trim().is_empty(), |column| {
+                            column.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(plugin.description.clone())))
+                        }),
+                )
+                .when(has_settings, |head| {
+                    head.child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, 14.0, theme.text_faint))
+                }),
+            {
+                let name = format!("plugin-card-{id}");
+                move || name
+            },
+        );
+        let reload_id = id.clone();
+        let reload = named(
+            widgets::button(SharedString::from(format!("plugin-reload-btn-{id}")), "Reload", Kind::Quiet, theme)
+                .disabled(!can_reload)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::Reload(reload_id.clone()), cx))),
+            {
+                let name = format!("plugin-reload-{id}");
+                move || name
+            },
+        );
+        let logs_id = id.clone();
+        let logs = named(
+            widgets::button(SharedString::from(format!("plugin-logs-btn-{id}")), "Logs", Kind::Quiet, theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::Logs(logs_id.clone()), cx))),
+            {
+                let name = format!("plugin-logs-{id}");
+                move || name
+            },
+        );
+        let flip_id = id.clone();
+        let toggle = named(
+            div().id(SharedString::from(format!("plugin-toggle-box-{id}"))).flex().flex_none().child(
+                Switch::new(SharedString::from(format!("plugin-toggle-switch-{id}")))
+                    .checked(on)
+                    .disabled(!can_flip)
+                    .on_click(cx.listener(move |this, flipped: &bool, _, cx| this.plugin_flip(&flip_id, *flipped, cx))),
+            ),
+            {
+                let name = format!("plugin-toggle-{id}");
+                move || name
+            },
+        );
+        let mut card = controls::settings_group()
+            .gap(px(controls::SM))
+            .p(px(controls::MD))
+            .rounded(px(controls::RADIUS_CARD))
+            .bg(design::fill(&theme, Tone::Raised))
+            .border_1()
+            .border_color(if failed { theme.danger.opacity(0.7) } else { gpui_kit::transparent_black() })
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::MD))
+                    .child(head)
+                    .child(div().flex_none().flex().items_center().gap(px(controls::XS)).child(reload).child(logs))
+                    .child(toggle),
+            );
+        // What went wrong, whole, under the name; what a plugin that changed has to say.
+        if let PluginStatus::Failed(reason) | PluginStatus::Invalid(reason) = &plugin.status {
+            let line = plugin_words::cut(reason, 160);
+            if !line.is_empty() {
+                card = card.child(div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.danger).child(SharedString::from(line)));
+            }
+        }
+        if matches!(plugin.status, PluginStatus::NeedsApproval) {
+            card = card.child(
+                div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.waiting).child("Its manifest changed since you turned it on. Turn it on again to approve the change."),
+            );
+        }
+        if open && has_settings {
+            let rows: Vec<AnyElement> = plugin.settings.iter().map(|setting| self.plugin_setting(&id, setting, window, cx)).collect();
+            card = card.child(div().w_full().flex().flex_col().gap(px(controls::SM)).pt(px(controls::SM)).pl(px(44.0)).children(rows));
+        }
+        card
+    }
+
+    /// One setting of a plugin, as the manifest declares it: a switch, a number that steps between its least and its most, a line of
+    /// text, or a choice. What it shows is what the host says the value is: a click asks, and the answer is the next list.
+    fn plugin_setting(&self, id: &str, setting: &PluginSettingSummary, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let probe_name = format!("plugin-setting-{id}-{}", setting.key);
+        let (plugin, key) = (id.to_string(), setting.key.clone());
+        let control: AnyElement = match setting.kind {
+            SettingKind::Switch => {
+                let on = setting.value.as_bool().unwrap_or(false);
+                named(
+                    div().id(SharedString::from(format!("{probe_name}-box"))).flex().flex_none().child(
+                        Switch::new(SharedString::from(format!("{probe_name}-switch"))).checked(on).on_click(cx.listener(
+                            move |this, flipped: &bool, _, cx| {
+                                this.plugin_do(PluginDo::Setting { id: plugin.clone(), key: key.clone(), value: Value::Bool(*flipped) }, cx)
+                            },
+                        )),
+                    ),
+                    {
+                        let name = probe_name.clone();
+                        move || name
+                    },
+                )
+                .into_any_element()
+            }
+            SettingKind::Number => {
+                let button = |which: usize, icon: &'static str, to: Option<f64>, cx: &mut Context<Self>| {
+                    let (plugin, key) = (plugin.clone(), key.clone());
+                    let name = format!("{probe_name}-{}", if which == 0 { "down" } else { "up" });
+                    named(
+                        controls::icon_button(SharedString::from(name.clone()), icon, theme).disabled(to.is_none()).when_some(to, |button, to| {
+                            button.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.plugin_do(PluginDo::Setting { id: plugin.clone(), key: key.clone(), value: number_value(to) }, cx)
+                            }))
+                        }),
+                        move || name,
+                    )
+                };
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::XS))
+                    .child(button(0, assets::MINUS, stepped(setting, false), cx))
+                    .child(
+                        named(
+                            div()
+                                .w(px(54.0))
+                                .flex()
+                                .justify_center()
+                                .text_size(px(13.0))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(theme.text)
+                                .child(SharedString::from(shown_number(&setting.value))),
+                            {
+                                let name = probe_name.clone();
+                                move || name
+                            },
+                        ),
+                    )
+                    .child(button(1, assets::PLUS, stepped(setting, true), cx))
+                    .into_any_element()
+            }
+            SettingKind::Text => {
+                let Some(field) = self.plugins.fields.get(&(id.to_string(), setting.key.clone())).cloned() else {
+                    return div().into_any_element();
+                };
+                let state = if field.read(cx).focus.is_focused(window) { controls::FieldState::Focused } else { controls::FieldState::Rest };
+                named(
+                    div()
+                        .id(SharedString::from(format!("{probe_name}-box")))
+                        .w(px(220.0))
+                        .flex_none()
+                        .on_key_down(cx.listener({
+                            let (plugin, key, field) = (plugin.clone(), key.clone(), field.clone());
+                            move |this, event: &KeyDownEvent, _, cx| {
+                                if event.keystroke.key == "enter" {
+                                    let text = field.read(cx).text().to_string();
+                                    this.plugin_do(PluginDo::Setting { id: plugin.clone(), key: key.clone(), value: Value::String(text) }, cx);
+                                    cx.stop_propagation();
+                                }
+                            }
+                        }))
+                        .child(controls::field_well(&theme, state).child(field)),
+                    {
+                        let name = probe_name.clone();
+                        move || name
+                    },
+                )
+                .into_any_element()
+            }
+            SettingKind::Choice => {
+                let current = setting.value.as_str().unwrap_or_default().to_string();
+                let chosen = setting.choices.iter().position(|choice| *choice == current);
+                let values = setting.choices.clone();
+                let tabs = setting.choices.iter().enumerate().map(|(ix, choice)| {
+                    let slug = probe::slug(choice, || ix.to_string());
+                    let name = format!("{probe_name}-{slug}");
+                    named(Tab::new().label(SharedString::from(choice.clone())), move || name)
+                });
+                let bar_id = SharedString::from(probe_name.clone());
+                named(
+                    div().flex_none().child(
+                        TabBar::new(bar_id)
+                            .segmented()
+                            .with_size(Size::Small)
+                            .when_some(chosen, |bar, chosen| bar.selected_index(chosen))
+                            .on_click(cx.listener(move |this, ix: &usize, _, cx| {
+                                if let Some(value) = values.get(*ix) {
+                                    this.plugin_do(PluginDo::Setting { id: plugin.clone(), key: key.clone(), value: Value::String(value.clone()) }, cx);
+                                }
+                            }))
+                            .children(tabs),
+                    ),
+                    {
+                        let name = probe_name.clone();
+                        move || name
+                    },
+                )
+                .into_any_element()
+            }
+        };
+        let title = if setting.title.is_empty() { setting.key.clone() } else { setting.title.clone() };
+        div()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().text_size(px(13.0)).text_color(theme.text).child(SharedString::from(title)))
+                    .children(setting.description.clone().filter(|about| !about.is_empty()).map(|about| {
+                        div().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(about))
+                    })),
+            )
+            .child(control)
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn number(value: f64, min: Option<f64>, max: Option<f64>, default: f64) -> PluginSettingSummary {
+        PluginSettingSummary {
+            key: "n".into(),
+            kind: SettingKind::Number,
+            title: "N".into(),
+            default: json!(default),
+            value: json!(value),
+            choices: Vec::new(),
+            min,
+            max,
+            description: None,
+        }
+    }
+
+    #[test]
+    fn a_number_steps_between_its_least_and_its_most_and_stops_there() {
+        let setting = number(5.0, Some(1.0), Some(6.0), 3.0);
+        assert_eq!((stepped(&setting, false), stepped(&setting, true)), (Some(4.0), Some(6.0)));
+        let at_most = number(6.0, Some(1.0), Some(6.0), 3.0);
+        assert_eq!((stepped(&at_most, true), stepped(&at_most, false)), (None, Some(5.0)));
+        let at_least = number(1.0, Some(1.0), Some(6.0), 3.0);
+        assert_eq!(stepped(&at_least, false), None);
+        // A default that is not whole steps by a tenth, and the sum is kept clean.
+        let tenth = number(0.3, Some(0.0), Some(1.0), 0.5);
+        assert_eq!(stepped(&tenth, true), Some(0.4));
+    }
+
+    #[test]
+    fn a_whole_number_goes_to_the_host_as_an_integer() {
+        assert_eq!(number_value(3.0), json!(3));
+        assert_eq!(number_value(0.4), json!(0.4));
+        assert_eq!(shown_number(&json!(3)), "3");
+        assert_eq!(shown_number(&json!(0.5)), "0.5");
+    }
+}

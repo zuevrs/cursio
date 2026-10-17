@@ -3115,6 +3115,8 @@ mod tests {
                     schedules_open: None,
                     carrying: None,
                     _subscriptions: Vec::new(),
+                    plugins: Vec::new(),
+                    plugin_state: super::plugins::State::default(),
                 }
             })
         }

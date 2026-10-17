@@ -852,6 +852,20 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.show_teach(window, cx));
                 }
             }
+            // Only this Mac's plugins are on the page: the rest of the window is told when the chips are drawn again.
+            WorkspaceEvent::PluginsChanged => {
+                if *source == self.local() {
+                    self.show_plugins_in_settings(cx);
+                }
+                cx.notify();
+            }
+            WorkspaceEvent::OpenPlugins => {
+                self.open_settings(window, cx);
+                self.show_plugins_in_settings(cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.show_plugins(window, cx));
+                }
+            }
         }
     }
 
@@ -1038,14 +1052,29 @@ impl Shell {
         };
         let config = self.config.clone();
         let trouble = self.problems();
+        let (plugins, hosted) = {
+            let workspace = local.read(cx);
+            (workspace.plugins().to_vec(), workspace.plugins_known())
+        };
         let settings = cx.new(|cx| {
             let mut view = SettingsView::new(&config, theme, choice, window, cx);
             view.set_trouble(trouble, cx);
+            view.set_plugins(plugins, hosted, cx);
             view
         });
         self._settings_events = Some(cx.subscribe_in(&settings, window, Self::on_settings));
         self.settings = Some(settings);
         cx.notify();
+    }
+
+    /// The plugins of this Mac, as the server last said, are handed to the settings when they are open: the Plugins page shows them.
+    fn show_plugins_in_settings(&self, cx: &mut Context<Self>) {
+        let Some(settings) = &self.settings else { return };
+        let (plugins, hosted) = {
+            let workspace = self.local().read(cx);
+            (workspace.plugins().to_vec(), workspace.plugins_known())
+        };
+        settings.update(cx, |settings, cx| settings.set_plugins(plugins, hosted, cx));
     }
 
     fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1104,6 +1133,14 @@ impl Shell {
                 self.local().update(cx, |workspace, cx| workspace.open_tab_with(line, run, window, cx));
             }
             SettingsEvent::Import => self.open_import(None, window, cx),
+            SettingsEvent::Plugin(what) => {
+                // The chat of a new plugin is in the window, so the settings are put away to let it be seen.
+                if *what == crate::settings_ui::plugins_page::PluginDo::New {
+                    self.close_settings(window, cx);
+                }
+                let what = what.clone();
+                self.local().update(cx, |workspace, cx| workspace.plugin_do(what, window, cx));
+            }
         }
     }
 

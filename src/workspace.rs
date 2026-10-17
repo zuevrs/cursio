@@ -47,6 +47,7 @@ mod popover_kit;
 pub mod prompt_bar;
 mod switch_cover;
 mod managers;
+pub(crate) mod plugins;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -423,6 +424,10 @@ pub enum WorkspaceEvent {
     /// The settings are to be opened where the agents are taught about Cursio and the caps on agents that start agents are (the
     /// palette's Teach My Agents About Cursio, and the note on a row that was refused a start).
     TeachAgents,
+    /// The plugins on this computer changed (or were first told): the page of them and the chips on the rail are made again.
+    PluginsChanged,
+    /// The settings are to be opened at the Plugins page (the palette's row, a chip with no command).
+    OpenPlugins,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
@@ -859,6 +864,10 @@ pub struct Workspace {
     /// The pane whose header is being carried: the other panes show where it can be dropped while it is (see `move_pane`).
     carrying: Option<PaneId>,
     _subscriptions: Vec<Subscription>,
+    /// The plugins of this computer, as the server last said (none from a server that does not host them).
+    plugins: Vec<crate::plugin_proto::PluginSummary>,
+    /// What the window keeps of plugins besides their list: the messages that are up, the commands that were asked of them.
+    plugin_state: plugins::State,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
@@ -1371,6 +1380,10 @@ impl Render for Workspace {
         // The form of a task is under the palette, which is the one that is always on top.
         if let Some(task) = self.render_task(window, cx) {
             root = root.child(task);
+        }
+        // The messages that plugins show stand over everything but the palette.
+        if let Some(toasts) = self.render_plugin_toasts(cx) {
+            root = root.child(toasts);
         }
         if self.gallery {
             root = root.child(crate::design::gallery::sheet(&self.theme));

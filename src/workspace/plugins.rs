@@ -1,0 +1,797 @@
+//! What a window does with plugins: the list the server last said, the commands that are found in the one search, the chips on the
+//! strip of tabs and on the rail, and the messages that plugins show (toasts). What a card of the settings looks like is
+//! `settings_ui/plugins_page.rs`; the words, the order and the limits are functions here, with tests of their own.
+//!
+//! A window that is told by an older server that it hosts no plugins asks for none and shows none: the session says so
+//! (`Session::speaks_plugins`), and `Workspace::plugins_known` is what a page asks to tell the person.
+
+use super::*;
+use crate::design::Tone;
+use crate::plugin_proto::{PluginStatus, PluginSummary, Tone as PluginTone};
+use crate::settings_ui::plugins_page::PluginDo;
+use std::collections::VecDeque;
+
+// ---- words ---------------------------------------------------------------------------------------------------------------
+
+/// What the settings say when the server is from before plugins: it cannot be asked about them, and the way to a server that can
+/// is to end the old one.
+pub(crate) const OLDER_SERVER: &str =
+    "This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Sessions\u{201d} and open it again to use plugins.";
+
+/// What is put on the line of the agent for a new plugin: the person says what it is to do, and sends it. A line is left with a space
+/// after it, for what follows.
+pub(crate) const PLUGIN_ASK: &str = "Write me a plugin that ";
+
+/// How a plugin stands, in the colour that says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mood {
+    Calm,
+    Good,
+    Busy,
+    Warn,
+    Bad,
+}
+
+/// The most of a reason that the pill of a card shows: the rest is under the name, whole.
+const REASON_SHOWN: usize = 38;
+
+/// The first line of `text`, cut to `most` characters with an ellipsis where it was cut.
+pub(crate) fn cut(text: &str, most: usize) -> String {
+    let line = text.lines().next().unwrap_or_default().trim();
+    if line.chars().count() <= most {
+        return line.to_string();
+    }
+    let kept: String = line.chars().take(most.saturating_sub(1)).collect();
+    format!("{}\u{2026}", kept.trim_end())
+}
+
+/// The words of the pill of a plugin's card, and how it stands.
+pub(crate) fn standing(status: &PluginStatus) -> (String, Mood) {
+    match status {
+        PluginStatus::Running => ("Running".to_string(), Mood::Good),
+        PluginStatus::Off => ("Off".to_string(), Mood::Calm),
+        PluginStatus::Building => ("Building\u{2026}".to_string(), Mood::Busy),
+        PluginStatus::Failed(reason) => (reason_of("Failed", reason), Mood::Bad),
+        PluginStatus::NeedsApproval => ("Needs approval".to_string(), Mood::Warn),
+        PluginStatus::Invalid(reason) => (reason_of("Invalid", reason), Mood::Bad),
+        PluginStatus::SafeMode => ("Off (safe mode)".to_string(), Mood::Calm),
+    }
+}
+
+fn reason_of(word: &str, reason: &str) -> String {
+    match cut(reason, REASON_SHOWN) {
+        short if short.is_empty() => word.to_string(),
+        short => format!("{word} \u{b7} {short}"),
+    }
+}
+
+/// The name a plugin is shown by: its own, or its folder's when it has none (a manifest that could not be read).
+pub(crate) fn shown_name(plugin: &PluginSummary) -> &str {
+    if plugin.name.trim().is_empty() { &plugin.id } else { &plugin.name }
+}
+
+/// What a person is told when a command of a plugin did not run, in plain words: the server's message starts with a small word
+/// that says why (`refused`, `busy_typing`, `timeout`, `not_yours` ...), and that word is never shown.
+pub(crate) fn failure_words(plugin: &str, command: &str, message: &str) -> String {
+    let what = if command.is_empty() { "The command".to_string() } else { format!("\u{201c}{command}\u{201d}") };
+    let code = message.split_once(':').map_or("", |(code, _)| code.trim());
+    let why = match code {
+        "refused" => format!("Cursio did not allow what {plugin} asked for."),
+        "busy_typing" => "You are typing in that pane. Try again when you stop.".to_string(),
+        "timeout" => format!("{plugin} did not answer in time."),
+        "not_yours" => format!("{plugin} may not touch that pane: it belongs to someone else."),
+        "cap_reached" => format!("{plugin} has done as much as it may for now. Try again in a minute."),
+        "unknown_method" | "bad_params" => format!("{plugin} asked in a way that Cursio does not understand."),
+        _ if message.starts_with("no plugin is called") => "That plugin is not there any more.".to_string(),
+        _ if message.contains("is not running") => format!("{plugin} is not running. Turn it on in Settings, Plugins."),
+        _ => {
+            let said = message.split_once(": ").map_or(message, |(_, said)| said);
+            let said = cut(said, 120);
+            if said.is_empty() { format!("{plugin} could not do it.") } else { format!("{said}.").replace("..", ".") }
+        }
+    };
+    format!("{what} did not run. {why}")
+}
+
+// ---- the chips -------------------------------------------------------------------------------------------------------------
+
+/// How many chips of all the plugins together are shown, on the strip and on the rail.
+pub(crate) const CHIPS_SHOWN: usize = 4;
+/// The longest label of a chip, in characters, and the shortest of the three that a round chip has room for.
+pub(crate) const CHIP_LABEL: usize = 32;
+pub(crate) const CHIP_SHORT: usize = 3;
+
+/// A chip of a plugin, ready to be drawn: whose it is, what it says in full and cut, the few letters a round chip has room for, how
+/// it looks, and what a click on it runs.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ChipView {
+    pub plugin: String,
+    pub plugin_name: String,
+    pub id: String,
+    pub full: String,
+    pub label: String,
+    pub short: String,
+    pub look: rail::Look,
+    pub command: Option<String>,
+}
+
+impl ChipView {
+    /// What the scripts call it: `ctl plugin-chip-ID-CHIP`.
+    pub fn probe(&self) -> String {
+        format!("plugin-chip-{}-{}", self.plugin, self.id)
+    }
+}
+
+/// The look that a tone of a plugin is drawn as: the colours the rail has for how an agent is.
+pub(crate) fn look_of(tone: Option<PluginTone>) -> rail::Look {
+    match tone.unwrap_or_default() {
+        PluginTone::Neutral => rail::Look::Idle,
+        PluginTone::Accent | PluginTone::Info => rail::Look::Working,
+        PluginTone::Good => rail::Look::Done,
+        PluginTone::Warn => rail::Look::Waiting,
+        PluginTone::Bad => rail::Look::Error,
+    }
+}
+
+/// The colour of a chip's words and picture: what the rail says of the look, except that a chip with no tone is read, and not faint.
+pub(crate) fn chip_ink(look: rail::Look, theme: &Theme) -> Hsla {
+    match look {
+        rail::Look::Idle => theme.text_dim,
+        other => crate::rail_ui::tone(other, theme),
+    }
+}
+
+/// The few letters of a round chip: the label's first characters up to a space, no more than three. A chip has no letters of its own
+/// in the protocol, so they are taken from the words.
+pub(crate) fn short_of(label: &str) -> String {
+    let letters: String = label.trim().chars().take_while(|letter| !letter.is_whitespace()).take(CHIP_SHORT).collect();
+    if letters.is_empty() { "\u{2022}".to_string() } else { letters }
+}
+
+/// The chips that are shown: those of the plugins that are running, in the order of the plugins and then of their chips, and the
+/// first four of them, of all plugins together.
+pub(crate) fn chips_of(plugins: &[PluginSummary]) -> Vec<ChipView> {
+    plugins
+        .iter()
+        .filter(|plugin| plugin.status == PluginStatus::Running)
+        .flat_map(|plugin| {
+            plugin.rail_chips.iter().filter(|chip| !chip.label.trim().is_empty()).map(move |chip| ChipView {
+                plugin: plugin.id.clone(),
+                plugin_name: shown_name(plugin).to_string(),
+                id: chip.id.clone(),
+                full: chip.label.trim().to_string(),
+                label: cut(&chip.label, CHIP_LABEL),
+                short: short_of(&chip.label),
+                look: look_of(chip.tone),
+                command: chip.command.clone().filter(|command| !command.is_empty()),
+            })
+        })
+        .take(CHIPS_SHOWN)
+        .collect()
+}
+
+/// How many of `count` chips the strip of tabs has room for in a window this wide (design points): a narrow window folds them first,
+/// behind one chip that says how many are not shown, before a tab gives up any room.
+pub(crate) fn chips_that_fit(count: usize, width: f32) -> usize {
+    let room = match width {
+        w if w < 760.0 => 0,
+        w if w < 980.0 => 1,
+        w if w < 1200.0 => 2,
+        _ => CHIPS_SHOWN,
+    };
+    count.min(room)
+}
+
+// ---- the messages ----------------------------------------------------------------------------------------------------------
+
+/// How serious a message of a plugin is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Level {
+    Info,
+    Ok,
+    Warn,
+    Error,
+}
+
+impl Level {
+    /// The level a plugin named; one that is not known is plain information.
+    pub fn of(word: &str) -> Level {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "ok" | "good" | "success" | "done" => Level::Ok,
+            "warn" | "warning" => Level::Warn,
+            "error" | "bad" | "danger" => Level::Error,
+            _ => Level::Info,
+        }
+    }
+
+    /// How long a message stays: an error is read more slowly.
+    pub fn stays(self) -> Duration {
+        Duration::from_secs(if self == Level::Error { 6 } else { 4 })
+    }
+}
+
+/// The most messages that stand at once, and how many one plugin may show in `RATE_SPAN`.
+pub(crate) const TOASTS_STACKED: usize = 3;
+pub(crate) const TOASTS_PER_PLUGIN: usize = 3;
+pub(crate) const RATE_SPAN: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Toast {
+    pub id: u64,
+    pub plugin: String,
+    /// The name of the plugin, which the message says it is whose.
+    pub name: String,
+    pub level: Level,
+    pub title: String,
+    pub sub: Option<String>,
+    pub until: Instant,
+}
+
+/// The messages that are up, and what lets them in: at most three stand at once (the oldest goes when a fourth comes), each stays
+/// four seconds (six for an error), and a plugin that says more than three in ten seconds is not let say the rest.
+#[derive(Default)]
+pub(crate) struct Toasts {
+    shown: Vec<Toast>,
+    next: u64,
+    lately: HashMap<String, Vec<Instant>>,
+}
+
+impl Toasts {
+    /// A message comes at `now`. It is put up, and its place is given; or it is let go of, with `None`, because the plugin has said
+    /// as many as it may lately.
+    pub fn offer(&mut self, plugin: &str, name: &str, level: Level, title: &str, sub: Option<&str>, now: Instant) -> Option<u64> {
+        let times = self.lately.entry(plugin.to_string()).or_default();
+        times.retain(|at| now.saturating_duration_since(*at) < RATE_SPAN);
+        if times.len() >= TOASTS_PER_PLUGIN {
+            return None;
+        }
+        times.push(now);
+        self.next += 1;
+        let id = self.next;
+        self.shown.push(Toast {
+            id,
+            plugin: plugin.to_string(),
+            name: name.to_string(),
+            level,
+            title: cut(title, 90),
+            sub: sub.map(|sub| cut(sub, 140)).filter(|sub| !sub.is_empty()),
+            until: now + level.stays(),
+        });
+        while self.shown.len() > TOASTS_STACKED {
+            self.shown.remove(0);
+        }
+        Some(id)
+    }
+
+    /// What has stayed its time goes. Whether something did.
+    pub fn expire(&mut self, now: Instant) -> bool {
+        let before = self.shown.len();
+        self.shown.retain(|toast| toast.until > now);
+        self.shown.len() != before
+    }
+
+    /// A click takes a message away. Whether it was there.
+    pub fn dismiss(&mut self, id: u64) -> bool {
+        let before = self.shown.len();
+        self.shown.retain(|toast| toast.id != id);
+        self.shown.len() != before
+    }
+
+    /// The messages that stand, the oldest first: the newest is drawn nearest the edge.
+    pub fn shown(&self) -> &[Toast] {
+        &self.shown
+    }
+
+    /// When the first of them is to go.
+    pub fn next_due(&self) -> Option<Instant> {
+        self.shown.iter().map(|toast| toast.until).min()
+    }
+}
+
+/// What the window keeps of plugins besides their list.
+#[derive(Default)]
+pub(crate) struct State {
+    pub toasts: Toasts,
+    /// The commands that were asked of plugins a moment ago (plugin, command, when): the answer is an error that names neither, so
+    /// the window remembers what it asked to say whose the error is.
+    asked: VecDeque<(String, String, Instant)>,
+    /// The page of the settings is waiting for the person to say yes to turning this plugin on.
+    pub turning_on: Option<String>,
+}
+
+/// How long an ask is remembered: the server answers within five seconds.
+const ASKED_FOR: Duration = Duration::from_secs(6);
+
+impl State {
+    fn remember(&mut self, plugin: &str, command: &str, now: Instant) {
+        self.asked.retain(|(_, _, at)| now.saturating_duration_since(*at) < ASKED_FOR);
+        self.asked.push_back((plugin.to_string(), command.to_string(), now));
+    }
+
+    /// Whose an error is: the ask that its words name, else the oldest that has not been answered.
+    fn whose(&mut self, message: &str, now: Instant) -> Option<(String, String)> {
+        self.asked.retain(|(_, _, at)| now.saturating_duration_since(*at) < ASKED_FOR);
+        let at = self.asked.iter().position(|(_, command, _)| message.contains(&format!("`{command}`"))).or(if self.asked.is_empty() { None } else { Some(0) })?;
+        self.asked.remove(at).map(|(plugin, command, _)| (plugin, command))
+    }
+}
+
+// ---- the one search ------------------------------------------------------------------------------------------------------
+
+/// The commands of the plugins that are running, as rows of the one search.
+pub(crate) fn command_entries(plugins: &[PluginSummary]) -> Vec<Entry> {
+    plugins
+        .iter()
+        .filter(|plugin| plugin.status == PluginStatus::Running)
+        .flat_map(|plugin| plugin.commands.iter().map(move |command| Entry::plugin_command(&plugin.id, shown_name(plugin), command)))
+        .collect()
+}
+
+// ---- the window ------------------------------------------------------------------------------------------------------------
+
+impl Workspace {
+    /// What the server last said of the plugins on this computer. Nothing while the server is one that does not host them.
+    pub fn plugins(&self) -> &[PluginSummary] {
+        &self.plugins
+    }
+
+    /// Whether the server of this window hosts plugins: when it does not, a window asks it nothing about them.
+    pub fn plugins_known(&self) -> bool {
+        self.session.speaks_plugins()
+    }
+
+    /// Asks for the list, when the connection is made (a server from before plugins is not asked: the session sees to it).
+    pub(super) fn plugins_ask(&mut self) {
+        self.session.request(&Request::PluginList);
+    }
+
+    /// The server said what the plugins are: the page, the chips and the one search show it.
+    pub(super) fn set_plugins(&mut self, list: Vec<PluginSummary>, cx: &mut Context<Self>) {
+        if self.plugins == list {
+            return;
+        }
+        self.plugins = list;
+        cx.emit(WorkspaceEvent::PluginsChanged);
+        cx.notify();
+    }
+
+    /// The commands of the plugins that are running, as the one search has them.
+    pub(super) fn plugin_rows(&self) -> Vec<Entry> {
+        command_entries(&self.plugins)
+    }
+
+    /// A row of the one search was chosen: the plugin is asked to run the command, with the pane in front.
+    pub(super) fn run_plugin_command(&mut self, plugin: &str, command: &str) {
+        let pane = self.tabs.get(self.active).map(|tab| tab.focused);
+        self.plugin_state.remember(plugin, command, Instant::now());
+        self.session.request(&Request::PluginRunCommand { id: plugin.to_string(), command: command.to_string(), pane });
+    }
+
+    /// The settings (or the strip) ask for something to be done to a plugin.
+    pub fn plugin_do(&mut self, what: PluginDo, window: &mut Window, cx: &mut Context<Self>) {
+        match what {
+            PluginDo::Enable(id) => {
+                self.session.request(&Request::PluginSetEnabled { id, enabled: true, from_pane: false });
+            }
+            PluginDo::Disable(id) => {
+                self.session.request(&Request::PluginSetEnabled { id, enabled: false, from_pane: false });
+            }
+            PluginDo::Reload(id) => self.session.request(&Request::PluginReload { id }),
+            PluginDo::ReloadAll => {
+                let ids: Vec<String> = self
+                    .plugins
+                    .iter()
+                    .filter(|plugin| matches!(plugin.status, PluginStatus::Running | PluginStatus::Failed(_)))
+                    .map(|plugin| plugin.id.clone())
+                    .collect();
+                for id in ids {
+                    self.session.request(&Request::PluginReload { id });
+                }
+            }
+            PluginDo::Setting { id, key, value } => self.session.request(&Request::PluginSetting { id, key, value }),
+            PluginDo::Logs(id) => self.show_plugin_log(&id, cx),
+            PluginDo::Command { plugin, command } => self.run_plugin_command(&plugin, &command),
+            PluginDo::New => self.new_plugin_chat(window, cx),
+        }
+    }
+
+    /// New plugin...: a chat with the default agent is opened, and what starts the ask is put on its line for the person to finish
+    /// and send: nothing is sent, as when the Files panel puts a name on an agent's line (`send::deliver`).
+    fn new_plugin_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.new_chat(window, cx);
+        if let Some(tab) = self.tabs.get(self.active)
+            && let Some(chat) = self.panes.get(&tab.focused).and_then(|pane| pane.chat.clone())
+        {
+            chat.update(cx, |chat, cx| chat.add_text(PLUGIN_ASK, window, cx));
+        }
+    }
+
+    /// The log of a plugin is shown where the Mac shows a file: in Finder, selected. A plugin of another computer has its log there.
+    fn show_plugin_log(&mut self, id: &str, cx: &mut Context<Self>) {
+        let path = crate::plugin_host::plugin_log_path(&crate::config::data_dir(), id);
+        if self.machine.is_none() && path.is_file() {
+            files::open(&path, files::Open::Show);
+        } else {
+            let name = self.plugins.iter().find(|plugin| plugin.id == id).map_or(id.to_string(), |plugin| shown_name(plugin).to_string());
+            self.plugin_say(id, &name, Level::Info, "No log to show yet", Some("It is written when the plugin has something to say."), None, cx);
+        }
+    }
+
+    /// A message from a plugin: put up as a pill, and said by the system when the window is away.
+    pub(super) fn plugin_toast(&mut self, plugin: &str, level: &str, title: &str, sub: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.plugins.iter().find(|known| known.id == plugin).map_or(plugin.to_string(), |known| shown_name(known).to_string());
+        self.plugin_say(plugin, &name, Level::of(level), title, sub, Some(window), cx);
+    }
+
+    fn plugin_say(&mut self, plugin: &str, name: &str, level: Level, title: &str, sub: Option<&str>, window: Option<&mut Window>, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        let Some(id) = self.plugin_state.toasts.offer(plugin, name, level, title, sub, now) else {
+            eprintln!("cursio: plugin {plugin} said more than {TOASTS_PER_PLUGIN} messages in {} s: the rest are dropped", RATE_SPAN.as_secs());
+            if self.machine.is_none() {
+                crate::plugin_host::append_plugin_log(
+                    &crate::config::data_dir(),
+                    plugin,
+                    &format!("[window] dropped a message (more than {TOASTS_PER_PLUGIN} in {} s): {}", RATE_SPAN.as_secs(), cut(title, 90)),
+                );
+            }
+            return;
+        };
+        let _ = id;
+        if let Some(window) = window {
+            // While the window is away the system says it, with the name of whose it is, as it says what an agent wants.
+            if !notify::window_active(window) {
+                cx.emit(WorkspaceEvent::Notify(Note {
+                    machine: self.machine.clone(),
+                    pane: 0,
+                    kind: Kind::Message,
+                    title: name.to_string(),
+                    body: match sub {
+                        Some(sub) => format!("{title} \u{b7} {sub}"),
+                        None => title.to_string(),
+                    },
+                }));
+            }
+            self.mind_toasts(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Takes the messages away when their time is up: one timer, for the first that is due.
+    fn mind_toasts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(due) = self.plugin_state.toasts.next_due() else { return };
+        let wait = due.saturating_duration_since(Instant::now()) + Duration::from_millis(20);
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.plugin_state.toasts.expire(Instant::now());
+                this.mind_toasts(window, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// An error that came for a plugin's command, as plain words in a message of the window's own.
+    pub(super) fn plugin_problem(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (plugin, command) = self.plugin_state.whose(message, Instant::now()).unwrap_or_default();
+        let name = self.plugins.iter().find(|known| known.id == plugin).map_or(plugin.clone(), |known| shown_name(known).to_string());
+        let title = self
+            .plugins
+            .iter()
+            .find(|known| known.id == plugin)
+            .and_then(|known| known.commands.iter().find(|spec| spec.id == command))
+            .map_or(command.clone(), |spec| spec.title.clone());
+        let words = failure_words(if name.is_empty() { "The plugin" } else { &name }, &title, message);
+        self.plugin_say(&plugin, &name, Level::Error, &words, None, Some(window), cx);
+    }
+
+    /// A message is clicked: it goes.
+    fn dismiss_plugin_toast(&mut self, id: u64, cx: &mut Context<Self>) {
+        if self.plugin_state.toasts.dismiss(id) {
+            cx.notify();
+        }
+    }
+
+    /// The pills of the messages, at the bottom and the middle of the window, the newest at the edge. A click on one takes it away.
+    pub(super) fn render_plugin_toasts(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let shown = self.plugin_state.toasts.shown();
+        if shown.is_empty() {
+            return None;
+        }
+        let theme = self.theme;
+        let mut column = div().absolute().left_0().right_0().bottom(px(20.0)).flex().flex_col().items_center().gap(px(8.0));
+        for (at, toast) in shown.iter().enumerate() {
+            let id = toast.id;
+            let ink = match toast.level {
+                Level::Info => theme.accent,
+                Level::Ok => theme.done,
+                Level::Warn => theme.waiting,
+                Level::Error => theme.danger,
+            };
+            let pill = div()
+                .id(("plugin-toast", id))
+                .max_w(px(560.0))
+                .min_h(px(34.0))
+                .px(px(14.0))
+                .py(px(6.0))
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .rounded(px(18.0))
+                .cursor_pointer()
+                .border_1()
+                .border_color(ink.opacity(if toast.level == Level::Error { 0.7 } else { 0.35 }))
+                .bg(theme.card)
+                .shadow(soft_shadow(gpui_kit::black().opacity(0.28), 14.0))
+                .child(widgets::dot(ink, 8.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .flex()
+                                .items_baseline()
+                                .gap(px(8.0))
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(11.5))
+                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .text_color(theme.text_faint)
+                                        .child(SharedString::from(toast.name.clone())),
+                                )
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .text_size(px(12.5))
+                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .text_color(theme.text)
+                                        .child(SharedString::from(toast.title.clone())),
+                                ),
+                        )
+                        .children(toast.sub.clone().map(|sub| {
+                            div().min_w_0().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(sub))
+                        })),
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.dismiss_plugin_toast(id, cx);
+                }));
+            let pill = probe::named(pill, move || format!("plugin-toast-{at}"));
+            if widgets::moves() {
+                column = column.child(
+                    pill.with_animation(("plugin-toast-in", id), Animation::new(widgets::FADE), |pill, done| {
+                        pill.opacity(widgets::settle(done))
+                    }),
+                );
+            } else {
+                column = column.child(pill);
+            }
+        }
+        Some(column.into_any_element())
+    }
+
+    /// The chips of the plugins on the strip of tabs, at its right end: as many as the window has room for, the rest behind one chip
+    /// that says how many. A click runs the chip's command, or shows the Plugins page when it has none.
+    pub(super) fn render_plugin_chips(&self, width: f32, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let chips = chips_of(&self.plugins);
+        if chips.is_empty() {
+            return None;
+        }
+        let theme = self.theme;
+        let fit = chips_that_fit(chips.len(), width);
+        let mut row = div().flex_none().flex().items_center().gap(px(controls::XS));
+        for (at, chip) in chips.iter().take(fit).enumerate() {
+            let look = chip.look;
+            let (plugin, command) = (chip.plugin.clone(), chip.command.clone());
+            row = row.child(probe::named(
+                controls::chip(("plugin-chip", at), chip.label.clone(), theme)
+                    .on(Tone::Ground)
+                    .tint(chip_ink(look, &theme))
+                    .max_w(px(180.0))
+                    .tooltip(widgets::tip_with(chip.full.clone(), format!("Plugin \u{b7} {}", chip.plugin_name), theme))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.chip_clicked(&plugin, command.as_deref(), window, cx);
+                    })),
+                {
+                    let name = chip.probe();
+                    move || name.clone()
+                },
+            ));
+        }
+        if fit < chips.len() {
+            let more = chips.len() - fit;
+            row = row.child(probe::named(
+                controls::chip("plugin-chips-more", format!("+{more}"), theme)
+                    .on(Tone::Ground)
+                    .tooltip(widgets::tip_with(
+                        format!("{more} more plugin {}", if more == 1 { "chip" } else { "chips" }),
+                        "Settings, Plugins".to_string(),
+                        theme,
+                    ))
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::OpenPlugins))),
+                || "plugin-chips-more".to_string(),
+            ));
+        }
+        Some(row.into_any_element())
+    }
+
+    /// A chip was clicked: its command runs, or the page of plugins is shown when it has none.
+    pub(super) fn chip_clicked(&mut self, plugin: &str, command: Option<&str>, _: &mut Window, cx: &mut Context<Self>) {
+        match command {
+            Some(command) => self.run_plugin_command(plugin, command),
+            None => cx.emit(WorkspaceEvent::OpenPlugins),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugin_proto::{PluginCommandSpec, RailChip};
+
+    fn running(id: &str, chips: &[(&str, &str, Option<PluginTone>)]) -> PluginSummary {
+        PluginSummary {
+            id: id.to_string(),
+            name: id.to_uppercase(),
+            status: PluginStatus::Running,
+            enabled: true,
+            approved: true,
+            rail_chips: chips
+                .iter()
+                .map(|(chip, label, tone)| RailChip { id: chip.to_string(), label: label.to_string(), tone: *tone, command: None })
+                .collect(),
+            ..PluginSummary::default()
+        }
+    }
+
+    #[test]
+    fn a_status_is_said_in_the_words_of_the_cards_pill() {
+        let say = |status| standing(&status);
+        assert_eq!(say(PluginStatus::Running), ("Running".to_string(), Mood::Good));
+        assert_eq!(say(PluginStatus::Off), ("Off".to_string(), Mood::Calm));
+        assert_eq!(say(PluginStatus::Building), ("Building\u{2026}".to_string(), Mood::Busy));
+        assert_eq!(say(PluginStatus::NeedsApproval), ("Needs approval".to_string(), Mood::Warn));
+        assert_eq!(say(PluginStatus::SafeMode), ("Off (safe mode)".to_string(), Mood::Calm));
+        assert_eq!(say(PluginStatus::Failed("exited with code 1".into())), ("Failed \u{b7} exited with code 1".to_string(), Mood::Bad));
+        assert_eq!(say(PluginStatus::Invalid("line 3: no id".into())), ("Invalid \u{b7} line 3: no id".to_string(), Mood::Bad));
+        // A reason that runs on is cut on the pill, and only its first line is there.
+        let (words, _) = say(PluginStatus::Failed("a reason that goes on and on and on, past what a pill has room for\nsecond line".into()));
+        assert!(words.starts_with("Failed \u{b7} a reason that goes on"));
+        assert!(words.ends_with('\u{2026}') && !words.contains("second") && words.chars().count() <= 8 + REASON_SHOWN);
+        assert_eq!(say(PluginStatus::Failed(String::new())).0, "Failed");
+    }
+
+    #[test]
+    fn chips_are_those_of_running_plugins_in_order_and_four_in_all() {
+        let plugins = vec![
+            running("a", &[("one", "14 tests \u{b7} 6s", Some(PluginTone::Good)), ("two", "second", None)]),
+            PluginSummary { status: PluginStatus::Off, ..running("off", &[("x", "never shown", None)]) },
+            running("b", &[("one", "PR #142", Some(PluginTone::Warn)), ("two", "three", None), ("three", "four", None)]),
+        ];
+        let chips = chips_of(&plugins);
+        let said: Vec<(&str, &str)> = chips.iter().map(|chip| (chip.plugin.as_str(), chip.id.as_str())).collect();
+        assert_eq!(said, [("a", "one"), ("a", "two"), ("b", "one"), ("b", "two")]);
+        assert_eq!((chips[0].look, chips[1].look, chips[2].look), (rail::Look::Done, rail::Look::Idle, rail::Look::Waiting));
+        assert_eq!(chips[0].probe(), "plugin-chip-a-one");
+        assert_eq!(chips[0].plugin_name, "A");
+        // A chip with no words is no chip.
+        assert!(chips_of(&[running("a", &[("blank", "  ", None)])]).is_empty());
+    }
+
+    #[test]
+    fn a_label_is_cut_at_thirty_two_characters_and_the_round_chip_has_three_letters() {
+        let long = "x".repeat(50);
+        let chips = chips_of(&[running("a", &[("one", &long, None)])]);
+        assert_eq!(chips[0].label.chars().count(), CHIP_LABEL);
+        assert!(chips[0].label.ends_with('\u{2026}'));
+        assert_eq!(chips[0].full, long);
+        assert_eq!(short_of("14 tests \u{b7} 6s"), "14");
+        assert_eq!(short_of("PR #142"), "PR");
+        assert_eq!(short_of("ENG-42 open"), "ENG");
+        assert_eq!(short_of("   "), "\u{2022}");
+        assert_eq!(cut("two\nlines", 32), "two");
+    }
+
+    #[test]
+    fn a_narrow_window_folds_the_chips_before_anything_else_gives_way() {
+        assert_eq!([500.0, 800.0, 1000.0, 1400.0].map(|width| chips_that_fit(4, width)), [0, 1, 2, 4]);
+        assert_eq!(chips_that_fit(1, 1400.0), 1);
+        assert_eq!(chips_that_fit(0, 1400.0), 0);
+    }
+
+    #[test]
+    fn a_plugin_is_let_say_three_messages_in_ten_seconds_and_three_stand_at_once() {
+        let mut toasts = Toasts::default();
+        let t0 = Instant::now();
+        for ix in 0..3 {
+            assert!(toasts.offer("a", "A", Level::Info, &format!("m{ix}"), None, t0 + Duration::from_millis(ix * 100)).is_some());
+        }
+        // The fourth in ten seconds is dropped, and the three stand.
+        assert_eq!(toasts.offer("a", "A", Level::Info, "m3", None, t0 + Duration::from_secs(5)), None);
+        assert_eq!(toasts.shown().iter().map(|toast| toast.title.as_str()).collect::<Vec<_>>(), ["m0", "m1", "m2"]);
+        // Another plugin has its own count, and a fourth message on the stack takes the oldest away.
+        assert!(toasts.offer("b", "B", Level::Ok, "from b", None, t0 + Duration::from_secs(5)).is_some());
+        assert_eq!(toasts.shown().iter().map(|toast| toast.title.as_str()).collect::<Vec<_>>(), ["m1", "m2", "from b"]);
+        // Ten seconds on, the plugin may speak again.
+        assert!(toasts.offer("a", "A", Level::Info, "later", None, t0 + Duration::from_secs(11)).is_some());
+    }
+
+    #[test]
+    fn a_message_stays_four_seconds_and_an_error_six_and_a_click_takes_it_away() {
+        let mut toasts = Toasts::default();
+        let t0 = Instant::now();
+        let info = toasts.offer("a", "A", Level::Info, "fine", None, t0).unwrap();
+        toasts.offer("b", "B", Level::Error, "bad", Some("why"), t0).unwrap();
+        assert_eq!(toasts.next_due(), Some(t0 + Duration::from_secs(4)));
+        assert!(!toasts.expire(t0 + Duration::from_secs(3)));
+        assert!(toasts.expire(t0 + Duration::from_secs(5)));
+        assert_eq!(toasts.shown().len(), 1);
+        assert_eq!(toasts.shown()[0].sub.as_deref(), Some("why"));
+        assert!(toasts.expire(t0 + Duration::from_secs(7)) && toasts.shown().is_empty());
+        let again = toasts.offer("a", "A", Level::Warn, "again", None, t0 + Duration::from_secs(20)).unwrap();
+        assert!(again > info);
+        assert!(toasts.dismiss(again) && !toasts.dismiss(again));
+        assert_eq!([Level::of("ok"), Level::of("warn"), Level::of("error"), Level::of("info"), Level::of("whatever")], [Level::Ok, Level::Warn, Level::Error, Level::Info, Level::Info]);
+    }
+
+    #[test]
+    fn what_goes_wrong_with_a_command_is_said_in_plain_words_and_never_by_its_code() {
+        for (message, want) in [
+            ("refused: not allowed", "Cursio did not allow"),
+            ("busy_typing: the pane is being typed in", "You are typing in that pane"),
+            ("timeout: command `review` timed out", "did not answer in time"),
+            ("not_yours: pane 3", "belongs to someone else"),
+            ("no plugin is called `gone`", "not there any more"),
+            ("plugin `reviewer` is not running (status: Off)", "is not running"),
+        ] {
+            let words = failure_words("Reviewer", "Review", message);
+            assert!(words.starts_with("\u{201c}Review\u{201d} did not run. "), "{words}");
+            assert!(words.contains(want), "{words}");
+            for code in ["refused", "busy_typing", "not_yours", "timeout:", "cap_reached", "bad_params", "unknown_method"] {
+                assert!(!words.contains(code), "{words} shows `{code}`");
+            }
+        }
+        // What is not known is the plugin's own sentence, without its code.
+        assert_eq!(failure_words("R", "Go", "weird: it broke"), "\u{201c}Go\u{201d} did not run. it broke.");
+    }
+
+    #[test]
+    fn an_error_is_the_ask_that_its_words_name_or_else_the_oldest_ask() {
+        let mut state = State::default();
+        let now = Instant::now();
+        state.remember("a", "one", now);
+        state.remember("b", "two", now);
+        assert_eq!(state.whose("timeout: command `two` timed out", now), Some(("b".to_string(), "two".to_string())));
+        assert_eq!(state.whose("refused: nope", now), Some(("a".to_string(), "one".to_string())));
+        assert_eq!(state.whose("refused: nope", now), None);
+        // An ask that was answered long ago is not blamed.
+        state.remember("a", "one", now);
+        assert_eq!(state.whose("refused: nope", now + ASKED_FOR + Duration::from_secs(1)), None);
+    }
+
+    #[test]
+    fn only_running_plugins_have_commands_in_the_one_search() {
+        let spec = |id: &str, title: &str| PluginCommandSpec {
+            id: id.to_string(),
+            title: title.to_string(),
+            keywords: vec!["diff".into()],
+            description: Some("Starts a reader".into()),
+        };
+        let mut on = running("reviewer", &[]);
+        on.commands = vec![spec("review", "Review This Pane's Changes")];
+        let mut off = PluginSummary { status: PluginStatus::Off, ..running("sleeper", &[]) };
+        off.commands = vec![spec("nap", "Take a Nap")];
+        let rows = command_entries(&[on, off]);
+        assert_eq!(rows.len(), 1);
+        let row = &rows[0];
+        assert_eq!(row.title, "Review This Pane's Changes");
+        assert_eq!(row.detail.as_deref(), Some("Plugin \u{b7} REVIEWER"));
+        assert_eq!(row.choice, Choice::PluginCommand { plugin: "reviewer".into(), command: "review".into() });
+        assert_eq!(row.choice.key().as_deref(), Some("plugin:reviewer:review"));
+        assert_eq!(row.copy, None);
+        assert!(row.keywords.contains("diff") && row.keywords.contains("reader"));
+    }
+}
