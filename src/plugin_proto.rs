@@ -1189,6 +1189,8 @@ pub struct PluginSummary {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginListedTool {
     pub plugin_id: String,
+    #[serde(default)]
+    pub plugin_name: String,
     pub tool_name: String,
     pub mcp_name: String,
     pub description: String,

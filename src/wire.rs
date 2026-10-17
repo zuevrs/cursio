@@ -534,6 +534,29 @@ pub enum Request {
         #[serde(default)]
         value: serde_json::Value,
     },
+    /// Lists the active MCP tools (`[[tools]]`) exported by enabled, `Running` plugins.
+    /// Answered with `PluginTools`.
+    PluginListTools,
+    /// Invokes an MCP tool (`[[tools]]`) declared by a running plugin.
+    /// Answered with `PluginToolResult` or `Error`.
+    PluginTool {
+        #[serde(default)]
+        id: String,
+        #[serde(default)]
+        tool: String,
+        #[serde(default)]
+        arguments: serde_json::Value,
+    },
+    /// Invokes a CLI subcommand (`[[cli]]`) declared by a running plugin (`cursio plugin run <id> <name> [args...]`).
+    /// Answered with `PluginCliResult` or `Error`.
+    PluginCli {
+        #[serde(default)]
+        id: String,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        args: Vec<String>,
+    },
 }
 
 impl Request {
@@ -798,6 +821,27 @@ pub enum Reply {
         title: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sub: Option<String>,
+    },
+    /// The active MCP tools (`[[tools]]`) exported by enabled, `Running` plugins.
+    PluginTools {
+        #[serde(default)]
+        tools: Vec<crate::plugin_proto::PluginListedTool>,
+    },
+    /// The result of a `PluginTool` call (`[[tools]]`).
+    PluginToolResult {
+        #[serde(default)]
+        content: Vec<crate::plugin_proto::ToolContentBlock>,
+        #[serde(default)]
+        is_error: bool,
+    },
+    /// The result of a `PluginCli` call (`[[cli]]`).
+    PluginCliResult {
+        #[serde(default)]
+        stdout: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stderr: Option<String>,
+        #[serde(default)]
+        code: i32,
     },
 }
 

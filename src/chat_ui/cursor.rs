@@ -688,6 +688,7 @@ pub(super) fn tools_words(level: crate::config::ChatTools) -> Option<String> {
             Group::Screen => "screen",
             Group::Project => "project",
             Group::Publish => "publish",
+            Group::Plugins => "plugins",
         })
         .collect();
     Some(format!("{}{}", groups.join(", "), if options.read_only { " (read only)" } else { "" }))
