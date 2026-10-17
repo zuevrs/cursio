@@ -108,6 +108,14 @@
 //! point allow         the button that has macOS be asked (`notnow` is the other)
 //! point report /tmp/p.txt   what there is of the frame and the picture
 //! pointshot /tmp/p.png [backdrop]   a picture of the frame (an offscreen build)
+//! quick open          the command of the quick-entry bar: it comes up over the window, or goes away when it is up
+//! quick type TEXT     type in the bar's field (`\n` is a new line)
+//! quick key enter     press a key in the bar (`cmd-enter`, `escape`, `tab`, `down`, `1`)
+//! quick ctl NAME      click the control of the bar that is called NAME (`quick-entry-send`, `quick-entry-target`,
+//!                     `quick-entry-target-N`, `quick-entry-choice-N`; an offscreen build)
+//! quick report /tmp/q.txt   what the bar shows (target, waiting, choices, placeholder, text, list, note) and what the shell keeps
+//!                     of it (draft, whether the window is shown, who was sent to last)
+//! quickshot /tmp/q.png [backdrop] [all]   a picture of the bar: the card and the list under it, or the whole window with `all`
 //! if TEXT => STEP    the step only when TEXT is on the screen of the pane in front (what a real agent
 //!                     asks, a key is not to answer blind: `if Update available => key esc`)
 //! ime TEXT [CURSOR]   what an input method does while a word is made up: TEXT is shown at the cursor of the
@@ -1102,6 +1110,98 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     #[cfg(not(feature = "offscreen"))]
                     eprintln!("cursio: pointshot needs the offscreen build: {rest}");
                 }
+                // The quick-entry bar: it is a window of its own, so what is done in it is done there and not in the main one.
+                "quick" => {
+                    let (what, tail) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    match what {
+                        "open" => {
+                            let _ = window.update(cx, |_, window, cx| {
+                                let _ = shell.update(cx, |shell, cx| shell.command(Command::QuickEntry, window, cx));
+                            });
+                        }
+                        "report" => {
+                            if let Ok(text) = shell.read_with(cx, |shell, cx| shell.quick_report(cx)) {
+                                let _ = std::fs::write(tail.trim(), text);
+                            }
+                        }
+                        "type" | "key" | "ctl" => {
+                            let Ok(Some(target)) = shell.read_with(cx, |shell, _| shell.quick_window()) else {
+                                eprintln!("cursio: no bar to use");
+                                continue;
+                            };
+                            draw_now(&target, cx);
+                            match what {
+                                "type" => {
+                                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.quick_view()) {
+                                        let text = unescape(tail).replace('\r', "\n");
+                                        let _ = target.update(cx, |_, window, cx| {
+                                            view.update(cx, |view, cx| view.type_text(&text, window, cx))
+                                        });
+                                    }
+                                }
+                                "key" => match Keystroke::parse(tail.trim()) {
+                                    Ok(keystroke) => {
+                                        let _ = target.update(cx, |_, window, cx| {
+                                            window.dispatch_event(
+                                                PlatformInput::KeyDown(KeyDownEvent {
+                                                    keystroke,
+                                                    is_held: false,
+                                                    prefer_character_input: false,
+                                                }),
+                                                cx,
+                                            );
+                                        });
+                                    }
+                                    Err(_) => eprintln!("cursio: bad keystroke {tail:?}"),
+                                },
+                                _ => {
+                                    #[cfg(feature = "offscreen")]
+                                    match crate::probe::centre(tail.trim()) {
+                                        Some((x, y)) => {
+                                            mouse_press_release(&target, cx, point(px(x), px(y)), 1, Modifiers::none()).await;
+                                        }
+                                        None => eprintln!("cursio: there is no control called {:?} in the bar", tail.trim()),
+                                    }
+                                    #[cfg(not(feature = "offscreen"))]
+                                    eprintln!("cursio: quick ctl needs the offscreen build: {tail}");
+                                }
+                            }
+                            // What was done is drawn, as a hand would see it.
+                            draw_now(&target, cx);
+                        }
+                        _ => eprintln!("cursio: unknown quick command `{what}`"),
+                    }
+                }
+                "quickshot" => {
+                    #[cfg(feature = "offscreen")]
+                    {
+                        let mut parts = rest.split_whitespace();
+                        let path = parts.next().unwrap_or("/tmp/cursio-quick.png").to_string();
+                        let backdrop = parts
+                            .next()
+                            .and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok())
+                            .unwrap_or(0xd7dae0);
+                        let whole = parts.next() == Some("all");
+                        match shell.read_with(cx, |shell, _| shell.quick_window()) {
+                            Ok(Some(target)) => {
+                                settle_for_picture(&target, cx).await;
+                                match target.update(cx, |_, window, _| window.render_to_image()) {
+                                    Ok(Ok(mut image)) => {
+                                        over_backdrop(&mut image, backdrop);
+                                        let image = if whole { image } else { crop_to_bar(image) };
+                                        if let Err(error) = image.save(&path) {
+                                            eprintln!("cursio: cannot write {path}: {error}");
+                                        }
+                                    }
+                                    _ => eprintln!("cursio: cannot render the bar"),
+                                }
+                            }
+                            _ => eprintln!("cursio: no bar to draw"),
+                        }
+                    }
+                    #[cfg(not(feature = "offscreen"))]
+                    eprintln!("cursio: quickshot needs the offscreen build: {rest}");
+                }
                 // The design gallery over the window (`gallery`), or put away (`gallery off`).
                 "gallery" => {
                     let on = rest.trim() != "off";
@@ -1353,6 +1453,36 @@ fn over_backdrop(image: &mut image::RgbaImage, backdrop: u32) {
         }
         pixel[3] = 255;
     }
+}
+
+/// The card of the quick-entry bar, and the list under it when it is open, with the room round them for the shadow: what a picture of the
+/// bar is of (the window is as tall as the card and the list can be together, and see-through where there is nothing).
+#[cfg(feature = "offscreen")]
+fn crop_to_bar(image: image::RgbaImage) -> image::RgbaImage {
+    let rect_of = |name: &str| {
+        crate::probe::all().lines().find_map(|line| {
+            let (label, numbers) = line.split_once(": ")?;
+            if label != name {
+                return None;
+            }
+            let parts: Vec<f32> = numbers.split_whitespace().filter_map(|part| part.parse().ok()).collect();
+            (parts.len() == 4).then(|| (parts[0], parts[1], parts[2], parts[3]))
+        })
+    };
+    let Some((x, y, w, h)) = rect_of("quick-entry-card") else {
+        return image;
+    };
+    let bottom = rect_of("quick-entry-list").map_or(y + h, |(_, list_y, _, list_h)| list_y + list_h);
+    let across = image.width() as f32 / (crate::quick_entry::WIDTH + 2.0 * crate::quick_entry::MARGIN) as f32;
+    let room = crate::quick_entry::MARGIN as f32;
+    let left = ((x - room) * across).max(0.0) as u32;
+    let top = ((y - room) * across).max(0.0) as u32;
+    let right = (((x + w + room) * across) as u32).min(image.width());
+    let end = (((bottom + room) * across) as u32).min(image.height());
+    if right <= left || end <= top {
+        return image;
+    }
+    image::imageops::crop_imm(&image, left, top, right - left, end - top).to_image()
 }
 
 /// Draws a few frames, one after another, as a window that is looked at does
