@@ -549,6 +549,161 @@ pub fn card(facts: &Facts, now: u64) -> Vec<Row> {
     rows
 }
 
+// ---- the programs of a tab ----------------------------------------------------------------------------------------
+
+/// How many rows of programs a card shows before it counts the others.
+pub const PROGRAMS_SHOWN: usize = 8;
+/// The most characters of a folder that a row keeps: a longer path loses its middle and keeps the name of the folder it ends in.
+const PROGRAM_FOLDER: usize = 34;
+
+/// An agent that runs in a pane, as the window has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentLine {
+    /// What it is called: `Claude Code`, or the name its tab was given (`builder`).
+    pub name: String,
+    /// How it says it is, as its tab takes it; none is an agent that has said nothing, and a row has no word for that.
+    pub state: Option<AgentState>,
+}
+
+/// What the window has of one pane, for the list of programs in the card of a tab: the panes of the tab in the order they lie, and
+/// after them the panes those began that are in other tabs. `M` is the mark the window draws for the pane (a picture and a colour):
+/// it goes to the row and is never read here, so that this file keeps no window in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PaneLine<M> {
+    pub pane: u32,
+    pub mark: M,
+    /// The program in front, as a person calls it (`python3 dash.py` is `dash.py`); none when nothing is known of it yet.
+    pub program: Option<String>,
+    /// Set when an agent runs in the pane.
+    pub agent: Option<AgentLine>,
+    /// Where the program works: the whole path.
+    pub folder: Option<String>,
+    /// How the program ended, once it has.
+    pub exited: Option<i32>,
+    /// The pane that began this one (`cursio agent start`).
+    pub parent: Option<u32>,
+}
+
+/// One row of the list of programs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProgramRow<M> {
+    pub pane: u32,
+    pub mark: M,
+    /// What it is called: an agent by its name, any other program as it was started.
+    pub name: String,
+    /// Where it works, from the home folder (`~/new/agent-fleet`).
+    pub folder: Option<String>,
+    /// How it stands. An agent says it in its own word (`Working`, `Needs you`, `Done`, `Failed`), and any other program only once it
+    /// has ended: `Done` after 0, `Failed (exit 3)` after any other code. A program that runs has none: nobody has told what it is at.
+    pub word: Option<String>,
+    pub tone: Tone,
+    /// Another pane began it, and that one has a row above it.
+    pub kid: bool,
+}
+
+/// Whether a pane has a row: its program ended, an agent runs in it, or the program in front is no shell. A shell at its prompt is
+/// the pane's own business, and a row for it would say nothing a tab does not.
+pub fn is_listed(program: Option<&str>, agent: bool, exited: Option<i32>) -> bool {
+    exited.is_some() || agent || program.is_some_and(|name| !name.trim().is_empty() && !crate::procinfo::is_shell(name))
+}
+
+/// The list of programs of a tab, with the folders from the home of this computer. See `programs_at`.
+pub fn programs<M: Clone>(lines: &[PaneLine<M>]) -> Vec<ProgramRow<M>> {
+    programs_at(lines, crate::procinfo::home().as_deref())
+}
+
+/// The rows of the card's list of programs, from the panes of a tab in the order they lie and then the panes they began: each pane that
+/// has a row in turn, and right after it the panes it began, one level whatever the depth (as the Sessions panel stands a family: the
+/// head is the farthest pane above that has a row, and the others stand under it in the order they came). A pane that began panes but
+/// has no row of its own (a shell at its prompt) leaves them to stand as any other. A tab with fewer than two rows has no list: what
+/// one program says of itself is in the line of how the tab stands, and a list of one would say it twice.
+pub fn programs_at<M: Clone>(lines: &[PaneLine<M>], home: Option<&Path>) -> Vec<ProgramRow<M>> {
+    let listed: Vec<bool> = lines.iter().map(|line| is_listed(line.program.as_deref(), line.agent.is_some(), line.exited)).collect();
+    let place = |pane: u32| lines.iter().position(|line| line.pane == pane);
+    // The farthest pane above each one that has a row. A ring of panes that each began the one before is walked once.
+    let heads: Vec<Option<usize>> = lines
+        .iter()
+        .enumerate()
+        .map(|(at, line)| {
+            let (mut found, mut next) = (None, line.parent);
+            for _ in 0..lines.len() {
+                let Some(above) = next.and_then(place).filter(|above| *above != at) else { break };
+                if listed[above] {
+                    found = Some(above);
+                }
+                next = lines[above].parent;
+            }
+            found
+        })
+        .collect();
+    let mut order: Vec<(usize, bool)> = Vec::new();
+    for at in (0..lines.len()).filter(|at| listed[*at] && heads[*at].is_none()) {
+        order.push((at, false));
+        order.extend((0..lines.len()).filter(|kid| listed[*kid] && heads[*kid] == Some(at)).map(|kid| (kid, true)));
+    }
+    // What stands under a ring of heads is under none of them: each of those is put where it came.
+    let left: Vec<usize> = (0..lines.len()).filter(|at| listed[*at] && !order.iter().any(|(done, _)| done == at)).collect();
+    order.extend(left.into_iter().map(|at| (at, false)));
+    if order.len() < 2 {
+        return Vec::new();
+    }
+    order.into_iter().map(|(at, kid)| row_of(&lines[at], kid, home)).collect()
+}
+
+fn row_of<M: Clone>(line: &PaneLine<M>, kid: bool, home: Option<&Path>) -> ProgramRow<M> {
+    let called = line.program.as_deref().map(str::trim).filter(|name| !name.is_empty());
+    let name = line.agent.as_ref().map(|agent| agent.name.as_str()).filter(|name| !name.trim().is_empty()).or(called).unwrap_or("Terminal");
+    let (word, tone) = match (line.exited, line.agent.as_ref().and_then(|agent| agent.state)) {
+        (Some(0), _) => (Some(crate::activity::state_word(Some(AgentState::Done)).to_string()), Tone::Calm),
+        (Some(code), _) => (Some(format!("{} (exit {code})", crate::activity::state_word(Some(AgentState::Error)))), Tone::Failing),
+        (None, Some(state)) => {
+            let tone = match state {
+                AgentState::Waiting => Tone::Waiting,
+                AgentState::Error => Tone::Failing,
+                AgentState::Working | AgentState::Done => Tone::Calm,
+            };
+            (Some(crate::activity::state_word(Some(state)).to_string()), tone)
+        }
+        (None, None) => (None, Tone::Calm),
+    };
+    let folder = line.folder.as_deref().map(str::trim).filter(|folder| !folder.is_empty());
+    ProgramRow {
+        pane: line.pane,
+        mark: line.mark.clone(),
+        name: name.to_string(),
+        folder: folder.map(|folder| crate::activity::cut_path(&from_home(folder, home), PROGRAM_FOLDER)),
+        word,
+        tone,
+        kid,
+    }
+}
+
+/// A path as a person writes it from home: `/Users/me/new/app` is `~/new/app` and home itself `~`; a path elsewhere is as it is.
+fn from_home(path: &str, home: Option<&Path>) -> String {
+    match home.and_then(|home| Path::new(path).strip_prefix(home).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.to_string(),
+    }
+}
+
+/// The rows a card shows, and how many it leaves for the line that counts them (`+ 3 more`).
+pub fn cut_programs<M>(rows: &[ProgramRow<M>]) -> (&[ProgramRow<M>], usize) {
+    let shown = rows.len().min(PROGRAMS_SHOWN);
+    (&rows[..shown], rows.len() - shown)
+}
+
+/// The rows as a script reads them, one line each: the name, the folder when there is one, and after a colon the word when there is one.
+pub fn programs_plain<M>(rows: &[ProgramRow<M>]) -> Vec<String> {
+    rows.iter()
+        .map(|row| {
+            let folder = row.folder.as_deref().map(|folder| format!(" {folder}")).unwrap_or_default();
+            let word = row.word.as_deref().map(|word| format!(": {word}")).unwrap_or_default();
+            format!("{}{}{folder}{word}", if row.kid { "> " } else { "" }, row.name)
+        })
+        .collect()
+}
+
 // ---- the last message ---------------------------------------------------------------------------------------------
 
 /// The most characters kept of a last message: a line holds what fits and a card a little more.
@@ -1324,5 +1479,170 @@ mod tests {
         assert_eq!(ago(100 + 3 * 3600, 100), "3h");
         assert_eq!(ago(100 + 2 * 86400, 100), "2d");
         assert_eq!(ago(10, 100), "now", "a time in the future is now, not a wrap-around");
+    }
+
+    // ---- the programs of a tab ----
+
+    fn program(pane: u32, name: &str) -> PaneLine<u32> {
+        PaneLine { pane, mark: pane, program: Some(name.to_string()), agent: None, folder: None, exited: None, parent: None }
+    }
+
+    fn agent(pane: u32, name: &str, state: Option<AgentState>) -> PaneLine<u32> {
+        PaneLine { agent: Some(AgentLine { name: name.to_string(), state }), ..program(pane, "claude") }
+    }
+
+    fn rows(lines: &[PaneLine<u32>]) -> Vec<ProgramRow<u32>> {
+        programs_at(lines, Some(Path::new("/Users/me")))
+    }
+
+    fn names(rows: &[ProgramRow<u32>]) -> Vec<(&str, bool)> {
+        rows.iter().map(|row| (row.name.as_str(), row.kid)).collect()
+    }
+
+    #[test]
+    fn a_tab_with_one_program_or_one_agent_has_no_list_because_the_line_of_how_it_stands_says_it() {
+        assert!(rows(&[]).is_empty());
+        assert!(rows(&[program(1, "vim")]).is_empty());
+        assert!(rows(&[agent(1, "Claude Code", Some(AgentState::Working))]).is_empty());
+        // The shell beside it has no row, so it is still one.
+        assert!(rows(&[program(1, "zsh"), program(2, "vim")]).is_empty());
+        // Two have a list.
+        assert_eq!(rows(&[program(1, "vim"), program(2, "htop")]).len(), 2);
+    }
+
+    #[test]
+    fn the_panes_stand_in_the_order_they_lie_under_the_name_a_person_calls_their_program() {
+        let found = rows(&[
+            PaneLine { folder: Some("/Users/me/new/agent-fleet".to_string()), ..program(7, "Python") },
+            agent(3, "Claude Code", Some(AgentState::Working)),
+            program(5, "node"),
+        ]);
+        assert_eq!(names(&found), [("Python", false), ("Claude Code", false), ("node", false)]);
+        assert_eq!(found.iter().map(|row| row.pane).collect::<Vec<_>>(), [7, 3, 5], "a row names its pane, and the mark it was given goes with it");
+        assert_eq!(found.iter().map(|row| row.mark).collect::<Vec<_>>(), [7, 3, 5]);
+    }
+
+    #[test]
+    fn a_shell_at_its_prompt_has_no_row_and_one_that_ended_has() {
+        let shell = |pane, name: &str| PaneLine { program: Some(name.to_string()), ..program(pane, "x") };
+        let found = rows(&[shell(1, "zsh"), shell(2, "-bash"), shell(3, "fish"), program(4, "vim"), PaneLine { program: None, ..program(5, "x") }, program(6, "htop")]);
+        assert_eq!(names(&found), [("vim", false), ("htop", false)]);
+        // A shell that died at once has something to say, and the pane stays for it.
+        let died = PaneLine { exited: Some(1), ..shell(2, "zsh") };
+        let found = rows(&[died, program(4, "vim")]);
+        assert_eq!(names(&found), [("zsh", false), ("vim", false)]);
+        assert_eq!(found[0].word.as_deref(), Some("Failed (exit 1)"));
+    }
+
+    #[test]
+    fn a_program_that_runs_has_no_word_and_one_that_ended_says_done_or_how_it_failed() {
+        let found = rows(&[
+            program(1, "dashboard.py"),
+            PaneLine { exited: Some(0), ..program(2, "build") },
+            PaneLine { exited: Some(3), ..program(3, "deploy") },
+            PaneLine { exited: Some(130), ..program(4, "tests") },
+        ]);
+        let words: Vec<_> = found.iter().map(|row| (row.word.as_deref(), row.tone)).collect();
+        assert_eq!(
+            words,
+            [(None, Tone::Calm), (Some("Done"), Tone::Calm), (Some("Failed (exit 3)"), Tone::Failing), (Some("Failed (exit 130)"), Tone::Failing)]
+        );
+    }
+
+    #[test]
+    fn an_agent_says_its_own_word_in_the_colour_every_list_has_for_it() {
+        let found = rows(&[
+            agent(1, "Claude Code", Some(AgentState::Working)),
+            agent(2, "Codex", Some(AgentState::Waiting)),
+            agent(3, "omp", Some(AgentState::Done)),
+            agent(4, "pi", Some(AgentState::Error)),
+            agent(5, "opencode", None),
+        ]);
+        let words: Vec<_> = found.iter().map(|row| (row.word.as_deref(), row.tone)).collect();
+        // What asks is `Needs you`, as every place says it; one that has said nothing has no word, as a program that runs has none.
+        assert_eq!(
+            words,
+            [(Some("Working"), Tone::Calm), (Some("Needs you"), Tone::Waiting), (Some("Done"), Tone::Calm), (Some("Failed"), Tone::Failing), (None, Tone::Calm)]
+        );
+        // An agent whose program ended is told by how the program ended.
+        let ended = PaneLine { exited: Some(2), ..agent(6, "Claude Code", Some(AgentState::Working)) };
+        assert_eq!(rows(&[ended, program(7, "vim")])[0].word.as_deref(), Some("Failed (exit 2)"));
+    }
+
+    #[test]
+    fn the_folder_is_written_from_home_and_a_long_one_keeps_the_folder_it_ends_in() {
+        let at = |folder: &str| {
+            let found = rows(&[PaneLine { folder: Some(folder.to_string()), ..program(1, "vim") }, program(2, "htop")]);
+            found[0].folder.clone()
+        };
+        assert_eq!(at("/Users/me/new/agent-fleet/agents/atlas").as_deref(), Some("~/new/agent-fleet/agents/atlas"));
+        assert_eq!(at("/Users/me").as_deref(), Some("~"));
+        // Another folder that starts with the same letters is not home.
+        assert_eq!(at("/Users/mercury/app").as_deref(), Some("/Users/mercury/app"));
+        assert_eq!(at("/srv/app").as_deref(), Some("/srv/app"));
+        let long = at("/Users/me/new/agent-fleet/agents/some/very/deep/folder/atlas").unwrap();
+        assert!(long.chars().count() <= PROGRAM_FOLDER && long.ends_with("/atlas") && long.starts_with("~/"), "{long}");
+        // No home to write it from leaves it whole, and a blank folder is none.
+        assert_eq!(programs_at(&[PaneLine { folder: Some("/Users/me/app".to_string()), ..program(1, "vim") }, program(2, "htop")], None)[0].folder.as_deref(), Some("/Users/me/app"));
+        assert_eq!(at("  "), None);
+    }
+
+    #[test]
+    fn the_panes_a_pane_began_stand_right_after_it_one_level_whatever_the_depth() {
+        let child = |pane, parent, name: &str| PaneLine { parent: Some(parent), ..program(pane, name) };
+        // 1 began 3, and 3 began 4; 2 is another program of the tab, laid between them.
+        let found = rows(&[program(1, "Python"), program(2, "vim"), child(3, 1, "atlas"), child(4, 3, "nova")]);
+        assert_eq!(names(&found), [("Python", false), ("atlas", true), ("nova", true), ("vim", false)]);
+        // Two heads, each with its own, in the order of the heads.
+        let found = rows(&[program(1, "a"), program(2, "b"), child(3, 2, "b1"), child(4, 1, "a1"), child(5, 2, "b2")]);
+        assert_eq!(names(&found), [("a", false), ("a1", true), ("b", false), ("b1", true), ("b2", true)]);
+    }
+
+    #[test]
+    fn a_pane_whose_beginner_has_no_row_or_is_not_in_the_list_stands_as_any_other() {
+        let child = |pane, parent, name: &str| PaneLine { parent: Some(parent), ..program(pane, name) };
+        // Begun from a shell at its prompt, or from a pane that is in no list of this card: no row to stand under.
+        let found = rows(&[program(1, "zsh"), child(2, 1, "atlas"), child(3, 99, "nova")]);
+        assert_eq!(names(&found), [("atlas", false), ("nova", false)]);
+        // A pane two above, with a row, takes it when the one between has none.
+        let found = rows(&[program(1, "Python"), program(2, "zsh"), child(3, 1, "x"), child(4, 2, "atlas")]);
+        assert_eq!(names(&found), [("Python", false), ("x", true), ("atlas", false)]);
+    }
+
+    #[test]
+    fn panes_that_each_began_the_other_are_all_listed_once() {
+        let child = |pane, parent, name: &str| PaneLine { parent: Some(parent), ..program(pane, name) };
+        let found = rows(&[child(1, 2, "a"), child(2, 1, "b"), child(3, 1, "c"), program(4, "d")]);
+        let mut seen = found.iter().map(|row| row.pane).collect::<Vec<_>>();
+        seen.sort_unstable();
+        assert_eq!(seen, [1, 2, 3, 4]);
+        // A pane that began itself is no head of itself.
+        let found = rows(&[child(1, 1, "a"), program(2, "b")]);
+        assert_eq!(names(&found), [("a", false), ("b", false)]);
+    }
+
+    #[test]
+    fn a_card_shows_eight_rows_and_counts_the_rest() {
+        let many = |count: u32| rows(&(1..=count).map(|pane| program(pane, "vim")).collect::<Vec<_>>());
+        assert_eq!(cut_programs(&many(8)).0.len(), 8);
+        assert_eq!(cut_programs(&many(8)).1, 0);
+        let eleven = many(11);
+        let (shown, more) = cut_programs(&eleven);
+        assert_eq!((shown.len(), more), (8, 3));
+        assert_eq!(shown.last().map(|row| row.pane), Some(8));
+        assert_eq!((cut_programs(&many(0)).0.len(), cut_programs(&many(0)).1), (0, 0));
+    }
+
+    #[test]
+    fn the_rows_are_read_by_a_script_one_line_each() {
+        let found = rows(&[
+            PaneLine { folder: Some("/Users/me/new/agent-fleet".to_string()), ..program(1, "Python") },
+            PaneLine { parent: Some(1), exited: Some(0), folder: Some("/Users/me/new/agent-fleet/agents/atlas".to_string()), ..program(2, "atlas") },
+            PaneLine { parent: Some(1), ..agent(3, "Claude Code", Some(AgentState::Waiting)) },
+        ]);
+        assert_eq!(
+            programs_plain(&found),
+            ["Python ~/new/agent-fleet", "> atlas ~/new/agent-fleet/agents/atlas: Done", "> Claude Code: Needs you"]
+        );
     }
 }
