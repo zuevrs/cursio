@@ -32,6 +32,16 @@ pub const MAX_PANELS: usize = 4;
 pub const MAX_FENCES: usize = 8;
 /// Maximum number of settings a single plugin may declare in `plugin.toml`.
 pub const MAX_SETTINGS: usize = 16;
+/// Maximum number of MCP tools a single plugin may declare in `[[tools]]` of `plugin.toml`.
+pub const MAX_TOOLS: usize = 16;
+/// Maximum number of CLI subcommands a single plugin may declare in `[[cli]]` of `plugin.toml`.
+pub const MAX_CLI_COMMANDS: usize = 16;
+/// Maximum serialized size in bytes of a tool's `input_schema` (16 KiB).
+pub const MAX_TOOL_SCHEMA_BYTES: usize = 16 * 1024;
+/// Default timeout in milliseconds for a plugin tool call (`5000`).
+pub const DEFAULT_TOOL_TIMEOUT_MS: u64 = 5_000;
+/// Maximum timeout in milliseconds a plugin tool may declare (`30000`).
+pub const MAX_TOOL_TIMEOUT_MS: u64 = 30_000;
 
 /// Known server event names that a plugin may subscribe to in its `init` reply.
 pub const KNOWN_EVENTS: &[&str] = &[
@@ -322,9 +332,83 @@ pub struct PluginSettingSummary {
     pub description: Option<String>,
 }
 
+/// Default JSON schema for a plugin tool when `input_schema` is omitted.
+pub fn default_tool_schema() -> Value {
+    serde_json::json!({ "type": "object", "properties": {} })
+}
+
+/// Default timeout in milliseconds for a plugin tool (`5000`).
+pub fn default_tool_timeout_ms() -> u64 {
+    DEFAULT_TOOL_TIMEOUT_MS
+}
+
+fn deserialize_tool_schema<'de, D>(deserializer: D) -> Result<Value, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Value::deserialize(deserializer)?;
+    match raw {
+        Value::String(s) => {
+            if s.len() > MAX_TOOL_SCHEMA_BYTES {
+                return Err(serde::de::Error::custom(format!(
+                    "input_schema exceeds maximum size of {MAX_TOOL_SCHEMA_BYTES} bytes (16 KiB)"
+                )));
+            }
+            let parsed: Value = serde_json::from_str(&s).map_err(|err| {
+                serde::de::Error::custom(format!("input_schema is not valid JSON: {err}"))
+            })?;
+            if !parsed.is_object() {
+                return Err(serde::de::Error::custom(
+                    "input_schema JSON string must decode to a JSON object",
+                ));
+            }
+            Ok(parsed)
+        }
+        Value::Object(_) => Ok(raw),
+        _ => Err(serde::de::Error::custom(
+            "input_schema must be a TOML table or a JSON object string",
+        )),
+    }
+}
+
+fn deserialize_opt_string<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+/// One MCP tool declared in `[[tools]]` of `plugin.toml`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PluginToolSpec {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default = "default_tool_schema", deserialize_with = "deserialize_tool_schema")]
+    pub input_schema: Value,
+    #[serde(default)]
+    pub readonly: bool,
+    #[serde(default = "default_tool_timeout_ms")]
+    pub timeout_ms: u64,
+}
+
+pub type ManifestTool = PluginToolSpec;
+
+/// One CLI command declared in `[[cli]]` of `plugin.toml`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginCliSpec {
+    pub name: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default, deserialize_with = "deserialize_opt_string", skip_serializing_if = "String::is_empty")]
+    pub usage: String,
+}
+
+pub type ManifestCli = PluginCliSpec;
+
 /// Parsed and validated `plugin.toml` manifest.
 ///
-/// Unknown tables (`[[tools]]`, `[[cli]]`, `[[pane_actions]]`, `[[composer_actions]]`, `[[openers]]`, etc.)
+/// Unknown tables (`[[pane_actions]]`, `[[composer_actions]]`, `[[openers]]`, etc.)
 /// are recorded in `unknown` and ignored so an older Cursio never refuses a newer manifest.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PluginManifest {
@@ -351,6 +435,10 @@ pub struct PluginManifest {
     /// Names of unknown top-level keys or tables in `plugin.toml` that were ignored.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unknown: Vec<String>,
+    #[serde(default)]
+    pub tools: Vec<PluginToolSpec>,
+    #[serde(default)]
+    pub cli: Vec<PluginCliSpec>,
 }
 
 fn default_protocol() -> u32 {
@@ -434,6 +522,140 @@ fn default_true() -> bool {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OkReply {
     pub ok: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+fn deserialize_bool_or_null<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<bool>::deserialize(deserializer)?.unwrap_or(false))
+}
+
+fn default_mcp_caller() -> String {
+    "mcp".to_string()
+}
+
+fn default_cli_caller() -> String {
+    "cli".to_string()
+}
+
+fn default_text_kind() -> String {
+    "text".to_string()
+}
+
+/// `tool` request parameters sent from host to plugin (`{ name, arguments, caller: "mcp" }`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ToolCallParams {
+    pub name: String,
+    #[serde(default = "empty_object")]
+    pub arguments: Value,
+    #[serde(default = "default_mcp_caller")]
+    pub caller: String,
+}
+
+/// One content block in a plugin tool result (`{ type: "text", text }`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolContentBlock {
+    #[serde(rename = "type", default = "default_text_kind")]
+    pub kind: String,
+    #[serde(default)]
+    pub text: String,
+}
+
+impl ToolContentBlock {
+    pub fn text(text: impl Into<String>) -> Self {
+        ToolContentBlock {
+            kind: "text".to_string(),
+            text: text.into(),
+        }
+    }
+}
+
+/// `tool` response returned by the plugin (`{ content: [{ type: "text", text }], is_error? }`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolCallResult {
+    #[serde(default)]
+    pub content: Vec<ToolContentBlock>,
+    #[serde(
+        default,
+        skip_serializing_if = "is_false",
+        alias = "isError",
+        deserialize_with = "deserialize_bool_or_null"
+    )]
+    pub is_error: bool,
+}
+
+impl ToolCallResult {
+    pub fn text(text: impl Into<String>, is_error: bool) -> Self {
+        ToolCallResult {
+            content: vec![ToolContentBlock::text(text)],
+            is_error,
+        }
+    }
+
+    /// Cuts the combined text of `content` if it exceeds `max_bytes` (256 KiB) and appends a truncation note.
+    pub fn truncate_to(&mut self, max_bytes: usize) -> bool {
+        const NOTE: &str = "\n... (truncated: tool result exceeded 256 KiB)";
+        let total: usize = self.content.iter().map(|b| b.text.len()).sum();
+        if total <= max_bytes {
+            return false;
+        }
+        let budget = max_bytes.saturating_sub(NOTE.len());
+        let mut remaining = budget;
+        let mut kept = Vec::new();
+        for mut block in std::mem::take(&mut self.content) {
+            if remaining == 0 {
+                break;
+            }
+            if block.text.len() <= remaining {
+                remaining -= block.text.len();
+                kept.push(block);
+            } else {
+                let mut cut = remaining;
+                while cut > 0 && !block.text.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                block.text.truncate(cut);
+                block.text.push_str(NOTE);
+                kept.push(block);
+                break;
+            }
+        }
+        if kept.is_empty() {
+            kept.push(ToolContentBlock::text(NOTE.trim_start_matches('\n')));
+        } else if let Some(last) = kept.last_mut()
+            && !last.text.ends_with(NOTE)
+        {
+            last.text.push_str(NOTE);
+        }
+        self.content = kept;
+        true
+    }
+}
+
+/// `cli` request parameters sent from host to plugin (`{ name, args: [..], caller: "cli" }`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CliCallParams {
+    pub name: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default = "default_cli_caller")]
+    pub caller: String,
+}
+
+/// `cli` response returned by the plugin (`{ stdout, stderr?, code }`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CliCallResult {
+    #[serde(default)]
+    pub stdout: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stderr: Option<String>,
+    #[serde(default)]
+    pub code: i32,
 }
 
 /// `event` notification payload sent from host to plugin for subscribed events.
@@ -961,6 +1183,20 @@ pub struct PluginSummary {
     pub pid: Option<u32>,
     #[serde(default)]
     pub failures: u32,
+}
+
+/// Active MCP tool exported by a `Running` plugin (`plugin_<id>_<name>`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginListedTool {
+    pub plugin_id: String,
+    pub tool_name: String,
+    pub mcp_name: String,
+    pub description: String,
+    pub input_schema: Value,
+    #[serde(default)]
+    pub readonly: bool,
+    #[serde(default = "default_tool_timeout_ms")]
+    pub timeout_ms: u64,
 }
 
 /// What `agents.explain` answers with (`agents.roster` answers with a JSON list of agent panes that the server builds as it is asked).

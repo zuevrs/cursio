@@ -1168,6 +1168,103 @@ impl Serialize for Node {
 
 // ---- Plugin trait and host call context (`Ctx`) -----------------------------------------------
 
+// ---- Agent tools (`[[tools]]`) and CLI subcommands (`[[cli]]`) (`plugins_5_agent_tools`) -----
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+fn default_text_kind() -> String {
+    "text".to_string()
+}
+
+/// One text block inside a [`ToolResult`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolContent {
+    #[serde(rename = "type", default = "default_text_kind")]
+    pub kind: String,
+    pub text: String,
+}
+
+impl ToolContent {
+    /// Creates a plain-text tool result block.
+    pub fn text(text: impl Into<String>) -> Self {
+        Self { kind: "text".to_string(), text: text.into() }
+    }
+}
+
+/// Result returned by [`Plugin::tool`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolResult {
+    /// Content blocks returned to the MCP caller.
+    #[serde(default)]
+    pub content: Vec<ToolContent>,
+    /// True when the tool completed with a domain error.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_error: bool,
+}
+
+impl ToolResult {
+    /// Creates a successful tool result with a single text block.
+    pub fn text(text: impl Into<String>) -> Self {
+        Self { content: vec![ToolContent::text(text)], is_error: false }
+    }
+
+    /// Creates a successful tool result by serializing `value` as pretty JSON text.
+    pub fn json(value: impl Serialize) -> Result<Self, Error> {
+        let text = serde_json::to_string_pretty(&value)?;
+        Ok(Self::text(text))
+    }
+
+    /// Creates an error tool result (`is_error = true`) with a single text message.
+    pub fn error(text: impl Into<String>) -> Self {
+        Self { content: vec![ToolContent::text(text)], is_error: true }
+    }
+}
+
+/// Parameters of a `tool` request from the host (`[[tools]]`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ToolCall {
+    pub name: String,
+    #[serde(default)]
+    pub arguments: Value,
+    #[serde(default)]
+    pub caller: String,
+}
+
+/// Result returned by [`Plugin::cli`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CliResult {
+    #[serde(default)]
+    pub stdout: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stderr: Option<String>,
+    #[serde(default)]
+    pub code: i32,
+}
+
+impl CliResult {
+    /// Creates a successful CLI result (`code = 0`) with `stdout`.
+    pub fn ok(stdout: impl Into<String>) -> Self {
+        Self { stdout: stdout.into(), stderr: None, code: 0 }
+    }
+
+    /// Creates a failed CLI result with an exit `code` and `stderr` message.
+    pub fn err(code: i32, stderr: impl Into<String>) -> Self {
+        Self { stdout: String::new(), stderr: Some(stderr.into()), code }
+    }
+}
+
+/// Parameters of a `cli` request from the host (`[[cli]]`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CliCall {
+    pub name: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub caller: String,
+}
+
 /// Trait implemented by a Cursio plugin.
 ///
 /// Pass an instance to [`run`] in `fn main()` (or to [`serve`] in unit tests).
@@ -1187,7 +1284,15 @@ pub trait Plugin {
     /// Called just before the host stops the plugin cleanly.
     fn shutdown(&mut self, _ctx: &mut Ctx) {}
 
-    // Note: `plugins_5_agent_tools` adds `tool` and `cli` handlers in a separate block here.
+    /// Called when an agent invokes one of the plugin's MCP tools (`[[tools]]`).
+    fn tool(&mut self, _ctx: &mut Ctx, name: &str, _args: Value) -> Result<ToolResult, Error> {
+        Err(Error::unknown_method(format!("unknown tool `{name}`")))
+    }
+
+    /// Called when the person or an agent runs `cursio plugin run <id> <name> [args...]` (`[[cli]]`).
+    fn cli(&mut self, _ctx: &mut Ctx, name: &str, _args: Vec<String>) -> Result<CliResult, Error> {
+        Err(Error::unknown_method(format!("unknown cli command `{name}`")))
+    }
 }
 
 /// Synchronous host-call client passed to [`Plugin`] callbacks.
@@ -1658,7 +1763,46 @@ pub fn serve<R: BufRead, W: Write>(
                 }
                 break;
             }
-            // Note: `plugins_5_agent_tools` dispatches `"tool"` and `"cli"` requests here.
+            "tool" => {
+                let id = req.id.unwrap_or(Value::from(1));
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    match serde_json::from_value::<ToolCall>(req.params) {
+                        Ok(call) => plugin.tool(&mut ctx, &call.name, call.arguments).and_then(|res| serde_json::to_value(res).map_err(Error::from)),
+                        Err(err) => Err(Error::from(err)),
+                    }
+                }));
+                let resp = match outcome {
+                    Ok(Ok(val)) => RpcResponse { id, result: Some(val), error: None },
+                    Ok(Err(err)) => RpcResponse { id, result: None, error: Some(err) },
+                    Err(payload) => {
+                        let msg = panic_message(payload);
+                        let err = Error::new("panic", format!("panic in tool: {msg}"));
+                        let _ = write_frame(ctx.writer, &RpcResponse { id, result: None, error: Some(err.clone()) });
+                        return Err(err);
+                    }
+                };
+                write_frame(ctx.writer, &resp)?;
+            }
+            "cli" => {
+                let id = req.id.unwrap_or(Value::from(1));
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    match serde_json::from_value::<CliCall>(req.params) {
+                        Ok(call) => plugin.cli(&mut ctx, &call.name, call.args).and_then(|res| serde_json::to_value(res).map_err(Error::from)),
+                        Err(err) => Err(Error::from(err)),
+                    }
+                }));
+                let resp = match outcome {
+                    Ok(Ok(val)) => RpcResponse { id, result: Some(val), error: None },
+                    Ok(Err(err)) => RpcResponse { id, result: None, error: Some(err) },
+                    Err(payload) => {
+                        let msg = panic_message(payload);
+                        let err = Error::new("panic", format!("panic in cli: {msg}"));
+                        let _ = write_frame(ctx.writer, &RpcResponse { id, result: None, error: Some(err.clone()) });
+                        return Err(err);
+                    }
+                };
+                write_frame(ctx.writer, &resp)?;
+            }
             other => {
                 if let Some(id) = req.id {
                     let resp = RpcResponse {

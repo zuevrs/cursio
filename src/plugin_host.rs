@@ -23,10 +23,27 @@
 //!   the plugin answers with `{ protocol: 1, commands, rail_chips, panels, events }` (what it adds and which
 //!   event names it wants).
 //! - `command` (`{ id, pane? }`, 2000 ms budget): runs a command declared by the plugin.
+//! - `tool` (`{ name, arguments, caller: "mcp" }`, per-tool `timeout_ms` budget up to 30000 ms, default 5000 ms):
+//!   runs a declared `[[tools]]` entry and answers with `{ content: [{ type: "text", text }], is_error? }`.
+//! - `cli` (`{ name, args: [..], caller: "cli" }`, 2000 ms `call_timeout` budget):
+//!   runs a declared `[[cli]]` subcommand (`cursio plugin run <id> <name> [args...]`) and answers with
+//!   `{ stdout, stderr?, code }`.
 //! - `shutdown` (`{}`): asks the plugin to exit cleanly before its process group is killed.
 //! - `event` (notification, `{ kind, pane?, ts, ... }`): sent for subscribed event kinds (`pane_started`,
 //!   `pane_exited`, `agent_state`, `subagent_wake`, `command_started`, `command_finished`, `cwd_changed`),
 //!   rate-limited to 20 events/s per plugin with 250 ms coalescing for bursts of `agent_state` on one pane.
+//!
+//! ### Tools and commands (`[[tools]]` and `[[cli]]`)
+//!
+//! - A plugin may declare up to 16 `[[tools]]` (`name` matching `[a-z][a-z0-9_]{0,39}`, `description`,
+//!   `input_schema` as a TOML table or JSON object string up to 16 KiB, `readonly = true|false`,
+//!   `timeout_ms` in `1..=30000` with default `5000`) and up to 16 `[[cli]]` commands (`name`, `summary`, `usage`).
+//! - A plugin cannot declare a tool whose name collides with a built-in MCP tool.
+//! - On MCP (`cursio mcp --plugins`), each tool of an enabled, `Running` plugin is offered as `plugin_<id>_<name>`
+//!   (with `-` in `<id>` turned into `_`). A tool call that exceeds `timeout_ms` returns `"<id> did not answer in time"`
+//!   and counts as a plugin failure when it times out twice in a row.
+//! - Both `tool` and `cli` requests/responses over the 256 KiB line limit are an error; a tool result over 256 KiB
+//!   is cut with a note. The plugin sees only `caller: "mcp"` or `"cli"`, never a pane ID or secret key.
 //!
 //! ## 3. Plugin -> Host Requests & Notifications
 //!
@@ -97,6 +114,8 @@ const KNOWN_TOP_KEYS: &[&str] = &[
     "fences",
     "settings",
     "plugin",
+    "tools",
+    "cli",
 ];
 
 // ---- Budgets ----------------------------------------------------------------
@@ -176,6 +195,39 @@ pub fn is_valid_plugin_id(id: &str) -> bool {
     bytes[1..]
         .iter()
         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-' || *b == b'_')
+}
+
+/// Validates a plugin tool name against `[a-z][a-z0-9_]{0,39}`.
+pub fn is_valid_tool_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes.len() > 40 {
+        return false;
+    }
+    if !bytes[0].is_ascii_lowercase() {
+        return false;
+    }
+    bytes[1..]
+        .iter()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_')
+}
+
+/// Validates a plugin CLI subcommand name against `[a-z][a-z0-9_-]{0,39}`.
+pub fn is_valid_cli_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes.len() > 40 {
+        return false;
+    }
+    if !bytes[0].is_ascii_lowercase() {
+        return false;
+    }
+    bytes[1..]
+        .iter()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'-')
+}
+
+/// Canonical MCP tool name for a plugin tool (`plugin_<id>_<name>`, with `-` in `<id>` turned into `_`).
+pub fn plugin_tool_name(plugin_id: &str, tool_name: &str) -> String {
+    format!("plugin_{}_{tool_name}", plugin_id.replace('-', "_"))
 }
 
 /// Validates that a relative executable path in `run[0]` contains no `..` traversal when it is a relative path.
@@ -452,6 +504,83 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
                     ));
                 }
             }
+        }
+    }
+
+    if manifest.tools.len() > MAX_TOOLS {
+        let line = line_of(raw, "[[tools]]");
+        return Err(format!(
+            "line {line}: plugin declares {} tools (at most {MAX_TOOLS} allowed)",
+            manifest.tools.len()
+        ));
+    }
+    let mut seen_tools = HashSet::new();
+    for tool in &manifest.tools {
+        if !is_valid_tool_name(&tool.name) {
+            let line = line_of(raw, &tool.name);
+            return Err(format!(
+                "line {line}: tool name `{}` must match [a-z][a-z0-9_]{{0,39}}",
+                tool.name
+            ));
+        }
+        if crate::mcp::is_builtin_tool_name(&tool.name)
+            || crate::mcp::is_builtin_tool_name(&plugin_tool_name(id, &tool.name))
+        {
+            let line = line_of(raw, &tool.name);
+            return Err(format!(
+                "line {line}: tool `{}` collides with a built-in tool",
+                tool.name
+            ));
+        }
+        if !seen_tools.insert(tool.name.as_str()) {
+            let line = line_of(raw, &tool.name);
+            return Err(format!("line {line}: duplicate tool name `{}`", tool.name));
+        }
+        if !tool.input_schema.is_object() {
+            let line = line_of(raw, &tool.name);
+            return Err(format!(
+                "line {line}: tool `{}` input_schema must be a JSON object",
+                tool.name
+            ));
+        }
+        let schema_bytes = serde_json::to_string(&tool.input_schema)
+            .map(|s| s.len())
+            .unwrap_or(MAX_TOOL_SCHEMA_BYTES + 1);
+        if schema_bytes > MAX_TOOL_SCHEMA_BYTES {
+            let line = line_of(raw, &tool.name);
+            return Err(format!(
+                "line {line}: tool `{}` input_schema is {schema_bytes} bytes (at most {MAX_TOOL_SCHEMA_BYTES} bytes allowed)",
+                tool.name
+            ));
+        }
+        if tool.timeout_ms == 0 || tool.timeout_ms > MAX_TOOL_TIMEOUT_MS {
+            let line = line_of(raw, &tool.name);
+            return Err(format!(
+                "line {line}: tool `{}` timeout_ms ({}) must be between 1 and {MAX_TOOL_TIMEOUT_MS}",
+                tool.name, tool.timeout_ms
+            ));
+        }
+    }
+
+    if manifest.cli.len() > MAX_CLI_COMMANDS {
+        let line = line_of(raw, "[[cli]]");
+        return Err(format!(
+            "line {line}: plugin declares {} cli commands (at most {MAX_CLI_COMMANDS} allowed)",
+            manifest.cli.len()
+        ));
+    }
+    let mut seen_cli = HashSet::new();
+    for cmd in &manifest.cli {
+        if !is_valid_cli_name(&cmd.name) {
+            let line = line_of(raw, "[[cli]]");
+            return Err(format!(
+                "line {line}: cli command name `{}` must match [a-z][a-z0-9_-]{{0,39}}",
+                cmd.name
+            ));
+        }
+        if !seen_cli.insert(cmd.name.as_str()) {
+            let line = line_of(raw, &cmd.name);
+            return Err(format!("line {line}: duplicate cli command name `{}`", cmd.name));
         }
     }
 
@@ -851,6 +980,16 @@ pub enum EngineEffect {
         build_argv: Option<Vec<String>>,
         run_argv: Vec<String>,
     },
+    /// Deliver the result of a `tool` request.
+    ToolDone {
+        req_token: u64,
+        result: Result<ToolCallResult, String>,
+    },
+    /// Deliver the result of a `cli` request.
+    CliDone {
+        req_token: u64,
+        result: Result<CliCallResult, String>,
+    },
 }
 
 /// Runtime slot for one discovered plugin inside `Engine`.
@@ -885,6 +1024,12 @@ pub struct PluginSlot {
     pub owned_panes: HashSet<u32>,
     pub last_build: Option<BuildStatus>,
     pub kv: BTreeMap<String, Value>,
+    /// `rpc_id -> (req_token, tool_name, deadline)`
+    pub pending_tools: BTreeMap<u64, (u64, String, Instant)>,
+    /// `rpc_id -> (req_token, cli_name, deadline)`
+    pub pending_cli: BTreeMap<u64, (u64, String, Instant)>,
+    pub tool_timeout_streak: u32,
+    pub clashing_tools: HashSet<String>,
 }
 
 impl PluginSlot {
@@ -922,6 +1067,10 @@ impl PluginSlot {
             owned_panes: HashSet::new(),
             last_build: None,
             kv: BTreeMap::new(),
+            pending_tools: BTreeMap::new(),
+            pending_cli: BTreeMap::new(),
+            tool_timeout_streak: 0,
+            clashing_tools: HashSet::new(),
         }
     }
 
@@ -1132,8 +1281,51 @@ impl Engine {
             }
         }
 
+        self.recompute_tool_clashes(&mut effects);
         effects.push(EngineEffect::BroadcastPlugins);
         effects
+    }
+
+    fn recompute_tool_clashes(&mut self, effects: &mut Vec<EngineEffect>) {
+        let mut seen_mcp: BTreeMap<String, (String, String)> = BTreeMap::new();
+        let ids: Vec<String> = self.slots.keys().cloned().collect();
+        for id in ids {
+            let Some(slot) = self.slots.get_mut(&id) else {
+                continue;
+            };
+            slot.clashing_tools.clear();
+            if !slot.enabled || !slot.approved {
+                continue;
+            }
+            let Ok(manifest) = &slot.manifest else {
+                continue;
+            };
+            let tool_names: Vec<String> = manifest.tools.iter().map(|t| t.name.clone()).collect();
+            for tool_name in tool_names {
+                let mcp_name = plugin_tool_name(&id, &tool_name);
+                if let Some((first_id, first_tool)) = seen_mcp.get(&mcp_name).cloned() {
+                    if let Some(s) = self.slots.get_mut(&id) {
+                        s.clashing_tools.insert(tool_name.clone());
+                    }
+                    if let Some(first_slot) = self.slots.get_mut(&first_id) {
+                        first_slot.clashing_tools.insert(first_tool.clone());
+                    }
+                    let msg = format!(
+                        "[host] tool clash on `{mcp_name}`: refused `{id}:{tool_name}` and `{first_id}:{first_tool}`"
+                    );
+                    effects.push(EngineEffect::Log {
+                        id: id.clone(),
+                        line: msg.clone(),
+                    });
+                    effects.push(EngineEffect::Log {
+                        id: first_id,
+                        line: msg,
+                    });
+                } else {
+                    seen_mcp.insert(mcp_name, (id.clone(), tool_name));
+                }
+            }
+        }
     }
 
     fn stop_slot(slot: &mut PluginSlot, effects: &mut Vec<EngineEffect>) {
@@ -1153,9 +1345,24 @@ impl Engine {
         }
         slot.init_deadline = None;
         slot.rail_chips.clear();
+        slot.tool_timeout_streak = 0;
         let pending = std::mem::take(&mut slot.pending_commands);
         for (_, (req_token, _, _)) in pending {
             effects.push(EngineEffect::CommandDone {
+                req_token,
+                result: Err("plugin stopped".to_string()),
+            });
+        }
+        let pending_tools = std::mem::take(&mut slot.pending_tools);
+        for (_, (req_token, _, _)) in pending_tools {
+            effects.push(EngineEffect::ToolDone {
+                req_token,
+                result: Err("plugin stopped".to_string()),
+            });
+        }
+        let pending_cli = std::mem::take(&mut slot.pending_cli);
+        for (_, (req_token, _, _)) in pending_cli {
+            effects.push(EngineEffect::CliDone {
                 req_token,
                 result: Err("plugin stopped".to_string()),
             });
@@ -1328,6 +1535,7 @@ impl Engine {
             lb.state = Some("not built".into());
         }
         self.start_slot(id, now, &mut effects);
+        self.recompute_tool_clashes(&mut effects);
         effects.push(EngineEffect::BroadcastPlugins);
         Ok(effects)
     }
@@ -1362,6 +1570,194 @@ impl Engine {
             },
         ))
         .to_line();
+        Ok(vec![EngineEffect::SendLine {
+            id: id.to_string(),
+            run_id,
+            line,
+        }])
+    }
+
+    /// Returns all non-clashing MCP tools declared by enabled, approved, `Running` plugins.
+    pub fn list_tools(&self) -> Vec<PluginListedTool> {
+        let mut out = Vec::new();
+        for slot in self.slots.values() {
+            if !slot.enabled || !slot.approved || slot.status != PluginStatus::Running {
+                continue;
+            }
+            let Ok(m) = &slot.manifest else {
+                continue;
+            };
+            for tool in &m.tools {
+                if slot.clashing_tools.contains(&tool.name) {
+                    continue;
+                }
+                out.push(PluginListedTool {
+                    plugin_id: slot.id.clone(),
+                    tool_name: tool.name.clone(),
+                    mcp_name: plugin_tool_name(&slot.id, &tool.name),
+                    description: tool.description.clone(),
+                    input_schema: tool.input_schema.clone(),
+                    readonly: tool.readonly,
+                    timeout_ms: tool.timeout_ms,
+                });
+            }
+        }
+        out
+    }
+
+    fn resolve_mcp_tool(&self, id: &str, tool_name: &str) -> (String, String) {
+        if !id.is_empty() {
+            return (id.to_string(), tool_name.to_string());
+        }
+        if let Some(rest) = tool_name.strip_prefix("plugin_") {
+            for slot in self.slots.values() {
+                if let Ok(m) = &slot.manifest {
+                    for t in &m.tools {
+                        if plugin_tool_name(&slot.id, &t.name) == tool_name {
+                            return (slot.id.clone(), t.name.clone());
+                        }
+                    }
+                }
+            }
+            let mut by_len: Vec<&String> = self.slots.keys().collect();
+            by_len.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+            for pid in by_len {
+                let prefix = format!("{}_", pid.replace('-', "_"));
+                if let Some(suffix) = rest.strip_prefix(&prefix)
+                    && !suffix.is_empty()
+                {
+                    return (pid.clone(), suffix.to_string());
+                }
+            }
+            if let Some((cand_id, suffix)) = rest.split_once('_') {
+                return (cand_id.to_string(), suffix.to_string());
+            }
+        }
+        (id.to_string(), tool_name.to_string())
+    }
+
+    /// Sends a `tool` request (`{ name, arguments, caller: "mcp" }`) to a running plugin.
+    pub fn call_tool(
+        &mut self,
+        id: &str,
+        tool_name: &str,
+        arguments: Value,
+        req_token: u64,
+        now: Instant,
+    ) -> Result<Vec<EngineEffect>, String> {
+        if self.safe_mode {
+            return Err("plugins are disabled in safe mode (`--safe` / `CURSIO_SAFE=1`)".to_string());
+        }
+        let (resolved_id, resolved_tool) = self.resolve_mcp_tool(id, tool_name);
+        let id = resolved_id.as_str();
+        let tool_name = resolved_tool.as_str();
+        let Some(slot) = self.slots.get_mut(id) else {
+            return Err(format!("plugin {id} is not running"));
+        };
+        if !slot.enabled || !slot.approved || slot.status != PluginStatus::Running {
+            return Err(format!("plugin {id} is not running"));
+        }
+        let Some(run_id) = slot.run_id else {
+            return Err(format!("plugin {id} is not running"));
+        };
+        let Ok(manifest) = &slot.manifest else {
+            return Err(format!("plugin {id} is not running"));
+        };
+        if slot.clashing_tools.contains(tool_name) {
+            return Err(format!("tool `{tool_name}` of `{id}` was refused due to a name clash"));
+        }
+        let Some(spec) = manifest.tools.iter().find(|t| t.name == tool_name) else {
+            return Err(format!("plugin `{id}` has no tool `{tool_name}`"));
+        };
+        let timeout = Duration::from_millis(spec.timeout_ms.clamp(1, MAX_TOOL_TIMEOUT_MS));
+        let rpc_id = slot.next_rpc_id;
+        slot.next_rpc_id += 1;
+        let line = RpcFrame::Request(RpcRequest::call(
+            rpc_id,
+            "tool",
+            ToolCallParams {
+                name: tool_name.to_string(),
+                arguments,
+                caller: "mcp".to_string(),
+            },
+        ))
+        .to_line();
+        if line.len() > self.budgets.max_line_bytes {
+            return Err(format!(
+                "tool request ({} bytes) exceeds 256 KiB line limit ({} bytes)",
+                line.len(),
+                self.budgets.max_line_bytes
+            ));
+        }
+        slot.pending_tools
+            .insert(rpc_id, (req_token, tool_name.to_string(), now + timeout));
+        Ok(vec![EngineEffect::SendLine {
+            id: id.to_string(),
+            run_id,
+            line,
+        }])
+    }
+
+    /// Sends a `cli` request (`{ name, args, caller: "cli" }`) to a running plugin.
+    pub fn run_cli(
+        &mut self,
+        id: &str,
+        name: &str,
+        args: Vec<String>,
+        req_token: u64,
+        now: Instant,
+    ) -> Result<Vec<EngineEffect>, String> {
+        if self.safe_mode {
+            return Err("plugins are disabled in safe mode (`--safe` / `CURSIO_SAFE=1`)".to_string());
+        }
+        let Some(slot) = self.slots.get_mut(id) else {
+            return Err(format!("no plugin is called `{id}`"));
+        };
+        if !slot.enabled || slot.status != PluginStatus::Running {
+            return Err(format!("plugin `{id}` is not running (status: {})", slot.status.word()));
+        }
+        let Some(run_id) = slot.run_id else {
+            return Err(format!("plugin `{id}` is not running (status: {})", slot.status.word()));
+        };
+        let Ok(manifest) = &slot.manifest else {
+            return Err(format!("plugin `{id}` has an invalid manifest"));
+        };
+        if !manifest.cli.iter().any(|c| c.name == name) {
+            let has = if manifest.cli.is_empty() {
+                "none".to_string()
+            } else {
+                manifest
+                    .cli
+                    .iter()
+                    .map(|c| c.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            return Err(format!("{id} has no command {name}; it has: {has}"));
+        }
+        let rpc_id = slot.next_rpc_id;
+        slot.next_rpc_id += 1;
+        let line = RpcFrame::Request(RpcRequest::call(
+            rpc_id,
+            "cli",
+            CliCallParams {
+                name: name.to_string(),
+                args,
+                caller: "cli".to_string(),
+            },
+        ))
+        .to_line();
+        if line.len() > self.budgets.max_line_bytes {
+            return Err(format!(
+                "cli request ({} bytes) exceeds 256 KiB line limit ({} bytes)",
+                line.len(),
+                self.budgets.max_line_bytes
+            ));
+        }
+        slot.pending_cli.insert(
+            rpc_id,
+            (req_token, name.to_string(), now + self.budgets.call_timeout),
+        );
         Ok(vec![EngineEffect::SendLine {
             id: id.to_string(),
             run_id,
@@ -1548,6 +1944,36 @@ impl Engine {
                         Ok(cmd_res)
                     };
                     effects.push(EngineEffect::CommandDone { req_token, result: res });
+                } else if let Some(rpc_id) = resp.id.as_u64()
+                    && let Some((req_token, _, _)) = slot.pending_tools.remove(&rpc_id)
+                {
+                    slot.tool_timeout_streak = 0;
+                    let res = if let Some(err) = resp.error {
+                        Err(format!("{}: {}", err.code, err.message))
+                    } else if let Some(val) = resp.result {
+                        match serde_json::from_value::<ToolCallResult>(val) {
+                            Ok(mut tool_res) => {
+                                tool_res.truncate_to(self.budgets.max_line_bytes);
+                                Ok(tool_res)
+                            }
+                            Err(e) => Err(format!("invalid tool result: {e}")),
+                        }
+                    } else {
+                        Ok(ToolCallResult::default())
+                    };
+                    effects.push(EngineEffect::ToolDone { req_token, result: res });
+                } else if let Some(rpc_id) = resp.id.as_u64()
+                    && let Some((req_token, _, _)) = slot.pending_cli.remove(&rpc_id)
+                {
+                    let res = if let Some(err) = resp.error {
+                        Err(format!("{}: {}", err.code, err.message))
+                    } else if let Some(val) = resp.result {
+                        serde_json::from_value::<CliCallResult>(val)
+                            .map_err(|e| format!("invalid cli result: {e}"))
+                    } else {
+                        Ok(CliCallResult::default())
+                    };
+                    effects.push(EngineEffect::CliDone { req_token, result: res });
                 }
                 (effects, None)
             }
@@ -1872,6 +2298,68 @@ impl Engine {
                 continue;
             }
 
+            // 2b. Check pending tool deadlines (counts as a plugin failure on 2 consecutive timeouts).
+            let tool_timed_out = self.slots.get(&id).and_then(|s| {
+                let run_id = s.run_id?;
+                let (&rpc_id, &(req_token, ref tool_name, _deadline)) =
+                    s.pending_tools.iter().find(|(_, (_, _, d))| now >= *d)?;
+                Some((run_id, rpc_id, req_token, tool_name.clone()))
+            });
+            if let Some((run_id, rpc_id, req_token, tool_name)) = tool_timed_out {
+                let streak = if let Some(slot) = self.slots.get_mut(&id) {
+                    slot.pending_tools.remove(&rpc_id);
+                    slot.tool_timeout_streak += 1;
+                    slot.tool_timeout_streak
+                } else {
+                    0
+                };
+                effects.push(EngineEffect::ToolDone {
+                    req_token,
+                    result: Err(format!("{id} did not answer in time")),
+                });
+                if streak >= 2 {
+                    if let Some(slot) = self.slots.get_mut(&id) {
+                        slot.tool_timeout_streak = 0;
+                    }
+                    effects.extend(self.fail_plugin(
+                        &id,
+                        run_id,
+                        format!("tool `{tool_name}` timed out twice in a row"),
+                        false,
+                        now,
+                    ));
+                    continue;
+                }
+            }
+
+            // 2c. Check pending cli deadlines.
+            let cli_timed_out = self.slots.get(&id).and_then(|s| {
+                let run_id = s.run_id?;
+                let (&rpc_id, &(req_token, ref cli_name, _deadline)) =
+                    s.pending_cli.iter().find(|(_, (_, _, d))| now >= *d)?;
+                Some((run_id, rpc_id, req_token, cli_name.clone()))
+            });
+            if let Some((run_id, rpc_id, req_token, cli_name)) = cli_timed_out {
+                if let Some(slot) = self.slots.get_mut(&id) {
+                    slot.pending_cli.remove(&rpc_id);
+                }
+                effects.push(EngineEffect::CliDone {
+                    req_token,
+                    result: Err(format!("{ERR_TIMEOUT}: cli command `{cli_name}` timed out")),
+                });
+                effects.extend(self.fail_plugin(
+                    &id,
+                    run_id,
+                    format!(
+                        "cli command `{cli_name}` timed out ({} ms budget)",
+                        self.budgets.call_timeout.as_millis()
+                    ),
+                    false,
+                    now,
+                ));
+                continue;
+            }
+
             // 3. Check scheduled backoff restart.
             let should_restart = self
                 .slots
@@ -2041,6 +2529,19 @@ enum ControlMsg {
         run_id: u64,
     },
     Stop,
+    CallTool {
+        id: String,
+        tool: String,
+        arguments: Value,
+        reply: Sender<Result<ToolCallResult, String>>,
+    },
+    RunCli {
+        id: String,
+        name: String,
+        args: Vec<String>,
+        reply: Sender<Result<CliCallResult, String>>,
+    },
+    ListTools(Sender<Vec<PluginListedTool>>),
 }
 
 struct LiveProcess {
@@ -2115,6 +2616,45 @@ impl Handle {
             .map_err(|_| format!("{ERR_TIMEOUT}: command `{command}` timed out"))?
     }
 
+    /// Returns the active MCP tools declared by all enabled, `Running` plugins.
+    pub fn list_tools(&self) -> Vec<PluginListedTool> {
+        let (tx, rx) = mpsc::channel();
+        if self.tx.send(ControlMsg::ListTools(tx)).is_err() {
+            return Vec::new();
+        }
+        rx.recv_timeout(Duration::from_secs(3)).unwrap_or_default()
+    }
+
+    /// Invokes an MCP tool declared by a running plugin (`[[tools]]`).
+    pub fn call_tool(&self, id: &str, tool: &str, arguments: Value) -> Result<ToolCallResult, String> {
+        let (tx, rx) = mpsc::channel();
+        self.tx
+            .send(ControlMsg::CallTool {
+                id: id.to_string(),
+                tool: tool.to_string(),
+                arguments,
+                reply: tx,
+            })
+            .map_err(|_| "plugin host is not running".to_string())?;
+        rx.recv_timeout(Duration::from_millis(MAX_TOOL_TIMEOUT_MS + 2_000))
+            .map_err(|_| format!("{id} did not answer in time"))?
+    }
+
+    /// Invokes a CLI subcommand declared by a running plugin (`[[cli]]`).
+    pub fn run_cli(&self, id: &str, name: &str, args: Vec<String>) -> Result<CliCallResult, String> {
+        let (tx, rx) = mpsc::channel();
+        self.tx
+            .send(ControlMsg::RunCli {
+                id: id.to_string(),
+                name: name.to_string(),
+                args,
+                reply: tx,
+            })
+            .map_err(|_| "plugin host is not running".to_string())?;
+        rx.recv_timeout(Duration::from_secs(5))
+            .map_err(|_| format!("{ERR_TIMEOUT}: cli command `{name}` timed out"))?
+    }
+
     /// Updates a setting in `[plugin.<id>]` and notifies the plugin.
     pub fn set_setting(&self, id: &str, key: &str, value: Value) -> Result<Vec<PluginSummary>, String> {
         let (tx, rx) = mpsc::channel();
@@ -2181,6 +2721,13 @@ pub fn start(setup: Setup) -> Handle {
     Handle { tx }
 }
 
+#[derive(Default)]
+struct PendingReplies {
+    commands: BTreeMap<u64, Sender<Result<CommandResult, String>>>,
+    tools: BTreeMap<u64, Sender<Result<ToolCallResult, String>>>,
+    cli: BTreeMap<u64, Sender<Result<CliCallResult, String>>>,
+}
+
 fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<ControlMsg>) {
     let mut engine = Engine::new(
         setup.budgets.clone(),
@@ -2191,7 +2738,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
     let mut approvals = ApprovalStore::load(&setup.data_dir);
     let mut procs: BTreeMap<String, LiveProcess> = BTreeMap::new();
     let mut watchers: BTreeMap<String, crate::plugin_build::HostPluginWatcher> = BTreeMap::new();
-    let mut pending_cmd_replies: BTreeMap<u64, Sender<Result<CommandResult, String>>> = BTreeMap::new();
+    let mut pending_cmd_replies = PendingReplies::default();
     let mut next_req_token: u64 = 1;
     let mut last_mem_poll = Instant::now();
     let mut last_resync = Instant::now();
@@ -2349,7 +2896,92 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                 next_req_token += 1;
                 match engine.run_command(&id, &command, pane, token, now) {
                     Ok(effects) => {
-                        pending_cmd_replies.insert(token, reply);
+                        pending_cmd_replies.commands.insert(token, reply);
+                        apply_effects(
+                            effects,
+                            &mut engine,
+                            &mut procs,
+                            &mut pending_cmd_replies,
+                            &setup,
+                            &self_tx,
+                            now,
+                        );
+                    }
+                    Err(e) => {
+                        let _ = reply.send(Err(e));
+                    }
+                }
+            }
+            Ok(ControlMsg::ListTools(reply)) => {
+                let effects = resync_all(&mut engine, &approvals, &setup, now);
+                apply_effects(
+                    effects,
+                    &mut engine,
+                    &mut procs,
+                    &mut pending_cmd_replies,
+                    &setup,
+                    &self_tx,
+                    now,
+                );
+                let _ = reply.send(engine.list_tools());
+            }
+            Ok(ControlMsg::CallTool {
+                id,
+                tool,
+                arguments,
+                reply,
+            }) => {
+                let sync_effects = resync_all(&mut engine, &approvals, &setup, now);
+                apply_effects(
+                    sync_effects,
+                    &mut engine,
+                    &mut procs,
+                    &mut pending_cmd_replies,
+                    &setup,
+                    &self_tx,
+                    now,
+                );
+                let token = next_req_token;
+                next_req_token += 1;
+                match engine.call_tool(&id, &tool, arguments, token, now) {
+                    Ok(effects) => {
+                        pending_cmd_replies.tools.insert(token, reply);
+                        apply_effects(
+                            effects,
+                            &mut engine,
+                            &mut procs,
+                            &mut pending_cmd_replies,
+                            &setup,
+                            &self_tx,
+                            now,
+                        );
+                    }
+                    Err(e) => {
+                        let _ = reply.send(Err(e));
+                    }
+                }
+            }
+            Ok(ControlMsg::RunCli {
+                id,
+                name,
+                args,
+                reply,
+            }) => {
+                let sync_effects = resync_all(&mut engine, &approvals, &setup, now);
+                apply_effects(
+                    sync_effects,
+                    &mut engine,
+                    &mut procs,
+                    &mut pending_cmd_replies,
+                    &setup,
+                    &self_tx,
+                    now,
+                );
+                let token = next_req_token;
+                next_req_token += 1;
+                match engine.run_cli(&id, &name, args, token, now) {
+                    Ok(effects) => {
+                        pending_cmd_replies.cli.insert(token, reply);
                         apply_effects(
                             effects,
                             &mut engine,
@@ -2625,7 +3257,7 @@ fn check_exited_proc(
     expected_run_id: Option<u64>,
     engine: &mut Engine,
     procs: &mut BTreeMap<String, LiveProcess>,
-    pending_cmd_replies: &mut BTreeMap<u64, Sender<Result<CommandResult, String>>>,
+    pending_cmd_replies: &mut PendingReplies,
     setup: &Setup,
     self_tx: &Sender<ControlMsg>,
     now: Instant,
@@ -2669,7 +3301,7 @@ fn apply_effects(
     effects: Vec<EngineEffect>,
     engine: &mut Engine,
     procs: &mut BTreeMap<String, LiveProcess>,
-    pending_cmd_replies: &mut BTreeMap<u64, Sender<Result<CommandResult, String>>>,
+    pending_cmd_replies: &mut PendingReplies,
     setup: &Setup,
     self_tx: &Sender<ControlMsg>,
     now: Instant,
@@ -2825,7 +3457,17 @@ fn apply_effects(
                 setup.backend.broadcast_toast(plugin, level, title, sub);
             }
             EngineEffect::CommandDone { req_token, result } => {
-                if let Some(reply) = pending_cmd_replies.remove(&req_token) {
+                if let Some(reply) = pending_cmd_replies.commands.remove(&req_token) {
+                    let _ = reply.send(result);
+                }
+            }
+            EngineEffect::ToolDone { req_token, result } => {
+                if let Some(reply) = pending_cmd_replies.tools.remove(&req_token) {
+                    let _ = reply.send(result);
+                }
+            }
+            EngineEffect::CliDone { req_token, result } => {
+                if let Some(reply) = pending_cmd_replies.cli.remove(&req_token) {
                     let _ = reply.send(result);
                 }
             }
@@ -2954,9 +3596,10 @@ pattern = "*.linear"
         assert_eq!(parsed.panels.len(), 1);
         assert_eq!(parsed.fences.len(), 1);
         assert_eq!(parsed.settings.len(), 2);
-        assert!(parsed.unknown.contains(&"tools".to_string()));
+        assert_eq!(parsed.tools.len(), 1);
+        assert_eq!(parsed.tools[0].name, "linear_fetch");
         assert!(parsed.unknown.contains(&"openers".to_string()));
-        assert_eq!(parsed.ignored_note().as_deref(), Some("ignored: openers, tools"));
+        assert_eq!(parsed.ignored_note().as_deref(), Some("ignored: openers"));
     }
 
     #[test]
@@ -3474,5 +4117,331 @@ title = "Sync"
 
         host.shutdown();
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn manifest_tools_and_cli_validation_enforces_caps_and_names() {
+        // JSON string input_schema and TOML table input_schema both parse.
+        let ok_raw = r#"
+[plugin]
+id = "linear"
+name = "Linear"
+version = "0.1.0"
+run = ["echo"]
+
+[[tools]]
+name = "issue_fetch"
+description = "Fetch a Linear issue."
+input_schema = '{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}'
+readonly = true
+timeout_ms = 5000
+
+[[cli]]
+name = "sync-now"
+summary = "Sync Linear issues."
+usage = "cursio plugin run linear sync-now [--team ENG]"
+"#;
+        let parsed = parse_manifest(ok_raw, "linear").expect("valid tools & cli");
+        assert_eq!(parsed.tools.len(), 1);
+        assert_eq!(parsed.tools[0].name, "issue_fetch");
+        assert!(parsed.tools[0].readonly);
+        assert_eq!(parsed.tools[0].timeout_ms, 5000);
+        assert_eq!(parsed.cli.len(), 1);
+        assert_eq!(parsed.cli[0].name, "sync-now");
+
+        // Collision with built-in MCP tool is refused.
+        let builtin_raw = r#"
+[plugin]
+id = "linear"
+name = "Linear"
+version = "0.1.0"
+run = ["echo"]
+
+[[tools]]
+name = "pane_list"
+description = "Collides with built-in."
+"#;
+        let err = parse_manifest(builtin_raw, "linear").unwrap_err();
+        assert!(err.contains("built-in tool"), "got: {err}");
+
+        // Timeout > 30000 ms is refused.
+        let timeout_raw = r#"
+[plugin]
+id = "linear"
+name = "Linear"
+version = "0.1.0"
+run = ["echo"]
+
+[[tools]]
+name = "issue_fetch"
+description = "Too slow."
+timeout_ms = 30001
+"#;
+        let err = parse_manifest(timeout_raw, "linear").unwrap_err();
+        assert!(err.contains("30000"), "got: {err}");
+
+        // Schema > 16 KiB is refused.
+        let big_desc = "x".repeat(17 * 1024);
+        let big_schema_raw = format!(
+            r#"
+[plugin]
+id = "linear"
+name = "Linear"
+version = "0.1.0"
+run = ["echo"]
+
+[[tools]]
+name = "issue_fetch"
+description = "Big schema."
+input_schema = '{{"type":"object","description":"{big_desc}"}}'
+"#
+        );
+        let err = parse_manifest(&big_schema_raw, "linear").unwrap_err();
+        assert!(err.contains("16384"), "got: {err}");
+
+        // 17 tools is refused.
+        let mut seventeen_tools = String::from(
+            r#"
+[plugin]
+id = "linear"
+name = "Linear"
+version = "0.1.0"
+run = ["echo"]
+"#,
+        );
+        for i in 0..17 {
+            seventeen_tools.push_str(&format!(
+                "\n[[tools]]\nname = \"tool_{i}\"\ndescription = \"Tool {i}\"\n"
+            ));
+        }
+        let err = parse_manifest(&seventeen_tools, "linear").unwrap_err();
+        assert!(err.contains("17 tools"), "got: {err}");
+
+        // 17 CLI commands is refused.
+        let mut seventeen_cli = String::from(
+            r#"
+[plugin]
+id = "linear"
+name = "Linear"
+version = "0.1.0"
+run = ["echo"]
+"#,
+        );
+        for i in 0..17 {
+            seventeen_cli.push_str(&format!(
+                "\n[[cli]]\nname = \"cmd-{i}\"\nsummary = \"Cmd {i}\"\n"
+            ));
+        }
+        let err = parse_manifest(&seventeen_cli, "linear").unwrap_err();
+        assert!(err.contains("17 cli commands"), "got: {err}");
+    }
+
+    #[test]
+    fn engine_tool_and_cli_dispatch_truncation_timeout_and_clash() {
+        let t0 = Instant::now();
+        let mut engine = Engine::new(
+            Budgets::default(),
+            PathBuf::from("/tmp/cursio-data"),
+            None,
+            false,
+        );
+        let raw_a = r#"
+[plugin]
+id = "a-b"
+name = "AB"
+version = "0.1.0"
+run = ["sh", "-c", "true"]
+
+[[tools]]
+name = "fetch"
+description = "Fetch item."
+readonly = true
+timeout_ms = 200
+
+[[cli]]
+name = "sync"
+summary = "Sync items."
+usage = "cursio plugin run a-b sync"
+"#;
+        let disc_a = DiscoveredPlugin {
+            id: "a-b".to_string(),
+            dir: PathBuf::from("/tmp/fake-a-b"),
+            manifest_sha256: Some("sha-ab".to_string()),
+            manifest: Ok(parse_manifest(raw_a, "a-b").unwrap()),
+        };
+        let mut approvals = ApprovalStore::default();
+        approvals.approve("a-b", disc_a.manifest_sha256.as_ref().unwrap(), "cli", 1);
+        let enabled = HashSet::from(["a-b".to_string()]);
+        let effects = engine.sync(vec![disc_a.clone()], &enabled, &approvals, &BTreeMap::new(), t0);
+        let run_id = effects
+            .iter()
+            .find_map(|e| match e {
+                EngineEffect::Spawn { run_id, .. } => Some(*run_id),
+                _ => None,
+            })
+            .unwrap();
+        engine.note_spawned("a-b", run_id, 5001);
+        let init_line = effects
+            .iter()
+            .find_map(|e| match e {
+                EngineEffect::SendLine { line, .. } => Some(line.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let init_req: RpcRequest = serde_json::from_str(&init_line).unwrap();
+        let init_resp = RpcFrame::Response(RpcResponse::ok(
+            init_req.id.unwrap(),
+            json!({ "protocol": 1 }),
+        ))
+        .to_line();
+        engine.on_stdout_line("a-b", run_id, &init_resp, t0);
+
+        let listed = engine.list_tools();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].mcp_name, "plugin_a_b_fetch");
+        assert!(listed[0].readonly);
+
+        // Call tool -> sends `"tool"` RPC and truncates result > 256 KiB.
+        let tool_effects = engine
+            .call_tool("", "plugin_a_b_fetch", json!({"id": "ENG-1"}), 41, t0)
+            .unwrap();
+        let tool_line = tool_effects
+            .iter()
+            .find_map(|e| match e {
+                EngineEffect::SendLine { line, .. } => Some(line.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let tool_req: RpcRequest = serde_json::from_str(&tool_line).unwrap();
+        assert_eq!(tool_req.method, "tool");
+        assert_eq!(tool_req.params["name"], "fetch");
+        assert_eq!(tool_req.params["caller"], "mcp");
+
+        let huge_text = "A".repeat(MAX_LINE_BYTES - 1024);
+        let mut raw_res = ToolCallResult {
+            content: vec![
+                ToolContentBlock::text(&huge_text),
+                ToolContentBlock::text("C".repeat(4096)),
+            ],
+            is_error: false,
+        };
+        assert!(raw_res.truncate_to(MAX_LINE_BYTES));
+        let combined: String = raw_res.content.iter().map(|b| b.text.as_str()).collect();
+        assert!(combined.contains("truncated: tool result exceeded 256 KiB"));
+        assert!(combined.len() <= MAX_LINE_BYTES);
+
+        let tool_resp = RpcFrame::Response(RpcResponse::ok(
+            tool_req.id.unwrap(),
+            json!({
+                "content": [{ "type": "text", "text": "issue ENG-1: Ready" }]
+            }),
+        ))
+        .to_line();
+        let (done_effects, _) = engine.on_stdout_line("a-b", run_id, &tool_resp, t0);
+        let tool_res = done_effects
+            .into_iter()
+            .find_map(|e| match e {
+                EngineEffect::ToolDone { req_token: 41, result } => Some(result),
+                _ => None,
+            })
+            .unwrap()
+            .expect("tool succeeded");
+        assert_eq!(tool_res.content[0].text, "issue ENG-1: Ready");
+
+        // Call CLI -> sends `"cli"` RPC and returns stdout/stderr/code; undeclared command lists available ones.
+        let bad_cli = engine.run_cli("a-b", "nope", vec![], 42, t0).unwrap_err();
+        assert_eq!(bad_cli, "a-b has no command nope; it has: sync");
+
+        let cli_effects = engine
+            .run_cli("a-b", "sync", vec!["--all".into()], 43, t0)
+            .unwrap();
+        let cli_line = cli_effects
+            .iter()
+            .find_map(|e| match e {
+                EngineEffect::SendLine { line, .. } => Some(line.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let cli_req: RpcRequest = serde_json::from_str(&cli_line).unwrap();
+        assert_eq!(cli_req.method, "cli");
+        assert_eq!(cli_req.params["name"], "sync");
+        assert_eq!(cli_req.params["args"], json!(["--all"]));
+        let cli_resp = RpcFrame::Response(RpcResponse::ok(
+            cli_req.id.unwrap(),
+            json!({ "stdout": "synced 3\n", "stderr": "", "code": 0 }),
+        ))
+        .to_line();
+        let (cli_done, _) = engine.on_stdout_line("a-b", run_id, &cli_resp, t0);
+        let cli_res = cli_done
+            .into_iter()
+            .find_map(|e| match e {
+                EngineEffect::CliDone { req_token: 43, result } => Some(result),
+                _ => None,
+            })
+            .unwrap()
+            .expect("cli succeeded");
+        assert_eq!(cli_res.stdout, "synced 3\n");
+        assert_eq!(cli_res.code, 0);
+
+        // Two tool timeouts in a row count as a plugin failure and schedule a backoff restart.
+        let _ = engine.call_tool("a-b", "fetch", json!({}), 44, t0).unwrap();
+        let t1 = t0 + Duration::from_millis(250);
+        let tick1 = engine.tick(t1);
+        let err1 = tick1
+            .iter()
+            .find_map(|e| match e {
+                EngineEffect::ToolDone { req_token: 44, result } => Some(result.clone()),
+                _ => None,
+            })
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(err1, "a-b did not answer in time");
+        assert_eq!(engine.slots["a-b"].status, PluginStatus::Running);
+        assert_eq!(engine.slots["a-b"].failure_times.len(), 0);
+
+        let _ = engine.call_tool("a-b", "fetch", json!({}), 45, t1).unwrap();
+        let t2 = t1 + Duration::from_millis(250);
+        let tick2 = engine.tick(t2);
+        let err2 = tick2
+            .iter()
+            .find_map(|e| match e {
+                EngineEffect::ToolDone { req_token: 45, result } => Some(result.clone()),
+                _ => None,
+            })
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(err2, "a-b did not answer in time");
+        assert_eq!(engine.slots["a-b"].failure_times.len(), 1);
+        assert!(engine.slots["a-b"].restart_at.is_some());
+
+        // Clashing MCP tool names across two enabled plugins (`a-b` tool `fetch` vs `a` tool `b_fetch` -> `plugin_a_b_fetch`).
+        let raw_clash = r#"
+[plugin]
+id = "a"
+name = "A"
+version = "0.1.0"
+run = ["sh", "-c", "true"]
+
+[[tools]]
+name = "b_fetch"
+description = "Clashes with a-b fetch."
+"#;
+        let disc_clash = DiscoveredPlugin {
+            id: "a".to_string(),
+            dir: PathBuf::from("/tmp/fake-a"),
+            manifest_sha256: Some("sha-a".to_string()),
+            manifest: Ok(parse_manifest(raw_clash, "a").unwrap()),
+        };
+        approvals.approve("a", disc_clash.manifest_sha256.as_ref().unwrap(), "cli", 1);
+        let both_enabled = HashSet::from(["a-b".to_string(), "a".to_string()]);
+        engine.sync(
+            vec![disc_a, disc_clash],
+            &both_enabled,
+            &approvals,
+            &BTreeMap::new(),
+            t2,
+        );
+        assert!(engine.slots["a-b"].clashing_tools.contains("fetch"));
+        assert!(engine.slots["a"].clashing_tools.contains("b_fetch"));
     }
 }
