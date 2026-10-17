@@ -70,6 +70,12 @@ pub(super) enum Do {
     CiReport,
     /// What reviewers wrote on the pull request (`cursio git pr-comments`): what "Fix review" puts there.
     PrComments,
+    /// The branch the project's was cut from, and how far behind it the project is (`cursio git base`): what the asks of the Changes
+    /// view say as "the base".
+    Base,
+    /// An issue, or a pull request, of GitHub, by what `gitops::named` made of the words of the person (its number, or its address).
+    IssueView(String),
+    PullView(String),
 }
 
 impl Do {
@@ -178,6 +184,10 @@ impl Do {
             }
             Do::CiReport => said(&["ci-report"]),
             Do::PrComments => said(&["pr-comments"]),
+            Do::Base => said(&["base"]),
+            // What follows the two dashes is the name and nothing else, whatever it begins with.
+            Do::IssueView(target) => vec!["issue".to_string(), "view".to_string(), "--".to_string(), target.clone()],
+            Do::PullView(target) => vec!["pr".to_string(), "view".to_string(), "--".to_string(), target.clone()],
         }
     }
 
@@ -194,6 +204,7 @@ impl Do {
             Do::Switch { .. } => "Switching\u{2026}",
             Do::Undo => "Taking the commit back\u{2026}",
             Do::CiReport | Do::PrComments => "Reading the pull request\u{2026}",
+            Do::IssueView(_) | Do::PullView(_) => "Reading it from GitHub\u{2026}",
             _ => "Working\u{2026}",
         }
     }
@@ -863,6 +874,18 @@ pub(super) struct Ship {
     pub recent_reading: Option<Task<()>>,
     /// The check whose log is being read to be sent to an agent (by its name, with its workflow), and the reading.
     pub sending: Option<(String, Task<()>)>,
+    /// The base of the branch, for the asks of the Changes view, and the reading of it.
+    pub base: Option<BaseRead>,
+    pub base_reading: Option<Task<()>>,
+}
+
+/// What `cursio git base` said for a branch at a commit: asked once for each, as a commit, a pull or a switch moves it.
+pub(super) struct BaseRead {
+    pub root: PathBuf,
+    pub branch: Option<String>,
+    pub head: Option<gitops::Oid>,
+    /// The base and how far behind it the branch is; none when no branch of the usual names is there to be it.
+    pub said: Result<Option<gitops::Base>, gitops::Error>,
 }
 
 impl Ship {
@@ -1077,6 +1100,27 @@ impl Workspace {
                 let at = asked.clone();
                 let said = cx.background_executor().spawn(async move { ask(&there, &at, &Do::Recent) }).await;
                 let _ = this.update(cx, |this, cx| this.ship_recent_read(asked, head, said, cx));
+            }));
+        }
+        // The base of the branch (the asks of the Changes view say it): asked once for a branch at a commit, and again when a commit, a
+        // pull or a switch moves it.
+        let ship = &self.files.card.ship;
+        if ship.base_reading.is_none()
+            && let Some(read) = ship.read.as_ref().filter(|read| read.root == root && read.status.branch.name.is_some())
+            && !ship.base.as_ref().is_some_and(|base| base.root == root && base.branch == read.status.branch.name && base.head == read.status.branch.oid)
+        {
+            let (asked, there) = (root.to_path_buf(), place.clone());
+            let (branch, head) = (read.status.branch.name.clone(), read.status.branch.oid.clone());
+            self.files.card.ship.base_reading = Some(cx.spawn(async move |this, cx| {
+                let at = asked.clone();
+                let said = cx.background_executor().spawn(async move { ask(&there, &at, &Do::Base) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    let ship = &mut this.files.card.ship;
+                    ship.base_reading = None;
+                    let said = said.map(|value| field::<Option<gitops::Base>>(&value, "base").flatten());
+                    ship.base = Some(BaseRead { root: asked, branch, head, said });
+                    cx.notify();
+                });
             }));
         }
         // Who the commit is by: asked once for each project.

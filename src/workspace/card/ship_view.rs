@@ -187,8 +187,9 @@ impl Workspace {
             )))
             .children(total.and_then(|(added, removed)| counts_text(Some(&diff::Count { added, removed, binary: false }), theme)))
             .child(div().flex_1())
-            // The review is asked from the line of facts (what there is to review is what the facts count).
-            .when(!rows.is_empty(), |head| head.child(self.ask_review_button(cx)))
+            // What can be asked of the agent is asked from the line of facts: one menu, of the asks that fit (the review of what is
+            // listed is the first of them, when something is listed).
+            .children(self.ask_agent_button(cx))
             .child(probe::named(
                 controls::icon_button("changes-fold", if folded { assets::CHEVRONS_DOWN } else { assets::CHEVRONS_UP }, theme)
                     .tooltip(widgets::tip_for_icon(if folded { "Expand all" } else { "Collapse all" }, None, theme))

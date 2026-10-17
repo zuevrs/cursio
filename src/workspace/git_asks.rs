@@ -98,14 +98,10 @@ impl Ask {
             Ask::Commit => "commit",
             Ask::CommitPush => "commit-push",
             Ask::PullRequest => "pull-request",
-            Ask::Review => "review",
+            Ask::Review => "review-base",
             Ask::FixComments => "fix-comments",
             Ask::Conflicts => "conflicts",
         }
-    }
-
-    pub(super) fn from_slug(slug: &str) -> Option<Ask> {
-        Ask::ALL.into_iter().find(|ask| ask.slug() == slug)
     }
 
     /// Whether the project is in a state where this ask makes sense: something to commit; a branch of its own to open a pull request for
@@ -348,6 +344,184 @@ pub(super) fn nonce() -> String {
     format!("{:08x}", std::collections::hash_map::RandomState::new().build_hasher().finish() as u32)
 }
 
+// ---- the window ---------------------------------------------------------------------------------------------------------
+
+/// The ask that a palette command is; none for the commands that are not one of the six.
+pub(super) fn ask_of(command: Command) -> Option<Ask> {
+    Some(match command {
+        Command::AskCommit => Ask::Commit,
+        Command::AskCommitPush => Ask::CommitPush,
+        Command::AskPullRequest => Ask::PullRequest,
+        Command::AskReview => Ask::Review,
+        Command::AskFixComments => Ask::FixComments,
+        Command::AskConflicts => Ask::Conflicts,
+        _ => return None,
+    })
+}
+
+/// The answer of a palette that asks which issue or pull request to hand over, by where the words are to go.
+const HAND_OFF_TO_A_TASK: &str = "hand-off-task";
+const HAND_OFF_TO_THE_PANE: &str = "hand-off-pane";
+
+/// What is said where the list of the palette would be, while the number or the address is asked for.
+const HAND_OFF_HINT: &str = "Which issue or pull request? Type its number (123) or its address on GitHub, then Enter. Esc leaves.";
+
+/// An issue or a pull request, asked of GitHub through `cursio git` (the one way the window asks for git and `gh`, here or on the
+/// computer of the tab): a bare number is an issue first, and a pull request when there is no issue of that number.
+fn read_item(place: &ship::Place, root: &Path, named: &gitops::Named) -> Result<gitops::Item, gitops::Error> {
+    let arg = named.arg.clone();
+    let first = if named.kind == Some(gitops::ItemKind::Pull) { ship::Do::PullView(arg.clone()) } else { ship::Do::IssueView(arg.clone()) };
+    let said = match ship::ask(place, root, &first) {
+        Err(gitops::Error::NoSuchItem { .. }) if named.kind.is_none() => ship::ask(place, root, &ship::Do::PullView(arg))?,
+        other => other?,
+    };
+    ship::field::<gitops::Item>(&said, "item")
+        .ok_or_else(|| gitops::Error::Failed { code: None, output: "GitHub answered with words that this window cannot read".to_string() })
+}
+
+/// The project as the Changes view last read it (see `Git`). Nothing is known of a project that it has not read, or of one that is not
+/// the project `shown`: a `Git` that no ask fits. The base is the one the open pull request goes into, else the one that `cursio git
+/// base` found for this branch at this commit (a base that was found for another commit is not believed); how far behind it the
+/// branch is counts only for that same base.
+fn git_of(ship: &ship::Ship, shown: Option<&Path>) -> Git {
+    let Some(read) = ship.read.as_ref().filter(|read| Some(read.root.as_path()) == shown) else { return Git::default() };
+    let branch = read.status.branch.name.clone();
+    let pull = ship.pr().filter(|pr| pr.state == gitops::PrState::Open);
+    let found = ship
+        .base
+        .as_ref()
+        .filter(|base| base.root == read.root && base.branch == branch && base.head == read.status.branch.oid)
+        .and_then(|base| base.said.as_ref().ok())
+        .and_then(Option::as_ref);
+    let base = pull.map(|pr| pr.base.clone()).filter(|base| !base.is_empty()).or_else(|| found.map(|found| found.name.clone()));
+    let behind = found.filter(|found| Some(&found.name) == base.as_ref()).map_or(0, |found| found.behind);
+    let changed = ship.rows().iter().filter(|row| matches!(row.group, ship::Group::Changes | ship::Group::Untracked)).count();
+    Git {
+        branch,
+        base,
+        pull: pull.map(|pr| Pull { number: pr.number, url: pr.url.clone(), conflicting: pr.mergeable == gitops::Mergeable::Conflicting }),
+        staged: ship.staged(),
+        changed,
+        conflicts: ship.conflicts(),
+        behind,
+    }
+}
+
+impl Workspace {
+    /// The project as the Changes view knows it, in what the asks need: git is read while that view is open, and the palette goes by
+    /// what was read last.
+    pub(super) fn git_now(&self) -> Git {
+        git_of(&self.files.card.ship, self.files.tree.as_ref().map(|tree| tree.root()))
+    }
+
+    /// Whether the palette lists this command now: it is one of the six, and the project is in a state where it fits.
+    pub(super) fn git_ask_offered(&self, command: Command) -> bool {
+        ask_of(command).is_some_and(|ask| ask.text(&self.git_now(), &self.config).is_some())
+    }
+
+    /// The title of the row of this command, as the project makes it (the ask that opens a pull request updates the one it has).
+    pub(super) fn git_ask_title(&self, command: Command) -> Option<String> {
+        ask_of(command).map(|ask| ask.title(&self.git_now()))
+    }
+
+    /// One of the commands of the palette that are about git and the agent. An ask puts its words on the line of the agent and sends
+    /// nothing; the hand-off asks for the issue first.
+    pub(super) fn run_git_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        match command {
+            Command::HandOffIssue => self.hand_off_question(HAND_OFF_TO_A_TASK, window, cx),
+            Command::HandOffIssueHere => self.hand_off_question(HAND_OFF_TO_THE_PANE, window, cx),
+            other => {
+                if let Some(ask) = ask_of(other) {
+                    self.ask_the_agent(ask, window, cx);
+                }
+            }
+        }
+    }
+
+    /// The words of an ask, filled from the project as it is now, on the line of the agent (what `send_to_agent` does with them: the
+    /// agent in front, the only one, or the one that is picked; with no agent it says so). A project that has changed since the ask was
+    /// listed may not fit it any more.
+    pub(super) fn ask_the_agent(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+        match ask.text(&self.git_now(), &self.config) {
+            Some(text) => {
+                self.send_to_agent(Send::Ask(text), window, cx);
+            }
+            None => self.say_here("That ask does not fit the project as it is now.".to_string(), true, cx),
+        }
+    }
+
+    // ---- an issue or a pull request, handed to an agent -----------------------------------------------------------------
+
+    fn hand_off_question(&mut self, what: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files.tree.is_none() {
+            self.say_here("There is no folder to ask GitHub about: open one first.".to_string(), true, cx);
+            return;
+        }
+        let ask = crate::palette::Ask { what, state: String::new(), hint: HAND_OFF_HINT.to_string(), preset: String::new() };
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::asking(ask, theme, window, cx));
+        self.show_palette(palette, window, cx);
+    }
+
+    /// An answer of the palette that is the one of this window's: whether it was. The number or the address is checked before
+    /// anything is run (`gitops::named`), and what is wrong with it is said in one line.
+    pub(super) fn git_asks_answered(&mut self, what: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let to_the_pane = match what {
+            HAND_OFF_TO_A_TASK => false,
+            HAND_OFF_TO_THE_PANE => true,
+            _ => return false,
+        };
+        let named = match gitops::named(text) {
+            Ok(named) => named,
+            Err(why) => {
+                self.say_here(why, true, cx);
+                return true;
+            }
+        };
+        let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else {
+            self.say_here("There is no folder to ask GitHub about: open one first.".to_string(), true, cx);
+            return true;
+        };
+        let place = match ship::place_of(&self.config, self.machine.as_deref()) {
+            Ok(place) => place,
+            Err(why) => {
+                self.say_here(why, true, cx);
+                return true;
+            }
+        };
+        self.say_here(ship::Do::IssueView(String::new()).doing().to_string(), false, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { read_item(&place, &root, &named) }).await;
+            let _ = this.update_in(cx, |this, window, cx| this.hand_off_read(found, to_the_pane, window, cx));
+        })
+        .detach();
+        true
+    }
+
+    /// What GitHub said is here (or why it is not): the request is made of it and goes where the person chose, to be read there. It
+    /// is the sheet of a new task, with the branch named, or the line of the agent in this pane; nothing is started or sent.
+    pub(super) fn hand_off_read(&mut self, found: Result<gitops::Item, gitops::Error>, to_the_pane: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let item = match found {
+            Ok(item) => item,
+            Err(error) => {
+                let (words, command) = ship::explain(&error);
+                let line = match command {
+                    Some(command) => format!("{} Run in a terminal: {command}", clean_line(&words)),
+                    None => clean_line(&words),
+                };
+                self.say_here(line, true, cx);
+                return;
+            }
+        };
+        let request = hand_off_request(&item, &nonce());
+        if to_the_pane {
+            self.send_to_agent(Send::Ask(request), window, cx);
+        } else if let Err(why) = self.open_new_task_named(&request, &branch_for(&item), window, cx) {
+            self.say_here(why, true, cx);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,17 +558,17 @@ mod tests {
         assert_eq!(fitting(&on_main), ["commit", "commit-push"]);
         assert_eq!(fitting(&Git { staged: 1, ..clean_on_main() }), ["commit", "commit-push"], "staged is enough");
         // Changes on a branch of its own.
-        assert_eq!(fitting(&dirty_on_a_branch()), ["commit", "commit-push", "pull-request", "review"]);
+        assert_eq!(fitting(&dirty_on_a_branch()), ["commit", "commit-push", "pull-request", "review-base"]);
         // Committed, and with a pull request: the pull request is updated, and its comments can be fixed.
-        assert_eq!(fitting(&branch_with_a_pull()), ["pull-request", "review", "fix-comments"]);
+        assert_eq!(fitting(&branch_with_a_pull()), ["pull-request", "review-base", "fix-comments"]);
         // Committed, no pull request yet.
-        assert_eq!(fitting(&Git { pull: None, ..branch_with_a_pull() }), ["pull-request", "review"]);
+        assert_eq!(fitting(&Git { pull: None, ..branch_with_a_pull() }), ["pull-request", "review-base"]);
         // Conflicts in the files, the branch fallen behind its base, or GitHub saying the pull request cannot be merged.
         let conflicted = Git { conflicts: 2, ..dirty_on_a_branch() };
-        assert_eq!(fitting(&conflicted), ["commit", "commit-push", "pull-request", "review", "conflicts"]);
-        assert_eq!(fitting(&Git { behind: 3, ..Git { staged: 0, changed: 0, ..dirty_on_a_branch() } }), ["pull-request", "review", "conflicts"]);
+        assert_eq!(fitting(&conflicted), ["commit", "commit-push", "pull-request", "review-base", "conflicts"]);
+        assert_eq!(fitting(&Git { behind: 3, ..Git { staged: 0, changed: 0, ..dirty_on_a_branch() } }), ["pull-request", "review-base", "conflicts"]);
         let cannot_merge = Git { pull: Some(pull(12, true)), ..branch_with_a_pull() };
-        assert_eq!(fitting(&cannot_merge), ["pull-request", "review", "fix-comments", "conflicts"]);
+        assert_eq!(fitting(&cannot_merge), ["pull-request", "review-base", "fix-comments", "conflicts"]);
         // On the base, "behind" or "conflicts" has no other branch to be settled with.
         assert_eq!(fitting(&Git { behind: 3, conflicts: 1, ..clean_on_main() }), Vec::<&str>::new());
         // No branch (HEAD on a commit): changes can be committed, and nothing that needs a branch is offered.
@@ -516,9 +690,11 @@ mod tests {
         for offer in offers(&branch_with_a_pull(), &config) {
             assert_eq!(Some(offer.text.clone()), offer.ask.text(&branch_with_a_pull(), &config));
         }
-        assert_eq!(Ask::from_slug("fix-comments"), Some(Ask::FixComments));
-        assert_eq!(Ask::from_slug("nope"), None);
-        assert!(Ask::ALL.iter().all(|ask| Ask::from_slug(ask.slug()) == Some(*ask)));
+        // A control is named by its ask, so no two share a name.
+        let mut slugs: Vec<&str> = Ask::ALL.iter().map(|ask| ask.slug()).collect();
+        slugs.sort_unstable();
+        slugs.dedup();
+        assert_eq!(slugs.len(), Ask::ALL.len());
     }
 
     #[test]
@@ -640,5 +816,107 @@ mod tests {
             assert!(!branch.contains("--") && !branch.ends_with('-'), "{hostile:?}: {branch}");
         }
         assert_eq!(name(gitops::ItemKind::Issue, 1, "\u{65e5}\u{672c}\u{8a9e}\u{306e}\u{984c}"), "issue-1", "words with no letters of the alphabet are left out");
+    }
+
+    // ---- the project as the Changes view has read it ----
+
+    fn staged(path: &str) -> gitops::File {
+        gitops::File { path: path.into(), index: Some(gitops::Kind::Added), ..gitops::File::default() }
+    }
+
+    fn changed(path: &str) -> gitops::File {
+        gitops::File { path: path.into(), worktree: Some(gitops::Kind::Modified), ..gitops::File::default() }
+    }
+
+    fn new_file(path: &str) -> gitops::File {
+        gitops::File { path: path.into(), untracked: true, ..gitops::File::default() }
+    }
+
+    fn read_of(root: &str, branch: &str, files: Vec<gitops::File>) -> ship::Read {
+        let status = gitops::Status {
+            branch: gitops::Branch { name: Some(branch.into()), oid: Some("abc".into()), ..gitops::Branch::default() },
+            files,
+            more: 0,
+        };
+        ship::Read { root: PathBuf::from(root), status, branch_changes: None, at: Instant::now(), of: Vec::new(), settled: Vec::new() }
+    }
+
+    fn base_read(head: &str, said: Result<Option<gitops::Base>, gitops::Error>) -> ship::BaseRead {
+        ship::BaseRead { root: PathBuf::from("/work/p"), branch: Some("feature/x".into()), head: Some(head.into()), said }
+    }
+
+    fn main_behind(behind: usize) -> Result<Option<gitops::Base>, gitops::Error> {
+        Ok(Some(gitops::Base { name: "main".into(), behind }))
+    }
+
+    fn open_pull(base: &str, mergeable: gitops::Mergeable, state: gitops::PrState) -> gitops::Pr {
+        gitops::Pr {
+            number: 12,
+            state,
+            url: "https://github.com/o/r/pull/12".into(),
+            title: "Add a thing".into(),
+            draft: false,
+            mergeable,
+            review: None,
+            head: "feature/x".into(),
+            base: base.into(),
+            checks: gitops::Checks::unknown(),
+        }
+    }
+
+    #[test]
+    fn the_project_is_what_the_changes_view_read_of_the_one_it_shows_and_nothing_of_any_other() {
+        let shown = Path::new("/work/p");
+        let mut ship = ship::Ship::default();
+        assert_eq!(git_of(&ship, Some(shown)), Git::default(), "nothing has been read yet: no ask fits");
+        ship.read = Some(read_of("/work/p", "feature/x", vec![staged("a.rs"), changed("b.rs"), new_file("c.rs")]));
+        let git = git_of(&ship, Some(shown));
+        assert_eq!((git.branch.as_deref(), git.base.as_deref(), git.pull.is_some()), (Some("feature/x"), None, false));
+        assert_eq!((git.staged, git.changed, git.conflicts, git.behind), (1, 2, 0, 0), "a staged file, a changed one and a new one");
+        assert_eq!(git_of(&ship, Some(Path::new("/work/other"))), Git::default(), "another project is shown: what was read is not its");
+        assert_eq!(git_of(&ship, None), Git::default(), "no project is shown");
+        let both = vec![gitops::File { index: Some(gitops::Kind::Modified), worktree: Some(gitops::Kind::Modified), ..changed("d.rs") }];
+        ship.read = Some(read_of("/work/p", "feature/x", both));
+        let git = git_of(&ship, Some(shown));
+        assert_eq!((git.staged, git.changed), (1, 1), "a file with a staged part and a part that is not is in both counts");
+        let in_conflict = vec![gitops::File { conflict: Some(gitops::Conflict::BothModified), ..changed("e.rs") }];
+        ship.read = Some(read_of("/work/p", "feature/x", in_conflict));
+        let git = git_of(&ship, Some(shown));
+        assert_eq!((git.staged, git.changed, git.conflicts), (0, 0, 1), "a file in conflict is counted as that and as nothing else");
+    }
+
+    #[test]
+    fn the_base_is_the_one_read_for_this_branch_at_this_commit_or_the_one_the_open_pull_request_goes_into() {
+        let shown = Path::new("/work/p");
+        let mut ship = ship::Ship::default();
+        ship.read = Some(read_of("/work/p", "feature/x", Vec::new()));
+        ship.base = Some(base_read("abc", main_behind(3)));
+        let git = git_of(&ship, Some(shown));
+        assert_eq!((git.base.as_deref(), git.behind), (Some("main"), 3), "the base that was read, and how far behind it the branch is");
+        // A commit moved the branch since: what was read is not believed, and the window asks again.
+        ship.base = Some(base_read("def", main_behind(3)));
+        let git = git_of(&ship, Some(shown));
+        assert_eq!((git.base.as_deref(), git.behind), (None, 0));
+        // Git said there is no base, or could not say.
+        ship.base = Some(base_read("abc", Ok(None)));
+        assert_eq!(git_of(&ship, Some(shown)).base, None);
+        ship.base = Some(base_read("abc", Err(gitops::Error::Failed { code: Some(128), output: "not a git repository".into() })));
+        assert_eq!(git_of(&ship, Some(shown)).base, None);
+        // An open pull request has its own base; how far behind the other one the branch is says nothing of it.
+        ship.base = Some(base_read("abc", main_behind(3)));
+        ship.prs.last = Some(Ok(Some(open_pull("develop", gitops::Mergeable::Conflicting, gitops::PrState::Open))));
+        let git = git_of(&ship, Some(shown));
+        assert_eq!((git.base.as_deref(), git.behind), (Some("develop"), 0));
+        assert_eq!(git.pull, Some(Pull { number: 12, url: "https://github.com/o/r/pull/12".into(), conflicting: true }));
+        // The same base: the count is believed.
+        ship.prs.last = Some(Ok(Some(open_pull("main", gitops::Mergeable::Yes, gitops::PrState::Open))));
+        let git = git_of(&ship, Some(shown));
+        assert_eq!((git.base.as_deref(), git.behind, git.pull.is_some_and(|pull| pull.conflicting)), (Some("main"), 3, false));
+        // A pull request that is merged or closed is not one to fix the comments of.
+        for state in [gitops::PrState::Merged, gitops::PrState::Closed] {
+            ship.prs.last = Some(Ok(Some(open_pull("develop", gitops::Mergeable::Yes, state))));
+            let git = git_of(&ship, Some(shown));
+            assert_eq!((git.pull, git.base.as_deref()), (None, Some("main")), "{state:?}: the base is the one that was read");
+        }
     }
 }

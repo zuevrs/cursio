@@ -236,6 +236,20 @@ pub enum Command {
     OpenInVsCode,
     /// The same, in the editor that the config chooses (`editor`), else the first of the three that is installed.
     OpenInEditor,
+    /// The six quick asks of the Changes view, from the palette (`workspace/git_asks.rs`): their words go on the line of the agent, to be
+    /// read and sent. Each is listed only while the project is in a state where it fits.
+    AskCommit,
+    AskCommitPush,
+    /// Opens the pull request of the branch, or (its title then says so) updates the one it has.
+    AskPullRequest,
+    AskReview,
+    AskFixComments,
+    AskConflicts,
+    /// Asks for the number or the GitHub address of an issue or a pull request, reads it, and opens the sheet of a new task with what
+    /// it says as the request: the person reads it there and presses the button.
+    HandOffIssue,
+    /// The same, and what it says goes on the line of the agent in this pane instead.
+    HandOffIssueHere,
 }
 
 impl Command {
@@ -344,6 +358,14 @@ impl Command {
         Command::OpenInZed,
         Command::OpenInVsCode,
         Command::OpenInEditor,
+        Command::AskCommit,
+        Command::AskCommitPush,
+        Command::AskPullRequest,
+        Command::AskReview,
+        Command::AskFixComments,
+        Command::AskConflicts,
+        Command::HandOffIssue,
+        Command::HandOffIssueHere,
     ];
 
     pub fn title(self) -> &'static str {
@@ -452,6 +474,14 @@ impl Command {
             Command::OpenInZed => "Open in Zed",
             Command::OpenInVsCode => "Open in VS Code",
             Command::OpenInEditor => "Open in Editor",
+            Command::AskCommit => "Ask the Agent to Commit",
+            Command::AskCommitPush => "Ask the Agent to Commit and Push",
+            Command::AskPullRequest => "Ask the Agent to Open the Pull Request",
+            Command::AskReview => "Ask the Agent to Review",
+            Command::AskFixComments => "Ask the Agent to Fix the Comments",
+            Command::AskConflicts => "Ask the Agent to Resolve Conflicts",
+            Command::HandOffIssue => "Hand an Issue or Pull Request to an Agent...",
+            Command::HandOffIssueHere => "Hand an Issue or Pull Request to the Agent in This Pane...",
         }
     }
 
@@ -559,6 +589,14 @@ impl Command {
             | Command::OpenInZed
             | Command::OpenInVsCode
             | Command::OpenInEditor
+            | Command::AskCommit
+            | Command::AskCommitPush
+            | Command::AskPullRequest
+            | Command::AskReview
+            | Command::AskFixComments
+            | Command::AskConflicts
+            | Command::HandOffIssue
+            | Command::HandOffIssueHere
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -706,6 +744,14 @@ impl Command {
             Command::OpenInZed => "editor ide project folder file code edit zed",
             Command::OpenInVsCode => "editor ide project folder file code edit vscode visual studio",
             Command::OpenInEditor => "editor ide project folder file code edit chosen open in my",
+            Command::AskCommit => "git changes agent line words write message save staged commit quick ask",
+            Command::AskCommitPush => "git changes agent line words write message upload staged commit push remote quick ask",
+            Command::AskPullRequest => "git agent line words pr github open create make update branch title description quick ask",
+            Command::AskReview => "git changes agent line words branch base diff read look over check quick ask",
+            Command::AskFixComments => "git agent line words github pr review reviewer comments address answer quick ask",
+            Command::AskConflicts => "git agent line words merge rebase conflict conflicts behind base up to date quick ask",
+            Command::HandOffIssue => "github issue pr pull request number url link give send agent task new work on gh ticket",
+            Command::HandOffIssueHere => "github issue pr pull request number url link give send agent line pane here gh ticket words",
         }
     }
 }
