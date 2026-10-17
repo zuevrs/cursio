@@ -51,6 +51,7 @@ pub(crate) mod plugins;
 pub(crate) mod plugin_panels;
 mod carry_on;
 mod editor_door;
+mod git_asks;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

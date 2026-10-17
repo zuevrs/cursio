@@ -35,7 +35,7 @@ pub use cli::command;
 /// What the window asks of the command line in this process; the headless server has no window to ask.
 #[cfg(feature = "gui")]
 pub use cli::answer;
-pub use gh::{Check, CheckState, Checks, Mergeable, Pr, PrState, Review, Summary, checks, pr_create, pr_for_branch};
+pub use gh::{Check, CheckState, Checks, Item, ItemKind, Mergeable, Named, Pr, PrState, Review, Summary, checks, issue_view, named, pr_create, pr_for_branch, pull_view};
 /// What a pull request has to say to an agent: the checks that failed and the words of reviewers (see `report`).
 pub use report::{failed_ci_report, pr_review_comments};
 /// The same, as what a window puts on the line of an agent: the headless server has no window to do that. A project on another
@@ -117,6 +117,8 @@ pub enum Error {
     NothingToUndo,
     /// The last commit is a merge, which is not taken off in one step.
     MergeCommit,
+    /// GitHub has no issue or pull request of that number for the project (or at the address that was given).
+    NoSuchItem { number: u64 },
 }
 
 impl Error {
@@ -187,6 +189,7 @@ impl std::fmt::Display for Error {
             Error::GhFailed { output, .. } => write!(f, "gh said: {}", gist(output)),
             Error::NothingToUndo => write!(f, "there is no earlier commit to go back to"),
             Error::MergeCommit => write!(f, "the last commit is a merge: take it back in a terminal, where its two sides can be told apart"),
+            Error::NoSuchItem { number } => write!(f, "GitHub has no issue or pull request #{number} for this project"),
         }
     }
 }
@@ -922,6 +925,27 @@ pub fn base_merge_oid(root: &Path) -> Result<(String, Oid), Error> {
     }
     let head = git_ok(root, &["rev-parse", "HEAD"], QUICK, true, None)?.out().trim().to_string();
     Ok(("HEAD".to_string(), head))
+}
+
+/// The branch that the one the project is on was cut from, and how far the project is behind it: what an ask of the Changes view says
+/// when it says "the base", and whether the branch has fallen behind it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Base {
+    pub name: String,
+    /// How many commits the base has that HEAD has not.
+    pub behind: usize,
+}
+
+/// The base that `base_merge_oid` finds and how many commits HEAD lacks of it. None when there is no branch of the usual names to
+/// be the base (`base_merge_oid` then says HEAD itself, which is not a branch to ask about).
+pub fn base_standing(root: &Path) -> Result<Option<Base>, Error> {
+    let (name, _) = base_merge_oid(root)?;
+    if name == "HEAD" {
+        return Ok(None);
+    }
+    let range = format!("HEAD..{name}");
+    let behind = git_ok(root, &["rev-list", "--count", &range], QUICK, true, None)?.out().trim().parse().unwrap_or(0);
+    Ok(Some(Base { name, behind }))
 }
 
 /// Lists the files that changed since `git merge-base <base> HEAD` (plus any untracked files in the working tree).

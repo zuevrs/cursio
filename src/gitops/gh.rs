@@ -400,6 +400,138 @@ pub fn pr_create(root: &Path, title: &str, body: &str, base: Option<&str>, draft
     url_in(&ran.out()).ok_or(Error::GhFailed { code: ran.code, output: format!("it made a pull request and said no address: {said}") })
 }
 
+// ---- an issue or a pull request that someone else wrote ------------------------------
+
+/// What is asked of `gh issue view` and `gh pr view` for one that is to be handed to an agent.
+const ITEM_FIELDS: &str = "number,title,body,url,labels";
+/// The most digits of a number: GitHub's are far below a billion.
+const MOST_DIGITS: usize = 9;
+
+/// Whether it is an issue or a pull request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemKind {
+    Issue,
+    Pull,
+}
+
+/// An issue or a pull request as it was written on GitHub. Every word of it is somebody else's: it is data to be read, and a window
+/// puts it between markers and says so before an agent is given any of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Item {
+    pub kind: ItemKind,
+    pub number: u64,
+    pub title: String,
+    pub body: String,
+    pub url: String,
+    pub labels: Vec<String>,
+}
+
+/// An issue or a pull request as a person names it: by its number (`123`, `#123`) or by its address on GitHub.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    /// What the address says it is; none for a bare number, which is either.
+    pub kind: Option<ItemKind>,
+    pub number: u64,
+    /// What `gh` is given: the number, or the address as it is rebuilt from the parts that were understood (nothing else of what was
+    /// typed after it goes along), so that it can never be taken for an option.
+    pub arg: String,
+}
+
+/// The words of a person for an issue or a pull request, taken apart; why not, in a line, when they are not one.
+pub fn named(text: &str) -> Result<Named, String> {
+    const SAY: &str = "Say it by its number (123) or by its address on GitHub (https://github.com/owner/repo/issues/123)";
+    let text = text.trim();
+    let bare = text.strip_prefix('#').unwrap_or(text);
+    if !bare.is_empty() && bare.len() <= MOST_DIGITS && bare.bytes().all(|byte| byte.is_ascii_digit()) {
+        return match bare.parse::<u64>() {
+            Ok(number) if number > 0 => Ok(Named { kind: None, number, arg: number.to_string() }),
+            _ => Err("There is no issue or pull request 0".to_string()),
+        };
+    }
+    let rest = text.strip_prefix("https://").ok_or_else(|| SAY.to_string())?;
+    // The address ends where its path does: what follows `?` or `#` (a comment's anchor) is not a part of it.
+    let path = rest.split(['?', '#']).next().unwrap_or_default();
+    let parts: Vec<&str> = path.split('/').collect();
+    let clean = |part: &str| !part.is_empty() && part.len() <= 100 && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    let [host, owner, repo, word, number, ..] = parts.as_slice() else { return Err(SAY.to_string()) };
+    let kind = match *word {
+        "issues" => ItemKind::Issue,
+        "pull" => ItemKind::Pull,
+        _ => return Err(SAY.to_string()),
+    };
+    let digits = !number.is_empty() && number.len() <= MOST_DIGITS && number.bytes().all(|b| b.is_ascii_digit());
+    if !(clean(host) && clean(owner) && clean(repo) && digits) || host.starts_with(['-', '.']) || owner.starts_with(['-', '.']) || repo.starts_with(['-', '.']) {
+        return Err(SAY.to_string());
+    }
+    let number: u64 = number.parse().map_err(|_| SAY.to_string())?;
+    let word = if kind == ItemKind::Issue { "issues" } else { "pull" };
+    Ok(Named { kind: Some(kind), number, arg: format!("https://{host}/{owner}/{repo}/{word}/{number}") })
+}
+
+#[derive(Deserialize)]
+struct RawItem {
+    number: u64,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    labels: Option<Vec<RawLabel>>,
+}
+
+#[derive(Deserialize, Default)]
+struct RawLabel {
+    #[serde(default)]
+    name: Option<String>,
+}
+
+/// What `gh issue view --json ...` or `gh pr view --json ...` printed, as the issue or pull request it is.
+pub fn parse_item(printed: &str, kind: ItemKind) -> Result<Item, Error> {
+    let raw: RawItem = serde_json::from_str(printed)
+        .map_err(|problem| Error::GhFailed { code: None, output: format!("what gh printed could not be read: {problem}") })?;
+    Ok(Item {
+        kind,
+        number: raw.number,
+        title: raw.title.unwrap_or_default().trim().to_string(),
+        body: raw.body.unwrap_or_default(),
+        url: raw.url.unwrap_or_default().trim().to_string(),
+        labels: raw.labels.unwrap_or_default().into_iter().filter_map(|label| label.name).map(|name| name.trim().to_string()).filter(|name| !name.is_empty()).collect(),
+    })
+}
+
+/// One issue or pull request, by what `named` made of what the person said. The arguments are a list and the one that is the address
+/// or the number begins with a letter or a digit, so that nothing typed reaches `gh` as an option or through a shell.
+fn view_item(root: &Path, kind: &str, named: &Named, which: ItemKind) -> Result<Item, Error> {
+    let ran = gh(root, &[kind, "view", &named.arg, "--json", ITEM_FIELDS], None, VIEW)?;
+    if !ran.ok() {
+        let low = ran.said().to_lowercase();
+        return Err(if low.contains("could not resolve to") || low.contains("not found") || low.contains("no pull requests found") {
+            Error::NoSuchItem { number: named.number }
+        } else {
+            failure(&ran)
+        });
+    }
+    let mut item = parse_item(&ran.out(), which)?;
+    // A number is the same on both sides of GitHub, and an issue that is a pull request says so by its address.
+    if item.url.contains("/pull/") {
+        item.kind = ItemKind::Pull;
+    }
+    Ok(item)
+}
+
+/// The issue that `named` names, as GitHub has it.
+pub fn issue_view(root: &Path, named: &Named) -> Result<Item, Error> {
+    view_item(root, "issue", named, ItemKind::Issue)
+}
+
+/// The pull request that `named` names (not the one of the branch: `pr_for_branch`), as GitHub has it.
+pub fn pull_view(root: &Path, named: &Named) -> Result<Item, Error> {
+    view_item(root, "pr", named, ItemKind::Pull)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::Place;
@@ -666,5 +798,69 @@ mod tests {
         assert!(matches!(pr_create(&repo, "t", "b", None, false), Err(Error::GhFailed { .. })));
         assert_eq!(url_in("Creating...\nhttps://github.com/o/r/pull/1\n"), Some("https://github.com/o/r/pull/1".to_string()));
         assert_eq!(url_in("no address"), None);
+    }
+
+    fn named_ok(text: &str) -> Named {
+        named(text).unwrap_or_else(|why| panic!("{text:?}: {why}"))
+    }
+
+    #[test]
+    fn an_issue_or_pull_request_is_named_by_its_number_or_its_address_and_by_nothing_else() {
+        assert_eq!(named_ok("123"), Named { kind: None, number: 123, arg: "123".into() });
+        assert_eq!(named_ok("  #45 "), Named { kind: None, number: 45, arg: "45".into() });
+        let issue = named_ok("https://github.com/o/r/issues/7");
+        assert_eq!((issue.kind, issue.number, issue.arg.as_str()), (Some(ItemKind::Issue), 7, "https://github.com/o/r/issues/7"));
+        // What follows the number (a page of it, a comment's anchor, a query) is not carried along: the address is rebuilt.
+        let pull = named_ok("https://github.com/o/r/pull/12/files?diff=split#discussion_r5");
+        assert_eq!((pull.kind, pull.number, pull.arg.as_str()), (Some(ItemKind::Pull), 12, "https://github.com/o/r/pull/12"));
+        assert_eq!(named_ok("https://ghe.example.com/team/tool-x/issues/3").arg, "https://ghe.example.com/team/tool-x/issues/3");
+        for bad in [
+            "", "   ", "0", "#0", "-1", "--web", "-h", "12a", "1 2", "1234567890", "#", "issue 4", "http://github.com/o/r/issues/1",
+            "https://github.com/o/r/issues/", "https://github.com/o/r/issues/x", "https://github.com/o/r/discussions/4",
+            "https://github.com/o/issues/4", "https://-evil/o/r/issues/4", "https://github.com/-o/r/issues/4",
+            "https://github.com/o/r r/issues/4", "https://github.com/o/r/issues/4\nsecond line", "$(touch x)", "`id`", "4; ls",
+            "ftp://github.com/o/r/issues/4", "https://github.com/o/../issues/4",
+        ] {
+            assert!(named(bad).is_err(), "{bad:?} is not a name for an issue or a pull request");
+        }
+    }
+
+    const ISSUE: &str = r#"{"body":"It crashes when the file is empty.\n\nSteps: open it.","labels":[{"color":"d73a4a","description":"Something is broken","id":"L1","name":"bug"},{"name":"  "},{"id":"L2","name":"help wanted"}],"number":12,"title":"  Crash on an empty file ","url":"https://github.com/o/r/issues/12"}"#;
+
+    #[test]
+    fn what_gh_prints_for_an_issue_is_read_with_its_labels_and_with_the_fields_that_are_missing() {
+        let item = parse_item(ISSUE, ItemKind::Issue).unwrap();
+        assert_eq!((item.kind, item.number, item.title.as_str()), (ItemKind::Issue, 12, "Crash on an empty file"));
+        assert_eq!(item.body, "It crashes when the file is empty.\n\nSteps: open it.", "the body is as it was written");
+        assert_eq!((item.url.as_str(), item.labels.as_slice()), ("https://github.com/o/r/issues/12", ["bug".to_string(), "help wanted".to_string()].as_slice()));
+        let bare = parse_item(r#"{"number":3,"title":null,"body":null,"labels":null}"#, ItemKind::Pull).unwrap();
+        assert_eq!((bare.kind, bare.number, bare.title.as_str(), bare.body.as_str(), bare.url.as_str(), bare.labels.len()), (ItemKind::Pull, 3, "", "", "", 0));
+        assert!(matches!(parse_item("not json", ItemKind::Issue), Err(Error::GhFailed { .. })));
+        assert!(matches!(parse_item(r#"{"title":"no number"}"#, ItemKind::Issue), Err(Error::GhFailed { .. })));
+    }
+
+    #[test]
+    fn an_issue_and_a_pull_request_are_asked_of_gh_as_arguments_and_what_goes_wrong_is_said_in_a_line() {
+        let Some((place, repo)) = project("ghitem") else { return };
+        place.gh_says(ISSUE, "", 0);
+        let item = issue_view(&repo, &named_ok("12")).unwrap();
+        assert_eq!((item.kind, item.number), (ItemKind::Issue, 12));
+        assert_eq!(place.gh_args(), [vec!["issue", "view", "12", "--json", "number,title,body,url,labels"]]);
+        place.gh_forget();
+        let pull = pull_view(&repo, &named_ok("https://github.com/o/r/pull/12?x=1")).unwrap();
+        assert_eq!((pull.kind, pull.number), (ItemKind::Pull, 12));
+        assert_eq!(place.gh_args(), [vec!["pr", "view", "https://github.com/o/r/pull/12", "--json", "number,title,body,url,labels"]]);
+
+        place.gh_says("", "GraphQL: Could not resolve to an issue or pull request with the number of 99. (repository.issue)", 1);
+        let missing = issue_view(&repo, &named_ok("99")).unwrap_err();
+        assert_eq!(missing, Error::NoSuchItem { number: 99 });
+        assert_eq!(missing.to_string(), "GitHub has no issue or pull request #99 for this project");
+        place.gh_says("", "To get started with GitHub CLI, please run:  gh auth login", 4);
+        assert_eq!(issue_view(&repo, &named_ok("1")), Err(Error::GhNotSignedIn));
+        place.gh_says("", "none of the git remotes configured for this repository point to a known GitHub host", 1);
+        assert_eq!(pull_view(&repo, &named_ok("1")), Err(Error::NoGithubRemote));
+        place.no_gh();
+        assert_eq!(issue_view(&repo, &named_ok("1")), Err(Error::GhMissing));
+        assert_eq!(pull_view(&place.dir.join("not-here"), &named_ok("1")), Err(Error::NotARepo));
     }
 }

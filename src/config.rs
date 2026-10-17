@@ -1192,6 +1192,70 @@ impl Schedules {
     }
 }
 
+/// The words of the asks of the Changes view (`[prompts]`): each is a sentence that goes on the agent's line, with `{branch}`, `{base}`
+/// and `{pull}` in it where the project's own are to stand. What is left out is the sentence Cursio has. A key that is not one of
+/// the six is told, once (`cursio doctor`), and the others still hold, as one `[[schedule]]` that is wrong does not stop the rest.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PromptsConfig {
+    pub git_commit: Option<String>,
+    pub git_commit_push: Option<String>,
+    pub git_pull_request: Option<String>,
+    pub git_review: Option<String>,
+    pub git_fix_comments: Option<String>,
+    pub git_conflicts: Option<String>,
+    /// What is wrong with the table, a line each.
+    pub problems: Vec<String>,
+}
+
+impl PromptsConfig {
+    /// The keys that `[prompts]` knows.
+    pub const KEYS: [&'static str; 6] = ["git_commit", "git_commit_push", "git_pull_request", "git_review", "git_fix_comments", "git_conflicts"];
+
+    /// What the file says for a key, when it says something.
+    pub fn get(&self, key: &str) -> Option<&str> {
+        match key {
+            "git_commit" => &self.git_commit,
+            "git_commit_push" => &self.git_commit_push,
+            "git_pull_request" => &self.git_pull_request,
+            "git_review" => &self.git_review,
+            "git_fix_comments" => &self.git_fix_comments,
+            "git_conflicts" => &self.git_conflicts,
+            _ => &None,
+        }
+        .as_deref()
+    }
+}
+
+impl<'de> Deserialize<'de> for PromptsConfig {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut prompts = PromptsConfig::default();
+        let toml::Value::Table(table) = toml::Value::deserialize(deserializer)? else {
+            prompts.problems.push("`prompts` is not a [prompts] table".to_string());
+            return Ok(prompts);
+        };
+        for (key, value) in table {
+            let slot = match key.as_str() {
+                "git_commit" => &mut prompts.git_commit,
+                "git_commit_push" => &mut prompts.git_commit_push,
+                "git_pull_request" => &mut prompts.git_pull_request,
+                "git_review" => &mut prompts.git_review,
+                "git_fix_comments" => &mut prompts.git_fix_comments,
+                "git_conflicts" => &mut prompts.git_conflicts,
+                _ => {
+                    prompts.problems.push(format!("prompts.{key} is not a key of [prompts] (they are {})", PromptsConfig::KEYS.join(", ")));
+                    continue;
+                }
+            };
+            match value {
+                toml::Value::String(text) if !text.trim().is_empty() => *slot = Some(text.trim().to_string()),
+                toml::Value::String(_) => prompts.problems.push(format!("prompts.{key} is empty: the sentence Cursio has is used")),
+                _ => prompts.problems.push(format!("prompts.{key} is not text: the sentence Cursio has is used")),
+            }
+        }
+        Ok(prompts)
+    }
+}
+
 /// How the change over the panes (the diff) puts the two versions of a file: one under the other, or side by side. Only the
 /// kit's viewer (`diff_kit`) draws it side by side.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -1422,6 +1486,8 @@ pub struct Config {
     pub resume_agents: bool,
     /// Whether Cursio's `SessionStart` hook tells an agent that starts inside a Cursio pane where it is and what it can do.
     pub tell_agents: bool,
+    /// The words of the asks of the Changes view (`[prompts]`).
+    pub prompts: PromptsConfig,
 }
 
 #[allow(clippy::derivable_impls)]
@@ -1481,6 +1547,7 @@ impl Default for Config {
             plugin: std::collections::BTreeMap::new(),
             resume_agents: true,
             tell_agents: false,
+            prompts: PromptsConfig::default(),
         }
     }
 }
@@ -2169,6 +2236,17 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether Cursio's start-of-session hook tells an agent in a Cursio pane where it
 # is and what it can do. Off until "Teach my agents about Cursio" is pressed.
 # tell_agents = false
+
+# What the "Ask the agent" menu of the Changes view, and the palette's "Ask the Agent to
+# ...", put on the agent's line (you read it, add to it and send it). Each is a sentence;
+# {branch}, {base} and {pull} (the number and address of the pull request) are filled from
+# the project as it is, and an ask whose sentence has one that the project has not (a pull
+# request that is not there yet) is not offered. Keys: git_commit, git_commit_push,
+# git_pull_request (for opening and for updating), git_review, git_fix_comments,
+# git_conflicts. What is left out is Cursio's own sentence.
+# [prompts]
+# git_commit = "Commit what I changed on {branch}, in small commits with clear messages."
+# git_review = "Review {branch} against {base}: what is wrong, what is risky, what is missing."
 
 # Plugins: extensions in ~/.config/cursio/plugins/<id>/plugin.toml. Each plugin
 # runs in its own supervised process and stays off until you enable and approve
@@ -3374,6 +3452,58 @@ mod tests {
         assert!(config.schedules.list.is_empty() && config.schedules.problems.len() == 1);
         assert_eq!(config.font.size, 20.0);
         assert!(Config::parse("").unwrap().schedules.problems.is_empty());
+    }
+
+    #[test]
+    fn the_words_of_the_asks_are_read_from_prompts_and_a_key_that_is_not_one_is_told_once_with_the_rest_still_held() {
+        let none = Config::parse("").unwrap().prompts;
+        assert_eq!(none, PromptsConfig::default());
+        assert!(PromptsConfig::KEYS.iter().all(|key| none.get(key).is_none()) && none.problems.is_empty());
+
+        let config = Config::parse(
+            r#"
+            [font]
+            size = 20
+            [prompts]
+            git_commit = "  Commit {branch} in small steps.  "
+            git_commit_push = "Commit and push {branch}."
+            git_pull_request = "Open it against {base}."
+            git_review = "Review {branch} against {base}."
+            git_fix_comments = "Fix the comments on {pull}."
+            git_conflicts = "Settle the conflicts with {base}."
+            git_comit = "a typo"
+            git_review_all = "another"
+            "#,
+        )
+        .unwrap();
+        let prompts = &config.prompts;
+        assert_eq!(prompts.get("git_commit"), Some("Commit {branch} in small steps."), "trimmed");
+        assert_eq!(prompts.get("git_commit_push"), Some("Commit and push {branch}."));
+        assert_eq!(prompts.get("git_pull_request"), Some("Open it against {base}."));
+        assert_eq!(prompts.get("git_review"), Some("Review {branch} against {base}."));
+        assert_eq!(prompts.get("git_fix_comments"), Some("Fix the comments on {pull}."));
+        assert_eq!(prompts.get("git_conflicts"), Some("Settle the conflicts with {base}."));
+        assert_eq!(prompts.get("git_nothing"), None);
+        assert_eq!(prompts.problems.len(), 2, "{:?}", prompts.problems);
+        assert!(prompts.problems.iter().any(|line| line.starts_with("prompts.git_comit is not a key of [prompts]") && line.contains("git_commit_push")));
+        assert!(prompts.problems.iter().any(|line| line.starts_with("prompts.git_review_all is not a key")));
+        assert_eq!(config.font.size, 20.0, "the rest of the file is read as it was written");
+
+        // A value that is not text, or is empty, is told, and the sentence Cursio has stays.
+        let config = Config::parse("[prompts]\ngit_commit = 5\ngit_review = \"  \"\ngit_conflicts = \"Fix {base}.\"").unwrap();
+        assert_eq!((config.prompts.get("git_commit"), config.prompts.get("git_review")), (None, None));
+        assert_eq!(config.prompts.get("git_conflicts"), Some("Fix {base}."));
+        assert_eq!(config.prompts.problems.len(), 2, "{:?}", config.prompts.problems);
+        assert!(config.prompts.problems[0].starts_with("prompts.git_commit is not text"), "{:?}", config.prompts.problems);
+        assert!(config.prompts.problems[1].starts_with("prompts.git_review is empty"), "{:?}", config.prompts.problems);
+        // Not a table: said, and the file is still read.
+        let config = Config::parse("prompts = 5\n[font]\nsize = 18").unwrap();
+        assert_eq!(config.prompts.problems, ["`prompts` is not a [prompts] table"]);
+        assert_eq!(config.font.size, 18.0);
+        // What the template shows is read, and is nothing wrong.
+        let shown = TEMPLATE.lines().filter_map(|line| line.strip_prefix("# ")).filter(|line| *line == "[prompts]" || (line.starts_with("git_") && line.contains(" = ")));
+        let shown = Config::parse(&shown.collect::<Vec<_>>().join("\n")).unwrap();
+        assert!(shown.prompts.problems.is_empty() && shown.prompts.get("git_commit").is_some() && shown.prompts.get("git_review").is_some(), "{:?}", shown.prompts);
     }
 
     #[test]
