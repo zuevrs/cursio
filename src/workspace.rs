@@ -46,6 +46,7 @@ mod schedules_view;
 mod popover_kit;
 pub mod prompt_bar;
 mod switch_cover;
+mod managers;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

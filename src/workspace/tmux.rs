@@ -163,6 +163,7 @@ impl Workspace {
                         ports: Vec::new(),
                         parent: None,
                         children: Vec::new(),
+                        manager: false,
                     };
                     self.attach_pane(&info, window, cx);
                     // The screen is the size tmux gave it, whatever room the pane has.

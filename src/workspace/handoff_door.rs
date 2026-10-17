@@ -288,6 +288,7 @@ mod tests {
             ports: Vec::new(),
             parent: None,
             children: Vec::new(),
+            manager: false,
         };
         let theme = theme();
         let terminal = cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx));

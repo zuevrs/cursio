@@ -703,6 +703,7 @@ mod tests {
             ports: Vec::new(),
             parent: None,
             children: Vec::new(),
+            manager: false,
         };
         let text = rig_table(&rig(), &vec![(String::new(), vec![builder.clone()])]);
         let lines: Vec<&str> = text.lines().collect();
@@ -802,6 +803,7 @@ mod tests {
             ports: Vec::new(),
             parent: None,
             children: Vec::new(),
+            manager: false,
         };
         // A pane of that name on this computer is not the seat on the other.
         let panes: Panes = vec![

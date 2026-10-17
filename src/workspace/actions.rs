@@ -193,6 +193,16 @@ impl Workspace {
                     cx.emit(WorkspaceEvent::Tell("Session ID copied".to_string()));
                 }
             }
+            // What is done to the manager mark of the pane in front (see `managers`); the palette lists the one that fits.
+            Command::MakeManager | Command::UnmakeManager | Command::BriefManager => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    match command {
+                        Command::MakeManager => self.mark_manager(id, true, cx),
+                        Command::UnmakeManager => self.mark_manager(id, false, cx),
+                        _ => self.brief_manager(id, window, cx),
+                    }
+                }
+            }
         }
     }
 

@@ -216,6 +216,14 @@ pub enum Command {
     /// The settings, at the Agents page, where the agents are given a thin skill about Cursio (`cursio library install cursio`) and
     /// the two caps on agents that start agents are.
     TeachAgents,
+    /// The agent in the pane in front marked as a manager: the person's word that it leads the panes it started (shown for an agent that
+    /// is not one yet). It shows a badge and the feed of what its panes do, and changes nothing else.
+    MakeManager,
+    /// The mark taken away from the manager in the pane in front (shown only for a manager).
+    UnmakeManager,
+    /// Words that tell a manager how to lead (where to read it, which teams there are) put on its line, for the person to send; the
+    /// typing guard of the server decides when they are typed (shown only for a manager).
+    BriefManager,
 }
 
 impl Command {
@@ -315,6 +323,9 @@ impl Command {
         Command::DesignGallery,
         Command::CopySessionId,
         Command::TeachAgents,
+        Command::MakeManager,
+        Command::UnmakeManager,
+        Command::BriefManager,
     ];
 
     pub fn title(self) -> &'static str {
@@ -414,6 +425,9 @@ impl Command {
             Command::DesignGallery => "Design Gallery",
             Command::CopySessionId => "Copy Session ID",
             Command::QuickEntry => "Quick Entry",
+            Command::MakeManager => "Make This Agent a Manager",
+            Command::UnmakeManager => "Unmark This Manager",
+            Command::BriefManager => "Brief This Manager",
         }
     }
 
@@ -512,6 +526,9 @@ impl Command {
             | Command::DesignGallery
             | Command::CopySessionId
             | Command::QuickEntry
+            | Command::MakeManager
+            | Command::UnmakeManager
+            | Command::BriefManager
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -650,6 +667,9 @@ impl Command {
             Command::DesignGallery => "design gallery calm tones sheet parts states look",
             Command::CopySessionId => "copy session id identifier clipboard resume chat conversation",
             Command::QuickEntry => "quick entry bar ask agent reply answer send message new chat floating over every window spotlight field type",
+            Command::MakeManager => "manager lead orchestrator boss mark agent family children panes started feed team coordinate badge",
+            Command::UnmakeManager => "manager lead unmark remove ordinary agent family children panes started feed badge",
+            Command::BriefManager => "manager lead brief tell teach skill presets team teams how to start agents family type words",
         }
     }
 }

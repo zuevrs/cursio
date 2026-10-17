@@ -462,6 +462,10 @@ impl Workspace {
                     Command::CopySessionId => front
                         .and_then(|tab| self.panes.get(&tab.focused))
                         .is_some_and(|pane| super::pane_view::chat_session_id(pane.shows_chat(), pane.terminal.read(cx).chat()).is_some()),
+                    // A manager is an agent that the person marked: the mark is offered for an agent that has none, and its taking away
+                    // and its brief for one that has.
+                    Command::MakeManager => front.is_some_and(|tab| self.can_make_manager(tab.focused, cx)),
+                    Command::UnmakeManager | Command::BriefManager => front.is_some_and(|tab| self.session.is_manager(tab.focused)),
                     _ => true,
                 })
                 .map(|command| self.command_entry(*command)),

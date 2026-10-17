@@ -486,6 +486,10 @@ pub enum Request {
     },
     /// Terminate a pane and all descendant panes in its subtree cleanly.
     CloseSubtree { pane: u32 },
+    /// Marks the agent in `pane` as a manager, or takes the mark away: it is the person's word that this agent leads the panes it
+    /// started. The mark changes nothing about the pane but what is shown of it (a badge, and the feed of what its children do).
+    /// Answered with `Ok`, and told to every window as `Manager`.
+    Manager { pane: u32, on: bool },
 }
 
 /// Exact diagnostic signals contributing to a pane's current agent state (`cursio agent explain`).
@@ -584,6 +588,9 @@ pub struct PaneInfo {
     /// The child panes started by this one, sorted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<u32>,
+    /// The person marked the agent in this pane as a manager (`Request::Manager`). A server from before says none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manager: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -666,6 +673,9 @@ pub enum Reply {
     /// server's own words. The row of that pane says it, so that nobody has to find it in what the agent printed. Like `Parent` it
     /// is told to all, and a window of an older build cannot read it.
     Refused { parent: u32, message: String },
+    /// The agent in `pane` was marked as a manager, or the mark was taken away (`Request::Manager`): told to every window, so that
+    /// all of them show the badge and the feed. Like `Parent` it is told to all, and a window of an older build cannot read it.
+    Manager { pane: u32, on: bool },
 }
 
 fn frame(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
@@ -1186,6 +1196,8 @@ mod tests {
             Request::TmuxDo { link: 1, op: crate::tmuxcc::Op::Split { pane: 3, side_by_side: true, cwd: None } },
             Request::TmuxSessions { socket: Some("side".into()) },
             Request::TmuxSync,
+            Request::Manager { pane: 3, on: true },
+            Request::Manager { pane: 3, on: false },
         ];
         for request in requests {
             let bytes = control(&request);
@@ -1209,6 +1221,7 @@ mod tests {
             ports: Vec::new(),
             parent: None,
             children: Vec::new(),
+            manager: false,
         };
         let replies = [
             Reply::Launched { pane: 7 },
@@ -1248,6 +1261,8 @@ mod tests {
             Reply::TmuxAttached { link: 1 },
             Reply::TmuxSessions(vec![crate::tmuxcc::SessionRow { id: 0, name: "work".into(), windows: 2, attached: 0 }]),
             Reply::Refused { parent: 7, message: "refused: pane 7 already started 6 agents; raise `orchestration.max_children`".into() },
+            Reply::Manager { pane: 7, on: true },
+            Reply::Manager { pane: 7, on: false },
         ];
         for reply in replies {
             let bytes = control(&reply);
@@ -1273,6 +1288,13 @@ mod tests {
         assert_eq!(decoded, with_family);
         let without_family = serde_json::to_string(&info).unwrap();
         assert!(!without_family.contains("\"parent\"") && !without_family.contains("\"children\""), "{without_family}");
+
+        // The mark of a manager is told only when it is set; a server from before says none.
+        assert!(!info.manager && !without_family.contains("manager"), "{without_family}");
+        let marked = PaneInfo { manager: true, ..info.clone() };
+        let encoded = serde_json::to_string(&marked).unwrap();
+        assert!(encoded.contains("\"manager\":true"), "{encoded}");
+        assert_eq!(serde_json::from_str::<PaneInfo>(&encoded).unwrap(), marked);
 
         // Launch round-trips with and without idem (backwards-compatible with older frames).
         let old_launch = br#"{"cwd":"/tmp","name":"w","input":"claude\r"}"#;

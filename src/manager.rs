@@ -650,6 +650,18 @@ pub fn role_prompt(
     }
 }
 
+/// What a manager is told when the person asks for it ("Brief This Manager"): where to read how an agent starts, waits for and hears from
+/// other agents, which teams there are, and that it starts an agent only when it is asked to. One line, so that any program takes it as
+/// one piece, and it does not end with Enter: the person reads it first.
+pub fn brief_words() -> String {
+    let teams: Vec<&str> = PresetKind::ALL.iter().map(|kind| kind.slug()).collect();
+    format!(
+        "You lead the agents you start from this pane. Read how with `cursio --skill`. Teams to start from: {} \
+         (`cursio manager plan NAME` shows the seats). Start an agent only when I ask you to.",
+        teams.join(", ")
+    )
+}
+
 fn agent_command_for_product(product: Product) -> &'static str {
     match product {
         Product::Claude => "claude",
@@ -800,6 +812,19 @@ mod tests {
     use crate::wire::PaneStatus;
     use std::time::Duration;
 
+    #[test]
+    fn the_brief_points_at_the_skill_names_the_presets_and_is_one_line_that_is_not_sent() {
+        let words = brief_words();
+        assert!(words.contains("`cursio --skill`"), "{words}");
+        for kind in PresetKind::ALL {
+            assert!(words.contains(kind.slug()), "{words} names {}", kind.slug());
+        }
+        // One piece for any program, which asks for the person's Enter, and says that nothing starts by itself.
+        assert!(!words.contains('\n') && !words.ends_with('\n'), "{words}");
+        assert!(words.contains("only when I ask you to"), "{words}");
+        assert!(words.chars().count() < 400, "short enough to read before sending: {}", words.chars().count());
+    }
+
     fn sample_pane(
         id: u32,
         name: Option<&str>,
@@ -833,6 +858,7 @@ mod tests {
             ports: Vec::new(),
             parent: None,
             children: Vec::new(),
+            manager: false,
         }
     }
 

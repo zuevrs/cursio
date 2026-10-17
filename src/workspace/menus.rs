@@ -29,6 +29,8 @@ impl Workspace {
         let carry = if own_only { Vec::new() } else { self.carry_lines(id, cx) };
         // Chips of the pane's header that had no room in a narrow pane.
         let hidden_chips = if own_only || carry_only { Vec::new() } else { self.header_menu_rows(id, cx) };
+        // The person's word that the agent in the pane leads the panes it started, and what is said to such an agent.
+        let manager = if own_only || carry_only { Vec::new() } else { self.manager_lines(id, cx) };
         // A line sets the ask, and the rest of the screen, apart; and the first of the pane's own.
         let apart = |what: PaneDo| matches!(what, PaneDo::Ask | PaneDo::AskWhich | PaneDo::SelectAll);
         let own = |what: PaneDo| matches!(what, PaneDo::Zoom | PaneDo::MoveTo(_) | PaneDo::BreakOut);
@@ -85,6 +87,22 @@ impl Workspace {
                     })
                     .on_click(move |_, window, cx| {
                         this.update(cx, |this, cx| this.carry_do(what, id, at, window, cx)).ok();
+                    }),
+                );
+            }
+            // Marking an agent as a manager, and briefing one.
+            for (ix, (label, key, what)) in manager.into_iter().enumerate() {
+                if ix == 0 {
+                    menu = menu.separator();
+                }
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        let key = key.clone();
+                        probe::named(controls::menu_line(label.clone(), controls::MenuLook::default(), true, theme), move || format!("pane-menu-{key}"))
+                    })
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| this.manager_do(what, id, window, cx)).ok();
                     }),
                 );
             }
