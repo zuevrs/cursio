@@ -294,6 +294,140 @@ pub fn picked_look(theme: &Theme) -> PickedLook {
     }
 }
 
+// ---- motion tokens ----------------------------------------------------------------------------------------------------
+
+/// The durations, cubic-Bezier curves and paired `(Duration, Curve)` tempos of the window. Every surface that moves
+/// takes its numbers from here so nothing invents a duration or a curve inline.
+#[allow(dead_code)]
+pub mod motion {
+    use std::time::Duration;
+
+    pub const fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    pub const AT_ONCE: Duration = ms(0);
+    pub const INSTANT: Duration = ms(50);
+    pub const FAST: Duration = ms(100);
+    pub const NORMAL: Duration = ms(150);
+    pub const SLOW: Duration = ms(200);
+    pub const SLOWER: Duration = ms(300);
+    pub const DRAWER: Duration = ms(250);
+    pub const HOLD: Duration = ms(1200);
+    pub const CONFIRM: Duration = ms(1600);
+    pub const FOLD_HOLD: Duration = ms(430);
+    pub const DOT_STEP: Duration = ms(175);
+    pub const TIP_DELAY: Duration = ms(500);
+
+    /// A cubic Bezier `cubic-bezier(x1, y1, x2, y2)` going from `(0, 0)` to `(1, 1)`.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Curve(pub f32, pub f32, pub f32, pub f32);
+
+    impl Curve {
+        pub const LINEAR: Self = Self(0.0, 0.0, 1.0, 1.0);
+        /// CSS `ease`, the default.
+        pub const EASE: Self = Self(0.25, 0.1, 0.25, 1.0);
+        pub const EASE_IN: Self = Self(0.42, 0.0, 1.0, 1.0);
+        pub const EASE_OUT: Self = Self(0.0, 0.0, 0.58, 1.0);
+        /// What the shimmer and the to-do drawer run on: slow at both ends.
+        pub const EASE_IN_OUT: Self = Self(0.42, 0.0, 0.58, 1.0);
+        pub const IN_STRONG: Self = Self(0.895, 0.03, 0.685, 0.22);
+        /// What opens and shuts: quick, and settling for the rest of its time.
+        pub const OUT_STRONG: Self = Self(0.165, 0.84, 0.44, 1.0);
+        pub const OUT_CUBIC: Self = Self(0.215, 0.61, 0.355, 1.0);
+        /// What arrives from a little below: the line at the end of a turn, a question.
+        pub const OUT_QUINT: Self = Self(0.16, 1.0, 0.3, 1.0);
+        pub const IN_OUT_STRONG: Self = Self(0.77, 0.0, 0.175, 1.0);
+        /// What rolls: a line that gives way to the next.
+        pub const SPRING_SMOOTH: Self = Self(0.22, 1.0, 0.36, 1.0);
+        pub const SPRING_STANDARD: Self = Self(0.2, 0.0, 0.0, 1.0);
+        pub const MATERIAL_EMPHASIZED: Self = Self(0.4, 0.0, 0.2, 1.0);
+
+        /// How far along its way something is when `time` of its time is gone: 0 at the start and exactly 1 at the end (a thing must come to
+        /// rest in its place to the last bit), and what is asked from before or after is the start or the end.
+        pub fn at(self, time: f32) -> f32 {
+            if time <= 0.0 || time.is_nan() {
+                return 0.0;
+            }
+            if time >= 1.0 {
+                return 1.0;
+            }
+            if self == Self::LINEAR {
+                return time;
+            }
+            let Self(x1, y1, x2, y2) = self;
+            gpui_kit::base::animation::cubic_bezier(x1, y1, x2, y2)(time)
+        }
+
+        /// The curve as GPUI's `Animation::with_easing` takes one.
+        pub fn easing(self) -> impl Fn(f32) -> f32 + 'static {
+            move |time| self.at(time)
+        }
+
+        /// How far along a thing is that goes the other way (a drawer that shuts, a line that leaves): the curve of its way back, which is
+        /// the curve of the way there seen from its far end, so that opening and shutting are one move and not two.
+        pub fn back(self, time: f32) -> f32 {
+            1.0 - self.at(time)
+        }
+    }
+
+    /// What a move is: how long it takes and the curve that it takes it on. Each move of the chat is one of these, named here once, so that
+    /// the table says what moves how and a call site names the move and not its numbers.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Move {
+        pub time: Duration,
+        pub curve: Curve,
+    }
+
+    pub type Tempo = Move;
+
+    pub const FOLLOW: Move = Move { time: FAST, curve: Curve::OUT_CUBIC };
+    pub const FOLLOW_LONG: Move = Move { time: ms(120), curve: Curve::OUT_CUBIC };
+    pub const CHUNK_IN: Move = Move { time: ms(130), curve: Curve::LINEAR };
+    pub const FOLD_BODY: Move = Move { time: FAST, curve: Curve::LINEAR };
+    pub const FOLD_PREVIEW_OUT: Move = Move { time: ms(40), curve: Curve::LINEAR };
+    pub const SHIMMER: Move = Move { time: ms(1000), curve: Curve::LINEAR };
+    pub const MENU_IN: Move = Move { time: FAST, curve: Curve::OUT_QUINT };
+    pub const TIP_IN: Move = Move { time: FAST, curve: Curve::LINEAR };
+    pub const DIALOG_IN: Move = Move { time: ms(28), curve: Curve(0.22, 0.9, 0.35, 1.0) };
+    pub const SIDEBAR: Move = Move { time: SLOW, curve: Curve::OUT_STRONG };
+    pub const TOAST: Move = Move { time: SLOWER, curve: Curve::EASE_OUT };
+    pub const SCROLLBAR_IN: Move = Move { time: FAST, curve: Curve::LINEAR };
+    pub const SCROLLBAR_OUT: Move = Move { time: ms(800), curve: Curve::LINEAR };
+
+    #[allow(dead_code)]
+    impl Move {
+        /// What opens and shuts (a tool's card, a thought, a line of work): height, clearness and the turn of its chevron, 150 ms outStrong.
+        pub const OPEN: Self = Self { time: NORMAL, curve: Curve::OUT_STRONG };
+        /// The drawer of to-dos, 250 ms ease-in-out.
+        pub const DRAWER: Self = Self { time: DRAWER, curve: Curve::EASE_IN_OUT };
+        /// What comes up from a little below (the line at the end of a turn, a question), 150 ms outQuint.
+        pub const ARRIVE: Self = Self { time: NORMAL, curve: Curve::OUT_QUINT };
+        /// A line that gives way to the next, 300 ms springSmooth.
+        pub const ROLL: Self = Self { time: SLOWER, curve: Curve::SPRING_SMOOTH };
+        /// The sweep of a word that says that something is at work, 2000 ms ease-in-out.
+        pub const SHIMMER: Self = Self { time: ms(2000), curve: Curve::EASE_IN_OUT };
+        /// A row that comes into the conversation, and what answers a pointer: 100 ms outCubic.
+        pub const COME: Self = Self { time: FAST, curve: Curve::OUT_CUBIC };
+        /// What leaves, and what comes and goes over the conversation (a queued line that was sent, the pill that is the way to the latest):
+        /// 200 ms outStrong.
+        pub const LEAVE: Self = Self { time: SLOW, curve: Curve::OUT_STRONG };
+
+        pub const FOLLOW: Self = FOLLOW;
+        pub const FOLLOW_LONG: Self = FOLLOW_LONG;
+        pub const CHUNK_IN: Self = CHUNK_IN;
+        pub const FOLD_BODY: Self = FOLD_BODY;
+        pub const FOLD_PREVIEW_OUT: Self = FOLD_PREVIEW_OUT;
+        pub const MENU_IN: Self = MENU_IN;
+        pub const TIP_IN: Self = TIP_IN;
+        pub const DIALOG_IN: Self = DIALOG_IN;
+        pub const SIDEBAR: Self = SIDEBAR;
+        pub const TOAST: Self = TOAST;
+        pub const SCROLLBAR_IN: Self = SCROLLBAR_IN;
+        pub const SCROLLBAR_OUT: Self = SCROLLBAR_OUT;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

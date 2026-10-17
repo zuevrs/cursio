@@ -132,7 +132,19 @@
 //!                     stderr, and goes on (the check that follows then fails with the file it reads)
 //! bench start ...     the long chat's frame-time and resident-memory measurement, a word after `bench` instead of a count
 //!                     (`start`, `draw`, `wait_ready`, `scroll`, `scroll_while_working`, `hover`, `resize`, `fold`, `report LABEL FILE`)
+//! tick 50             step the virtual motion clock (`widgets::advance_clock`) by 50 ms and draw one frame (`CURSIO_MOTION=step`)
+//! motionstrip /tmp/m 0 50 100 150   step the virtual clock through non-decreasing offsets from its start, render
+//!                     `/tmp/m-<t>.png` at each offset, stitch `/tmp/m.png` with 2 px `#2a2d36` separators, and write
+//!                     `/tmp/m.txt` (`t=<t>ms clock=<clock>ms`)
+//! track /tmp/t.tsv ctl-name 0 50 100 150   step the virtual clock through non-decreasing offsets and write a TSV
+//!                     `t_ms\tx\ty\tw\th\topacity\tdx\tdy` of the named control's drawn bounds, opacity, and offset
 //! ```
+//!
+//! In `CURSIO_MOTION=step`, `wait` is wall time (use `wait_for` for agent/PTY readiness) and only `tick`, `motionstrip`,
+//! and `track` advance `widgets::now()`. GPUI's `with_animation` and `ShimmerText` render their steady end state
+//! (`cx.reduce_motion() == true` is set by `follow_the_system` in `step` mode so GPUI never samples wall-clock
+//! `Instant::now()`), while Cursio's `Eased`, `Rolling`, `MotionReveal`, and workspace transitions step deterministically
+//! with `widgets::now()`.
 
 use crate::config::SummonStyle;
 use crate::shell::Shell;
@@ -1452,6 +1464,72 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "bench" => {
                     run_bench(rest, &window, &shell, cx).await;
                 }
+                "tick" => match parse_tick(rest) {
+                    Ok(ms) => {
+                        crate::widgets::advance_clock(Duration::from_millis(ms));
+                        draw_now(&window, cx);
+                    }
+                    Err(why) => eprintln!("cursio: tick: {why}"),
+                },
+                #[cfg(feature = "offscreen")]
+                "motionstrip" => match parse_motionstrip(rest) {
+                    Ok((prefix, moments)) => {
+                        let backdrop = strip_backdrop(std::env::var("CURSIO_STRIP_BACKDROP").ok().as_deref());
+                        let mut prev_t = 0u64;
+                        let mut frames = Vec::with_capacity(moments.len());
+                        let mut said = String::new();
+                        for moment in moments {
+                            let delta = moment.saturating_sub(prev_t);
+                            prev_t = moment;
+                            let clock_ms = if delta == 0 {
+                                crate::widgets::clock_ms()
+                            } else {
+                                crate::widgets::advance_clock(Duration::from_millis(delta))
+                            };
+                            draw_now(&window, cx);
+                            match window.update(cx, |_, window, _| window.render_to_image()) {
+                                Ok(Ok(mut image)) => {
+                                    over_backdrop(&mut image, backdrop);
+                                    if let Err(error) = image.save(format!("{prefix}-{moment}.png")) {
+                                        eprintln!("cursio: cannot write {prefix}-{moment}.png: {error}");
+                                    }
+                                    frames.push(image);
+                                    said.push_str(&format!("t={moment}ms clock={clock_ms}ms\n"));
+                                }
+                                Ok(Err(error)) => eprintln!("cursio: cannot render: {error}"),
+                                Err(error) => eprintln!("cursio: cannot render: {error}"),
+                            }
+                        }
+                        if let Some(strip) = stitch_motionstrip(&frames)
+                            && let Err(error) = strip.save(format!("{prefix}.png"))
+                        {
+                            eprintln!("cursio: cannot write {prefix}.png: {error}");
+                        }
+                        if let Err(error) = std::fs::write(format!("{prefix}.txt"), said) {
+                            eprintln!("cursio: cannot write {prefix}.txt: {error}");
+                        }
+                    }
+                    Err(why) => eprintln!("cursio: motionstrip: {why}"),
+                },
+                "track" => match parse_track(rest) {
+                    Ok((out, ctl, moments)) => {
+                        let mut prev_t = 0u64;
+                        let mut tsv = String::from("t_ms\tx\ty\tw\th\topacity\tdx\tdy\n");
+                        for moment in moments {
+                            let delta = moment.saturating_sub(prev_t);
+                            prev_t = moment;
+                            crate::widgets::advance_clock(Duration::from_millis(delta));
+                            draw_now(&window, cx);
+                            let drawn = crate::probe::drawn_of(&ctl);
+                            tsv.push_str(&format_track_row(moment, drawn));
+                            tsv.push('\n');
+                        }
+                        if let Err(error) = std::fs::write(&out, tsv) {
+                            eprintln!("cursio: cannot write {out}: {error}");
+                        }
+                    }
+                    Err(why) => eprintln!("cursio: track: {why}"),
+                },
                 other => eprintln!("cursio: unknown script step {other:?}"),
             }
         }
@@ -2252,6 +2330,92 @@ fn report_of(kind: &str, shell: &WeakEntity<Shell>, cx: &mut gpui_kit::AsyncApp)
     }
 }
 
+fn parse_tick(rest: &str) -> Result<u64, String> {
+    let mut words = rest.split_whitespace();
+    let ms = words
+        .next()
+        .and_then(|word| word.parse::<u64>().ok())
+        .ok_or_else(|| "tick wants a non-negative number of milliseconds".to_string())?;
+    if words.next().is_some() {
+        return Err("tick takes only one millisecond count".to_string());
+    }
+    Ok(ms)
+}
+
+fn parse_moments<'a>(words: impl Iterator<Item = &'a str>, step: &str) -> Result<Vec<u64>, String> {
+    let mut moments = Vec::new();
+    for word in words {
+        let ms = word
+            .parse::<u64>()
+            .map_err(|_| format!("{step} timestamps must be non-negative milliseconds, got {word:?}"))?;
+        if let Some(&prev) = moments.last()
+            && ms < prev
+        {
+            return Err(format!("{step} timestamps must be non-decreasing ({ms} < {prev})"));
+        }
+        moments.push(ms);
+    }
+    if moments.is_empty() {
+        return Err(format!("{step} wants at least one timestamp in milliseconds"));
+    }
+    Ok(moments)
+}
+
+#[cfg_attr(not(feature = "offscreen"), allow(dead_code))]
+fn parse_motionstrip(rest: &str) -> Result<(String, Vec<u64>), String> {
+    let mut words = rest.split_whitespace();
+    let prefix = words
+        .next()
+        .filter(|word| !word.is_empty())
+        .ok_or_else(|| "motionstrip wants a path prefix and timestamps".to_string())?
+        .to_string();
+    let moments = parse_moments(words, "motionstrip")?;
+    Ok((prefix, moments))
+}
+
+fn parse_track(rest: &str) -> Result<(String, String, Vec<u64>), String> {
+    let mut words = rest.split_whitespace();
+    let out = words
+        .next()
+        .filter(|word| !word.is_empty())
+        .ok_or_else(|| "track wants an output path, a control name, and timestamps".to_string())?
+        .to_string();
+    let ctl = words
+        .next()
+        .filter(|word| !word.is_empty())
+        .ok_or_else(|| "track wants a control name and timestamps".to_string())?
+        .to_string();
+    let moments = parse_moments(words, "track")?;
+    Ok((out, ctl, moments))
+}
+
+fn format_track_row(t_ms: u64, drawn: Option<(f32, f32, f32, f32, f32, f32, f32)>) -> String {
+    match drawn {
+        Some((x, y, w, h, opacity, dx, dy)) => {
+            format!("{t_ms}\t{x:.1}\t{y:.1}\t{w:.1}\t{h:.1}\t{opacity:.3}\t{dx:.1}\t{dy:.1}")
+        }
+        None => format!("{t_ms}\t-\t-\t-\t-\t0.000\t0.0\t0.0"),
+    }
+}
+
+#[cfg(feature = "offscreen")]
+fn stitch_motionstrip(frames: &[image::RgbaImage]) -> Option<image::RgbaImage> {
+    let first = frames.first()?;
+    let (w, h) = first.dimensions();
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let sep = 2u32;
+    let count = frames.len() as u32;
+    let total_w = count * w + (count - 1) * sep;
+    let mut strip = image::RgbaImage::from_pixel(total_w, h, image::Rgba([0x2a, 0x2d, 0x36, 0xff]));
+    for (ix, frame) in frames.iter().enumerate() {
+        let x = ix as u32 * (w + sep);
+        image::imageops::replace(&mut strip, frame, i64::from(x), 0);
+    }
+    Some(strip)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2332,5 +2496,63 @@ mod tests {
         assert!(!is_first_mouse("first-item"));
         assert_eq!(numbers("400 300 first cmd"), vec![400.0, 300.0]);
         assert!(held_keys("400 300 first cmd").platform);
+    }
+
+    #[test]
+    fn motion_steps_parse_tick_motionstrip_track_and_format_rows() {
+        assert_eq!(parse_tick("50").unwrap(), 50);
+        assert_eq!(parse_tick(" 0 ").unwrap(), 0);
+        assert!(parse_tick("").is_err());
+        assert!(parse_tick("-5").is_err());
+        assert!(parse_tick("10 20").is_err());
+
+        assert_eq!(
+            parse_motionstrip("/tmp/m 0 40 80 120").unwrap(),
+            ("/tmp/m".to_string(), vec![0, 40, 80, 120])
+        );
+        assert_eq!(
+            parse_motionstrip("/tmp/m 50 50 100").unwrap(),
+            ("/tmp/m".to_string(), vec![50, 50, 100])
+        );
+        assert!(parse_motionstrip("").is_err());
+        assert!(parse_motionstrip("/tmp/m").is_err());
+        assert!(parse_motionstrip("/tmp/m 100 50").is_err());
+
+        assert_eq!(
+            parse_track("/tmp/out.tsv chat-todos-drawer 0 50 100 150").unwrap(),
+            ("/tmp/out.tsv".to_string(), "chat-todos-drawer".to_string(), vec![0, 50, 100, 150])
+        );
+        assert!(parse_track("/tmp/out.tsv chat-todos-drawer").is_err());
+        assert!(parse_track("/tmp/out.tsv chat-todos-drawer 80 40").is_err());
+
+        assert_eq!(
+            format_track_row(50, Some((12.34, 56.78, 200.0, 48.5, 0.625, 0.0, -4.5))),
+            "50\t12.3\t56.8\t200.0\t48.5\t0.625\t0.0\t-4.5"
+        );
+        assert_eq!(
+            format_track_row(120, None),
+            "120\t-\t-\t-\t-\t0.000\t0.0\t0.0"
+        );
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[test]
+    fn stitch_motionstrip_concatenates_frames_with_2px_separator() {
+        assert!(stitch_motionstrip(&[]).is_none());
+        let f0 = image::RgbaImage::from_pixel(4, 3, image::Rgba([0x10, 0x20, 0x30, 0xff]));
+        let f1 = image::RgbaImage::from_pixel(4, 3, image::Rgba([0x40, 0x50, 0x60, 0xff]));
+        let f2 = image::RgbaImage::from_pixel(4, 3, image::Rgba([0x70, 0x80, 0x90, 0xff]));
+        let strip = stitch_motionstrip(&[f0, f1, f2]).expect("stitched");
+        assert_eq!(strip.dimensions(), (3 * 4 + 2 * 2, 3));
+        assert_eq!(*strip.get_pixel(0, 1), image::Rgba([0x10, 0x20, 0x30, 0xff]));
+        assert_eq!(*strip.get_pixel(3, 1), image::Rgba([0x10, 0x20, 0x30, 0xff]));
+        assert_eq!(*strip.get_pixel(4, 1), image::Rgba([0x2a, 0x2d, 0x36, 0xff]));
+        assert_eq!(*strip.get_pixel(5, 1), image::Rgba([0x2a, 0x2d, 0x36, 0xff]));
+        assert_eq!(*strip.get_pixel(6, 1), image::Rgba([0x40, 0x50, 0x60, 0xff]));
+        assert_eq!(*strip.get_pixel(9, 1), image::Rgba([0x40, 0x50, 0x60, 0xff]));
+        assert_eq!(*strip.get_pixel(10, 1), image::Rgba([0x2a, 0x2d, 0x36, 0xff]));
+        assert_eq!(*strip.get_pixel(11, 1), image::Rgba([0x2a, 0x2d, 0x36, 0xff]));
+        assert_eq!(*strip.get_pixel(12, 1), image::Rgba([0x70, 0x80, 0x90, 0xff]));
+        assert_eq!(*strip.get_pixel(15, 1), image::Rgba([0x70, 0x80, 0x90, 0xff]));
     }
 }

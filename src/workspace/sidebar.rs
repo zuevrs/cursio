@@ -345,7 +345,7 @@ impl Workspace {
             return;
         }
         self.sidebar.swayed += 1;
-        self.sidebar.sway = Some(Sway { from: before, to: width, serial: self.sidebar.swayed, since: Instant::now() });
+        self.sidebar.sway = Some(Sway { from: before, to: width, serial: self.sidebar.swayed, since: widgets::now() });
         self.sidebar.end = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(widgets::MOTION + Duration::from_millis(40)).await;
             let _ = this.update(cx, |_, cx| cx.notify());
@@ -355,7 +355,7 @@ impl Workspace {
     /// How wide the sidebar was, while it is going: it is drawn for the moment it takes, over where it was.
     pub(super) fn sidebar_leaving(&self) -> Option<f32> {
         let sway = self.sidebar.sway.filter(|_| widgets::moves())?;
-        (sway.to == 0.0 && sway.since.elapsed() < widgets::MOTION).then_some(sway.from)
+        (sway.to == 0.0 && widgets::now().saturating_duration_since(sway.since) < widgets::MOTION).then_some(sway.from)
     }
 
     /// The bar, the files and the panes as one layer, that slides when the sidebar has just come or gone (see

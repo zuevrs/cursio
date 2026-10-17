@@ -12,10 +12,119 @@ use std::collections::BTreeMap;
 #[cfg(feature = "offscreen")]
 use std::sync::Mutex;
 
-/// Where each named control was drawn last: x, y, width, height, in points
-/// from the top left of the window.
+/// Where each named control was drawn last: x, y, width, height, opacity, dx, dy,
+/// in points from the top left of the window.
 #[cfg(feature = "offscreen")]
-static SEEN: Mutex<BTreeMap<String, (f32, f32, f32, f32)>> = Mutex::new(BTreeMap::new());
+static SEEN: Mutex<BTreeMap<String, (f32, f32, f32, f32, f32, f32, f32)>> = Mutex::new(BTreeMap::new());
+
+#[cfg(feature = "offscreen")]
+static MOTION_STACK: Mutex<Vec<(f32, f32, f32)>> = Mutex::new(Vec::new());
+
+#[cfg(feature = "offscreen")]
+fn current_motion() -> (f32, f32, f32) {
+    MOTION_STACK
+        .lock()
+        .unwrap()
+        .iter()
+        .fold((1.0, 0.0, 0.0), |(op, dx, dy), &(o, x, y)| (op * o, dx + x, dy + y))
+}
+
+/// Runs `f` while recording an ancestor motion opacity and `(dx, dy)` offset for `probe::mark`.
+#[cfg(feature = "offscreen")]
+pub fn with_motion<R>(opacity: f32, offset: (f32, f32), f: impl FnOnce() -> R) -> R {
+    MOTION_STACK.lock().unwrap().push((opacity, offset.0, offset.1));
+    struct Guard;
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            MOTION_STACK.lock().unwrap().pop();
+        }
+    }
+    let _guard = Guard;
+    f()
+}
+
+#[cfg(not(feature = "offscreen"))]
+pub fn with_motion<R>(_opacity: f32, _offset: (f32, f32), f: impl FnOnce() -> R) -> R {
+    f()
+}
+
+#[cfg(feature = "offscreen")]
+struct MotionScope {
+    inner: AnyElement,
+    opacity: f32,
+    offset: (f32, f32),
+}
+
+#[cfg(feature = "offscreen")]
+impl gpui_kit::IntoElement for MotionScope {
+    type Element = Self;
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+#[cfg(feature = "offscreen")]
+impl gpui_kit::Element for MotionScope {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui_kit::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&gpui_kit::GlobalElementId>,
+        _: Option<&gpui_kit::InspectorElementId>,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::App,
+    ) -> (gpui_kit::LayoutId, ()) {
+        (self.inner.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&gpui_kit::GlobalElementId>,
+        _: Option<&gpui_kit::InspectorElementId>,
+        _: gpui_kit::Bounds<gpui_kit::Pixels>,
+        _: &mut (),
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::App,
+    ) {
+        let (opacity, offset) = (self.opacity, self.offset);
+        with_motion(opacity, offset, || self.inner.prepaint(window, cx));
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&gpui_kit::GlobalElementId>,
+        _: Option<&gpui_kit::InspectorElementId>,
+        _: gpui_kit::Bounds<gpui_kit::Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::App,
+    ) {
+        let (opacity, offset) = (self.opacity, self.offset);
+        with_motion(opacity, offset, || self.inner.paint(window, cx));
+    }
+}
+
+/// Wraps an element so any `probe::named` descendants record `opacity` and `offset` during `prepaint`/`paint`.
+#[cfg(feature = "offscreen")]
+pub fn with_opacity(opacity: f32, offset: (f32, f32), element: impl gpui_kit::IntoElement) -> AnyElement {
+    use gpui_kit::IntoElement;
+    MotionScope { inner: element.into_any_element(), opacity, offset }.into_any_element()
+}
+
+#[cfg(not(feature = "offscreen"))]
+pub fn with_opacity(_opacity: f32, _offset: (f32, f32), element: impl gpui_kit::IntoElement) -> AnyElement {
+    element.into_any_element()
+}
 
 /// Something to put among the children of a control, to have it known by
 /// this name. It takes no room.
@@ -23,18 +132,38 @@ static SEEN: Mutex<BTreeMap<String, (f32, f32, f32, f32)>> = Mutex::new(BTreeMap
 pub fn mark(name: impl FnOnce() -> String) -> Option<AnyElement> {
     use gpui_kit::{IntoElement, Styled, canvas};
     let name = name();
+    let prepaint_name = name.clone();
     Some(
         canvas(
-            move |bounds, _, _| {
+            move |bounds, window, _| {
+                let offset = window.element_offset();
+                let (ox, oy) = (f32::from(offset.x), f32::from(offset.y));
+                let (opacity, mdx, mdy) = current_motion();
                 let at = (
                     f32::from(bounds.origin.x),
                     f32::from(bounds.origin.y),
                     f32::from(bounds.size.width),
                     f32::from(bounds.size.height),
+                    opacity,
+                    ox + mdx,
+                    oy + mdy,
+                );
+                SEEN.lock().unwrap().insert(prepaint_name, at);
+                (ox, oy)
+            },
+            move |bounds, (ox, oy), _, _| {
+                let (opacity, mdx, mdy) = current_motion();
+                let at = (
+                    f32::from(bounds.origin.x),
+                    f32::from(bounds.origin.y),
+                    f32::from(bounds.size.width),
+                    f32::from(bounds.size.height),
+                    opacity,
+                    ox + mdx,
+                    oy + mdy,
                 );
                 SEEN.lock().unwrap().insert(name, at);
             },
-            |_, _, _, _| {},
         )
         // At the corner of what it is in, whatever is in front of it: a parent that is not a row or a column would
         // put it where it would have been if it were a child like the others, after them.
@@ -105,7 +234,18 @@ pub fn forget_tabs() {
 /// The middle of the control of this name, in points.
 #[cfg(feature = "offscreen")]
 pub fn centre(name: &str) -> Option<(f32, f32)> {
-    SEEN.lock().unwrap().get(name).map(|(x, y, w, h)| (x + w / 2.0, y + h / 2.0))
+    SEEN.lock().unwrap().get(name).map(|(x, y, w, h, ..)| (x + w / 2.0, y + h / 2.0))
+}
+
+/// The last drawn bounds, opacity and motion offset `(x, y, w, h, opacity, dx, dy)` of `name`.
+#[cfg(feature = "offscreen")]
+pub fn drawn_of(name: &str) -> Option<(f32, f32, f32, f32, f32, f32, f32)> {
+    SEEN.lock().unwrap().get(name).copied()
+}
+
+#[cfg(not(feature = "offscreen"))]
+pub fn drawn_of(_name: &str) -> Option<(f32, f32, f32, f32, f32, f32, f32)> {
+    None
 }
 
 /// The name and middle of the lowest control starting with `prefix` whose vertical centre lies in `y_min..=y_max`.
@@ -114,7 +254,7 @@ pub fn lowest_with_prefix(prefix: &str, y_min: f32, y_max: f32) -> Option<(Strin
     SEEN.lock()
         .unwrap()
         .iter()
-        .filter_map(|(name, (x, y, w, h))| {
+        .filter_map(|(name, (x, y, w, h, ..))| {
             let cy = y + h / 2.0;
             (name.starts_with(prefix) && cy >= y_min && cy <= y_max).then(|| (name.clone(), (x + w / 2.0, cy)))
         })
@@ -127,7 +267,7 @@ pub fn all() -> String {
     SEEN.lock()
         .unwrap()
         .iter()
-        .map(|(name, (x, y, w, h))| format!("{name}: {x:.0} {y:.0} {w:.0} {h:.0}\n"))
+        .map(|(name, (x, y, w, h, ..))| format!("{name}: {x:.0} {y:.0} {w:.0} {h:.0}\n"))
         .collect()
 }
 
@@ -150,5 +290,24 @@ pub fn lock_window() -> WindowGuard {
     }
     let mutex = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     WindowGuard { _mutex: mutex, _file: file }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn motion_stack_accumulates_opacity_and_offsets_and_pops_on_drop() {
+        let _guard = lock_window();
+        assert_eq!(current_motion(), (1.0, 0.0, 0.0));
+        with_motion(0.5, (2.0, -4.0), || {
+            assert_eq!(current_motion(), (0.5, 2.0, -4.0));
+            with_motion(0.5, (1.0, 6.0), || {
+                assert_eq!(current_motion(), (0.25, 3.0, 2.0));
+            });
+            assert_eq!(current_motion(), (0.5, 2.0, -4.0));
+        });
+        assert_eq!(current_motion(), (1.0, 0.0, 0.0));
+    }
 }
 
