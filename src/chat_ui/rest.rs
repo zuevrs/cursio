@@ -1,0 +1,529 @@
+//! Where the end of the conversation rests while the agent is at work.
+//!
+//! In Cursor the end of an answer that is being written does not sink down to the card of the field: it rests about half way down the
+//! window, with a good deal of empty room under it, and when the turn is over the room goes away. Here the room is one number, the
+//! padding under the last row of the list (`ChatView::rest_padding`, which is `S5` and what this file adds): not a row, so that `Spans`,
+//! the find, the selection and the sticky card do not know of it, and not a scroll, so that a reader who scrolled up sees nothing of it.
+//! The list in follow mode puts the end of what it has, padding included, at the bottom of its box, so a taller padding is all it takes
+//! for the last row to stand above the card; the rows that arrive grow into the room (`glide`) and the end stays where it is.
+
+use super::*;
+use std::cell::Cell;
+use std::rc::Rc;
+use widgets::Tempo;
+
+/// Where the end of the conversation rests, as a share of the height of the pane: Cursor's rests at 540 to 580 points of a window of
+/// 1,045 (study E6), and the pane is the window less its bars.
+const REST_AT: f32 = 0.525;
+
+/// A pane that is not this tall keeps the end of the conversation at the card: there is not room to rest in.
+const TALL: f32 = 700.0;
+
+/// A room that would be less than this is no room: two rows of empty space under the end say nothing and cost a row of the text.
+const MIN_ROOM: f32 = 56.0;
+
+/// The room is moved only when it is this far from what it should be: the card that grew a line, a strip that came, or the window that
+/// is dragged a little are not a move of all the text. (It is also what keeps the room still while a measure of the card is a frame late.)
+const BAND: f32 = 24.0;
+
+/// How much room to leave under the last row of the conversation so that its end rests at `REST_AT` of a pane `window_height` tall
+/// whose card of the field begins at `card_top` (both in points from the top of the pane). It is the room that is left between the
+/// rest line and the card, less the `S5` the list keeps under its last row anyway; none for a pane that is not tall, and none for what
+/// would be less than `MIN_ROOM`.
+pub(super) fn rest_room(window_height: f32, card_top: f32) -> f32 {
+    if window_height < TALL {
+        return 0.0;
+    }
+    let room = card_top - S5 - REST_AT * window_height;
+    if room < MIN_ROOM { 0.0 } else { room }
+}
+
+/// How much room the list should have under its end, from what is said of the pane: none while the turn is over, and none (not yet
+/// known) while the pane has not been measured. The pane is measured in real points, the room is worked out in design points, as every
+/// length of the chat is (see `scale`).
+fn wanted(working: bool, marks: &Marks) -> Option<f32> {
+    if !working {
+        return Some(0.0);
+    }
+    let (top, height) = marks.pane.get();
+    (height > 0.0).then(|| rest_room(crate::scale::design(height), crate::scale::design(marks.card.get() - top)))
+}
+
+/// The room under the end of the conversation, and the move it makes between one size and another. It is told what it should be at each
+/// frame and says what it is; a change of less than `BAND` is not a change.
+#[derive(Default)]
+pub(super) struct Room {
+    /// Where the room is to be; none until the first frame that knew.
+    to: Option<f32>,
+    /// What the room was when the move to `to` began, and when that was (none when it is there).
+    from: f32,
+    began: Option<Instant>,
+}
+
+impl Room {
+    /// The room in the frame of `now`: what it is to be, to the last bit, once the time of the move is gone.
+    fn at(&self, now: Instant) -> f32 {
+        let (Some(to), Some(began)) = (self.to, self.began) else { return self.to.unwrap_or(0.0) };
+        let done = now.saturating_duration_since(began).as_secs_f32() / Tempo::LEAVE.time.as_secs_f32();
+        if done >= 1.0 { to } else { self.from + (to - self.from) * Tempo::LEAVE.curve.at(done) }
+    }
+
+    /// The room that the list is laid out with in the frame of `now`, given what it should be (none where that is not known yet). The
+    /// first time it is known the room is there whole (a window opened in the middle of a turn does not make it come); after that a
+    /// change of more than `BAND` is a move from the room that there is, over `Tempo::LEAVE` whether it comes or goes, and where motion
+    /// is not wanted it is a step.
+    pub fn lay(&mut self, wanted: Option<f32>, now: Instant, moves: bool) -> f32 {
+        if let Some(wanted) = wanted {
+            if self.to.is_none() {
+                (self.to, self.from, self.began) = (Some(wanted), wanted, None);
+            } else if self.stale(wanted) {
+                self.from = self.at(now);
+                self.to = Some(wanted);
+                self.began = moves.then_some(now);
+            }
+        }
+        self.at(now)
+    }
+
+    /// Whether the room is still on its way, and a frame is wanted.
+    pub fn moving(&self, now: Instant) -> bool {
+        self.to.is_some_and(|to| self.at(now) != to)
+    }
+
+    /// Whether `wanted` is far enough from where the room is to go to for a move to begin.
+    fn stale(&self, wanted: f32) -> bool {
+        self.to.is_none_or(|to| (wanted - to).abs() > BAND)
+    }
+}
+
+/// What the window said of the pane in its last frame: where its top is and how tall it is, and where the bottom of the list (the top
+/// of the card) is. Real points; one frame behind, as everything that is measured in a frame is. And what the room was last told, so that
+/// a measure that says it is out of date can ask for the frame that mends it.
+#[derive(Default)]
+pub(super) struct Marks {
+    pane: Cell<(f32, f32)>,
+    card: Cell<f32>,
+    working: Cell<bool>,
+    to: Cell<Option<f32>>,
+}
+
+impl Marks {
+    /// Whether the room that the last frame laid out is not the one the measures of the last frame call for.
+    fn stale(&self) -> bool {
+        match (wanted(self.working.get(), self), self.to.get()) {
+            (Some(wanted), Some(to)) => (wanted - to).abs() > BAND,
+            (Some(_), None) => true,
+            (None, _) => false,
+        }
+    }
+
+    /// A measure has come in: when the room is out of date because of it, one more frame of the view is asked for (a window that is made
+    /// taller, or a strip that came under the list, changes what the room should be after the frame that drew it).
+    fn asked(&self, view: &WeakEntity<ChatView>, cx: &mut App) {
+        if self.stale() {
+            let view = view.clone();
+            cx.defer(move |cx| {
+                view.update(cx, |_, cx| cx.notify()).ok();
+            });
+        }
+    }
+}
+
+/// A mark at the corner of the pane, with nothing to see, that says where the pane is and how tall.
+pub(super) fn pane_mark(marks: &Rc<Marks>, view: &WeakEntity<ChatView>) -> AnyElement {
+    let (marks, view) = (marks.clone(), view.clone());
+    gpui_kit::canvas(
+        move |bounds, _, cx| {
+            marks.pane.set((f32::from(bounds.top()), f32::from(bounds.size.height)));
+            marks.asked(&view, cx);
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
+/// A mark at the corner of the list, with nothing to see, that says where its bottom is: the top of the card of the field.
+pub(super) fn card_mark(marks: &Rc<Marks>, view: &WeakEntity<ChatView>) -> AnyElement {
+    let (marks, view) = (marks.clone(), view.clone());
+    gpui_kit::canvas(
+        move |bounds, _, cx| {
+            marks.card.set(f32::from(bounds.bottom()));
+            marks.asked(&view, cx);
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
+/// What the view keeps of the room between frames.
+#[derive(Default)]
+pub(super) struct State {
+    room: Room,
+    pub(super) marks: Rc<Marks>,
+}
+
+/// The clock of the room: the window's own, which a script steps by hand; a test of this file sets its own.
+fn clock() -> Instant {
+    #[cfg(test)]
+    if let Some(now) = tests::STEPPED.with(|stepped| stepped.get()) {
+        return now;
+    }
+    widgets::now()
+}
+
+impl ChatView {
+    /// The padding under the last row of the list in this frame: `S5`, and the room to rest in while a turn is at work (see the top of the
+    /// file). While the room is on its way a frame is asked for, unless the clock is stepped by hand.
+    pub(super) fn rest_padding(&mut self, working: bool, window: &mut Window) -> f32 {
+        let now = clock();
+        let marks = self.rest.marks.clone();
+        let room = self.rest.room.lay(wanted(working, &marks), now, widgets::moves());
+        marks.working.set(working);
+        marks.to.set(self.rest.room.to);
+        if self.rest.room.moving(now) && !widgets::step_mode() {
+            window.request_animation_frame();
+        }
+        S5 + room
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::window_tests::chat_window;
+    use super::*;
+    use crate::chat::Event;
+    use gpui_kit::TestAppContext;
+    use gpui_kit::test::TestWindowExt as _;
+    use std::cell::Cell;
+
+    thread_local! {
+        /// The time that the room reads in a test of this file, where one is set.
+        pub(super) static STEPPED: Cell<Option<Instant>> = const { Cell::new(None) };
+    }
+
+    fn after(start: Instant, ms: u64) -> Instant {
+        start + Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn in_a_window_of_cursors_size_the_end_rests_where_cursors_rests() {
+        // The recording: a window of 1,045 points, the card of the field at 835, the end of the stream at 540 to 580 and some 290 points of
+        // empty room between it and the card (study E6).
+        let room = rest_room(1045.0, 835.0);
+        let end = 835.0 - S5 - room;
+        assert!((540.0..=580.0).contains(&end), "the end rests at {end}, room {room}");
+        let empty = 835.0 - end;
+        assert!((255.0..=295.0).contains(&empty), "{empty} points of room between the end and the card");
+    }
+
+    #[test]
+    fn the_end_rests_at_the_same_share_of_a_pane_of_any_height_that_is_tall_enough() {
+        for height in [700.0, 800.0, 1045.0, 1400.0] {
+            let card = height * 0.8;
+            let end = card - S5 - rest_room(height, card);
+            assert!((end / height - REST_AT).abs() < 0.001, "{height}: the end rests at {end}, which is {} of it", end / height);
+        }
+    }
+
+    #[test]
+    fn a_pane_that_is_not_tall_keeps_the_end_at_the_card() {
+        assert_eq!(rest_room(699.0, 560.0), 0.0);
+        assert_eq!(rest_room(300.0, 200.0), 0.0);
+        assert!(rest_room(TALL, 0.8 * TALL) > 0.0, "a pane of {TALL} points is tall enough");
+    }
+
+    #[test]
+    fn the_room_is_what_the_card_is_below_the_line_and_never_less_than_none() {
+        assert_eq!(rest_room(1000.0, 400.0), 0.0, "a card that is above the line leaves nothing to rest above");
+        let (a, b) = (rest_room(1000.0, 800.0), rest_room(1000.0, 850.0));
+        assert!((b - a - 50.0).abs() < 0.01, "a card that is lower by 50 points leaves 50 more: {a} and {b}");
+        for card in (0..1100).step_by(25) {
+            assert!(rest_room(1000.0, card as f32) >= 0.0);
+        }
+    }
+
+    #[test]
+    fn a_room_of_less_than_two_rows_is_no_room() {
+        let line = REST_AT * 1000.0;
+        assert_eq!(rest_room(1000.0, line + S5 + MIN_ROOM - 1.0), 0.0);
+        assert!(rest_room(1000.0, line + S5 + MIN_ROOM + 1.0) >= MIN_ROOM);
+    }
+
+    #[test]
+    fn the_room_is_wanted_while_a_turn_is_at_work_and_only_once_the_pane_is_measured() {
+        let marks = Marks::default();
+        assert_eq!(wanted(true, &marks), None, "a pane that was not measured has no line to rest at");
+        assert_eq!(wanted(false, &marks), Some(0.0), "a turn that is over has none, measured or not");
+        marks.pane.set((40.0, 1000.0));
+        marks.card.set(40.0 + 800.0);
+        assert_eq!(wanted(true, &marks), Some(rest_room(1000.0, 800.0)));
+        assert!(wanted(true, &marks).unwrap() > 0.0);
+        assert_eq!(wanted(false, &marks), Some(0.0), "and none when the turn ends");
+    }
+
+    #[test]
+    fn a_room_that_is_seen_for_the_first_time_is_there_whole_and_does_not_come() {
+        let start = Instant::now();
+        let mut room = Room::default();
+        assert_eq!(room.lay(None, start, true), 0.0, "until it is known what it is to be there is none, and nothing is begun");
+        assert_eq!(room.lay(Some(250.0), after(start, 16), true), 250.0, "a window opened in the middle of a turn has its room from the first frame");
+        assert!(!room.moving(after(start, 16)));
+    }
+
+    #[test]
+    fn the_room_comes_in_an_ease_out_and_is_what_it_is_to_be_to_the_last_bit_when_the_time_is_gone() {
+        let start = Instant::now();
+        let mut room = Room::default();
+        assert_eq!(room.lay(Some(0.0), start, true), 0.0);
+        assert_eq!(room.lay(Some(250.0), after(start, 10), true), 0.0, "the first frame of a move is where the room was");
+        assert!(room.moving(after(start, 10)));
+        let mut last = 0.0;
+        for ms in (10..=210).step_by(10) {
+            let shown = room.lay(Some(250.0), after(start, ms), true);
+            let expected = 250.0 * Tempo::LEAVE.curve.at(((ms - 10) as f32 / 200.0).min(1.0));
+            assert!(shown >= last, "{ms} ms: {shown} is not less than {last}");
+            assert!((shown - expected).abs() < 0.01, "{ms} ms: {shown}, an ease-out of 200 ms is at {expected}");
+            last = shown;
+        }
+        assert_eq!(last, 250.0);
+        assert!(room.moving(after(start, 10 + 199)));
+        assert!(!room.moving(after(start, 10 + 200)));
+    }
+
+    #[test]
+    fn the_room_goes_away_the_same_way_and_the_text_does_not_jump_by_it() {
+        // The end of the list is laid out with the room under it: what the room gives up is how far the text goes down, so it goes in a
+        // move and not in a step. The first frame of the release is the room as it was.
+        let start = Instant::now();
+        let mut room = Room::default();
+        room.lay(Some(250.0), start, true);
+        assert_eq!(room.lay(Some(0.0), after(start, 1000), true), 250.0, "the first frame of the release is the room that there was");
+        let mut last = 250.0;
+        for ms in (1008..=1208).step_by(8) {
+            let shown = room.lay(Some(0.0), after(start, ms), true);
+            let expected = 250.0 * (1.0 - Tempo::LEAVE.curve.at(((ms - 1000) as f32 / 200.0).min(1.0)));
+            assert!(shown <= last, "{ms} ms: {shown} is not more than {last}");
+            assert!((shown - expected).abs() < 0.01, "{ms} ms: {shown}, an ease-out of 200 ms is at {expected}");
+            last = shown;
+        }
+        assert_eq!(last, 0.0);
+        assert!(!room.moving(after(start, 1200)));
+    }
+
+    #[test]
+    fn a_change_of_less_than_a_band_is_left_alone_and_a_bigger_one_goes_on_from_where_the_room_is() {
+        let start = Instant::now();
+        let mut room = Room::default();
+        room.lay(Some(250.0), start, true);
+        assert!(!room.stale(250.0 + BAND - 1.0));
+        assert_eq!(room.lay(Some(250.0 + BAND - 1.0), after(start, 16), true), 250.0, "a card that grew a line does not move the text twice");
+        assert!(!room.moving(after(start, 16)));
+        assert!(room.stale(250.0 - 2.0 * BAND));
+        assert_eq!(room.lay(Some(250.0 - 2.0 * BAND), after(start, 32), true), 250.0, "a bigger change begins where the room is");
+        let on_its_way = room.lay(Some(250.0 - 2.0 * BAND), after(start, 132), true);
+        assert!(on_its_way < 250.0 && on_its_way > 250.0 - 2.0 * BAND, "and is on its way: {on_its_way}");
+        assert_eq!(room.lay(Some(250.0), after(start, 132), true), on_its_way, "a change on the way goes on from the room it has, with no step");
+    }
+
+    #[test]
+    fn where_motion_is_not_wanted_the_room_is_there_at_once() {
+        let start = Instant::now();
+        let mut room = Room::default();
+        assert_eq!(room.lay(Some(0.0), start, false), 0.0);
+        assert_eq!(room.lay(Some(250.0), after(start, 16), false), 250.0);
+        assert_eq!(room.lay(Some(0.0), after(start, 32), false), 0.0);
+        assert!(!room.moving(after(start, 32)));
+    }
+
+    /// A conversation of `turns` turns, each of three items (the question, the answer, the end of the turn): long enough to fill the list.
+    fn turns(turns: usize) -> Vec<Event> {
+        let mut said = Vec::new();
+        for n in 0..turns {
+            said.push(Event::User { text: format!("Question {n}"), queued: false, files: Vec::new() });
+            said.push(Event::Said { text: format!("Paragraph {n}: {}", "word ".repeat(30)), fresh: true });
+            said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+        }
+        said
+    }
+
+    /// Draws a frame of the window with the clock of the room at `ms` after `start`.
+    fn frame(view: &Entity<ChatView>, start: Instant, ms: u64, window: &mut Window, cx: &mut App) {
+        STEPPED.with(|stepped| stepped.set(Some(after(start, ms))));
+        view.update(cx, |_, cx| cx.notify());
+        window.render_frame(cx);
+    }
+
+    /// Frames from `from` to `to` ms, one every `every` ms; while `following` is asked for, the list must follow its end in each of them
+    /// and offer no way back to the latest (the pill is drawn by the kit over its own clock, which a test does not move: what it is drawn
+    /// for is `is_scrolled_up`).
+    fn run(view: &Entity<ChatView>, start: Instant, (from, to, every): (u64, u64, usize), following: bool, window: &mut Window, cx: &mut App) {
+        for ms in (from..=to).step_by(every) {
+            frame(view, start, ms, window, cx);
+            if following {
+                assert!(!view.read(cx).list.read(cx).is_scrolled_up(), "{ms} ms: a list that follows its end is not scrolled up, room and all");
+                assert!(!crate::probe::all().contains("chat-latest"), "{ms} ms: a list that follows its end offers no way back to the latest");
+            }
+        }
+    }
+
+    /// The box that `name` was drawn in: x, y, width, height.
+    fn drawn(name: &str) -> (f32, f32, f32, f32) {
+        let (x, y, w, h, ..) = crate::probe::drawn_of(name).unwrap_or_else(|| panic!("{name} is drawn"));
+        (x, y, w, h)
+    }
+
+    fn bottom_of(view: &Entity<ChatView>, item: usize, cx: &App) -> f32 {
+        view.read(cx).spans.borrow().span_of(item).unwrap_or_else(|| panic!("the row of item {item} was drawn")).1
+    }
+
+    fn top_of(view: &Entity<ChatView>, item: usize, cx: &App) -> f32 {
+        view.read(cx).spans.borrow().span_of(item).unwrap_or_else(|| panic!("the row of item {item} was drawn")).0
+    }
+
+    /// The person asks, and the agent begins its turn.
+    fn begins(terminal: &Entity<Terminal>, view: &Entity<ChatView>, cx: &mut App) {
+        let asked = Event::User { text: "Please do the next thing".into(), queued: false, files: Vec::new() };
+        terminal.update(cx, |terminal, cx| terminal.hears(&[asked, Event::Started], cx));
+        view.update(cx, |view, cx| view.sync(cx));
+    }
+
+    /// The agent says one more thing, and the row has the time of its glide (the real clock's: a row's box does not read the stepped one).
+    fn says(terminal: &Entity<Terminal>, view: &Entity<ChatView>, text: &str, cx: &mut App) {
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Said { text: text.into(), fresh: true }], cx));
+        view.update(cx, |view, cx| view.sync(cx));
+    }
+
+    fn glided() {
+        std::thread::sleep(Duration::from_millis(150));
+    }
+
+    #[gpui_kit::test]
+    fn the_end_rests_in_the_middle_of_the_pane_while_a_turn_is_at_work_and_comes_to_the_card_when_it_ends(cx: &mut TestAppContext) {
+        let (_guard, handle, terminal, view) = chat_window(cx, true, turns(16));
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(860.0), px(900.0)));
+            window.bounds_changed(cx);
+            let start = Instant::now();
+            run(&view, start, (0, 100, 25), true, window, cx);
+            let last = terminal.read(cx).chat().unwrap().items.len() - 1;
+            let list = drawn("chat-transcript");
+            assert!((bottom_of(&view, last, cx) - (list.1 + list.3 - S5)).abs() < 1.5, "a conversation at rest ends at the card: {list:?}");
+            // The turn begins: the end goes up to the line and rests there, with room under it.
+            begins(&terminal, &view, cx);
+            frame(&view, start, 100, window, cx);
+            glided();
+            run(&view, start, (125, 1000, 25), true, window, cx);
+            let (pane, list) = (drawn("chat"), drawn("chat-transcript"));
+            let line = pane.1 + REST_AT * pane.3;
+            assert!((bottom_of(&view, last + 1, cx) - line).abs() < 2.0, "the end rests at {line}: {} in {list:?}", bottom_of(&view, last + 1, cx));
+            assert!(list.1 + list.3 - bottom_of(&view, last + 1, cx) > 150.0, "with room under it");
+            assert!(view.read(cx).spans.borrow().span_of(last + 2).is_none(), "the room is no row");
+            // What the agent says grows into the room, and the end stays where it rests.
+            let mut ms = 1000;
+            for (n, said) in ["First of it.", "A second thing to say.", "And a third, which goes on a little: word word word word word word word word."].iter().enumerate() {
+                says(&terminal, &view, said, cx);
+                frame(&view, start, ms + 25, window, cx);
+                glided();
+                run(&view, start, (ms + 50, ms + 300, 25), true, window, cx);
+                ms += 300;
+                let row = last + 2 + n;
+                assert!((bottom_of(&view, row, cx) - line).abs() < 2.0, "row {n}: the end is still at {line}: {}", bottom_of(&view, row, cx));
+            }
+            // The turn ends: the end comes down to the card, in a move, and does not go up on the way.
+            let end = last + 4;
+            terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Done { how: How::Fine, words: "done".into(), secs: 3 }], cx));
+            view.update(cx, |view, cx| view.sync(cx));
+            frame(&view, start, ms, window, cx);
+            glided();
+            let mut bottoms = Vec::new();
+            for step in 0..=24 {
+                frame(&view, start, ms + step * 12, window, cx);
+                bottoms.push(bottom_of(&view, end, cx));
+            }
+            for pair in bottoms.windows(2) {
+                assert!(pair[1] >= pair[0] - 0.5, "the end only goes down while the room goes: {bottoms:?}");
+            }
+            run(&view, start, (ms + 400, ms + 600, 50), true, window, cx);
+            let list = drawn("chat-transcript");
+            let footer = end + 1;
+            assert!((bottom_of(&view, footer, cx) - (list.1 + list.3 - S5)).abs() < 1.5, "when the turn is over the end is at the card again: {list:?}");
+            STEPPED.with(|stepped| stepped.set(None));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_pane_that_is_not_tall_keeps_the_end_at_the_card_while_a_turn_is_at_work(cx: &mut TestAppContext) {
+        let (_guard, handle, terminal, view) = chat_window(cx, true, turns(16));
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(860.0), px(600.0)));
+            window.bounds_changed(cx);
+            let start = Instant::now();
+            run(&view, start, (0, 100, 25), true, window, cx);
+            let last = terminal.read(cx).chat().unwrap().items.len() - 1;
+            begins(&terminal, &view, cx);
+            frame(&view, start, 100, window, cx);
+            glided();
+            run(&view, start, (125, 1000, 25), true, window, cx);
+            let list = drawn("chat-transcript");
+            assert!((bottom_of(&view, last + 1, cx) - (list.1 + list.3 - S5)).abs() < 1.5, "the end is at the card in a pane of 600 points: {list:?}");
+            STEPPED.with(|stepped| stepped.set(None));
+        })
+        .unwrap();
+    }
+
+    /// Six turns whose answers are long: the end of the list is in the middle of an answer whose prompt is out of sight, and the card of
+    /// that prompt sticks to the top.
+    fn long_answers() -> Vec<Event> {
+        let mut said = Vec::new();
+        for turn in 0..6 {
+            said.push(Event::User { text: format!("Prompt number {turn}: please do the thing"), queued: false, files: Vec::new() });
+            said.push(Event::Said { text: format!("Answer {turn}\n\n{}", "A line of the answer, which goes on a little.\n\n".repeat(30)), fresh: true });
+            said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+        }
+        said
+    }
+
+    #[gpui_kit::test]
+    fn the_sticky_card_the_pill_and_the_rows_of_a_reader_who_scrolled_up_do_not_know_of_the_room(cx: &mut TestAppContext) {
+        let (_guard, handle, terminal, view) = chat_window(cx, true, long_answers());
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(860.0), px(900.0)));
+            window.bounds_changed(cx);
+            let start = Instant::now();
+            run(&view, start, (0, 100, 25), true, window, cx);
+            let sticks = |name: &str| crate::probe::all().contains(name);
+            assert!(sticks("chat-sticky-prompt"), "the prompt of the answer that is read sticks, at rest");
+            let sticky = drawn("chat-sticky-prompt");
+            // The turn begins and the room comes: the card that sticks is where it was, and no pill comes for the room.
+            begins(&terminal, &view, cx);
+            frame(&view, start, 100, window, cx);
+            glided();
+            run(&view, start, (125, 1000, 25), true, window, cx);
+            assert!(sticks("chat-sticky-prompt"), "the prompt still sticks while the room is there");
+            let with_room = drawn("chat-sticky-prompt");
+            assert!((with_room.1 - sticky.1).abs() < 1.0 && (with_room.3 - sticky.3).abs() < 1.0, "the card is where it was: {sticky:?} and {with_room:?}");
+            assert!(view.read(cx).list.read(cx).is_following_tail(), "the list follows its end, room and all");
+            // The reader scrolls up: the rows do not move for the room, and the pill that brings him back is offered.
+            view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(0, cx)));
+            run(&view, start, (1025, 1100, 25), false, window, cx);
+            assert!(view.read(cx).list.read(cx).is_scrolled_up(), "a reader who scrolled up is offered the way back");
+            let before = top_of(&view, 0, cx);
+            terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Done { how: How::Fine, words: "done".into(), secs: 3 }], cx));
+            view.update(cx, |view, cx| view.sync(cx));
+            run(&view, start, (1125, 1500, 25), false, window, cx);
+            assert_eq!(top_of(&view, 0, cx), before, "the room going away does not move the rows of a reader who is up in the conversation");
+            assert!(view.read(cx).list.read(cx).is_scrolled_up(), "and he is still offered the way back");
+            STEPPED.with(|stepped| stepped.set(None));
+        })
+        .unwrap();
+    }
+}

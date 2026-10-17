@@ -72,6 +72,7 @@ mod model_search;
 mod motion;
 mod notes;
 mod omp_settings;
+mod rest;
 mod rich;
 mod selection;
 mod slots;
@@ -725,6 +726,8 @@ pub struct ChatView {
     plugin_actions: Vec<ComposerAction>,
     /// The end of the list, which glides while the reader follows it (see `glide`).
     glide: glide::State,
+    /// The room under the end of the list while a turn is at work (see `rest`).
+    rest: rest::State,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1072,6 +1075,7 @@ impl ChatView {
             read_mark,
             plugin_actions: Vec::new(),
             glide: glide::State::default(),
+            rest: rest::State::default(),
         };
         view.address(window, cx);
         if let Some(log) = view.terminal.read(cx).chat() {
@@ -4445,6 +4449,9 @@ impl Render for ChatView {
 
         // The end of the list glides in its box while the reader follows it and motion is wanted (see `glide`).
         self.find_end(cx);
+        // While a turn is at work the end of the list rests above the card, with room under it, and the room goes when the turn ends (see `rest`).
+        let list_bottom = self.rest_padding(working, window);
+        let marks = self.rest.marks.clone();
         let has_todos = terminal.read(cx).chat().is_some_and(|log| !log.todos.is_empty());
         let rows = {
             let (terminal, view, mono) = (terminal.clone(), view.clone(), mono.clone());
@@ -4491,7 +4498,7 @@ impl Render for ChatView {
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.
             .with_row_style(StyleRefinement::default().pb(px(0.0)).px(px(S4)))
-            .with_list_style(StyleRefinement::default().pt(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 })).pb(px(S5)))
+            .with_list_style(StyleRefinement::default().pt(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 })).pb(px(list_bottom)))
             .with_jump_button_label("Back to the latest")
             // The pill comes up and goes down over `Tempo::LEAVE`; where motion is not wanted it is there or not.
             .with_jump_button_transition(if widgets::moves() { widgets::Tempo::LEAVE.time } else { Duration::ZERO })
@@ -4931,6 +4938,7 @@ impl Render for ChatView {
                                     // A selection, in what the agent said or in his words, is finished where the pointer is let go.
                                     .on_mouse_up(gpui_kit::MouseButton::Left, cx.listener(|this, event: &gpui_kit::MouseUpEvent, window, cx| this.look_at_selection(event.position, window, cx)))
                                     .child(cursor::top_of_list(&self.spans))
+                                    .child(rest::card_mark(&marks, &view))
                                     .child(rows)
                                     // The message that is being answered sticks to the top, with the drawer of to-dos docked under it.
                                     .when(sticky.is_some() || todos.is_some(), |this| {
@@ -4950,6 +4958,7 @@ impl Render for ChatView {
                         .when(starting && !covered, |this| this.child(starting_view(&who, theme)))
                         .child(self.states.clone()),
                 )
+                .child(rest::pane_mark(&marks, &view))
                 .child(composer)
                 .children(selection)
                 .children(self.omp_sheet.as_ref().map(|open| open.sheet.clone())),
