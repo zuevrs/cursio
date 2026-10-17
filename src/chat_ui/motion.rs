@@ -361,6 +361,16 @@ pub(super) fn arrive(element: Div, key: Option<usize>) -> AnyElement {
     }
 }
 
+/// How clear a new line of streamed thought is at its moment: 23 % when it begins (`0 ms`), clearing linearly to 100 % over
+/// `Tempo::CHUNK_IN` (`130 ms`; study §1 E3). The answer's own streamed text (`Item::Said`) is not touched: whether Cursor fades
+/// the text of an answer is not in the recording.
+pub(super) const CHUNK_ALPHA_START: f32 = 0.23;
+
+pub(super) fn chunk_alpha(age: Duration) -> f32 {
+    let done = Tempo::CHUNK_IN.curve.at(fraction(age, Tempo::CHUNK_IN.time));
+    CHUNK_ALPHA_START + (1.0 - CHUNK_ALPHA_START) * done
+}
+
 /// What opens or shuts, drawn as its move says: it grows from the line that heads it to its height (or goes back to nothing) and comes
 /// clear as it grows, clipped to what it has grown to so far. `place` tells this one from the others; `moving` is `None` where nothing moves
 /// (the body is then as it is). A body that has shut is nothing at the end of its move.
@@ -694,5 +704,17 @@ mod tests {
         // A turn that the user sends straight into the transcript when nothing waited is `Came::You`.
         let fresh = vec![user("first", false), user("second", false)];
         assert_eq!(arrived_drawn(&fresh, 1, 0, 0), (Came::You, 0, false));
+    }
+
+    #[test]
+    fn a_streamed_thought_chunk_clears_linearly_from_twenty_three_percent_in_one_hundred_and_thirty_ms() {
+        assert!((chunk_alpha(Duration::ZERO) - 0.23).abs() < 1e-6);
+        assert!((chunk_alpha(widgets::ms(65)) - 0.615).abs() < 1e-4, "halfway through 130 ms linear is 0.23 + 0.77 * 0.5");
+        assert!((chunk_alpha(widgets::ms(130)) - 1.0).abs() < 1e-6);
+        assert!((chunk_alpha(widgets::ms(200)) - 1.0).abs() < 1e-6, "clamped at 1.0 past 130 ms");
+        for ms in [0, 26, 52, 78, 104, 130] {
+            let expected = 0.23 + 0.77 * (ms as f32 / 130.0);
+            assert!((chunk_alpha(widgets::ms(ms)) - expected).abs() < 1e-4, "linear at {ms} ms");
+        }
     }
 }
