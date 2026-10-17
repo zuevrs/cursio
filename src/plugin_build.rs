@@ -433,6 +433,315 @@ pub fn build_plugin_dir(
     }
 }
 
+// ---- `cursio plugin dev` & `[plugin.<id>] watch = true` ----------------------
+
+/// Debounce quiet period (300 ms) before rebuilding after a plugin source edit.
+pub const DEV_DEBOUNCE: Duration = Duration::from_millis(300);
+
+/// Maximum wait (1 s) during a continuous stream of edits before forcing a rebuild.
+pub const DEV_MAX_WAIT: Duration = Duration::from_secs(1);
+
+/// Returns true when `path` is one of the plugin files watched by `cursio plugin dev`:
+/// `plugin.toml`, `Cargo.toml`, or a file inside `src/` (excluding `target/`, `.git/`, and
+/// editor backup files).
+pub fn is_plugin_source_path(plugin_root: &Path, path: &Path) -> bool {
+    let rel = path.strip_prefix(plugin_root).unwrap_or(path);
+    let mut parts = rel.components();
+    let Some(first) = parts.next() else {
+        return false;
+    };
+    let first_str = first.as_os_str().to_string_lossy();
+    if matches!(first_str.as_ref(), "target" | ".git") {
+        return false;
+    }
+    let file_name = path
+        .file_name()
+        .map(|f| f.to_string_lossy())
+        .unwrap_or_default();
+    if file_name.is_empty()
+        || file_name.starts_with('.')
+        || file_name.ends_with('~')
+        || file_name.ends_with(".swp")
+        || file_name.ends_with(".tmp")
+    {
+        return false;
+    }
+    if parts.next().is_none() {
+        matches!(first_str.as_ref(), "plugin.toml" | "Cargo.toml")
+    } else {
+        first_str == "src"
+    }
+}
+
+/// Pure debounced watcher state machine for `cursio plugin dev` and `[plugin.<id>] watch = true`.
+///
+/// Holds no clock or OS handle so unit tests can feed bursts of file changes with synthetic
+/// `Instant` timestamps without sleeping.
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct DevWatcher {
+    plugin_root: PathBuf,
+    quiet: Duration,
+    every: Duration,
+    heard: Option<(Instant, Instant)>,
+    woke: Option<Instant>,
+}
+
+#[allow(dead_code)]
+impl DevWatcher {
+    pub fn new(plugin_root: PathBuf) -> Self {
+        Self::with_debounce(plugin_root, DEV_DEBOUNCE, DEV_MAX_WAIT)
+    }
+
+    pub fn with_debounce(plugin_root: PathBuf, quiet: Duration, every: Duration) -> Self {
+        Self {
+            plugin_root,
+            quiet,
+            every,
+            heard: None,
+            woke: None,
+        }
+    }
+
+    /// Returns true if `path` is a watched plugin file (`src/**`, `Cargo.toml`, `plugin.toml`).
+    pub fn is_relevant_path(&self, path: &Path) -> bool {
+        is_plugin_source_path(&self.plugin_root, path)
+    }
+
+    /// Records a file modification event at `now` if `path` is relevant.
+    pub fn note_path(&mut self, path: &Path, now: Instant) -> bool {
+        if !self.is_relevant_path(path) {
+            return false;
+        }
+        self.note_event(now);
+        true
+    }
+
+    /// Records a relevant change at `now`.
+    pub fn note_event(&mut self, now: Instant) {
+        self.heard = Some(match self.heard {
+            Some((first, _)) => (first, now),
+            None => (now, now),
+        });
+    }
+
+    /// Returns the `Instant` at which the debounced rebuild is due, if any change is pending.
+    pub fn due(&self) -> Option<Instant> {
+        let (first, last) = self.heard?;
+        let still = last + self.quiet;
+        let spaced = self.woke.map_or(still, |woke| still.max(woke + self.every));
+        Some(spaced.min(first + self.every))
+    }
+
+    /// Returns true and clears the pending state when `now >= due()`.
+    pub fn poll(&mut self, now: Instant) -> bool {
+        if self.due().is_none_or(|due| now < due) {
+            return false;
+        }
+        self.heard = None;
+        self.woke = Some(now);
+        true
+    }
+
+    /// Advances the state machine at `now`; when a debounced build is due, invokes `build_fn`
+    /// and (if the build succeeded) `reload_fn`, returning the formatted output line.
+    pub fn step<B, R>(&mut self, now: Instant, mut build_fn: B, mut reload_fn: R) -> Option<String>
+    where
+        B: FnMut() -> BuildOutcome,
+        R: FnMut() -> bool,
+    {
+        if !self.poll(now) {
+            return None;
+        }
+        let outcome = build_fn();
+        let reloaded = if outcome.status.ok { reload_fn() } else { false };
+        Some(format_dev_output(&outcome, reloaded))
+    }
+}
+
+/// Formats the output of one `cursio plugin dev` rebuild (`built in 4.1s` or compiler errors).
+pub fn format_dev_output(outcome: &BuildOutcome, reloaded: bool) -> String {
+    if outcome.status.ok {
+        let secs = outcome.status.seconds.unwrap_or(0.0);
+        if reloaded {
+            format!("built in {secs:.1}s (reloaded)\n")
+        } else {
+            format!("built in {secs:.1}s\n")
+        }
+    } else {
+        outcome.stdout_summary.clone()
+    }
+}
+
+fn snapshot_source_tree(plugin_root: &Path) -> BTreeMap<PathBuf, (u64, u128)> {
+    let mut out = BTreeMap::new();
+    for top in ["plugin.toml", "Cargo.toml"] {
+        let p = plugin_root.join(top);
+        if let Ok(meta) = fs::metadata(&p) {
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            out.insert(p, (meta.len(), mtime));
+        }
+    }
+    fn walk_src(dir: &Path, out: &mut BTreeMap<PathBuf, (u64, u128)>) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str.starts_with('.') || name_str.ends_with('~') || name_str.ends_with(".swp") {
+                continue;
+            }
+            if path.is_dir() {
+                walk_src(&path, out);
+            } else if let Ok(meta) = entry.metadata() {
+                let mtime = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0);
+                out.insert(path, (meta.len(), mtime));
+            }
+        }
+    }
+    walk_src(&plugin_root.join("src"), &mut out);
+    out
+}
+
+/// Live filesystem watcher for a plugin directory used by `cursio plugin dev` and by the session
+/// server when `[plugin.<id>] watch = true`.
+///
+/// Uses `crate::watch::start_plugin` (`notify` / FSEvents with 300 ms `Debounce`) when compiled
+/// with `gui`, plus a lightweight mtime snapshot so changes are caught on headless builds too.
+pub struct HostPluginWatcher {
+    plugin_root: PathBuf,
+    #[cfg(feature = "gui")]
+    notify_watch: Option<(crate::watch::Watch, std::sync::mpsc::Receiver<()>)>,
+    last_snapshot: BTreeMap<PathBuf, (u64, u128)>,
+    debounce: DevWatcher,
+}
+
+impl HostPluginWatcher {
+    pub fn new(plugin_root: PathBuf) -> Self {
+        #[cfg(feature = "gui")]
+        let notify_watch = crate::watch::start_plugin(&plugin_root).ok();
+        let last_snapshot = snapshot_source_tree(&plugin_root);
+        let debounce = DevWatcher::new(plugin_root.clone());
+        Self {
+            plugin_root,
+            #[cfg(feature = "gui")]
+            notify_watch,
+            last_snapshot,
+            debounce,
+        }
+    }
+
+    /// Checks whether a debounced rebuild is ready at `now`.
+    pub fn poll(&mut self, now: Instant) -> bool {
+        #[cfg(feature = "gui")]
+        if let Some((_, ref rx)) = self.notify_watch {
+            let mut woke = false;
+            while rx.try_recv().is_ok() {
+                woke = true;
+            }
+            if woke {
+                self.last_snapshot = snapshot_source_tree(&self.plugin_root);
+                return true;
+            }
+        }
+
+        let current = snapshot_source_tree(&self.plugin_root);
+        if current != self.last_snapshot {
+            self.last_snapshot = current;
+            self.debounce.note_event(now);
+        }
+        self.debounce.poll(now)
+    }
+}
+
+static DEV_STOP_REQUESTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+extern "C" fn handle_dev_sigint(_sig: libc::c_int) {
+    DEV_STOP_REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Runs `cursio plugin dev <id>`: watches `src/`, `Cargo.toml`, and `plugin.toml` with a 300 ms
+/// debounce, rebuilds on change, reloads when the plugin is enabled and approved, prints one line
+/// per build (`built in 4.1s` or the compiler errors), and exits cleanly on Ctrl-C.
+pub fn run_dev_loop(
+    id: &str,
+    plugin_dir: &Path,
+    data_dir: &Path,
+    budgets: &Budgets,
+) -> Result<i32, String> {
+    use std::io::Write as _;
+
+    DEV_STOP_REQUESTED.store(false, std::sync::atomic::Ordering::SeqCst);
+    unsafe {
+        libc::signal(
+            libc::SIGINT,
+            handle_dev_sigint as *const () as libc::sighandler_t,
+        );
+    }
+
+    let mut watcher = HostPluginWatcher::new(plugin_dir.to_path_buf());
+    while !DEV_STOP_REQUESTED.load(std::sync::atomic::Ordering::SeqCst) {
+        let now = Instant::now();
+        if watcher.poll(now) {
+            let disc = plugin_host::discover_one(id, plugin_dir);
+            match &disc.manifest {
+                Ok(manifest) => {
+                    match build_plugin_dir(
+                        id,
+                        plugin_dir,
+                        data_dir,
+                        manifest.build.as_deref(),
+                        Some(&manifest.run),
+                        budgets,
+                    ) {
+                        Ok(outcome) => {
+                            let mut reloaded = false;
+                            if outcome.status.ok {
+                                let (cfg, _) = crate::config::Config::load();
+                                let approvals = plugin_host::ApprovalStore::load(data_dir);
+                                if cfg.enabled_plugins_set().contains(id)
+                                    && approvals.is_approved(id, disc.manifest_sha256.as_deref())
+                                    && let Ok(mut line) = crate::server::Line::open(false)
+                                    && let Ok(crate::wire::Reply::Plugins { .. }) =
+                                        line.call(&crate::wire::Request::PluginReload {
+                                            id: id.to_string(),
+                                        })
+                                {
+                                    reloaded = true;
+                                }
+                            }
+                            print!("{}", format_dev_output(&outcome, reloaded));
+                            let _ = std::io::stdout().flush();
+                        }
+                        Err(err) => {
+                            println!("error: {err}");
+                        }
+                    }
+                }
+                Err(reason) => {
+                    println!("error: plugin.toml is invalid: {reason}");
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(0)
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -606,5 +915,184 @@ mod tests {
 
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn dev_watcher_reacts_once_for_a_burst_of_writes_with_fake_clock() {
+        let plugin_root = PathBuf::from("/tmp/plugins/demo");
+        let mut watcher = DevWatcher::new(plugin_root.clone());
+        let t0 = Instant::now();
+
+        // Ignored paths (`target/`, `.git/`, editor swap files) do not trigger a wake.
+        assert!(!watcher.note_path(&plugin_root.join("target/release/demo"), t0));
+        assert!(!watcher.note_path(&plugin_root.join(".git/index"), t0));
+        assert!(!watcher.note_path(&plugin_root.join("src/.main.rs.swp"), t0));
+        assert!(watcher.due().is_none());
+
+        // Burst of 4 writes across `src/main.rs`, `Cargo.toml`, and `plugin.toml` within 180 ms.
+        assert!(watcher.note_path(&plugin_root.join("src/main.rs"), t0));
+        assert!(watcher.note_path(&plugin_root.join("src/main.rs"), t0 + Duration::from_millis(50)));
+        assert!(watcher.note_path(&plugin_root.join("Cargo.toml"), t0 + Duration::from_millis(110)));
+        assert!(watcher.note_path(&plugin_root.join("plugin.toml"), t0 + Duration::from_millis(180)));
+
+        let mut build_calls = 0usize;
+        let mut reload_calls = 0usize;
+        let make_outcome = || BuildOutcome {
+            exit_code: 0,
+            timed_out: false,
+            status: BuildStatus {
+                ok: true,
+                when: Some(1_700_000_000),
+                message: Some("built in 0.4s".into()),
+                binary: Some("/tmp/plugins/demo/target/release/demo".into()),
+                seconds: Some(0.4),
+                error: None,
+                state: Some("ok".into()),
+            },
+            stdout_summary: "demo: built in 0.4s\n".into(),
+            log_path: PathBuf::from("/tmp/data/plugins/demo/build.log"),
+        };
+
+        // Before 300 ms after the last write (180 + 200 = 380 ms < 480 ms): no build fires.
+        assert!(
+            watcher
+                .step(
+                    t0 + Duration::from_millis(380),
+                    || {
+                        build_calls += 1;
+                        make_outcome()
+                    },
+                    || {
+                        reload_calls += 1;
+                        true
+                    }
+                )
+                .is_none()
+        );
+        assert_eq!(build_calls, 0);
+
+        // At 180 + 300 = 480 ms: exactly ONE build and ONE reload fire for the entire burst.
+        let line = watcher
+            .step(
+                t0 + Duration::from_millis(480),
+                || {
+                    build_calls += 1;
+                    make_outcome()
+                },
+                || {
+                    reload_calls += 1;
+                    true
+                },
+            )
+            .expect("debounced build should fire at 480 ms");
+        assert_eq!(build_calls, 1);
+        assert_eq!(reload_calls, 1);
+        assert_eq!(line, "built in 0.4s (reloaded)\n");
+
+        // Subsequent polls with no new file events do nothing.
+        assert!(
+            watcher
+                .step(
+                    t0 + Duration::from_millis(900),
+                    || {
+                        build_calls += 1;
+                        make_outcome()
+                    },
+                    || true
+                )
+                .is_none()
+        );
+        assert_eq!(build_calls, 1);
+    }
+
+    #[test]
+    fn enabling_plugin_with_missing_binary_builds_once_first_or_marks_failed() {
+        use crate::plugin_host::{ApprovalStore, Engine, EngineEffect, discover_plugins};
+        use crate::plugin_proto::PluginStatus;
+        use std::collections::HashSet;
+
+        let root = temp_dir("build-on-enable");
+        let plugins_dir = root.join("plugins");
+        let data_dir = root.join("data");
+        let dir = crate::plugin_scaffold::scaffold_plugin(&plugins_dir, "auto-build", None).unwrap();
+
+        // Replace `build` in `plugin.toml` with a fast `sh -c` stand-in that writes `target/release/auto-build`.
+        let manifest_text = r#"id = "auto-build"
+name = "Auto Build"
+version = "0.1.0"
+description = "Test build on enable"
+protocol = 1
+run = ["target/release/auto-build"]
+build = ["sh", "-c", "mkdir -p target/release && printf '#!/bin/sh\nexit 0\n' > target/release/auto-build && chmod +x target/release/auto-build"]
+"#;
+        fs::write(dir.join("plugin.toml"), manifest_text).unwrap();
+
+        let disc = discover_plugins(&plugins_dir);
+        assert_eq!(disc.len(), 1);
+        let sha = disc[0].manifest_sha256.clone().unwrap();
+
+        // Before enabling: plugin is Off with build state `"not built"`.
+        let mut engine = Engine::new(Budgets::default(), data_dir.clone(), None, false);
+        let mut approvals = ApprovalStore::default();
+        let mut enabled = HashSet::new();
+        let user_configs = BTreeMap::new();
+        let now = Instant::now();
+        let _ = engine.sync(disc.clone(), &enabled, &approvals, &user_configs, now);
+        let summaries = engine.summaries();
+        assert_eq!(summaries[0].status, PluginStatus::Off);
+        assert_eq!(
+            summaries[0].last_build.as_ref().and_then(|b| b.state.as_deref()),
+            Some("not built")
+        );
+
+        // Person enables and approves the plugin while `target/release/auto-build` is missing:
+        // status becomes `Building` and `EngineEffect::BuildAndStart` is emitted.
+        enabled.insert("auto-build".to_string());
+        approvals.approve("auto-build", &sha, "cli", 1_700_000_000);
+        let effects = engine.sync(disc.clone(), &enabled, &approvals, &user_configs, now);
+        assert_eq!(engine.summaries()[0].status, PluginStatus::Building);
+        let build_effect = effects.iter().find(|e| matches!(e, EngineEffect::BuildAndStart { .. }));
+        assert!(build_effect.is_some(), "expected BuildAndStart effect, got: {effects:?}");
+
+        // Execute the stand-in build and feed `on_build_finished` -> transitions to `Running` (`Spawn`).
+        let outcome = build_plugin_dir(
+            "auto-build",
+            &dir,
+            &data_dir,
+            disc[0].manifest.as_ref().unwrap().build.as_deref(),
+            Some(&disc[0].manifest.as_ref().unwrap().run),
+            &Budgets::default(),
+        )
+        .unwrap();
+        assert!(outcome.status.ok);
+        let after = engine.on_build_finished("auto-build", &outcome, now);
+        assert!(after.iter().any(|e| matches!(e, EngineEffect::Spawn { .. })));
+        assert_eq!(engine.summaries()[0].status, PluginStatus::Running);
+
+        // If the build fails when binary is missing, status becomes `Failed(build error line)`.
+        let _ = fs::remove_file(dir.join("target/release/auto-build"));
+        let fail_outcome = BuildOutcome {
+            exit_code: 1,
+            timed_out: false,
+            status: BuildStatus {
+                ok: false,
+                when: Some(1_700_000_001),
+                message: Some("src/main.rs:9:5: error[E0425]: cannot find value `x`".into()),
+                binary: None,
+                seconds: Some(0.2),
+                error: Some("src/main.rs:9:5: error[E0425]: cannot find value `x`".into()),
+                state: Some("failed".into()),
+            },
+            stdout_summary: String::new(),
+            log_path: build_log_path(&data_dir, "auto-build"),
+        };
+        let _ = engine.on_build_finished("auto-build", &fail_outcome, now);
+        assert_eq!(
+            engine.summaries()[0].status,
+            PluginStatus::Failed("src/main.rs:9:5: error[E0425]: cannot find value `x`".into())
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }
+
 

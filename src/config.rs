@@ -1237,12 +1237,14 @@ pub struct PluginsConfig {
     pub enabled: Vec<String>,
 }
 
-/// Per-plugin configuration in `[plugin.<id>]`: granted environment variable names (`env = [...]`)
-/// and arbitrary setting values passed to the plugin in `init` and `settings.get`.
+/// Per-plugin configuration in `[plugin.<id>]`: granted environment variable names (`env = [...]`),
+/// whether the host watches `src/` and rebuilds on save (`watch = false` by default), and arbitrary
+/// setting values passed to the plugin in `init` and `settings.get`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PluginEntryConfig {
     pub env: Vec<String>,
     pub settings: std::collections::BTreeMap<String, serde_json::Value>,
+    pub watch: bool,
 }
 
 impl<'de> Deserialize<'de> for PluginEntryConfig {
@@ -1260,6 +1262,10 @@ impl<'de> Deserialize<'de> for PluginEntryConfig {
                             }
                         }
                     }
+                }
+            } else if key == "watch" {
+                if let toml::Value::Boolean(b) = value {
+                    entry.watch = b;
                 }
             } else if let Ok(json_val) = serde_json::to_value(&value) {
                 entry.settings.insert(key, json_val);
@@ -1649,6 +1655,7 @@ impl Config {
                     crate::plugin_host::PluginUserConfig {
                         env: entry.env.clone(),
                         settings: entry.settings.clone(),
+                        watch: entry.watch,
                     },
                 )
             })
@@ -2141,6 +2148,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # environment variables (`env`) that plugin is allowed to read.
 # [plugins]
 # enabled = []
+# [plugin.example]
+# watch = false
 "##;
 
 /// Makes sure a config file exists to be edited, and says where it is.
