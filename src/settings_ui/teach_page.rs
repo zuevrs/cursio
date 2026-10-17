@@ -214,7 +214,7 @@ impl SettingsView {
         vec![
             Item::Block {
                 label: TEACH,
-                words: "teach skill skills cursio library install remove agents claude codex cursor omp pi thin start ask subagents tell hint session",
+                words: "teach skill skills cursio library install remove agents claude codex cursor opencode omp pi thin start ask subagents tell hint session",
                 body: self.teach_block(&here, cx).into_any_element(),
             },
             Item::Heading("Agents that start agents"),
@@ -486,6 +486,10 @@ mod tests {
             ("Taught: skill and start-of-session hint".to_string(), false)
         );
         assert_eq!(
+            standing(&TeachRow { agent: Who::OpenCode, skill: Has::Installed, hooked: None }),
+            ("Taught: skill only (this agent cannot take a hint)".to_string(), false)
+        );
+        assert_eq!(
             standing(&TeachRow { agent: Who::Omp, skill: Has::Installed, hooked: None }),
             ("Taught: skill only (this agent cannot take a hint)".to_string(), false)
         );
@@ -542,7 +546,9 @@ mod tests {
         std::fs::create_dir_all(&folders.claude).unwrap();
         std::fs::create_dir_all(&folders.codex).unwrap();
         std::fs::create_dir_all(&folders.cursor).unwrap();
+        std::fs::create_dir_all(&folders.opencode).unwrap();
         std::fs::create_dir_all(&folders.omp).unwrap();
+        std::fs::create_dir_all(&folders.pi).unwrap();
         // Pre-populate a user hook in Claude's settings.json to verify Remove leaves it untouched.
         let claude_settings = folders.claude.join("settings.json");
         std::fs::write(
@@ -552,30 +558,53 @@ mod tests {
         .unwrap();
 
         let library = Library::at(dir.join("lib"));
-        let lines = teach_apply(&library, &folders, false, &[Who::Claude, Who::Codex, Who::Cursor, Who::Omp]);
+        let all_six = [Who::Claude, Who::Codex, Who::Cursor, Who::OpenCode, Who::Omp, Who::Pi];
+        let lines = teach_apply(&library, &folders, false, &all_six);
         assert!(lines.iter().all(|(_, bad)| !*bad), "{lines:?}");
+
+        for who in all_six {
+            let link = folders.skills_dir(who).unwrap().join(SKILL);
+            assert!(
+                std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(),
+                "{who:?}: expected symlink at {}",
+                link.display()
+            );
+            assert!(link.join("SKILL.md").is_file(), "{who:?}: expected SKILL.md via symlink");
+        }
 
         let rows = teach_here_in(&library, &folders);
         let row_of = |who: Who| rows.iter().find(|r| r.agent == who).unwrap().clone();
         assert_eq!(standing(&row_of(Who::Claude)).0, "Taught: skill and start-of-session hint");
         assert_eq!(standing(&row_of(Who::Codex)).0, "Taught: skill and start-of-session hint");
         assert_eq!(standing(&row_of(Who::Cursor)).0, "Taught: skill and start-of-session hint");
+        assert_eq!(standing(&row_of(Who::OpenCode)).0, "Taught: skill only (this agent cannot take a hint)");
         assert_eq!(standing(&row_of(Who::Omp)).0, "Taught: skill only (this agent cannot take a hint)");
+        assert_eq!(standing(&row_of(Who::Pi)).0, "Taught: skill only (this agent cannot take a hint)");
 
         // Backup was written when modifying existing Claude settings.json.
         assert!(folders.claude.join("settings.json.cursio-backup").is_file());
 
-        // Remove on Claude and Cursor removes their skill links and Cursio's hooks, leaving the user's hook intact
-        // and leaving Codex and omp untouched.
-        let remove_lines = teach_apply(&library, &folders, true, &[Who::Claude, Who::Cursor]);
+        // Remove on Claude, Cursor and OpenCode removes their skill links and Cursio's hooks, leaving the user's hook
+        // intact and leaving Codex, omp and pi untouched.
+        let remove_lines = teach_apply(&library, &folders, true, &[Who::Claude, Who::Cursor, Who::OpenCode]);
         assert!(remove_lines.iter().all(|(_, bad)| !*bad), "{remove_lines:?}");
 
         let rows = teach_here_in(&library, &folders);
         let row_of = |who: Who| rows.iter().find(|r| r.agent == who).unwrap().clone();
         assert_eq!(standing(&row_of(Who::Claude)).0, "Not taught yet");
         assert_eq!(standing(&row_of(Who::Cursor)).0, "Not taught yet");
+        assert_eq!(standing(&row_of(Who::OpenCode)).0, "Not taught yet");
         assert_eq!(standing(&row_of(Who::Codex)).0, "Taught: skill and start-of-session hint");
         assert_eq!(standing(&row_of(Who::Omp)).0, "Taught: skill only (this agent cannot take a hint)");
+        assert_eq!(standing(&row_of(Who::Pi)).0, "Taught: skill only (this agent cannot take a hint)");
+        for removed in [Who::Claude, Who::Cursor, Who::OpenCode] {
+            let link = folders.skills_dir(removed).unwrap().join(SKILL);
+            assert!(std::fs::symlink_metadata(&link).is_err(), "{removed:?}: symlink should be gone");
+        }
+        for kept in [Who::Codex, Who::Omp, Who::Pi] {
+            let link = folders.skills_dir(kept).unwrap().join(SKILL);
+            assert!(link.join("SKILL.md").is_file(), "{kept:?}: symlink should remain intact");
+        }
 
         let after_claude = std::fs::read_to_string(&claude_settings).unwrap();
         assert!(after_claude.contains("echo custom-user-hook"), "{after_claude}");

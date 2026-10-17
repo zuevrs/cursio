@@ -709,7 +709,7 @@ mod tests {
         assert!(run(&library, &folders, "add prompt review --text again --replace").0 == 0);
         let (_, out, _) = run(&library, &folders, "list");
         assert!(out.contains("prompts (1)") && out.contains("skills (1)") && out.contains("servers (2)"), "{out}");
-        assert!(out.contains("Skills go to Claude Code") && out.contains("Gemini CLI") && out.contains("experimental"), "{out}");
+        assert!(out.contains("Skills go to Claude Code") && out.contains("OpenCode") && out.contains("Gemini CLI") && out.contains("experimental"), "{out}");
         for line in ["list --json", "show server docs", "show server docs --json", "show server wiki --json", "list servers"] {
             let (code, out, err) = run(&library, &folders, line);
             assert_eq!(code, 0, "{line}: {err}");
@@ -760,7 +760,7 @@ mod tests {
         let (code, out, err) = run(&library, &folders, "install skill");
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
         assert!(folders.claude.join("skills/pdf/SKILL.md").is_file() && folders.codex.join("skills/pdf/SKILL.md").is_file());
-        assert!(out.contains("Not to Gemini CLI"), "{out}");
+        assert!(out.contains("Not to Gemini CLI") && !out.contains("Not to OpenCode"), "{out}");
         let (code, out, _) = run(&library, &folders, "install server --json");
         assert_eq!(code, 0, "{out}");
         let told: Value = serde_json::from_str(out.trim()).unwrap();
