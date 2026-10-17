@@ -1031,7 +1031,7 @@ impl Workspace {
         let dot_color = match card.look {
             rail::Look::Waiting => theme.waiting,
             rail::Look::Error => theme.danger,
-            rail::Look::Working => theme.accent,
+            rail::Look::Working => theme.working(),
             rail::Look::Done => theme.done,
             rail::Look::Idle => theme.text_faint,
         };

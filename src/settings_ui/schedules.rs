@@ -384,7 +384,7 @@ impl SettingsView {
                 Standing::Fine => widgets::dot(theme.ok, 8.0),
                 Standing::Asks => widgets::dot(theme.waiting, 8.0),
                 Standing::Failed => widgets::dot(theme.danger, 8.0),
-                Standing::Going => widgets::dot(theme.accent, 8.0),
+                Standing::Going => widgets::dot(theme.working(), 8.0),
             };
             let line = |text: String, color: Hsla| {
                 div().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text))

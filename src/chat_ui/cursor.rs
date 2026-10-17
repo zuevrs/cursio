@@ -867,7 +867,7 @@ pub(super) fn usage_menu(
                                     .flex()
                                     .items_center()
                                     .gap(px(4.0))
-                                    .child(div().size(px(6.0)).rounded_full().bg(theme.accent))
+                                    .child(div().size(px(6.0)).rounded_full().bg(theme.working()))
                                     .child(format!("Messages {msg_pct}%")),
                             )
                             .child(

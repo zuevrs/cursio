@@ -733,7 +733,7 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
             let remote = chip.is_remote();
             let group = SharedString::from(format!("machine-{ix}"));
             let marker = match (chip.status, chip.attention > 0 && !active) {
-                (Status::Connecting, _) => Some(widgets::breathing(dot(theme.accent), ("machine-connecting", ix))),
+                (Status::Connecting, _) => Some(widgets::breathing(dot(theme.working()), ("machine-connecting", ix))),
                 (Status::Reconnecting(_), _) => Some(widgets::breathing(dot(theme.warn), ("machine-reconnecting", ix))),
                 (Status::Failed | Status::Stuck(_), _) => Some(dot(theme.danger).into_any_element()),
                 (Status::Ready, true) => Some(dot(theme.waiting).into_any_element()),

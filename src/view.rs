@@ -1678,7 +1678,7 @@ pub(crate) fn strip_tone(theme: &Theme, status: Status, lit: bool) -> Hsla {
             toward(ground, least, floor)
         }
         Status::Failed => toward(over(theme.danger, ground), 0.0, STRIP_SEEN),
-        Status::Running => toward(over(theme.accent, ground), 0.0, STRIP_SEEN),
+        Status::Running => toward(over(theme.working(), ground), 0.0, STRIP_SEEN),
     }
 }
 

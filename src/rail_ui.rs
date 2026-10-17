@@ -154,7 +154,7 @@ fn emit(state: &Entity<RailState>, event: RailEvent, cx: &mut App) {
 /// The colour that says how an agent is.
 pub fn tone(look: Look, theme: &Theme) -> Hsla {
     match look {
-        Look::Working => theme.accent,
+        Look::Working => theme.working(),
         Look::Waiting => theme.waiting,
         Look::Done => theme.done,
         Look::Error => theme.danger,
@@ -287,7 +287,7 @@ fn turning(colour: Hsla, clock: Duration) -> AnyElement {
 fn rail_tile(agent: &Agent, size: f32, status: Option<crate::mark::Status>, theme: Theme, clock: Duration) -> gpui_kit::Div {
     use crate::theme::mix;
     if agent.gone.is_none() && agent.outside.is_none() {
-        return crate::mark::tile_with(size, agent.tint(), face_of(agent), status, theme, || turning(theme.accent, clock));
+        return crate::mark::tile_with(size, agent.tint(), face_of(agent), status, theme, || turning(theme.working(), clock));
     }
     let well = widgets::quiet_tile(theme);
     let brand: Hsla = gpui_kit::rgb(agent.tint().rgb).into();
@@ -498,7 +498,7 @@ fn mark(agent: &Agent, theme: Theme, clock: Duration) -> gpui_kit::Div {
     use crate::mark::Status;
     let slot = div().size(px(rail::MARK as f32)).flex_none().flex().items_center().justify_center();
     match status_of(agent) {
-        Some(Status::Working) => slot.child(turning(theme.accent, clock)),
+        Some(Status::Working) => slot.child(turning(theme.working(), clock)),
         Some(status) => slot.child(widgets::dot(status.colour(theme), 8.0)),
         None => slot.child(widgets::dot(theme.text_faint, 6.0)),
     }
@@ -4199,5 +4199,31 @@ mod tests {
         assert_eq!(hint_of(&working), "r reply \u{b7} j/k \u{b7} esc close");
         let done = Card { agent: agent(2, Look::Done), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
         assert_eq!(hint_of(&done), "r reply \u{b7} e seen \u{b7} j/k \u{b7} esc close");
+    }
+
+    /// Work is told by motion, not by the accent: in every scheme the colour of Working is not the accent, is not the faint dot of an idle
+    /// agent (the ring that turns and the dot that stands still are both told from it), and is not the colour of waiting, done or failed.
+    #[test]
+    fn work_is_told_apart_from_idle_in_every_scheme_and_is_not_the_accent() {
+        use crate::theme::{contrast, over, to_hsla};
+        for scheme in crate::theme::schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let name = scheme.name;
+            let (working, idle) = (tone(Look::Working, &theme), tone(Look::Idle, &theme));
+            assert_ne!(working, idle, "{name}: Working is told from Idle");
+            assert_ne!(working, theme.accent, "{name}: work is not the accent");
+            for other in [Look::Waiting, Look::Done, Look::Error] {
+                assert_ne!(working, tone(other, &theme), "{name}: Working is told from {other:?}");
+            }
+            // With motion (the quiet words) and without it (the text's own colour) the mark reads against what the faint dot reads on.
+            let ground = to_hsla(theme.term.bg);
+            for (what, colour) in [("the ring that turns", theme.text_dim), ("the dot that stands still", theme.text)] {
+                assert_ne!(colour, theme.text_faint, "{name}: {what} is not the idle dot");
+                assert!(
+                    contrast(over(colour, ground), ground) > contrast(over(theme.text_faint, ground), ground),
+                    "{name}: {what} reads more than the faint dot of an idle agent"
+                );
+            }
+        }
     }
 }

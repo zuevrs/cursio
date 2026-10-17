@@ -1078,7 +1078,7 @@ impl Ctx<'_> {
             .flex()
             .items_center()
             .gap(px(SM))
-            .child(widgets::breathing(widgets::dot(theme.accent, 7.0), SharedString::from(format!("tsp-spin-{id}"))))
+            .child(widgets::breathing(widgets::dot(theme.working(), 7.0), SharedString::from(format!("tsp-spin-{id}"))))
             .children(label)
             .into_any_element()
     }

@@ -304,7 +304,7 @@ impl SchedulesView {
             Stand::Fine => theme.ok,
             Stand::Asks => theme.waiting,
             Stand::Failed => theme.danger,
-            Stand::Going => theme.accent,
+            Stand::Going => theme.working(),
         }
     }
 
@@ -447,7 +447,7 @@ impl SchedulesView {
             Went::Well => (assets::CHECK, theme.ok),
             Went::Badly => (assets::ALERT, theme.danger),
             Went::Asks => (assets::ALERT, theme.waiting),
-            Went::Going => (assets::PLAY, theme.accent),
+            Went::Going => (assets::PLAY, theme.working()),
             Went::Quiet => (assets::MINUS, theme.text_faint),
         };
         let id = one.id;

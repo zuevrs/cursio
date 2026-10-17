@@ -456,6 +456,13 @@ impl Theme {
     pub fn field_ground(&self) -> Hsla {
         field_ground_of(to_hsla(self.term.bg), self.chip, self.appearance == Appearance::Dark)
     }
+
+    /// How work is told, once for the whole window (`rail_ui::tone` and `mark::Status::colour` are this): the ring that turns is in the
+    /// quiet words' colour, and the dot that stands still where there is no motion (reduced motion, a scripted run) is in the text's own
+    /// colour, so that it is not taken for the faint dot of an idle agent. The accent is for what you can press; work is told by motion.
+    pub fn working(&self) -> Hsla {
+        if crate::widgets::moves() { self.text_dim } else { self.text }
+    }
 }
 
 /// How far a tone is taken towards the text's colour to be pointed at, to be picked, and to be pressed: about 6, 10 and 15 per

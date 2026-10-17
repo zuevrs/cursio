@@ -835,14 +835,14 @@ impl Workspace {
                 Some(("waiting", theme.warn))
             }
             Some(status) => Some(match status.state {
-                AgentState::Working => ("working", theme.accent),
+                AgentState::Working => ("working", theme.working()),
                 AgentState::Waiting => ("waiting", theme.warn),
                 AgentState::Done => ("done", theme.text_dim),
                 AgentState::Error => ("failed", theme.danger),
             }),
             // One that says nothing is as its screen shows it.
             None => match pane.seen {
-                Some(Seen::Working) => Some(("working", theme.accent)),
+                Some(Seen::Working) => Some(("working", theme.working())),
                 Some(Seen::Asking) => Some(("waiting", theme.warn)),
                 None => None,
             },

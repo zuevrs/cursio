@@ -3620,7 +3620,7 @@ impl Shell {
             .child(if failure.is_some() {
                 glyph(assets::ALERT, crate::controls::ICON_LARGE, theme.danger).into_any_element()
             } else {
-                widgets::breathing(div().size(px(9.0)).flex_none().rounded_full().bg(theme.accent), ("connecting-dot", ix))
+                widgets::breathing(div().size(px(9.0)).flex_none().rounded_full().bg(theme.working()), ("connecting-dot", ix))
             })
             .child(
                 div()

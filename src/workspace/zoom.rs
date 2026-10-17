@@ -140,7 +140,7 @@ impl Workspace {
     /// The mark of a tab that has a pane zoomed: a small dot at the corner of its chip, or of its row.
     pub(super) fn zoom_dot(&self, ix: usize) -> impl IntoElement {
         probe::named(
-            div().absolute().top(px(ZOOM_DOT_TOP)).right(px(ZOOM_DOT_RIGHT)).size(px(ZOOM_DOT_SIZE)).rounded_full().bg(self.theme.accent),
+            div().absolute().top(px(ZOOM_DOT_TOP)).right(px(ZOOM_DOT_RIGHT)).size(px(ZOOM_DOT_SIZE)).rounded_full().bg(self.theme.text),
             move || format!("tab-zoom-{ix}"),
         )
     }

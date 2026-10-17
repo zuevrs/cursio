@@ -242,7 +242,7 @@ impl Status {
             Status::Needs => theme.waiting,
             Status::Failed => theme.danger,
             Status::Unseen => theme.done,
-            Status::Working => theme.accent,
+            Status::Working => theme.working(),
         }
     }
 }
@@ -259,7 +259,7 @@ pub fn tile(
     id: impl Into<gpui_kit::ElementId>,
 ) -> gpui_kit::Div {
     let id = id.into();
-    tile_with(size, tint, face, status, theme, move || crate::widgets::dot_grid(12.0, theme.accent, id))
+    tile_with(size, tint, face, status, theme, move || crate::widgets::dot_grid(12.0, theme.working(), id))
 }
 
 /// The same where the ring that turns is drawn by the caller: the rail turns its own a step at a time, because a ring that asked its
@@ -287,7 +287,7 @@ pub fn tile_with(
 pub fn alone(status: Status, theme: crate::theme::Theme, id: impl Into<gpui_kit::ElementId>) -> gpui_kit::AnyElement {
     use gpui_kit::IntoElement;
     match status {
-        Status::Working => crate::widgets::spinner(12.0, theme.accent, id),
+        Status::Working => crate::widgets::spinner(12.0, theme.working(), id),
         other => crate::widgets::dot(other.colour(theme), 7.0).into_any_element(),
     }
 }

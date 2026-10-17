@@ -2617,7 +2617,7 @@ impl Workspace {
                 .text_size(px(11.0))
                 .text_color(ink)
                 .child(if driving && last {
-                    widgets::breathing(widgets::dot(theme.accent, 6.0), "browser-driving")
+                    widgets::breathing(widgets::dot(theme.working(), 6.0), "browser-driving")
                 } else {
                     widgets::dot(theme.text_faint, 6.0).into_any_element()
                 })
