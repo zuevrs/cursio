@@ -3958,7 +3958,7 @@ mod tests {
             NodeState::Leaf { cwd, .. } => assert_eq!(cwd.as_deref(), Some(live_copy.to_string_lossy().as_ref())),
             _ => panic!("expected leaf"),
         }
-        assert_eq!(state.closed_tabs[0].cwd.as_ref().map(String::as_str), Some(archived_copy.to_string_lossy().as_ref()));
+        assert_eq!(state.closed_tabs[0].cwd.as_deref(), Some(archived_copy.to_string_lossy().as_ref()));
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

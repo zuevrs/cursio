@@ -482,7 +482,7 @@ impl Workspace {
 
     /// Applies `carry_on` decisions to the panes that were restored across tabs when the session server is new (`!same_server`).
     pub(super) fn apply_carry_on_after_restore(&mut self, cx: &mut Context<Self>) {
-        if self.pending_carry_on.is_empty() || !self.config.resume_agents() || self.machine.is_none() == false {
+        if self.pending_carry_on.is_empty() || !self.config.resume_agents() || self.machine.is_some() {
             return;
         }
         self.start_pending_carry_on_stagger(cx);
@@ -571,7 +571,7 @@ impl Workspace {
             let action = decide(
                 &saved,
                 |bin| self.binary_available(bin),
-                |product, id| session_exists_on_disk(product, id),
+                session_exists_on_disk,
             );
             match action {
                 WhatToDo::Screen { command, session, .. } | WhatToDo::Chat { command, session, .. } => {
