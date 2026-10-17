@@ -146,6 +146,10 @@ pub enum News {
         done: bool,
         error: bool,
     },
+    /// The answer to a file that a plugin was asked to open (`Reply::PluginOpened`): the document, or why none.
+    PluginOpened { plugin: String, opener: String, path: String, doc: Option<crate::tsp::Native>, error: Option<String> },
+    /// Words that a plugin put on the composer line of the chat in a pane (`Reply::PluginCompose`): they are never sent.
+    PluginCompose { plugin: String, pane: u32, text: String },
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -1500,6 +1504,10 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::PluginProgress { what, text, done, error }) => {
                 bring_news(shared, News::PluginProgress { what, text, done, error });
             }
+            Outgoing::Reply(Reply::PluginOpened { plugin, opener, path, doc, error }) => {
+                bring_news(shared, News::PluginOpened { plugin, opener, path, doc, error })
+            }
+            Outgoing::Reply(Reply::PluginCompose { plugin, pane, text }) => bring_news(shared, News::PluginCompose { plugin, pane, text }),
             Outgoing::Reply(Reply::Elsewhere(list)) => {
                 *lock(&shared.elsewhere) = list.clone();
                 bring_news(shared, News::Elsewhere(list));

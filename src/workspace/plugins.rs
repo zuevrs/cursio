@@ -313,6 +313,9 @@ pub(crate) struct State {
 /// How long an ask is remembered: the server answers within five seconds.
 const ASKED_FOR: Duration = Duration::from_secs(6);
 
+/// The most that a composer's draft may hold for a plugin to add to it (`ui.compose.insert`): a person's own typing is not held to it.
+const DRAFT_MOST: usize = 64 * 1024;
+
 impl State {
     fn remember(&mut self, plugin: &str, command: &str, now: Instant) {
         self.asked.retain(|(_, _, at)| now.saturating_duration_since(*at) < ASKED_FOR);
@@ -560,6 +563,32 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// The answer to a file that a plugin was asked to open (`Reply::PluginOpened`). Nothing in the window waits for one yet.
+    pub(super) fn plugin_opened(
+        &mut self,
+        _plugin: &str,
+        _opener: &str,
+        _path: &str,
+        _doc: Option<crate::tsp::Native>,
+        _error: Option<String>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) {
+    }
+
+    /// Words that a plugin put on the composer line of the chat in `pane` (`ui.compose.insert`): they go on the end of what the person
+    /// wrote there, after a blank line, and are NEVER sent (`ChatView::add_text`, which the Files panel's "Put its name in the prompt"
+    /// uses too). A pane that has no chat, or is not in this window, takes none, and nothing is said: a plugin cannot know what a window
+    /// shows. Words that would make the draft more than `DRAFT_MOST` long are not taken, so that a plugin cannot fill a person's draft.
+    pub(super) fn plugin_compose(&mut self, _plugin: &str, pane: PaneId, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(chat) = self.panes.get(&pane).and_then(|pane| pane.chat.clone()) else { return };
+        if chat.read(cx).draft(cx).len() + text.len() > DRAFT_MOST {
+            return;
+        }
+        chat.update(cx, |chat, cx| chat.add_text(text, window, cx));
+        cx.notify();
     }
 
     /// An error that came for a plugin's command, as plain words in a message of the window's own.

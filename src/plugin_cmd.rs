@@ -950,9 +950,7 @@ mod tests {
             ignored_note: None,
             pid: Some(1234),
             failures: 0,
-            source: None,
-            behind: false,
-            rolled_back: None,
+            ..Default::default()
         }];
         let json_str = format_list_json(&sample).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&json_str).unwrap();

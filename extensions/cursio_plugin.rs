@@ -1349,6 +1349,12 @@ pub trait Plugin {
     /// Called when a subscribed workspace event (`pane_started`, `agent_state`, ...) fires.
     fn event(&mut self, _ctx: &mut Ctx, _event: Event) {}
 
+    /// Called when the person chose `Open with` for one of the plugin's `[[openers]]` on a file (see [`OpenCall`]); the answer is the
+    /// document that Cursio shows of the file in its peek. Declared with the buttons and openers block below.
+    fn open(&mut self, _ctx: &mut Ctx, call: OpenCall) -> Result<Doc, Error> {
+        Err(Error::unknown_method(format!("no way to open files with `{}`", call.id)))
+    }
+
     /// Called just before the host stops the plugin cleanly.
     fn shutdown(&mut self, _ctx: &mut Ctx) {}
 
@@ -1656,6 +1662,45 @@ impl<'a> Ctx<'a> {
     }
 }
 
+// ---- Buttons and openers (`plugins_6_buttons_and_openers`) ------------------------------------
+//
+// Three tables of `plugin.toml` put the plugin in Cursio's own controls; the plugin declares them there (not in `init`) and answers
+// what a click does with what it can already do:
+//
+//   [[pane_actions]]      id = "refresh"  title = "Refresh"  icon = "reload"  when = "agent"   # any | chat | terminal | agent
+//   [[composer_actions]]  id = "review"   title = "Review PR"  icon = "git-pull-request"
+//   [[openers]]           id = "tables"   title = "Tables"  glob = ["*.sqlite", "*.db"]
+//
+// A click on a pane or composer button runs the plugin's command of the same `id` (`Plugin::command`, with the pane), which answers by
+// `ui_toast`, `ui_rail_set`, `ui_panel_set` or `ui_compose_insert` below. `Open with` calls `Plugin::open`, which gets the file's PATH and
+// reads the file itself (Cursio never sends its bytes) and answers with a document (`Doc`) that Cursio draws in the peek.
+
+/// Parameters of an `open` request from the host: which `[[openers]]` entry, the file's path, and the pane in front, when there is one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenCall {
+    /// Identifier of the opener the person chose.
+    pub id: String,
+    /// The file to open. The plugin reads it itself: it is a program with the person's own rights, and the file may be of any size.
+    pub path: String,
+    /// The pane in front when the person chose `Open with`, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<u32>,
+}
+
+impl<'a> Ctx<'a> {
+    /// Puts words on the composer line of the chat in `pane` (`ui.compose.insert`): after what the person wrote there, on a new line, and
+    /// NEVER sent: the person reads them and sends them, or does not. A pane with no chat takes none. At most 16 KiB.
+    pub fn ui_compose_insert(&mut self, pane: u32, text: &str) -> Result<(), Error> {
+        let _: OkReply = self.call("ui.compose.insert", json!({ "pane": pane, "text": text }))?;
+        Ok(())
+    }
+
+    /// Short alias for [`Ctx::ui_compose_insert`].
+    pub fn compose_insert(&mut self, pane: u32, text: &str) -> Result<(), Error> {
+        self.ui_compose_insert(pane, text)
+    }
+}
+
 // ---- Framing and main loop (`run` and `serve`) ------------------------------------------------
 
 fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
@@ -1801,6 +1846,26 @@ pub fn serve<R: BufRead, W: Write>(
                     Err(payload) => {
                         let msg = panic_message(payload);
                         let err = Error::new("panic", format!("panic in command: {msg}"));
+                        let _ = write_frame(ctx.writer, &RpcResponse { id, result: None, error: Some(err.clone()) });
+                        return Err(err);
+                    }
+                };
+                write_frame(ctx.writer, &resp)?;
+            }
+            "open" => {
+                let id = req.id.unwrap_or(Value::from(1));
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    match serde_json::from_value::<OpenCall>(req.params) {
+                        Ok(call) => plugin.open(&mut ctx, call),
+                        Err(err) => Err(Error::from(err)),
+                    }
+                }));
+                let resp = match outcome {
+                    Ok(Ok(doc)) => RpcResponse { id, result: Some(json!({ "doc": doc.to_value() })), error: None },
+                    Ok(Err(err)) => RpcResponse { id, result: None, error: Some(err) },
+                    Err(payload) => {
+                        let msg = panic_message(payload);
+                        let err = Error::new("panic", format!("panic in open: {msg}"));
                         let _ = write_frame(ctx.writer, &RpcResponse { id, result: None, error: Some(err.clone()) });
                         return Err(err);
                     }
