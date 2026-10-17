@@ -1,0 +1,558 @@
+//! What the quick-entry bar decides, with no window in it: who the words go to when the person has not said, the list of everyone they
+//! could go to, the draft that survives Escape, what each key does, what a send comes to, and where the bar sits on a screen.
+//! `quick_entry_ui` draws the bar and `shell/quick.rs` sends; both ask here, so that a unit test can say every rule.
+
+use crate::rail::Look;
+use crate::summon::Frame;
+use crate::waiting::Key;
+
+/// What a send to a pane has to know about it: a chat takes a message as a command of its own, a terminal program is typed into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Chat,
+    Terminal,
+}
+
+/// What a waiting agent asks, as the bar can tell it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ask {
+    pub question: String,
+    pub choices: Vec<String>,
+    /// Words can answer it. A menu that offers only its choices does not: a digit inside typed words would pick one of them.
+    pub words: bool,
+}
+
+/// An agent that a message can be sent to now: a live pane of a computer that is open.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Agent {
+    pub pane: Key,
+    pub name: String,
+    /// Where it works: the tab, or the folder.
+    pub place: Option<String>,
+    pub kind: Kind,
+    pub look: Look,
+    /// How long it has been in this state: for a waiting agent, how long it has waited.
+    pub secs: u64,
+    pub ask: Option<Ask>,
+}
+
+/// Who the words go to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    Agent { pane: Key, name: String, place: Option<String> },
+    /// An agent that waits for an answer: what it asks, and the choices it offers, are on the bar.
+    Waiting { pane: Key, name: String, place: Option<String>, ask: String, choices: Vec<String>, words: bool },
+    /// A chat that starts in the project, with the words as its first message.
+    NewChat { project: Option<String> },
+    /// The New Task form, with the words as the task.
+    NewTask,
+}
+
+impl Target {
+    fn of(agent: &Agent) -> Target {
+        let (pane, name, place) = (agent.pane.clone(), agent.name.clone(), agent.place.clone());
+        if agent.look != Look::Waiting {
+            return Target::Agent { pane, name, place };
+        }
+        match &agent.ask {
+            Some(ask) => Target::Waiting { pane, name, place, ask: ask.question.clone(), choices: ask.choices.clone(), words: ask.words },
+            None => Target::Waiting { pane, name, place, ask: "Needs you".to_string(), choices: Vec::new(), words: true },
+        }
+    }
+
+    pub fn pane(&self) -> Option<&Key> {
+        match self {
+            Target::Agent { pane, .. } | Target::Waiting { pane, .. } => Some(pane),
+            Target::NewChat { .. } | Target::NewTask => None,
+        }
+    }
+
+    pub fn waits(&self) -> bool {
+        matches!(self, Target::Waiting { .. })
+    }
+
+    /// What the chip and the list call it.
+    pub fn label(&self) -> String {
+        match self {
+            Target::Agent { name, .. } | Target::Waiting { name, .. } => name.clone(),
+            Target::NewChat { project: Some(project) } => format!("New Chat in {project}"),
+            Target::NewChat { project: None } => "New Chat".to_string(),
+            Target::NewTask => "New Worktree Task\u{2026}".to_string(),
+        }
+    }
+
+    /// Where it is, in small words after the name: the tab or folder of an agent.
+    pub fn place(&self) -> Option<&str> {
+        match self {
+            Target::Agent { place, .. } | Target::Waiting { place, .. } => place.as_deref().filter(|place| !place.is_empty()),
+            Target::NewChat { .. } | Target::NewTask => None,
+        }
+    }
+
+    /// What the empty field says.
+    pub fn placeholder(&self) -> String {
+        match self {
+            Target::Waiting { name, .. } => format!("Reply to {name}\u{2026}"),
+            _ => "Ask an agent, reply to an ask, or start a new chat\u{2026}".to_string(),
+        }
+    }
+}
+
+/// Who the words go to when the person has not picked: the agent that has waited longest for an answer, else the agent used last that is
+/// still alive (`last_used`, the newest first), else a new chat in the project.
+pub fn default_target(agents: &[Agent], last_used: &[Key], project: Option<&str>) -> Target {
+    let mut longest: Option<&Agent> = None;
+    for agent in agents.iter().filter(|agent| agent.look == Look::Waiting) {
+        if longest.is_none_or(|best| agent.secs > best.secs) {
+            longest = Some(agent);
+        }
+    }
+    if let Some(agent) = longest {
+        return Target::of(agent);
+    }
+    if let Some(agent) = last_used.iter().find_map(|key| agents.iter().find(|agent| &agent.pane == key)) {
+        return Target::of(agent);
+    }
+    Target::NewChat { project: project.map(str::to_string) }
+}
+
+/// The targets in the three groups the list has, each in the order it is shown in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Groups {
+    /// Waiting for you: the agent that has waited longest first.
+    pub waiting: Vec<Target>,
+    /// Running or idle agents: the agent used last first, then the others as they were given.
+    pub running: Vec<Target>,
+    /// Start new: a chat in the project, a worktree task.
+    pub fresh: Vec<Target>,
+}
+
+impl Groups {
+    /// Every row of the list, top to bottom: what a number in a name (`quick-entry-target-3`) and the arrow keys count in.
+    pub fn rows(&self) -> Vec<Target> {
+        self.waiting.iter().chain(&self.running).chain(&self.fresh).cloned().collect()
+    }
+}
+
+pub fn groups(agents: &[Agent], last_used: &[Key], project: Option<&str>) -> Groups {
+    // `sort_by_key` keeps the order of what compares equal: agents that tie stay as they were given.
+    let mut waiting: Vec<&Agent> = agents.iter().filter(|agent| agent.look == Look::Waiting).collect();
+    waiting.sort_by_key(|agent| std::cmp::Reverse(agent.secs));
+    let mut running: Vec<&Agent> = agents.iter().filter(|agent| agent.look != Look::Waiting).collect();
+    running.sort_by_key(|agent| last_used.iter().position(|key| *key == agent.pane).unwrap_or(usize::MAX));
+    Groups {
+        waiting: waiting.into_iter().map(Target::of).collect(),
+        running: running.into_iter().map(Target::of).collect(),
+        fresh: vec![Target::NewChat { project: project.map(str::to_string) }, Target::NewTask],
+    }
+}
+
+/// The agents the bar has sent to, the newest first: where the next message goes when nothing waits.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Recent(Vec<Key>);
+
+/// How many are remembered: a person does not have more agents than this at hand.
+const REMEMBERED: usize = 24;
+
+impl Recent {
+    pub fn note(&mut self, key: &Key) {
+        self.0.retain(|known| known != key);
+        self.0.insert(0, key.clone());
+        self.0.truncate(REMEMBERED);
+    }
+
+    pub fn keys(&self) -> &[Key] {
+        &self.0
+    }
+}
+
+/// The words that were written and not sent: kept when the bar goes away without sending, gone once they are sent.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Draft(String);
+
+impl Draft {
+    /// The bar went away with these words in it. Spaces and nothing are no draft.
+    pub fn keep(&mut self, text: &str) {
+        self.0 = if text.trim().is_empty() { String::new() } else { text.to_string() };
+    }
+
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+
+    /// The words were sent.
+    pub fn sent(&mut self) {
+        self.0.clear();
+    }
+}
+
+/// The keys that are held with a key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mods {
+    pub cmd: bool,
+    pub shift: bool,
+    pub alt: bool,
+    pub ctrl: bool,
+}
+
+/// What a key does in the bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// Send, and bring Cursio forward on that agent when `bring`.
+    Send { bring: bool },
+    /// A new line in the field (the field does it).
+    Newline,
+    OpenList,
+    CloseList,
+    /// Up or down in the list.
+    Move(i32),
+    /// The row of the list that is lit becomes the target.
+    PickRow,
+    /// The choice of the waiting ask, counted from 0.
+    Choose(usize),
+    /// The bar goes away, the draft stays.
+    Close,
+    /// The key is for the field.
+    Pass,
+}
+
+/// What `key` (as GPUI names it: `enter`, `tab`, `escape`, `up`, `1`) does, given what the bar shows.
+pub fn key(key: &str, mods: Mods, field_empty: bool, list_open: bool, target: &Target) -> Act {
+    let bare = !(mods.cmd || mods.shift || mods.alt || mods.ctrl);
+    if list_open {
+        return match key {
+            "down" if bare => Act::Move(1),
+            "up" if bare => Act::Move(-1),
+            "enter" => Act::PickRow,
+            "escape" | "tab" if bare => Act::CloseList,
+            _ => Act::Pass,
+        };
+    }
+    match key {
+        "enter" if mods.cmd => Act::Send { bring: true },
+        "enter" if mods.shift => Act::Newline,
+        "enter" => Act::Send { bring: false },
+        "tab" if bare => Act::OpenList,
+        "escape" => Act::Close,
+        digit if bare && field_empty && digit.len() == 1 => match (digit.parse::<usize>(), target) {
+            (Ok(n), Target::Waiting { choices, .. }) if (1..=choices.len()).contains(&n) => Act::Choose(n - 1),
+            _ => Act::Pass,
+        },
+        _ => Act::Pass,
+    }
+}
+
+/// What a send comes to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Plan {
+    /// The field is empty: there is nothing to send.
+    Nothing,
+    /// A message to an agent that works or is idle.
+    Say { pane: Key, text: String },
+    /// Words that answer what an agent asks.
+    Reply { pane: Key, text: String },
+    NewChat { text: String },
+    NewTask { text: String },
+    /// It cannot be sent as it stands: the bar says why in one line, and the draft stays.
+    Refuse(String),
+}
+
+pub fn plan(target: &Target, text: &str) -> Plan {
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return Plan::Nothing;
+    }
+    match target {
+        Target::Agent { pane, .. } => Plan::Say { pane: pane.clone(), text },
+        Target::Waiting { pane, name, choices, words, .. } => {
+            if *words || choices.is_empty() {
+                Plan::Reply { pane: pane.clone(), text }
+            } else {
+                let from_to = if choices.len() == 1 { "1".to_string() } else { format!("1-{}", choices.len()) };
+                Plan::Refuse(format!("{name} asks to choose: press {from_to}, or answer in Cursio"))
+            }
+        }
+        Target::NewChat { .. } => Plan::NewChat { text },
+        Target::NewTask => Plan::NewTask { text },
+    }
+}
+
+// ---- where the bar is ---------------------------------------------------------------------------------------------------------------
+
+/// The card's width, in points.
+pub const WIDTH: f64 = 680.0;
+/// The room round the card, inside the window, for its shadow.
+pub const MARGIN: f64 = 24.0;
+/// How far down the screen the card's top is, as a share of the screen's height.
+pub const DOWN: f64 = 0.28;
+/// The height of a line of the field, and the most it grows to.
+pub const LINE: f64 = 24.0;
+pub const MOST_LINES: usize = 5;
+/// The most the card is high (the field at its tallest, the line of the ask, the note, the row of the chip) and the most the list under it is.
+pub const CARD_MOST: f64 = 232.0;
+pub const LIST_MOST: f64 = 340.0;
+/// The space between the card and the list.
+pub const GAP: f64 = 8.0;
+
+/// The field, for this many lines: one to five, and no more than 120 points.
+pub fn field_height(lines: usize) -> f64 {
+    LINE * lines.clamp(1, MOST_LINES) as f64
+}
+
+/// The window: the card, the list under it at its longest, and the room round them. It never changes size: what is not card is clear.
+pub fn window_height() -> f64 {
+    MARGIN + CARD_MOST + GAP + LIST_MOST + MARGIN
+}
+
+/// The window on this screen (the whole frame of the one the pointer is on, in the system's coordinates): as wide as the card and its
+/// room, the card centred and its top `DOWN` of the way down, and moved up where the window would end below the screen.
+pub fn bar_frame(screen: Frame, height: f64) -> Frame {
+    let w = WIDTH + 2.0 * MARGIN;
+    let card_top = screen.y + screen.h * (1.0 - DOWN);
+    let y = (card_top + MARGIN - height).max(screen.y);
+    let y = if y + height > screen.y + screen.h { screen.y + screen.h - height } else { y };
+    Frame { x: screen.x + (screen.w - w) / 2.0, y, w, h: height }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key_of(n: u32) -> Key {
+        (None, n)
+    }
+
+    fn agent(n: u32, name: &str, look: Look, secs: u64) -> Agent {
+        Agent { pane: key_of(n), name: name.to_string(), place: Some(format!("tab{n}")), kind: Kind::Chat, look, secs, ask: None }
+    }
+
+    fn asking(n: u32, name: &str, secs: u64, question: &str, choices: &[&str], words: bool) -> Agent {
+        let ask = Ask { question: question.to_string(), choices: choices.iter().map(|choice| choice.to_string()).collect(), words };
+        Agent { ask: Some(ask), ..agent(n, name, Look::Waiting, secs) }
+    }
+
+    fn plain(n: u32, name: &str) -> Target {
+        Target::Agent { pane: key_of(n), name: name.to_string(), place: Some(format!("tab{n}")) }
+    }
+
+    #[test]
+    fn with_no_agent_the_words_start_a_new_chat_in_the_project() {
+        assert_eq!(default_target(&[], &[], Some("alpha")), Target::NewChat { project: Some("alpha".into()) });
+        assert_eq!(default_target(&[], &[], None), Target::NewChat { project: None });
+    }
+
+    #[test]
+    fn agents_that_were_never_used_are_not_the_default_while_none_waits() {
+        let agents = [agent(1, "Claude", Look::Working, 5), agent(2, "Codex", Look::Idle, 90)];
+        assert_eq!(default_target(&agents, &[], Some("alpha")), Target::NewChat { project: Some("alpha".into()) });
+    }
+
+    #[test]
+    fn the_agent_used_last_that_is_still_alive_is_the_default() {
+        let agents = [agent(1, "Claude", Look::Working, 5), agent(2, "Codex", Look::Idle, 90)];
+        assert_eq!(default_target(&agents, &[key_of(2), key_of(1)], None), plain(2, "Codex"));
+        // The newest use is gone: the one before it is the last that is alive.
+        assert_eq!(default_target(&agents, &[key_of(9), key_of(1), key_of(2)], None), plain(1, "Claude"));
+        // Every use is gone: a new chat.
+        assert_eq!(default_target(&agents, &[key_of(9)], None), Target::NewChat { project: None });
+    }
+
+    #[test]
+    fn the_agent_that_has_waited_longest_for_an_answer_beats_the_one_used_last() {
+        let agents = [
+            agent(1, "Claude", Look::Working, 5),
+            asking(2, "Codex", 40, "Run cargo test?", &["Yes", "No"], false),
+            asking(3, "Omp", 300, "Which branch?", &[], true),
+            asking(4, "Pi", 300, "Later?", &[], true),
+        ];
+        assert_eq!(
+            default_target(&agents, &[key_of(1)], Some("alpha")),
+            Target::Waiting { pane: key_of(3), name: "Omp".into(), place: Some("tab3".into()), ask: "Which branch?".into(), choices: vec![], words: true }
+        );
+    }
+
+    #[test]
+    fn a_waiting_agent_that_said_nothing_of_its_question_still_takes_words() {
+        let agents = [agent(1, "Claude", Look::Waiting, 12)];
+        assert_eq!(
+            default_target(&agents, &[], None),
+            Target::Waiting { pane: key_of(1), name: "Claude".into(), place: Some("tab1".into()), ask: "Needs you".into(), choices: vec![], words: true }
+        );
+    }
+
+    #[test]
+    fn the_list_has_three_groups_and_each_is_in_its_order() {
+        let agents = [
+            agent(1, "Claude", Look::Working, 5),
+            asking(2, "Codex", 40, "Run cargo test?", &["Yes", "No"], false),
+            agent(3, "Omp", Look::Idle, 700),
+            asking(4, "Pi", 300, "Which branch?", &[], true),
+            agent(5, "Cursor", Look::Done, 9),
+        ];
+        let shown = groups(&agents, &[key_of(5), key_of(1)], Some("alpha"));
+        let names = |targets: &[Target]| targets.iter().map(Target::label).collect::<Vec<_>>();
+        assert_eq!(names(&shown.waiting), ["Pi", "Codex"], "the longest wait first");
+        assert_eq!(names(&shown.running), ["Cursor", "Claude", "Omp"], "newest use first, then as given");
+        assert_eq!(names(&shown.fresh), ["New Chat in alpha", "New Worktree Task\u{2026}"]);
+        assert_eq!(shown.rows().len(), 7);
+        assert_eq!(shown.rows()[0].label(), "Pi");
+        assert_eq!(shown.rows()[6], Target::NewTask);
+    }
+
+    #[test]
+    fn without_a_project_the_new_chat_row_does_not_name_one() {
+        let shown = groups(&[], &[], None);
+        assert!(shown.waiting.is_empty() && shown.running.is_empty());
+        assert_eq!(shown.fresh.iter().map(Target::label).collect::<Vec<_>>(), ["New Chat", "New Worktree Task\u{2026}"]);
+    }
+
+    #[test]
+    fn a_target_says_what_the_chip_and_the_empty_field_show() {
+        let waiting = default_target(&[asking(1, "Codex", 3, "Run it?", &["Yes"], false)], &[], None);
+        assert_eq!((waiting.waits(), waiting.pane()), (true, Some(&key_of(1))));
+        assert_eq!(waiting.placeholder(), "Reply to Codex\u{2026}");
+        let idle = plain(2, "Omp");
+        assert_eq!((idle.waits(), idle.place()), (false, Some("tab2")));
+        assert_eq!(idle.placeholder(), "Ask an agent, reply to an ask, or start a new chat\u{2026}");
+        let blank = Target::Agent { pane: key_of(3), name: "Pi".into(), place: Some(String::new()) };
+        assert_eq!(blank.place(), None, "an empty place is no place");
+        assert_eq!(Target::NewTask.pane(), None);
+    }
+
+    #[test]
+    fn the_agents_used_are_remembered_newest_first_without_repeats_and_not_without_end() {
+        let mut recent = Recent::default();
+        for n in [1, 2, 3, 1] {
+            recent.note(&key_of(n));
+        }
+        assert_eq!(recent.keys(), [key_of(1), key_of(3), key_of(2)]);
+        for n in 10..60 {
+            recent.note(&key_of(n));
+        }
+        assert_eq!(recent.keys().len(), 24);
+        assert_eq!(recent.keys()[0], key_of(59));
+    }
+
+    #[test]
+    fn a_draft_is_kept_when_the_bar_goes_and_gone_when_the_words_are_sent() {
+        let mut draft = Draft::default();
+        assert_eq!(draft.text(), "");
+        draft.keep("fix the build\nthen the docs");
+        assert_eq!(draft.text(), "fix the build\nthen the docs");
+        draft.keep("  \n ");
+        assert_eq!(draft.text(), "", "spaces are no draft");
+        draft.keep("again");
+        draft.sent();
+        assert_eq!(draft.text(), "");
+    }
+
+    #[test]
+    fn return_sends_in_the_background_and_command_return_sends_and_opens() {
+        let (target, none) = (plain(1, "Claude"), Mods::default());
+        assert_eq!(key("enter", none, false, false, &target), Act::Send { bring: false });
+        assert_eq!(key("enter", Mods { cmd: true, ..none }, false, false, &target), Act::Send { bring: true });
+        assert_eq!(key("enter", Mods { shift: true, ..none }, false, false, &target), Act::Newline);
+    }
+
+    #[test]
+    fn tab_opens_the_list_and_in_the_list_the_keys_move_pick_and_close_it() {
+        let (target, none) = (plain(1, "Claude"), Mods::default());
+        assert_eq!(key("tab", none, true, false, &target), Act::OpenList);
+        assert_eq!(key("tab", none, true, true, &target), Act::CloseList);
+        assert_eq!(key("down", none, true, true, &target), Act::Move(1));
+        assert_eq!(key("up", none, true, true, &target), Act::Move(-1));
+        assert_eq!(key("enter", none, false, true, &target), Act::PickRow, "Return in the list picks, it sends nothing");
+        assert_eq!(key("escape", none, false, true, &target), Act::CloseList, "the list goes first, the bar stays");
+        // With the list shut the arrows are the field's.
+        assert_eq!(key("down", none, false, false, &target), Act::Pass);
+    }
+
+    #[test]
+    fn escape_closes_the_bar() {
+        assert_eq!(key("escape", Mods::default(), false, false, &plain(1, "Claude")), Act::Close);
+    }
+
+    #[test]
+    fn a_digit_picks_a_choice_of_a_waiting_ask_only_while_the_field_is_empty() {
+        let none = Mods::default();
+        let waiting = Target::Waiting {
+            pane: key_of(1),
+            name: "Codex".into(),
+            place: None,
+            ask: "Run it?".into(),
+            choices: vec!["Yes".into(), "Always".into(), "No".into()],
+            words: false,
+        };
+        assert_eq!(key("1", none, true, false, &waiting), Act::Choose(0));
+        assert_eq!(key("3", none, true, false, &waiting), Act::Choose(2));
+        assert_eq!(key("4", none, true, false, &waiting), Act::Pass, "there is no fourth choice");
+        assert_eq!(key("0", none, true, false, &waiting), Act::Pass);
+        assert_eq!(key("2", none, false, false, &waiting), Act::Pass, "words are being written: the digit is a character");
+        assert_eq!(key("2", Mods { cmd: true, ..none }, true, false, &waiting), Act::Pass);
+        assert_eq!(key("2", none, true, false, &plain(1, "Claude")), Act::Pass, "nothing waits");
+        assert_eq!(key("2", none, true, true, &waiting), Act::Pass, "the list is open");
+    }
+
+    #[test]
+    fn a_send_comes_to_what_the_target_takes() {
+        let waiting = |words| Target::Waiting {
+            pane: key_of(2),
+            name: "Codex".into(),
+            place: None,
+            ask: "Run it?".into(),
+            choices: vec!["Yes".into(), "No".into()],
+            words,
+        };
+        assert_eq!(plan(&plain(1, "Claude"), "  fix it \n"), Plan::Say { pane: key_of(1), text: "fix it".into() });
+        assert_eq!(plan(&waiting(true), "main"), Plan::Reply { pane: key_of(2), text: "main".into() });
+        assert_eq!(plan(&Target::NewChat { project: None }, "hello"), Plan::NewChat { text: "hello".into() });
+        assert_eq!(plan(&Target::NewTask, "port it"), Plan::NewTask { text: "port it".into() });
+        assert_eq!(plan(&plain(1, "Claude"), " \n "), Plan::Nothing);
+        assert_eq!(plan(&Target::NewTask, ""), Plan::Nothing);
+        match plan(&waiting(false), "use 2 spaces") {
+            Plan::Refuse(why) => assert_eq!(why, "Codex asks to choose: press 1-2, or answer in Cursio"),
+            other => panic!("words must not be typed over a menu: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_field_grows_from_one_line_to_five_and_no_taller_than_120_points() {
+        assert_eq!(field_height(0), 24.0);
+        assert_eq!(field_height(1), 24.0);
+        assert_eq!(field_height(2), 48.0);
+        assert_eq!(field_height(5), 120.0);
+        assert_eq!(field_height(40), 120.0);
+    }
+
+    #[test]
+    fn the_bar_is_centred_on_the_screen_and_its_card_a_little_over_a_quarter_down() {
+        let screen = Frame { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 };
+        let height = window_height();
+        let window = bar_frame(screen, height);
+        assert_eq!((window.w, window.h), (WIDTH + 2.0 * MARGIN, height));
+        assert_eq!(window.x, (1440.0 - window.w) / 2.0);
+        // The card's top is 28% of 900 = 252 points below the top of the screen (the system counts y upwards).
+        let card_top_from_screen_top = 900.0 - (window.y + window.h - MARGIN);
+        assert!((card_top_from_screen_top - 252.0).abs() < 1e-9, "{card_top_from_screen_top}");
+    }
+
+    #[test]
+    fn on_a_second_screen_the_bar_is_on_that_screen() {
+        let screen = Frame { x: 1440.0, y: -180.0, w: 1920.0, h: 1080.0 };
+        let window = bar_frame(screen, 400.0);
+        assert_eq!(window.x, 1440.0 + (1920.0 - window.w) / 2.0);
+        let card_top_from_screen_top = (screen.y + screen.h) - (window.y + window.h - MARGIN);
+        assert!((card_top_from_screen_top - 0.28 * 1080.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_window_that_would_end_below_the_screen_is_moved_up_into_it() {
+        let screen = Frame { x: 0.0, y: 0.0, w: 1280.0, h: 600.0 };
+        let window = bar_frame(screen, 500.0);
+        assert_eq!(window.y, 0.0, "the bottom of the window is the bottom of the screen");
+        assert_eq!(window.h, 500.0);
+        // A window taller than the screen has its top at the top of it: the part that cannot be seen is the bottom.
+        let tall = bar_frame(screen, 700.0);
+        assert_eq!(tall.y + tall.h, 600.0);
+    }
+}
