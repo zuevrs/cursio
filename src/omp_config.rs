@@ -176,7 +176,8 @@ impl Local {
         }
     }
 
-    /// Creates a runner bound to a specific `omp` binary path.
+    /// Creates a runner bound to a specific `omp` binary path (a stand-in program in the tests; the window finds `omp` by `new`).
+    #[cfg(test)]
     pub fn with_program(program: impl Into<PathBuf>, env: Vec<(String, String)>) -> Self {
         Local {
             program: Some(program.into()),
@@ -185,7 +186,8 @@ impl Local {
         }
     }
 
-    /// Sets the deadline for each `omp config` process.
+    /// Sets the deadline for each `omp config` process (the tests make it short).
+    #[cfg(test)]
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
