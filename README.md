@@ -135,6 +135,7 @@ completions of the whole command line where your shell looks.
 | `cursio wait` | wait until the agent is done, waiting for you or has failed |
 | `cursio name` | name a pane, or take its name away |
 | `cursio close` | end a pane |
+| `cursio tab` | open one tab with a pane for each command (`new`), list tab groups (`ls`), or end one (`close`) |
 | `cursio agent` | start an agent in a new pane and give it work (`start`), or give work to the agent in a pane (`prompt`) |
 | `cursio rig` | agents started together (the [[rig]] tables of the config file) |
 | `cursio plugin` | plugins kept by the session server: list, enable, disable, reload, logs and doctor |
