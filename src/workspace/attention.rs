@@ -318,6 +318,8 @@ impl Workspace {
             News::TmuxReset => self.tmux_reset(cx),
             News::Elsewhere(rows) => self.on_elsewhere(rows, window, cx),
             News::Runs(runs) => self.on_runs(runs, cx),
+            // The note is on the rows of the pane that asked: they are drawn again.
+            News::Refused(_) => cx.notify(),
             News::Link(link) => {
                 // The chip of this computer says how the conversation with it stands, and so do its panes.
                 if let Some(name) = &self.machine {

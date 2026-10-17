@@ -662,6 +662,10 @@ pub enum Reply {
     /// What became of the document that the program in `pane` describes (`tsp::Native`): told only to a window that said
     /// `native` in its greeting, first as a snapshot, then change by change.
     Surface { pane: u32, news: crate::tsp::Native },
+    /// A start that the caps of `orchestration` refused, told to every window: `parent` is the pane that asked for it, `message` the
+    /// server's own words. The row of that pane says it, so that nobody has to find it in what the agent printed. Like `Parent` it
+    /// is told to all, and a window of an older build cannot read it.
+    Refused { parent: u32, message: String },
 }
 
 fn frame(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
@@ -1243,6 +1247,7 @@ mod tests {
             Reply::Runs(Vec::new()),
             Reply::TmuxAttached { link: 1 },
             Reply::TmuxSessions(vec![crate::tmuxcc::SessionRow { id: 0, name: "work".into(), windows: 2, attached: 0 }]),
+            Reply::Refused { parent: 7, message: "refused: pane 7 already started 6 agents; raise `orchestration.max_children`".into() },
         ];
         for reply in replies {
             let bytes = control(&reply);

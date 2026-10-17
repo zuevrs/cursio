@@ -1010,7 +1010,12 @@ impl Server {
         };
         let config = config::Config::load().0;
         let relations = self.relations(&config);
-        check_orchestration_caps(&config.orchestration, &relations, Some(parent))
+        let refused = check_orchestration_caps(&config.orchestration, &relations, Some(parent));
+        // The windows are told as well as the agent that asked: the row of the pane says why it did not get what it asked for.
+        if let Err(message) = &refused {
+            self.tell_everyone(&Reply::Refused { parent, message: message.clone() });
+        }
+        refused
     }
 
     // ---- panes -----------------------------------------------------------

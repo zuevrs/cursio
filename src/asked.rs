@@ -907,6 +907,63 @@ pub fn clear_subagent_asks_for(pane: u32) {
     guard.clear_pane(pane);
 }
 
+// ---- what the caps refused ------------------------------------------------------------------------
+
+/// How long a refusal stays on the row of the pane that was refused: long enough to be seen when the person comes back to the window,
+/// short enough not to be a stale accusation. A start that goes through, or the end of the pane, takes it away at once.
+pub const REFUSED_FOR: u64 = 15 * 60;
+/// How many panes' refusals are kept: the oldest goes first.
+const MOST_REFUSED: usize = 64;
+
+/// The last start that the caps of `orchestration` refused for each pane, as the server worded it (`wire::Reply::Refused`): the Sessions
+/// panel and the chat's roster say it on the row of the pane that asked, with the way to Settings, Agents.
+#[derive(Default)]
+pub struct Refusals {
+    /// The pane that asked, when it was said (seconds since 1970), the words.
+    entries: Vec<(u32, u64, String)>,
+}
+
+impl Refusals {
+    /// Keeps what was said for `parent` in place of what was said before: a second refusal is the same news again.
+    pub fn record(&mut self, parent: u32, message: &str, now: u64) {
+        self.entries.retain(|(pane, ..)| *pane != parent);
+        if self.entries.len() >= MOST_REFUSED {
+            self.entries.remove(0);
+        }
+        self.entries.push((parent, now, message.to_string()));
+    }
+
+    /// What `parent` was told when it was refused last, while that is no older than `REFUSED_FOR`.
+    pub fn of(&self, parent: u32, now: u64) -> Option<&str> {
+        let (_, at, message) = self.entries.iter().find(|(pane, ..)| *pane == parent)?;
+        (now.saturating_sub(*at) <= REFUSED_FOR).then_some(message.as_str())
+    }
+
+    /// Forgets what `pane` was told: it started something, or it is gone.
+    pub fn clear(&mut self, pane: u32) {
+        self.entries.retain(|(held, ..)| *held != pane);
+    }
+}
+
+static REFUSALS: std::sync::OnceLock<std::sync::Mutex<Refusals>> = std::sync::OnceLock::new();
+
+fn global_refusals() -> std::sync::MutexGuard<'static, Refusals> {
+    REFUSALS.get_or_init(|| std::sync::Mutex::new(Refusals::default())).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn record_refusal(parent: u32, message: &str) {
+    global_refusals().record(parent, message, unix_now());
+}
+
+/// What the server said when it refused a start that `parent` asked for, while it is news.
+pub fn refusal_of(parent: u32) -> Option<String> {
+    global_refusals().of(parent, unix_now()).map(str::to_string)
+}
+
+pub fn clear_refusal(pane: u32) {
+    global_refusals().clear(pane);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1573,6 +1630,35 @@ mod tests {
         // What a file told of already is not shown, and so not counted as folded either.
         let told: HashSet<&str> = ["dsh-u00", "dsh-u01"].into_iter().collect();
         assert_eq!(shown(&[cache("dsh", 1, untitled("dsh", 10))], &roots, &told, 100).folded, 0);
+    }
+
+    #[test]
+    fn a_refusal_is_kept_for_the_pane_that_asked_until_it_is_old_or_the_pane_starts_something_or_ends() {
+        let mut held = Refusals::default();
+        assert_eq!(held.of(3, 100), None);
+        held.record(3, "refused: pane 3 already started 6 agents", 100);
+        held.record(4, "refused: subagent orchestration is disabled", 100);
+        assert_eq!(held.of(3, 100), Some("refused: pane 3 already started 6 agents"));
+        assert_eq!(held.of(4, 100 + REFUSED_FOR), Some("refused: subagent orchestration is disabled"));
+        assert_eq!(held.of(3, 100 + REFUSED_FOR + 1), None, "an old refusal is not shown");
+        // The same pane refused again: what was said last, once.
+        held.record(3, "refused: pane 3 already started 6 agents (again)", 200);
+        assert_eq!(held.of(3, 200), Some("refused: pane 3 already started 6 agents (again)"));
+        assert_eq!(held.entries.iter().filter(|(pane, ..)| *pane == 3).count(), 1);
+        held.clear(3);
+        assert_eq!(held.of(3, 200), None);
+        assert!(held.of(4, 200).is_some(), "another pane's refusal stays");
+    }
+
+    #[test]
+    fn the_refusals_kept_are_bounded_and_the_oldest_goes_first() {
+        let mut held = Refusals::default();
+        for pane in 0..(MOST_REFUSED as u32 + 5) {
+            held.record(pane, "refused", 10);
+        }
+        assert_eq!(held.entries.len(), MOST_REFUSED);
+        assert_eq!(held.of(0, 10), None);
+        assert_eq!(held.of(MOST_REFUSED as u32 + 4, 10), Some("refused"));
     }
 
     #[test]

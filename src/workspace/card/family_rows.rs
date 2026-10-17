@@ -20,6 +20,15 @@ pub(super) enum Role {
     Kid { head: rail::Key, via: Option<String> },
 }
 
+/// What a row of the Running list says under its name, and how much taller the row is for it than for one line.
+pub(super) struct Second {
+    pub(super) element: Option<gpui_kit::AnyElement>,
+    pub(super) taller: f32,
+}
+
+/// What one more line under a name costs a row.
+const NOTE_ROOM: f32 = 14.0;
+
 /// A line of the Running list: an agent, and how it stands in its family.
 pub(super) struct Line {
     pub(super) agent: rail::Agent,
@@ -72,8 +81,10 @@ impl Workspace {
     pub(in crate::workspace) fn chat_family(&self, chat: PaneId, cx: &gpui_kit::App) -> family::Bar {
         let relations: Vec<(u32, Option<u32>)> = self.panes.keys().map(|id| (*id, self.session.parent_pane(*id))).collect();
         let started: Vec<u32> = crate::wire::subtree_panes(chat, &relations).into_iter().skip(1).collect();
+        // A start of this chat that the caps refused is said over the roster, also when it has started nothing yet.
+        let refused = asked::refusal_of(chat).map(|message| family::refusal_note(&message));
         if started.is_empty() {
-            return family::Bar::default();
+            return family::Bar::new(Vec::new(), refused);
         }
         let agents = self.agents(cx);
         let kids = started
@@ -94,7 +105,7 @@ impl Workspace {
                 })
             })
             .collect();
-        family::Bar::new(kids, None)
+        family::Bar::new(kids, refused)
     }
 
     /// The agents that are at work in the project as lines of a list: what asks first and what failed next, as every list of agents
@@ -128,16 +139,51 @@ impl Workspace {
     /// What a row of a family says under its name, the whole width of the row (under the state at its end too): what the head started
     /// (which is also what folds and opens them), or, for a pane that another began, who began it when that is not the head and what it
     /// does or asks. A row that is alone has none.
-    pub(super) fn running_second(&self, ix: usize, title: &str, line: &Line, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    pub(super) fn running_second(&self, ix: usize, title: &str, line: &Line, cx: &mut Context<Self>) -> Second {
         let theme = self.theme;
-        match &line.role {
+        let said = match &line.role {
             Role::Alone => None,
             Role::Head { kids, folded } => Some(self.started_line(ix, &line.agent, kids, *folded, cx)),
             Role::Kid { via, .. } => family::kid_line(via.as_deref(), detail_of(title, &line.agent).as_deref()).map(|words| {
                 let ink = if line.agent.look == rail::Look::Waiting { theme.waiting } else { theme.text_faint };
                 div().w_full().min_w_0().truncate().text_size(px(10.5)).line_height(px(13.0)).text_color(ink).child(SharedString::from(words)).into_any_element()
             }),
+        };
+        // A start that the caps refused for this pane stands under it, also when it has nothing else to say there; with something it
+        // is a line more, and the row is made that much taller.
+        let Some(refused) = asked::refusal_of(line.agent.key.1) else { return Second { element: said, taller: 0.0 } };
+        let note = self.refusal_line(ix, &family::refusal_note(&refused), cx);
+        match said {
+            None => Second { element: Some(note), taller: 0.0 },
+            Some(said) => Second {
+                element: Some(div().w_full().min_w_0().flex().flex_col().child(said).child(note).into_any_element()),
+                taller: NOTE_ROOM,
+            },
         }
+    }
+
+    /// The line that says a start was refused: in the colour of what went wrong, and a click goes to what changes it (Settings, Agents).
+    fn refusal_line(&self, ix: usize, words: &str, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        probe::named(
+            div()
+                .id(("session-refused", ix))
+                .w_full()
+                .min_w_0()
+                .truncate()
+                .cursor_pointer()
+                .text_size(px(10.5))
+                .line_height(px(13.0))
+                .text_color(theme.danger)
+                .tooltip(widgets::tip_with(words.to_string(), "Open Settings, Agents.".to_string(), theme))
+                .child(SharedString::from(words.to_string()))
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(WorkspaceEvent::TeachAgents);
+                })),
+            move || format!("session-refused-{ix}"),
+        )
+        .into_any_element()
     }
 
     /// The cell of a row of a family: its words and the state at its end on the first line, and the second line under both.

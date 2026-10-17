@@ -1841,7 +1841,8 @@ impl Workspace {
         let naming = field.is_some();
         let group: SharedString = format!("running-row-{ix}").into();
         // A row of a family says more under its name (not while the tab is being named: the field is the whole of the row then).
-        let second = if naming { None } else { self.running_second(ix, &title, line, cx) };
+        let family_rows::Second { element: second, taller } =
+            if naming { family_rows::Second { element: None, taller: 0.0 } } else { self.running_second(ix, &title, line, cx) };
         let words = match field {
             Some(field) => field,
             None => div()
@@ -1879,7 +1880,7 @@ impl Workspace {
         let kid = matches!(line.role, family_rows::Role::Kid { .. });
         let in_family = !matches!(line.role, family_rows::Role::Alone);
         let slot = calm::slot(meta, actions, group.clone());
-        let row = calm::list_row(("session-running", ix), calm::session_row_height(), theme)
+        let row = calm::list_row(("session-running", ix), calm::session_row_height() + taller, theme)
             .group(group)
             .when(kid, |row| row.child(self.kid_lead()))
             .child(session_badge(agent.tint(), face, ring, theme));
@@ -2202,6 +2203,10 @@ impl Workspace {
                                 head.1,
                                 via.as_deref().map(|name| format!(", {}", family::via_words(name))).unwrap_or_default()
                             )),
+                        }
+                        // What the caps said to a start that this pane asked for, as its row says it.
+                        if let Some(refused) = asked::refusal_of(line.agent.key.1) {
+                            out.push_str(&format!("sessions note: pane {} {}\n", line.agent.key.1, family::refusal_note(&refused)));
                         }
                     }
                 }
