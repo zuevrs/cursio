@@ -1,0 +1,44 @@
+id = "open-prs"
+name = "Open PRs"
+version = "0.1.0"
+description = "Show open GitHub pull requests and CI check status in the rail and a panel"
+protocol = 1
+run = ["target/release/open-prs"]
+build = ["cargo", "build", "--release"]
+
+[[commands]]
+id = "refresh"
+title = "Refresh Pull Requests"
+
+[[rail]]
+id = "prs"
+label = "PRs"
+
+[[panels]]
+id = "prs"
+title = "PRs"
+
+[[settings]]
+key = "repo"
+label = "Repository (owner/repo, blank for current pane)"
+kind = "text"
+default = ""
+
+[[settings]]
+key = "limit"
+label = "Max PRs"
+kind = "number"
+default = 20
+min = 5
+max = 50
+
+[[tools]]
+name = "list"
+description = "Lists open GitHub pull requests with their check status and URLs."
+readonly = true
+timeout_ms = 12000
+input_schema = { type = "object", properties = { filter = { type = "string", description = "Optional text filter for PR number, title, or branch." } } }
+
+[[cli]]
+name = "list"
+summary = "List open pull requests"
