@@ -167,7 +167,12 @@ struct PaneInner {
     scrollback: usize,
     title: Option<String>,
     process: String,
+    /// The folder the windows were last told the pane is in: `watch_panes` finds the folder of the program in front and tells them
+    /// when it is another. Nothing else may write it, or the windows would never hear of the change (`plugin_cwd` is for the plugins).
     cwd: Option<String>,
+    /// The folder the plugins were last told the pane is in, from the shell's own word (`osc::Taps::cwd`, heard in `read_pane`) or,
+    /// for a shell that says none, from what `watch_panes` found (`plugins_told_of_cwd`).
+    plugin_cwd: Option<String>,
     exited: Option<i32>,
     /// What an agent in the pane said last: it is no longer true once the
     /// shell is back in the foreground.
@@ -1578,6 +1583,7 @@ impl Server {
                 title: None,
                 process: pty::shell_name(),
                 cwd: spec.cwd.clone(),
+                plugin_cwd: spec.cwd.clone(),
                 exited: None,
                 status: None,
                 ports: Vec::new(),
@@ -3357,6 +3363,7 @@ impl tmuxsrv::Host for Server {
                 title: None,
                 process: "tmux".into(),
                 cwd: None,
+                plugin_cwd: None,
                 exited: None,
                 status: None,
                 ports: Vec::new(),
@@ -3511,6 +3518,18 @@ fn hear_surface(pane: &Pane, inner: &mut PaneInner, bytes: &[u8]) -> Vec<u8> {
 
 // ---- the threads of a pane -------------------------------------------------
 
+/// The folder the plugins are to be told a pane is in, when it is another than the one they were last told (`told`, which is kept):
+/// nothing when it is the same, and nothing when it is not known. It is kept apart from `PaneInner::cwd` on purpose: that one is
+/// what the windows were told, and a folder that was said here first would hide the change from them.
+fn plugins_told_of_cwd(told: &mut Option<String>, now: Option<&str>) -> Option<String> {
+    let dir = now?;
+    if told.as_deref() == Some(dir) {
+        return None;
+    }
+    *told = Some(dir.to_string());
+    Some(dir.to_string())
+}
+
 /// Reads what the program prints, keeps the server's terminal up to date, and
 /// passes the bytes on to every window that is looking.
 fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
@@ -3571,14 +3590,9 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
         answer(&server, &pane, inner);
         let started_cmds = std::mem::take(&mut inner.taps.started);
         let finished_cmds = std::mem::take(&mut inner.taps.finished);
-        let cwd_event = if let Some(ref dir) = inner.taps.cwd
-            && inner.cwd.as_deref() != Some(dir.as_str())
-        {
-            inner.cwd = Some(dir.clone());
-            Some(dir.clone())
-        } else {
-            None
-        };
+        // The shell's word of its folder is for the plugins only: `inner.cwd` is what the windows were told, and `watch_panes` tells
+        // them the change.
+        let cwd_event = plugins_told_of_cwd(&mut inner.plugin_cwd, inner.taps.cwd.as_deref());
         // The scrollback on disk is out of date now; it is written when the program is quiet (see `save_panes`).
         inner.printed = Instant::now();
         inner.unsaved = true;
@@ -3820,7 +3834,9 @@ fn watch_panes(server: Arc<Server>) {
             }
             let forgotten = at_the_prompt && inner.status.is_some();
             let ports_changed = found.as_ref().is_some_and(|ports| *ports != inner.ports);
-            let cwd_changed_to = (inner.cwd != cwd).then(|| cwd.clone()).flatten();
+            // A shell that says where it is (`read_pane` told the plugins) is not asked again: only one that is silent is looked at here.
+            let cwd_changed_to =
+                if inner.taps.cwd.is_none() { plugins_told_of_cwd(&mut inner.plugin_cwd, cwd.as_deref()) } else { None };
             if inner.process != process || inner.cwd != cwd || forgotten || ports_changed {
                 inner.process = process;
                 inner.cwd = cwd;
@@ -5650,6 +5666,7 @@ sleep 6
                 title: None,
                 process: "sh".into(),
                 cwd: spec.cwd.clone(),
+                plugin_cwd: spec.cwd.clone(),
                 exited: None,
                 status: None,
                 ports: Vec::new(),
@@ -5676,6 +5693,40 @@ sleep 6
         });
         lock(&server.panes).insert(spec.pane, pane.clone());
         (pane, extra)
+    }
+
+    #[test]
+    fn the_plugins_are_told_of_a_folder_once_and_a_folder_that_is_not_known_tells_them_nothing() {
+        let mut told = Some("/work/a".to_string());
+        assert_eq!(plugins_told_of_cwd(&mut told, Some("/work/a")), None, "the folder they know is no news");
+        assert_eq!(plugins_told_of_cwd(&mut told, None), None, "a folder that is not known is no news either");
+        assert_eq!(told.as_deref(), Some("/work/a"), "and it does not make them forget the one they know");
+        assert_eq!(plugins_told_of_cwd(&mut told, Some("/work/b")), Some("/work/b".to_string()));
+        assert_eq!(plugins_told_of_cwd(&mut told, Some("/work/b")), None, "told once, not again");
+        assert_eq!(told.as_deref(), Some("/work/b"));
+        let mut none_yet = None;
+        assert_eq!(plugins_told_of_cwd(&mut none_yet, Some("/w")), Some("/w".to_string()));
+    }
+
+    #[test]
+    fn the_folder_that_a_shell_says_it_went_to_is_not_taken_for_the_one_the_windows_were_told() {
+        // `PaneInner::cwd` is what the windows were last told: `watch_panes` compares the folder it finds with it and tells them when
+        // the two differ (the Files and Changes panels, and the sessions of a far computer, follow it). The shell's own word of its
+        // folder (OSC 7) is heard first, in `read_pane`; if that wrote `cwd`, the windows would never hear that the pane went elsewhere.
+        let dir = folder("osc7-cwd");
+        let Some((_path, server)) = serve_with(&dir, None) else { return };
+        let Request::Spawn(mut spec) = spawn(1, None) else { unreachable!() };
+        spec.cwd = Some("/work/old".into());
+        let (pane, _) = seated_without_pty(&server, &spec);
+        let (reading, mut writing) = UnixStream::pair().unwrap();
+        writing.write_all(b"\x1b]7;file:///work/new\x07").unwrap();
+        drop(writing);
+        read_pane(server.clone(), pane.clone(), File::from(std::os::fd::OwnedFd::from(reading)));
+        let inner = lock(&pane.inner);
+        assert_eq!(inner.cwd.as_deref(), Some("/work/old"), "the windows were told the old folder: the watcher tells them the new one");
+        assert_eq!(inner.plugin_cwd.as_deref(), Some("/work/new"), "the plugins are told what the shell said");
+        drop(inner);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
