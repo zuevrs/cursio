@@ -427,8 +427,44 @@ pub(super) fn browser_wanted_when(window_open: bool) -> bool {
     window_open
 }
 
-/// Orders the panes of the active tab for `browser_deliver_to_agent`: agents in the tab first (starting from `focused`),
-/// then any non-agent panes in the tab (starting from `focused`).
+/// Orders the agent panes across the workspace for `browser_deliver_to_agent`:
+/// first chat agents in the active tab (starting from `focused`), then terminal agents in the active tab
+/// (starting from `focused`), then chat agents in other tabs, then terminal agents in other tabs.
+fn browser_target_agents(
+    focused: PaneId,
+    active_leaves: &[PaneId],
+    agents: &[(PaneId, String, bool)],
+) -> Vec<(PaneId, String)> {
+    let at = active_leaves.iter().position(|id| *id == focused).unwrap_or(0);
+    let rotated: Vec<PaneId> = if active_leaves.is_empty() {
+        vec![focused]
+    } else {
+        (0..active_leaves.len())
+            .map(|step| active_leaves[(at + step) % active_leaves.len()])
+            .collect()
+    };
+    let mut order = Vec::new();
+    for want_chat in [true, false] {
+        for id in &rotated {
+            if let Some((_, name, is_chat)) = agents.iter().find(|(aid, _, _)| aid == id)
+                && *is_chat == want_chat
+                && !order.iter().any(|(oid, _)| oid == id)
+            {
+                order.push((*id, name.clone()));
+            }
+        }
+    }
+    for want_chat in [true, false] {
+        for (id, name, is_chat) in agents {
+            if *is_chat == want_chat && !order.iter().any(|(oid, _)| oid == id) {
+                order.push((*id, name.clone()));
+            }
+        }
+    }
+    order
+}
+
+#[cfg(test)]
 fn browser_target_order(focused: PaneId, leaves: &[PaneId], agents: &[PaneId]) -> Vec<PaneId> {
     let at = leaves.iter().position(|id| *id == focused).unwrap_or(0);
     let rotated: Vec<PaneId> = if leaves.is_empty() {
@@ -533,6 +569,7 @@ fn is_info_notice(text: &str) -> bool {
         "Hover to highlight",
         "Inspect",
         "Sent ",
+        "No agent ",
         "Open a page first",
         "Drag over the page",
         "Cutting out",
@@ -623,15 +660,28 @@ impl Workspace {
         if !ready {
             self.browser.inspect_mode = false;
             self.browser.inspect_hover = None;
+            browser::viewer::cursio_log(format!(
+                "toggle_browser_inspect: ready=false url={:?} pending={:?}",
+                self.browser.at.url, self.browser.pending
+            ));
             self.browser_edit_address(window, cx);
             return;
         }
         self.browser.inspect_mode = !self.browser.inspect_mode;
         self.browser.inspect_hover = None;
+        self.browser.moved_at = None;
+        browser::viewer::cursio_log(format!(
+            "toggle_browser_inspect: inspect_mode={} url={:?}",
+            self.browser.inspect_mode, self.browser.at.url
+        ));
         if self.browser.inspect_mode {
             self.browser.pick = Pick::Off;
             let focus = self.browser.focus.clone();
             window.focus(&focus, cx);
+            let (lx, ly) = self.browser.last_point;
+            if lx > 0.0 || ly > 0.0 {
+                self.browser_send(Cmd::InspectHover { x: lx, y: ly });
+            }
             self.browser_say("Hover to highlight an element, pick one to send it to the agent".to_string(), cx);
         } else {
             self.browser.said = None;
@@ -740,8 +790,8 @@ impl Workspace {
         self.browser_deliver_to_agent(formatted, &notice, Some(window), cx);
     }
 
-    /// Delivers `text` (an inspected DOM element or console errors) to the active Chat or Terminal agent in the current tab,
-    /// and copies it to the clipboard with a status notice in `browser.said`.
+    /// Delivers `text` (an inspected DOM element or console errors) to the active Chat or Terminal agent in the current tab
+    /// (or another tab if the current tab has none), and copies it to the clipboard with a status notice in `browser.said`.
     pub(super) fn browser_deliver_to_agent(
         &mut self,
         text: String,
@@ -759,65 +809,77 @@ impl Workspace {
             return;
         }
         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-        let Some(tab) = self.tabs.get(self.active) else {
-            self.browser_say(format!("{notice} (copied to clipboard)"), cx);
-            return;
-        };
-        let leaves = tab.root.leaves();
-        let focused = tab.focused;
-        let agents: Vec<PaneId> = self.agents(cx).into_iter().map(|a| a.key.1).collect();
-        let order = browser_target_order(focused, &leaves, &agents);
-        if let Some(window) = window {
-            for id in &order {
-                if let Some(held) = self.panes.get(id)
-                    && held.shows_chat()
-                    && let Some(chat) = held.chat.clone()
-                {
-                    let pane_id = *id;
-                    if self.browser.window_open && std::env::var_os("CURSIO_SCRIPT").is_none() {
-                        self.close_browser_window(window, cx);
-                    }
-                    self.reveal(pane_id, window, cx);
-                    chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
-                    self.browser_say(notice.to_string(), cx);
-                    self.say_for(pane_id, format!("{notice} (copied to clipboard)"), false, SETTLED, cx);
-                    return;
-                }
-            }
-            for id in &order {
-                if self.keeps_pastes(*id, cx)
-                    && let Some(held) = self.panes.get(id)
-                {
-                    let pane_id = *id;
-                    let pasted = format!("{text}\n");
-                    held.terminal.update(cx, |terminal, _| terminal.paste(&pasted));
-                    if self.browser.window_open && std::env::var_os("CURSIO_SCRIPT").is_none() {
-                        self.close_browser_window(window, cx);
-                    }
-                    self.reveal(pane_id, window, cx);
-                    self.browser_say(notice.to_string(), cx);
-                    self.say_for(pane_id, format!("{notice} (copied to clipboard)"), false, SETTLED, cx);
-                    return;
-                }
-            }
-            if self.browser.window_open && std::env::var_os("CURSIO_SCRIPT").is_none() {
-                self.close_browser_window(window, cx);
-            }
-            self.browser_say(notice.to_string(), cx);
-            self.say_here(format!("{notice} (copied to clipboard \u{2014} paste with \u{2318}V)"), false, cx);
-            return;
-        }
-        for id in &order {
-            if self.keeps_pastes(*id, cx)
-                && let Some(held) = self.panes.get(id)
+        let (leaves, focused) = self
+            .tabs
+            .get(self.active)
+            .map(|tab| (tab.root.leaves(), tab.focused))
+            .unwrap_or_else(|| (Vec::new(), 1));
+        let agents: Vec<(PaneId, String, bool)> = self
+            .agents(cx)
+            .into_iter()
+            .map(|a| {
+                let is_chat = self.panes.get(&a.key.1).is_some_and(|p| p.shows_chat());
+                (a.key.1, a.name, is_chat)
+            })
+            .collect();
+        let targets = browser_target_agents(focused, &leaves, &agents);
+        for (pane_id, agent_name) in &targets {
+            if let Some(held) = self.panes.get(pane_id)
+                && held.shows_chat()
+                && let Some(chat) = held.chat.clone()
+                && let Some(window) = window
             {
+                let pane_id = *pane_id;
+                let was_open = self.browser.window_open;
+                self.reveal(pane_id, window, cx);
+                if was_open {
+                    self.browser.window_open = true;
+                    if let Some(tab) = self.tabs.get(self.active) {
+                        self.browser.open_tabs.insert(tab.id);
+                        self.browser.active_tab = Some(tab.id);
+                    }
+                }
+                chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
+                let delivered = format!("{notice} ({agent_name})");
+                browser::viewer::cursio_log(format!(
+                    "browser_deliver: target=chat pane={} agent={:?} notice={:?}",
+                    pane_id, agent_name, delivered
+                ));
+                self.browser_say(delivered.clone(), cx);
+                self.say_for(pane_id, format!("{delivered} (copied to clipboard)"), false, SAID_FOR, cx);
+                return;
+            }
+            if let Some(held) = self.panes.get(pane_id)
+                && !held.shows_chat()
+            {
+                let pane_id = *pane_id;
                 let pasted = format!("{text}\n");
                 held.terminal.update(cx, |terminal, _| terminal.paste(&pasted));
-                self.browser_say(notice.to_string(), cx);
+                if let Some(window) = window {
+                    let was_open = self.browser.window_open;
+                    self.reveal(pane_id, window, cx);
+                    if was_open {
+                        self.browser.window_open = true;
+                        if let Some(tab) = self.tabs.get(self.active) {
+                            self.browser.open_tabs.insert(tab.id);
+                            self.browser.active_tab = Some(tab.id);
+                        }
+                    }
+                }
+                let delivered = format!("{notice} ({agent_name})");
+                browser::viewer::cursio_log(format!(
+                    "browser_deliver: target=terminal pane={} agent={:?} notice={:?}",
+                    pane_id, agent_name, delivered
+                ));
+                self.browser_say(delivered.clone(), cx);
+                self.say_for(pane_id, format!("{delivered} (copied to clipboard)"), false, SAID_FOR, cx);
                 return;
             }
         }
-        self.browser_say(format!("{notice} (copied to clipboard)"), cx);
+        let no_agent = "No agent open \u{2014} copied to clipboard (paste with \u{2318}V)".to_string();
+        browser::viewer::cursio_log(format!("browser_deliver: target=clipboard (no agent) len={}", text.len()));
+        self.browser_say(no_agent.clone(), cx);
+        self.say_here(no_agent, false, cx);
     }
 
     /// Opens a view of the browser while its card shows it, and lets go of it when it does not: a browser nobody watches is
@@ -1104,12 +1166,12 @@ impl Workspace {
                                 if let Ok((path, (w, h))) = made {
                                     full.push_str(&format!("\nElement screenshot ({w} x {h} px): {}", path.display()));
                                 }
-                                this.browser_deliver_to_agent(full, "Inspected element sent to the agent", None, cx);
+                                this.browser_deliver_to_agent(full, "Sent to the agent", None, cx);
                             });
                         })
                         .detach();
                     } else {
-                        self.browser_deliver_to_agent(summary, "Inspected element sent to the agent", None, cx);
+                        self.browser_deliver_to_agent(summary, "Sent to the agent", None, cx);
                     }
                 }
                 Header::InspectHover { rect } => {
@@ -1203,7 +1265,9 @@ impl Workspace {
         }
     }
 
-    /// The page's window is made the size of the panel's place for it, once the panel has rested at that size.
+    /// The page's window is made the size of the panel's place for it. While a split or dock edge is dragged,
+    /// the resize waits briefly for the drag to settle; otherwise it is sent at once so mouse and inspect coordinates
+    /// match the panel without a debounce gap.
     fn browser_size(&mut self, cx: &mut Context<Self>) {
         let (_, _, width, height) = self.browser.area.get();
         if width < 50.0 || height < 50.0 || !matches!(self.browser.conn, Conn::Live(_)) {
@@ -1214,19 +1278,25 @@ impl Workspace {
             self.browser.wanted = want;
             self.browser.resizing = None;
         }
-        if want != self.browser.asked && self.browser.resizing.is_none() {
-            self.browser.resizing = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(RESIZE_AFTER).await;
-                let _ = this.update(cx, |this, cx| {
-                    this.browser.resizing = None;
-                    if this.browser.wanted != this.browser.asked {
-                        let (width, height) = this.browser.wanted;
-                        this.browser.asked = this.browser.wanted;
-                        this.browser_send(Cmd::ViewResize { width, height });
-                    }
-                    cx.notify();
-                });
-            }));
+        if want != self.browser.asked {
+            if !self.edge_is_dragged() {
+                self.browser.resizing = None;
+                self.browser.asked = want;
+                self.browser_send(Cmd::ViewResize { width: want.0, height: want.1 });
+            } else if self.browser.resizing.is_none() {
+                self.browser.resizing = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(RESIZE_AFTER).await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.browser.resizing = None;
+                        if this.browser.wanted != this.browser.asked {
+                            let (width, height) = this.browser.wanted;
+                            this.browser.asked = this.browser.wanted;
+                            this.browser_send(Cmd::ViewResize { width, height });
+                        }
+                        cx.notify();
+                    });
+                }));
+            }
         }
     }
 
@@ -1429,16 +1499,47 @@ impl Workspace {
 
     // ---- the mouse ------------------------------------------------------------
 
+    /// The active CSS viewport of the page (`(vw, vh)`).
+    fn browser_viewport(&self) -> Option<(u32, u32)> {
+        if self.browser.asked.0 > 0 && self.browser.asked.1 > 0 && self.browser.asked == self.browser.wanted {
+            Some(self.browser.asked)
+        } else {
+            self.browser
+                .picture
+                .as_ref()
+                .map(|picture| (picture.vw, picture.vh))
+                .or_else(|| (self.browser.asked.0 > 0 && self.browser.asked.1 > 0).then_some(self.browser.asked))
+        }
+    }
+
     /// The point of the page that is under a point of the window.
     fn browser_point(&self, position: gpui_kit::Point<gpui_kit::Pixels>, clamp: bool) -> Option<(f64, f64)> {
-        let viewport = self
-            .browser
-            .picture
-            .as_ref()
-            .map(|picture| (picture.vw, picture.vh))
-            .or_else(|| (self.browser.asked.0 > 0 && self.browser.asked.1 > 0).then_some(self.browser.asked))?;
+        let viewport = self.browser_viewport()?;
         let (left, top, width, height) = self.browser.area.get();
         stream::to_page((f32::from(position.x) - left, f32::from(position.y) - top), (width, height), viewport, clamp)
+    }
+
+    /// Picks the element currently highlighted by Inspect (or under the last pointer position) and sends it to the agent.
+    fn browser_inspect_pick_current(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((x, y)) = self
+            .browser
+            .inspect_hover
+            .as_ref()
+            .map(|hover| (hover.x + hover.width * 0.5, hover.y + hover.height * 0.5))
+            .or_else(|| {
+                let (lx, ly) = self.browser.last_point;
+                (lx > 0.0 || ly > 0.0).then_some((lx, ly))
+            })
+        else {
+            return false;
+        };
+        self.browser.inspect_mode = false;
+        self.browser.inspect_hover = None;
+        browser::viewer::cursio_log(format!("inspect_pick_key: enter at ({x:.1}, {y:.1})"));
+        self.browser_send(Cmd::InspectAt { x, y });
+        self.browser_say("Inspecting element\u{2026}".to_string(), cx);
+        cx.notify();
+        true
     }
 
     fn browser_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -1459,6 +1560,7 @@ impl Workspace {
             let Some((x, y)) = self.browser_point(event.position, true) else { return };
             self.browser.inspect_mode = false;
             self.browser.inspect_hover = None;
+            browser::viewer::cursio_log(format!("inspect_pick_click: ({x:.1}, {y:.1})"));
             self.browser_send(Cmd::InspectAt { x, y });
             self.browser_say("Inspecting element\u{2026}".to_string(), cx);
             cx.notify();
@@ -1512,17 +1614,18 @@ impl Workspace {
         if self.browser.held != 0 || !matches!(self.browser.conn, Conn::Live(_)) {
             return;
         }
-        let throttle = if self.browser.inspect_mode { Duration::from_millis(36) } else { MOVE_EVERY };
-        if self.browser.moved_at.is_some_and(|at| at.elapsed() < throttle) {
-            return;
-        }
         let Some((x, y)) = self.browser_point(event.position, false) else { return };
-        self.browser.moved_at = Some(Instant::now());
         self.browser.last_point = (x, y);
         if self.browser.inspect_mode {
+            self.browser.moved_at = Some(Instant::now());
+            browser::viewer::cursio_log(format!("inspect_hover: ({x:.1}, {y:.1})"));
             self.browser_send(Cmd::InspectHover { x, y });
             return;
         }
+        if self.browser.moved_at.is_some_and(|at| at.elapsed() < MOVE_EVERY) {
+            return;
+        }
+        self.browser.moved_at = Some(Instant::now());
         self.browser_send(Cmd::InputMouse {
             kind: "moved".into(),
             x,
@@ -1599,9 +1702,15 @@ impl Workspace {
         let modifiers = keystroke.modifiers;
         if self.browser.inspect_mode && key == "escape" {
             self.browser.inspect_mode = false;
+            self.browser.inspect_hover = None;
             self.browser.said = None;
+            browser::viewer::cursio_log("inspect_key: escape -> cancel");
             cx.stop_propagation();
             cx.notify();
+            return;
+        }
+        if self.browser.inspect_mode && key == "enter" && self.browser_inspect_pick_current(cx) {
+            cx.stop_propagation();
             return;
         }
         if self.browser.pick.is_on() && key == "escape" {
@@ -1879,11 +1988,21 @@ impl Workspace {
             .text_color(theme.text)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key.as_str() == "escape" && !this.browser_address_has_keyboard(window, cx) {
+                let key = event.keystroke.key.as_str();
+                if key == "enter"
+                    && this.browser.inspect_mode
+                    && !this.browser_address_has_keyboard(window, cx)
+                    && this.browser_inspect_pick_current(cx)
+                {
+                    cx.stop_propagation();
+                    return;
+                }
+                if key == "escape" && !this.browser_address_has_keyboard(window, cx) {
                     if this.browser.inspect_mode {
                         this.browser.inspect_mode = false;
                         this.browser.inspect_hover = None;
                         this.browser.said = None;
+                        browser::viewer::cursio_log("inspect_key: escape -> cancel");
                         cx.stop_propagation();
                         cx.notify();
                         return;
@@ -2303,11 +2422,15 @@ impl Workspace {
         });
         let inspect_overlay = if self.browser.inspect_mode {
             self.browser.inspect_hover.as_ref().and_then(|hover| {
-                let picture = self.browser.picture.as_ref()?;
+                let viewport = self.browser_viewport()?;
                 let (_, _, area_w, area_h) = self.browser.area.get();
-                let (bx, by, bw, bh) = stream::rect_to_panel(hover, (area_w, area_h), (picture.vw, picture.vh))?;
+                let (bx, by, bw, bh) = stream::rect_to_panel(hover, (area_w, area_h), viewport)?;
                 let label = format!("{} \u{00b7} {:.0}\u{00d7}{:.0}", hover.selector, hover.width, hover.height);
-                let label_top = if by >= 24.0 { by - 22.0 } else { by + 4.0 };
+                let label_top = if by >= 24.0 {
+                    by - 22.0
+                } else {
+                    (by + bh + 4.0).min((area_h - 22.0).max(4.0))
+                };
                 Some(
                     div()
                         .absolute()
@@ -2325,19 +2448,28 @@ impl Workspace {
                                 .rounded(px(3.0))
                                 .border_2()
                                 .border_color(theme.accent)
-                                .bg(theme.accent.opacity(0.16)),
+                                .bg(theme.accent.opacity(0.20))
+                                .child(
+                                    div()
+                                        .size_full()
+                                        .rounded(px(1.5))
+                                        .border_1()
+                                        .border_color(theme.on_fill.opacity(0.75)),
+                                ),
                             || "browser-inspect-box".to_string(),
                         ))
                         .child(probe::named(
                             div()
                                 .id("browser-inspect-label")
                                 .absolute()
-                                .left(gpui_kit::px(bx.max(6.0)))
+                                .left(gpui_kit::px(bx.clamp(6.0, (area_w - 120.0).max(6.0))))
                                 .top(gpui_kit::px(label_top))
                                 .max_w(gpui_kit::px((area_w - 12.0).max(120.0)))
                                 .px(px(6.0))
                                 .py(px(2.0))
                                 .rounded(px(4.0))
+                                .border_1()
+                                .border_color(theme.on_fill.opacity(0.35))
                                 .bg(theme.accent)
                                 .text_size(px(10.5))
                                 .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -2398,7 +2530,11 @@ impl Workspace {
                         if (now.2 - before.2).abs() >= 1.0 || (now.3 - before.3).abs() >= 1.0 {
                             let this = this.clone();
                             cx.defer(move |cx| {
-                                this.update(cx, |_, cx| cx.notify()).ok();
+                                this.update(cx, |this, cx| {
+                                    this.browser_size(cx);
+                                    cx.notify();
+                                })
+                                .ok();
                             });
                         }
                     }, |_, _, _, _| {})
@@ -2963,6 +3099,30 @@ mod tests {
         assert_eq!(browser_target_order(shell, &[shell, agent1, agent2], &[agent1, agent2]), vec![agent1, agent2, shell]);
         assert_eq!(browser_target_order(agent2, &[shell, agent1, agent2], &[agent1, agent2]), vec![agent2, agent1, shell]);
         assert_eq!(browser_target_order(shell, &[shell, agent1], &[]), vec![shell, agent1]);
+
+        let agents = vec![
+            (2, "Terminal Agent".to_string(), false),
+            (3, "Claude Code".to_string(), true),
+            (4, "Other Tab Chat".to_string(), true),
+        ];
+        // In active tab [1, 2, 3], chat agent 3 comes before terminal agent 2, and other-tab chat 4 comes after.
+        assert_eq!(
+            browser_target_agents(1, &[1, 2, 3], &agents),
+            vec![
+                (3, "Claude Code".to_string()),
+                (2, "Terminal Agent".to_string()),
+                (4, "Other Tab Chat".to_string()),
+            ]
+        );
+        // When active tab [1] has no agents at all, other-tab agents are selected (chat first).
+        assert_eq!(
+            browser_target_agents(1, &[1], &agents),
+            vec![
+                (3, "Claude Code".to_string()),
+                (4, "Other Tab Chat".to_string()),
+                (2, "Terminal Agent".to_string()),
+            ]
+        );
     }
 
     fn stand_in_live() -> Conn {
@@ -3185,6 +3345,83 @@ mod tests {
                     )
                 );
             });
+        }
+
+        #[gpui_kit::test]
+        fn inspect_mode_supports_return_to_pick_escape_to_cancel_and_no_agent_clipboard_fallback(cx: &mut TestAppContext) {
+            let page = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
+            let (out_stream, in_stream) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+            let _ = in_stream.set_nonblocking(true);
+            let (tx, rx) = mpsc::channel();
+            let conn = Conn::Live(Live {
+                link: Arc::new(Link::new(out_stream)),
+                out: tx,
+                queued: Arc::new(Mutex::new(VecDeque::new())),
+                _reading: Task::ready(()),
+            });
+            let (_guard, handle, view) = browser_window(cx, conn, page);
+            kit::spots(cx, handle, "browser-");
+
+            // Turn Inspect on, set a hovered element box, and press Enter to pick it.
+            kit::click(cx, handle, "browser-", "browser-inspect");
+            cx.update_window(handle, |_, window, cx| {
+                view.update(cx, |ws, cx| {
+                    ws.browser.inspect_hover = Some(stream::InspectBox {
+                        tag: "button".into(),
+                        selector: "button#save.primary".into(),
+                        x: 100.0,
+                        y: 200.0,
+                        width: 80.0,
+                        height: 40.0,
+                    });
+                    assert!(ws.browser_inspect_pick_current(cx));
+                    let _ = window;
+                });
+            })
+            .expect("window open");
+
+            let cmds: Vec<Cmd> = rx.try_iter().collect();
+            assert!(
+                cmds.iter().any(|c| matches!(c, Cmd::ViewResize { .. })),
+                "expected immediate ViewResize, got {cmds:?}"
+            );
+            assert!(
+                cmds.contains(&Cmd::InspectAt { x: 140.0, y: 220.0 }),
+                "expected InspectAt(140, 220), got {cmds:?}"
+            );
+
+            // Turn Inspect back on, then cancel with Escape.
+            kit::click(cx, handle, "browser-", "browser-inspect");
+            cx.update_window(handle, |_, window, cx| {
+                view.update(cx, |ws, cx| {
+                    assert!(ws.browser.inspect_mode);
+                    let esc = gpui_kit::KeyDownEvent {
+                        keystroke: gpui_kit::Keystroke::parse("escape").expect("escape"),
+                        is_held: false,
+                        prefer_character_input: false,
+                    };
+                    ws.browser_key(&esc, window, cx);
+                    assert!(!ws.browser.inspect_mode);
+                    assert!(ws.browser.said.is_none());
+                });
+            })
+            .expect("window open");
+
+            // Deliver with no agent open: copies to clipboard, keeps Browser card open, and shows the clear notice.
+            cx.update_window(handle, |_, window, cx| {
+                view.update(cx, |ws, cx| {
+                    ws.browser_deliver_to_agent(
+                        "Browser element on \"App\" (http://127.0.0.1:3000/):\nSelector: button#save.primary".into(),
+                        "Sent to the agent",
+                        Some(window),
+                        cx,
+                    );
+                    assert!(ws.browser.window_open, "Browser card must stay open");
+                    let said = ws.browser.said.as_ref().map(|(s, _)| s.as_str()).unwrap_or("");
+                    assert_eq!(said, "No agent open \u{2014} copied to clipboard (paste with \u{2318}V)");
+                });
+            })
+            .expect("window open");
         }
     }
 }

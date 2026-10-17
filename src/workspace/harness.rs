@@ -128,6 +128,9 @@ impl Workspace {
         );
         if let Some(chat) = &pane.chat {
             out.push_str(&format!("draft: {:?}\n", chat.read(cx).draft(cx)));
+            if let Some((ix, words)) = chat.read(cx).editing_draft(cx) {
+                out.push_str(&format!("editing #{ix}: {words:?}\n"));
+            }
             // What is said about going back to a session, when something is (see `chat_states`).
             let state = chat.read(cx).state_line(cx);
             if state != "plain" {

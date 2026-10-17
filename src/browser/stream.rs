@@ -363,7 +363,15 @@ pub fn rect_to_panel(rect: &InspectBox, area: (f32, f32), viewport: (u32, u32)) 
     let right = x1.clamp(fx, fx + fw);
     let bottom = y1.clamp(fy, fy + fh);
     let (w, h) = ((right - left).max(0.0), (bottom - top).max(0.0));
-    (w >= 2.0 && h >= 2.0).then_some((left, top, w, h))
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    // Tiny elements (1x1 or 2x2 px icons, hairlines) still get a visible highlight box.
+    let w = w.max(6.0).min(fw);
+    let h = h.max(6.0).min(fh);
+    let left = left.min(fx + fw - w);
+    let top = top.min(fy + fh - h);
+    Some((left, top, w, h))
 }
 
 /// How big the page's window is made for a panel whose picture place is `area` points: as wide as the place, but never narrower
@@ -979,5 +987,41 @@ mod tests {
         assert_eq!(parsed.len(), 2);
         assert_eq!(parsed[0].header, inspected);
         assert_eq!(parsed[1].header, errors);
+    }
+
+    #[test]
+    fn tiny_elements_keep_a_minimum_highlight_box_and_offscreen_elements_have_none() {
+        let tiny = InspectBox {
+            tag: "span".into(),
+            selector: "span#dot".into(),
+            x: 100.0,
+            y: 120.0,
+            width: 1.0,
+            height: 2.0,
+        };
+        let (x, y, w, h) = rect_to_panel(&tiny, (800.0, 600.0), (800, 600)).expect("visible tiny box");
+        assert_eq!((x, y, w, h), (100.0, 120.0, 6.0, 6.0));
+
+        let edge_tiny = InspectBox {
+            tag: "span".into(),
+            selector: "span#edge".into(),
+            x: 799.0,
+            y: 599.0,
+            width: 1.0,
+            height: 1.0,
+        };
+        let (ex, ey, ew, eh) = rect_to_panel(&edge_tiny, (800.0, 600.0), (800, 600)).expect("clamped inside edge");
+        assert_eq!((ew, eh), (6.0, 6.0));
+        assert!(ex + ew <= 800.0 && ey + eh <= 600.0);
+
+        let offscreen = InspectBox {
+            tag: "div".into(),
+            selector: "div#off".into(),
+            x: -50.0,
+            y: -50.0,
+            width: 20.0,
+            height: 20.0,
+        };
+        assert_eq!(rect_to_panel(&offscreen, (800.0, 600.0), (800, 600)), None);
     }
 }
