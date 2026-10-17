@@ -967,7 +967,7 @@ impl ChatView {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let alive = this.update(cx, |this, cx| {
                     // The strip over the field goes a moment after the plan is done, and the turn may be over by then.
-                    if this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some()) || this.seen.flashing(Instant::now()) {
+                    if this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some()) || this.seen.flashing(widgets::now()) {
                         cx.notify();
                     }
                 });
@@ -1367,7 +1367,7 @@ impl ChatView {
         let before = std::mem::replace(&mut self.sigs, sigs.clone());
         // The rows are those of the items from `from` on, so that the ones that came are the items from here.
         if widgets::moves() {
-            let now = Instant::now();
+            let now = widgets::now();
             note_arrivals(&mut self.arrived, before.len(), &sigs, now);
             // A message that waited and was taken has a row now, where it has no more than the line over the field before.
             note_taken(&mut self.arrived, &log.items, &self.slots, &slots, from, &sigs, now);
@@ -1725,12 +1725,12 @@ impl ChatView {
         let item = self.terminal.read(cx).chat().and_then(|log| log.items.get(ix));
         let Some(text) = item.and_then(chat_msgs::copy_text) else { return };
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.copied = Some((ix, Instant::now()));
+        self.copied = Some((ix, widgets::now()));
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(COPIED).await;
             this.update(cx, |this, cx| {
-                if this.copied.is_some_and(|(_, since)| since.elapsed() >= COPIED) {
+                if this.copied.is_some_and(|(_, since)| widgets::now().saturating_duration_since(since) >= COPIED) {
                     this.copied = None;
                     cx.notify();
                 }
@@ -3573,7 +3573,7 @@ impl ChatView {
         if !self.flipped.remove(key) {
             self.flipped.insert(key.to_string());
         }
-        self.moves.get_mut().touched(key, Instant::now());
+        self.moves.get_mut().touched(key, widgets::now());
         if let Some(rows) = self.list_rows_of(row) {
             self.list.update(cx, |list, cx| {
                 list.remeasure_items(rows, cx);
@@ -3832,7 +3832,7 @@ impl ChatView {
 
     /// The move that a disclosure is in that is `open` as of now, when it is in one.
     fn looked(&self, key: &str, open: bool, tempo: widgets::Tempo) -> Option<motion::Moving> {
-        self.moves.borrow_mut().look(key, open, tempo, Instant::now(), widgets::moves())
+        self.moves.borrow_mut().look(key, open, tempo, widgets::now(), widgets::moves())
     }
 
     /// Whether the rows of the run of work that begins at `first` are shown: what the user chose, and, where they did not choose,
@@ -3852,7 +3852,7 @@ impl ChatView {
     fn arrival(&self, ix: usize) -> Option<usize> {
         // `arrived` is by the place among the rows that are built, which begin at `from`.
         let (sig, at) = self.arrived.get(&ix.checked_sub(self.from)?)?;
-        (widgets::moves() && at.elapsed() < ARRIVED).then(|| fade_key(ix, *sig))
+        (widgets::moves() && widgets::now().saturating_duration_since(*at) < ARRIVED).then(|| fade_key(ix, *sig))
     }
 
     /// Opens a run of work that is one line (`first` is its line, it is of `count` rows), or shuts it. The rows in it were not rows
@@ -3861,7 +3861,7 @@ impl ChatView {
         let shut = self.slots.get(first).is_some_and(|slot| slot.shut);
         let open = self.fold_open(first, shut);
         self.folds.insert(first, !open);
-        self.moves.get_mut().touched(&format!("fold-{first}"), Instant::now());
+        self.moves.get_mut().touched(&format!("fold-{first}"), widgets::now());
         if let Some(rows) = self.list_rows_range(first, count) {
             self.list.update(cx, |list, cx| {
                 list.remeasure_items(rows, cx);
@@ -3876,7 +3876,7 @@ impl ChatView {
     /// how far it has come and which step is at work, in a line, that opens to all of it (`rich::plan_strip`).
     fn plan_strip(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let found = self.terminal.read(cx).chat().and_then(|log| {
-            let strip = chat_tools::strip(&log.items, log.working.is_some(), &mut self.seen, Instant::now())?;
+            let strip = chat_tools::strip(&log.items, log.working.is_some(), &mut self.seen, widgets::now())?;
             match log.items.get(strip.item) {
                 Some(Item::Plan(steps)) => Some((strip, steps.clone())),
                 _ => None,
@@ -3908,7 +3908,7 @@ impl ChatView {
     /// Opens or shuts the drawer of to-dos. Where motion is wanted a drawer that shuts keeps its body for as long as the move takes, so
     /// that the body can go the way it came (the drawer is looked at as a disclosure, see `todos_drawer`).
     fn set_todos_open(&mut self, open: bool) {
-        self.moves.get_mut().touched("todos", Instant::now());
+        self.moves.get_mut().touched("todos", widgets::now());
         self.todos_open = open;
     }
 
@@ -4153,7 +4153,7 @@ impl ChatView {
             })
             .unwrap_or_default();
         let summaries: Vec<String> = rows.iter().map(|(_, text, files)| queued_summary(text, files.len())).collect();
-        let mut gone = self.queue_moves.borrow_mut().look(&summaries, Instant::now(), widgets::moves()).to_vec();
+        let mut gone = self.queue_moves.borrow_mut().look(&summaries, widgets::now(), widgets::moves()).to_vec();
         if rows.is_empty() && gone.is_empty() {
             forget_named("chat-queued-strip");
             return None;
@@ -6753,7 +6753,7 @@ fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, cx: &App) ->
         let log = this.terminal.read(cx).chat()?;
         let actual = log.items.get(ix).unwrap_or(item);
         let actions = chat_msgs::actions(actual, chat_msgs::in_flight(log, ix), chat_msgs::Now::of(log));
-        let copied = this.copied.is_some_and(|(at, since)| at == ix && since.elapsed() < COPIED);
+        let copied = this.copied.is_some_and(|(at, since)| at == ix && widgets::now().saturating_duration_since(since) < COPIED);
         let focus = this.strips.borrow_mut().entry(ix).or_insert_with(|| cx.focus_handle()).clone();
         let confirm = this.revert_confirm.as_ref().and_then(|(at, _, conflicts)| (*at == ix).then(|| conflicts.clone()));
         // What the user said is stamped with the time it was sent; what the agent said, with the time its turn ended.

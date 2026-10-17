@@ -301,12 +301,14 @@ impl RenderOnce for Rolling {
         if !widgets::moves() {
             return line(&self.words).into_any_element();
         }
-        let now = Instant::now();
+        let now = widgets::now();
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| Roll::new(&self.words, now));
         state.update(cx, |roll, _| roll.say(&self.words, now));
         // The line is looked at again when a roll is to begin: the hold is a time, and no one else asks for a frame then.
         let wait = state.read(cx).hold_left(&self.words, now);
-        if let Some(left) = wait.filter(|left| state.update(cx, |roll, _| roll.wake_at(now, *left))) {
+        if !widgets::step_mode()
+            && let Some(left) = wait.filter(|left| state.update(cx, |roll, _| roll.wake_at(now, *left)))
+        {
             let view = window.current_view();
             cx.spawn(async move |cx| {
                 cx.background_executor().timer(left).await;
@@ -318,7 +320,9 @@ impl RenderOnce for Rolling {
         match roll.frame(now) {
             Frame::Still(shown) => line(shown).into_any_element(),
             Frame::Rolling { leaving, coming, done } => {
-                window.request_animation_frame();
+                if !widgets::step_mode() {
+                    window.request_animation_frame();
+                }
                 let way = Tempo::ROLL.curve.at(done);
                 let height = size * LINE;
                 // Both lines are the one line's room, and the box is clipped to it: the old one goes up out of it, and the new one comes in
@@ -371,7 +375,7 @@ pub(super) fn reveal(body: impl IntoElement + 'static, place: (&'static str, usi
             return if moving.open { body } else { div().into_any_element() };
         }
         let way = moving.way(done, tempo.curve);
-        MotionReveal::new(place, way, div().w_full().opacity(way).child(body).into_any_element()).into_any_element()
+        MotionReveal::new(place, way, crate::probe::with_opacity(way, (0.0, 0.0), div().w_full().opacity(way).child(body))).into_any_element()
     })
 }
 

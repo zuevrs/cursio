@@ -19,8 +19,8 @@ use gpui_kit::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 /// The corners of what is clicked or typed in.
 pub const RADIUS: f32 = design::R_CONTROL;
@@ -236,24 +236,87 @@ pub fn scrolling(area: impl IntoElement, handle: &ScrollHandle) -> Div {
 /// Whether the system was asked for less motion ("Reduce motion", under Accessibility, Display).
 static ASKED_FOR_LESS: AtomicBool = AtomicBool::new(false);
 
+/// How `CURSIO_MOTION` asks the window to move in a scripted run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MotionMode {
+    /// Motion is off in a scripted run (`CURSIO_MOTION` unset, empty, or `"0"`).
+    Off,
+    /// Motion runs on wall-clock `Instant::now()` (`CURSIO_MOTION=1`).
+    Wall,
+    /// Motion runs on the virtual clock advanced by `tick` (`CURSIO_MOTION=step`).
+    Step,
+}
+
+/// Parses `CURSIO_MOTION` into a [`MotionMode`].
+pub fn parse_motion_mode(var: Option<&str>) -> MotionMode {
+    match var.map(str::trim) {
+        Some("step") => MotionMode::Step,
+        Some(s) if !s.is_empty() && s != "0" && !s.eq_ignore_ascii_case("false") && !s.eq_ignore_ascii_case("no") && !s.eq_ignore_ascii_case("off") => {
+            MotionMode::Wall
+        }
+        _ => MotionMode::Off,
+    }
+}
+
 /// Takes what the system says of motion, which the library has read into the app: at the start, and each time the
-/// window is brought up, since macOS tells no one when it is switched.
+/// window is brought up, since macOS tells no one when it is switched. In `CURSIO_MOTION=step`, `cx.reduce_motion()`
+/// is turned on so GPUI's own `with_animation` and `ShimmerText` render their steady end state rather than sampling
+/// wall-clock `Instant::now()`, while `ASKED_FOR_LESS` stays false so `moves()` and `Eased` step with `widgets::now()`.
 pub fn follow_the_system(cx: &mut App) {
+    if step_mode() {
+        cx.set_reduce_motion(true);
+        crate::theme::sync_scrollbar_motion(cx);
+        return;
+    }
     ASKED_FOR_LESS.store(cx.reduce_motion(), Ordering::Relaxed);
     crate::theme::sync_scrollbar_motion(cx);
 }
 
 /// Whether what comes up on the screen moves as it does. It does not for someone who asked the system for less
 /// motion. A scripted run takes its pictures a moment after, and wants them of how things end up, so there it
-/// does not either, unless `CURSIO_MOTION` is set to see the motion itself.
+/// does not either, unless `CURSIO_MOTION` is set (`1` or `step`) to see the motion itself.
 pub fn moves() -> bool {
     static SHOWN: OnceLock<bool> = OnceLock::new();
     let shown = *SHOWN.get_or_init(|| {
         let scripted = std::env::var_os("CURSIO_SCRIPT").is_some();
-        let wanted = std::env::var_os("CURSIO_MOTION").is_some_and(|value| !value.is_empty());
-        shows_motion(scripted, wanted)
+        let mode = parse_motion_mode(std::env::var("CURSIO_MOTION").ok().as_deref());
+        shows_motion(scripted, mode != MotionMode::Off)
     });
     shown && !ASKED_FOR_LESS.load(Ordering::Relaxed)
+}
+
+/// Whether the run is stepping the motion clock by hand (`CURSIO_MOTION=step`).
+pub fn step_mode() -> bool {
+    static STEP: OnceLock<bool> = OnceLock::new();
+    *STEP.get_or_init(|| parse_motion_mode(std::env::var("CURSIO_MOTION").ok().as_deref()) == MotionMode::Step)
+}
+
+static CLOCK_START: OnceLock<Instant> = OnceLock::new();
+static VIRTUAL_NS: AtomicU64 = AtomicU64::new(0);
+
+/// The clock that every motion in the window reads. In normal and `CURSIO_MOTION=1` runs it is `Instant::now()`;
+/// in `CURSIO_MOTION=step` it is a monotonic virtual `Instant` that advances only when `advance_clock` is called.
+pub fn now() -> Instant {
+    if step_mode() {
+        let base = *CLOCK_START.get_or_init(Instant::now);
+        base + Duration::from_nanos(VIRTUAL_NS.load(Ordering::Relaxed))
+    } else {
+        Instant::now()
+    }
+}
+
+/// Advances the virtual motion clock by `delta` and returns the new virtual time in milliseconds.
+pub fn advance_clock(delta: Duration) -> u64 {
+    let _ = CLOCK_START.get_or_init(Instant::now);
+    let add = u64::try_from(delta.as_nanos()).unwrap_or(u64::MAX);
+    let prev = VIRTUAL_NS.fetch_add(add, Ordering::Relaxed);
+    prev.saturating_add(add) / 1_000_000
+}
+
+/// The current virtual motion clock in milliseconds since the run began.
+#[allow(dead_code)]
+pub fn clock_ms() -> u64 {
+    VIRTUAL_NS.load(Ordering::Relaxed) / 1_000_000
 }
 
 /// Whether a run shows motion at all: a scripted one does not, unless it was asked to.
@@ -266,14 +329,15 @@ fn shows_motion(scripted: bool, wanted: bool) -> bool {
 pub fn deterministic_clock() -> bool {
     static DET: OnceLock<bool> = OnceLock::new();
     *DET.get_or_init(|| {
-        std::env::var_os("CURSIO_GOLDEN").is_some_and(|v| !v.is_empty() && v != "0")
+        step_mode()
+            || std::env::var_os("CURSIO_GOLDEN").is_some_and(|v| !v.is_empty() && v != "0")
             || std::env::var_os("PATH").is_some_and(|p| p.to_string_lossy().contains("ui-kit/"))
     })
 }
 
 /// A dot that breathes while something is going on, and sits still where motion is not wanted.
 pub fn breathing(dot: Div, id: impl Into<ElementId>) -> AnyElement {
-    if !moves() {
+    if !moves() || step_mode() {
         return dot.into_any_element();
     }
     dot.with_animation(id, Animation::new(Motion::PULSE).repeat(), |dot, delta| {
@@ -327,8 +391,29 @@ impl<E: IntoElement + 'static> IntoElement for Eased<E> {
     }
 }
 
+fn style_motion(style: &StyleRefinement) -> (f32, (f32, f32)) {
+    let length_px = |len: Option<gpui_kit::Length>| match len {
+        Some(gpui_kit::Length::Definite(gpui_kit::DefiniteLength::Absolute(gpui_kit::AbsoluteLength::Pixels(p)))) => f32::from(p),
+        _ => 0.0,
+    };
+    let opacity = style.opacity.unwrap_or(1.0);
+    let dx = length_px(style.inset.left) + length_px(style.margin.left);
+    let dy = length_px(style.inset.top) + length_px(style.margin.top);
+    (opacity, (dx, dy))
+}
+
+fn element_motion(child: &mut AnyElement) -> (f32, (f32, f32)) {
+    if let Some(div) = child.downcast_mut::<Div>() {
+        return style_motion(div.style());
+    }
+    if let Some(div) = child.downcast_mut::<Stateful<Div>>() {
+        return style_motion(div.style());
+    }
+    (1.0, (0.0, 0.0))
+}
+
 impl<E: IntoElement + 'static> Element for Eased<E> {
-    type RequestLayoutState = AnyElement;
+    type RequestLayoutState = (AnyElement, f32, (f32, f32));
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
@@ -346,15 +431,21 @@ impl<E: IntoElement + 'static> Element for Eased<E> {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        let start = *window.use_keyed_state(self.id.clone(), cx, |_, _| std::time::Instant::now()).read(cx);
+        let now = now();
+        let start = *window.use_keyed_state(self.id.clone(), cx, move |_, _| now).read(cx);
         let secs = self.time.as_secs_f32();
-        let done = if secs <= 0.0 { 1.0 } else { (start.elapsed().as_secs_f32() / secs).clamp(0.0, 1.0) };
-        if done < 1.0 {
+        let done = if secs <= 0.0 {
+            1.0
+        } else {
+            (now.saturating_duration_since(start).as_secs_f32() / secs).clamp(0.0, 1.0)
+        };
+        if done < 1.0 && !step_mode() {
             window.request_animation_frame();
         }
         let element = self.element.take().expect("Eased laid out once");
         let mut child = (self.animator)(element, done);
-        (child.request_layout(window, cx), child)
+        let (opacity, offset) = element_motion(&mut child);
+        (child.request_layout(window, cx), (child, opacity, offset))
     }
 
     fn prepaint(
@@ -362,11 +453,12 @@ impl<E: IntoElement + 'static> Element for Eased<E> {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
-        child: &mut Self::RequestLayoutState,
+        (child, opacity, offset): &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        child.prepaint(window, cx);
+        let (opacity, offset) = (*opacity, *offset);
+        crate::probe::with_motion(opacity, offset, || child.prepaint(window, cx));
     }
 
     fn paint(
@@ -374,12 +466,13 @@ impl<E: IntoElement + 'static> Element for Eased<E> {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
-        child: &mut Self::RequestLayoutState,
+        (child, opacity, offset): &mut Self::RequestLayoutState,
         _prepaint: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
-        child.paint(window, cx);
+        let (opacity, offset) = (*opacity, *offset);
+        crate::probe::with_motion(opacity, offset, || child.paint(window, cx));
     }
 }
 
@@ -452,7 +545,7 @@ pub fn arriving(done: f32) -> (f32, f32) {
 /// fades in and rises a few points, in a moment. `id` tells it from the other
 /// things that arrive, and it starts again when it is brought up again.
 pub fn arrive(card: Div, id: &'static str) -> AnyElement {
-    if !moves() {
+    if !moves() || step_mode() {
         return card.into_any_element();
     }
     card.with_animation(id, Animation::new(ARRIVAL), |card, done| {
@@ -654,7 +747,7 @@ impl Render for Tip {
             // given, so the card is TIP_GAP from the pointer on whichever side it falls.
             None => div().p(px(TIP_GAP)).child(card),
         };
-        if self.held.is_zero() {
+        if self.held.is_zero() || step_mode() {
             return placed.into_any_element();
         }
         // Out of sight (and so not painted at all, with what is in it) until its delay is over.
@@ -1103,7 +1196,7 @@ fn disc_as(look: AgentIcons, size: f32, rgb: u32, face: Face, ring: Option<gpui_
 /// A third of a ring that turns while something is at work (a tool that runs, an agent that thinks). Where motion is not
 /// wanted (see `moves`) it is a dot of the same colour in the same place, so that what is beside it does not move.
 pub fn spinner(size: f32, color: gpui_kit::Hsla, id: impl Into<ElementId>) -> AnyElement {
-    if !moves() {
+    if !moves() || step_mode() {
         return div().size(px(size)).flex_none().flex().items_center().justify_center().child(dot(color, (size * 0.45).round())).into_any_element();
     }
     gpui_kit::svg()
@@ -1478,6 +1571,9 @@ impl Motion {
     }
 }
 
+#[allow(unused_imports)]
+pub use crate::design::motion::{Curve, Move, Tempo};
+
 /// Cursor's durations, number for number (`motion.durationMs` of its tokens), so that a move of the chat is named "150 ms outStrong" and
 /// has no number of its own. `Motion` above is the chrome's older three, and stays for the rest of the window.
 pub struct Dur;
@@ -1485,114 +1581,42 @@ pub struct Dur;
 // The table is Cursor's whole, whether or not each of its entries is the time of a move yet.
 #[allow(dead_code)]
 impl Dur {
+    pub const AT_ONCE: Duration = crate::design::motion::AT_ONCE;
     /// What answers at once.
-    pub const INSTANT: Duration = Duration::from_millis(50);
+    pub const INSTANT: Duration = crate::design::motion::INSTANT;
     /// What answers a pointer.
-    pub const FAST: Duration = Duration::from_millis(100);
+    pub const FAST: Duration = crate::design::motion::FAST;
     /// What opens or shuts, and what arrives: the usual move.
-    pub const NORMAL: Duration = Duration::from_millis(150);
+    pub const NORMAL: Duration = crate::design::motion::NORMAL;
     /// What is a little more than a gesture.
-    pub const SLOW: Duration = Duration::from_millis(200);
+    pub const SLOW: Duration = crate::design::motion::SLOW;
     /// The longest of a move that is followed by the eye: a line that rolls to the next.
-    pub const SLOWER: Duration = Duration::from_millis(300);
+    pub const SLOWER: Duration = crate::design::motion::SLOWER;
     /// The to-do drawer, which is the one surface of the table that has a time that is not a token: 250 ms.
-    pub const DRAWER: Duration = Duration::from_millis(250);
+    pub const DRAWER: Duration = crate::design::motion::DRAWER;
     /// One sweep of the shimmer of a word that says that something is at work (`shimmerCycle`).
     pub const SHIMMER: Duration = Duration::from_millis(2000);
     /// The least time that a status of a rolling line stays before the line rolls to the next (`textRollHoldMin`).
-    pub const HOLD: Duration = Duration::from_millis(1200);
+    pub const HOLD: Duration = crate::design::motion::HOLD;
     /// How long a button says that it did what it was pressed for (`Copied`) before it is the button again. A dwell, not a move.
-    pub const CONFIRM: Duration = Duration::from_millis(1600);
-}
-
-/// A curve of Cursor's table: a cubic bezier, `(x1, y1, x2, y2)` as CSS says it. What is moved asks `at` where it samples a curve
-/// by hand, and gives `easing` to `Animation::with_easing` where GPUI runs the animation.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Curve(pub f32, pub f32, pub f32, pub f32);
-
-#[allow(dead_code)]
-impl Curve {
-    /// CSS `ease`, the default.
-    pub const EASE: Curve = Curve(0.25, 0.1, 0.25, 1.0);
-    pub const EASE_IN: Curve = Curve(0.42, 0.0, 1.0, 1.0);
-    pub const EASE_OUT: Curve = Curve(0.0, 0.0, 0.58, 1.0);
-    /// What the shimmer and the to-do drawer run on: slow at both ends.
-    pub const EASE_IN_OUT: Curve = Curve(0.42, 0.0, 0.58, 1.0);
-    pub const IN_STRONG: Curve = Curve(0.895, 0.03, 0.685, 0.22);
-    /// What opens and shuts: quick, and settling for the rest of its time.
-    pub const OUT_STRONG: Curve = Curve(0.165, 0.84, 0.44, 1.0);
-    pub const OUT_CUBIC: Curve = Curve(0.215, 0.61, 0.355, 1.0);
-    /// What arrives from a little below: the line at the end of a turn, a question.
-    pub const OUT_QUINT: Curve = Curve(0.16, 1.0, 0.3, 1.0);
-    pub const IN_OUT_STRONG: Curve = Curve(0.77, 0.0, 0.175, 1.0);
-    /// What rolls: a line that gives way to the next.
-    pub const SPRING_SMOOTH: Curve = Curve(0.22, 1.0, 0.36, 1.0);
-    pub const SPRING_STANDARD: Curve = Curve(0.2, 0.0, 0.0, 1.0);
-    pub const MATERIAL_EMPHASIZED: Curve = Curve(0.4, 0.0, 0.2, 1.0);
-
-    /// How far along its way something is when `time` of its time is gone: 0 at the start and exactly 1 at the end (a thing must come to
-    /// rest in its place to the last bit), and what is asked from before or after is the start or the end.
-    pub fn at(self, time: f32) -> f32 {
-        if time <= 0.0 || time.is_nan() {
-            return 0.0;
-        }
-        if time >= 1.0 {
-            return 1.0;
-        }
-        let Curve(x1, y1, x2, y2) = self;
-        gpui_kit::base::animation::cubic_bezier(x1, y1, x2, y2)(time)
-    }
-
-    /// The curve as GPUI's `Animation::with_easing` takes one.
-    pub fn easing(self) -> impl Fn(f32) -> f32 + 'static {
-        move |time| self.at(time)
-    }
-
-    /// How far along a thing is that goes the other way (a drawer that shuts, a line that leaves): the curve of its way back, which is
-    /// the curve of the way there seen from its far end, so that opening and shutting are one move and not two.
-    pub fn back(self, time: f32) -> f32 {
-        1.0 - self.at(time)
-    }
+    pub const CONFIRM: Duration = crate::design::motion::CONFIRM;
+    pub const FOLD_HOLD: Duration = crate::design::motion::FOLD_HOLD;
+    pub const DOT_STEP: Duration = crate::design::motion::DOT_STEP;
+    pub const TIP_DELAY: Duration = crate::design::motion::TIP_DELAY;
 }
 
 /// `n` milliseconds, for a test that sets the time of what it tests: the files of the chat write no number of milliseconds of their own.
 #[cfg(test)]
 pub(crate) const fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
-}
-
-/// What a move is: how long it takes and the curve that it takes it on. Each move of the chat is one of these, named here once, so that
-/// the table says what moves how and a call site names the move and not its numbers.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Tempo {
-    pub time: Duration,
-    pub curve: Curve,
-}
-
-#[allow(dead_code)]
-impl Tempo {
-    /// What opens and shuts (a tool's card, a thought, a line of work): height, clearness and the turn of its chevron, 150 ms outStrong.
-    pub const OPEN: Tempo = Tempo { time: Dur::NORMAL, curve: Curve::OUT_STRONG };
-    /// The drawer of to-dos, 250 ms ease-in-out.
-    pub const DRAWER: Tempo = Tempo { time: Dur::DRAWER, curve: Curve::EASE_IN_OUT };
-    /// What comes up from a little below (the line at the end of a turn, a question), 150 ms outQuint.
-    pub const ARRIVE: Tempo = Tempo { time: Dur::NORMAL, curve: Curve::OUT_QUINT };
-    /// A line that gives way to the next, 300 ms springSmooth.
-    pub const ROLL: Tempo = Tempo { time: Dur::SLOWER, curve: Curve::SPRING_SMOOTH };
-    /// The sweep of a word that says that something is at work, 2000 ms ease-in-out.
-    pub const SHIMMER: Tempo = Tempo { time: Dur::SHIMMER, curve: Curve::EASE_IN_OUT };
-    /// A row that comes into the conversation, and what answers a pointer: 100 ms outCubic.
-    pub const COME: Tempo = Tempo { time: Dur::FAST, curve: Curve::OUT_CUBIC };
-    /// What leaves, and what comes and goes over the conversation (a queued line that was sent, the pill that is the way to the latest):
-    /// 200 ms outStrong.
-    pub const LEAVE: Tempo = Tempo { time: Dur::SLOW, curve: Curve::OUT_STRONG };
+    crate::design::motion::ms(n)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const CURVES: [(&str, Curve); 12] = [
+    const CURVES: [(&str, Curve); 13] = [
+        ("linear", Curve::LINEAR),
         ("ease", Curve::EASE),
         ("ease-in", Curve::EASE_IN),
         ("ease-out", Curve::EASE_OUT),
@@ -1609,6 +1633,7 @@ mod tests {
 
     #[test]
     fn the_durations_are_the_numbers_of_cursors_table() {
+        use crate::design::motion as dm;
         let ms = |dur: Duration| dur.as_millis();
         assert_eq!(
             [Dur::INSTANT, Dur::FAST, Dur::NORMAL, Dur::SLOW, Dur::SLOWER].map(ms),
@@ -1616,6 +1641,44 @@ mod tests {
             "instant, fast, normal, slow, slower"
         );
         assert_eq!((ms(Dur::DRAWER), ms(Dur::SHIMMER), ms(Dur::HOLD)), (250, 2000, 1200));
+        assert_eq!(
+            [dm::AT_ONCE, dm::FOLD_HOLD, dm::DOT_STEP, dm::TIP_DELAY, dm::CONFIRM].map(ms),
+            [0, 430, 175, 500, 1600],
+            "extra duration tokens in design::motion"
+        );
+        for t in [0.0_f32, 0.25, 0.5, 0.75, 1.0] {
+            assert_eq!(Curve::LINEAR.at(t), t, "LINEAR is identity at {t}");
+        }
+        assert_eq!((ms(dm::FOLLOW.time), dm::FOLLOW.curve), (100, Curve::OUT_CUBIC));
+        assert_eq!((ms(dm::FOLLOW_LONG.time), dm::FOLLOW_LONG.curve), (120, Curve::OUT_CUBIC));
+        assert_eq!((ms(dm::CHUNK_IN.time), dm::CHUNK_IN.curve), (130, Curve::LINEAR));
+        assert_eq!((ms(dm::FOLD_BODY.time), dm::FOLD_BODY.curve), (100, Curve::LINEAR));
+        assert_eq!((ms(dm::FOLD_PREVIEW_OUT.time), dm::FOLD_PREVIEW_OUT.curve), (40, Curve::LINEAR));
+        assert_eq!((ms(dm::SHIMMER.time), dm::SHIMMER.curve), (1000, Curve::LINEAR));
+        assert_eq!((ms(dm::MENU_IN.time), dm::MENU_IN.curve), (100, Curve::OUT_QUINT));
+        assert_eq!((ms(dm::TIP_IN.time), dm::TIP_IN.curve), (100, Curve::LINEAR));
+        assert_eq!((ms(dm::DIALOG_IN.time), dm::DIALOG_IN.curve), (28, Curve(0.22, 0.9, 0.35, 1.0)));
+        assert_eq!((ms(dm::SIDEBAR.time), dm::SIDEBAR.curve), (200, Curve::OUT_STRONG));
+        assert_eq!((ms(dm::TOAST.time), dm::TOAST.curve), (300, Curve::EASE_OUT));
+        assert_eq!((ms(dm::SCROLLBAR_IN.time), dm::SCROLLBAR_IN.curve), (100, Curve::LINEAR));
+        assert_eq!((ms(dm::SCROLLBAR_OUT.time), dm::SCROLLBAR_OUT.curve), (800, Curve::LINEAR));
+    }
+
+    #[test]
+    fn motion_mode_and_virtual_clock_advance_monotonically() {
+        assert_eq!(parse_motion_mode(None), MotionMode::Off);
+        assert_eq!(parse_motion_mode(Some("")), MotionMode::Off);
+        assert_eq!(parse_motion_mode(Some("0")), MotionMode::Off);
+        assert_eq!(parse_motion_mode(Some("1")), MotionMode::Wall);
+        assert_eq!(parse_motion_mode(Some("true")), MotionMode::Wall);
+        assert_eq!(parse_motion_mode(Some("step")), MotionMode::Step);
+
+        let before = clock_ms();
+        let after_25 = advance_clock(Duration::from_millis(25));
+        let after_100 = advance_clock(Duration::from_millis(75));
+        assert_eq!(after_25, before + 25);
+        assert_eq!(after_100, before + 100);
+        assert_eq!(clock_ms(), before + 100);
     }
 
     #[test]

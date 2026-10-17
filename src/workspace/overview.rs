@@ -694,7 +694,7 @@ impl Workspace {
             built: Cell::new(Duration::ZERO),
             painted: Rc::default(),
             _tick: tick,
-            opened: Instant::now(),
+            opened: widgets::now(),
             closing: None,
             board: Default::default(),
             inbox: Default::default(),
@@ -710,7 +710,7 @@ impl Workspace {
         if !widgets::moves() {
             self.overview = None;
         } else if overview.closing.is_none() {
-            overview.closing = Some(Instant::now());
+            overview.closing = Some(widgets::now());
             // The frame that finds it gone is drawn though no animation asks for one.
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(EXIT + Duration::from_millis(40)).await;
@@ -847,11 +847,12 @@ impl Workspace {
         let Some(overview) = self.overview.as_mut() else {
             return;
         };
+        let now = widgets::now();
         // One that is going stays for the moment that takes; nothing it looked at matters now.
         if let Some(since) = overview.closing {
-            if since.elapsed() >= EXIT {
+            if now.saturating_duration_since(since) >= EXIT {
                 self.overview = None;
-            } else {
+            } else if !widgets::step_mode() {
                 window.request_animation_frame();
             }
             return;
@@ -870,7 +871,10 @@ impl Workspace {
         let room = (viewport.1 - bar_h).max(0.0);
         let moved = (overview.cols, overview.card_w, overview.room) != (cols, card_w, room);
         (overview.cols, overview.card_w, overview.room) = (cols, card_w, room);
-        if is_moving(widgets::moves(), overview.opened.elapsed(), None) || (overview.mode.inbox() && overview.inbox.moving(Instant::now())) {
+        if !widgets::step_mode()
+            && (is_moving(widgets::moves(), now.saturating_duration_since(overview.opened), None)
+                || (overview.mode.inbox() && overview.inbox.moving(now)))
+        {
             window.request_animation_frame();
         }
         let max_cursor = match overview.mode {
@@ -969,9 +973,12 @@ impl Workspace {
         // The rows start under the pill of the modes.
         let top = -f32::from(overview.scroll.offset().y) - GRID_TOP;
         let (first, last) = visible_rows(top, room, row_h, rows);
-        let began = Instant::now();
+        let began = widgets::now();
         let on = widgets::moves();
-        let (entered, leaving) = (overview.opened.elapsed(), overview.closing.map(|since| since.elapsed()));
+        let (entered, leaving) = (
+            began.saturating_duration_since(overview.opened),
+            overview.closing.map(|since| began.saturating_duration_since(since)),
+        );
         let veil = veil_way(on, entered, leaving);
         overview.runs.set(0);
         overview.marks.borrow_mut().clear();
@@ -996,16 +1003,20 @@ impl Workspace {
                             if way >= 1.0 {
                                 return card;
                             }
-                            div()
-                                .w(px(card_w))
-                                .h(px(card_h))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .opacity(widgets::settle(way))
-                                .child(card)
-                                .into_any_element()
+                            let opacity = widgets::settle(way);
+                            crate::probe::with_opacity(
+                                opacity,
+                                (0.0, 0.0),
+                                div()
+                                    .w(px(card_w))
+                                    .h(px(card_h))
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .opacity(opacity)
+                                    .child(card),
+                            )
                         })
                         .collect();
                     lines.push(div().h(px(row_h)).flex_none().flex().gap(px(CARD_GAP)).children(cards).into_any_element());
@@ -1025,10 +1036,11 @@ impl Workspace {
         };
         // A card that has just begun to grow or to fly was given its time in the pass above, and the settling before the frame could not
         // know it: the next frame is asked for here, until nothing is on its way.
-        if mode.inbox() && overview.inbox.moving(Instant::now()) {
+        let after = widgets::now();
+        if !widgets::step_mode() && mode.inbox() && overview.inbox.moving(after) {
             window.request_animation_frame();
         }
-        overview.built.set(began.elapsed());
+        overview.built.set(after.saturating_duration_since(began));
         let area = div()
             .id("overview-scroll")
             .size_full()
@@ -1047,7 +1059,11 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .child(widgets::scrolling(area, &overview.scroll))
-                .child(div().absolute().top(px(4.0)).right(px(PANEL_PAD)).opacity(veil).child(modes))
+                .child(crate::probe::with_opacity(
+                    veil,
+                    (0.0, 0.0),
+                    div().absolute().top(px(4.0)).right(px(PANEL_PAD)).opacity(veil).child(modes),
+                ))
         };
         let root = div()
             .id("overview")
@@ -1074,7 +1090,11 @@ impl Workspace {
             };
             root.bg(Hsla { a: dim.a * veil, ..dim })
         };
-        root.child(content).into_any_element()
+        if inbox {
+            crate::probe::with_opacity(veil, (0.0, 0.0), root.child(content))
+        } else {
+            root.child(content).into_any_element()
+        }
     }
 
     /// The choice of how the tabs are told: a track with a raised pill on what is chosen.
@@ -1431,7 +1451,7 @@ fn thumbnail(arts: Vec<Art>, theme: Theme, painted: Rc<Cell<Duration>>) -> impl 
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
-            let began = Instant::now();
+            let began = widgets::now();
             let width = crate::scale::design(f32::from(bounds.size.width));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 for art in &arts {
@@ -1446,7 +1466,7 @@ fn thumbnail(arts: Vec<Art>, theme: Theme, painted: Rc<Cell<Duration>>) -> impl 
                     }
                 }
             });
-            painted.set(painted.get() + began.elapsed());
+            painted.set(painted.get() + widgets::now().saturating_duration_since(began));
         },
     )
     .absolute()
