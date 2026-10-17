@@ -793,11 +793,18 @@ pub struct OrchestrationConfig {
     pub max_depth: u32,
     /// How many live child panes one parent pane may have at once.
     pub max_children: u32,
+    /// How many panes one `cursio tab new` / `tab_open` call may open in a tab.
+    #[serde(default = "default_max_tab_panes")]
+    pub max_tab_panes: u32,
+}
+
+fn default_max_tab_panes() -> u32 {
+    8
 }
 
 impl Default for OrchestrationConfig {
     fn default() -> Self {
-        Self { enabled: true, max_depth: 1, max_children: 6 }
+        Self { enabled: true, max_depth: 1, max_children: 6, max_tab_panes: default_max_tab_panes() }
     }
 }
 
