@@ -127,13 +127,37 @@ pub(super) fn finished_line(ix: usize, words: String, theme: Theme) -> AnyElemen
 // ---- the card that sticks to the top of the conversation ---------------------------------------------------------------------
 
 /// Which message of the user sticks to the top of the list while the row `first` is the first that reaches into sight: the last message
-/// of the user (one that is not queued) at or before that row, when it is above the row. It is none where it is the row itself, or where
-/// there is none: a prompt that can be read where it stands needs no second place.
+/// of the user (one that is not queued) at or before that row, when it is above the row and its turn has not already ended before `first`.
+/// It is none where it is the row itself, where an inter-turn note or checkpoint follows the turn's footer, or where there is none: a
+/// prompt that can be read where it stands or whose turn is already over needs no second place.
 pub(super) fn sticky_for(items: &[Item], first: usize) -> Option<usize> {
-    let upto = (first + 1).min(items.len());
-    let user = items[..upto].iter().rposition(|item| matches!(item, Item::User { queued: false, .. }))?;
-    (user < first).then_some(user)
+    if items.is_empty() {
+        return None;
+    }
+    let at = first.min(items.len() - 1);
+    let user = items[..=at].iter().rposition(|item| matches!(item, Item::User { queued: false, .. }))?;
+    let ended_before = items[user + 1..at].iter().any(|item| matches!(item, Item::Footer { .. }));
+    (user < at && !ended_before).then_some(user)
 }
+
+/// The last item of the turn that begins at `user`: its `Item::Footer` when the turn has ended,
+/// or the last item before the next non-queued `Item::User` while the turn is still running.
+pub(super) fn turn_last_item(items: &[Item], user: usize) -> usize {
+    for (offset, item) in items.iter().enumerate().skip(user + 1) {
+        if matches!(item, Item::Footer { .. }) {
+            return offset;
+        }
+        if matches!(item, Item::User { queued: false, .. }) {
+            return offset - 1;
+        }
+    }
+    items.len().saturating_sub(1)
+}
+
+/// How far below the top of the list a turn's drawn rows must reach for its prompt to stick:
+/// enough to clear a four-line sticky card (`S2 + 96`) and still leave readable lines of the turn
+/// uncovered underneath it.
+const STICKY_MIN_REACH: f32 = 160.0;
 
 /// What the card says of a message: its words, or how many files went with them where it has no words.
 pub(super) fn prompt_words(text: &str, files: usize) -> String {
@@ -158,6 +182,11 @@ pub(super) struct Spans {
     first: Option<usize>,
     shown: Option<usize>,
     asked: bool,
+    /// The `(user, last)` item range of the turn checked by `sticky_card` on the last render, and whether its drawn rows reached
+    /// `STICKY_MIN_REACH` below `top`.
+    turn_range: Option<(usize, usize)>,
+    shown_reached: bool,
+    reached: bool,
     /// Every row that was drawn, as the item it is and the height it reaches from and to.
     rows: Vec<(usize, f32, f32)>,
     /// The last list row of each item whose final block was drawn on this frame, so `end_of` knows whether the bottom of a split
@@ -172,12 +201,13 @@ impl Spans {
         self.bottom = bottom;
         self.first = None;
         self.asked = false;
+        self.reached = false;
         self.rows.clear();
         self.ends.clear();
     }
 
     /// The row `ix` was drawn from `top` to `bottom`. Whether one more frame is wanted: the row is the first that reaches below the top of
-    /// the list, and it is not the one that the card on show was made for.
+    /// the list, and it is not the one that the card on show was made for, or the active turn crossed `STICKY_MIN_REACH`.
     #[cfg(test)]
     fn note(&mut self, ix: usize, top: f32, bottom: f32) -> bool {
         self.note_part(ix, top, bottom, true)
@@ -193,13 +223,40 @@ impl Spans {
         if is_end {
             self.ends.push((ix, top, bottom));
         }
-        if self.first.is_some() || bottom <= self.top + 1.0 {
-            return false;
+        let mut wanted = false;
+        if self.first.is_none() && bottom > self.top + 1.0 {
+            self.first = Some(ix);
+            if self.first != self.shown {
+                wanted = true;
+            }
         }
-        self.first = Some(ix);
-        let wanted = self.first != self.shown && !self.asked;
-        self.asked |= wanted;
-        wanted
+        if let Some((user, last)) = self.turn_range {
+            if ix > user && ix <= last && bottom - self.top >= STICKY_MIN_REACH {
+                self.reached = true;
+                if !self.shown_reached {
+                    wanted = true;
+                }
+            }
+            if self.shown_reached && is_end && ix >= last && !self.reached {
+                wanted = true;
+            }
+        }
+        let fire = wanted && !self.asked;
+        self.asked |= fire;
+        fire
+    }
+
+    /// Whether the drawn rows of the turn `(user..=last]` reach far enough below the top of the list
+    /// for the sticky prompt card not to cover the turn's remaining content or the next turn below it.
+    pub(super) fn turn_reaches(&mut self, user: usize, last: usize) -> bool {
+        let ok = self
+            .rows
+            .iter()
+            .filter(|(ix, ..)| *ix > user && *ix <= last)
+            .any(|(_, _, bottom)| *bottom - self.top >= STICKY_MIN_REACH);
+        self.turn_range = Some((user, last));
+        self.shown_reached = ok;
+        ok
     }
 
     /// How far the end of the conversation is below the bottom of the list, and how high its last row is, as the last frame drew them
@@ -282,15 +339,17 @@ impl ChatView {
     /// four lines that fade at the bottom, and a way back to before it (`chat-sticky-revert`, which is what the arrow on the message does).
     /// None while the message can be read where it stands.
     pub(super) fn sticky_card(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        forget_named("chat-sticky-");
         let theme = self.theme;
         let first = self.spans.borrow_mut().first_shown()?;
-        let (at, words) = {
+        let (at, last, words) = {
             let log = self.terminal.read(cx).chat()?;
             let at = sticky_for(&log.items, first)?;
+            let last = turn_last_item(&log.items, at);
             let Item::User { text, files, .. } = &log.items[at] else { return None };
-            (at, prompt_words(text, files.len()))
+            (at, last, prompt_words(text, files.len()))
         };
-        if words.is_empty() {
+        if words.is_empty() || !self.spans.borrow_mut().turn_reaches(at, last) {
             return None;
         }
         // The card of what was said is one lit step of the pane, as the message itself is, with no frame; its arrow has nothing round it until
@@ -1420,6 +1479,32 @@ mod tests {
         let none = vec![tool("a.rs", 1, 0), footer()];
         assert_eq!(sticky_for(&none, 1), None, "a conversation that has no message of the user has nothing to stick");
         assert_eq!(sticky_for(&[], 0), None);
+        let inter_turn = vec![
+            user(),
+            Item::Said("Noted.".into()),
+            footer(),
+            Item::Checkpoint { scope: "s".into(), root: "/tmp".into(), turn: 1, files: 0 },
+            Item::Note { text: "Subagent pane 1048578 (fixer) failed (exit 1).".into(), bad: true },
+            user(),
+            Item::Said("Noted.".into()),
+            footer(),
+        ];
+        assert_eq!(sticky_for(&inter_turn, 3), None, "a checkpoint after a turn's footer is outside the ended turn");
+        assert_eq!(sticky_for(&inter_turn, 4), None, "an inter-turn note before the next prompt does not stick the ended turn's prompt");
+        assert_eq!(turn_last_item(&inter_turn, 0), 2);
+        assert_eq!(turn_last_item(&inter_turn, 5), 7);
+    }
+
+    #[test]
+    fn a_short_turn_does_not_reach_far_enough_below_the_top_for_its_prompt_to_cover_its_answer() {
+        let mut spans = Spans::default();
+        spans.begin(115.0, 395.0);
+        spans.note(7, 149.0, 200.0);
+        spans.note(8, 200.0, 200.0);
+        assert!(!spans.turn_reaches(6, 8), "a 1-line answer ending 85px below list top would be hidden by the sticky card");
+        spans.begin(115.0, 395.0);
+        spans.note(7, 149.0, 320.0);
+        assert!(spans.turn_reaches(6, 8), "a long turn reaching >= 160px below list top leaves room for the sticky card and prose");
     }
 
     #[test]
