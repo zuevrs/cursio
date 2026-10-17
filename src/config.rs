@@ -2741,16 +2741,21 @@ mod tests {
         // Empty is no key, which is how it is turned off.
         assert_eq!(Config::parse("[quick_entry]\nkey = \"\"").unwrap().quick_entry.key, "");
         assert!(Config::parse("[quick_entry]\nkey = 5").is_err());
-        // The key is one the hotkey reader knows, and none of the other shortcuts has it.
-        let key = crate::hotkey::parse(&Config::default().quick_entry.key).unwrap();
+        // The template says it, in its table, at its default.
+        let config = Config::parse(TEMPLATE).unwrap();
+        assert_eq!(config.quick_entry, Config::default().quick_entry);
+        assert!(TEMPLATE.lines().any(|line| line == "# [quick_entry]"), "the template has the table");
+    }
+
+    /// The hotkey reader is the window's, so this check is not made where there is no window (the session server on a far computer).
+    #[cfg(feature = "gui")]
+    #[test]
+    fn the_quick_entry_key_is_one_the_hotkey_reader_knows_and_no_other_shortcut_has_it() {
         let defaults = Config::default();
+        let key = crate::hotkey::parse(&defaults.quick_entry.key).unwrap();
         for other in [&defaults.hotkey.key, &defaults.voice.key, &defaults.rail.key, &defaults.region.key] {
             assert_ne!(crate::hotkey::parse(other).unwrap(), key, "{other}");
         }
-        // The template says it, in its table, at its default.
-        let config = Config::parse(TEMPLATE).unwrap();
-        assert_eq!(config.quick_entry, defaults.quick_entry);
-        assert!(TEMPLATE.lines().any(|line| line == "# [quick_entry]"), "the template has the table");
     }
 
     #[test]
