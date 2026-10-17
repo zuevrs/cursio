@@ -2013,7 +2013,7 @@ mod tests {
             title: "Refresh".into(),
             icon: "reload".into(),
         };
-        let rows = plugins::plugin_menu_rows(&[button.clone()]);
+        let rows = plugins::plugin_menu_rows(std::slice::from_ref(&button));
         assert_eq!(
             rows,
             vec![(
