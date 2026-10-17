@@ -21,6 +21,9 @@ use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use unicode_width::UnicodeWidthChar as _;
 
+pub mod blocks;
+pub mod panel;
+
 const ESC: u8 = 0x1b;
 const BEL: u8 = 0x07;
 const CAN: u8 = 0x18;
@@ -47,16 +50,21 @@ const MAX_NODES: usize = 200_000;
 /// The longest text that a node may hold: an append is a copy of what is there, and a program that goes on appending would fill
 /// the memory of the window, a frame at a time.
 const MAX_TEXT: usize = 8 << 20;
-const MAX_DEPTH: usize = 64;
+pub(crate) const MAX_DEPTH: usize = 64;
 
 /// The role of the overlay that is omp's Ask dialog.
 pub const ASK_ROLE: &str = "omp.overlay.ask";
 
 /// What is said to the program is the kinds that `lines` can write, and no other: the program then describes what it
 /// has that is richer (a model picker, a tool call, a settings page) with these, as it does for a terminal of less.
+///
+/// The last four (`button`, `table`, `select`, `switch`, read in `blocks`) were made for a plugin's own screen and are
+/// drawn by the window like the rest; a pane's program may use them too, and a terminal that only has the text gets a line
+/// for each (`[ Review ]`, `[x] Draft PRs`, `State: open v`, and the rows of a table).
 pub(crate) const KINDS: &[&str] = &[
     "col", "row", "card", "section", "rule", "spacer", "text", "md", "code", "diff", "ansi", "kv", "badge", "kbd", "icon",
     "spinner", "elapsed", "progress", "list", "item", "tabs", "editor", "input", "status", "seg", "overlay", "toast", "rows",
+    "button", "table", "select", "switch",
 ];
 
 // ---- messages --------------------------------------------------------------------------------
@@ -767,6 +775,10 @@ impl Doc {
 /// What a window that draws the document says back to a program that said it hears it (`structured`): the shapes are this
 /// build's (`tsp-native-1`), for the protocol's text says nothing of what a terminal sends of a pointer, a key or an edit.
 /// Positions in a text are UTF-16 units, as in the `splice` operation.
+///
+/// It also travels between a window and the server, for a plugin's panel (`Request::PluginInput`): the shapes with a
+/// `&'static str` in them cannot be derived for serde, so `panel::InputWire` stands in for it on the wire (`panel` has the
+/// `Serialize` and `Deserialize` of `Input`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Input {
     /// A click on a node: what the node says that it does (`actions.click`), where in it, and with what button.
@@ -779,7 +791,12 @@ pub enum Input {
 
 /// What `input` is, written as the message `e` the program reads, for the surface `sf`.
 pub fn input_wire(sf: &str, input: &Input) -> Vec<u8> {
-    let body = match input {
+    wire('e', &input_body(sf, input))
+}
+
+/// The body of that message: also what a plugin is told of a click in its panel (`input { panel, input }`).
+pub fn input_body(sf: &str, input: &Input) -> Value {
+    match input {
         Input::Pointer { id, act, button, x, y } => {
             let mut body = json!({ "ev": "pointer", "sf": sf, "id": id, "btn": button, "x": x, "y": y });
             if let Some(act) = act {
@@ -797,8 +814,7 @@ pub fn input_wire(sf: &str, input: &Input) -> Vec<u8> {
         Input::Edit { id, at, removed, inserted, text, cursor, anchor } => json!({
             "ev": "edit", "sf": sf, "id": id, "at": at, "del": removed, "ins": inserted, "text": text, "cursor": cursor, "anchor": anchor,
         }),
-    };
-    wire('e', &body)
+    }
 }
 
 /// The keys that make what a program holds in a field (`old`, its caret `cursor` in UTF-16 units, or at the end) into `new`,
@@ -1731,8 +1747,63 @@ impl Layout<'_> {
                     .join("  ")
             }
             "item" => self.item(id, None),
+            "button" => format!("[ {} ]", blocks::Button::of(node).label),
+            "switch" => {
+                let switch = blocks::Switch::of(node);
+                format!("[{}] {}", if switch.on { "x" } else { " " }, switch.label)
+            }
+            "select" => {
+                let select = blocks::Select::of(node);
+                let shown = select.shown().unwrap_or(&select.placeholder).to_string();
+                format!("{}{shown} v", match rich(p.get("label")) { label if label.is_empty() => label, label => format!("{label}: ") })
+            }
             "icon" | "spacer" | "rule" => String::new(),
             _ => joined(self),
+        }
+    }
+
+    /// A table as lines of words: the head, then a line for each row, with the cells of a column set under each other.
+    fn table(&self, node: &SurfaceNode, out: &mut Vec<String>) {
+        let table = blocks::Table::of(node, &|row| blocks::row_cells(self.surface, row));
+        let rows: Vec<Vec<String>> = table
+            .rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|cell| match cell {
+                        blocks::Cell::Text(text) => text.clone(),
+                        blocks::Cell::Node(id) => self.inline(id),
+                    })
+                    .collect()
+            })
+            .collect();
+        let heads: Vec<String> = table.cols.iter().map(|col| col.label.clone()).collect();
+        let words = |text: &str| text.chars().map(|ch| ch.width().unwrap_or(0)).sum::<usize>();
+        let width: Vec<usize> = (0..table.cols.len())
+            .map(|at| rows.iter().chain(std::iter::once(&heads)).filter_map(|row| row.get(at)).map(|cell| words(cell)).max().unwrap_or(0))
+            .collect();
+        let set = |row: &[String]| {
+            let line: Vec<String> = row
+                .iter()
+                .enumerate()
+                .map(|(at, cell)| {
+                    let room = width.get(at).copied().unwrap_or(0).saturating_sub(words(cell));
+                    match table.cols.get(at).map(|col| col.align) {
+                        Some(blocks::Align::End) => format!("{}{cell}", " ".repeat(room)),
+                        _ => format!("{cell}{}", " ".repeat(room)),
+                    }
+                })
+                .collect();
+            line.join("  ").trim_end().to_string()
+        };
+        if table.has_head() {
+            self.put(&painted(&set(&heads), "dim"), out);
+        }
+        for row in &rows {
+            self.put(&set(row), out);
+        }
+        if table.cut > 0 {
+            self.put(&painted(&format!("{} more rows", table.cut), "dim"), out);
         }
     }
 
@@ -1764,9 +1835,9 @@ impl Layout<'_> {
         match node.kind.as_str() {
             // The Ask dialog is drawn by the window.
             "overlay" if node.role() == Some(ASK_ROLE) => {}
-            "text" | "badge" | "kbd" | "spinner" | "elapsed" | "progress" | "seg" | "toast" | "row" | "status" | "tabs" => {
-                self.put(&self.inline(id), out)
-            }
+            "text" | "badge" | "kbd" | "spinner" | "elapsed" | "progress" | "seg" | "toast" | "row" | "status" | "tabs" | "button"
+            | "switch" | "select" => self.put(&self.inline(id), out),
+            "table" => self.table(node, out),
             "md" => {
                 for line in p.get("text").and_then(Value::as_str).unwrap_or("").split('\n') {
                     out.extend(wrap(line, self.cols));
@@ -2447,8 +2518,10 @@ mod tests {
         assert_eq!((body["cols"].as_u64(), body["cell"]["w"].as_u64(), body["dark"].as_bool()), (Some(60), Some(8), Some(true)));
         let kinds: Vec<&str> = body["kinds"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
         assert!(kinds.contains(&"overlay") && kinds.contains(&"list") && kinds.contains(&"rows"));
-        // What is not drawn is not claimed: the program describes a picker and a tool call with the rest.
-        assert!(["picker", "tool", "prefs", "meter", "checklist", "image", "table"].iter().all(|kind| !kinds.contains(kind)));
+        // What is not drawn is not claimed: the program describes a picker and a tool call with the rest. A button, a table, a choice
+        // and a switch are drawn (a plugin's panel needs them), and so they are claimed.
+        assert!(["picker", "tool", "prefs", "meter", "checklist", "image"].iter().all(|kind| !kinds.contains(kind)));
+        assert!(["button", "table", "select", "switch"].iter().all(|kind| kinds.contains(kind)));
         assert_eq!(body["features"], json!([]));
     }
 
