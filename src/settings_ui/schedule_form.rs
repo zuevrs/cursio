@@ -860,7 +860,7 @@ mod tests {
         assert_eq!(draft(" Docs ", "daily 09:00").problem(&others).as_deref(), Some("An automation called Docs is there already"));
         assert_eq!(draft("tidy up", "daily 09:00").problem(&["tidy-up".to_string()]).as_deref(), Some("An automation called tidy-up is there already"));
         assert_eq!(draft("tidy", "").problem(&others).as_deref(), Some("It needs a time"));
-        assert!(draft("tidy", "sometimes").problem(&others).is_some_and(|why| why.starts_with("The time is not a schedule: column 1:")));
+        assert!(draft("tidy", "sometimes").problem(&others).is_some_and(|why| why.starts_with("The time is not one that Cursio can read: column 1:")));
         let agent = Draft { starts: Starts::Agent, ..draft("tidy", "daily 09:00") };
         assert_eq!(agent.problem(&others).as_deref(), Some("It needs an agent to start"));
         let command = Draft { command: " ".into(), ..draft("tidy", "daily 09:00") };

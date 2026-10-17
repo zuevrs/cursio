@@ -461,7 +461,7 @@ fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_a
     drawn(cx, handle);
     click(cx, handle, "schedule-form-save");
     assert_eq!(picked.borrow().len(), 1, "nothing more was picked");
-    assert!(said(cx, &view).contains("note: The time is not a schedule: column 1:"));
+    assert!(said(cx, &view).contains("note: The time is not one that Cursio can read: column 1:"));
 
     // A name that is another schedule's is refused, whatever the time.
     for (field, text) in [("name", "Nightly"), ("when", "daily 09:00")] {
