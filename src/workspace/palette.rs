@@ -80,7 +80,9 @@ impl Workspace {
                 PaletteEvent::Preview(id) => this.preview_scheme(id, window, cx),
                 PaletteEvent::Answer { what, state, text } => {
                     this.close_palette(window, cx);
-                    this.answered(what, state.clone(), text.clone(), window, cx);
+                    if !this.git_asks_answered(what, text, window, cx) {
+                        this.answered(what, state.clone(), text.clone(), window, cx);
+                    }
                 }
             },
         ));
@@ -335,6 +337,11 @@ impl Workspace {
             Command::Files if self.files.open => entry.showing(Show::On),
             Command::ToggleGlass if self.look.glass => entry.showing(Show::On),
             Command::ToggleDensity if crate::scale::density() == crate::config::Density::Compact => entry.showing(Show::On),
+            // Opening the pull request is updating it once the branch has one, and the row says which.
+            Command::AskPullRequest => match self.git_ask_title(command) {
+                Some(title) => Entry { title, ..entry },
+                None => entry,
+            },
             Command::ZoomInterfaceReset => entry.showing(Show::Value(format!("{}%", crate::scale::percent()))),
             Command::ToggleAppearance => entry.showing(Show::Value(self.theme.appearance.name().to_string())),
             Command::ChangeTheme => {
@@ -445,6 +452,16 @@ impl Workspace {
                     Command::ArchiveTask => in_task,
                     // What is done with the changes of the project that is shown.
                     Command::Commit | Command::Push | Command::CreatePullRequest | Command::StageAll => self.files.tree.is_some(),
+                    // The asks of the agent about git are offered while they fit the project as the Changes view knows it; handing an
+                    // issue over needs a folder to ask GitHub in, and a task is made on this Mac.
+                    Command::AskCommit
+                    | Command::AskCommitPush
+                    | Command::AskPullRequest
+                    | Command::AskReview
+                    | Command::AskFixComments
+                    | Command::AskConflicts => self.git_ask_offered(**command),
+                    Command::HandOffIssue => self.files.tree.is_some() && self.machine.is_none(),
+                    Command::HandOffIssueHere => self.files.tree.is_some(),
                     // The pin and the project line that fit the tab in front; what needs another tab, or a closed one.
                     Command::PinTab => !front.is_some_and(|tab| tab.pinned),
                     Command::UnpinTab => front.is_some_and(|tab| tab.pinned),

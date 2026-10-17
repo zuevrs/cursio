@@ -209,6 +209,15 @@ impl Workspace {
                 }
             }
             Command::ResumeLastSessionAgents => self.resume_last_session_agents(window, cx),
+            // The quick asks about git, and the hand-off of an issue or a pull request (see `git_asks`).
+            Command::AskCommit
+            | Command::AskCommitPush
+            | Command::AskPullRequest
+            | Command::AskReview
+            | Command::AskFixComments
+            | Command::AskConflicts
+            | Command::HandOffIssue
+            | Command::HandOffIssueHere => self.run_git_command(command, window, cx),
         }
     }
 

@@ -387,6 +387,18 @@ impl Workspace {
         }
     }
 
+    /// The same, for an issue or a pull request that was handed over (`git_asks`): the name of the task, which is the name of its branch,
+    /// is filled in too, and Details is open so that the person sees it and can change it before the button is pressed.
+    pub(super) fn open_new_task_named(&mut self, words: &str, name: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        self.open_new_task_with(words, window, cx)?;
+        if let Some(Dialog::New(form)) = &mut self.task {
+            form.details = true;
+            let field = form.name.clone();
+            field.update(cx, |field, cx| field.preset(name, window, cx));
+        }
+        Ok(())
+    }
+
     fn task_pick_repo(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(Dialog::New(form)) = &mut self.task else {
             return;
