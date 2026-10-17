@@ -111,6 +111,7 @@
 //! quick open          the command of the quick-entry bar: it comes up over the window, or goes away when it is up
 //! quick type TEXT     type in the bar's field (`\n` is a new line)
 //! quick key enter     press a key in the bar (`cmd-enter`, `escape`, `tab`, `down`, `1`)
+//! quick click X Y     press at a place of the bar's window (the room round the card is clear: a click there is outside the bar)
 //! quick ctl NAME      click the control of the bar that is called NAME (`quick-entry-send`, `quick-entry-target`,
 //!                     `quick-entry-target-N`, `quick-entry-choice-N`; an offscreen build)
 //! quick report /tmp/q.txt   what the bar shows (target, waiting, choices, placeholder, text, list, note) and what the shell keeps
@@ -1124,7 +1125,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                 let _ = std::fs::write(tail.trim(), text);
                             }
                         }
-                        "type" | "key" | "ctl" => {
+                        "type" | "key" | "ctl" | "click" => {
                             let Ok(Some(target)) = shell.read_with(cx, |shell, _| shell.quick_window()) else {
                                 eprintln!("cursio: no bar to use");
                                 continue;
@@ -1154,6 +1155,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                     }
                                     Err(_) => eprintln!("cursio: bad keystroke {tail:?}"),
                                 },
+                                "click" => {
+                                    // A place in the bar's window, as a hand would press it (the room round the card is clear).
+                                    if let [x, y, ..] = numbers(tail)[..] {
+                                        mouse_press_release(&target, cx, point(px(x), px(y)), 1, Modifiers::none()).await;
+                                    } else {
+                                        eprintln!("cursio: quick click wants X Y: {tail}");
+                                    }
+                                }
                                 _ => {
                                     #[cfg(feature = "offscreen")]
                                     match crate::probe::centre(tail.trim()) {
