@@ -259,7 +259,7 @@ pub fn tile(
     id: impl Into<gpui_kit::ElementId>,
 ) -> gpui_kit::Div {
     let id = id.into();
-    tile_with(size, tint, face, status, theme, move || crate::widgets::spinner(12.0, theme.accent, id))
+    tile_with(size, tint, face, status, theme, move || crate::widgets::dot_grid(12.0, theme.accent, id))
 }
 
 /// The same where the ring that turns is drawn by the caller: the rail turns its own a step at a time, because a ring that asked its

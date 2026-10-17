@@ -305,6 +305,12 @@ pub fn now() -> Instant {
     }
 }
 
+/// How long has elapsed on `widgets::now()` since the motion clock began.
+pub fn clock_elapsed() -> Duration {
+    let base = *CLOCK_START.get_or_init(Instant::now);
+    now().saturating_duration_since(base)
+}
+
 /// Advances the virtual motion clock by `delta` and returns the new virtual time in milliseconds.
 pub fn advance_clock(delta: Duration) -> u64 {
     let _ = CLOCK_START.get_or_init(Instant::now);
@@ -1210,6 +1216,93 @@ pub fn spinner(size: f32, color: gpui_kit::Hsla, id: impl Into<ElementId>) -> An
         .into_any_element()
 }
 
+/// The highlight half-width of the text shimmer as a fraction of the label's width (`0.4` gives a full band of `0.8` of the label).
+pub const SHIMMER_SPREAD: f32 = 0.4;
+
+/// Where the shimmer band is along its sweep (`0.0..=1.0`) at `elapsed` into a repeating `Dur::SHIMMER` (1000 ms) cycle:
+/// a linear sweep over the first 0.9 of the period (900 ms), followed by a 0.1 rest (100 ms) at `1.0`.
+/// (`ShimmerText` in `gpui-component` runs a continuous linear sweep without a rest hook, leaving the 0.1 rest out.)
+#[allow(dead_code)]
+pub fn shimmer_phase(elapsed: Duration) -> f32 {
+    let period_ns = Dur::SHIMMER.as_nanos();
+    if period_ns == 0 {
+        return 1.0;
+    }
+    let cycle = (elapsed.as_nanos() % period_ns) as f32 / period_ns as f32;
+    (cycle / 0.9).min(1.0)
+}
+
+/// The eight 3x3 row-major bitmask frames of Cursor's sine dot-grid loader (`ui-dot-grid-loader`, `shape = "sine_3x3"`).
+pub const DOT_GRID_FRAMES: [u16; 8] = [189, 220, 90, 78, 45, 291, 306, 433];
+
+/// Which of the eight 3x3 dot-grid bitmasks is shown at `elapsed` since the motion clock began, stepping once every `Dur::DOT_STEP` (175 ms).
+pub fn dot_grid_frame(elapsed: Duration) -> u16 {
+    let step = (elapsed.as_millis() / Dur::DOT_STEP.as_millis()) as usize;
+    DOT_GRID_FRAMES[step % DOT_GRID_FRAMES.len()]
+}
+
+/// Which of the nine dots (row-major `0..9`) of the 3x3 dot-grid loader are lit at `elapsed`.
+pub fn dot_grid_lit(elapsed: Duration) -> [bool; 9] {
+    let mask = dot_grid_frame(elapsed);
+    std::array::from_fn(|ix| (mask & (1 << ix)) != 0)
+}
+
+#[derive(IntoElement)]
+struct DotGrid {
+    size: f32,
+    colour: gpui_kit::Hsla,
+    id: ElementId,
+}
+
+impl RenderOnce for DotGrid {
+    fn render(self, window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        let _ = &self.id;
+        if !moves() {
+            return div()
+                .size(px(self.size))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(dot(self.colour, (self.size * 0.45).round()))
+                .into_any_element();
+        }
+        if !step_mode() {
+            window.request_animation_frame();
+        }
+        let lit = dot_grid_lit(clock_elapsed());
+        let cell = (self.size / 6.0).round().max(2.0);
+        let gap = (self.size / 6.0).round().max(1.0);
+        let dim = self.colour.opacity(0.22);
+        div()
+            .size(px(self.size))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(gap))
+            .children((0..3).map(|row| {
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(gap))
+                    .children((0..3).map(|col| {
+                        let on = lit[row * 3 + col];
+                        div().size(px(cell)).rounded_full().bg(if on { self.colour } else { dim })
+                    }))
+            }))
+            .into_any_element()
+    }
+}
+
+/// A 3x3 grid of dots that steps through Cursor's eight sine frames every `Dur::DOT_STEP` (175 ms, 1400 ms a cycle) from `widgets::now()`
+/// while an agent is at work. Where motion is not wanted (see `moves`) it is the same still dot that `spinner` draws.
+pub fn dot_grid(size: f32, colour: gpui_kit::Hsla, id: impl Into<ElementId>) -> AnyElement {
+    DotGrid { size, colour, id: id.into() }.into_any_element()
+}
+
 /// How far something has come, as a ring of this size: `percent` of it is drawn in `color`, clockwise from the top, over a faint
 /// track. The fraction is taken to the nearest five, which are the only rings that are ever made (see `assets`).
 pub fn ring(percent: u32, size: f32, color: gpui_kit::Hsla) -> gpui_kit::Svg {
@@ -1595,7 +1688,9 @@ impl Dur {
     /// The to-do drawer, which is the one surface of the table that has a time that is not a token: 250 ms.
     pub const DRAWER: Duration = crate::design::motion::DRAWER;
     /// One sweep of the shimmer of a word that says that something is at work (`shimmerCycle`).
-    pub const SHIMMER: Duration = Duration::from_millis(2000);
+    pub const SHIMMER: Duration = crate::design::motion::SHIMMER.time;
+    /// The highlight half-width of the shimmer (`0.4` gives a full band of `0.8` of the label).
+    pub const SHIMMER_SPREAD: f32 = SHIMMER_SPREAD;
     /// The least time that a status of a rolling line stays before the line rolls to the next (`textRollHoldMin`).
     pub const HOLD: Duration = crate::design::motion::HOLD;
     /// How long a button says that it did what it was pressed for (`Copied`) before it is the button again. A dwell, not a move.
@@ -1640,7 +1735,7 @@ mod tests {
             [50, 100, 150, 200, 300],
             "instant, fast, normal, slow, slower"
         );
-        assert_eq!((ms(Dur::DRAWER), ms(Dur::SHIMMER), ms(Dur::HOLD)), (250, 2000, 1200));
+        assert_eq!((ms(Dur::DRAWER), ms(Dur::SHIMMER), ms(Dur::HOLD)), (250, 1000, 1200));
         assert_eq!(
             [dm::AT_ONCE, dm::FOLD_HOLD, dm::DOT_STEP, dm::TIP_DELAY, dm::CONFIRM].map(ms),
             [0, 430, 175, 500, 1600],
@@ -1728,8 +1823,45 @@ mod tests {
         assert_eq!((Tempo::DRAWER.time, Tempo::DRAWER.curve), (Dur::DRAWER, Curve::EASE_IN_OUT), "the to-do bar: 250 ms ease-in-out");
         assert_eq!((Tempo::ARRIVE.time, Tempo::ARRIVE.curve), (Dur::NORMAL, Curve::OUT_QUINT), "the tray: 150 ms outQuint");
         assert_eq!((Tempo::ROLL.time, Tempo::ROLL.curve), (Dur::SLOWER, Curve::SPRING_SMOOTH), "the roll: 300 ms springSmooth");
-        assert_eq!((Tempo::SHIMMER.time, Tempo::SHIMMER.curve), (Dur::SHIMMER, Curve::EASE_IN_OUT), "the shimmer: 2000 ms ease-in-out");
+        assert_eq!((crate::design::motion::SHIMMER.time, crate::design::motion::SHIMMER.curve), (Dur::SHIMMER, Curve::LINEAR), "the shimmer: 1000 ms linear");
         assert!(Dur::HOLD > Tempo::ROLL.time, "a status is held for longer than the roll that brings it takes");
+    }
+
+    #[test]
+    fn shimmer_phase_sweeps_linearly_for_900ms_and_rests_for_100ms_over_1000ms_period() {
+        assert_eq!(Dur::SHIMMER, ms(1000));
+        assert!((SHIMMER_SPREAD - 0.4).abs() < 1e-6, "half-width 0.4 gives a 0.8 band");
+        assert!((shimmer_phase(ms(0)) - 0.0).abs() < 1e-6);
+        assert!((shimmer_phase(ms(225)) - 0.25).abs() < 1e-5);
+        assert!((shimmer_phase(ms(450)) - 0.5).abs() < 1e-5);
+        assert!((shimmer_phase(ms(675)) - 0.75).abs() < 1e-5);
+        assert!((shimmer_phase(ms(900)) - 1.0).abs() < 1e-6, "sweep reaches 1.0 at 900 ms (0.9 of period)");
+        assert_eq!(shimmer_phase(ms(950)), 1.0, "rests at 1.0 during the 0.9..1.0 tail");
+        assert_eq!(shimmer_phase(ms(999)), 1.0, "still resting at 999 ms");
+        assert!((shimmer_phase(ms(1000)) - 0.0).abs() < 1e-6, "wraps at 1000 ms period");
+        assert!((shimmer_phase(ms(1450)) - 0.5).abs() < 1e-5, "periodic in subsequent cycles");
+    }
+
+    #[test]
+    fn dot_grid_lit_set_steps_every_175ms_and_repeats_at_1400ms() {
+        let lit0 = dot_grid_lit(ms(0));
+        let lit1 = dot_grid_lit(ms(175));
+        let lit2 = dot_grid_lit(ms(350));
+        let lit8 = dot_grid_lit(ms(1400));
+        assert_ne!(lit0, lit1, "0 ms and 175 ms have different lit sets");
+        assert_ne!(lit1, lit2, "175 ms and 350 ms have different lit sets");
+        assert_ne!(lit0, lit2, "0 ms and 350 ms have different lit sets");
+        assert_eq!(lit0, lit8, "1400 ms (8 * 175 ms) repeats frame 0");
+        assert_eq!(
+            lit0,
+            [true, false, true, true, true, true, false, true, false],
+            "frame 0 (189 = 0b010111101) lights [0, 2, 3, 4, 5, 7]"
+        );
+        for (step, &mask) in DOT_GRID_FRAMES.iter().enumerate() {
+            let t = ms(step as u64 * 175);
+            assert_eq!(dot_grid_frame(t), mask, "step {step} at {t:?}");
+            assert_eq!(dot_grid_frame(t + ms(174)), mask, "holds through end of step {step}");
+        }
     }
 
     #[test]
