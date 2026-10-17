@@ -282,9 +282,14 @@ impl Shell {
         let Some(workspace) = self.workspace_of(&key.0) else {
             return Err("That computer is not open".to_string());
         };
-        // The reply of the rail is typed into a terminal: it does not answer the question of a chat, which is answered by its choices.
+        // A chat's question is answered through the chat (the rail's reply is typed into a terminal and would not answer it). The queue is
+        // told after, so that a send that failed uses nothing of the ask up and the words can be sent again.
         if workspace.read(cx).pane_chats(key.1) {
-            return Err("A chat's question is answered by its choices, or in the chat: open it with \u{2318}Return".to_string());
+            workspace.update(cx, |workspace, cx| workspace.answer_chat_with_words(key.1, text, cx))?;
+            self.asks_refused = None;
+            let _ = self.take_reply(key, text, cx);
+            self.move_on(key, cx);
+            return Ok(());
         }
         self.asks_refused = None;
         if !self.take_reply(key, text, cx) {
