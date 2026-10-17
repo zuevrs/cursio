@@ -1,12 +1,14 @@
 //! The part of the Agents page that teaches the agents about Cursio, and the two caps on agents that start agents under it.
 //!
-//! Teaching is what `cursio library install cursio --agent NAME` does for each agent that is ticked: a link in the agent's skills folder
-//! to the one thin skill that Cursio keeps (`library::builtin_skills`), which says how to start, ask and wait for other agents with
-//! `cursio agent`. It is the same function as the command line's (`library_cmd::run_with`), run off the interface's thread. Nothing is
-//! typed into any agent, no file of an agent's is written but that link, and Remove takes away only a link that is Cursio's.
+//! Teaching links the built-in `cursio` skill (`library::builtin_skills`) in each ticked agent's skills folder, adds Cursio's
+//! start-of-session hook entry to that agent's own settings (`install::change_in_folder`) so a session started inside Cursio is
+//! told where it is and what it can do, and turns `tell_agents` on. A switch in the block turns just the start-of-session hint
+//! (`tell_agents`) off and on without touching the skill; Remove takes away only what is Cursio's (the skill link and the hook
+//! entry that runs Cursio's command), leaving everything else in the agent's settings untouched.
 //! The caps are `[orchestration]` of the config, which the server reads at each start, so a change is in force at once.
 
 use super::*;
+use crate::install::Hooked;
 use crate::library::{Agent as Who, Folders, Library, State as Has};
 use crate::library_cmd::{self, Said};
 use crate::library_skills;
@@ -15,26 +17,51 @@ use crate::library_skills;
 const SKILL: &str = "cursio";
 /// What the block is called: the title of its row for a search, and the one that is lit when the page is opened at it.
 const TEACH: &str = "Teach my agents about Cursio";
+/// What the block says about the skill and the start-of-session hint.
+pub(super) const TEACH_WORDS: &str = concat!(
+    "A thin skill in each agent's skills folder tells it how to start and ask other agents with Cursio. ",
+    "It also adds a small hook to each agent's own settings that tells the agent, when a session starts inside Cursio, where it is and what it can do. Turn it off here at any time; Remove takes both away.",
+);
+/// Title of the switch that toggles `tell_agents` without touching the skill.
+const TELL_AGENTS: &str = "Tell agents they are in Cursio";
 /// How far the steppers go: the levels down, and the agents each.
 const LEVELS: (u32, u32) = (1, 3);
 const EACH: (u32, u32) = (1, 12);
+
+/// How one agent on this Mac stands with the `cursio` skill and the start-of-session hint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TeachRow {
+    pub agent: Who,
+    pub skill: Has,
+    pub hooked: Option<Hooked>,
+}
+
+impl TeachRow {
+    /// Whether this agent has anything of Cursio's that `Remove` can take away.
+    fn has_anything(&self) -> bool {
+        self.skill == Has::Installed
+            || matches!(self.hooked, Some(Hooked::Yes | Hooked::Partly(..) | Hooked::Untrusted(..)))
+    }
+}
 
 /// What the part remembers between frames.
 #[derive(Default)]
 pub(super) struct TeachPage {
     /// The agents that the person switched off. Those that are here and are not in this list are ticked: teaching all of them is one
     /// press, and an agent that turns up later is among them.
-    unticked: HashSet<Who>,
+    pub(super) unticked: HashSet<Who>,
     /// What the last run said, a line each, and whether the line is a failure.
-    said: Vec<(String, bool)>,
+    pub(super) said: Vec<(String, bool)>,
     /// A run is going on: nothing else is started until it is over.
-    busy: bool,
+    pub(super) busy: bool,
     task: Option<Task<()>>,
+    /// Test override for the library and agent folders so window tests never touch the user's home.
+    pub(super) places: Option<(Library, Folders)>,
 }
 
 /// The agents of `here` that are ticked.
-fn ticked(here: &[(Who, Has)], unticked: &HashSet<Who>) -> Vec<Who> {
-    here.iter().map(|(agent, _)| *agent).filter(|agent| !unticked.contains(agent)).collect()
+fn ticked(here: &[TeachRow], unticked: &HashSet<Who>) -> Vec<Who> {
+    here.iter().map(|row| row.agent).filter(|agent| !unticked.contains(agent)).collect()
 }
 
 /// What `cursio library` is given to teach these agents, or to take the skill from them.
@@ -47,13 +74,76 @@ fn args(remove: bool, agents: &[Who]) -> Vec<String> {
     args
 }
 
-/// How the skill stands with an agent, in the words of its row, and whether that is something to look at.
-fn standing(has: &Has) -> (String, bool) {
-    match has {
-        Has::Installed => ("Taught: the skill is in its skills folder".to_string(), false),
+/// How an agent stands with the skill and the start-of-session hint, in the words of its row, and whether that is something to look at.
+pub(crate) fn standing(row: &TeachRow) -> (String, bool) {
+    if let Has::Different(why) = &row.skill {
+        return (format!("Left alone: {why}"), true);
+    }
+    if let Some(Hooked::Unreadable(why)) = &row.hooked {
+        return (format!("Left alone: {why}"), true);
+    }
+    match &row.skill {
+        Has::Installed if !row.agent.can_take_hint() => {
+            ("Taught: skill only (this agent cannot take a hint)".to_string(), false)
+        }
+        Has::Installed if row.hooked == Some(Hooked::Yes) => {
+            ("Taught: skill and start-of-session hint".to_string(), false)
+        }
+        Has::Installed => ("Taught: skill only".to_string(), false),
         Has::Not => ("Not taught yet".to_string(), false),
         Has::Different(why) => (format!("Left alone: {why}"), true),
     }
+}
+
+/// The agents that are present in `folders` and read skills, and how the skill and start-of-session hint stand with each.
+pub(crate) fn teach_here_in(library: &Library, folders: &Folders) -> Vec<TeachRow> {
+    library_skills::chips(library, folders, SKILL)
+        .into_iter()
+        .map(|(agent, skill)| {
+            let hooked = agent
+                .can_take_hint()
+                .then(|| crate::install::hooked_in_folder(agent.word(), folders.folder(agent)).0);
+            TeachRow { agent, skill, hooked }
+        })
+        .collect()
+}
+
+/// Links (or removes) the `cursio` skill and installs (or removes) Cursio's session hooks in `folders` for `agents`.
+pub(crate) fn teach_apply(
+    library: &Library,
+    folders: &Folders,
+    remove: bool,
+    agents: &[Who],
+) -> Vec<(String, bool)> {
+    if agents.is_empty() {
+        return Vec::new();
+    }
+    let mut said = Said::default();
+    library_cmd::run_with(library, folders, &args(remove, agents), &mut said);
+    let mut lines = said_lines(&said);
+    let verb = if remove { "uninstall" } else { "install" };
+    let after_skills = library_skills::chips(library, folders, SKILL);
+    for &agent in agents {
+        if !agent.can_take_hint() {
+            continue;
+        }
+        if !remove
+            && matches!(
+                after_skills.iter().find(|(who, _)| *who == agent),
+                Some((_, Has::Different(_)))
+            )
+        {
+            continue;
+        }
+        let (hook_lines, problem) = crate::install::change_in_folder(verb, agent.word(), folders.folder(agent));
+        for line in hook_lines {
+            lines.push((format!("{}: {line}", agent.title()), false));
+        }
+        if let Some(problem) = problem {
+            lines.push((format!("{}: {problem}", agent.title()), true));
+        }
+    }
+    lines
 }
 
 /// What a run said, a line each: what the command printed, and what it complained of (those are the failures).
@@ -86,9 +176,17 @@ pub(super) fn caps_words(enabled: bool, levels: u32, each: u32) -> String {
 }
 
 impl SettingsView {
-    /// The agents that are here and read skills, and how the skill stands with each.
-    fn teach_here(&self) -> Vec<(Who, Has)> {
-        library_skills::chips(&Library::current(), &Folders::current(), SKILL)
+    fn teach_places(&self) -> (Library, Folders) {
+        self.teach
+            .places
+            .clone()
+            .unwrap_or_else(|| (Library::current(), Folders::current()))
+    }
+
+    /// The agents that are here and read skills, and how the skill and start-of-session hint stand with each.
+    fn teach_here(&self) -> Vec<TeachRow> {
+        let (library, folders) = self.teach_places();
+        teach_here_in(&library, &folders)
     }
 
     /// The rows of the Agents page for this: the block that teaches, and the three rows that say how far agents may go in starting
@@ -116,7 +214,7 @@ impl SettingsView {
         vec![
             Item::Block {
                 label: TEACH,
-                words: "teach skill skills cursio library install remove agents claude codex cursor omp pi thin start ask subagents",
+                words: "teach skill skills cursio library install remove agents claude codex cursor omp pi thin start ask subagents tell hint session",
                 body: self.teach_block(&here, cx).into_any_element(),
             },
             Item::Heading("Agents that start agents"),
@@ -141,19 +239,19 @@ impl SettingsView {
         ]
     }
 
-    /// The block: what teaching is in two lines, a row for each agent that is here (ticked, and how the skill stands with it), the two
-    /// buttons, and what the last run said.
-    fn teach_block(&self, here: &[(Who, Has)], cx: &mut Context<Self>) -> Div {
+    /// The block: what teaching is, a row for each agent that is here (ticked, and how the skill and hint stand with it),
+    /// the two buttons, the switch for the start-of-session hint, and what the last run said.
+    fn teach_block(&self, here: &[TeachRow], cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let agents = ticked(here, &self.teach.unticked);
-        let taught = here.iter().filter(|(agent, has)| agents.contains(agent) && *has == Has::Installed).count();
+        let taught = here.iter().filter(|row| agents.contains(&row.agent) && row.has_anything()).count();
         let rows: Vec<Div> = here
             .iter()
             .enumerate()
-            .map(|(ix, (agent, has))| {
-                let agent = *agent;
+            .map(|(ix, row)| {
+                let agent = row.agent;
                 let on = !self.teach.unticked.contains(&agent);
-                let (said, look_at) = standing(has);
+                let (said, look_at) = standing(row);
                 let name = agent.title();
                 let face = match crate::mark::auto_logo(name) {
                     Some(path) => widgets::Face::Logo(path),
@@ -211,6 +309,20 @@ impl SettingsView {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.teach_run(true, cx))),
             || "teach-remove".to_string(),
         );
+        let tell_switch = self.switch("tell-agents", self.config.tell_agents, Pick::TellAgents, cx);
+        let tell_row = self.row_line(
+            Row {
+                title: TELL_AGENTS,
+                detail: Some((
+                    SharedString::from("Tell each session where it is and what it can do when it starts"),
+                    theme.text_dim,
+                )),
+                words: "tell agents hint session start cursio",
+                control: tell_switch.into_any_element(),
+                tall: false,
+            },
+            false,
+        );
         let said: Vec<Div> = self
             .teach
             .said
@@ -230,8 +342,7 @@ impl SettingsView {
             .gap(px(10.0))
             .child(controls::settings_section_header(
                 TEACH,
-                "A thin skill in each agent's skills folder tells it how to start and ask other agents with Cursio.\n\
-                 Nothing is typed into any agent; Remove takes the skill away again.",
+                TEACH_WORDS,
                 &theme,
             ))
             .when(none, |column| {
@@ -245,6 +356,7 @@ impl SettingsView {
             .when(!none, |column| {
                 column.child(div().px(px(controls::MD)).flex().items_center().gap(px(controls::SM)).child(teach).child(remove))
             })
+            .child(tell_row)
             .when(!said.is_empty(), |column| {
                 column.child(div().px(px(controls::MD)).flex().flex_col().gap(px(2.0)).children(said))
             })
@@ -258,33 +370,61 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Teach, or Remove: the command line's own function, for the agents that are ticked, away from the interface's thread; what it says
-    /// is kept for the block, which then looks at the folders again.
-    fn teach_run(&mut self, remove: bool, cx: &mut Context<Self>) {
+    /// Teach, or Remove: links/unlinks the `cursio` skill and installs/removes Cursio's session hooks for the ticked agents,
+    /// away from the interface's thread; teaching also turns `tell_agents` on.
+    pub(super) fn teach_run(&mut self, remove: bool, cx: &mut Context<Self>) {
         let agents = ticked(&self.teach_here(), &self.teach.unticked);
         if self.teach.busy || agents.is_empty() {
             return;
         }
-        let args = args(remove, &agents);
+        if !remove && !self.config.tell_agents {
+            self.pick(Pick::TellAgents(true), cx);
+        }
+        let (library, folders) = self.teach_places();
         self.teach.busy = true;
         self.teach.said.clear();
         self.teach.task = Some(cx.spawn(async move |this, cx| {
-            let said = cx
+            let lines = cx
                 .background_executor()
-                .spawn(async move {
-                    let mut said = Said::default();
-                    library_cmd::run_with(&Library::current(), &Folders::current(), &args, &mut said);
-                    said
-                })
+                .spawn(async move { teach_apply(&library, &folders, remove, &agents) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.teach.said = said_lines(&said);
+                this.teach.said = lines;
                 this.teach.busy = false;
                 this.teach.task = None;
                 cx.notify();
             });
         }));
         cx.notify();
+    }
+
+    /// What the Teach block says on the Agents page, for tests.
+    pub(super) fn teach_describe(&self) -> String {
+        if self.page != Page::Agents {
+            return String::new();
+        }
+        let mut out = format!(
+            "  tell agents: {}\n  teach words: {TEACH_WORDS}\n",
+            if self.config.tell_agents { "on" } else { "off" },
+        );
+        let here = self.teach_here();
+        if here.is_empty() {
+            out.push_str("  teach agents: none\n");
+        } else {
+            let list: Vec<String> = here
+                .iter()
+                .map(|row| {
+                    let ticked = if self.teach.unticked.contains(&row.agent) { "off" } else { "ticked" };
+                    let (said, _) = standing(row);
+                    format!("{} ({ticked}): {said}", row.agent.title())
+                })
+                .collect();
+            out.push_str(&format!("  teach agents: {}\n", list.join("; ")));
+        }
+        for (line, bad) in &self.teach.said {
+            out.push_str(&format!("  teach said{}: {line}\n", if *bad { " (trouble)" } else { "" }));
+        }
+        out
     }
 
     /// The Agents page at the block that teaches the agents, with the caps under it: what the palette's Teach My Agents About Cursio asks
@@ -313,7 +453,11 @@ mod tests {
 
     #[test]
     fn the_agents_that_are_here_are_ticked_unless_the_person_switched_them_off() {
-        let here = [(Who::Claude, Has::Installed), (Who::Codex, Has::Not), (Who::Pi, Has::Not)];
+        let here = [
+            TeachRow { agent: Who::Claude, skill: Has::Installed, hooked: Some(Hooked::Yes) },
+            TeachRow { agent: Who::Codex, skill: Has::Not, hooked: Some(Hooked::No) },
+            TeachRow { agent: Who::Pi, skill: Has::Not, hooked: None },
+        ];
         let mut off = HashSet::new();
         assert_eq!(ticked(&here, &off), [Who::Claude, Who::Codex, Who::Pi]);
         off.insert(Who::Codex);
@@ -332,11 +476,35 @@ mod tests {
     }
 
     #[test]
-    fn a_row_says_how_the_skill_stands_and_looks_at_what_is_in_the_way() {
-        assert_eq!(standing(&Has::Not), ("Not taught yet".to_string(), false));
-        assert!(standing(&Has::Installed).0.starts_with("Taught"));
-        let (said, look_at) = standing(&Has::Different("~/.claude/skills/cursio is a folder of its own".to_string()));
-        assert!(look_at && said.contains("folder of its own") && said.starts_with("Left alone"), "{said}");
+    fn a_row_says_how_the_skill_and_start_of_session_hint_stand_and_looks_at_what_is_in_the_way() {
+        assert_eq!(
+            standing(&TeachRow { agent: Who::Claude, skill: Has::Not, hooked: Some(Hooked::No) }),
+            ("Not taught yet".to_string(), false)
+        );
+        assert_eq!(
+            standing(&TeachRow { agent: Who::Claude, skill: Has::Installed, hooked: Some(Hooked::Yes) }),
+            ("Taught: skill and start-of-session hint".to_string(), false)
+        );
+        assert_eq!(
+            standing(&TeachRow { agent: Who::Omp, skill: Has::Installed, hooked: None }),
+            ("Taught: skill only (this agent cannot take a hint)".to_string(), false)
+        );
+        assert_eq!(
+            standing(&TeachRow { agent: Who::Pi, skill: Has::Installed, hooked: None }),
+            ("Taught: skill only (this agent cannot take a hint)".to_string(), false)
+        );
+        let (said, look_at) = standing(&TeachRow {
+            agent: Who::Claude,
+            skill: Has::Different("~/.claude/skills/cursio is a folder of its own".to_string()),
+            hooked: Some(Hooked::No),
+        });
+        assert!(look_at && said.contains("folder of its own") && said.starts_with("Left alone: "), "{said}");
+        let (said, look_at) = standing(&TeachRow {
+            agent: Who::Claude,
+            skill: Has::Not,
+            hooked: Some(Hooked::Unreadable("~/.claude/settings.json is not valid JSON".to_string())),
+        });
+        assert!(look_at && said.contains("not valid JSON") && said.starts_with("Left alone: "), "{said}");
     }
 
     #[test]
@@ -367,25 +535,52 @@ mod tests {
     }
 
     #[test]
-    fn teaching_links_the_skill_into_the_agents_that_are_ticked_and_remove_takes_only_those_links_away() {
+    fn teaching_links_the_skill_and_adds_the_session_hook_and_remove_takes_only_cursios_away() {
         let dir = std::env::temp_dir().join(format!("cursio-teach-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let folders = Folders::under(&dir);
         std::fs::create_dir_all(&folders.claude).unwrap();
         std::fs::create_dir_all(&folders.codex).unwrap();
+        std::fs::create_dir_all(&folders.cursor).unwrap();
+        std::fs::create_dir_all(&folders.omp).unwrap();
+        // Pre-populate a user hook in Claude's settings.json to verify Remove leaves it untouched.
+        let claude_settings = folders.claude.join("settings.json");
+        std::fs::write(
+            &claude_settings,
+            r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo custom-user-hook"}]}]}}"#,
+        )
+        .unwrap();
+
         let library = Library::at(dir.join("lib"));
-        let mut said = Said::default();
-        assert_eq!(library_cmd::run_with(&library, &folders, &args(false, &[Who::Claude, Who::Codex]), &mut said), 0, "{}", said.err);
-        let stands = |agent: Who| library_skills::chips(&library, &folders, SKILL).into_iter().find(|(who, _)| *who == agent).map(|(_, has)| has);
-        assert_eq!(stands(Who::Claude), Some(Has::Installed));
-        assert_eq!(stands(Who::Codex), Some(Has::Installed));
-        // Nothing but the link is made in an agent's folder; and an agent that is not here is not asked.
-        assert!(folders.claude.join("skills").join(SKILL).symlink_metadata().unwrap().file_type().is_symlink());
-        assert_eq!(stands(Who::Pi), None);
-        let mut said = Said::default();
-        assert_eq!(library_cmd::run_with(&library, &folders, &args(true, &[Who::Claude]), &mut said), 0, "{}", said.err);
-        assert_eq!(stands(Who::Claude), Some(Has::Not));
-        assert_eq!(stands(Who::Codex), Some(Has::Installed), "the one that was not ticked keeps what it was given");
+        let lines = teach_apply(&library, &folders, false, &[Who::Claude, Who::Codex, Who::Cursor, Who::Omp]);
+        assert!(lines.iter().all(|(_, bad)| !*bad), "{lines:?}");
+
+        let rows = teach_here_in(&library, &folders);
+        let row_of = |who: Who| rows.iter().find(|r| r.agent == who).unwrap().clone();
+        assert_eq!(standing(&row_of(Who::Claude)).0, "Taught: skill and start-of-session hint");
+        assert_eq!(standing(&row_of(Who::Codex)).0, "Taught: skill and start-of-session hint");
+        assert_eq!(standing(&row_of(Who::Cursor)).0, "Taught: skill and start-of-session hint");
+        assert_eq!(standing(&row_of(Who::Omp)).0, "Taught: skill only (this agent cannot take a hint)");
+
+        // Backup was written when modifying existing Claude settings.json.
+        assert!(folders.claude.join("settings.json.cursio-backup").is_file());
+
+        // Remove on Claude and Cursor removes their skill links and Cursio's hooks, leaving the user's hook intact
+        // and leaving Codex and omp untouched.
+        let remove_lines = teach_apply(&library, &folders, true, &[Who::Claude, Who::Cursor]);
+        assert!(remove_lines.iter().all(|(_, bad)| !*bad), "{remove_lines:?}");
+
+        let rows = teach_here_in(&library, &folders);
+        let row_of = |who: Who| rows.iter().find(|r| r.agent == who).unwrap().clone();
+        assert_eq!(standing(&row_of(Who::Claude)).0, "Not taught yet");
+        assert_eq!(standing(&row_of(Who::Cursor)).0, "Not taught yet");
+        assert_eq!(standing(&row_of(Who::Codex)).0, "Taught: skill and start-of-session hint");
+        assert_eq!(standing(&row_of(Who::Omp)).0, "Taught: skill only (this agent cannot take a hint)");
+
+        let after_claude = std::fs::read_to_string(&claude_settings).unwrap();
+        assert!(after_claude.contains("echo custom-user-hook"), "{after_claude}");
+        assert!(!after_claude.contains("CURSIO_BIN"), "{after_claude}");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

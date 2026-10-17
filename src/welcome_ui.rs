@@ -334,6 +334,12 @@ pub struct WelcomeView {
     heard: Option<String>,
     /// Whether the pointer is down on the button that tries dictation.
     testing: bool,
+    /// Whether the user chose "not now" on the offer to let agents know they are in Cursio.
+    teach_dismissed: bool,
+    /// Whether the user clicked yes on the offer to let agents know they are in Cursio in this session.
+    teach_done: bool,
+    /// Where skills, agent folders and the "not now" marker live when running against a folder (real Mac or test).
+    teach_storage: Option<(crate::library::Library, crate::library::Folders, PathBuf)>,
 }
 
 /// What the welcome shows of this Mac, looked at once when it opens: the agents and how each stands, the folders for a first tab,
@@ -344,16 +350,21 @@ struct Facts {
     looks: Vec<crate::import::Found>,
     access: Access,
     chat_found: HashSet<String>,
+    teach_dismissed: bool,
+    teach_storage: Option<(crate::library::Library, crate::library::Folders, PathBuf)>,
 }
 
 impl Facts {
     fn here() -> Facts {
+        let data_dir = crate::config::data_dir();
         Facts {
             rows: firstrun::rows(),
             folders: firstrun::folders_now(),
             looks: crate::import::found(),
             access: speech::access(),
             chat_found: agents::installed(&firstrun::chat_programs(), &agents::search_dirs()),
+            teach_dismissed: welcome::teach_dismissed_in(&data_dir),
+            teach_storage: Some((crate::library::Library::current(), crate::library::Folders::current(), data_dir)),
         }
     }
 }
@@ -395,6 +406,9 @@ impl WelcomeView {
             refused: None,
             heard: None,
             testing: false,
+            teach_dismissed: facts.teach_dismissed,
+            teach_done: false,
+            teach_storage: facts.teach_storage,
         };
         window.focus(&view.focus, cx);
         view
@@ -557,6 +571,13 @@ impl WelcomeView {
                 "  all found agents: nothing written yet, {} would be set up [Cancel] [Apply to all]\n",
                 agents_count(count)
             )),
+        }
+        if !self.teach_dismissed {
+            if self.teach_done || self.config.tell_agents {
+                out.push_str("  teach: Your agents know they are in Cursio\n");
+            } else {
+                out.push_str("  teach: Let your agents know they are in Cursio [Yes] [Not now]\n");
+            }
         }
         for row in &self.rows {
             let hooks = match &row.hooks {
@@ -809,6 +830,56 @@ impl WelcomeView {
         }
         self.shown.clear();
         self.tidy();
+        cx.notify();
+    }
+
+    /// A click on Yes on "Let your agents know they are in Cursio": links the cursio skill and installs the session hook for
+    /// every agent on this Mac that reads skills, and turns `tell_agents` on.
+    fn teach_yes(&mut self, cx: &mut Context<Self>) {
+        if let Some((library, folders, _)) = &self.teach_storage {
+            let mut agents: Vec<crate::library::Agent> = crate::settings_ui::teach_page::teach_here_in(library, folders)
+                .into_iter()
+                .map(|row| row.agent)
+                .collect();
+            for row in &self.rows {
+                if row.here
+                    && let Some(who) = row.agent.library_agent()
+                    && !agents.contains(&who)
+                {
+                    let _ = std::fs::create_dir_all(folders.folder(who));
+                    agents.push(who);
+                }
+            }
+            let _ = crate::settings_ui::teach_page::teach_apply(library, folders, false, &agents);
+            for row in &mut self.rows {
+                if let Some(who) = row.agent.library_agent()
+                    && agents.contains(&who)
+                    && row.agent != Agent::Omp
+                {
+                    let (hooked, place) = crate::install::hooked_in_folder(row.agent.word(), folders.folder(who));
+                    if matches!(hooked, crate::install::Hooked::Yes) {
+                        row.hooks = Standing::Done;
+                        row.place = place;
+                    }
+                }
+            }
+        }
+        self.teach_done = true;
+        let was_on = self.config.tell_agents;
+        self.config.tell_agents = true;
+        if !was_on {
+            self.pick(vec![Pick::TellAgents(true)], cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    /// A click on Not now on "Let your agents know they are in Cursio": remembers the choice so it is not asked again.
+    fn teach_not_now(&mut self, cx: &mut Context<Self>) {
+        if let Some((_, _, data_dir)) = &self.teach_storage {
+            welcome::dismiss_teach_in(data_dir);
+        }
+        self.teach_dismissed = true;
         cx.notify();
     }
 
@@ -1428,6 +1499,52 @@ impl WelcomeView {
         )
     }
 
+    /// One-click offer to teach the agents on this Mac about Cursio (or a quiet confirmation once accepted), hidden after "not now".
+    fn teach_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if self.teach_dismissed {
+            return None;
+        }
+        let theme = self.theme;
+        if self.teach_done || self.config.tell_agents {
+            return Some(
+                div()
+                    .flex_none()
+                    .py(px(3.0))
+                    .text_size(px(12.0))
+                    .text_color(theme.ok)
+                    .child("Your agents know they are in Cursio."),
+            );
+        }
+        let not_now = named(
+            widgets::button("welcome-teach-not-now", "Not now", Kind::Quiet, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.teach_not_now(cx))),
+            || "welcome-teach-not-now".to_string(),
+        );
+        let yes = named(
+            widgets::button("welcome-teach-yes", "Yes", Kind::Secondary, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.teach_yes(cx))),
+            || "welcome-teach-yes".to_string(),
+        );
+        Some(
+            div()
+                .flex_none()
+                .py(px(2.0))
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(12.5))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(theme.text)
+                        .child("Let your agents know they are in Cursio"),
+                )
+                .child(div().flex_none().flex().items_center().gap(px(6.0)).child(not_now).child(yes)),
+        )
+    }
+
     /// Step 1: every agent, the ones that are here first.
     fn agents_body(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let rows = self.rows.clone();
@@ -1437,8 +1554,10 @@ impl WelcomeView {
         }
         let none_here = rows.iter().all(|row| !row.here);
         let banner = self.everyone_banner(cx);
+        let teach = self.teach_banner(cx);
         self.body()
             .children(banner)
+            .children(teach)
             .child(self.note(
                 "Set up writes to each agent’s settings and keeps the old file; Take out puts it back.",
             ))

@@ -45,7 +45,7 @@ mod schedules;
 mod schedule_form;
 mod browser_card;
 mod catalogue_page;
-mod teach_page;
+pub(crate) mod teach_page;
 pub(crate) mod presets;
 mod terminal_page;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1015,6 +1015,7 @@ impl SettingsView {
             + &self.describe_schedules(cx)
             + &self.describe_browser()
             + &self.catalogue_describe(cx)
+            + &self.teach_describe()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.

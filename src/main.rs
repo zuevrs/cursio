@@ -45,6 +45,7 @@ mod forward;
 mod gitops;
 mod handoff;
 mod highlight;
+mod hint;
 mod history;
 mod hooks;
 mod import;
@@ -489,6 +490,7 @@ fn main() {
         Some("--version" | "-V") => println!("cursio {}", env!("CARGO_PKG_VERSION")),
         Some("--build") => println!("{BUILD}"),
         Some("--skill" | "skill") => print!("{}", control::skill_markdown()),
+        Some("hint") => std::process::exit(hint::command(&rest())),
         Some("--help" | "-h") => print!("{}", help()),
         Some(other) => {
             eprintln!("cursio: unknown option {other}\n\n{}", help());

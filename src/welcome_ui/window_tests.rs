@@ -35,6 +35,8 @@ fn facts() -> Facts {
         looks: Vec::new(),
         access: Access::Ready,
         chat_found: ["npx".to_string()].into_iter().collect(),
+        teach_dismissed: false,
+        teach_storage: None,
     }
 }
 
@@ -607,4 +609,56 @@ fn the_agents_step_is_shorter_by_a_banner_that_keeps_its_button_on_its_title_lin
             assert!(!(across > 1.0 && down > 1.0), "{a} and {b} are one over the other");
         }
     }
+}
+
+#[gpui_kit::test]
+fn letting_agents_know_they_are_in_cursio_teaches_them_or_remembers_not_now(cx: &mut TestAppContext) {
+    let temp = std::env::temp_dir().join(format!("cursio-welcome-teach-window-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp);
+    let library = crate::library::Library::at(temp.join("library"));
+    library.ensure_builtin_skill("cursio").expect("builtin skill");
+    let folders = crate::library::Folders::under(&temp);
+    std::fs::create_dir_all(temp.join(".claude")).unwrap();
+    std::fs::create_dir_all(temp.join(".omp/agent")).unwrap();
+    let data_dir = temp.join("data");
+
+    let mut with = facts();
+    with.teach_dismissed = welcome::teach_dismissed_in(&data_dir);
+    with.teach_storage = Some((library.clone(), folders.clone(), data_dir.clone()));
+
+    let (guard, handle, view) = welcome_window(cx, &Config::default(), with);
+    let (heard, _listening) = listen(cx, &view);
+    let before = describe(cx, &view);
+    assert!(before.contains("  teach: Let your agents know they are in Cursio [Yes] [Not now]\n"), "{before}");
+
+    // One-click Yes teaches the present agents and emits Pick::TellAgents(true).
+    click(cx, handle, &view, "welcome-teach-yes");
+    assert_eq!(heard.borrow().picks, [[Pick::TellAgents(true)]]);
+    assert!(temp.join(".claude/skills/cursio/SKILL.md").exists());
+    assert!(temp.join(".omp/agent/skills/cursio/SKILL.md").exists());
+    assert!(std::fs::read_to_string(temp.join(".claude/settings.json")).unwrap().contains("SessionStart"));
+    let after = describe(cx, &view);
+    assert!(after.contains("  teach: Your agents know they are in Cursio\n"), "{after}");
+    drop(guard);
+
+    // "Not now" is remembered and asks nothing again when reopened.
+    let data_dir2 = temp.join("data-dismissed");
+    let mut with2 = facts();
+    with2.teach_dismissed = welcome::teach_dismissed_in(&data_dir2);
+    with2.teach_storage = Some((library.clone(), folders.clone(), data_dir2.clone()));
+    let (guard2, handle2, view2) = welcome_window(cx, &Config::default(), with2);
+    click(cx, handle2, &view2, "welcome-teach-not-now");
+    assert!(welcome::teach_dismissed_in(&data_dir2));
+    assert!(!describe(cx, &view2).contains("  teach:"), "{}", describe(cx, &view2));
+    drop(guard2);
+
+    let mut reopened = facts();
+    reopened.teach_dismissed = welcome::teach_dismissed_in(&data_dir2);
+    reopened.teach_storage = Some((library, folders, data_dir2));
+    let (_guard3, handle3, view3) = welcome_window(cx, &Config::default(), reopened);
+    let drawn = spots(cx, handle3);
+    assert!(!drawn.contains_key("welcome-teach-yes") && !drawn.contains_key("welcome-teach-not-now"));
+    assert!(!describe(cx, &view3).contains("  teach:"));
+
+    let _ = std::fs::remove_dir_all(&temp);
 }
