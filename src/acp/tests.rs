@@ -5926,4 +5926,77 @@ modelPresets:
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn truncate_input_sends_omp_branch_with_user_turn_index_only_when_omp_rpc_is_enabled() {
+    let end_turn = |id: u64| json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}});
+    // 1. Without omp_rpc: Truncate emits Event::Truncated without sending omp/branch, and can_rewind is false.
+    let mut plain = Talk::new(chatty());
+    plain.up();
+    plain.says(chat::Input::Say { text: "first turn".into(), files: vec![] });
+    plain.update(said("first reply"));
+    plain.hears(end_turn(3));
+    plain.says(chat::Input::Say { text: "second turn".into(), files: vec![] });
+    plain.update(said("second reply"));
+    plain.hears(end_turn(4));
+
+    let mut plain_log = chat::ChatLog::default();
+    for ev in plain.heard() {
+        plain_log.apply(ev);
+    }
+    assert!(!plain_log.can_rewind, "standard ACP session should have can_rewind == false");
+    let second_user_ix = plain_log
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| matches!(item, chat::Item::User { queued: false, .. }))
+        .nth(1)
+        .map(|(ix, _)| ix)
+        .expect("second user item");
+
+    let sent_before = plain.sent.len();
+    plain.says(chat::Input::Truncate { keep: second_user_ix });
+    assert_eq!(plain.sent.len(), sent_before, "non-omp_rpc session must not send omp/branch");
+    assert!(plain.heard().iter().any(|ev| matches!(ev, chat::Event::Truncated { keep } if *keep == second_user_ix)));
+
+    // 2. With omp_rpc: can_rewind is true and Truncate sends omp/branch with the user_turn_index in items[..keep].
+    let mut rpc = Talk::new(Options { omp_rpc: true, ..chatty() });
+    rpc.up();
+    rpc.says(chat::Input::Say { text: "turn zero".into(), files: vec![] });
+    rpc.update(said("reply zero"));
+    rpc.hears(end_turn(3));
+    rpc.says(chat::Input::Say { text: "turn one".into(), files: vec![] });
+    rpc.update(said("reply one"));
+    rpc.hears(end_turn(4));
+    rpc.says(chat::Input::Say { text: "turn two".into(), files: vec![] });
+    rpc.update(said("reply two"));
+    rpc.hears(end_turn(5));
+
+    let mut rpc_log = chat::ChatLog::default();
+    for ev in rpc.heard() {
+        rpc_log.apply(ev);
+    }
+    assert!(rpc_log.can_rewind, "omp_rpc session must expose can_rewind == true");
+
+    // Truncating before the 2nd user turn (turn one, index 1) has 1 prior user turn in items[..keep].
+    let turn_one_ix = rpc_log
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| matches!(item, chat::Item::User { queued: false, .. }))
+        .nth(1)
+        .map(|(ix, _)| ix)
+        .expect("turn one item");
+    rpc.says(chat::Input::Truncate { keep: turn_one_ix });
+    let last_sent = rpc.sent.last().expect("omp/branch notice sent");
+    assert_eq!(last_sent["method"], "omp/branch");
+    assert_eq!(last_sent["params"]["userTurnIndex"], 1);
+
+    // Truncating to keep = 0 (before turn zero, index 0) has 0 prior user turns in items[..0].
+    rpc.says(chat::Input::Truncate { keep: 0 });
+    let last_sent = rpc.sent.last().expect("omp/branch notice sent for turn 0");
+    assert_eq!(last_sent["method"], "omp/branch");
+    assert_eq!(last_sent["params"]["userTurnIndex"], 0);
+}
+
+
 

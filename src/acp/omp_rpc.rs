@@ -245,8 +245,11 @@ pub enum RpcCommand {
     },
     AbortBash,
     GetSessionStats,
-    #[serde(alias = "branch")]
     Fork {
+        #[serde(rename = "entryId")]
+        entry_id: String,
+    },
+    Branch {
         #[serde(rename = "entryId")]
         entry_id: String,
     },
@@ -334,6 +337,7 @@ impl RpcCommand {
             RpcCommand::AbortBash => "abort_bash",
             RpcCommand::GetSessionStats => "get_session_stats",
             RpcCommand::Fork { .. } => "fork",
+            RpcCommand::Branch { .. } => "branch",
             RpcCommand::GetForkMessages => "get_branch_messages",
             RpcCommand::SwitchSession { .. } => "switch_session",
             RpcCommand::SetSessionName { .. } => "set_session_name",
@@ -2439,6 +2443,8 @@ pub struct OmpRpcBridge {
     pending_mode: Option<String>,
     pending_fast: Option<bool>,
     pending_fork_acp_id: Option<Value>,
+    pending_branch_turn: Option<usize>,
+    deferred_after_branch: Vec<RpcCommand>,
     pending_goal_acp_id: Option<Value>,
     pending_elicit: HashMap<u64, ExtensionUiRequest>,
     pending_promote: HashMap<String, String>,
@@ -2477,6 +2483,8 @@ impl OmpRpcBridge {
             pending_mode: None,
             pending_fast: None,
             pending_fork_acp_id: None,
+            pending_branch_turn: None,
+            deferred_after_branch: Vec::new(),
             pending_goal_acp_id: None,
             pending_elicit: HashMap::new(),
             pending_promote: HashMap::new(),
@@ -2511,6 +2519,15 @@ impl OmpRpcBridge {
         let id = self.alloc_rpc_id(cmd.kind_name());
         out_rpc.push(cmd.into_frame(id.clone()).to_json_line());
         id
+    }
+
+    /// Rewinds the active `omp --mode rpc` session in place to the `user_turn_index`-th user message
+    /// by requesting `get_branch_messages` and then sending `branch` with that entry's `entryId`.
+    /// Any prompt or queued message sent before `get_branch_messages` resolves is held and flushed
+    /// immediately after `branch`.
+    pub fn truncate_to_user_turn(&mut self, user_turn_index: usize, to_rpc: &mut Vec<String>) {
+        self.pending_branch_turn = Some(user_turn_index);
+        self.send_cmd(RpcCommand::GetForkMessages, to_rpc);
     }
 
     pub fn config_options(&self) -> Vec<Value> {
@@ -2678,7 +2695,7 @@ impl OmpRpcBridge {
                                 ));
                                 self.send_cmd(cmd, &mut to_rpc);
                             }
-                            RpcCommand::Fork { .. } | RpcCommand::SetSessionName { .. } => {
+                            RpcCommand::Fork { .. } | RpcCommand::Branch { .. } | RpcCommand::SetSessionName { .. } => {
                                 self.pending_prompt_acp_id = Some(id.clone());
                                 self.send_cmd(cmd, &mut to_rpc);
                             }
@@ -2688,7 +2705,11 @@ impl OmpRpcBridge {
                             }
                             _ => {
                                 self.pending_prompt_acp_id = Some(id.clone());
-                                self.send_cmd(cmd, &mut to_rpc);
+                                if self.pending_branch_turn.is_some() {
+                                    self.deferred_after_branch.push(cmd);
+                                } else {
+                                    self.send_cmd(cmd, &mut to_rpc);
+                                }
                             }
                         }
                     }
@@ -2710,12 +2731,31 @@ impl OmpRpcBridge {
                     }
                     "omp/follow_up" => {
                         if let Some(msg) = params.get("message").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                            self.send_cmd(RpcCommand::FollowUp { message: msg.to_string(), images: Vec::new() }, &mut to_rpc);
+                            let cmd = RpcCommand::FollowUp { message: msg.to_string(), images: Vec::new() };
+                            if self.pending_branch_turn.is_some() {
+                                self.deferred_after_branch.push(cmd);
+                            } else {
+                                self.send_cmd(cmd, &mut to_rpc);
+                            }
                         }
                     }
                     "omp/steer" => {
                         if let Some(msg) = params.get("message").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                            self.send_cmd(RpcCommand::Steer { message: msg.to_string(), images: Vec::new() }, &mut to_rpc);
+                            let cmd = RpcCommand::Steer { message: msg.to_string(), images: Vec::new() };
+                            if self.pending_branch_turn.is_some() {
+                                self.deferred_after_branch.push(cmd);
+                            } else {
+                                self.send_cmd(cmd, &mut to_rpc);
+                            }
+                        }
+                    }
+                    "omp/branch" | "omp/truncate" => {
+                        if let Some(idx) = params
+                            .get("userTurnIndex")
+                            .or_else(|| params.get("user_turn_index"))
+                            .and_then(Value::as_u64)
+                        {
+                            self.truncate_to_user_turn(idx as usize, &mut to_rpc);
                         }
                     }
                     "omp/promote_queued_message" => {
@@ -3478,24 +3518,51 @@ impl OmpRpcBridge {
                     to_engine.push(session_update_notice(&self.session_id, update));
                 }
             }
-            "fork" | "branch" => {
-                if let Some(acp_id) = self.pending_fork_acp_id.take().or_else(|| self.pending_prompt_acp_id.take()) {
-                    let cancelled = resp
-                        .data
-                        .as_ref()
-                        .and_then(|d| d.get("cancelled"))
-                        .and_then(Value::as_bool)
-                        == Some(true);
-                    if resp.success && !cancelled {
-                        if let Some(new_sid) = resp
+            "get_branch_messages" | "get_fork_messages" => {
+                if let Some(turn_idx) = self.pending_branch_turn.take() {
+                    if resp.success
+                        && let Some(entry_id) = resp
                             .data
                             .as_ref()
-                            .and_then(|d| d.get("sessionId").or_else(|| d.get("sessionFile")))
+                            .and_then(|d| d.get("messages"))
+                            .and_then(Value::as_array)
+                            .and_then(|msgs| msgs.get(turn_idx))
+                            .and_then(|m| m.get("entryId"))
                             .and_then(Value::as_str)
                             .filter(|s| !s.is_empty())
-                        {
-                            self.session_id = new_sid.to_string();
-                        }
+                    {
+                        self.send_cmd(RpcCommand::Branch { entry_id: entry_id.to_string() }, to_rpc);
+                    }
+                    for cmd in std::mem::take(&mut self.deferred_after_branch) {
+                        self.send_cmd(cmd, to_rpc);
+                    }
+                }
+            }
+            "fork" | "branch" => {
+                let acp_id = if resp.command == "branch" {
+                    self.pending_fork_acp_id.take()
+                } else {
+                    self.pending_fork_acp_id.take().or_else(|| self.pending_prompt_acp_id.take())
+                };
+                let cancelled = resp
+                    .data
+                    .as_ref()
+                    .and_then(|d| d.get("cancelled"))
+                    .and_then(Value::as_bool)
+                    == Some(true);
+                if resp.success
+                    && !cancelled
+                    && let Some(new_sid) = resp
+                        .data
+                        .as_ref()
+                        .and_then(|d| d.get("sessionId").or_else(|| d.get("sessionFile")))
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                {
+                    self.session_id = new_sid.to_string();
+                }
+                if let Some(acp_id) = acp_id {
+                    if resp.success && !cancelled {
                         to_engine.push(Message::Response {
                             id: acp_id,
                             result: Ok(json!({
@@ -5167,5 +5234,49 @@ modelPresets:
         assert!(raw.contains("theme: dark"), "preserved unrelated keys: {raw}");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn truncating_to_user_turn_k_sends_get_branch_messages_then_branch_with_kth_entry_id() {
+        let mut bridge = OmpRpcBridge::new();
+        let line = notice("omp/branch", json!({"userTurnIndex": 1}));
+        let (to_rpc, to_engine) = bridge.from_engine(&line);
+        assert!(to_engine.is_empty());
+        assert_eq!(to_rpc.len(), 1, "expected get_branch_messages: {to_rpc:?}");
+        let cmd_val: Value = serde_json::from_str(&to_rpc[0]).unwrap();
+        assert_eq!(cmd_val["type"], "get_branch_messages");
+        let req_id = cmd_val["id"].as_str().unwrap().to_string();
+
+        // A prompt arriving while get_branch_messages is in flight must wait until branch is sent first.
+        let prompt_line = request(
+            77,
+            "session/prompt",
+            json!({"sessionId": "omp-rpc-1", "prompt": [{"type": "text", "text": "edited second turn"}]}),
+        );
+        let (prompt_rpc, _) = bridge.from_engine(&prompt_line);
+        assert!(prompt_rpc.is_empty(), "prompt must wait for branch to be sent first: {prompt_rpc:?}");
+
+        let resp_line = serde_json::to_string(&json!({
+            "id": req_id,
+            "type": "response",
+            "command": "get_branch_messages",
+            "success": true,
+            "data": {
+                "messages": [
+                    {"entryId": "entry-turn-0", "text": "first turn"},
+                    {"entryId": "entry-turn-1", "text": "second turn"},
+                    {"entryId": "entry-turn-2", "text": "third turn"},
+                ]
+            }
+        }))
+        .unwrap();
+        let (after_resp_rpc, _) = bridge.from_rpc(&resp_line);
+        assert_eq!(after_resp_rpc.len(), 2, "expected branch followed by deferred prompt: {after_resp_rpc:?}");
+        let branch_val: Value = serde_json::from_str(&after_resp_rpc[0]).unwrap();
+        assert_eq!(branch_val["type"], "branch");
+        assert_eq!(branch_val["entryId"], "entry-turn-1");
+        let deferred_val: Value = serde_json::from_str(&after_resp_rpc[1]).unwrap();
+        assert_eq!(deferred_val["type"], "prompt");
+        assert_eq!(deferred_val["message"], "edited second turn");
     }
 }
