@@ -34,6 +34,28 @@ impl Setting {
             Setting::List(words) => Value::Array(words.iter().map(|word| Value::from(word.as_str())).collect()),
         }
     }
+
+    pub fn from_json(value: &serde_json::Value) -> Option<Self> {
+        match value {
+            serde_json::Value::Bool(b) => Some(Setting::Bool(*b)),
+            serde_json::Value::Number(n) => {
+                if let Some(i) = n.as_i64() {
+                    Some(Setting::Int(i))
+                } else {
+                    n.as_f64().map(Setting::Float)
+                }
+            }
+            serde_json::Value::String(s) => Some(Setting::Text(s.clone())),
+            serde_json::Value::Array(items) => {
+                let mut words = Vec::with_capacity(items.len());
+                for item in items {
+                    words.push(item.as_str()?.to_string());
+                }
+                Some(Setting::List(words))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// What the form of a schedule writes: the keys it knows. A key it does not know (`tz`, `rig`, `machine`, `max_minutes`,
@@ -97,6 +119,10 @@ pub enum Change {
     UpdateSchedule { name: String, fields: ScheduleFields },
     /// Takes the `[[schedule]]` that is called `name` out, with the comment that stands over it; the last one takes the list with it.
     RemoveSchedule(String),
+    /// Adds or removes a plugin id in `[plugins] enabled`.
+    SetPluginEnabled { id: String, enabled: bool },
+    /// Sets a key in `[plugin.<id>]`.
+    SetPluginSetting { id: String, key: String, value: Setting },
 }
 
 /// The shortcuts that work from anywhere.
@@ -635,6 +661,100 @@ fn put_value(table: &mut Table, key: &str, value: Value) {
     }
 }
 
+/// Adds or removes `id` in `[plugins] enabled`, preserving comments and order.
+fn set_plugin_enabled_in_doc(doc: &mut DocumentMut, id: &str, enabled: bool) -> Result<(), String> {
+    if !crate::plugin_host::is_valid_plugin_id(id) {
+        return Err(format!("`{id}` is not a valid plugin id"));
+    }
+    let had_content = doc.iter().next().is_some();
+    let root = doc.as_table_mut();
+    if !enabled && root.get("plugins").is_none() {
+        return Ok(());
+    }
+    let plugins_item = root.entry("plugins").or_insert_with(|| {
+        let mut fresh = Table::new();
+        fresh.decor_mut().set_prefix(if had_content { "\n" } else { "" });
+        Item::Table(fresh)
+    });
+    let plugins_table = plugins_item
+        .as_table_like_mut()
+        .ok_or_else(|| "`plugins` is not a table, so `enabled` cannot be set in it".to_string())?;
+    if plugins_table.get("enabled").is_none() {
+        if !enabled {
+            return Ok(());
+        }
+        let mut arr = Value::Array(Array::new());
+        arr.decor_mut().set_prefix(" ");
+        plugins_table.insert("enabled", Item::Value(arr));
+    }
+    let list = plugins_table
+        .get_mut("enabled")
+        .and_then(Item::as_array_mut)
+        .ok_or_else(|| "`plugins.enabled` is not a list, so a plugin cannot be added to it".to_string())?;
+    if enabled {
+        if !list.iter().any(|one| one.as_str() == Some(id)) {
+            list.push(id);
+        }
+    } else {
+        let first = list.iter().next().and_then(|one| one.as_str()).map(str::to_string);
+        list.retain(|one| one.as_str() != Some(id));
+        if list.iter().next().and_then(|one| one.as_str()) != first.as_deref()
+            && let Some(now) = list.iter_mut().next()
+            && !now
+                .decor()
+                .prefix()
+                .and_then(|prefix| prefix.as_str())
+                .is_some_and(|prefix| prefix.contains('\n'))
+        {
+            now.decor_mut().set_prefix("");
+        }
+    }
+    Ok(())
+}
+
+/// Sets `key = value` inside `[plugin.<id>]`, creating `[plugin.<id>]` if it does not exist yet.
+fn set_plugin_setting_in_doc(doc: &mut DocumentMut, id: &str, key: &str, value: Value) -> Result<(), String> {
+    if !crate::plugin_host::is_valid_plugin_id(id) {
+        return Err(format!("`{id}` is not a valid plugin id"));
+    }
+    if key.trim().is_empty() {
+        return Err("a plugin setting key cannot be empty".to_string());
+    }
+    let had_content = doc.iter().next().is_some();
+    let root = doc.as_table_mut();
+    let parent_item = root.entry("plugin").or_insert_with(|| {
+        let mut parent = Table::new();
+        parent.set_implicit(true);
+        Item::Table(parent)
+    });
+    let parent_table = parent_item
+        .as_table_like_mut()
+        .ok_or_else(|| "`plugin` is not a table, so `[plugin.<id>]` cannot be set in it".to_string())?;
+    let sub_item = parent_table.entry(id).or_insert_with(|| {
+        let mut sub = Table::new();
+        sub.decor_mut().set_prefix(if had_content { "\n" } else { "" });
+        Item::Table(sub)
+    });
+    let sub_table = sub_item
+        .as_table_like_mut()
+        .ok_or_else(|| format!("`plugin.{id}` is not a table, so `{key}` cannot be set in it"))?;
+    match sub_table.get_mut(key) {
+        Some(old) => {
+            let mut value = value;
+            if let Some(before) = old.as_value() {
+                *value.decor_mut() = before.decor().clone();
+            }
+            *old = Item::Value(value);
+        }
+        None => {
+            let mut value = value;
+            value.decor_mut().set_prefix(" ");
+            sub_table.insert(key, Item::Value(value));
+        }
+    }
+    Ok(())
+}
+
 /// Puts `key` in `table` as this text, or takes it out when there is nothing to say.
 fn put_text(table: &mut Table, key: &str, text: Option<&str>) {
     match text.map(str::trim).filter(|text| !text.is_empty()) {
@@ -949,6 +1069,8 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
                 written.push(config::rig_word(&fields.name));
             }
             Change::RemoveSchedule(name) => remove_schedule(&mut doc, name)?,
+            Change::SetPluginEnabled { id, enabled } => set_plugin_enabled_in_doc(&mut doc, id, *enabled)?,
+            Change::SetPluginSetting { id, key, value } => set_plugin_setting_in_doc(&mut doc, id, key, value.value())?,
         }
     }
     let mut after = doc.to_string();
@@ -1002,6 +1124,40 @@ pub fn save_in(path: &Path, changes: &[Change]) -> Result<Wrote, String> {
 /// The same, to the config file Cursio reads.
 pub fn save(changes: &[Change]) -> Result<Wrote, String> {
     save_in(&config::config_path(), changes)
+}
+
+/// Adds or removes `id` in `[plugins] enabled` in `path`.
+pub fn set_plugin_enabled_in(path: &Path, id: &str, enabled: bool) -> Result<Wrote, String> {
+    save_in(
+        path,
+        &[Change::SetPluginEnabled {
+            id: id.to_string(),
+            enabled,
+        }],
+    )
+}
+
+/// Adds or removes `id` in `[plugins] enabled` in the user's `config.toml`.
+pub fn set_plugin_enabled(id: &str, enabled: bool) -> Result<Wrote, String> {
+    set_plugin_enabled_in(&config::config_path(), id, enabled)
+}
+
+/// Sets `key = value` inside `[plugin.<id>]` in `path`.
+pub fn set_plugin_setting_in(path: &Path, id: &str, key: &str, value: &serde_json::Value) -> Result<Wrote, String> {
+    let setting = Setting::from_json(value).ok_or_else(|| format!("unsupported setting value for `{key}`"))?;
+    save_in(
+        path,
+        &[Change::SetPluginSetting {
+            id: id.to_string(),
+            key: key.to_string(),
+            value: setting,
+        }],
+    )
+}
+
+/// Sets `key = value` inside `[plugin.<id>]` in the user's `config.toml`.
+pub fn set_plugin_setting(id: &str, key: &str, value: &serde_json::Value) -> Result<Wrote, String> {
+    set_plugin_setting_in(&config::config_path(), id, key, value)
 }
 
 #[cfg(test)]
@@ -1933,5 +2089,44 @@ mod tests {
             assert_eq!(text.lines().filter(|line| line.starts_with("max_children")).count(), 1, "{text}");
             assert_eq!(Config::parse(&text).unwrap().orchestration.max_children, 9);
         }
+    }
+
+    #[test]
+    fn plugins_enabled_and_per_plugin_settings_are_edited_preserving_comments() {
+        let mut text = SAMPLE.to_string();
+        text = apply(
+            &text,
+            &[
+                Change::SetPluginEnabled { id: "git-pulse".into(), enabled: true },
+                Change::SetPluginEnabled { id: "ci-watch".into(), enabled: true },
+                Change::SetPluginSetting {
+                    id: "ci-watch".into(),
+                    key: "branch".into(),
+                    value: Setting::Text("main".into()),
+                },
+                Change::SetPluginSetting {
+                    id: "ci-watch".into(),
+                    key: "poll_secs".into(),
+                    value: Setting::Int(30),
+                },
+            ],
+        )
+        .unwrap();
+        let cfg = Config::parse(&text).unwrap();
+        assert_eq!(cfg.plugins.enabled, vec!["git-pulse".to_string(), "ci-watch".to_string()]);
+        let ci = cfg.plugin.get("ci-watch").expect("ci-watch config");
+        assert_eq!(ci.settings.get("branch"), Some(&serde_json::json!("main")));
+        assert_eq!(ci.settings.get("poll_secs"), Some(&serde_json::json!(30)));
+        assert!(text.contains("[plugin.ci-watch]"), "{text}");
+
+        // Disabling one plugin leaves the other enabled and keeps comments intact.
+        let after_disable = apply(
+            &text,
+            &[Change::SetPluginEnabled { id: "git-pulse".into(), enabled: false }],
+        )
+        .unwrap();
+        let cfg2 = Config::parse(&after_disable).unwrap();
+        assert_eq!(cfg2.plugins.enabled, vec!["ci-watch".to_string()]);
+        assert!(after_disable.contains("# my own settings"), "{after_disable}");
     }
 }
