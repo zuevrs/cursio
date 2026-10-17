@@ -1012,6 +1012,15 @@ impl SettingsView {
             if let Some(build) = self.computers.previous.get(name) {
                 out.push_str(&format!("  roll back {name}: to {build}\n"));
             }
+            if let Some(ts) = crate::tailscale::note_for(name) {
+                out.push_str(&format!("  tailscale {name}: {ts}\n"));
+            }
+            if let Some(info) = crate::config::State::wake_for(name) {
+                out.push_str(&format!("  wake {name}: {} {}\n", info.mac, info.broadcast));
+            }
+            if crate::wake::wake_sent(name) {
+                out.push_str(&format!("  wake {name}: {}\n", crate::wake::WAKE_SENT_MESSAGE));
+            }
             for one in self.config.forwards_of(name) {
                 let state = if one.on { forward::state(name, one.local).map(|state| format!("{}{}", state.word(), state.why().map(|why| format!(" ({why})")).unwrap_or_default())) } else { None };
                 out.push_str(&format!(
@@ -1109,11 +1118,29 @@ impl SettingsView {
                     _ => Vec::new(),
                 };
                 let failed = matches!(standing, Some(Standing::Failed(_)));
+                if reached {
+                    crate::wake::clear_sent(&name);
+                    crate::tailscale::clear_episode(&name);
+                } else if failed && !missing {
+                    let (tx, rx) = futures::channel::oneshot::channel();
+                    crate::tailscale::ask_once(&name, &machine.host, move |note| {
+                        let _ = tx.send(note);
+                    });
+                    cx.spawn(async move |this, cx| {
+                        if let Ok(Some(_)) = rx.await {
+                            let _ = this.update(cx, |_, cx| cx.notify());
+                        }
+                    })
+                    .detach();
+                }
+                let ts_note = (!reached).then(|| crate::tailscale::note_for(&name)).flatten();
+                let wake_info = (!reached).then(|| crate::config::State::wake_for(&name)).flatten();
+                let wake_sent = !reached && crate::wake::wake_sent(&name);
                 // Whether the Cursio there is this build, once the computer has answered.
                 let build = self.builds.get(&name).filter(|_| reached);
                 let behind = build.is_some_and(remote::Build::is_behind);
-                let (try_name, install_name, forget_name, open_name) =
-                    (name.clone(), name.clone(), machine.name.clone(), machine.name.clone());
+                let (try_name, install_name, forget_name, open_name, wake_name) =
+                    (name.clone(), name.clone(), machine.name.clone(), machine.name.clone(), name.clone());
                 let agents_open = reached && self.agents_there.as_deref() == Some(name.as_str());
                 div()
                     .flex_none()
@@ -1160,6 +1187,20 @@ impl SettingsView {
                                     ),
                             )
                             .child(Self::status_badge(word, color))
+                            .when_some(wake_info, |row, info| {
+                                row.child(named(
+                                    widgets::button(("wake-machine", ix), "Wake", Kind::Secondary, theme)
+                                        .tooltip(crate::wake::WAKE_TOOLTIP)
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                            let _ = crate::wake::wake(&info.mac, &info.broadcast);
+                                            crate::wake::mark_sent(&wake_name);
+                                            this.try_machine(&wake_name, cx);
+                                            cx.emit(SettingsEvent::ReconnectMachine(wake_name.clone()));
+                                            cx.notify();
+                                        })),
+                                    || "machine-wake".to_string(),
+                                ))
+                            })
                             .when(reached, |row| {
                                 row.child(named(
                                     widgets::button(("open-machine", ix), "Open", Kind::Secondary, theme).on_click(
@@ -1208,6 +1249,26 @@ impl SettingsView {
                                 .line_height(px(17.0))
                                 .text_color(if failed && !missing { theme.danger } else { theme.text_dim })
                                 .children(told.into_iter().map(|line| div().child(SharedString::from(line)))),
+                        )
+                    })
+                    .when_some(ts_note, |column, ts| {
+                        column.child(
+                            div()
+                                .pl(px(18.0))
+                                .text_size(px(12.0))
+                                .line_height(px(17.0))
+                                .text_color(theme.text_dim)
+                                .child(SharedString::from(ts)),
+                        )
+                    })
+                    .when(wake_sent, |column| {
+                        column.child(
+                            div()
+                                .pl(px(18.0))
+                                .text_size(px(12.0))
+                                .line_height(px(17.0))
+                                .text_color(theme.text_dim)
+                                .child(crate::wake::WAKE_SENT_MESSAGE),
                         )
                     })
                     .when_some(build, |column, build| {

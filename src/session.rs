@@ -564,6 +564,10 @@ struct Shared {
     plugins: AtomicBool,
     /// The plugins as the server last said they are: said again to what starts listening late.
     plugin_list: Mutex<Vec<crate::plugin_proto::PluginSummary>>,
+    /// The remote machine's config name, when this session talks to another computer.
+    machine: Mutex<Option<String>>,
+    /// The server's main network interface MAC and broadcast address from `Reply::Welcome`.
+    wake: Mutex<Option<crate::wake::WakeInfo>>,
 }
 
 /// A connection that has been greeted.
@@ -581,6 +585,8 @@ struct Open {
     plugins: bool,
     /// What the server said of reading the requests of managers (`Reply::Welcome::manager`).
     manager: bool,
+    /// The server's main network interface MAC and broadcast address (`Reply::Welcome::wake`).
+    wake: Option<crate::wake::WakeInfo>,
 }
 
 /// Says hello and waits for the welcome, and starts the thread that writes.
@@ -599,10 +605,10 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         outside: true,
         native: cfg!(feature = "gui") && crate::config::Config::load().0.tsp_native,
     }))?;
-    let (server_id, panes, chat_tokens, parent_panes, plugins, manager) = match wire::read_raw(&mut reader)?.into_outgoing()? {
+    let (server_id, panes, chat_tokens, parent_panes, plugins, manager, wake) = match wire::read_raw(&mut reader)?.into_outgoing()? {
         Outgoing::Reply(Reply::Welcome {
-            server_id, panes, chat_tokens, parent_panes, plugins, manager, ..
-        }) => (server_id, panes, chat_tokens, parent_panes, plugins, manager),
+            server_id, panes, chat_tokens, parent_panes, plugins, manager, wake, ..
+        }) => (server_id, panes, chat_tokens, parent_panes, plugins, manager, wake),
         Outgoing::Reply(Reply::Error { message, .. }) => {
             return Err(std::io::Error::other(message));
         }
@@ -630,6 +636,7 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         parent_panes,
         plugins,
         manager,
+        wake,
     })
 }
 
@@ -665,7 +672,13 @@ impl Session {
     /// answered, or has been given up on.
     pub fn remote(machine: &crate::config::MachineConfig) -> std::io::Result<Session> {
         let connector = crate::remote::connector(machine);
-        let stream = connector()?;
+        let stream = match connector() {
+            Ok(stream) => stream,
+            Err(error) => {
+                crate::tailscale::ask_once(&machine.name, &machine.host, |_| {});
+                return Err(error);
+            }
+        };
         let reach = Reach {
             existing: connector.clone(),
             start: connector,
@@ -676,8 +689,22 @@ impl Session {
         };
         // What goes wrong from here on is the server's own word (a version it does not speak, for one), and is put
         // as the rest of what goes wrong with a computer is. The connecting above has done so already.
-        Session::over(stream, true, Some(reach))
-            .map_err(|error| std::io::Error::other(crate::remote::explain(&error.to_string(), &machine.host)))
+        match Session::over(stream, true, Some(reach)) {
+            Ok(session) => {
+                let name = machine.name.trim().to_string();
+                *lock(&session.shared.machine) = Some(name.clone());
+                crate::wake::clear_sent(&name);
+                crate::tailscale::clear_episode(&name);
+                if let Some(wake) = lock(&session.shared.wake).clone() {
+                    crate::config::State::remember_wake(&name, wake);
+                }
+                Ok(session)
+            }
+            Err(error) => {
+                crate::tailscale::ask_once(&machine.name, &machine.host, |_| {});
+                Err(std::io::Error::other(crate::remote::explain(&error.to_string(), &machine.host)))
+            }
+        }
     }
 
     fn over(stream: UnixStream, persistent: bool, reach: Option<Reach>) -> std::io::Result<Session> {
@@ -723,6 +750,8 @@ impl Session {
             subagent_wakes: Mutex::new(Vec::new()),
             plugins: AtomicBool::new(open.plugins),
             plugin_list: Mutex::new(Vec::new()),
+            machine: Mutex::new(None),
+            wake: Mutex::new(open.wake),
         });
         Session::listen(&shared, open.reader)?;
         // The managers that were there already: what their panes did is asked for, and told as it goes on from then.
@@ -1203,6 +1232,19 @@ fn mend(shared: &Arc<Shared>) -> Option<BufReader<UnixStream>> {
             }
             Err(error) => error,
         };
+        if far
+            && let Some(name) = lock(&shared.machine).clone()
+        {
+            let shared_for_ts = shared.clone();
+            crate::tailscale::ask_once(&name, &reach.host, move |note| {
+                if note.is_some() {
+                    let cond = lock(&shared_for_ts.condition).clone();
+                    if cond != Condition::Up {
+                        bring_news(&shared_for_ts, News::Link(cond));
+                    }
+                }
+            });
+        }
         if !far {
             if started.elapsed() >= reach.give_up {
                 return None;
@@ -1234,7 +1276,16 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         parent_panes,
         plugins,
         manager,
+        wake,
     } = open;
+    if let Some(name) = lock(&shared.machine).clone() {
+        crate::wake::clear_sent(&name);
+        crate::tailscale::clear_episode(&name);
+        if let Some(ref info) = wake {
+            crate::config::State::remember_wake(&name, info.clone());
+        }
+    }
+    *lock(&shared.wake) = wake;
     let same = shared.server_id.swap(server_id, Ordering::AcqRel) == server_id;
     shared.chat_tokens.store(chat_tokens, Ordering::Release);
     shared.plugins.store(plugins, Ordering::Release);
@@ -1633,6 +1684,7 @@ mod tests {
                         parent_panes: Vec::new(),
                         plugins: plugins.load(Ordering::SeqCst),
                         manager: manager.load(Ordering::SeqCst),
+                        wake: None,
                     };
                     let _ = write.write_all(&wire::control(&welcome));
                     while let Ok(raw) = wire::read_raw(&mut read) {

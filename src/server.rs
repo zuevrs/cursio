@@ -3586,6 +3586,7 @@ impl Server {
             parent_panes: self.parent_panes_list(),
             plugins: true,
             manager: true,
+            wake: crate::wake::local_wake_info(),
         });
         lock(&self.clients).push(client.clone());
         std::thread::Builder::new()

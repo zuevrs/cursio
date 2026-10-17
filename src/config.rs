@@ -2461,6 +2461,29 @@ pub struct State {
     pub closed_tabs: Vec<ClosedTab>,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct WakeSection {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    wake: std::collections::BTreeMap<String, crate::wake::WakeInfo>,
+}
+
+fn wake_store() -> &'static std::sync::Mutex<
+    std::collections::HashMap<PathBuf, std::collections::BTreeMap<String, crate::wake::WakeInfo>>,
+> {
+    static STORE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<PathBuf, std::collections::BTreeMap<String, crate::wake::WakeInfo>>>,
+    > = std::sync::OnceLock::new();
+    STORE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn disk_wake_map(path: &std::path::Path) -> std::collections::BTreeMap<String, crate::wake::WakeInfo> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<WakeSection>(&text).ok())
+        .map(|section| section.wake)
+        .unwrap_or_default()
+}
+
 impl State {
     pub fn load() -> State {
         State::load_for(None)
@@ -2469,6 +2492,55 @@ impl State {
     /// The layout kept for a machine: this Mac, or one named in the config.
     pub fn load_for(machine: Option<&str>) -> State {
         State::load_from(&state_path_for(machine))
+    }
+
+    /// Records the last known `(mac, broadcast)` for `machine` in `state.json` when a connection to it succeeds.
+    pub fn remember_wake(machine: &str, info: crate::wake::WakeInfo) {
+        State::remember_wake_in(&state_path(), machine, info);
+    }
+
+    pub fn remember_wake_in(path: &std::path::Path, machine: &str, info: crate::wake::WakeInfo) {
+        let name = machine.trim();
+        if name.is_empty() {
+            return;
+        }
+        {
+            let mut store = wake_store().lock().unwrap_or_else(|e| e.into_inner());
+            let entry = store
+                .entry(path.to_path_buf())
+                .or_insert_with(|| disk_wake_map(path));
+            entry.insert(name.to_string(), info);
+        }
+        let existing = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<State>(&text).ok())
+            .filter(|state| state.version <= STATE_VERSION)
+            .unwrap_or_default();
+        let clean = State { version: 0, restoring: 0, ..existing };
+        let _ = write_state_file(path, &clean, &mut |file, bytes| std::io::Write::write_all(file, bytes));
+    }
+
+    /// Returns the last known `(mac, broadcast)` recorded for `machine` in `state.json`.
+    pub fn wake_for(machine: &str) -> Option<crate::wake::WakeInfo> {
+        State::wake_from(&state_path(), machine)
+    }
+
+    pub fn wake_from(path: &std::path::Path, machine: &str) -> Option<crate::wake::WakeInfo> {
+        let name = machine.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let mut store = wake_store().lock().unwrap_or_else(|e| e.into_inner());
+        let entry = store
+            .entry(path.to_path_buf())
+            .or_insert_with(|| disk_wake_map(path));
+        if let Some(info) = entry.get(name).cloned() {
+            return Some(info);
+        }
+        let fresh = disk_wake_map(path);
+        let found = fresh.get(name).cloned();
+        *entry = fresh;
+        found
     }
 
     fn load_from(path: &std::path::Path) -> State {
@@ -2488,9 +2560,12 @@ impl State {
             keep_what_cannot_be_read(path);
             return State::default();
         };
-        let Some(state) = String::from_utf8(bytes)
+        let Ok(text) = String::from_utf8(bytes) else {
+            move_aside_bad(path);
+            return State::default();
+        };
+        let Some(state) = serde_json::from_str::<State>(&text)
             .ok()
-            .and_then(|text| serde_json::from_str::<State>(&text).ok())
             .filter(|state| state.version <= STATE_VERSION)
         else {
             move_aside_bad(path);
@@ -2499,6 +2574,12 @@ impl State {
         if state.restoring > 0 {
             move_aside_bad(path);
             return State::default();
+        }
+        if let Ok(section) = serde_json::from_str::<WakeSection>(&text) {
+            wake_store()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(path.to_path_buf(), section.wake);
         }
         let mut marked = state.clone();
         marked.restoring = 1;
@@ -2579,7 +2660,31 @@ fn write_state_file(
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent)?;
-    let text = serde_json::to_string_pretty(state).map_err(std::io::Error::other)?;
+    let wake_map = {
+        let mut map = disk_wake_map(path);
+        if let Some(in_mem) = wake_store()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(path)
+        {
+            for (k, v) in in_mem {
+                map.insert(k.clone(), v.clone());
+            }
+        }
+        map
+    };
+    let text = if wake_map.is_empty() {
+        serde_json::to_string_pretty(state).map_err(std::io::Error::other)?
+    } else {
+        let mut val = serde_json::to_value(state).map_err(std::io::Error::other)?;
+        if let serde_json::Value::Object(ref mut obj) = val {
+            obj.insert(
+                "wake".to_string(),
+                serde_json::to_value(&wake_map).map_err(std::io::Error::other)?,
+            );
+        }
+        serde_json::to_string_pretty(&val).map_err(std::io::Error::other)?
+    };
     let mode = std::fs::metadata(path)
         .ok()
         .map(|meta| meta.permissions().mode() & 0o777)
