@@ -2489,4 +2489,15 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn builtin_cursio_skill_includes_pictures_hint_and_stays_within_twenty_five_lines() {
+        let md = builtin_cursio_skill_md();
+        let count = md.lines().count();
+        assert!(count <= 25, "builtin cursio SKILL.md has {count} lines (> 25):\n{md}");
+        assert!(
+            md.contains("When you ask the user a question, its text may include `![alt](/abs/path.png)` to show a picture in the card."),
+            "missing pictures hint line in:\n{md}"
+        );
+    }
 }

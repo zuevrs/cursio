@@ -45,6 +45,7 @@ pub struct Ask {
     /// What it is to do, to be looked at before it is allowed.
     pub details: Vec<Detail>,
     pub offers: Vec<Offer>,
+    pub pictures: Vec<crate::chat::AskPicture>,
 }
 
 impl Ask {
@@ -59,7 +60,7 @@ impl Ask {
             Vec::new()
         };
         let known = text(&call, "toolCallId").and_then(|id| transcript.tools.get_mut(id));
-        let (title, kind, details) = match known {
+        let (title, kind, details, pictures) = match known {
             Some(tool) => {
                 let mut details = Vec::new();
                 // A command of several lines is told line by line, so that a window can show the first few and keep the rest to open.
@@ -74,10 +75,11 @@ impl Ask {
                         details.push(Detail::Output(if at == 0 { format!("$ {}", cut(line, MOST_LINE)) } else { cut(line, MOST_LINE) }));
                     }
                 }
-                details.extend(details_of(&tool.content, false));
-                (tool.title.clone(), tool.kind.clone(), cap(details))
+                let (more, pictures) = ask_details_of(&tool.content);
+                details.extend(more);
+                (tool.title.clone(), tool.kind.clone(), cap(details), pictures)
             }
-            None => ("a tool call".to_string(), "other".to_string(), Vec::new()),
+            None => ("a tool call".to_string(), "other".to_string(), Vec::new(), Vec::new()),
         };
         let offers = params
             .get("options")
@@ -102,7 +104,7 @@ impl Ask {
             })
             .unwrap_or_default();
         let call = text(&call, "toolCallId").unwrap_or_default().to_string();
-        (Ask { call, title, kind, details, offers }, draws)
+        (Ask { call, title, kind, details, offers, pictures }, draws)
     }
 
     /// The answer that allows just this.

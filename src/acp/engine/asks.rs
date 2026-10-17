@@ -109,16 +109,31 @@ impl Engine {
         answers: Vec<Value>,
     ) -> Pending {
         let query = &queries[at];
-        let ask = standing_in(call, &query.prompt);
+        let (prompt, mut pictures) = transcript::extract_pictures(&query.prompt, &self.opts.cwd);
+        let head = query
+            .title
+            .as_deref()
+            .map(|title| {
+                let (cleaned, more) = transcript::extract_pictures(title, &self.opts.cwd);
+                for pic in more {
+                    if pictures.len() < 4 {
+                        pictures.push(pic);
+                    }
+                }
+                cleaned
+            })
+            .filter(|s| !s.is_empty());
+        let ask = standing_in(call, &prompt);
         let offers: Vec<String> = query.options.iter().map(|(_, words)| words.clone()).collect();
-        let choice = Choice::new(query.prompt.clone(), offers.clone());
+        let choice = Choice::new(prompt, offers.clone());
         let shape = chat::Shape {
-            head: query.title.clone(),
+            head,
             multi: query.multi,
             step: (queries.len() > 1).then_some((at, queries.len())),
             // Every question has the row for words of the user's own, as Cursor's has: what is written goes as `freeformText`
             // (`settle_questions_pick`).
             free: Some("Other".to_string()),
+            pictures,
             ..chat::Shape::default()
         };
         let chat_id = self.next_ask();
@@ -141,10 +156,11 @@ impl Engine {
         if text(params, "mode") == Some("url") {
             return self.elicit_link(id, params, out);
         }
-        let Some(form) = elicit::form_of(params) else {
+        let Some(mut form) = elicit::form_of(params) else {
             out.push(Out::Agent(reply(&id, elicit::declined())));
             return;
         };
+        form.take_pictures(|text| transcript::extract_pictures(text, &self.opts.cwd));
         if !(self.opts.interactive || self.opts.chat && self.opts.omp_rpc) {
             out.push(Out::Agent(reply(&id, elicit::declined())));
             let what = first_line(&elicit::title_of(&form)).unwrap_or_default();
@@ -241,9 +257,17 @@ impl Engine {
                 .collect()
         };
         let own = field.other.as_ref().map(|(_, words)| words.clone());
+        let mut pictures = form.pictures.clone();
+        for pic in &field.pictures {
+            if pictures.len() >= 4 {
+                break;
+            }
+            pictures.push(pic.clone());
+        }
         let base = chat::Shape {
             head: field.note.clone(),
             step: (form.fields.len() > 1).then_some((at, form.fields.len())),
+            pictures,
             ..chat::Shape::default()
         };
         let line_of = |words: Option<String>| chat::Shape {
@@ -454,6 +478,9 @@ impl Engine {
         // whether it takes several answers were told by whoever asked: `question_pending`, `field_pending`).
         if matches!(pending.what, What::Permission) {
             shape.ways = pending.ask.offers.iter().map(|offer| offer.way.word().to_string()).collect();
+        }
+        if shape.pictures.is_empty() {
+            shape.pictures = pending.ask.pictures.clone();
         }
         shape.behind = self.asks.len().saturating_sub(1);
         chat::Event::Ask {

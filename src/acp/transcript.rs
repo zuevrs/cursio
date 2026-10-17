@@ -175,14 +175,37 @@ fn picture_text(content: &Value) -> String {
     }
 }
 
+/// How many pictures at most go with one question or permission request.
+const MOST_ASK_PICTURES: usize = 4;
+/// How large a picture file referenced from a question prompt may be (10 MiB).
+const MOST_ASK_IMAGE: u64 = 10 << 20;
+/// How long an inline `data:image/...;base64,...` string on `AskPicture` may be (128 KiB).
+const MOST_DATA_URI: usize = 128 * 1024;
+
 /// The file that the picture of an `image` block is kept in. A picture is kept only if it says that it is a kind that is shown as it is
 /// (a drawing can ask for more files, and so is not), is base64, is not empty and weighs no more than `MOST_IMAGE`.
 fn kept_picture(content: &Value) -> Option<std::path::PathBuf> {
-    let extension = match text(content, "mimeType")?.to_ascii_lowercase().as_str() {
-        "image/png" => "png",
-        "image/jpeg" | "image/jpg" => "jpg",
-        "image/gif" => "gif",
-        "image/webp" => "webp",
+    let (extension, _, bytes) = decoded_picture_block(content)?;
+    keep_picture(&bytes, extension, &std::env::temp_dir().join("cursio-images")).ok()
+}
+
+/// An `AskPicture` from a base64 `image` content block, saved in `$TMPDIR/cursio-images` with a bounded `data_uri`.
+fn kept_ask_picture(content: &Value) -> Option<crate::chat::AskPicture> {
+    let (extension, mime, bytes) = decoded_picture_block(content)?;
+    let path = keep_picture(&bytes, extension, &std::env::temp_dir().join("cursio-images")).ok()?;
+    Some(crate::chat::AskPicture {
+        alt: "image".to_string(),
+        uri: super::wire::file_uri(&path),
+        data_uri: bounded_data_uri(&bytes, mime),
+    })
+}
+
+fn decoded_picture_block(content: &Value) -> Option<(&'static str, &'static str, Vec<u8>)> {
+    let (extension, mime) = match text(content, "mimeType")?.to_ascii_lowercase().as_str() {
+        "image/png" => ("png", "image/png"),
+        "image/jpeg" | "image/jpg" => ("jpg", "image/jpeg"),
+        "image/gif" => ("gif", "image/gif"),
+        "image/webp" => ("webp", "image/webp"),
         _ => return None,
     };
     let data = text(content, "data")?;
@@ -194,7 +217,318 @@ fn kept_picture(content: &Value) -> Option<std::path::PathBuf> {
     if bytes.is_empty() || bytes.len() as u64 > super::wire::MOST_IMAGE {
         return None;
     }
-    keep_picture(&bytes, extension, &std::env::temp_dir().join("cursio-images")).ok()
+    Some((extension, mime, bytes))
+}
+
+/// Scans `text` for Markdown images `![alt](target)` that resolve to a safe local raster picture inside `cwd` or
+/// `$TMPDIR/cursio-images`, strips the valid tokens from the returned text, and returns at most four `AskPicture`s.
+pub(crate) fn extract_pictures(text: &str, cwd: &std::path::Path) -> (String, Vec<crate::chat::AskPicture>) {
+    let mut kept = String::with_capacity(text.len());
+    let mut pictures = Vec::new();
+    let mut stripped_any = false;
+    let mut pos = 0;
+
+    while let Some(rel_start) = text[pos..].find("![") {
+        let start = pos + rel_start;
+        let after_bang = start + 2;
+        let Some(rel_mid) = text[after_bang..].find("](") else {
+            kept.push_str(&text[pos..]);
+            pos = text.len();
+            break;
+        };
+        let alt = &text[after_bang..after_bang + rel_mid];
+        if alt.contains('\n') || alt.contains('[') || alt.contains(']') {
+            kept.push_str(&text[pos..after_bang]);
+            pos = after_bang;
+            continue;
+        }
+        let target_start = after_bang + rel_mid + 2;
+        let Some(rel_end) = text[target_start..].find(')') else {
+            kept.push_str(&text[pos..]);
+            pos = text.len();
+            break;
+        };
+        let raw_target = &text[target_start..target_start + rel_end];
+        if raw_target.contains('\n') || raw_target.contains('(') {
+            kept.push_str(&text[pos..target_start]);
+            pos = target_start;
+            continue;
+        }
+        let token_end = target_start + rel_end + 1;
+        if let Some(pic) = resolve_ask_picture(alt, raw_target.trim(), cwd) {
+            kept.push_str(&text[pos..start]);
+            if pictures.len() < MOST_ASK_PICTURES {
+                pictures.push(pic);
+            }
+            pos = token_end;
+            stripped_any = true;
+        } else {
+            kept.push_str(&text[pos..token_end]);
+            pos = token_end;
+        }
+    }
+    if pos < text.len() {
+        kept.push_str(&text[pos..]);
+    }
+    if !stripped_any {
+        return (text.to_string(), pictures);
+    }
+    (tidy_stripped_text(&kept), pictures)
+}
+
+fn tidy_stripped_text(text: &str) -> String {
+    let mut out_lines: Vec<&str> = Vec::new();
+    let mut prev_blank = true;
+    for raw_line in text.lines() {
+        let line = raw_line.trim_end();
+        if line.trim().is_empty() {
+            if !prev_blank {
+                out_lines.push("");
+                prev_blank = true;
+            }
+        } else {
+            out_lines.push(line);
+            prev_blank = false;
+        }
+    }
+    while out_lines.last().is_some_and(|line| line.is_empty()) {
+        out_lines.pop();
+    }
+    out_lines.join("\n")
+}
+
+fn resolve_ask_picture(alt: &str, target: &str, cwd: &std::path::Path) -> Option<crate::chat::AskPicture> {
+    let target = target.strip_prefix('<').and_then(|s| s.strip_suffix('>')).unwrap_or(target).trim();
+    if target.is_empty() {
+        return None;
+    }
+    let raw_path = if target.len() >= 7 && target.as_bytes()[..7].eq_ignore_ascii_case(b"file://") {
+        std::path::PathBuf::from(crate::osc::file_path(target.as_bytes())?)
+    } else if target.contains("://")
+        || target.starts_with("data:")
+        || target.starts_with("javascript:")
+        || target.starts_with("mailto:")
+        || target.starts_with("blob:")
+        || target.starts_with("about:")
+    {
+        return None;
+    } else {
+        std::path::PathBuf::from(target)
+    };
+    if raw_path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return None;
+    }
+    let joined = if raw_path.is_absolute() { raw_path } else { cwd.join(&raw_path) };
+    let ext = joined.extension().and_then(|e| e.to_str())?.to_ascii_lowercase();
+    let (kind, mime) = match ext.as_str() {
+        "png" => ("png", "image/png"),
+        "jpg" | "jpeg" => ("jpg", "image/jpeg"),
+        "gif" => ("gif", "image/gif"),
+        "webp" => ("webp", "image/webp"),
+        _ => return None,
+    };
+    let canonical = std::fs::canonicalize(&joined).ok()?;
+    let in_cwd = std::fs::canonicalize(cwd).is_ok_and(|base| canonical.starts_with(base));
+    let images_dir = std::env::temp_dir().join("cursio-images");
+    let in_images = std::fs::canonicalize(&images_dir).is_ok_and(|base| canonical.starts_with(base));
+    if !in_cwd && !in_images {
+        return None;
+    }
+    let meta = std::fs::metadata(&canonical).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MOST_ASK_IMAGE {
+        return None;
+    }
+    let bytes = std::fs::read(&canonical).ok()?;
+    if bytes.is_empty() || bytes.len() as u64 > MOST_ASK_IMAGE || magic_format(&bytes) != Some(kind) {
+        return None;
+    }
+    Some(crate::chat::AskPicture {
+        alt: alt.to_string(),
+        uri: super::wire::file_uri(&canonical),
+        data_uri: bounded_data_uri(&bytes, mime),
+    })
+}
+
+fn magic_format(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("jpg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("gif")
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("webp")
+    } else {
+        None
+    }
+}
+
+fn bounded_data_uri(bytes: &[u8], mime: &str) -> Option<String> {
+    let prefix_len = "data:;base64,".len() + mime.len();
+    let b64_len = bytes.len().div_ceil(3) * 4;
+    if prefix_len + b64_len <= MOST_DATA_URI {
+        let uri = format!("data:{mime};base64,{}", crate::mcp::base64(bytes));
+        if uri.len() <= MOST_DATA_URI {
+            return Some(uri);
+        }
+    }
+    downscale_to_data_uri(bytes)
+}
+
+fn downscale_to_data_uri(bytes: &[u8]) -> Option<String> {
+    let (width, height, rgba) = decode_rgba(bytes)?;
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let total = (width as usize).saturating_mul(height as usize);
+    for max_pixels in [28_000usize, 20_000, 12_000, 6_000, 2_500] {
+        let scale = if total > max_pixels { ((max_pixels as f64) / (total as f64)).sqrt() } else { 1.0 };
+        let dst_w = ((width as f64 * scale).floor() as u32).max(1);
+        let dst_h = ((height as f64 * scale).floor() as u32).max(1);
+        let mut rgb = Vec::with_capacity((dst_w as usize) * (dst_h as usize) * 3);
+        for dy in 0..dst_h {
+            let sy = ((u64::from(dy) * u64::from(height)) / u64::from(dst_h)) as usize;
+            for dx in 0..dst_w {
+                let sx = ((u64::from(dx) * u64::from(width)) / u64::from(dst_w)) as usize;
+                let idx = (sy * (width as usize) + sx) * 4;
+                rgb.extend_from_slice(&rgba[idx..idx + 3]);
+            }
+        }
+        let Some(png) = crate::term_images::encode_uncompressed_png(dst_w, dst_h, 2, &rgb) else {
+            continue;
+        };
+        if "data:image/png;base64,".len() + png.len().div_ceil(3) * 4 <= MOST_DATA_URI {
+            let uri = format!("data:image/png;base64,{}", crate::mcp::base64(&png));
+            if uri.len() <= MOST_DATA_URI {
+                return Some(uri);
+            }
+        }
+    }
+    None
+}
+
+fn decode_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    if let Some(decoded) = decode_png_rgba(bytes) {
+        return Some(decoded);
+    }
+    #[cfg(feature = "offscreen")]
+    {
+        if let Ok(img) = image::load_from_memory(bytes) {
+            let rgba = img.to_rgba8();
+            return Some((rgba.width(), rgba.height(), rgba.into_raw()));
+        }
+    }
+    None
+}
+
+fn decode_png_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return None;
+    }
+    let mut pos = 8;
+    let mut header: Option<(u32, u32, u8, u8, u8)> = None;
+    let mut plte: &[u8] = &[];
+    let mut idat = Vec::new();
+    while pos + 12 <= bytes.len() {
+        let len = u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]]) as usize;
+        let kind = &bytes[pos + 4..pos + 8];
+        let data_start = pos + 8;
+        let data_end = data_start.checked_add(len)?;
+        let chunk_end = data_end.checked_add(4)?;
+        if chunk_end > bytes.len() {
+            return None;
+        }
+        let data = &bytes[data_start..data_end];
+        match kind {
+            b"IHDR" => {
+                if len < 13 {
+                    return None;
+                }
+                let w = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
+                let h = u32::from_be_bytes([data[4], data[5], data[6], data[7]]);
+                header = Some((w, h, data[8], data[9], data[12]));
+            }
+            b"PLTE" => plte = data,
+            b"IDAT" => idat.extend_from_slice(data),
+            b"IEND" => break,
+            _ => {}
+        }
+        pos = chunk_end;
+    }
+    let (width, height, bit_depth, color_type, interlace) = header?;
+    if width == 0 || height == 0 || bit_depth != 8 || interlace != 0 {
+        return None;
+    }
+    let bpp: usize = match color_type {
+        0 | 3 => 1,
+        4 => 2,
+        2 => 3,
+        6 => 4,
+        _ => return None,
+    };
+    let stride = (width as usize).checked_mul(bpp)?;
+    let row_raw = stride.checked_add(1)?;
+    let expected = (height as usize).checked_mul(row_raw)?;
+    if expected > (64 << 20) {
+        return None;
+    }
+    let raw = crate::term_images::decompress_zlib(&idat, expected)?;
+    if raw.len() < expected {
+        return None;
+    }
+    let mut prev = vec![0u8; stride];
+    let mut cur = vec![0u8; stride];
+    let mut rgba = Vec::with_capacity((width as usize) * (height as usize) * 4);
+    for y in 0..height as usize {
+        let row = &raw[y * row_raw..(y + 1) * row_raw];
+        let filter = row[0];
+        let src = &row[1..];
+        for i in 0..stride {
+            let a = if i >= bpp { cur[i - bpp] } else { 0 };
+            let b = prev[i];
+            let c = if i >= bpp { prev[i - bpp] } else { 0 };
+            cur[i] = match filter {
+                0 => src[i],
+                1 => src[i].wrapping_add(a),
+                2 => src[i].wrapping_add(b),
+                3 => src[i].wrapping_add(((u16::from(a) + u16::from(b)) / 2) as u8),
+                4 => src[i].wrapping_add(paeth(a, b, c)),
+                _ => return None,
+            };
+        }
+        for px in cur.chunks_exact(bpp) {
+            match color_type {
+                0 => rgba.extend_from_slice(&[px[0], px[0], px[0], 255]),
+                2 => rgba.extend_from_slice(&[px[0], px[1], px[2], 255]),
+                3 => {
+                    let idx = (px[0] as usize) * 3;
+                    if idx + 3 > plte.len() {
+                        return None;
+                    }
+                    rgba.extend_from_slice(&[plte[idx], plte[idx + 1], plte[idx + 2], 255]);
+                }
+                4 => rgba.extend_from_slice(&[px[0], px[0], px[0], px[1]]),
+                6 => rgba.extend_from_slice(px),
+                _ => return None,
+            }
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    Some((width, height, rgba))
+}
+
+fn paeth(a: u8, b: u8, c: u8) -> u8 {
+    let p = i32::from(a) + i32::from(b) - i32::from(c);
+    let pa = (p - i32::from(a)).abs();
+    let pb = (p - i32::from(b)).abs();
+    let pc = (p - i32::from(c)).abs();
+    if pa <= pb && pa <= pc {
+        a
+    } else if pb <= pc {
+        b
+    } else {
+        c
+    }
 }
 
 /// A picture as a file in `dir`, named by what it is made of so that the same picture twice is the one file, and the user's alone: what
@@ -253,6 +587,50 @@ pub(super) fn details_of(content: &[Value], diff_shown: bool) -> Vec<Detail> {
         }
     }
     details
+}
+
+/// What the content of a tool call that asks for permission shows: any `image` block that can be kept becomes an
+/// `AskPicture` on the permission request (and is not also put as `![image](file:///...)` text in `details`), while a
+/// picture block that cannot be kept stays `[image]` text in `details`.
+pub(super) fn ask_details_of(content: &[Value]) -> (Vec<Detail>, Vec<crate::chat::AskPicture>) {
+    let mut details = Vec::new();
+    let mut pictures = Vec::new();
+    let push_image = |block: &Value, details: &mut Vec<Detail>, pictures: &mut Vec<crate::chat::AskPicture>| match kept_ask_picture(block) {
+        Some(pic) => {
+            if pictures.len() < MOST_ASK_PICTURES {
+                pictures.push(pic);
+            }
+        }
+        None => details.push(Detail::Output("[image]".to_string())),
+    };
+    for entry in content {
+        match text(entry, "type") {
+            Some("diff") => {
+                let path = text(entry, "path").unwrap_or("a file");
+                details.push(Detail::File(path.to_string()));
+                details.extend(diff_lines(
+                    text(entry, "oldText").unwrap_or_default(),
+                    text(entry, "newText").unwrap_or_default(),
+                ));
+            }
+            Some("content") => {
+                let inner = entry.get("content");
+                if inner.and_then(|block| text(block, "type")) == Some("image") {
+                    if let Some(block) = inner {
+                        push_image(block, &mut details, &mut pictures);
+                    }
+                } else {
+                    let said = block_text(inner);
+                    for line in said.lines().filter(|line| !line.trim().is_empty()) {
+                        details.push(Detail::Output(cut(line, MOST_LINE)));
+                    }
+                }
+            }
+            Some("image") => push_image(entry, &mut details, &mut pictures),
+            _ => {}
+        }
+    }
+    (details, pictures)
 }
 
 /// How many unchanged lines are kept on each side of a change.

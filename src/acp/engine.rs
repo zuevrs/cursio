@@ -470,7 +470,14 @@ fn settings_of(options: Option<&Value>) -> Vec<chat::Setting> {
 /// What stands in for a permission, for what is asked by other means: the
 /// pane is told of it as of one.
 fn standing_in(call: &str, title: &str) -> Ask {
-    Ask { call: call.to_string(), title: title.to_string(), kind: "other".to_string(), details: Vec::new(), offers: Vec::new() }
+    Ask {
+        call: call.to_string(),
+        title: title.to_string(),
+        kind: "other".to_string(),
+        details: Vec::new(),
+        offers: Vec::new(),
+        pictures: Vec::new(),
+    }
 }
 
 /// The steps that Cursor's todos are: what is cancelled is done with.

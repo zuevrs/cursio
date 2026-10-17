@@ -4234,4 +4234,15 @@ mod tests {
         assert!(srv.check_plugin_tools_changed());
         assert!(!srv.check_plugin_tools_changed());
     }
+
+    #[test]
+    fn server_instructions_include_question_picture_hint_line() {
+        let srv = Server::new(&Options::default(), Box::new(Fake::saying(""))).in_pane(Some(1));
+        let init = ask(&srv, json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})).unwrap();
+        let instructions = init["result"]["instructions"].as_str().expect("instructions string");
+        assert!(
+            instructions.contains("When you ask the user a question, its text may include `![alt](/abs/path.png)` to show a picture in the card."),
+            "missing question picture hint in instructions: {instructions}"
+        );
+    }
 }
