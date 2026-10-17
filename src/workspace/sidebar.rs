@@ -729,7 +729,7 @@ impl Workspace {
         };
         let name = if chip.is_remote() { chip.name.to_string() } else { model::machine_name(None) };
         let marker = match (chip.status, chip.attention > 0 && !front) {
-            (crate::machines::Status::Connecting, _) => Some(theme.accent),
+            (crate::machines::Status::Connecting, _) => Some(theme.working()),
             (crate::machines::Status::Failed | crate::machines::Status::Stuck(_), _) => Some(theme.danger),
             (crate::machines::Status::Reconnecting(_), _) => Some(theme.warn),
             (crate::machines::Status::Ready, true) => Some(theme.waiting),

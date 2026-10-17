@@ -1039,8 +1039,8 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .children(steps.iter().map(|step| {
             let (mark, color): (AnyElement, _) = match step.status {
                 StepStatus::Done => (glyph(assets::CHECK, 12.0, theme.ok).into_any_element(), dim),
-                StepStatus::Doing if widgets::moves() => (widgets::spinner(10.0, theme.accent, "plan-doing"), theme.text),
-                StepStatus::Doing => (widgets::dot(theme.accent, 7.0).into_any_element(), theme.text),
+                StepStatus::Doing if widgets::moves() => (widgets::spinner(10.0, theme.working(), "plan-doing"), theme.text),
+                StepStatus::Doing => (widgets::dot(theme.working(), 7.0).into_any_element(), theme.text),
                 StepStatus::Pending => (div().size(px(7.0)).rounded_full().border_1().border_color(theme.text_faint).into_any_element(), dim),
             };
             div()
@@ -1213,7 +1213,7 @@ pub(super) fn todos_drawer(
                 let tasks = phase.tasks.iter().enumerate().map(move |(t_ix, task)| {
                     let (glyph_str, glyph_color, text_color) = match task.status {
                         TodoStatus::Completed => ("[x]", legible(theme.ok, theme), dim),
-                        TodoStatus::InProgress => ("[>]", legible(theme.accent, theme), theme.text),
+                        TodoStatus::InProgress => ("[>]", theme.working(), theme.text),
                         TodoStatus::Blocked => ("[!]", legible(theme.warn, theme), theme.text),
                         TodoStatus::Abandoned => ("[-]", theme.text_faint, theme.text_faint),
                         TodoStatus::Pending => ("[ ]", dim, dim),
@@ -1322,7 +1322,7 @@ pub(super) fn subagents_roster(
     let toggle = view.clone();
     let first_running = agents.iter().find(|a| !a.status.is_over());
     let lead_mark: AnyElement = if running_count > 0 {
-        widgets::spinner(12.0, theme.accent, "chat-subagents-roster-spin")
+        widgets::spinner(12.0, theme.working(), "chat-subagents-roster-spin")
     } else {
         widgets::dot(theme.ok, 6.0).into_any_element()
     };
@@ -1379,7 +1379,7 @@ pub(super) fn subagents_roster(
             .children(agents.iter().enumerate().map(|(ix, sub)| {
                 let is_running = !sub.status.is_over();
                 let status_dot: AnyElement = match sub.status {
-                    AgentStatus::Pending | AgentStatus::Running => widgets::dot(theme.accent, 6.0).into_any_element(),
+                    AgentStatus::Pending | AgentStatus::Running => widgets::dot(theme.working(), 6.0).into_any_element(),
                     AgentStatus::Completed => glyph(assets::CHECK, 11.0, theme.ok).into_any_element(),
                     AgentStatus::Failed => widgets::dot(theme.danger, 6.0).into_any_element(),
                     AgentStatus::Aborted => widgets::dot(theme.text_faint, 6.0).into_any_element(),

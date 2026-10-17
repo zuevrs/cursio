@@ -356,7 +356,7 @@ impl SettingsView {
         let ink = match mood {
             Mood::Calm => theme.text_dim,
             Mood::Good => theme.done,
-            Mood::Busy => theme.accent,
+            Mood::Busy => theme.working(),
             Mood::Warn => theme.waiting,
             Mood::Bad => theme.danger,
         };

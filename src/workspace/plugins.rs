@@ -956,7 +956,7 @@ impl Workspace {
         for (at, toast) in shown.iter().enumerate() {
             let id = toast.id;
             let ink = match toast.level {
-                Level::Info => theme.accent,
+                Level::Info => theme.text,
                 Level::Ok => theme.done,
                 Level::Warn => theme.waiting,
                 Level::Error => theme.danger,

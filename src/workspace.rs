@@ -977,7 +977,7 @@ impl Workspace {
             .into_any_element()];
         for (ix, choice) in pick.choices.iter().enumerate() {
             let ring = match choice.look {
-                rail::Look::Working => Some(theme.accent),
+                rail::Look::Working => Some(theme.working()),
                 rail::Look::Waiting => Some(theme.waiting),
                 rail::Look::Error => Some(theme.danger),
                 _ => None,

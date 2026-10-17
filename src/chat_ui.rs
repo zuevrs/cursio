@@ -4331,7 +4331,7 @@ impl ChatView {
             }
             let who = if log.who.is_empty() { "the agent" } else { &log.who };
             return Some(
-                pill.child(widgets::spinner(12.0, theme.accent, "chat-start"))
+                pill.child(widgets::spinner(12.0, theme.working(), "chat-start"))
                     .child(SharedString::from(format!("Starting {who}\u{2026}")))
                     .into_any_element(),
             );
@@ -4358,7 +4358,7 @@ impl ChatView {
             div().font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Working").into_any_element()
         };
         Some(
-            pill.child(widgets::dot_grid(12.0, theme.accent, "chat-working-spin"))
+            pill.child(widgets::dot_grid(12.0, theme.working(), "chat-working-spin"))
                 .child(label)
                 .when_some(verb, |this, (verb, rest)| {
                     let verb: AnyElement = if widgets::moves() {
@@ -5095,7 +5095,7 @@ fn starting_view(who: &str, theme: Theme) -> AnyElement {
                 .gap(px(S2))
                 .text_size(px(ROW))
                 .text_color(dim(theme))
-                .child(widgets::spinner(12.0, theme.accent, "chat-starting"))
+                .child(widgets::spinner(12.0, theme.working(), "chat-starting"))
                 .child(SharedString::from(format!("Starting {name}\u{2026}"))),
         )
         .into_any_element()
@@ -9776,7 +9776,7 @@ fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntity<ChatView>
             this.child(div().flex().flex_col().gap(px(S1)).px(px(S3)).pb(px(S3)).children(steps.iter().map(|step| {
                 let (mark, color): (AnyElement, _) = match step.status {
                     StepStatus::Done => (glyph(assets::CHECK, 12.0, theme.ok).into_any_element(), dim),
-                    StepStatus::Doing => (widgets::dot(theme.accent, 7.0).into_any_element(), theme.text),
+                    StepStatus::Doing => (widgets::dot(theme.working(), 7.0).into_any_element(), theme.text),
                     StepStatus::Pending => (div().size(px(7.0)).rounded_full().border_1().border_color(theme.text_faint).into_any_element(), dim),
                 };
                 div()

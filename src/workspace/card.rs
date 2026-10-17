@@ -674,7 +674,7 @@ pub(super) fn heading(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::
 /// The same with a dot before the words that says the group is live: it is lit while something is going on in it. It
 /// does not breathe: a window that is idle stays idle.
 fn heading_live(text: &'static str, live: bool, theme: Theme) -> gpui_kit::Div {
-    heading_with(Some(widgets::dot(if live { theme.accent } else { theme.text_faint }, 6.0)), text, theme)
+    heading_with(Some(widgets::dot(if live { theme.working() } else { theme.text_faint }, 6.0)), text, theme)
 }
 
 fn heading_with(lead: Option<gpui_kit::Div>, text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
@@ -2168,7 +2168,7 @@ impl Workspace {
         let agent = &line.agent;
         let pane = agent.key.1;
         let ring = match agent.look {
-            rail::Look::Working => Some(theme.accent),
+            rail::Look::Working => Some(theme.working()),
             rail::Look::Waiting => Some(theme.waiting),
             rail::Look::Error => Some(theme.danger),
             _ => None,
@@ -2184,7 +2184,7 @@ impl Workspace {
         let color = match agent.look {
             rail::Look::Waiting => theme.waiting,
             rail::Look::Error => theme.danger,
-            rail::Look::Working => theme.accent,
+            rail::Look::Working => theme.working(),
             _ => theme.text_faint,
         };
         // The tab it is in, when the user named it: that name is what the session is called. Otherwise it is called by what it is
