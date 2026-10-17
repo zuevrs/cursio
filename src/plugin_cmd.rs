@@ -29,6 +29,8 @@ usage: cursio plugin list [--json]
            build a plugin in a scrubbed environment and print compiler diagnostics
        cursio plugin dev ID
            watch src/, Cargo.toml and plugin.toml, rebuild on change and reload when on
+       cursio plugin install SOURCE [--ref REF] [--build]
+           install a plugin from a git URL, owner/repo, folder, or catalog name (always OFF)
        cursio plugin --skill
            print the plugin authoring guide for coding agents
        cursio plugin run ID NAME [ARGS...] [--json]
@@ -56,6 +58,7 @@ pub const SUBCOMMANDS: &[(&str, Subcommand)] = &[
     ("build", build_plugin),
     ("dev", dev_plugin),
     ("run", run),
+    ("install", install_plugin_cmd),
 ];
 
 pub fn command(args: &[String]) -> i32 {
@@ -650,6 +653,29 @@ fn run(rest: &[String]) -> Result<i32, String> {
     }
 }
 
+fn install_plugin_cmd(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &["--build"], &["--ref"])?;
+    let [source] = args.words.as_slice() else {
+        return Err(
+            "which plugin? `cursio plugin install SOURCE [--ref REF] [--build]`".to_string(),
+        );
+    };
+    let from_pane = control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some();
+    let (cfg, _) = Config::load();
+    let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, from_pane);
+    let outcome = crate::plugin_install::install_plugin(
+        source,
+        args.option(&["--ref"]),
+        args.flag(&["--build"]),
+        &opts,
+    )?;
+    print!("{}", outcome.summary_text);
+    if let Ok(mut line) = Line::open(false) {
+        let _ = line.call(&Request::PluginList);
+    }
+    Ok(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -663,7 +689,9 @@ mod tests {
         let names: Vec<&str> = SUBCOMMANDS.iter().map(|(n, _)| *n).collect();
         assert_eq!(
             names,
-            vec!["list", "enable", "disable", "reload", "logs", "doctor", "new", "build", "dev", "run"]
+            vec![
+                "list", "enable", "disable", "reload", "logs", "doctor", "new", "build", "dev", "run", "install"
+            ]
         );
 
         let (id, cmd, args, json_flag) = parse_run_args(&[
@@ -728,6 +756,9 @@ mod tests {
             ignored_note: None,
             pid: Some(1234),
             failures: 0,
+            source: None,
+            behind: false,
+            rolled_back: None,
         }];
         let json_str = format_list_json(&sample).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&json_str).unwrap();

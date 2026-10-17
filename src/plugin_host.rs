@@ -1087,6 +1087,17 @@ pub struct PluginSlot {
     pub panels: BTreeMap<String, PanelFlow>,
     /// `rpc_id -> (token, deadline)` of the `fence` requests that wait for this plugin's answer.
     pub fences: BTreeMap<u64, (u64, Instant)>,
+    pub source_info: Option<PluginSource>,
+    pub update_watch: Option<UpdateWatch>,
+}
+
+/// Active 20-second post-update health watch on a restarted plugin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpdateWatch {
+    pub target_rev: String,
+    pub started_at: Instant,
+    pub deadline: Instant,
+    pub init_answered: bool,
 }
 
 impl PluginSlot {
@@ -1130,6 +1141,8 @@ impl PluginSlot {
             clashing_tools: HashSet::new(),
             panels: BTreeMap::new(),
             fences: BTreeMap::new(),
+            source_info: None,
+            update_watch: None,
         }
     }
 
@@ -1290,6 +1303,9 @@ impl PluginSlot {
                     ignored_note: m.ignored_note(),
                     pid: self.pid,
                     failures: self.failure_times.len() as u32,
+                    source: self.source_info.as_ref().map(PluginSource::summary_label),
+                    behind: self.source_info.as_ref().is_some_and(|s| s.behind),
+                    rolled_back: self.source_info.as_ref().and_then(|s| s.rolled_back.clone()),
                 }
             }
             Err(reason) => PluginSummary {
@@ -1311,6 +1327,9 @@ impl PluginSlot {
                 ignored_note: None,
                 pid: None,
                 failures: self.failure_times.len() as u32,
+                source: self.source_info.as_ref().map(PluginSource::summary_label),
+                behind: self.source_info.as_ref().is_some_and(|s| s.behind),
+                rolled_back: self.source_info.as_ref().and_then(|s| s.rolled_back.clone()),
             },
         }
     }
@@ -1381,6 +1400,7 @@ impl Engine {
                 &slot.dir,
                 slot.manifest.as_ref().ok(),
             );
+            slot.source_info = read_source_record(&self.data_dir, &id);
 
             if let Err(reason) = &slot.manifest {
                 let reason = reason.clone();
@@ -1660,6 +1680,7 @@ impl Engine {
             &slot.dir,
             slot.manifest.as_ref().ok(),
         );
+        slot.source_info = read_source_record(&self.data_dir, id);
 
         let mut effects = Vec::new();
         if let Err(reason) = &slot.manifest {
@@ -3798,6 +3819,40 @@ fn apply_effects(
             now,
         );
     }
+}
+
+/// Path to `<data_dir>/plugins/<id>/source.json`.
+pub fn source_record_path(data_dir: &Path, id: &str) -> PathBuf {
+    plugin_data_dir(data_dir, id).join("source.json")
+}
+
+/// Reads `<data_dir>/plugins/<id>/source.json` if present and valid.
+pub fn read_source_record(data_dir: &Path, id: &str) -> Option<PluginSource> {
+    let raw = std::fs::read_to_string(source_record_path(data_dir, id)).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+/// Atomically writes `<data_dir>/plugins/<id>/source.json`.
+pub fn write_source_record(data_dir: &Path, id: &str, record: &PluginSource) -> Result<(), String> {
+    let path = source_record_path(data_dir, id);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    }
+    let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
+    let body = serde_json::to_string_pretty(record).map_err(|e| format!("encode source.json: {e}"))?;
+    std::fs::write(&tmp, format!("{body}\n")).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("rename {}: {e}", path.display()))
+}
+
+/// Clears the `rolled_back` notice in `<data_dir>/plugins/<id>/source.json`.
+pub fn clear_rolled_back(data_dir: &Path, id: &str) -> Result<(), String> {
+    let Some(mut record) = read_source_record(data_dir, id) else {
+        return Ok(());
+    };
+    if record.rolled_back.take().is_some() {
+        write_source_record(data_dir, id, &record)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
