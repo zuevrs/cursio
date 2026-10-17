@@ -3,8 +3,12 @@
 //! takes from the last line of the words, and whether the corner is there for good. (A conversation that is taken back lets go of the
 //! boxes that were opened, as it does of every disclosure: the list takes it for one that began again, see `ChatView::sync`.)
 
-use super::{PROSE, PROSE_LINE, S4, STRIP};
+use super::{PROSE, PROSE_LINE, READABLE, S4, STRIP, dim};
 use crate::chat::Item;
+use crate::design::{self, Tone};
+use crate::scale::px;
+use crate::theme::{SELECTED_STEP, Theme, contrast, mix, over};
+use gpui_kit::{BoxShadow, Hsla, point};
 
 /// How many lines of his words the box shows while it is cut: three and a half, as Cursor's does. The half line, faded into the box,
 /// is what says that there is more.
@@ -77,6 +81,90 @@ pub(super) fn key(ix: usize) -> String {
 pub(super) fn begins_last_turn(items: &[Item], ix: usize) -> bool {
     items.iter().rposition(|item| matches!(item, Item::User { queued: false, .. })) == Some(ix)
         && items[ix + 1..].iter().any(|item| matches!(item, Item::Footer { .. }))
+}
+
+// ---- the tone of the box --------------------------------------------------------------------------------------------------------
+
+/// How plainly his box must stand out from the pane, as the web counts contrast: a step of tone that is seen at a glance and not found
+/// by looking for it. The lit step of 10 per cent that the box had was 1.28 to 1 of the pane in the darkest scheme and 1.20 to 1.23 in
+/// the light ones, which is where his words were seen to merge with the pane; 1.27 is where the dark ones already were, so that only the
+/// light ones move (see `step`).
+pub(super) const TOLD: f32 = 1.27;
+
+/// How much more than at rest the box is lit while the pointer is on one that can be edited, and the buttons of its corner when they are
+/// pointed at: the step that `design` puts between one state and the next (`PRESSED_STEP` less `SELECTED_STEP`).
+const POINTED: f32 = 0.05;
+
+/// The most that the box is lit: past it a light box would be a grey slab and not a step.
+const MOST_STEP: f32 = 0.18;
+
+/// How strong the edge of a box in glass is: a tenth of the text's colour, a hairline just inside the box.
+const EDGE: f32 = 0.10;
+
+/// The colour of the pane that the box lies on, the terminal's own in every scheme.
+fn pane_of(theme: &Theme) -> Hsla {
+    crate::theme::to_hsla(theme.term.bg)
+}
+
+/// The tone that the box is a step of: the raised tone, solid (a window that is see-through lets the desktop through the pane, and the
+/// box lets none through).
+fn base_of(theme: &Theme) -> Hsla {
+    Hsla { a: 1.0, ..design::fill(theme, Tone::Raised) }
+}
+
+/// How far towards the text the box is lit from the pane: the step that every card has (`SELECTED_STEP`) where that tells the box from the
+/// pane (`TOLD`), and the least more that does where it does not (the light schemes, whose text is a dark colour on a pale ground and
+/// whose steps are the smaller for it), no more than `MOST_STEP`. Over glass the pane is see-through, so that no step of tone is the same on
+/// every desktop: there the step stays what it was and the box has an edge (`edge`).
+pub(super) fn step(theme: &Theme) -> f32 {
+    if theme.glass {
+        return SELECTED_STEP;
+    }
+    let (pane, base) = (pane_of(theme), base_of(theme));
+    (0..)
+        .map(|n| SELECTED_STEP + n as f32 * 0.01)
+        .take_while(|step| *step <= MOST_STEP)
+        .find(|step| contrast(mix(base, theme.text, *step), pane) >= TOLD)
+        .unwrap_or(MOST_STEP)
+}
+
+/// What the box is filled with.
+pub(super) fn ground(theme: &Theme) -> Hsla {
+    mix(base_of(theme), theme.text, step(theme))
+}
+
+/// What the box is filled with while the pointer is on one that can be edited, and what a button in its corner is lit with.
+pub(super) fn pointed(theme: &Theme) -> Hsla {
+    mix(base_of(theme), theme.text, step(theme) + POINTED)
+}
+
+/// The edge that a box has in a window that is see-through, where a step of tone alone is lost on some desktops: a colour for a
+/// hairline just inside the box (`edge_shadow`), or nothing.
+pub(super) fn edge(theme: &Theme) -> Option<Hsla> {
+    theme.glass.then(|| Hsla { a: EDGE, ..theme.text })
+}
+
+/// The edge as a shadow that lies inside the box, a point wide, and takes no room: none where the box has no edge.
+pub(super) fn edge_shadow(theme: &Theme) -> Vec<BoxShadow> {
+    edge(theme)
+        .map(|color| BoxShadow { color, offset: point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(1.0), inset: true })
+        .into_iter()
+        .collect()
+}
+
+/// The colours that the fade of a cut box runs between: the box's own tone, clear and whole, so that it ends where the box goes on.
+pub(super) fn fade(theme: &Theme) -> (Hsla, Hsla) {
+    let ground = ground(theme);
+    (design::fade(ground, 0.0), ground)
+}
+
+/// The theme that the corner of the box is set in: its quiet words are moved towards the text as far as they must be to read on the box,
+/// which is darker than the pane in a light scheme.
+pub(super) fn corner_theme(theme: Theme) -> Theme {
+    let ground = ground(&theme);
+    let quiet = dim(theme);
+    let ink = (0..=10).map(|n| mix(quiet, theme.text, n as f32 / 10.0)).find(|ink| contrast(over(*ink, ground), ground) >= READABLE).unwrap_or(theme.text);
+    Theme { text_dim: ink, ..theme }
 }
 
 #[cfg(test)]
@@ -184,5 +272,157 @@ mod tests {
     fn the_key_of_an_open_box_is_by_the_place_of_its_message() {
         assert_eq!(key(12), "user-12");
         assert_ne!(key(1), key(11));
+    }
+
+    use crate::theme::schemes;
+    use gpui_kit::{black, white};
+
+    fn hex(color: Hsla) -> String {
+        let rgb = color.to_rgb();
+        let part = |value: f32| (value * 255.0).round().clamp(0.0, 255.0) as u8;
+        format!("{:02x}{:02x}{:02x}", part(rgb.r), part(rgb.g), part(rgb.b))
+    }
+
+    /// Every look that there is: each of the schemes as it is and in a window that is see-through.
+    fn looks() -> Vec<(String, Theme)> {
+        schemes::all()
+            .iter()
+            .flat_map(|scheme| {
+                let theme = Theme::from_scheme(scheme);
+                [(scheme.name.to_string(), theme), (format!("{} (glass)", scheme.name), theme.glassy())]
+            })
+            .collect()
+    }
+
+    /// The desktops that a see-through pane may lie over: black, a middle grey, white.
+    fn desktops() -> [Hsla; 3] {
+        [black(), mix(black(), white(), 0.5), white()]
+    }
+
+    fn pane_of(theme: &Theme) -> Hsla {
+        crate::theme::to_hsla(theme.term.bg)
+    }
+
+    #[test]
+    fn his_box_is_told_from_the_pane_by_its_tone_in_every_scheme() {
+        for (name, theme) in looks().iter().filter(|(_, theme)| !theme.glass) {
+            let seen = contrast(ground(theme), pane_of(theme));
+            assert!(seen >= TOLD, "{name}: the box is {seen:.3} to 1 of the pane, under {TOLD}");
+            assert!(contrast(ground(theme), pane_of(theme)) < 1.6, "{name}: a step, and no slab: {seen:.3}");
+        }
+    }
+
+    #[test]
+    fn a_scheme_whose_box_was_clear_already_keeps_the_box_it_had() {
+        for (name, theme) in looks().iter().filter(|(_, theme)| !theme.glass) {
+            let before = design::selected(theme, Tone::Raised);
+            if contrast(before, pane_of(theme)) >= TOLD {
+                assert_eq!(ground(theme), before, "{name}: nothing is changed where nothing was wrong");
+            }
+        }
+    }
+
+    #[test]
+    fn in_a_window_that_is_see_through_the_box_or_its_edge_is_told_on_every_desktop() {
+        for (name, theme) in looks().iter().filter(|(_, theme)| theme.glass) {
+            for desktop in desktops() {
+                let pane = over(theme.card, desktop);
+                let tone = contrast(ground(theme), pane);
+                let edge = edge(theme).map(|edge| contrast(over(edge, ground(theme)), pane)).unwrap_or(1.0);
+                assert!(tone.max(edge) >= GLASS_TOLD, "{name}: over {} the tone is {tone:.3} and the edge {edge:.3}, under {GLASS_TOLD}", hex(desktop));
+            }
+        }
+    }
+
+    /// The least that the box or its edge is told by over a see-through pane, whatever is behind the window.
+    const GLASS_TOLD: f32 = 1.10;
+
+    #[test]
+    fn the_edge_is_a_calm_hairline_of_the_text_in_glass_only() {
+        for (name, theme) in looks() {
+            match edge(&theme) {
+                Some(edge) => {
+                    assert!(theme.glass, "{name}: a window that is not see-through needs no edge");
+                    assert!(edge.a > 0.0 && edge.a <= 0.14, "{name}: calm, and no frame: {}", edge.a);
+                    assert_eq!((edge.h, edge.s, edge.l), (theme.text.h, theme.text.s, theme.text.l), "{name}: the colour of the text, no accent");
+                }
+                None => assert!(!theme.glass, "{name}: glass has its edge"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_box_that_is_pointed_at_is_lit_past_its_rest_in_every_look() {
+        for (name, theme) in looks() {
+            let seen = contrast(pointed(&theme), ground(&theme));
+            assert!(seen >= 1.04, "{name}: pointed at it is {seen:.3} to 1 of what it was");
+        }
+    }
+
+    #[test]
+    fn the_fade_of_a_cut_box_ends_in_the_tone_of_the_box_and_starts_clear() {
+        for (name, theme) in looks() {
+            let (from, to) = fade(&theme);
+            assert_eq!(to, ground(&theme), "{name}: it ends in the box's own tone");
+            assert_eq!((from.h, from.s, from.l, from.a), (to.h, to.s, to.l, 0.0), "{name}: it starts as the same tone, clear");
+        }
+    }
+
+    #[test]
+    fn the_quiet_words_of_the_corner_read_on_the_box_in_every_look() {
+        for (name, theme) in looks() {
+            let seen = contrast(over(super::super::dim(corner_theme(theme)), ground(&theme)), ground(&theme));
+            assert!(seen >= super::super::READABLE, "{name}: the words of the corner are {seen:.2} to 1 of the box");
+        }
+    }
+
+    /// The numbers of the report, one line for each look: `cargo test --release --features offscreen table_of_the_box -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "prints the table of the contrast of the box for the report"]
+    fn table_of_the_box_in_every_look() {
+        fn lab(color: Hsla) -> [f32; 3] {
+            let rgb = color.to_rgb();
+            let line = |part: f32| if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) };
+            let (r, g, b) = (line(rgb.r), line(rgb.g), line(rgb.b));
+            let (x, y, z) = ((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047, 0.2126 * r + 0.7152 * g + 0.0722 * b, (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+            let f = |t: f32| if t > 0.008856 { t.cbrt() } else { 7.787 * t + 16.0 / 116.0 };
+            [116.0 * f(y) - 16.0, 500.0 * (f(x) - f(y)), 200.0 * (f(y) - f(z))]
+        }
+        fn delta_e(a: Hsla, b: Hsla) -> f32 {
+            let (a, b) = (lab(a), lab(b));
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+        }
+        for (name, theme) in looks() {
+            let (before, after) = (design::selected(&theme, Tone::Raised), ground(&theme));
+            if theme.glass {
+                for (what, desktop) in ["black", "grey", "white"].into_iter().zip(desktops()) {
+                    let pane = over(theme.card, desktop);
+                    let ring = edge(&theme).map(|edge| over(edge, after));
+                    println!(
+                        "{name:<30} on {what:<5} pane {} box {} old {:.3} new {:.3} dE {:.1} edge {}",
+                        hex(pane),
+                        hex(after),
+                        contrast(before, pane),
+                        contrast(after, pane),
+                        delta_e(after, pane),
+                        ring.map(|ring| format!("{:.3} dE {:.1}", contrast(ring, pane), delta_e(ring, pane))).unwrap_or_else(|| "none".into())
+                    );
+                }
+            } else {
+                let pane = pane_of(&theme);
+                println!(
+                    "{name:<30} pane {} box {} -> {} step {:.2} -> {:.2}  old {:.3} new {:.3} dE {:.1} -> {:.1}",
+                    hex(pane),
+                    hex(before),
+                    hex(after),
+                    SELECTED_STEP,
+                    step(&theme),
+                    contrast(before, pane),
+                    contrast(after, pane),
+                    delta_e(before, pane),
+                    delta_e(after, pane)
+                );
+            }
+        }
     }
 }

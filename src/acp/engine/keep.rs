@@ -96,7 +96,7 @@ impl Engine {
             Some(Ok(Some(start))) => self.keeping.open = Some(Open { scope, root, limits, start }),
             // A project that said it was too big a moment ago is not looked at again, and says nothing more; one that is too slow is lost.
             Some(Ok(None)) | None => {}
-            Some(Err(error)) => self.keep_failed(&root, &error, out),
+            Some(Err(error)) => self.keep_failed(&error, false, out),
         }
     }
 
@@ -121,22 +121,55 @@ impl Engine {
                 let root = root.to_string_lossy().into_owned();
                 self.window(out, chat::Event::Checkpoint { turn, scope, root, files });
             }
-            Some(Err(error)) => self.keep_failed(&root, &error, out),
+            // The start of this turn was kept and its end could not be: that is the one case where something is lost, the way back.
+            Some(Err(error)) => self.keep_failed(&error, true, out),
             _ => {}
         }
     }
 
-    /// What went wrong with a checkpoint is no error of the turn: the chat says once, quietly, that they are off here, and why.
-    fn keep_failed(&mut self, root: &Path, error: &checkpoint::Error, out: &mut Vec<Out>) {
+    /// What went wrong with a checkpoint is no error of the turn: the chat says once, quietly, that undo is not there, why, and what to do. It
+    /// is a note like the others unless something was lost (`off_note`).
+    fn keep_failed(&mut self, error: &checkpoint::Error, lost: bool, out: &mut Vec<Out>) {
         if std::mem::replace(&mut self.keeping.said_off, true) {
             return;
         }
-        // What a project that is too big says is kept where the checkpoints are, in the words that do not change from turn to turn.
-        let why = match error {
-            checkpoint::Error::TooBig { .. } => checkpoint::why_off(root).unwrap_or_else(|| error.to_string()),
-            other => other.to_string(),
-        };
-        self.window(out, chat::Event::Note { text: format!("Checkpoints are off here: {why}"), bad: false });
+        let (text, bad) = off_note(error, lost);
+        self.window(out, chat::Event::Note { text, bad });
+    }
+}
+
+/// What a chat says when checkpoints cannot be made, and whether it is an error. Plain words of why, and of what a person can do about
+/// it where there is something: backticks make a name or a command code in the note (`git init`). Said once for a chat, and quietly,
+/// because nothing was lost: the files are as the agent left them and the turn went on. Only a turn whose start was kept and whose end
+/// could not be has lost something, its way back (`lost`), and that is said as a failure.
+///
+/// The reasons are those of `checkpoint::Error`; `NotARepo` carries its reason as words, which are told apart by what they say.
+pub(super) fn off_note(error: &checkpoint::Error, lost: bool) -> (String, bool) {
+    use checkpoint::Error;
+    let why = match error {
+        Error::NoGit => "git is not installed on this computer. Install git to turn it on.".to_string(),
+        Error::NotARepo(said) if said.contains("bare repository") => "this is a bare git repository, which has no files to keep.".to_string(),
+        Error::NotARepo(said) if said.ends_with("is not in a git repository") => {
+            "this folder is not a git repository. Run `git init` in it to turn it on.".to_string()
+        }
+        Error::NotARepo(said) => format!("{}.", said.trim_end_matches('.')),
+        // `what` is the limit that was passed, as `more than 50000 files` or `more than 2.0 GiB of files`: which of the two it is says which
+        // key of the config file raises it.
+        Error::TooBig { what, .. } => {
+            let (key, much) = if what.ends_with(" of files") { ("checkpoints_max_mib", "much") } else { ("checkpoints_max_files", "many") };
+            format!("this folder has {what}, which is too {much} to keep. To allow more, set `{key}` in the config file.")
+        }
+        Error::BadName(_) => "the name of this chat cannot be used to keep its files.".to_string(),
+        Error::Missing(what) => format!("{}.", what.trim_end_matches('.')),
+        Error::Git(said) => {
+            let first = said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("it said nothing");
+            format!("git said: {}.", first.trim_end_matches('.').chars().take(160).collect::<String>())
+        }
+    };
+    if lost {
+        (format!("The turn that just ended cannot be undone: {why}"), true)
+    } else {
+        (format!("Undo is not available here: {why}"), false)
     }
 }
 
@@ -207,5 +240,62 @@ mod tests {
         handle.join().unwrap();
         assert!(checkpoint::list(&dir, scope).unwrap().is_empty(), "the late start checkpoint ref was cleaned up");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every reason that `checkpoint` has, as the project says it: what the folder is and what to do, in plain words.
+    fn reasons() -> Vec<checkpoint::Error> {
+        use checkpoint::Error;
+        vec![
+            Error::NoGit,
+            Error::NotARepo("/work/a is not in a git repository".into()),
+            Error::NotARepo("a bare repository has no files to keep a checkpoint of".into()),
+            Error::NotARepo("/work/gone is not a folder".into()),
+            Error::TooBig { what: "more than 50000 files".into(), files: 60_000, bytes: 0 },
+            Error::TooBig { what: "more than 2.0 GiB of files".into(), files: 900, bytes: 3 << 30 },
+            Error::BadName("a b".into()),
+            Error::Missing("no such checkpoint".into()),
+            Error::Git("fatal: unable to read tree\nsecond line".into()),
+        ]
+    }
+
+    #[test]
+    fn a_chat_that_cannot_keep_checkpoints_says_in_plain_words_why_and_what_to_do() {
+        let said = |error: checkpoint::Error| off_note(&error, false).0;
+        let all = reasons();
+        assert_eq!(said(all[0].clone()), "Undo is not available here: git is not installed on this computer. Install git to turn it on.");
+        assert_eq!(said(all[1].clone()), "Undo is not available here: this folder is not a git repository. Run `git init` in it to turn it on.");
+        assert_eq!(said(all[2].clone()), "Undo is not available here: this is a bare git repository, which has no files to keep.");
+        assert_eq!(said(all[3].clone()), "Undo is not available here: /work/gone is not a folder.");
+        assert_eq!(
+            said(all[4].clone()),
+            "Undo is not available here: this folder has more than 50000 files, which is too many to keep. To allow more, set `checkpoints_max_files` in the config file."
+        );
+        assert_eq!(
+            said(all[5].clone()),
+            "Undo is not available here: this folder has more than 2.0 GiB of files, which is too much to keep. To allow more, set `checkpoints_max_mib` in the config file."
+        );
+        assert_eq!(said(all[6].clone()), "Undo is not available here: the name of this chat cannot be used to keep its files.");
+        assert_eq!(said(all[7].clone()), "Undo is not available here: no such checkpoint.");
+        assert_eq!(said(all[8].clone()), "Undo is not available here: git said: fatal: unable to read tree.");
+    }
+
+    #[test]
+    fn no_reason_is_said_in_the_old_words_and_each_is_a_sentence_that_a_person_can_read() {
+        for error in reasons() {
+            let (text, bad) = off_note(&error, false);
+            assert!(!text.contains("Checkpoints are off"), "{text}");
+            assert!(text.starts_with("Undo is not available here: ") && text.ends_with('.'), "{text}");
+            assert!(!bad, "{error:?} lost nothing: {text}");
+            assert!(!text.contains('\n') && text.chars().count() < 220, "one short line: {text}");
+        }
+    }
+
+    #[test]
+    fn it_is_an_error_only_where_something_was_lost_and_then_it_says_so() {
+        for error in reasons() {
+            let (text, bad) = off_note(&error, true);
+            assert!(bad, "the end of a turn that was begun is the way back that is lost: {text}");
+            assert!(text.starts_with("The turn that just ended cannot be undone: "), "{text}");
+        }
     }
 }

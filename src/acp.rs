@@ -50,6 +50,7 @@ use crate::hooks::Told;
 use crate::ttyio::{self, Choice, Decoder, Edit, Key, Line, Picked};
 use crate::wire::AgentState;
 
+pub use self::child::{Stage, stage_of};
 pub use self::cli::command;
 pub use self::dialect::subagent_args_of;
 #[cfg(test)]

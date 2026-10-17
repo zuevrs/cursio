@@ -69,6 +69,7 @@ mod handoff_bar;
 mod mermaid;
 mod model_search;
 mod motion;
+mod notes;
 mod rich;
 mod selection;
 mod slots;
@@ -6628,7 +6629,7 @@ const CORNER_BOTTOM: f32 = S2 - (STRIP - PROSE * PROSE_LINE) / 2.0;
 /// the tone it takes while it is pointed at is the one more step (`design::pressed`) that the arrow of the sticky card takes. It is a
 /// stop of the keyboard: the corner is shown when the keyboard is among its buttons.
 fn corner_button(id: (&'static str, usize), icon: &'static str, theme: Theme, cx: &App) -> Button {
-    let pointed = design::pressed(&theme, Tone::Raised);
+    let pointed = user_box::pointed(&theme);
     let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(dim(theme)).hover(pointed).active(pointed);
     Button::new(id)
         .icon(Icon::empty().path(icon))
@@ -6648,7 +6649,9 @@ fn corner_button(id: (&'static str, usize), icon: &'static str, theme: Theme, cx
 /// over (`StripFacts::for_good`). No frame and no fill but the tone that a button takes while it is pointed at. A press on a button is its
 /// own: it does not open or cut the box under it.
 fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> gpui_kit::Stateful<Div> {
-    let pointed = design::pressed(&theme, Tone::Raised);
+    // The corner is on the box, which is a lit step of its own in every scheme: its quiet words and the tone of a lit button follow it.
+    let theme = user_box::corner_theme(theme);
+    let pointed = user_box::pointed(&theme);
     let buttons = facts.actions.iter().copied().enumerate().map(|(n, action)| {
         let (name, label, about) = (action.name(), action.label(), action.about());
         let on = view.clone();
@@ -7057,13 +7060,7 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             Item::Plan(steps) => plan_row(steps, ix, theme, view, cx),
             Item::Ask(ask) => ask_dock::row(ask, ix, theme, view, cx),
             Item::Footer { how, words, secs } => footer_row(ix, *how, words, *secs, theme, mono, view, cx),
-            Item::Note { text, bad } => div()
-                .w_full()
-                .font_family(mono.clone())
-                .text_size(px(META))
-                .text_color(if *bad { red(theme) } else { dim(theme) })
-                .child(SharedString::from(text.clone()))
-                .into_any_element(),
+            Item::Note { text, bad } => notes::row(ix, text, *bad, theme),
             Item::Checkpoint { turn, scope, root, files } => {
                 // The line at the end of a turn that changed files has the way back (`Undo All`, through this very checkpoint): a second
                 // line with another one would say it twice, so this one has no height (the item is still there for the line to use).
@@ -8728,8 +8725,11 @@ fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, 
     let (in_card, under) = if has_words { (corner, None) } else { (None, corner) };
     let cut = has_words && user_box::user_fold(text);
     let shut = cut && !view.read_with(cx, |this, _| this.is_open(&user_box::key(ix), false)).unwrap_or(false);
-    // One lit step over the pane, and no frame.
-    let ground = card_ground(theme);
+    // A lit step over the pane that is told from it in every scheme (`user_box::ground`), and no frame: in a window that is see-through the box
+    // has a hairline just inside its edge, in the colour of the text, and takes no room for it.
+    let ground = user_box::ground(&theme);
+    let (fade_from, fade_to) = user_box::fade(&theme);
+    let pointed = user_box::pointed(&theme);
     let card = has_words.then(|| {
         let words = if in_card.is_some() { user_box::with_corner_room(text) } else { text.to_string() };
         let spoken = div()
@@ -8743,8 +8743,8 @@ fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, 
         // The words that run on past the cut are not cut off at its edge but let go of: they fade into the card's own tone.
         let fade = div().absolute().left_0().right_0().bottom(px(S2)).h(px(user_box::FADE)).bg(gpui_kit::linear_gradient(
             180.0,
-            gpui_kit::linear_color_stop(design::fade(ground, 0.0), 0.0),
-            gpui_kit::linear_color_stop(ground, 1.0),
+            gpui_kit::linear_color_stop(fade_from, 0.0),
+            gpui_kit::linear_color_stop(fade_to, 1.0),
         ));
         let card = div()
             .id(("msg-user", ix))
@@ -8754,6 +8754,7 @@ fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, 
             .py(px(S2))
             .rounded(px(design::R_CONTROL))
             .bg(ground)
+            .shadow(user_box::edge_shadow(&theme))
             .child(spoken)
             .when(shut, |this| this.child(fade))
             .children(in_card.map(|corner| div().absolute().right(px(CORNER_RIGHT)).bottom(px(CORNER_BOTTOM)).child(corner)));
@@ -8763,7 +8764,7 @@ fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, 
             let on = view.clone();
             let pressed = card
                 .cursor_text()
-                .hover(move |style| style.bg(design::pressed(&theme, Tone::Raised)))
+                .hover(move |style| style.bg(pointed))
                 .on_click(move |event: &ClickEvent, window, cx| {
                     let (down, up) = press_and_release(event);
                     let selected = gpui_kit::base::TextSelection::has_selection(window, cx);
@@ -8907,7 +8908,8 @@ fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, Vec<String>
         .gap(px(S2))
         .rounded(px(design::R_CONTROL))
         // The box has the tone that his message has, and no frame: the ring is drawn only while the keyboard is in its words.
-        .bg(card_ground(theme))
+        .bg(user_box::ground(&theme))
+        .shadow(user_box::edge_shadow(&theme))
         .when(keyed, move |this| this.shadow(design::focus_ring(&theme)))
         // Escape closes the box and stops there: it is not the stop of the agent.
         .capture_action(move |_: &Escape, window, cx| {

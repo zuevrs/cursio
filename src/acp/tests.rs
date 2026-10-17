@@ -4311,7 +4311,7 @@ fn a_chat_in_a_folder_that_cannot_keep_checkpoints_says_so_once_and_quietly_and_
         assert_eq!(talk.sent_methods().last().map(String::as_str), Some("session/prompt"));
         prompt_ends(&mut talk);
         let told = talk.heard();
-        notes += told.iter().filter(|event| matches!(event, chat::Event::Note { text, bad: false } if text.starts_with("Checkpoints are off here: "))).count();
+        notes += told.iter().filter(|event| matches!(event, chat::Event::Note { text, bad: false } if text.starts_with("Undo is not available here: "))).count();
         assert!(!told.iter().any(|event| matches!(event, chat::Event::Checkpoint { .. } | chat::Event::Note { bad: true, .. })), "{told:?}");
     }
     // (Where the temp folder is inside a repository after all, the checkpoints were made and nothing was said.)

@@ -87,6 +87,30 @@ fn title_task_agent(title: &str) -> Option<String> {
     (!agent.is_empty()).then(|| cut(agent, 40))
 }
 
+/// Where a child agent is in its life, as Codex's adapter words it for a client that has no sessions of subagents of its own: one
+/// activity of the child for each of these, titled `Start subagent NAME`, `Interact with subagent NAME`, `Interrupt subagent NAME`
+/// and `Complete subagent NAME` (NAME is the last word of the child's path), with the child's thread and path as its input and no
+/// word of what it was sent to do: that is in the input of the `spawnAgent` call that began it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    Started,
+    Interacted,
+    Interrupted,
+    Completed,
+}
+
+/// The stage and the name of the child that a title of Codex's adapter tells of, when it is one.
+pub fn stage_of(title: &str) -> Option<(Stage, &str)> {
+    const WORDS: [(&str, Stage); 4] = [
+        ("Start subagent ", Stage::Started),
+        ("Interact with subagent ", Stage::Interacted),
+        ("Interrupt subagent ", Stage::Interrupted),
+        ("Complete subagent ", Stage::Completed),
+    ];
+    let title = title.trim();
+    WORDS.iter().find_map(|(prefix, stage)| title.strip_prefix(prefix).map(|name| (*stage, name.trim()))).filter(|(_, name)| !name.is_empty())
+}
+
 /// What kind of child agent a call starts, when it starts one: the `subagent_type` that Claude Code and OpenCode say, or the `agent` of
 /// omp, or nothing (an empty word) where the call is a child's but its kind is not said. `None` for any other call. It is a child when its
 /// tool is called `Task`, `Agent` or `task`, or its input is shaped like one: a `subagent_type`, or a batch of tasks with assignments.
@@ -105,14 +129,9 @@ pub(super) fn agent_of(name: Option<&str>, title: &str, input: Option<&Value>) -
     if let Some(kind) = title_task_agent(title) {
         return Some(said("agent").unwrap_or(kind));
     }
-    if let Some(rest) = title
-        .trim()
-        .strip_prefix("Start subagent ")
-        .or_else(|| title.trim().strip_prefix("Complete subagent "))
-        .map(str::trim)
-        .filter(|rest| !rest.is_empty())
-    {
-        return Some(cut(rest, 40));
+    // What Codex's adapter says of a child in its life names the child, whichever stage it is (`stage_of`).
+    if let Some((_, name)) = stage_of(title) {
+        return Some(cut(name, 40));
     }
     let named = name.is_some_and(is_child_tool) || (name.is_none() && is_child_tool(title.trim()));
     // A tool of that name that was given a task to do (a `prompt`, a `description`) starts a child; one that was given nothing yet may be
@@ -440,5 +459,60 @@ mod tests {
             libc::kill(descendant, libc::SIGKILL);
         }
         assert!(!alive, "backgrounded descendant in process group must be terminated");
+    }
+
+    /// What Codex's adapter says of a child, as `CollabAgentReporter` and `SubagentActivityReporter` of codex-acp word it: the tool of a
+    /// `collabAgentToolCall` is the title and the prompt is in the input; an activity of a child is titled by what it did, names the child
+    /// by the last word of its path, and says nothing of what it was sent to do (that is in the input of the call that began it).
+    #[test]
+    fn what_codex_says_of_a_child_in_its_life_is_read_by_the_words_of_the_adapter() {
+        assert_eq!(stage_of("Start subagent codex"), Some((Stage::Started, "codex")));
+        assert_eq!(stage_of("Interact with subagent explorer-2"), Some((Stage::Interacted, "explorer-2")));
+        assert_eq!(stage_of("Interrupt subagent reviewer"), Some((Stage::Interrupted, "reviewer")));
+        assert_eq!(stage_of("  Complete subagent codex "), Some((Stage::Completed, "codex")));
+        // Not a stage: no name, another tool, a title that only has some of the words.
+        for title in ["Complete subagent", "Complete subagent ", "Complete the subagent", "spawnAgent", "Delegate to a subagent", "Start subagents now", ""] {
+            assert_eq!(stage_of(title), None, "{title:?}");
+        }
+    }
+
+    #[test]
+    fn all_four_stages_of_a_child_name_the_child_and_are_calls_of_a_child() {
+        let input = json!({"agentThreadId": "th-1", "agentPath": "root/codex", "activityKind": "x"});
+        for title in ["Start subagent codex", "Interact with subagent codex", "Interrupt subagent codex", "Complete subagent codex"] {
+            assert_eq!(agent_of(None, title, Some(&input)).as_deref(), Some("codex"), "{title}");
+            assert_eq!(dialect::canonical_kind(Some("other"), None, title, Some(&input)), KIND, "{title}");
+        }
+    }
+
+    #[test]
+    fn a_transcript_tells_a_window_how_codex_starts_a_child_and_what_the_child_does_after() {
+        let mut transcript = Transcript::default();
+        // The spawn: the tool is the title, the prompt is the input, and the row is called by the first line of the prompt.
+        let spawn = json!({
+            "prompt": "Audit the retry logic in src/net.rs\nand say what is wrong.",
+            "senderThreadId": "th-0",
+            "receiverThreadIds": ["th-1"],
+            "agentsStates": {},
+            "model": null,
+            "reasoningEffort": null,
+            "status": "inProgress"
+        });
+        let began = told(transcript.update(&call("c-spawn", "spawnAgent", "other", "in_progress", Value::Null, spawn)));
+        assert_eq!(began, [r#"* c-spawn "Audit the retry logic in src/net.rs" subagent None None None"#]);
+        // What the child does after: each activity is a call of its own, kept as the adapter titled it (the row words it), and each is
+        // a call that is of a child, whatever the stage.
+        let activity = |id: &str, title: &str, status: &str, kind: &str| {
+            call(id, title, "other", status, Value::Null, json!({"agentThreadId": "th-1", "agentPath": "root/codex", "activityKind": kind}))
+        };
+        for (id, title, status, kind) in [
+            ("a-1", "Start subagent codex", "in_progress", "started"),
+            ("a-2", "Interact with subagent codex", "in_progress", "interacted"),
+            ("a-3", "Interrupt subagent codex", "in_progress", "interrupted"),
+            ("a-4", "Complete subagent codex", "completed", "completed"),
+        ] {
+            let said = told(transcript.update(&activity(id, title, status, kind)));
+            assert_eq!(said.first().map(String::as_str), Some(format!(r#"* {id} "{title}" subagent None Some("codex") None"#).as_str()), "{title}: {said:?}");
+        }
     }
 }

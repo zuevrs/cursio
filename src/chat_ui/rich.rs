@@ -802,10 +802,20 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
         || (eff_state == ToolState::Stopped
             && tool.args.as_deref().is_some_and(|args| args == "aborted" || args.starts_with("aborted \u{b7} ")));
     let calls = (family.calls > 0).then(|| tools::calls_words(family.calls));
-    let said = turn::status_line(tool.agent.as_deref(), eff_state, aborted, calls, family.running, tool.args.as_deref());
+    // What the row says: what was delegated, and the kind of agent as a chip where it tells something. The quiet line under it does not say the
+    // kind again, and a child that failed says why there, in the words that it printed.
+    let own = look.view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| log.who.clone())).ok().flatten().unwrap_or_default();
+    let words = delegation_words(&tool.title, tool.agent.as_deref(), look.state, &own);
+    let why = failed.then(|| why_of(&tool.details)).flatten();
+    let told = [tool.args.clone(), why].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
+    let said = turn::status_line(None, eff_state, aborted, calls, family.running, Some(told.as_str()));
+    let mut chips: Vec<AnyElement> = Vec::new();
+    if let Some(kind) = words.chip.clone() {
+        let chip = div().flex_none().px(px(S1)).py(px(1.0)).rounded(px(3.0)).bg(design::hover(&theme, Tone::Raised)).text_size(px(META)).text_color(dim).child(SharedString::from(kind));
+        chips.push(named(chip, move || format!("chat-subagent-kind-{ix}")).into_any_element());
+    }
     // The one thing of the row that is done and not said: a child that runs can be stopped from here. It stands in the header, where the
     // time is, and not among the words of the quiet line under it.
-    let mut chips: Vec<AnyElement> = Vec::new();
     if eff_state == ToolState::Running && (tool.parent.is_some() || tool.id.contains(':')) {
         let stop_id = sub_id.clone();
         let stop_probe = sub_id;
@@ -832,19 +842,33 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
             .into_any_element(),
         );
     }
-    let object = div()
-        .min_w_0()
-        .truncate()
-        .text_size(px(ROW))
-        .text_color(if failed { red(theme) } else { theme.text })
-        .child(SharedString::from(tool.title.clone()))
-        .into_any_element();
+    // A child at work has its time at the right, from the first second on (the rows of other tools have none: the pill over the field has the
+    // time of the turn, but a child is a turn of its own); done or failed it has how long it took, as every row has it (`frame`).
+    if look.state == ToolState::Running {
+        let took = look.view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
+        if let Some(time) = child_time_words(ToolState::Running, took.map(|took| took.how_long())) {
+            let at = div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time));
+            chips.push(named(at, move || format!("chat-subagent-time-{ix}")).into_any_element());
+        }
+    }
+    // Named by the words that it says, so that a script reads the row (`controls` lists the names).
+    let said_name = crate::probe::slug(&format!("{} {}", words.verb, words.object), || ix.to_string());
+    let object = named(
+        div()
+            .min_w_0()
+            .truncate()
+            .text_size(px(ROW))
+            .text_color(if failed { red(theme) } else { theme.text })
+            .child(SharedString::from(words.object.clone())),
+        move || format!("chat-subagent-object-{ix}-{said_name}"),
+    )
+    .into_any_element();
     // What kind of agent, how it ended and how much it did are ONE quiet line of their own (under the title, so that the words of what it
     // was sent to do keep the room of the header in a narrow pane). The verb says that it is at work, and the line does not say it again.
     // The line rolls to a new status (held for 1200 ms, then 300 ms up), so that a child that makes calls in quick turns reads as one line
     // that goes on, and not as words that flicker.
     let line = (!said.is_empty()).then(|| motion::Rolling::new(("chat-subagent-line", ix), said, META, dim).into_any_element());
-    let parts = Parts { verb: if look.state == ToolState::Running { "Delegating" } else { "Delegated" }.to_string(), object, chips, usual: Some(false), preview: None, line };
+    let parts = Parts { verb: words.verb.clone(), object, chips, usual: Some(false), preview: None, line };
     let (view, mono, root) = (look.view.clone(), look.mono.clone(), look.root);
     let lines = lines_of(&tool.details).to_vec();
     frame(
@@ -885,6 +909,84 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
         None,
         cx,
     )
+}
+
+/// What the header of the row of a child agent says in words: the verb, what it was sent to do, and the kind of agent where that tells
+/// something that the words do not.
+#[derive(Debug, PartialEq)]
+struct Words {
+    verb: String,
+    object: String,
+    chip: Option<String>,
+}
+
+/// Whether a name tells which agent it is: it is not empty, and it is not the name of the agent of the chat itself (Codex's child is
+/// called `codex`), nor the name of the tool that starts a child, which is what every child is.
+fn tells(name: &str, own: &str) -> bool {
+    let name = name.trim();
+    !name.is_empty() && !name.eq_ignore_ascii_case(own.trim()) && !["task", "agent", "subagent"].iter().any(|plain| name.eq_ignore_ascii_case(plain))
+}
+
+/// Whether a title is only the name of the tool that starts a child (`Task`, `Agent`, `spawnAgent`, `Task (explore)`), which is what an agent
+/// calls the call before it has said what it is for: it says nothing of what was delegated.
+fn names_a_tool(title: &str) -> bool {
+    let word = title.trim().to_ascii_lowercase();
+    word.is_empty()
+        || word == "tool call"
+        || ["task", "agent", "subagent", "sub_agent", "spawn_agent", "spawnagent", "delegate"].contains(&word.as_str())
+        || (word.starts_with("task (") && word.ends_with(')'))
+}
+
+/// The words of the row of a child agent for `title` (what the call is called: the line of what it was sent to do, or the name of the
+/// tool where it was told nothing, or the title of one of Codex's lifecycle calls), the `agent` that the call says it starts or is (a kind
+/// such as `Explore`, or the name of the child), the `state` it is in, and `own`, the name of the agent of the chat.
+///
+/// A delegation says what was delegated, with the kind of agent as a chip where that tells something. A lifecycle call of Codex's adapter
+/// (`Start`, `Interact with`, `Interrupt`, `Complete subagent NAME`) is not a delegation: the call that began the child said what it was
+/// for, and this is a stage that the child has come to, so it is said as that, in plain words, and not as the adapter titled it.
+fn delegation_words(title: &str, agent: Option<&str>, state: ToolState, own: &str) -> Words {
+    use crate::acp::Stage;
+    let running = state == ToolState::Running;
+    if let Some((stage, name)) = crate::acp::stage_of(title) {
+        let verb = match (stage, running) {
+            (Stage::Started, true) => "Starting",
+            (Stage::Started, false) => "Started",
+            (Stage::Interacted, true) => "Messaging",
+            (Stage::Interacted, false) => "Messaged",
+            (Stage::Interrupted, true) => "Interrupting",
+            (Stage::Interrupted, false) => "Interrupted",
+            (Stage::Completed, true) => "Finishing",
+            (Stage::Completed, false) => "Finished",
+        };
+        let object = match (tells(name, own), stage) {
+            (true, _) => format!("subagent {}", name.trim()),
+            (false, Stage::Started) => "a subagent".to_string(),
+            (false, _) => "the subagent".to_string(),
+        };
+        return Words { verb: verb.to_string(), object, chip: None };
+    }
+    let object = if names_a_tool(title) { "a subagent".to_string() } else { title.trim().to_string() };
+    let chip = agent.map(str::trim).filter(|kind| tells(kind, own) && !object.to_lowercase().contains(&kind.to_lowercase())).map(str::to_string);
+    Words { verb: if running { "Delegating" } else { "Delegated" }.to_string(), object, chip }
+}
+
+/// What a row of a child agent has at its right: how long it has been at work once that is worth saying (a clock that reads 0 s at every
+/// start is noise), and the rest as any row has it (`time_words`).
+fn child_time_words(state: ToolState, took: Option<Duration>) -> Option<String> {
+    match state {
+        ToolState::Running => took.filter(|took| *took >= FAST).map(took_words),
+        _ => time_words(state, took),
+    }
+}
+
+/// Why a child failed, in a line: the first line of what it printed, cut to what a row can say.
+fn why_of(details: &[Detail]) -> Option<String> {
+    const MOST: usize = 99;
+    let first = details.iter().find_map(|detail| match detail {
+        Detail::Output(text) => text.lines().map(|line| tools::strip_ansi(line).trim().to_string()).find(|line| !line.is_empty()),
+        _ => None,
+    })?;
+    Some(if first.chars().count() > MOST { format!("{}\u{2026}", first.chars().take(MOST).collect::<String>()) } else { first })
 }
 
 // ---- the plan over the field ----------------------------------------------------------------------------------------------------
@@ -1431,5 +1533,84 @@ mod tests {
         assert_eq!(time_words(ToolState::Stopped, Some(MS(10))).as_deref(), Some("Stopped"));
         assert_eq!(time_words(ToolState::Stopped, None).as_deref(), Some("Stopped"));
         assert_eq!(time_words(ToolState::Running, Some(MS(40_000))), None);
+    }
+
+    fn said(title: &str, agent: Option<&str>, state: ToolState, own: &str) -> Words {
+        delegation_words(title, agent, state, own)
+    }
+
+    fn words(verb: &str, object: &str, chip: Option<&str>) -> Words {
+        Words { verb: verb.to_string(), object: object.to_string(), chip: chip.map(str::to_string) }
+    }
+
+    #[test]
+    fn a_child_row_says_what_was_delegated_and_names_the_kind_only_where_it_tells_something() {
+        use ToolState::*;
+        // Claude's Task and Agent, OpenCode's task and Pi's, omp's batch of tasks: the title is what the child was sent to do (the engine
+        // made it so from the description), and its kind is a chip. Running is the verb in its own form, and done is the past one.
+        assert_eq!(said("Find where the rows are drawn", Some("Explore"), Running, "Claude"), words("Delegating", "Find where the rows are drawn", Some("Explore")));
+        assert_eq!(said("Check the cards", Some("general"), Done, "OpenCode"), words("Delegated", "Check the cards", Some("general")));
+        assert_eq!(said("Find the rows (+1 more)", Some("explore"), Done, "omp"), words("Delegated", "Find the rows (+1 more)", Some("explore")));
+        assert_eq!(said("Fix both", Some("task"), Failed, "omp"), words("Delegated", "Fix both", None), "omp's plain task is no kind to tell");
+        assert_eq!(said("Check the cards", None, Stopped, "Pi"), words("Delegated", "Check the cards", None));
+        // A kind that is the name of the agent of the chat tells nothing, and a kind that the words already say is not said twice.
+        assert_eq!(said("Audit the retry logic", Some("codex"), Done, "Codex").chip, None);
+        assert_eq!(said("Audit the retry logic", Some("Codex"), Done, "codex").chip, None);
+        assert_eq!(said("Explore the rows", Some("explore"), Done, "Claude").chip, None);
+        // A title that is the name of the tool says nothing of what was delegated, and is not what the row says.
+        for title in ["Task", "Agent", "task", "spawnAgent", "tool call", " "] {
+            assert_eq!(said(title, Some(""), Running, "Codex"), words("Delegating", "a subagent", None), "{title:?}");
+        }
+    }
+
+    #[test]
+    fn codex_says_what_a_child_does_after_it_was_sent_and_the_row_says_that_and_not_the_title_it_was_given() {
+        use ToolState::*;
+        // The four titles of the adapter are stages of a child that was begun by the call before them, not a delegation of their own.
+        assert_eq!(said("Start subagent codex", Some("codex"), Running, "Codex"), words("Starting", "a subagent", None));
+        assert_eq!(said("Start subagent codex", Some("codex"), Done, "Codex"), words("Started", "a subagent", None));
+        assert_eq!(said("Interact with subagent codex", Some("codex"), Done, "Codex"), words("Messaged", "the subagent", None));
+        assert_eq!(said("Interrupt subagent codex", Some("codex"), Done, "Codex"), words("Interrupted", "the subagent", None));
+        assert_eq!(said("Complete subagent codex", Some("codex"), Done, "Codex"), words("Finished", "the subagent", None));
+        assert_eq!(said("Complete subagent codex", Some("codex"), Failed, "Codex"), words("Finished", "the subagent", None));
+        // A name that tells which child it is, is said once, in the words and not beside them.
+        assert_eq!(said("Complete subagent explorer", Some("explorer"), Done, "Codex"), words("Finished", "subagent explorer", None));
+        assert_eq!(said("Start subagent reviewer", Some("reviewer"), Running, "Codex"), words("Starting", "subagent reviewer", None));
+        // Whatever the stage, the raw words of the adapter are not on the row, and no word is said twice.
+        for title in ["Start subagent codex", "Interact with subagent codex", "Interrupt subagent codex", "Complete subagent codex", "Complete subagent worker"] {
+            for state in [Running, Done, Failed, Stopped] {
+                let row = said(title, Some(title.rsplit(' ').next().unwrap()), state, "Codex");
+                let all = format!("{} {} {}", row.verb, row.object, row.chip.clone().unwrap_or_default()).to_lowercase();
+                assert!(!all.contains("complete ") && !all.contains("start ") && !all.contains("interact ") && !all.contains("interrupt "), "{title}: {row:?}");
+                let mut seen = std::collections::HashSet::new();
+                assert!(all.split_whitespace().filter(|word| !["a", "the"].contains(word)).all(|word| seen.insert(word.to_string())), "{title}: {row:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_child_that_runs_has_its_time_on_its_row_and_one_that_is_done_has_how_long_it_took() {
+        // At work, from the first second on (a clock that says 0 s at every start is noise); done or failed, as any row has it.
+        assert_eq!(child_time_words(ToolState::Running, Some(MS(40_000))), Some(took_words(MS(40_000))));
+        assert_eq!(child_time_words(ToolState::Running, Some(MS(1_000))), Some(took_words(MS(1_000))));
+        assert_eq!(child_time_words(ToolState::Running, Some(MS(400))), None);
+        assert_eq!(child_time_words(ToolState::Running, None), None);
+        assert_eq!(child_time_words(ToolState::Done, Some(MS(4_200))).as_deref(), Some("4.2 s"));
+        assert_eq!(child_time_words(ToolState::Done, Some(MS(40))), None);
+        assert_eq!(child_time_words(ToolState::Failed, Some(MS(3_000))).as_deref(), Some("3.0 s"));
+        assert_eq!(child_time_words(ToolState::Stopped, None).as_deref(), Some("Stopped"));
+        // The time of any other row at work is still not on the row.
+        assert_eq!(time_words(ToolState::Running, Some(MS(40_000))), None);
+    }
+
+    #[test]
+    fn a_child_that_failed_says_why_in_the_first_line_of_what_it_printed() {
+        let out = |text: &str| Detail::Output(text.to_string());
+        assert_eq!(why_of(&[out("\n  Error: the model is not available\nsecond line")]).as_deref(), Some("Error: the model is not available"));
+        assert_eq!(why_of(&[Detail::File("a.rs".into()), out("it broke")]).as_deref(), Some("it broke"));
+        let long = why_of(&[out(&"w".repeat(400))]).unwrap();
+        assert!(long.chars().count() <= 100 && long.ends_with('\u{2026}'), "{long}");
+        assert_eq!(why_of(&[]), None);
+        assert_eq!(why_of(&[out("  \n ")]), None);
     }
 }

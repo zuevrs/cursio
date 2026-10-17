@@ -371,8 +371,8 @@ pub(super) fn canonical_kind(raw_kind: Option<&str>, tool_name: Option<&str>, ti
         return kind.to_string();
     }
     let trimmed = title.trim();
-    if trimmed.starts_with("Start subagent ") || trimmed.starts_with("Complete subagent ") {
-        return "subagent".to_string();
+    if child::stage_of(trimmed).is_some() {
+        return child::KIND.to_string();
     }
     if !trimmed.contains(' ')
         && let Some(kind) = kind_from_tool_token(trimmed)
