@@ -420,13 +420,13 @@ impl Command {
             Command::AddComputer => "Add Another Computer",
             Command::ToolsForAgents => "Tools for Agents",
             Command::Quit => "Quit Cursio",
-            Command::QuitAndEnd => "Quit and End All Sessions",
+            Command::QuitAndEnd => "Quit and End All Panes",
             Command::ShowAllTabs => "Show All Tabs",
             Command::VerticalTabs => "Switch to Vertical Tabs",
             Command::HorizontalTabs => "Switch to Horizontal Tabs",
             Command::GoToSession => "Go to a Session",
-            Command::NewTask => "New task",
-            Command::ArchiveTask => "Archive task",
+            Command::NewTask => "New Task...",
+            Command::ArchiveTask => "Archive Task",
             Command::Commit => "Commit...",
             Command::Push => "Push",
             Command::CreatePullRequest => "Create Pull Request...",
@@ -450,16 +450,16 @@ impl Command {
             Command::InsertPrompt => "Insert Prompt...",
             Command::SaveSelectionAsPrompt => "Save Selection as Prompt...",
             Command::Browser => "Show the Browser",
-            Command::RunSchedule => "Run a Schedule...",
-            Command::ShowScheduleRuns => "Show Schedule Runs",
+            Command::RunSchedule => "Run an Automation...",
+            Command::ShowScheduleRuns => "Show Automation Runs",
             Command::ZoomPane => "Zoom Pane",
             Command::UnzoomPane => "Unzoom Pane",
             Command::BreakPaneOut => "Break Pane Out to a Tab",
             Command::UndoLastTurn => "Undo the Last Turn",
             Command::HandOff => "Hand Off This Session...",
-            Command::NewChat => "New Chat",
-            Command::NewChatWith => "New Chat with...",
-            Command::AddChatAgent => "Add a Chat Agent...",
+            Command::NewChat => "New Thread",
+            Command::NewChatWith => "New Thread with...",
+            Command::AddChatAgent => "Add a Thread Agent...",
             Command::TeachAgents => "Teach My Agents About Cursio",
             Command::TogglePromptBar => "Toggle Prompt Bar",
             Command::DesignGallery => "Design Gallery",
@@ -675,22 +675,22 @@ impl Command {
             Command::Projects => "project folder repo repository git switch change recent open workspace directory go to branch",
             Command::OpenSettings => "config preferences configuration toml agents font",
             Command::OpenWelcome => "set up agents welcome first run setup hooks install sign in login onboarding intro",
-            Command::AddComputer => "machine remote ssh server host connect mac mini linux another other new",
+            Command::AddComputer => "computer machine remote ssh server host connect mac mini linux another other new",
             Command::ToolsForAgents => {
                 "mcp give agents use panes browser screen computer use mouse keyboard screenshot picture look read only install claude codex cursor omp pi opencode"
             }
             Command::Quit => "exit close window detach keep running",
-            Command::QuitAndEnd => "exit kill sessions stop everything shutdown",
+            Command::QuitAndEnd => "exit kill sessions panes stop everything shutdown",
             Command::ShowAllTabs => {
                 "overview grid thumbnails pictures preview miniature mission control expose all tabs see every agent screens live needs you working find"
             }
             Command::VerticalTabs => "sidebar side list left column tabs layout agents status vertical rex",
             Command::HorizontalTabs => "strip top bar row tabs layout horizontal sidebar back default",
-            Command::GoToSession => "chat conversation earlier past previous yesterday resume continue go back agent claude codex find open jump history search",
+            Command::GoToSession => "chat thread conversation earlier past previous yesterday resume continue go back agent claude codex find open jump history search",
             Command::NewTask => {
-                "copy worktree task branch new git agent parallel own folder checkout feature isolated work start session separate"
+                "worktree copy task branch new git agent parallel own folder checkout feature isolated work start session separate"
             }
-            Command::ArchiveTask => "copy worktree task branch archive remove delete finish done clean up close git merged folder end",
+            Command::ArchiveTask => "worktree copy task branch archive remove delete finish done clean up close git merged folder end",
             Command::Commit => "git commit message amend staged changes save checkpoint write ship",
             Command::Push => "git push publish upload remote origin branch upstream ship send",
             Command::CreatePullRequest => "git pr pull request github gh review merge draft open ship publish",
@@ -715,26 +715,26 @@ impl Command {
             Command::UpdateThere => "update upgrade install put copy cursio remote computer machine build version different roll back",
             Command::SendFile => "upload send copy transfer file remote computer machine scp drop put push",
             Command::FetchFile => "download fetch get copy transfer file remote computer machine scp pull",
-            Command::InsertPrompt => "library prompt snippet template saved text paste type composer chat terminal variable fill reuse",
+            Command::InsertPrompt => "library prompt snippet template saved text paste type composer thread chat terminal variable fill reuse",
             Command::SaveSelectionAsPrompt => "library prompt snippet template save keep selected selection copy remember name store reuse",
             Command::Browser => "browser web page chrome chromium screencast live agent drives driving panel right website url address tab click type see",
-            Command::RunSchedule => "schedule scheduled job timer cron every daily now start trigger automation run by hand",
-            Command::ShowScheduleRuns => "schedule scheduled runs inbox history done failed needs you rail card unread results automation",
+            Command::RunSchedule => "automation automations schedule schedules scheduled job timer cron every daily now start trigger run by hand",
+            Command::ShowScheduleRuns => "automation automations schedule schedules scheduled runs inbox history done failed needs you rail card unread results",
             Command::ZoomPane => "zoom maximize maximise enlarge fullscreen full screen focus pane fill tab expand",
             Command::UnzoomPane => "unzoom restore minimize minimise shrink back pane split layout zoomed",
             Command::BreakPaneOut => "break move pane out tab own separate detach new tab split off",
-            Command::UndoLastTurn => "undo turn checkpoint back restore revert rollback agent chat files changes last put",
-            Command::HandOff => "hand off handoff fork continue carry on another agent switch transfer move session conversation brief claude codex omp pi cursor opencode",
-            Command::NewChat => "chat new agent conversation acp default start talk",
-            Command::NewChatWith => "chat new agent conversation acp choose pick start talk catalogue ready",
-            Command::AddChatAgent => "chat agent acp add own custom catalogue program command register new",
+            Command::UndoLastTurn => "undo turn checkpoint back restore revert rollback agent thread chat files changes last put",
+            Command::HandOff => "hand off handoff fork continue carry on another agent switch transfer move session thread chat conversation brief claude codex omp pi cursor opencode",
+            Command::NewChat => "thread chat newchat new agent conversation acp default start talk",
+            Command::NewChatWith => "thread chat newchat new agent conversation acp choose pick start talk catalogue ready",
+            Command::AddChatAgent => "thread chat agent acp add own custom catalogue program command register new",
             Command::TeachAgents => {
                 "teach skill skills cursio library install agents start subagents orchestration depth levels children limit cap family spawn how to"
             }
             Command::TogglePromptBar => "prompt bar input editor bottom shell agent mode mention file history warp",
             Command::DesignGallery => "design gallery calm tones sheet parts states look",
-            Command::CopySessionId => "copy session id identifier clipboard resume chat conversation",
-            Command::QuickEntry => "quick entry bar ask agent reply answer send message new chat floating over every window spotlight field type",
+            Command::CopySessionId => "copy session id identifier clipboard resume thread chat conversation",
+            Command::QuickEntry => "quick entry bar ask agent reply answer send message new thread chat floating over every window spotlight field type",
             Command::MakeManager => "manager lead orchestrator boss mark agent family children panes started feed team coordinate badge",
             Command::UnmakeManager => "manager lead unmark remove ordinary agent family children panes started feed badge",
             Command::BriefManager => "manager lead brief tell teach skill presets team teams how to start agents family type words",
@@ -1065,16 +1065,16 @@ impl Entry {
     pub fn switch(agent: &str, chat: bool) -> Entry {
         Entry {
             choice: Choice::Switch { chat },
-            title: format!("Switch {agent} to {}", if chat { "Chat" } else { "Terminal" }),
+            title: format!("Switch {agent} to {}", if chat { "Thread" } else { "Terminal" }),
             detail: Some(
                 if chat {
-                    "a conversation that Cursio draws; it goes on from the session"
+                    "a thread that Cursio draws; it goes on from the session"
                 } else {
                     "its own screen, as in any terminal; it goes on from the session"
                 }
                 .to_string(),
             ),
-            keywords: "switch view chat terminal tui screen conversation form agent resume".to_string(),
+            keywords: "switch view thread chat terminal tui screen conversation form agent resume".to_string(),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1274,7 +1274,7 @@ impl Entry {
             choice: Choice::Session(past.clone()),
             title: title.to_string(),
             detail: Some(format!("{} \u{b7} {project} \u{b7} {ago}", past.product.name())),
-            keywords: format!("session resume chat conversation {} {project} {}", past.product.key(), past.cwd.display()),
+            keywords: format!("session resume thread chat conversation {} {project} {}", past.product.key(), past.cwd.display()),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1377,7 +1377,7 @@ impl Entry {
             choice: Choice::Schedule(name.to_string()),
             title: name.to_string(),
             detail: Some(if off { format!("{when} (off)") } else { when.to_string() }),
-            keywords: "run schedule now start job".to_string(),
+            keywords: "run automation schedule now start job".to_string(),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1580,12 +1580,12 @@ impl Palette {
 
     /// A palette of the schedules of the config, to run one now. `nothing` is what is said when there are none.
     pub fn schedules(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, "Run a schedule", None, Some(nothing), theme, window, cx)
+        Self::build(entries, "Run an automation", None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the agents that can be chatted with, the ones that are ready first, to start a chat with one.
     pub fn chat_agents(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, "New chat with...", None, Some(nothing), theme, window, cx)
+        Self::build(entries, "New thread with...", None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the schemes of colour, on the one that is in use. Moving to a row says so in
@@ -2550,8 +2550,8 @@ impl Forms {
     /// What the second line of the row says before the command.
     fn words(self) -> &'static str {
         match self {
-            Forms::Both { .. } => "Chat & Terminal",
-            Forms::Only(Form::Chat) => "Chat only",
+            Forms::Both { .. } => "Thread & Terminal",
+            Forms::Only(Form::Chat) => "Thread only",
             Forms::Only(Form::Terminal) => "Terminal only",
         }
     }
@@ -2559,7 +2559,7 @@ impl Forms {
     /// What `↵` does with the row: it starts the agent in a new tab, and one that is only a chat in a new chat.
     fn enter(self) -> &'static str {
         match self {
-            Forms::Only(Form::Chat) => "new chat",
+            Forms::Only(Form::Chat) => "new thread",
             _ => "new tab",
         }
     }
@@ -2568,7 +2568,7 @@ impl Forms {
     fn keys(self) -> Vec<(&'static str, &'static str)> {
         let mut keys = vec![("\u{21b5}", self.enter()), ("\u{2318}\u{21b5}", "split")];
         if let Forms::Both { first } = self {
-            keys.push(("\u{2325}\u{21b5}", if first.other() == Form::Chat { "as chat" } else { "in terminal" }));
+            keys.push(("\u{2325}\u{21b5}", if first.other() == Form::Chat { "as thread" } else { "in terminal" }));
         }
         keys
     }
@@ -3195,8 +3195,8 @@ mod tests {
 
     #[test]
     fn a_task_is_found_by_worktree_task_branch_and_new_and_has_no_key_of_its_own() {
-        assert_eq!(Command::NewTask.title(), "New task");
-        assert_eq!(Command::ArchiveTask.title(), "Archive task");
+        assert_eq!(Command::NewTask.title(), "New Task...");
+        assert_eq!(Command::ArchiveTask.title(), "Archive Task");
         assert!(Command::ALL.contains(&Command::NewTask) && Command::ALL.contains(&Command::ArchiveTask));
         assert!(Command::NewTask.shortcut().is_none() && Command::ArchiveTask.shortcut().is_none());
         assert!(!Command::NewTask.opens_a_list() && !Command::ArchiveTask.opens_a_list());
@@ -3206,11 +3206,60 @@ mod tests {
         }
         let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
         for query in ["worktree", "new task", "task", "branch"] {
-            assert!(scheme_titles(&entries, query).iter().any(|title| title == "New task"), "{query}");
+            assert!(scheme_titles(&entries, query).iter().any(|title| title == "New Task..."), "{query}");
         }
-        assert_eq!(scheme_titles(&entries, "new task").first().map(String::as_str), Some("New task"));
-        assert_eq!(scheme_titles(&entries, "archive task").first().map(String::as_str), Some("Archive task"));
-        assert!(scheme_titles(&entries, "worktree").iter().any(|title| title == "Archive task"));
+        assert_eq!(scheme_titles(&entries, "new task").first().map(String::as_str), Some("New Task..."));
+        assert_eq!(scheme_titles(&entries, "archive task").first().map(String::as_str), Some("Archive Task"));
+        assert!(scheme_titles(&entries, "worktree").iter().any(|title| title == "Archive Task"));
+    }
+
+    /// The window's words changed (Thread for Chat, Automation for Schedule, Worktree for copy, Panes for Sessions in "Quit and End");
+    /// a person who types the old word still finds the new row, and the new word finds it too. The ranking is the one it was: a
+    /// keyword is found below a title that matches, so these say that the row is among the matches and not that it is first.
+    #[test]
+    fn the_old_word_still_finds_the_new_one() {
+        let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
+        let finds = |query: &str, title: &str| {
+            let titles = scheme_titles(&entries, query);
+            assert!(titles.iter().any(|have| have == title), "{query:?} must find {title:?}, and finds {titles:?}");
+        };
+        // chat -> thread
+        for query in ["chat", "conversation", "thread", "new chat", "newthread"] {
+            for title in ["New Thread", "New Thread with..."] {
+                finds(query, title);
+            }
+        }
+        for query in ["chat", "thread"] {
+            for title in ["Add a Thread Agent...", "Go to a Session", "Hand Off This Session...", "Copy Session ID", "Quick Entry", "Insert Prompt..."] {
+                finds(query, title);
+            }
+        }
+        // schedule -> automation
+        for query in ["schedule", "schedules", "scheduled", "automation", "automations", "cron"] {
+            for title in ["Run an Automation...", "Show Automation Runs"] {
+                finds(query, title);
+            }
+        }
+        // copy -> worktree
+        for query in ["copy", "worktree", "checkout"] {
+            for title in ["New Task...", "Archive Task"] {
+                finds(query, title);
+            }
+        }
+        // sessions -> panes, in what ends them all
+        finds("sessions", "Quit and End All Panes");
+        finds("panes", "Quit and End All Panes");
+        // machine -> computer
+        for query in ["machine", "computer"] {
+            finds(query, "Add Another Computer");
+        }
+        // and what is typed in the window's own words is a title and ranks as one
+        assert_eq!(scheme_titles(&entries, "new thread").first().map(String::as_str), Some("New Thread"));
+        assert_eq!(scheme_titles(&entries, "automations").first().map(String::as_str), Some("Show Automation Runs"));
+        // the old titles are gone from the list
+        for old in ["New Chat", "New Chat with...", "Add a Chat Agent...", "Run a Schedule...", "Show Schedule Runs", "Quit and End All Sessions"] {
+            assert!(Command::ALL.iter().all(|command| command.title() != old), "{old}");
+        }
     }
 
     #[test]
@@ -3681,22 +3730,22 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_row_says_which_forms_the_agent_has_and_dsh_says_it_is_a_chat_and_nothing_else() {
+    fn an_agent_row_says_which_forms_the_agent_has_and_dsh_says_it_is_a_thread_and_nothing_else() {
         let agents = offered(&["claude", "npx", "omp", "opencode", "gemini", "dsh", "aider"]);
         let drawn = |name: &str| agent_detail(named(&agents, name));
         // Both forms: Claude Code starts as a screen and omp as a chat, and the two rows say the same thing of them.
-        assert_eq!(drawn("Claude Code"), "Chat & Terminal  \u{b7}  claude");
-        assert_eq!(drawn("omp"), "Chat & Terminal  \u{b7}  omp acp");
-        assert_eq!(drawn("OpenCode"), "Chat & Terminal  \u{b7}  opencode");
-        assert_eq!(drawn("Gemini CLI"), "Chat & Terminal  \u{b7}  gemini");
+        assert_eq!(drawn("Claude Code"), "Thread & Terminal  \u{b7}  claude");
+        assert_eq!(drawn("omp"), "Thread & Terminal  \u{b7}  omp acp");
+        assert_eq!(drawn("OpenCode"), "Thread & Terminal  \u{b7}  opencode");
+        assert_eq!(drawn("Gemini CLI"), "Thread & Terminal  \u{b7}  gemini");
         // One form: dsh has no screen of its own, and Aider has no chat.
-        assert_eq!(drawn("dsh"), "Chat only  \u{b7}  dsh --profile acp");
+        assert_eq!(drawn("dsh"), "Thread only  \u{b7}  dsh --profile acp");
         assert_eq!(drawn("Aider"), "Terminal only  \u{b7}  aider");
         // An agent whose other form cannot be started here says the one it has.
         assert_eq!(agent_detail(named(&offered(&["claude"]), "Claude Code")), "Terminal only  \u{b7}  claude");
         assert_eq!(
             agent_detail(named(&offered(&["npx"]), "Claude Code")),
-            "Chat only  \u{b7}  npx -y @agentclientprotocol/claude-agent-acp"
+            "Thread only  \u{b7}  npx -y @agentclientprotocol/claude-agent-acp"
         );
     }
 
@@ -3706,12 +3755,12 @@ mod tests {
         let agents = offered(&["claude", "npx", "omp", "dsh", "aider"]);
         let entry = |name: &str| Entry::agent(named(&agents, name));
         assert_eq!(entry("Claude Code").detail.as_deref(), Some("Terminal  \u{b7}  claude"));
-        assert_eq!(entry("omp").detail.as_deref(), Some("Chat  \u{b7}  omp acp"));
-        assert_eq!(entry("dsh").detail.as_deref(), Some("Chat  \u{b7}  dsh --profile acp"));
+        assert_eq!(entry("omp").detail.as_deref(), Some("Thread  \u{b7}  omp acp"));
+        assert_eq!(entry("dsh").detail.as_deref(), Some("Thread  \u{b7}  dsh --profile acp"));
         assert_eq!(entry("Aider").detail.as_deref(), Some("Terminal  \u{b7}  aider"));
         // The drawing says more, with nothing marked as typed (whatever was matched in the old words does not fall in the new).
         let (drawn, ranges) = drawn_detail(&entry("Claude Code"), &[0, 1, 2, 3, 4, 5, 6, 7]);
-        assert_eq!(drawn.as_deref(), Some("Chat & Terminal  \u{b7}  claude"));
+        assert_eq!(drawn.as_deref(), Some("Thread & Terminal  \u{b7}  claude"));
         assert!(ranges.is_empty());
         // What is not an agent is drawn with the words it has and the marks in them.
         let machine = Entry::machine("box", Some("me@box.example.org"), true);
@@ -3733,13 +3782,13 @@ mod tests {
         // Both: `↵` starts the first form and `⌥↵` the other.
         for first in [Form::Chat, Form::Terminal] {
             let both = Forms::Both { first };
-            assert_eq!((both.words(), both.enter()), ("Chat & Terminal", "new tab"));
+            assert_eq!((both.words(), both.enter()), ("Thread & Terminal", "new tab"));
         }
-        assert_eq!(Forms::Both { first: Form::Terminal }.keys(), [(enter, "new tab"), (split, "split"), (alt, "as chat")]);
+        assert_eq!(Forms::Both { first: Form::Terminal }.keys(), [(enter, "new tab"), (split, "split"), (alt, "as thread")]);
         assert_eq!(Forms::Both { first: Form::Chat }.keys(), [(enter, "new tab"), (split, "split"), (alt, "in terminal")]);
-        // One: no `⌥↵`; a chat that is only a chat is a new chat, and a screen is a new tab.
+        // One: no `⌥↵`; a thread that is only a thread is a new thread, and a screen is a new tab.
         let chat = Forms::Only(Form::Chat);
-        assert_eq!((chat.words(), chat.keys()), ("Chat only", vec![(enter, "new chat"), (split, "split")]));
+        assert_eq!((chat.words(), chat.keys()), ("Thread only", vec![(enter, "new thread"), (split, "split")]));
         let screen = Forms::Only(Form::Terminal);
         assert_eq!((screen.words(), screen.keys()), ("Terminal only", vec![(enter, "new tab"), (split, "split")]));
         // They come from the agent: what is offered here is what is said.
@@ -4176,8 +4225,8 @@ mod tests {
             assert_eq!(
                 drawn,
                 [
-                    ("Claude Code".to_string(), "Chat & Terminal  \u{b7}  claude".to_string()),
-                    ("dsh".to_string(), "Chat only  \u{b7}  dsh --profile acp".to_string()),
+                    ("Claude Code".to_string(), "Thread & Terminal  \u{b7}  claude".to_string()),
+                    ("dsh".to_string(), "Thread only  \u{b7}  dsh --profile acp".to_string()),
                     ("Aider".to_string(), "Terminal only  \u{b7}  aider".to_string()),
                 ]
             );
@@ -4186,11 +4235,11 @@ mod tests {
             let keys = cx.update(|cx| palette.read(cx).footer_keys());
             assert_eq!(
                 keys,
-                [("\u{21b5}", "new tab"), ("\u{2318}\u{21b5}", "split"), ("\u{2325}\u{21b5}", "as chat"), ("\u{21e7}\u{21b5}", "copy")]
+                [("\u{21b5}", "new tab"), ("\u{2318}\u{21b5}", "split"), ("\u{2325}\u{21b5}", "as thread"), ("\u{21e7}\u{21b5}", "copy")]
             );
             // What a script reads of the same rows is still the form each starts in: the scripts of the palette look for it.
             let told = cx.update(|cx| palette.read(cx).describe(cx));
-            for row in ["Claude Code  [Terminal  \u{b7}  claude]", "dsh  [Chat  \u{b7}  dsh --profile acp]", "Aider  [Terminal  \u{b7}  aider]"] {
+            for row in ["Claude Code  [Terminal  \u{b7}  claude]", "dsh  [Thread  \u{b7}  dsh --profile acp]", "Aider  [Terminal  \u{b7}  aider]"] {
                 assert!(told.contains(row), "{row} is not in {told}");
             }
         }

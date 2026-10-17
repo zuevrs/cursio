@@ -21,10 +21,10 @@ const ADOPT_WAIT: Duration = Duration::from_secs(10);
 
 /// What a line of managers says when it is greyed because the server cannot read what managers send (`Session::serves_managers`): it
 /// was started by an older Cursio that outlived the update, and the way out is the person's own, so it is said where they look.
-pub(super) const OLDER_SERVER: &str = "This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Sessions\u{201d} and open it again to use managers.";
+pub(super) const OLDER_SERVER: &str = "This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again to use managers.";
 
 /// The same for a place that has room for a line only (the note in the corner of a pane).
-const OLDER_SERVER_SHORT: &str = "Needs a newer server: Quit and End All Sessions, then open Cursio again";
+const OLDER_SERVER_SHORT: &str = "Needs a newer server: Quit and End All Panes, then open Cursio again";
 
 /// How the list "Add to Manager..." calls a manager whose tab the person named: the name of the tab first, then the agent and the folder it
 /// is in (`lead two · Claude Code · alpha`), so that managers that are alike are told apart by what the person called them. A part that
@@ -418,7 +418,7 @@ mod tests {
         // Said as the owner worded it: where to quit, and that it is opened again.
         assert_eq!(
             OLDER_SERVER,
-            "This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Sessions\u{201d} and open it again to use managers."
+            "This Cursio server was started by an older app. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again to use managers."
         );
         // It is no matter what else is known of the pane: nothing can be a manager there, and what is shown is the same.
         assert_eq!(seen(&manager_menu(false, true, false, true, true)), seen(&lines));

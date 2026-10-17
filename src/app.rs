@@ -461,7 +461,7 @@ fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action("Welcome and Setup…", OpenWelcome),
             MenuItem::separator(),
             MenuItem::action("Quit Cursio", Quit),
-            MenuItem::action("Quit and End All Sessions", QuitAndEndSessions),
+            MenuItem::action("Quit and End All Panes", QuitAndEndSessions),
         ]),
         Menu::new("Shell").items([
             MenuItem::action("New Tab", NewTab),
@@ -518,8 +518,8 @@ fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action("Previous Pane", FocusPreviousPane),
             MenuItem::action("Next Pane That Needs You", NextAttention),
             MenuItem::separator(),
-            MenuItem::action("Next Machine", NextMachine),
-            MenuItem::action("Previous Machine", PreviousMachine),
+            MenuItem::action("Next Computer", NextMachine),
+            MenuItem::action("Previous Computer", PreviousMachine),
         ]),
     ]);
 }
