@@ -959,7 +959,7 @@ impl Ctx<'_> {
                 let (fill, ink) = match line.chars().next() {
                     Some('+') if !line.starts_with("+++") => (Some(added), theme.text),
                     Some('-') if !line.starts_with("---") => (Some(removed), theme.text),
-                    Some('@') => (None, theme.accent),
+                    Some('@') => (None, theme.text),
                     _ => (None, theme.text_dim),
                 };
                 div()
@@ -1157,7 +1157,7 @@ impl Ctx<'_> {
         let ticked = text_of(node, "icon") == Some("check");
         let label = words(p.get("label"), &theme, base_colour(node, &theme, theme.text), BODY);
         let detail = words(p.get("detail"), &theme, theme.text_dim, SMALL);
-        let value = words(p.get("value"), &theme, theme.accent, SMALL);
+        let value = words(p.get("value"), &theme, theme.text, SMALL);
         let (view, list, item) = (self.view.clone(), list.to_string(), id.to_string());
         let row = div()
             .id(SharedString::from(format!("tsp-item-{id}")))
@@ -1297,7 +1297,7 @@ impl Ctx<'_> {
         let well = well_tone(on);
         let line = px(FIELD_LINE);
         let p = &node.props;
-        let prompt = words(p.get("prompt"), &theme, theme.accent, BODY);
+        let prompt = words(p.get("prompt"), &theme, theme.text_dim, BODY);
         let held = self.fields.borrow();
         let engine = held.get(id);
         let focused = engine.is_some_and(|editing| self.window.is_some_and(|window| editing.state.focus_handle(self.cx).is_focused(window)));
@@ -2085,7 +2085,7 @@ impl TspView {
                 .when(!here, |row| row.hover_tone(&theme, Tone::Floating))
                 .pressed_tone(&theme, Tone::Floating)
                 .on_mouse_down(MouseButton::Left, click(ask.pick(at)))
-                .child(div().flex_none().w(px(16.0)).text_color(if here { theme.accent } else { theme.text_faint }).child(marker))
+                .child(div().flex_none().w(px(16.0)).text_color(if here { theme.text } else { theme.text_faint }).child(marker))
                 .child(
                     div()
                         .flex_1()
@@ -2094,7 +2094,7 @@ impl TspView {
                         .flex_col()
                         .child(
                             div().flex().gap(px(SM)).child(SharedString::from(option.label.clone())).when_some(option.mark.clone(), |line, mark| {
-                                line.child(div().text_size(px(11.5)).text_color(theme.accent).child(SharedString::from(mark)))
+                                line.child(div().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(mark)))
                             }),
                         )
                         .when_some(option.detail.clone(), |col, detail| {

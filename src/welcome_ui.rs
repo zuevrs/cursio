@@ -1168,7 +1168,7 @@ impl WelcomeView {
                 theme.text_dim,
             ),
             (_, Standing::Trouble(problem)) => (problem.clone(), theme.danger),
-            (_, Standing::Done) => (format!("Status is set up in {}", row.place), theme.accent),
+            (_, Standing::Done) => (format!("Status is set up in {}", row.place), theme.ok),
             (_, Standing::Some(have, all)) => {
                 (format!("Partly set up ({have} of {all}); Set up status adds the rest"), theme.text_dim)
             }
@@ -1325,7 +1325,7 @@ impl WelcomeView {
         // While its keys are recorded the words under the title say what to press, or why what was pressed cannot be it.
         let (detail, detail_color): (SharedString, Hsla) = match (recording, &self.refused) {
             (true, Some(why)) => (why.clone().into(), theme.danger),
-            (true, None) => ("Press the keys you want. Esc leaves it as it is, Backspace turns it off".into(), theme.accent),
+            (true, None) => ("Press the keys you want. Esc leaves it as it is, Backspace turns it off".into(), theme.text),
             (false, _) => (detail.into(), detail_color),
         };
         let shown = if recording {
@@ -1397,7 +1397,7 @@ impl WelcomeView {
                 .bg(if testing { fills.pressed } else { fills.fill })
                 .text_size(px(12.5))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(if testing { theme.accent } else { fills.ink })
+                .text_color(fills.ink)
                 .when(!testing, |button| button.hover(move |style| style.bg(fills.hover)))
                 .child(if self.testing { "Listening\u{2026}" } else { "Test Voice" })
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.test_voice(true, cx)))
@@ -1915,7 +1915,7 @@ impl WelcomeView {
                 .flex_none()
                 .py(px(4.0))
                 .text_size(px(12.0))
-                .text_color(theme.accent)
+                .text_color(theme.text)
                 .child(SharedString::from(format!("You said: \u{201c}{words}\u{201d}. That is what is typed where the cursor is.")))
         });
         let region = named(

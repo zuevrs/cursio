@@ -2221,7 +2221,7 @@ impl SettingsView {
                 match &entry.standing {
                     Has::Absent => ("Has none of them".to_string(), theme.text_dim, Some("Give"), false),
                     Has::Current(serve) if *serve == words => {
-                        (format!("Has them: it can {}", wanted.can()), theme.accent, None, true)
+                        (format!("Has them: it can {}", wanted.can()), theme.ok, None, true)
                     }
                     Has::Current(serve) => {
                         let can = crate::mcp::Options::parse(serve).map(|options| options.can()).unwrap_or_default();
@@ -2559,7 +2559,7 @@ impl SettingsView {
                     SharedString::from(
                         "Press the keys you want. Esc leaves it as it is, Backspace turns it off".to_string(),
                     ),
-                    self.theme.accent,
+                    self.theme.text,
                 ),
             });
         }
@@ -3472,7 +3472,7 @@ impl SettingsView {
                                 .flex()
                                 .items_center()
                                 .text_size(px(11.5))
-                                .text_color(if count > 0 { theme.accent } else { theme.text_faint })
+                                .text_color(if count > 0 { theme.text_dim } else { theme.text_faint })
                                 .child(SharedString::from(count.to_string())),
                         )
                     }),

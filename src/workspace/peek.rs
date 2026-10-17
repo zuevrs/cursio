@@ -170,7 +170,7 @@ fn mark_tint(mark: files::Mark, theme: Theme) -> gpui_kit::Hsla {
         files::Mark::Modified => theme.warn,
         files::Mark::Added | files::Mark::Untracked => theme.ok,
         files::Mark::Deleted | files::Mark::Conflict => theme.danger,
-        files::Mark::Renamed => theme.accent,
+        files::Mark::Renamed => theme.text_dim,
     }
 }
 
@@ -1020,7 +1020,7 @@ impl Workspace {
                     .map(|counts| counts.font_family(mono.clone()).text_size(px(SECOND))),
             )
             .child(div().flex_1())
-            .when(parts.updated, |head| head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.accent).child("Updated")))
+            .when(parts.updated, |head| head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.text_dim).child("Updated")))
             .when(parts.hint, |head| {
                 head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.text_faint).child("Click a line to comment"))
             })

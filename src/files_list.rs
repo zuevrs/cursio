@@ -310,7 +310,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown)
         Mark::Modified => theme.warn,
         Mark::Added | Mark::Untracked => theme.ok,
         Mark::Deleted | Mark::Conflict => theme.danger,
-        Mark::Renamed => theme.accent,
+        Mark::Renamed => theme.text_dim,
     });
     // The files that have changed are listed by themselves: the name, and the folders it is in after it.
     let listed = shown.listed && !dir;
