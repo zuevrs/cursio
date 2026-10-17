@@ -16,8 +16,9 @@ use std::sync::Mutex;
 #[cfg(feature = "offscreen")]
 type Seen = (f32, f32, f32, f32, f32, f32, f32);
 
-/// Where each named control was drawn last.
-#[cfg(feature = "offscreen")]
+/// Where each named control was drawn last. In `cargo test`, each test thread runs its own `TestAppContext` and keeps its own table
+/// so concurrent tests cannot wipe or overwrite one another's controls.
+#[cfg(all(not(test), feature = "offscreen"))]
 static SEEN: Mutex<BTreeMap<String, Seen>> = Mutex::new(BTreeMap::new());
 
 #[cfg(feature = "offscreen")]
@@ -129,6 +130,23 @@ pub fn with_opacity(_opacity: f32, _offset: (f32, f32), element: impl gpui_kit::
     element.into_any_element()
 }
 
+#[cfg(all(test, feature = "offscreen"))]
+std::thread_local! {
+    static SEEN: std::cell::RefCell<BTreeMap<String, Seen>> = const { std::cell::RefCell::new(BTreeMap::new()) };
+}
+
+#[cfg(feature = "offscreen")]
+fn with_seen<R>(f: impl FnOnce(&mut BTreeMap<String, Seen>) -> R) -> R {
+    #[cfg(not(test))]
+    {
+        f(&mut SEEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    }
+    #[cfg(test)]
+    {
+        SEEN.with(|seen| f(&mut seen.borrow_mut()))
+    }
+}
+
 /// Something to put among the children of a control, to have it known by
 /// this name. It takes no room.
 #[cfg(feature = "offscreen")]
@@ -151,7 +169,9 @@ pub fn mark(name: impl FnOnce() -> String) -> Option<AnyElement> {
                     ox + mdx,
                     oy + mdy,
                 );
-                SEEN.lock().unwrap().insert(prepaint_name, at);
+                with_seen(|seen| {
+                    seen.insert(prepaint_name, at);
+                });
                 (ox, oy)
             },
             move |bounds, (ox, oy), _, _| {
@@ -165,7 +185,9 @@ pub fn mark(name: impl FnOnce() -> String) -> Option<AnyElement> {
                     ox + mdx,
                     oy + mdy,
                 );
-                SEEN.lock().unwrap().insert(name, at);
+                with_seen(|seen| {
+                    seen.insert(name, at);
+                });
             },
         )
         // At the corner of what it is in, whatever is in front of it: a parent that is not a row or a column would
@@ -203,14 +225,14 @@ pub fn slug(label: &str, instead: impl FnOnce() -> String) -> String {
 /// to be believed any more.
 pub fn forget() {
     #[cfg(feature = "offscreen")]
-    SEEN.lock().unwrap().clear();
+    with_seen(|seen| seen.clear());
 }
 
 /// The same for the controls whose names start with this: they are about to
 /// be drawn again, or not at all.
 pub fn forget_named(prefix: &str) {
     #[cfg(feature = "offscreen")]
-    SEEN.lock().unwrap().retain(|name, _| !name.starts_with(prefix));
+    with_seen(|seen| seen.retain(|name, _| !name.starts_with(prefix)));
     #[cfg(not(feature = "offscreen"))]
     let _ = prefix;
 }
@@ -219,7 +241,9 @@ pub fn forget_named(prefix: &str) {
 /// its argument, and `pane-proc-1` is the beginning of `pane-proc-10`.)
 pub fn forget_exact(name: &str) {
     #[cfg(feature = "offscreen")]
-    SEEN.lock().unwrap().remove(name);
+    with_seen(|seen| {
+        seen.remove(name);
+    });
     #[cfg(not(feature = "offscreen"))]
     let _ = name;
 }
@@ -228,22 +252,24 @@ pub fn forget_exact(name: &str) {
 /// found where it was. Other names that begin with `tab-` are not theirs.
 pub fn forget_tabs() {
     #[cfg(feature = "offscreen")]
-    SEEN.lock().unwrap().retain(|name, _| {
-        let numbered = name.strip_prefix("tab-").is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()));
-        !(numbered || name.starts_with("tab-disc-"))
+    with_seen(|seen| {
+        seen.retain(|name, _| {
+            let numbered = name.strip_prefix("tab-").is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()));
+            !(numbered || name.starts_with("tab-disc-"))
+        });
     });
 }
 
 /// The middle of the control of this name, in points.
 #[cfg(feature = "offscreen")]
 pub fn centre(name: &str) -> Option<(f32, f32)> {
-    SEEN.lock().unwrap().get(name).map(|(x, y, w, h, ..)| (x + w / 2.0, y + h / 2.0))
+    with_seen(|seen| seen.get(name).map(|(x, y, w, h, ..)| (x + w / 2.0, y + h / 2.0)))
 }
 
 /// The last drawn bounds, opacity and motion offset `(x, y, w, h, opacity, dx, dy)` of `name`.
 #[cfg(feature = "offscreen")]
 pub fn drawn_of(name: &str) -> Option<(f32, f32, f32, f32, f32, f32, f32)> {
-    SEEN.lock().unwrap().get(name).copied()
+    with_seen(|seen| seen.get(name).copied())
 }
 
 #[cfg(not(feature = "offscreen"))]
@@ -254,27 +280,27 @@ pub fn drawn_of(_name: &str) -> Option<(f32, f32, f32, f32, f32, f32, f32)> {
 /// The name and middle of the lowest control starting with `prefix` whose vertical centre lies in `y_min..=y_max`.
 #[cfg(feature = "offscreen")]
 pub fn lowest_with_prefix(prefix: &str, y_min: f32, y_max: f32) -> Option<(String, (f32, f32))> {
-    SEEN.lock()
-        .unwrap()
-        .iter()
-        .filter_map(|(name, (x, y, w, h, ..))| {
-            let cy = y + h / 2.0;
-            (name.starts_with(prefix) && cy >= y_min && cy <= y_max).then(|| (name.clone(), (x + w / 2.0, cy)))
-        })
-        .max_by(|a, b| a.1.1.total_cmp(&b.1.1))
+    with_seen(|seen| {
+        seen.iter()
+            .filter_map(|(name, (x, y, w, h, ..))| {
+                let cy = y + h / 2.0;
+                (name.starts_with(prefix) && cy >= y_min && cy <= y_max).then(|| (name.clone(), (x + w / 2.0, cy)))
+            })
+            .max_by(|a, b| a.1.1.total_cmp(&b.1.1))
+    })
 }
 
 /// Every control that is known, one to a line.
 #[cfg(feature = "offscreen")]
 pub fn all() -> String {
-    SEEN.lock()
-        .unwrap()
-        .iter()
-        .map(|(name, (x, y, w, h, ..))| format!("{name}: {x:.0} {y:.0} {w:.0} {h:.0}\n"))
-        .collect()
+    with_seen(|seen| {
+        seen.iter()
+            .map(|(name, (x, y, w, h, ..))| format!("{name}: {x:.0} {y:.0} {w:.0} {h:.0}\n"))
+            .collect()
+    })
 }
 
-/// The controls of a window are known to one registry (`SEEN`) for the whole process: one window test at a time reads or writes it.
+/// The controls of a window are known to one registry (`SEEN`): one window test at a time opens a window.
 #[cfg(all(test, feature = "offscreen"))]
 pub struct WindowGuard {
     _mutex: std::sync::MutexGuard<'static, ()>,
@@ -292,6 +318,7 @@ pub fn lock_window() -> WindowGuard {
         unsafe { libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(f), libc::LOCK_EX) };
     }
     let mutex = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    forget();
     WindowGuard { _mutex: mutex, _file: file }
 }
 

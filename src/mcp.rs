@@ -2155,21 +2155,30 @@ impl Runner for Spawner {
     fn run(&self, call: &Call, cancel: &Cancel) -> Outcome {
         use std::os::unix::process::CommandExt as _;
         let mut command = Command::new(&self.exe);
-        command
-            .args(&call.argv)
-            .process_group(0)
-            .stdin(if call.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut child = match command.spawn() {
-            Ok(child) => child,
-            Err(error) => {
-                return Outcome {
-                    code: -1,
-                    out: String::new(),
-                    err: String::new(),
-                    end: End::Unstarted(format!("{}: {error}", self.exe.display())),
-                };
+        command.args(&call.argv).process_group(0);
+        let spawn_deadline = Instant::now() + call.limit.min(Duration::from_secs(2));
+        let mut child = loop {
+            command
+                .stdin(if call.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            match command.spawn() {
+                Ok(child) => break child,
+                Err(error)
+                    if (error.kind() == std::io::ErrorKind::WouldBlock
+                        || matches!(error.raw_os_error(), Some(libc::ETXTBSY | libc::EMFILE | libc::ENFILE | libc::EAGAIN)))
+                        && Instant::now() < spawn_deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => {
+                    return Outcome {
+                        code: -1,
+                        out: String::new(),
+                        err: String::new(),
+                        end: End::Unstarted(format!("{}: {error}", self.exe.display())),
+                    };
+                }
             }
         };
         let group = child.id() as libc::pid_t;
@@ -2199,10 +2208,11 @@ impl Runner for Spawner {
             std::thread::sleep(Duration::from_millis(10));
         };
         // A program that was started and left running may hold the pipes open
-        // for good; what was said by now is what there is.
-        let grace = Duration::from_millis(800);
+        // for good; when we ended the group ourselves, the pipes are already closed.
+        let grace = if end == End::Done { Duration::from_millis(800) } else { Duration::from_secs(2) };
+        let err_grace = if end == End::Done { Duration::from_millis(100) } else { Duration::from_secs(2) };
         let _ = out_ended.recv_timeout(grace);
-        let _ = err_ended.recv_timeout(Duration::from_millis(100));
+        let _ = err_ended.recv_timeout(err_grace);
         let said = |kept: &Mutex<Vec<u8>>| String::from_utf8_lossy(&locked(kept)).into_owned();
         Outcome { code, out: said(&out), err: said(&err), end }
     }
@@ -4004,11 +4014,11 @@ mod tests {
     fn a_command_that_takes_too_long_is_stopped_and_one_that_is_taken_back_is_too() {
         let spawner = Spawner::of(Path::new("/bin/sh"));
         let mut slow = shell("echo started; exec sleep 30");
-        slow.limit = Duration::from_millis(300);
+        slow.limit = Duration::from_millis(1000);
         let started = Instant::now();
         let said = spawner.run(&slow, &Cancel::default());
         assert_eq!(said.end, End::TimedOut);
-        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        assert!(started.elapsed() < Duration::from_secs(12), "{:?}", started.elapsed());
         assert!(said.out.contains("started"), "what was said before is kept: {:?}", said.out);
 
         let cancel = Cancel::default();
@@ -4020,7 +4030,7 @@ mod tests {
         let started = Instant::now();
         let said = spawner.run(&shell("exec sleep 30"), &cancel);
         assert_eq!(said.end, End::Cancelled);
-        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        assert!(started.elapsed() < Duration::from_secs(12), "{:?}", started.elapsed());
     }
 
     #[test]

@@ -2738,6 +2738,7 @@ mod tests {
             cx.update(|cx| {
                 gpui_kit::init(cx);
                 let terminal = cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx));
+                session.unregister(info.id);
                 let (_, view) = gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
                     let pane = cx.new(|cx| TerminalView::new(terminal.clone(), theme, px(13.0), window, cx));
                     cx.new(|cx| TspView::new(pane, terminal.clone(), theme, "Menlo".into(), cx))

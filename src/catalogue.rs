@@ -1005,7 +1005,7 @@ fn read_line(line: &str, id: u64) -> Said {
 /// What the program printed at its start, which is how a program that is not an agent of ACP shows: the first line of each.
 struct Heard {
     out: mpsc::Receiver<Option<String>>,
-    errors: std::sync::Arc<std::sync::Mutex<String>>,
+    errors: mpsc::Receiver<String>,
 }
 
 fn first_line_of(text: &str) -> String {
@@ -1065,14 +1065,11 @@ pub fn talk_within(launch: &Launch, within: Duration) -> Reply {
         }
         let _ = tx.send(None);
     });
-    let errors = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-    let kept = errors.clone();
+    let (err_tx, errors) = mpsc::channel::<String>();
     std::thread::spawn(move || {
         let mut text = String::new();
         let _ = stderr.take(16 * 1024).read_to_string(&mut text);
-        if let Ok(mut kept) = kept.lock() {
-            *kept = text;
-        }
+        let _ = err_tx.send(text);
     });
     let heard = Heard { out: rx, errors };
     let mut reaped = false;
@@ -1154,6 +1151,22 @@ fn wait_for_answer(heard: &Heard, id: u64, deadline: Instant, printed: &mut Stri
             Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => return Wait::Closed,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if saw_exit {
+                    // The child itself has exited, so any remaining writer on stdout is a background grandchild in its
+                    // group; ending the group closes the pipe so the reader thread can flush what the child printed.
+                    // SAFETY: `child` has not been reaped yet, so `-pid` is still its process group.
+                    unsafe {
+                        libc::kill(-pid, libc::SIGKILL);
+                    }
+                    while let Some(rem) = deadline.checked_duration_since(Instant::now()) {
+                        match heard.out.recv_timeout(rem.min(Duration::from_millis(200))) {
+                            Ok(Some(line)) => match read_line(&line, id) {
+                                Said::Answer(answer) => return Wait::Answer(answer),
+                                Said::Printed(text) if printed.is_empty() => *printed = text,
+                                _ => {}
+                            },
+                            Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) | Err(mpsc::RecvTimeoutError::Timeout) => break,
+                        }
+                    }
                     return Wait::Closed;
                 }
                 if has_exited_unreaped(pid) {
@@ -1166,7 +1179,7 @@ fn wait_for_answer(heard: &Heard, id: u64, deadline: Instant, printed: &mut Stri
 
 /// The agent ended before it answered: how, and what it printed on its error output (given a moment to arrive).
 fn ended(heard: &Heard, child: &mut std::process::Child, pid: libc::pid_t, reaped: &mut bool) -> Reply {
-    let until = Instant::now() + Duration::from_millis(300);
+    let until = Instant::now() + Duration::from_millis(1000);
     let exited = loop {
         if has_exited_unreaped(pid) {
             break true;
@@ -1177,8 +1190,8 @@ fn ended(heard: &Heard, child: &mut std::process::Child, pid: libc::pid_t, reape
             break false;
         }
     };
-    std::thread::sleep(Duration::from_millis(50));
-    // Signal the group before reaping `child` so `pid` cannot have been reused by the OS.
+    // Signal the group before reaping `child` so `pid` cannot have been reused by the OS, and so nothing in the group
+    // holds the error pipe open while we wait for the reader thread.
     // SAFETY: `child` has not been waited on yet, so `-pid` is still its process group.
     unsafe {
         libc::kill(-pid, libc::SIGKILL);
@@ -1191,7 +1204,11 @@ fn ended(heard: &Heard, child: &mut std::process::Child, pid: libc::pid_t, reape
         None
     };
     *reaped = true;
-    let printed = heard.errors.lock().map(|text| first_line_of(&text)).unwrap_or_default();
+    let printed = heard
+        .errors
+        .recv_timeout(Duration::from_secs(2))
+        .map(|text| first_line_of(&text))
+        .unwrap_or_default();
     Reply::Ended { code, printed }
 }
 
@@ -1801,7 +1818,7 @@ mod tests {
         let started = Instant::now();
         let reply = talk_within(&launch(&chatty, &[]), Duration::from_millis(600));
         assert_eq!(reply, Reply::Silent, "it printed no answer, and was given up on");
-        assert!(started.elapsed() < Duration::from_secs(5), "it was ended and not waited for");
+        assert!(started.elapsed() < Duration::from_secs(10), "it was ended and not waited for");
         // Ends at once without a word: its exit code, and what it said on its error output.
         let dies = stand_in(&dir, "dies", "echo 'no such thing' >&2; exit 3");
         let reply = talk_within(&launch(&dies, &[]), Duration::from_secs(10));

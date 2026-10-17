@@ -89,7 +89,7 @@ pub fn run() {
     // time they are opened (`machines::KeptHosts`).
     std::thread::spawn(|| drop(crate::machines::read_ssh_hosts()));
 
-    let application = gpui_kit::application().with_assets(assets::Assets);
+    let application = harness::application(scripted).with_assets(assets::Assets);
     // The Dock icon was clicked while the window was away.
     application.on_reopen(|_| summon::send(summon::Command::Show));
     application.run(move |cx| {

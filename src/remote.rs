@@ -819,13 +819,26 @@ impl Over {
 }
 
 impl Over {
-    fn start(&self, script: &str, input: Stdio, output: Stdio) -> Result<Child, String> {
-        ssh_command(&self.program, ssh_args_to_run(&self.machine, format!("sh -c {}", quote(script))))
-            .stdin(input)
-            .stdout(output)
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|error| format!("cannot run {}: {error}", self.program))
+    fn start(&self, script: &str, pipe_in: bool) -> Result<Child, String> {
+        let mut command = ssh_command(&self.program, ssh_args_to_run(&self.machine, format!("sh -c {}", quote(script))));
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            command
+                .stdin(if pipe_in { Stdio::piped() } else { Stdio::null() })
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            match command.spawn() {
+                Ok(child) => return Ok(child),
+                Err(error)
+                    if (error.kind() == io::ErrorKind::WouldBlock
+                        || matches!(error.raw_os_error(), Some(libc::ETXTBSY | libc::EMFILE | libc::ENFILE | libc::EAGAIN)))
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => return Err(format!("cannot run {}: {error}", self.program)),
+            }
+        }
     }
 
     /// What a program that ran there printed and ended with, as the trait says it. ssh ends with 255 when it could not
@@ -849,13 +862,13 @@ impl Over {
 
 impl Ssh for Over {
     fn run(&self, script: &str) -> Result<Executed, String> {
-        let child = self.start(script, Stdio::null(), Stdio::piped())?;
+        let child = self.start(script, false)?;
         let printed = print_of(child, MOST_SMALL, MOST_EXEC_ERR, &NEVER, Some(asked()));
         self.ended(printed, MOST_SMALL)
     }
 
     fn put(&self, script: &str, body: &mut dyn Read) -> Result<Executed, String> {
-        let mut child = self.start(script, Stdio::piped(), Stdio::piped())?;
+        let mut child = self.start(script, true)?;
         let stdin = child.stdin.take();
         let stop = AtomicBool::new(false);
         let (copied, printed) = std::thread::scope(|scope| {
@@ -869,7 +882,7 @@ impl Ssh for Over {
             // short is not kept there). It is given a moment to end by itself, and ended if it does not.
             if copied.is_err() {
                 let began = std::time::Instant::now();
-                while !waiting.is_finished() && began.elapsed() < Duration::from_secs(3) {
+                while !waiting.is_finished() && began.elapsed() < Duration::from_secs(10) {
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 stop.store(true, Ordering::SeqCst);
@@ -888,7 +901,7 @@ impl Ssh for Over {
     }
 
     fn get(&self, script: &str, sink: &mut dyn io::Write) -> Result<Executed, String> {
-        let mut child = self.start(script, Stdio::null(), Stdio::piped())?;
+        let mut child = self.start(script, false)?;
         let stdout = child.stdout.take();
         let stop = AtomicBool::new(false);
         let (copied, printed) = std::thread::scope(|scope| {

@@ -718,12 +718,22 @@ mod tests {
         }
     }
 
+    fn write_executable(path: &Path, body: &str) {
+        use std::io::Write as _;
+        let staged = path.with_extension("new");
+        let mut file = std::fs::File::create(&staged).unwrap();
+        file.write_all(body.as_bytes()).unwrap();
+        file.sync_all().unwrap();
+        drop(file);
+        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::rename(&staged, path).unwrap();
+    }
+
     fn program(name: &str, body: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("cursio-update-test-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("cursio");
-        std::fs::write(&path, body).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_executable(&path, body);
         path
     }
 
@@ -833,8 +843,10 @@ mod tests {
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(root.join("home")).unwrap();
             let program = root.join("ssh");
-            std::fs::write(&program, format!("#!/bin/sh\nfor last; do :; done; HOME='{}' exec sh -c \"$last\"\n", root.join("home").display())).unwrap();
-            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            write_executable(
+                &program,
+                &format!("#!/bin/sh\nfor last; do :; done; HOME='{}' exec sh -c \"exec $last\"\n", root.join("home").display()),
+            );
             Standin { root, program }
         }
 
