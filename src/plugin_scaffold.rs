@@ -1,0 +1,596 @@
+//! `cursio plugin new`: scaffolds a self-contained Rust plugin crate in
+//! `~/.config/cursio/plugins/<id>/` with the single-file SDK (`src/cursio_plugin.rs`),
+//! fast-compile `Cargo.toml`, pre-resolved `Cargo.lock`, starter `src/main.rs`,
+//! `plugin.toml`, `.gitignore`, and `README.md`.
+
+use crate::plugin_host::is_valid_plugin_id;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Raw source of `extensions/cursio_plugin.rs` embedded into the `cursio` binary.
+pub const RAW_SDK_RS: &str = include_str!("../extensions/cursio_plugin.rs");
+
+/// Returns `src/cursio_plugin.rs` with the first line stamped by the `cursio` build that wrote it.
+pub fn stamped_sdk_rs() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    let build = option_env!("CURSIO_BUILD").unwrap_or("dev");
+    let stamp = format!("// cursio-plugin-sdk: 1 (cursio {version}, build {build})");
+    match RAW_SDK_RS.split_once('\n') {
+        Some((first, rest)) if first.starts_with("// cursio-plugin-sdk:") => {
+            format!("{stamp}\n{rest}")
+        }
+        _ => format!("{stamp}\n{RAW_SDK_RS}"),
+    }
+}
+
+/// Converts a kebab-case plugin id (`open-prs`) into a human-readable title (`Open Prs`).
+pub fn title_from_id(id: &str) -> String {
+    id.split('-')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => {
+                    let mut word = first.to_uppercase().to_string();
+                    word.push_str(chars.as_str());
+                    word
+                }
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Renders the starter `plugin.toml` manifest for plugin `id`.
+pub fn render_plugin_toml(id: &str, description: &str) -> String {
+    let name = title_from_id(id);
+    let escaped_desc = description.replace('\\', "\\\\").replace('"', "\\\"");
+    format!(
+        r#"id = "{id}"
+name = "{name}"
+version = "0.1.0"
+description = "{escaped_desc}"
+protocol = 1
+run = ["target/release/{id}"]
+build = ["cargo", "build", "--release"]
+
+[[commands]]
+id = "status"
+title = "{name}: Agent Status"
+keywords = ["agents", "status", "{id}"]
+description = "Show working agent count in a toast"
+
+[[rail]]
+id = "agents"
+title = "Agents"
+"#
+    )
+}
+
+/// Renders the standalone `Cargo.toml` for plugin `id`.
+///
+/// Includes `[workspace]` so Cargo never climbs into a parent workspace and a `[profile.release]`
+/// tuned for fast incremental compilation (`opt-level = 1`, `debug = 0`, `codegen-units = 16`,
+/// `incremental = true`, `strip = true`).
+pub fn render_cargo_toml(id: &str) -> String {
+    format!(
+        r#"[package]
+name = "{id}"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+serde = {{ version = "1", features = ["derive"] }}
+serde_json = "1"
+
+[profile.release]
+opt-level = 1
+debug = 0
+codegen-units = 16
+incremental = true
+strip = true
+"#
+    )
+}
+
+/// Renders a pre-resolved `Cargo.lock` matching Cursio's cached `serde` and `serde_json` crates
+/// so `cargo build --release --offline` succeeds without network access.
+pub fn render_cargo_lock(id: &str) -> String {
+    let root_pkg = format!(
+        r#"[[package]]
+name = "{id}"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+"#
+    );
+    let deps: &[(&str, &str)] = &[
+        (
+            "itoa",
+            r#"[[package]]
+name = "itoa"
+version = "1.0.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
+"#,
+        ),
+        (
+            "memchr",
+            r#"[[package]]
+name = "memchr"
+version = "2.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+"#,
+        ),
+        (
+            "proc-macro2",
+            r#"[[package]]
+name = "proc-macro2"
+version = "1.0.107"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
+dependencies = [
+ "unicode-ident",
+]
+"#,
+        ),
+        (
+            "quote",
+            r#"[[package]]
+name = "quote"
+version = "1.0.47"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
+dependencies = [
+ "proc-macro2",
+]
+"#,
+        ),
+        (
+            "serde",
+            r#"[[package]]
+name = "serde"
+version = "1.0.229"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+dependencies = [
+ "serde_core",
+ "serde_derive",
+]
+"#,
+        ),
+        (
+            "serde_core",
+            r#"[[package]]
+name = "serde_core"
+version = "1.0.229"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+dependencies = [
+ "serde_derive",
+]
+"#,
+        ),
+        (
+            "serde_derive",
+            r#"[[package]]
+name = "serde_derive"
+version = "1.0.229"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+"#,
+        ),
+        (
+            "serde_json",
+            r#"[[package]]
+name = "serde_json"
+version = "1.0.151"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+dependencies = [
+ "itoa",
+ "memchr",
+ "serde",
+ "serde_core",
+ "zmij",
+]
+"#,
+        ),
+        (
+            "syn",
+            r#"[[package]]
+name = "syn"
+version = "3.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8593e8e72159ed2257d083c7a454a85cbf854f37a0966d8d483aff8c8a3ebcee"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "unicode-ident",
+]
+"#,
+        ),
+        (
+            "unicode-ident",
+            r#"[[package]]
+name = "unicode-ident"
+version = "1.0.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d245f478577f809a851594d02313b640fb437e0bb33866753cff937863096954"
+"#,
+        ),
+        (
+            "zmij",
+            r#"[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+"#,
+        ),
+    ];
+
+    let mut entries: Vec<(&str, &str)> = deps.to_vec();
+    entries.push((id, root_pkg.as_str()));
+    entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+
+    let mut out = String::from("# This file is automatically @generated by Cargo.\n# It is not intended for manual editing.\nversion = 4\n\n");
+    for (idx, (_, block)) in entries.iter().enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        out.push_str(block);
+    }
+    out
+}
+
+/// Renders the ~40-line starter `src/main.rs` that counts agents by state from `agent_state`
+/// events, shows the count as a rail chip, and answers the `status` command with a toast and log.
+pub fn render_main_rs(id: &str) -> String {
+    format!(
+        r#"#[allow(dead_code)]
+mod cursio_plugin;
+
+use cursio_plugin::{{Ctx, Error, Event, Init, InitReply, Plugin, RailChip, Tone}};
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+struct MyPlugin {{
+    states: BTreeMap<u32, String>,
+}}
+
+impl MyPlugin {{
+    fn working_count(&self) -> usize {{
+        self.states.values().filter(|s| s.as_str() == "working").count()
+    }}
+
+    fn chip(&self) -> RailChip {{
+        let n = self.working_count();
+        let tone = if n > 0 {{ Tone::Accent }} else {{ Tone::Neutral }};
+        RailChip::new("agents", format!("{{n}} working")).tone(tone).command("status")
+    }}
+}}
+
+impl Plugin for MyPlugin {{
+    fn init(&mut self, ctx: &mut Ctx, init: Init) -> Result<InitReply, Error> {{
+        ctx.info(&format!("started {{}} in {{}}", init.id, init.dir))?;
+        Ok(InitReply::new()
+            .with_events(["agent_state", "pane_exited"])
+            .with_rail_chip(self.chip()))
+    }}
+
+    fn command(&mut self, ctx: &mut Ctx, id: &str, _pane: Option<u32>) -> Result<(), Error> {{
+        if id == "status" {{
+            let msg = format!("{id}: {{}} working, {{}} tracked", self.working_count(), self.states.len());
+            ctx.info(&msg)?;
+            ctx.toast(Tone::Info, &msg, None)?;
+        }}
+        Ok(())
+    }}
+
+    fn event(&mut self, ctx: &mut Ctx, event: Event) {{
+        match event {{
+            Event::AgentState {{ pane, state, .. }} => {{
+                self.states.insert(pane, state);
+                let _ = ctx.rail_set(self.chip());
+            }}
+            Event::PaneExited {{ pane, .. }} => {{
+                self.states.remove(&pane);
+                let _ = ctx.rail_set(self.chip());
+            }}
+            _ => {{}}
+        }}
+    }}
+}}
+
+fn main() {{
+    cursio_plugin::run(MyPlugin::default());
+}}
+"#
+    )
+}
+
+/// Long one-page plugin authoring guide written to `<plugin>/README.md` and printed by
+/// `cursio plugin --skill`.
+pub fn plugin_authoring_guide_md() -> &'static str {
+    r#"# Writing a Cursio Plugin (Rust)
+
+A Cursio plugin is a small standalone Rust binary in `~/.config/cursio/plugins/<id>/` that the
+session server starts beside itself and talks to over `stdin` and `stdout` using newline-delimited
+JSON-RPC 2.0. The single-file SDK in `src/cursio_plugin.rs` hides the wire protocol and gives you
+typed callbacks, host calls, and declarative `tsp` surface builders.
+
+## The Authoring Loop
+
+1. **Scaffold once**:
+   ```sh
+   cursio plugin new <id> --description "What this plugin does"
+   ```
+   This creates `~/.config/cursio/plugins/<id>/` with `plugin.toml`, `Cargo.toml`, `Cargo.lock`,
+   `src/cursio_plugin.rs`, and `src/main.rs`. The plugin starts **Off**.
+2. **Edit `plugin.toml` and `src/main.rs`**:
+   Keep `serde` and `serde_json` as the only dependencies so builds stay fast and offline.
+3. **Build and inspect compiler errors**:
+   ```sh
+   cursio plugin build <id>
+   ```
+   Prints at most the first 40 lines of compiler errors (`file:line:col`) and writes the full output
+   to `<data_dir>/plugins/<id>/build.log`.
+4. **Reload or watch**:
+   - If the plugin is already enabled: `cursio plugin reload <id>`
+   - Or run `cursio plugin dev <id>` to watch `src/`, `Cargo.toml`, and `plugin.toml`, rebuild on
+     every save, and reload automatically when enabled.
+   - Read runtime logs with `cursio plugin logs <id>` and check health with `cursio plugin doctor`.
+5. **Ask the person to turn it on**:
+   **Only a person** can enable or approve a plugin — either in **Settings -> Plugins** in the
+   Cursio window or by running `cursio plugin enable <id>` in their own terminal outside any
+   agent pane. An agent inside a Cursio pane (`$CURSIO_PANE`) cannot and must not run
+   `cursio plugin enable`. Tell the user how to enable it and remind them: *turn on only plugins
+   you wrote or trust*.
+
+## `plugin.toml` Schema
+
+```toml
+id = "my-plugin"
+name = "My Plugin"
+version = "0.1.0"
+description = "Short summary shown in Settings -> Plugins"
+protocol = 1
+run = ["target/release/my-plugin"]
+build = ["cargo", "build", "--release"]
+
+[[commands]]
+id = "sync"
+title = "My Plugin: Sync"
+keywords = ["sync"]
+description = "Optional palette subtitle"
+
+[[rail]]
+id = "status"
+title = "Status"
+
+[[panels]]
+id = "overview"
+title = "Overview"
+
+[[settings]]
+key = "repo"
+kind = "text" # "switch" | "number" | "text" | "choice"
+title = "Repository"
+default = "owner/repo"
+```
+
+## SDK Quick Reference (`src/cursio_plugin.rs`)
+
+Implement `cursio_plugin::Plugin` and pass your struct to `cursio_plugin::run(...)`:
+
+- **`init(&mut self, ctx: &mut Ctx, init: Init) -> Result<InitReply, Error>`**:
+  Subscribe to workspace events (`"pane_started"`, `"pane_exited"`, `"agent_state"`,
+  `"subagent_wake"`, `"command_started"`, `"command_finished"`, `"cwd_changed"`) and return initial
+  rail chips, dynamic commands, or panels.
+- **`command(&mut self, ctx: &mut Ctx, id: &str, pane: Option<u32>) -> Result<(), Error>`**:
+  Handle a palette command or rail chip click.
+- **`event(&mut self, ctx: &mut Ctx, event: Event)`**:
+  React to subscribed workspace events.
+- **Host calls on `Ctx`**:
+  - `ctx.host_info()`, `ctx.settings()`
+  - `ctx.panes_list()`, `ctx.panes_focused()`, `ctx.panes_read(pane, lines)`,
+    `ctx.panes_send(pane, text, enter)`, `ctx.panes_keys(pane, keys)`,
+    `ctx.panes_spawn(SpawnOpts::new())`, `ctx.panes_close(pane, subtree)`
+  - `ctx.agents_start(AgentStartOpts::new(agent, prompt))`, `ctx.agents_prompt(pane, text)`,
+    `ctx.agents_wait(opts)`, `ctx.agents_answer(pane, option, label)`, `ctx.agents_roster()`,
+    `ctx.agents_explain(pane)`
+  - `ctx.kv_get(key)`, `ctx.kv_get_str(key)`, `ctx.kv_get_i64(key)`, `ctx.kv_set(key, val)`,
+    `ctx.kv_delete(key)` (stored in `<data_dir>/plugins/<id>/kv.json`, 256 KiB cap)
+  - `ctx.info(msg)`, `ctx.warn(msg)`, `ctx.error(msg)` (written to `<data_dir>/plugins/<id>/log.txt`)
+  - `ctx.toast(Tone::Info, title, sub)`, `ctx.rail_set(chip)`, `ctx.rail_clear(id)`,
+    `ctx.panel_set(id, title, Doc::new(root))`, `ctx.open(path_or_url)`
+- **Declarative surfaces (`Doc` & `Node`)**:
+  Build panels out of Cursio's native `tsp` blocks: `Node::col`, `Node::row`, `Node::card`,
+  `Node::section`, `Node::text`, `Node::md`, `Node::code`, `Node::diff`, `Node::kv`, `Node::badge`,
+  `Node::list`, `Node::item`, `Node::tabs`, `Node::input`, `Node::status`, `Node::spinner`,
+  `Node::progress`, `Node::rule`, `Node::spacer`.
+
+## Limits & Rules
+
+- **Budgets**: each `init` or `command` call has a **2 s** timeout; each JSON line is at most
+  **256 KiB**; resident memory is capped at **64 MiB**; events are rate-limited to **20/s** (`agent_state`
+  bursts coalesce over 250 ms); **3 failures within 60 s** trip the circuit breaker to `Failed`.
+- **Scrubbed environment**: plugins run with a clean environment. Secret keys (`ANTHROPIC_API_KEY`,
+  `OPENAI_API_KEY`, `GITHUB_TOKEN`, etc.) are stripped unless the user explicitly lists them in
+  `[plugin.<id>] env = ["GITHUB_TOKEN"]` in `~/.config/cursio/config.toml`.
+- **Ownership & safety**: a plugin may only send keys to or close panes it spawned itself. Never
+  start other coding agents (`agents_start`) unless the user explicitly asked for it in words, and
+  never open pseudo-terminals (`pty`) inside a plugin.
+"#
+}
+
+/// Scaffolds a new Rust plugin at `plugins_dir/<id>`.
+///
+/// Refuses invalid plugin identifiers and refuses to overwrite an existing folder.
+pub fn scaffold_plugin(
+    plugins_dir: &Path,
+    id: &str,
+    description: Option<&str>,
+) -> Result<PathBuf, String> {
+    if !is_valid_plugin_id(id) {
+        return Err(format!(
+            "invalid plugin id `{id}`: must be 1..=40 lowercase ASCII letters, digits, or hyphens (`[a-z0-9][a-z0-9-]{{0,39}}`)"
+        ));
+    }
+    let dir = plugins_dir.join(id);
+    if dir.exists() {
+        return Err(format!(
+            "plugin `{id}` already exists at {} (refusing to overwrite)",
+            dir.display()
+        ));
+    }
+    let src_dir = dir.join("src");
+    fs::create_dir_all(&src_dir)
+        .map_err(|e| format!("failed to create {}: {e}", src_dir.display()))?;
+
+    let desc = description
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("A Cursio plugin");
+
+    let files: [(&str, String); 6] = [
+        ("plugin.toml", render_plugin_toml(id, desc)),
+        ("Cargo.toml", render_cargo_toml(id)),
+        ("Cargo.lock", render_cargo_lock(id)),
+        (".gitignore", "target/\n".to_string()),
+        ("README.md", plugin_authoring_guide_md().to_string()),
+        ("src/cursio_plugin.rs", stamped_sdk_rs()),
+    ];
+    for (rel, content) in &files {
+        let path = dir.join(rel);
+        fs::write(&path, content)
+            .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+    }
+    let main_path = src_dir.join("main.rs");
+    fs::write(&main_path, render_main_rs(id))
+        .map_err(|e| format!("failed to write {}: {e}", main_path.display()))?;
+
+    Ok(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugin_host::parse_manifest;
+
+    fn temp_plugins_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "cursio-plugin-scaffold-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn scaffold_writes_expected_files_stamps_sdk_and_refuses_existing_or_bad_id() {
+        let root = temp_plugins_dir("basic");
+
+        // Invalid ids are refused according to slice 1's rule.
+        for bad in ["", "-bad", "BadUpper", "bad_underscore", "a/b", "../escape"] {
+            let err = scaffold_plugin(&root, bad, None).unwrap_err();
+            assert!(err.contains("invalid plugin id"), "expected id error for `{bad}`, got: {err}");
+        }
+
+        let dir = scaffold_plugin(&root, "pr-watch", Some("Watches open pull requests"))
+            .expect("scaffold_plugin should succeed");
+        assert_eq!(dir, root.join("pr-watch"));
+
+        // Refuses to overwrite an existing folder.
+        let sentinel = dir.join("src/main.rs");
+        fs::write(&sentinel, "// user edit\n").unwrap();
+        let err = scaffold_plugin(&root, "pr-watch", None).unwrap_err();
+        assert!(err.contains("already exists"), "got: {err}");
+        assert_eq!(fs::read_to_string(&sentinel).unwrap(), "// user edit\n");
+
+        // Restore scaffold in a second plugin to inspect all generated files.
+        let dir2 = scaffold_plugin(&root, "agent-count", Some("Counts active agents")).unwrap();
+        assert!(dir2.join("plugin.toml").is_file());
+        assert!(dir2.join("Cargo.toml").is_file());
+        assert!(dir2.join("Cargo.lock").is_file());
+        assert!(dir2.join(".gitignore").is_file());
+        assert!(dir2.join("README.md").is_file());
+        assert!(dir2.join("src/cursio_plugin.rs").is_file());
+        assert!(dir2.join("src/main.rs").is_file());
+
+        // Check `.gitignore`.
+        assert_eq!(fs::read_to_string(dir2.join(".gitignore")).unwrap(), "target/\n");
+
+        // Check `plugin.toml` against host manifest parser.
+        let manifest_raw = fs::read_to_string(dir2.join("plugin.toml")).unwrap();
+        let manifest = parse_manifest("agent-count", &manifest_raw).expect("valid plugin.toml");
+        assert_eq!(manifest.id, "agent-count");
+        assert_eq!(manifest.name, "Agent Count");
+        assert_eq!(manifest.description, "Counts active agents");
+        assert_eq!(manifest.run, vec!["target/release/agent-count".to_string()]);
+        assert_eq!(
+            manifest.build,
+            Some(vec!["cargo".to_string(), "build".to_string(), "--release".to_string()])
+        );
+        assert_eq!(manifest.commands.len(), 1);
+        assert_eq!(manifest.commands[0].id, "status");
+        assert_eq!(manifest.rail.len(), 1);
+        assert_eq!(manifest.rail[0].id, "agents");
+
+        // Check `Cargo.toml` dependencies and fast-compile release profile.
+        let cargo_raw = fs::read_to_string(dir2.join("Cargo.toml")).unwrap();
+        let cargo_val: toml::Value = toml::from_str(&cargo_raw).expect("valid Cargo.toml");
+        assert_eq!(cargo_val["package"]["name"].as_str(), Some("agent-count"));
+        assert_eq!(cargo_val["package"]["edition"].as_str(), Some("2021"));
+        assert!(cargo_val.get("workspace").is_some(), "must have [workspace]");
+        let deps = cargo_val["dependencies"].as_table().expect("[dependencies] table");
+        let dep_names: Vec<&str> = deps.keys().map(String::as_str).collect();
+        assert_eq!(dep_names, vec!["serde", "serde_json"]);
+        let rel = cargo_val["profile"]["release"].as_table().expect("[profile.release]");
+        assert_eq!(rel["opt-level"].as_integer(), Some(1));
+        assert_eq!(rel["debug"].as_integer(), Some(0));
+        assert_eq!(rel["codegen-units"].as_integer(), Some(16));
+        assert_eq!(rel["incremental"].as_bool(), Some(true));
+        assert_eq!(rel["strip"].as_bool(), Some(true));
+
+        // Check SDK stamp on first line of `src/cursio_plugin.rs`.
+        let sdk_text = fs::read_to_string(dir2.join("src/cursio_plugin.rs")).unwrap();
+        let first_line = sdk_text.lines().next().unwrap();
+        assert!(
+            first_line.starts_with("// cursio-plugin-sdk: 1 (cursio "),
+            "unexpected stamp line: {first_line}"
+        );
+        assert!(first_line.contains(env!("CARGO_PKG_VERSION")));
+
+        // Check `src/main.rs` line count (~40-60 lines) and starter contents.
+        let main_text = fs::read_to_string(dir2.join("src/main.rs")).unwrap();
+        let main_lines = main_text.lines().count();
+        assert!(
+            (30..=75).contains(&main_lines),
+            "expected starter main.rs around 40-60 lines, got {main_lines}"
+        );
+        assert!(main_text.contains("mod cursio_plugin;"));
+        assert!(main_text.contains("AgentState"));
+        assert!(main_text.contains("cursio_plugin::run"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+}
+

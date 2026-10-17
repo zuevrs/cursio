@@ -65,6 +65,7 @@ mod outside;
 mod plugin_cmd;
 mod plugin_host;
 mod plugin_proto;
+mod plugin_scaffold;
 mod plugins;
 mod procinfo;
 mod project;
