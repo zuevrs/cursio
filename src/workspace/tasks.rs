@@ -62,7 +62,7 @@ pub(super) struct NewTask {
     /// The branches to make it from, the one that is checked out first, and the one that is chosen.
     bases: Vec<String>,
     base: usize,
-    /// "A copy" is chosen: a copy of the project is made for it; "This folder" starts the agent in the project's own folder.
+    /// "A new worktree" is chosen: a worktree of the project is made for it; "This folder" starts the agent in the project's own folder.
     copy: bool,
     /// The person chose between them themselves: a project that is looked at later does not choose again.
     copy_chosen: bool,
@@ -162,9 +162,9 @@ fn start_words(failed: bool) -> &'static str {
 }
 
 /// The sentence under the row of the card: what Start will do, as parts, so that the card can draw the names in it in the text's
-/// own tone and the rest dim (`true` is a name). `project` is where the agent opens: the project a copy is made of, or the folder
-/// itself when there is no copy. An `agent` with no name is no agent found: a shell opens. A copy that is being made (`busy`) says
-/// where the agent will be; whether anything was `asked` matters only for a copy that has not begun.
+/// own tone and the rest dim (`true` is a name). `project` is where the agent opens: the project a worktree is made of, or the folder
+/// itself when there is no worktree. An `agent` with no name is no agent found: a shell opens. A worktree that is being made (`busy`) says
+/// where the agent will be; whether anything was `asked` matters only for a worktree that has not begun.
 fn story(copy: bool, project: &str, base: &str, agent: &str, asked: bool, busy: bool) -> Vec<(String, bool)> {
     let plain = |words: &str| (words.to_string(), false);
     let name = |words: &str| (words.to_string(), true);
@@ -491,7 +491,7 @@ impl Workspace {
         }
     }
 
-    /// A copy or this folder is chosen.
+    /// A new worktree or this folder is chosen.
     fn task_set_copy(&mut self, on: bool, cx: &mut Context<Self>) {
         if let Some(Dialog::New(form)) = &mut self.task
             && form.making.is_none()
