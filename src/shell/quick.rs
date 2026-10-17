@@ -28,9 +28,48 @@ pub(super) struct Quick {
     panel: Option<QuickPanel>,
     draft: Draft,
     recent: Recent,
+    /// The key that opens the bar from anywhere, as the system has given it, or what is wrong with it (`register_quick_entry_key`).
+    pub(super) hotkey: Option<Hotkey>,
+    pub(super) problem: Option<String>,
+    #[cfg(target_os = "macos")]
+    registration: Option<hotkey::Registration>,
 }
 
 impl Shell {
+    // ---- the key -----------------------------------------------------------------------------------------------------------
+
+    /// The key of the config (`[quick_entry] key`) is put with the system in the place of the one there was: none when it is empty or
+    /// the shortcuts are let go of while one is recorded. A key that cannot be had is told in the menu and in the settings, as the
+    /// other shortcuts' are (`problems`).
+    #[cfg(target_os = "macos")]
+    pub(super) fn register_quick_entry_key(&mut self) {
+        self.quick.registration = None;
+        self.quick.hotkey = None;
+        self.quick.problem = None;
+        if self.shortcuts_paused {
+            return;
+        }
+        let wanted = quick_entry::wanted_key(&self.config.quick_entry.key);
+        if let quick_entry::WantedKey::Key(key) = &wanted {
+            match hotkey::register(hotkey::Slot::QuickEntry, *key, summon::quick_entry_key) {
+                Ok(registration) => {
+                    self.quick.registration = Some(registration);
+                    self.quick.hotkey = Some(*key);
+                    return;
+                }
+                Err(error) => {
+                    eprintln!("cursio: the shortcut {} is not available: {error}", key.describe());
+                    self.quick.problem = quick_entry::key_problem(&wanted, &error);
+                    return;
+                }
+            }
+        }
+        if let quick_entry::WantedKey::Invalid(why) = &wanted {
+            eprintln!("cursio: [quick_entry] key: {why}");
+            self.quick.problem = quick_entry::key_problem(&wanted, "");
+        }
+    }
+
     // ---- opening and closing -----------------------------------------------------------------------------------------
 
     /// The command: the bar comes up over every window, or goes away when it is up.

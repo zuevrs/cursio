@@ -219,6 +219,7 @@ fn shortcut_word(which: Shortcut) -> &'static str {
         Shortcut::Dictation => "dictation",
         Shortcut::Region => "screen",
         Shortcut::NextWaiting => "next agent",
+        Shortcut::QuickEntry => "quick entry",
     }
 }
 
@@ -232,6 +233,7 @@ fn clash(config: &Config, which: Shortcut, spec: &str) -> Option<&'static str> {
         (Shortcut::Agents, "Answering agents", !config.rail.key.trim().is_empty(), &config.rail.key),
         (Shortcut::Region, "Pointing at the screen", config.region.enabled, &config.region.key),
         (Shortcut::NextWaiting, "Next agent that waits", !config.next_waiting.trim().is_empty(), &config.next_waiting),
+        (Shortcut::QuickEntry, "Quick Entry", !config.quick_entry.key.trim().is_empty(), &config.quick_entry.key),
     ]
     .into_iter()
     .find(|(other, _, on, key)| *other != which && *on && hotkey::parse(key).ok() == Some(asked))
@@ -2130,8 +2132,14 @@ mod tests {
         assert_eq!(clash(&config, Shortcut::Window, "ctrl-alt-d"), Some("Pointing at the screen"));
         // Every shortcut has a word of its own in what the welcome says.
         let words: HashSet<&str> =
-            [Shortcut::Window, Shortcut::Dictation, Shortcut::Agents, Shortcut::Region, Shortcut::NextWaiting].map(shortcut_word).into();
-        assert_eq!(words.len(), 5);
+            [Shortcut::Window, Shortcut::Dictation, Shortcut::Agents, Shortcut::Region, Shortcut::NextWaiting, Shortcut::QuickEntry]
+                .map(shortcut_word)
+                .into();
+        assert_eq!(words.len(), 6);
+        // The bar's own key is one that two shortcuts cannot share.
+        config.quick_entry.key = "ctrl-alt-g".into();
+        assert_eq!(clash(&config, Shortcut::Window, "ctrl-alt-g"), Some("Quick Entry"));
+        assert_eq!(clash(&config, Shortcut::QuickEntry, "ctrl-alt-g"), None);
     }
 
     #[test]

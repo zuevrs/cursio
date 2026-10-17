@@ -1184,6 +1184,7 @@ impl SettingsView {
             (Shortcut::Agents, "Answering agents", !config.rail.key.trim().is_empty(), &config.rail.key),
             (Shortcut::Region, "Pointing at the screen", config.region.enabled, &config.region.key),
             (Shortcut::NextWaiting, "Next agent that waits", !config.next_waiting.trim().is_empty(), &config.next_waiting),
+            (Shortcut::QuickEntry, "Quick Entry", !config.quick_entry.key.trim().is_empty(), &config.quick_entry.key),
         ]
         .into_iter()
         .find(|(other, _, on, key)| *other != which && *on && hotkey::parse(key).ok() == Some(asked))
@@ -2463,6 +2464,7 @@ impl SettingsView {
             Shortcut::Agents => (config.rail.key.as_str(), !config.rail.key.trim().is_empty(), 2),
             Shortcut::Region => (config.region.key.as_str(), config.region.enabled, 3),
             Shortcut::NextWaiting => (config.next_waiting.as_str(), !config.next_waiting.trim().is_empty(), 4),
+            Shortcut::QuickEntry => (config.quick_entry.key.as_str(), !config.quick_entry.key.trim().is_empty(), 5),
         };
         let recording = self.recording == Some(which);
         let valid = hotkey::parse(spec).is_ok();
@@ -2906,6 +2908,24 @@ impl SettingsView {
                 self.shortcut_detail(Shortcut::Window, "From anywhere; again, to send it away"),
                 "hotkey global summon window",
                 self.shortcut(Shortcut::Window, cx),
+            ),
+            self.row_told(
+                "Quick Entry",
+                self.shortcut_detail(Shortcut::QuickEntry, "A field over every window: words, a file or a picture to an agent"),
+                "hotkey global quick entry bar prompt field send agent",
+                self.shortcut(Shortcut::QuickEntry, cx),
+            ),
+            self.row(
+                "Click on the menu bar icon",
+                "Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window",
+                "menu bar icon click left right quick entry bar menu status item",
+                self.segments(
+                    "menubar-click",
+                    &[("Quick Entry", config::MenubarClick::Bar), ("Menu", config::MenubarClick::Menu)],
+                    self.config.menubar_click,
+                    Pick::MenubarClick,
+                    cx,
+                ),
             ),
             self.row_told(
                 "Answer agents",

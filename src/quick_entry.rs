@@ -2,6 +2,7 @@
 //! could go to, the draft that survives Escape, what each key does, what a send comes to, and where the bar sits on a screen.
 //! `quick_entry_ui` draws the bar and `shell/quick.rs` sends; both ask here, so that a unit test can say every rule.
 
+use crate::hotkey::{self, Hotkey};
 use crate::rail::Look;
 use crate::summon::Frame;
 use crate::waiting::Key;
@@ -287,6 +288,38 @@ pub fn words_answer(kind: Kind, choices: &[String], typed: bool, free_text: bool
     match kind {
         Kind::Chat => free_text,
         Kind::Terminal => choices.is_empty() || typed || free_text,
+    }
+}
+
+// ---- the key that opens the bar ------------------------------------------------------------------------------------------------------
+
+/// What the config's `[quick_entry] key` comes to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WantedKey {
+    /// Empty: there is no key, and the icon, the menu and the palette open the bar.
+    None,
+    Key(Hotkey),
+    /// It is written in a way that is not a shortcut: why.
+    Invalid(String),
+}
+
+pub fn wanted_key(spec: &str) -> WantedKey {
+    if spec.trim().is_empty() {
+        return WantedKey::None;
+    }
+    match hotkey::parse(spec) {
+        Ok(key) => WantedKey::Key(key),
+        Err(why) => WantedKey::Invalid(why),
+    }
+}
+
+/// What the menu and the settings say when the system does not give the key (`error` is what it answered), and when the file writes it
+/// as something that is not a key: a line, as the lines of the other shortcuts are.
+pub fn key_problem(key: &WantedKey, error: &str) -> Option<String> {
+    match key {
+        WantedKey::None => None,
+        WantedKey::Key(key) => Some(format!("Quick Entry: {} is not available: {error}", key.describe())),
+        WantedKey::Invalid(why) => Some(format!("Quick Entry: the shortcut in the settings is not valid: {why}")),
     }
 }
 
@@ -625,6 +658,26 @@ mod tests {
             assert_eq!(hands_back(had, shown, false, true), Hands::Nobody, "a script has no keyboard to give");
             assert_eq!(hands_back(had, shown, true, true), Hands::Nobody);
         }
+    }
+
+    #[test]
+    fn the_key_of_the_config_is_none_a_key_or_a_reason_and_a_refused_key_is_told_in_one_line() {
+        assert_eq!(wanted_key(""), WantedKey::None);
+        assert_eq!(wanted_key("   "), WantedKey::None, "spaces are no key");
+        let default = wanted_key(&crate::config::Config::default().quick_entry.key);
+        assert_eq!(default, WantedKey::Key(Hotkey { code: 0x0C, modifiers: hotkey::CTRL | hotkey::ALT }));
+        assert_eq!(wanted_key("opt-space"), WantedKey::Key(Hotkey { code: 0x31, modifiers: hotkey::ALT }));
+        assert!(matches!(wanted_key("w"), WantedKey::Invalid(why) if why.contains("ordinary typing")));
+        // Nothing to tell for no key; the others say what the key was and what the system answered.
+        assert_eq!(key_problem(&WantedKey::None, "x"), None);
+        assert_eq!(
+            key_problem(&default, "another program already uses that shortcut").as_deref(),
+            Some("Quick Entry: ⌃⌥Q is not available: another program already uses that shortcut")
+        );
+        assert_eq!(
+            key_problem(&wanted_key("w"), "").as_deref(),
+            Some("Quick Entry: the shortcut in the settings is not valid: `w` would take ordinary typing from every program; add ctrl or cmd")
+        );
     }
 
     #[test]

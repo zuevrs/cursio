@@ -1226,6 +1226,8 @@ impl Shell {
             self.sync_watches(window, cx);
         }
         self.reset_shortcuts(&old, cx);
+        // What a click on the icon opens is not a shortcut: it is told to the icon whatever else changed.
+        self.refresh_status();
         self.publish_extras(cx);
         self.sync_forwards();
         if let Some(settings) = &self.settings {
@@ -1267,6 +1269,7 @@ impl Shell {
             || new.region.enabled != old.region.enabled
             || new.region.key != old.region.key
             || new.next_waiting != old.next_waiting
+            || new.quick_entry.key != old.quick_entry.key
             || (new.rail.show == Show::Never) != (old.rail.show == Show::Never)
             || new.menubar.icon != old.menubar.icon;
         if !changed || self.scripted {
@@ -1474,6 +1477,7 @@ impl Shell {
         self.inbox_problem = None;
         self.region_problem = None;
         self.waiting_problem = None;
+        self.register_quick_entry_key();
         if self.shortcuts_paused {
             return;
         }
@@ -1579,11 +1583,18 @@ impl Shell {
 
     /// What is wrong with the shortcuts, for the menu to say.
     fn problems(&self) -> Vec<String> {
-        [&self.hotkey_problem, &self.voice_problem, &self.inbox_problem, &self.region_problem, &self.waiting_problem]
-            .into_iter()
-            .flatten()
-            .cloned()
-            .collect()
+        [
+            &self.hotkey_problem,
+            &self.voice_problem,
+            &self.inbox_problem,
+            &self.region_problem,
+            &self.waiting_problem,
+            &self.quick.problem,
+        ]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect()
     }
 
     #[cfg(target_os = "macos")]
@@ -1595,6 +1606,7 @@ impl Shell {
                 self.inbox_hotkey,
                 self.config.region.enabled.then_some(self.region_hotkey),
                 self.waiting_hotkey,
+                self.quick.hotkey,
                 &self.problems(),
                 mtm,
             ));
@@ -1613,6 +1625,7 @@ impl Shell {
                 self.hotkey,
             );
             status.show_listening(self.voice.listening(), self.voice_hotkey);
+            status.show_click(self.config.menubar_click);
         }
     }
 
