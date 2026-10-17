@@ -1015,7 +1015,7 @@ mod tests {
     }
 
     #[test]
-    fn the_ring_is_the_accent_and_takes_no_room() {
+    fn the_ring_is_the_focus_colour_and_takes_no_room() {
         for theme in themes() {
             let shadow = focus_ring(&theme);
             assert_eq!(shadow.len(), 1);
@@ -1023,8 +1023,25 @@ mod tests {
             // Inside the element's own box: one outside is painted under the whole element, so that on a ghost button (which has no fill)
             // it would be a solid block.
             assert!(ring_shadow.inset && ring_shadow.blur_radius == px(0.0) && ring_shadow.spread_radius == px(2.0));
-            assert_eq!((ring_shadow.color.h, ring_shadow.color.s, ring_shadow.color.l), (theme.accent.h, theme.accent.s, theme.accent.l));
-            assert_eq!(ring_shadow.color, theme.accent, "whole, not a ghost of it");
+            assert_eq!((ring_shadow.color.h, ring_shadow.color.s, ring_shadow.color.l), (theme.focus.h, theme.focus.s, theme.focus.l));
+            assert_eq!(ring_shadow.color, theme.focus, "the alpha that was fitted, not another");
+        }
+    }
+
+    /// The owner's sentence as a test: no field is drawn in the accent when it has the keyboard. The well is read as it is built, in
+    /// every scheme: the ring it carries is `Theme::focus`, and the accent is nowhere in what it draws.
+    #[test]
+    fn a_field_well_that_has_the_keyboard_is_not_drawn_in_the_accent_in_any_scheme() {
+        for theme in themes() {
+            let mut well = field_well(&theme, FieldState::Focused);
+            let drawn = well.style().box_shadow.clone().unwrap_or_default();
+            assert!(!drawn.is_empty(), "{}: a field that has the keyboard has its ring", theme.scheme);
+            for shadow in &drawn {
+                assert_ne!(shadow.color, theme.accent, "{}: the ring of a field is not the accent", theme.scheme);
+                assert_eq!(shadow.color, theme.focus, "{}: it is the focus colour", theme.scheme);
+            }
+            let rest = field_well(&theme, FieldState::Rest).style().box_shadow.clone().unwrap_or_default();
+            assert!(rest.iter().all(|shadow| shadow.color != theme.focus), "{}: a field at rest has no ring", theme.scheme);
         }
     }
 
