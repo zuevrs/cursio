@@ -5,7 +5,6 @@
 
 #![allow(dead_code)]
 
-use crate::manager::ManagerRoster;
 use crate::wire::{PaneExplain, PaneInfo};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -943,8 +942,7 @@ pub struct PluginSummary {
     pub failures: u32,
 }
 
-/// Re-exports for `agents.roster` and `agents.explain` responses.
-pub type RosterReply = ManagerRoster;
+/// What `agents.explain` answers with (`agents.roster` answers with a JSON list of agent panes that the server builds as it is asked).
 pub type ExplainReply = PaneExplain;
 
 #[cfg(test)]
