@@ -555,7 +555,7 @@ impl Workspace {
                     .p(px(TRAY_PAD))
                     .rounded(px(design::R_PANEL))
                     .tone(&self.theme, Tone::Sunken)
-                    .child(self.tray_heading(column, members.len()))
+                    .child(self.tray_heading(column, laid.head(slot)))
                     .when(members.is_empty(), |tray| {
                         tray.child(div().text_size(px(12.0)).text_color(self.theme.text_faint).child(empty_line(column)))
                     })
@@ -566,8 +566,9 @@ impl Workspace {
         div().w_full().flex().justify_center().pb(px(PANEL_PAD)).child(div().flex().items_start().gap(px(TRAY_GAP)).children(trays)).into_any_element()
     }
 
-    /// The word over a tray, in plain words, and how many it has as a plain number beside it.
-    fn tray_heading(&self, column: Column, count: usize) -> Div {
+    /// The word over a tray, in plain words, and how many it has as a plain number beside it; the first tray also says how many more
+    /// of its cards are only there with a manager's family (`Laid::head`).
+    fn tray_heading(&self, column: Column, (count, along): (usize, usize)) -> Div {
         let theme = self.theme;
         div()
             .h(px(HEAD_H - design::XS))
@@ -577,6 +578,9 @@ impl Workspace {
             .gap(px(design::SM))
             .child(div().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_dim).child(column.label()))
             .child(div().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(count.to_string())))
+            .children(along_words(along).map(|more| {
+                div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(more))
+            }))
     }
 
     /// The line over the trays: "New task", what waits for the person in a few words, and how the tabs are told.
@@ -631,7 +635,10 @@ impl Workspace {
                             .items_center()
                             .gap(px(design::SM))
                             .child(div().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_dim).child(column.label()))
-                            .child(div().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(members.len().to_string()))),
+                            .child(div().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(laid.head(slot).0.to_string())))
+                            .children(along_words(laid.head(slot).1).map(|more| {
+                                div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(more))
+                            })),
                     )
                     .when(members.is_empty(), |section| {
                         section.child(div().px(px(design::MD)).pb(px(design::SM)).text_size(px(12.0)).text_color(theme.text_faint).child(empty_line(column)))
