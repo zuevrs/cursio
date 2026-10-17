@@ -325,6 +325,7 @@ impl ChatView {
             .overflow_hidden()
             .rounded(px(design::R_CONTROL))
             .bg(ground)
+            .shadow(user_box::edge_shadow(&theme))
             .px(px(S3))
             .pt(px(S2))
             .pb(px(S3))

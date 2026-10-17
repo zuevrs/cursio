@@ -8725,8 +8725,8 @@ fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, 
     let (in_card, under) = if has_words { (corner, None) } else { (None, corner) };
     let cut = has_words && user_box::user_fold(text);
     let shut = cut && !view.read_with(cx, |this, _| this.is_open(&user_box::key(ix), false)).unwrap_or(false);
-    // A lit step over the pane that is told from it in every scheme (`user_box::ground`), and no frame: in a window that is see-through the box
-    // has a hairline just inside its edge, in the colour of the text, and takes no room for it.
+    // A tone that is told from the pane in every scheme (`user_box::ground`), and no frame: a hairline just inside the edge of the box, in the
+    // colour of the text, tells it over a desktop where the tone alone is lost, and takes no room.
     let ground = user_box::ground(&theme);
     let (fade_from, fade_to) = user_box::fade(&theme);
     let pointed = user_box::pointed(&theme);
