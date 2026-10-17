@@ -1734,6 +1734,17 @@ pub fn all_tools(options: &Options) -> Vec<Tool> {
     tools
 }
 
+/// Whether `name` is the name of one of Cursio's built-in MCP tools.
+pub fn is_builtin_tool_name(name: &str) -> bool {
+    pane_tools()
+        .into_iter()
+        .chain(browser_tools(None))
+        .chain(screen_tools(Vec::new()))
+        .chain(project_tools())
+        .chain(publish_tools())
+        .any(|tool| tool.name == name)
+}
+
 /// The screen's tools: pictures of windows, the mouse and the keyboard.
 /// `only` are the apps they are kept to (all of them when there are none).
 pub fn screen_tools(only: Vec<String>) -> Vec<Tool> {
