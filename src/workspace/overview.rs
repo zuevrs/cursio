@@ -291,9 +291,8 @@ pub(super) fn visible_rows(top: f32, room: f32, row_h: f32, rows: usize) -> (usi
 }
 
 /// How the overview lays out the tabs: the grid of miniatures, or the four columns of the agent Kanban board.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ViewMode {
-    #[default]
     Grid,
     Board,
     /// The same cards as the Board, as dense rows under the same headings.
@@ -301,56 +300,66 @@ pub(super) enum ViewMode {
 }
 
 impl ViewMode {
-    /// What the layout of the window keeps of it (`State::overview`): a word for the Board, and nothing for the grid, which is
-    /// what a layout without the word is.
-    pub(super) fn saved(self) -> Option<String> {
-        match self {
-            ViewMode::Grid => None,
-            ViewMode::Board => Some("board".to_string()),
-            ViewMode::List => Some("list".to_string()),
-        }
-    }
-
     /// Whether the tabs are told as an inbox (the Board, the List) and not as miniatures: what the inbox needs read for it.
     pub(super) fn inbox(self) -> bool {
         self != ViewMode::Grid
     }
 
-    /// The layout a kept word stands for. Anything else (no word, or one that a newer Cursio wrote) is the grid.
-    pub(super) fn from_saved(word: Option<&str>) -> ViewMode {
-        match word {
-            Some("board") => ViewMode::Board,
-            Some("list") => ViewMode::List,
-            _ => ViewMode::Grid,
+    /// What a script's `describe` calls it.
+    pub(super) fn word(self) -> &'static str {
+        match self {
+            ViewMode::Grid => "grid",
+            ViewMode::Board => "board",
+            ViewMode::List => "list",
         }
     }
 }
 
-thread_local! {
-    /// How the overview was last laid out, so that the person who picked the Board finds it there at the next opening, from
-    /// the keys as from the bar. It is the person's choice and not a window's, so every window of the program shares it
-    /// (they all run on the one thread that draws). It is empty until a layout is chosen or a window that was kept reads its own
-    /// in (`seed_mode`), and what the window keeps for next time is this (`State::overview`).
-    static LAST_MODE: Cell<Option<ViewMode>> = const { Cell::new(None) };
+/// The two ways into the overview. Each has a view of its own and opens that one, never the one a person used last: whoever found
+/// the Board by its button and later asks for a live picture of every tab is not shown the Board again, and nothing is kept
+/// between one opening and the next. The three-way switch inside the window stays, to move about once in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Door {
+    /// Show All Tabs (the key, the palette, the button of the tab strip): a live picture of every tab.
+    AllTabs,
+    /// The Board button of the bar: the agents by what each is doing.
+    Board,
 }
 
-/// The layout the overview opens in: the one it was last left in.
-pub(super) fn remembered_mode() -> ViewMode {
-    LAST_MODE.with(Cell::get).unwrap_or_default()
+/// What pressing a door does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Pressed {
+    /// Nothing is open: the overview opens in this view.
+    Open(ViewMode),
+    /// Another view is open: the overview goes over to this one and stays open, as the switch inside it does.
+    Switch(ViewMode),
+    /// The door's own view is the one that is open: it is put away.
+    Close,
 }
 
-fn remember_mode(mode: ViewMode) {
-    LAST_MODE.with(|last| last.set(Some(mode)));
-}
-
-/// A window that was kept begins with the layout it was left in. The first to say wins: a second window (another computer's) that
-/// opens after the person has chosen is not to take the choice back, and a choice made since is the one that is kept.
-pub(super) fn seed_mode(saved: Option<&str>) {
-    LAST_MODE.with(|last| {
-        if last.get().is_none() {
-            last.set(Some(ViewMode::from_saved(saved)));
+impl Door {
+    /// The view this door opens, and the only one it ever opens.
+    pub(super) fn view(self) -> ViewMode {
+        match self {
+            Door::AllTabs => ViewMode::Grid,
+            Door::Board => ViewMode::Board,
         }
-    });
+    }
+
+    /// What pressing it does while `open` is the view on the screen (`None`: the overview is not open, or is on its way out).
+    pub(super) fn pressed(self, open: Option<ViewMode>) -> Pressed {
+        match open {
+            None => Pressed::Open(self.view()),
+            Some(now) if now == self.view() => Pressed::Close,
+            Some(_) => Pressed::Switch(self.view()),
+        }
+    }
+
+    /// Whether the button of this door is lit while `open` is the view on the screen: when its own view is, which is when pressing it
+    /// puts the overview away. Both buttons are never lit at once.
+    pub(super) fn lit(self, open: Option<ViewMode>) -> bool {
+        open == Some(self.view())
+    }
 }
 
 /// Which column of the agent Kanban board a tab belongs to.
@@ -566,44 +575,41 @@ impl Workspace {
         self.run_command(Command::ShowAllTabs, window, cx);
     }
 
-    /// The key that opens the overview closes it too.
+    /// Show All Tabs, from the key, the palette and the button of the tab strip: the live pictures of every tab. The key that opens
+    /// them puts them away too, and from the Board it goes over to them.
     pub(super) fn toggle_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.overview.is_some() {
-            self.close_overview(window, cx);
-        } else {
-            self.open_overview(window, cx);
-        }
+        self.press_door(Door::AllTabs, window, cx);
     }
 
-    fn open_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_overview_in(remembered_mode(), window, cx);
-    }
-
-    /// The Board button of the bar: the overview opens as the Board; when it is open as the grid it becomes the Board, and when
-    /// it is the Board already the button puts it away, as the key does.
+    /// The Board button of the bar: the agents by state. The button that opens it puts it away too, and from the grid or the List
+    /// it goes over to it.
     pub(super) fn open_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.overview.as_ref().filter(|overview| overview.closing.is_none()).map(|overview| overview.mode) {
-            Some(ViewMode::Board | ViewMode::List) => self.close_overview(window, cx),
-            Some(ViewMode::Grid) => self.set_overview_mode(ViewMode::Board, window, cx),
-            None => self.open_overview_in(ViewMode::Board, window, cx),
+        self.press_door(Door::Board, window, cx);
+    }
+
+    /// The view that is on the screen: none when the overview is closed or is fading away (a door pressed then opens its own).
+    fn open_view(&self) -> Option<ViewMode> {
+        self.overview.as_ref().filter(|overview| overview.closing.is_none()).map(|overview| overview.mode)
+    }
+
+    /// Whether the overview is open in the view of `door`: its button in the bar is lit while it is, and a press puts it away.
+    pub(super) fn door_is_open(&self, door: Door) -> bool {
+        door.lit(self.open_view())
+    }
+
+    fn press_door(&mut self, door: Door, window: &mut Window, cx: &mut Context<Self>) {
+        match door.pressed(self.open_view()) {
+            Pressed::Open(mode) => self.open_overview_in(mode, window, cx),
+            Pressed::Switch(mode) => self.set_overview_mode(mode, window, cx),
+            Pressed::Close => self.close_overview(window, cx),
         }
     }
 
-    /// `mode` is what the overview opens in from now on, and what the window keeps for the next time the program is started.
-    fn keep_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
-        let changed = remembered_mode() != mode;
-        remember_mode(mode);
-        if changed {
-            self.touch(cx);
-        }
-    }
-
-    /// The overview, open in `mode`, which is also what the next opening starts from.
+    /// The overview, open in `mode`.
     fn open_overview_in(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.is_empty() {
             return;
         }
-        self.keep_mode(mode, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         // The tick is the only thing that runs while it is open, and it goes with it.
@@ -671,9 +677,8 @@ impl Workspace {
         }
     }
 
-    /// The overview is laid out another way, and stays so at the next opening. The keys stay in it.
+    /// The overview is laid out another way, for as long as it is open: the next opening is the one a door asks for. The keys stay in it.
     fn set_overview_mode(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
-        self.keep_mode(mode, cx);
         let tabs = self.tabs.len();
         let Some(overview) = self.overview.as_mut() else {
             return;
@@ -863,11 +868,6 @@ impl Workspace {
             dirty = self.files.card.ship.read.as_ref().map_or(0, |s| s.status.files.len());
         }
         classify_tab(&looks, attention, dirty)
-    }
-
-    /// Whether the Board is on the screen: the bar's button for it stays lit while it is.
-    pub(super) fn board_is_open(&self) -> bool {
-        self.overview.as_ref().is_some_and(|overview| overview.closing.is_none() && overview.mode.inbox())
     }
 
     /// What waits for the person among the tabs, counted as the Board's columns put them: the number on the bar's button.
@@ -1296,6 +1296,8 @@ impl Workspace {
             if overview.cursor < self.tabs.len() { format!("card {}", overview.cursor) } else { "the new card".to_string() },
             overview.drawn.get(),
         ));
+        // On a line of its own: the line above is read by scripts that match what is in it.
+        out.push_str(&format!("overview view: {}\n", overview.mode.word()));
         out.push_str(&format!(
             "overview cost: {} runs, made in {:.2} ms, painted in {:.2} ms\n",
             overview.runs.get(),
@@ -1813,14 +1815,73 @@ mod tests {
         }
     }
 
+    /// What is on the screen after `door` was pressed with `open` on it, as the window does it: opened or switched to the door's view, or put away.
+    fn after(open: Option<ViewMode>, door: Door) -> Option<ViewMode> {
+        match door.pressed(open) {
+            Pressed::Open(view) | Pressed::Switch(view) => Some(view),
+            Pressed::Close => None,
+        }
+    }
+
     #[test]
-    fn the_overview_opens_in_the_layout_it_was_last_left_in() {
-        // Every test has a thread of its own, and so a memory of its own.
-        assert_eq!(remembered_mode(), ViewMode::Grid, "the grid is where it begins");
-        remember_mode(ViewMode::Board);
-        assert_eq!(remembered_mode(), ViewMode::Board);
-        remember_mode(ViewMode::Grid);
-        assert_eq!(remembered_mode(), ViewMode::Grid);
+    fn each_door_opens_its_own_view() {
+        assert_eq!(Door::AllTabs.pressed(None), Pressed::Open(ViewMode::Grid));
+        assert_eq!(Door::Board.pressed(None), Pressed::Open(ViewMode::Board));
+        assert_eq!((Door::AllTabs.view(), Door::Board.view()), (ViewMode::Grid, ViewMode::Board));
+    }
+
+    #[test]
+    fn a_door_whose_own_view_is_open_puts_it_away() {
+        assert_eq!(Door::AllTabs.pressed(Some(ViewMode::Grid)), Pressed::Close);
+        assert_eq!(Door::Board.pressed(Some(ViewMode::Board)), Pressed::Close);
+    }
+
+    #[test]
+    fn a_door_pressed_while_another_view_is_open_goes_over_to_its_own_and_does_not_close() {
+        assert_eq!(Door::AllTabs.pressed(Some(ViewMode::Board)), Pressed::Switch(ViewMode::Grid));
+        assert_eq!(Door::AllTabs.pressed(Some(ViewMode::List)), Pressed::Switch(ViewMode::Grid));
+        assert_eq!(Door::Board.pressed(Some(ViewMode::Grid)), Pressed::Switch(ViewMode::Board));
+        assert_eq!(Door::Board.pressed(Some(ViewMode::List)), Pressed::Switch(ViewMode::Board));
+    }
+
+    #[test]
+    fn show_all_tabs_after_the_board_was_used_is_the_grid_and_not_the_board() {
+        // The owner's words: after the Board had been used once, both doors opened the Board.
+        let board = after(None, Door::Board);
+        assert_eq!(board, Some(ViewMode::Board));
+        let closed = after(board, Door::Board);
+        assert_eq!(closed, None, "the Board's own door puts the Board away");
+        assert_eq!(after(closed, Door::AllTabs), Some(ViewMode::Grid), "and Show All Tabs is the grid, not what was open last");
+        // The other way round: the Board after the grid was used is the Board.
+        let grid = after(None, Door::AllTabs);
+        assert_eq!(after(after(grid, Door::AllTabs), Door::Board), Some(ViewMode::Board));
+    }
+
+    #[test]
+    fn what_a_person_did_inside_the_window_is_not_kept_for_the_next_opening() {
+        // In the Board, the switch inside the window goes to the List; leaving from there (Escape, a card) and asking again by a door
+        // opens that door's view, whatever the List was.
+        let in_the_list = Some(ViewMode::List);
+        assert_eq!(after(None, Door::AllTabs), Some(ViewMode::Grid));
+        assert_eq!(after(None, Door::Board), Some(ViewMode::Board));
+        // And from inside it, a door goes to its own view.
+        assert_eq!(after(in_the_list, Door::AllTabs), Some(ViewMode::Grid));
+        assert_eq!(after(in_the_list, Door::Board), Some(ViewMode::Board));
+    }
+
+    #[test]
+    fn a_door_is_lit_only_while_its_own_view_is_the_one_open_so_that_a_lit_door_is_the_one_that_puts_it_away() {
+        for (open, all_tabs, board) in [
+            (None, false, false),
+            (Some(ViewMode::Grid), true, false),
+            (Some(ViewMode::Board), false, true),
+            (Some(ViewMode::List), false, false),
+        ] {
+            assert_eq!((Door::AllTabs.lit(open), Door::Board.lit(open)), (all_tabs, board), "{open:?}");
+            for door in [Door::AllTabs, Door::Board] {
+                assert_eq!(door.lit(open), door.pressed(open) == Pressed::Close, "{door:?} with {open:?}");
+            }
+        }
     }
 
     #[test]
@@ -1844,42 +1905,9 @@ mod tests {
     }
 
     #[test]
-    fn the_board_is_kept_for_the_next_start_as_a_word_and_the_grid_as_none() {
-        assert_eq!(ViewMode::Board.saved().as_deref(), Some("board"));
-        assert_eq!(ViewMode::List.saved().as_deref(), Some("list"));
-        assert_eq!(ViewMode::Grid.saved(), None, "the grid is what a layout without the word reads as");
+    fn the_views_say_what_they_are_to_a_script_and_the_board_and_the_list_are_the_inbox() {
+        assert_eq!([ViewMode::Grid, ViewMode::Board, ViewMode::List].map(ViewMode::word), ["grid", "board", "list"]);
         assert!(ViewMode::Board.inbox() && ViewMode::List.inbox() && !ViewMode::Grid.inbox());
-        for mode in [ViewMode::Grid, ViewMode::Board, ViewMode::List] {
-            assert_eq!(ViewMode::from_saved(mode.saved().as_deref()), mode, "{mode:?} comes back as it went");
-        }
-        // A word that this version does not know is the grid, not an error that loses the rest of the layout.
-        assert_eq!(ViewMode::from_saved(Some("matrix")), ViewMode::Grid);
-        assert_eq!(ViewMode::from_saved(Some("")), ViewMode::Grid);
-    }
-
-    #[test]
-    fn a_window_that_was_kept_opens_the_overview_as_it_was_left_and_the_first_to_say_wins() {
-        // Every test has a thread of its own, and so a memory of its own: nothing was chosen on it yet.
-        assert_eq!(remembered_mode(), ViewMode::Grid);
-        seed_mode(Some("board"));
-        assert_eq!(remembered_mode(), ViewMode::Board, "what the layout says is where the overview opens");
-        // A window that opens after that (another computer's) does not take the choice back.
-        seed_mode(None);
-        assert_eq!(remembered_mode(), ViewMode::Board);
-        // A choice made since is the one that is kept.
-        remember_mode(ViewMode::Grid);
-        seed_mode(Some("board"));
-        assert_eq!(remembered_mode(), ViewMode::Grid);
-        assert_eq!(remembered_mode().saved(), None);
-    }
-
-    #[test]
-    fn a_run_that_keeps_nothing_starts_at_the_grid_whatever_a_layout_says() {
-        // `Workspace::new` hides the word from `seed_mode` when the session does not persist (a script, a test).
-        seed_mode(Some("board").filter(|_| false));
-        assert_eq!(remembered_mode(), ViewMode::Grid);
-        seed_mode(Some("board"));
-        assert_eq!(remembered_mode(), ViewMode::Grid, "the grid was the first to say");
     }
 
     #[test]

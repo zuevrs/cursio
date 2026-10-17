@@ -22,8 +22,6 @@ impl Workspace {
             default_font_size
         };
         let persist = session.persistent();
-        // The overview opens as the grid or the Board, whichever it was left as; a run that does not keep anything starts at the grid.
-        overview::seed_mode(state.overview.as_deref().filter(|_| persist));
         let appearance_chosen = persist && state.appearance.is_some();
         let look = look::Look::new(scheme, config.glass);
         let theme = look.dress(scheme);

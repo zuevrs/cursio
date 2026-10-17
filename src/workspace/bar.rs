@@ -1,4 +1,4 @@
-use super::overview::Alerts;
+use super::overview::{Alerts, Door};
 use super::*;
 use crate::design::{self, Surface, Tone};
 
@@ -717,13 +717,13 @@ impl Workspace {
     }
 
     /// What the bar keeps for the person's own flows, next to the search: a new task (a worktree of its own, and an agent started in
-    /// it), every tab as a card (the key `Show All Tabs` has), and the Board of what the agents are doing, with the number of what
+    /// it), a live picture of every tab (the key `Show All Tabs` has), and the Board of what the agents are doing, with the number of what
     /// waits for the person said on it in words and in the colour of what it is, and no fill. The browser, the checkpoints, the
     /// schedules and the rest are in the bar's one menu (`bar_menu.rs`).
     fn cockpit_strip(&self, alerts: Alerts, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let remote = self.machine.is_some();
-        let open = self.board_is_open();
+        let open = self.door_is_open(Door::Board);
         let ink = controls::ink(if open { controls::State::Active } else { controls::State::Rest }, &theme);
         let count = alerts.badge().map(|text| {
             probe::named(
@@ -775,13 +775,18 @@ impl Workspace {
             .items_center()
             .gap(px(controls::XS))
             .child(probe::named(new_task, || "bar-new-task".to_string()))
-            // Every tab as a card of its own, which the key (and the palette) had and the bar did not. It is lit while the cards are
-            // up, as the Board's button is, and the same click puts them away.
+            // A live picture of every tab, which the key (and the palette) had and the bar did not. It is lit while the grid is up and
+            // the same click puts it away; the Board's button next to it is lit only for the Board, for the two are two doors.
             .child(probe::named(
                 controls::icon_button("bar-all-tabs", ALL_TABS_ICON, theme)
                     .on(Tone::Ground)
-                    .selected(self.overview.is_some())
-                    .tooltip(widgets::tip("Show all tabs", None, Command::ShowAllTabs.shortcut().map(str::to_string), theme))
+                    .selected(self.door_is_open(Door::AllTabs))
+                    .tooltip(widgets::tip(
+                        "Show all tabs",
+                        Some("Live pictures of every tab"),
+                        Command::ShowAllTabs.shortcut().map(str::to_string),
+                        theme,
+                    ))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.run_command(Command::ShowAllTabs, window, cx))),
                 || "bar-all-tabs".to_string(),
             ))
@@ -1111,9 +1116,10 @@ const NEW_TASK_ICON: &str = assets::SQUARE_PEN;
 /// All Tabs opens. The kit's four panels are not it: they would be taken for the Board's.
 const ALL_TABS_ICON: &str = "icons/gallery-vertical-end.svg";
 
-/// What the Board button says when it is rested on: what waits for the person, or else what the Board is.
+/// What the Board button says when it is rested on: what waits for the person, or else what the Board is (and not what Show All Tabs
+/// is: the two are two doors).
 fn board_hint(alerts: Alerts) -> String {
-    if alerts.total() == 0 { "Every tab as a card, by what its agent is doing".to_string() } else { alerts.words() }
+    if alerts.total() == 0 { "Agents by state".to_string() } else { alerts.words() }
 }
 
 /// How wide the fade is where the strip of tabs goes on past its edge.
@@ -1226,7 +1232,7 @@ mod tests {
 
     #[test]
     fn the_board_button_says_what_waits_for_the_person_or_else_what_the_board_is() {
-        assert_eq!(board_hint(Alerts::default()), "Every tab as a card, by what its agent is doing");
+        assert_eq!(board_hint(Alerts::default()), "Agents by state");
         assert_eq!(board_hint(Alerts { asking: 2, review: 0 }), "2 tabs ask for you");
         assert_eq!(board_hint(Alerts { asking: 0, review: 3 }), "3 to review");
     }
