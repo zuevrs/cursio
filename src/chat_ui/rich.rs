@@ -646,7 +646,7 @@ fn place_chip(hit: &tools::Hit, theme: Theme, mono: &SharedString) -> Div {
         .text_size(px(META))
         .when(!folder.is_empty(), |this| this.child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(folder.to_string()))))
         .child(div().flex_none().text_color(theme.text).child(SharedString::from(name.to_string())))
-        .when_some(hit.line, |this, line| this.child(div().flex_none().text_color(legible(theme.accent, theme)).child(SharedString::from(format!(":{line}")))))
+        .when_some(hit.line, |this, line| this.child(div().flex_none().text_color(dim(theme)).child(SharedString::from(format!(":{line}")))))
 }
 
 // ---- a page -------------------------------------------------------------------------------------------------------------------

@@ -184,7 +184,7 @@ impl SettingsView {
                         div()
                             .text_size(px(11.5))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.accent)
+                            .text_color(theme.text_dim)
                             .child("Update available"),
                     )
                     .child(update_btn);
@@ -375,7 +375,7 @@ impl SettingsView {
             } else if prog.done {
                 theme.done
             } else {
-                theme.accent
+                theme.text_dim
             };
             let text = plugin_words::cut(&prog.text, 180);
             card = card.child(
