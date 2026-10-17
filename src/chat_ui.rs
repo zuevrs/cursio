@@ -1112,6 +1112,9 @@ impl ChatView {
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         self.theme = theme;
         self.states.update(cx, |states, cx| states.set_look(look_of(theme), cx));
+        if let Some(open) = &self.omp_sheet {
+            open.sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
+        }
         cx.notify();
     }
 

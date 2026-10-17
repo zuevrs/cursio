@@ -459,9 +459,13 @@ impl Winner {
     }
 }
 
-/// The first line of what failed, with words in it.
+/// The first line of what failed, with words in it, and without the "Error:" that a program puts before it: the colour of the line says it.
 fn first_line(text: &str) -> String {
-    text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("").to_string()
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+    match line.get(..6) {
+        Some(head) if head.eq_ignore_ascii_case("error:") => line[6..].trim_start().to_string(),
+        _ => line.to_string(),
+    }
 }
 
 /// What a refusal says under the row: omp's own words where it spoke (`Valid values: ...`), plain ones where it did not.
@@ -810,6 +814,9 @@ mod tests {
         assert_eq!(failure(&Error::Timeout("omp config did not finish within 20 seconds".to_string())), "omp config did not finish within 20 seconds");
         assert_eq!(failure(&Error::Ssh("ssh: connect to host build port 22: Operation timed out".to_string())), "Could not reach the computer: ssh: connect to host build port 22: Operation timed out");
         assert_eq!(failure(&Error::Failed("one\ntwo".to_string())), "one", "the first line of what failed");
+        assert_eq!(failure(&Error::Failed("Error: EACCES: permission denied".to_string())), "EACCES: permission denied", "without the Error: that omp puts first");
+        assert_eq!(failure(&Error::Failed("error:no space".to_string())), "no space");
+        assert_eq!(failure(&Error::Failed("Errors were found".to_string())), "Errors were found", "only a word that ends in a colon");
     }
 
     #[test]
