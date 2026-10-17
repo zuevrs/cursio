@@ -204,9 +204,15 @@ pub struct Outside {
 }
 
 impl Agent {
+    /// The helpers it reported for itself, which the card lists under SUBAGENTS. The server notes a pane that it began as a helper
+    /// too (`pane-N`), and that pane has its row among the panes under the slot: it is there once, not twice.
+    pub fn helpers(&self) -> Vec<&Subagent> {
+        self.subagents.iter().filter(|sub| !is_kid_note(&self.key, sub)).collect()
+    }
+
     /// How many helpers it has at work.
     pub fn helpers_at_work(&self) -> usize {
-        self.subagents.iter().filter(|sub| !sub.done).count()
+        self.helpers().iter().filter(|sub| !sub.done).count()
     }
 
     pub fn machine(&self) -> Option<&str> {
@@ -1066,6 +1072,17 @@ pub fn kid_rows(head: &Key) -> Vec<Agent> {
     SLOTS.with(|slots| slots.borrow().kids.get(head).cloned().unwrap_or_default())
 }
 
+/// Whether `note` is what the server wrote for a pane that stands in a row under a slot (a helper called `pane-N`, for the pane N that
+/// the agent at `parent` began on the same computer): that row says it, and the helpers of the card are to say what the agent reported
+/// for itself. A pane that is not on the rail has no row, and its note is the only word of it.
+fn is_kid_note(parent: &Key, note: &Subagent) -> bool {
+    let Some(pane) = note.id.strip_prefix("pane-").and_then(|number| number.parse::<u32>().ok()) else {
+        return false;
+    };
+    let key = (parent.0.clone(), pane);
+    SLOTS.with(|slots| slots.borrow().kids.values().any(|rows| rows.iter().any(|row| row.key == key)))
+}
+
 /// How many panes stand under the slot at `head`.
 pub fn kid_count(head: &Key) -> usize {
     SLOTS.with(|slots| slots.borrow().kids.get(head).map_or(0, Vec::len))
@@ -1092,15 +1109,8 @@ pub fn kids_height(head: &Key) -> f64 {
 /// What the line over the panes under a slot says: how many there are, and how many of them want the user or failed.
 pub fn kids_words(kids: &[Agent]) -> String {
     let count = if kids.len() == 1 { "1 pane".to_string() } else { format!("{} panes", kids.len()) };
-    let asking = kids.iter().filter(|kid| kid.look == Look::Waiting).count();
-    let failed = kids.iter().filter(|kid| kid.look == Look::Error).count();
-    match (asking, failed) {
-        (0, 0) => count,
-        (1, 0) => format!("{count} \u{b7} 1 needs you"),
-        (many, 0) => format!("{count} \u{b7} {many} need you"),
-        (0, failed) => format!("{count} \u{b7} {failed} failed"),
-        (asking, failed) => format!("{count} \u{b7} {asking} asking, {failed} failed"),
-    }
+    let looks: Vec<Look> = kids.iter().map(|kid| kid.look).collect();
+    crate::family::with_standing(count, &looks)
 }
 
 /// What the agents say all together.
@@ -1656,19 +1666,20 @@ pub fn lines_of(text: &str, most: usize) -> usize {
 /// the order they began, so that a line does not move when another ends; and
 /// how many there are that it does not list.
 pub fn helpers_listed(agent: &Agent) -> (Vec<&Subagent>, usize) {
-    let mut order: Vec<usize> = (0..agent.subagents.len()).collect();
-    order.sort_by_key(|&ix| (agent.subagents[ix].done, ix));
+    let own = agent.helpers();
+    let mut order: Vec<usize> = (0..own.len()).collect();
+    order.sort_by_key(|&ix| (own[ix].done, ix));
     order.truncate(HELPERS_SHOWN);
     order.sort_unstable();
-    let shown: Vec<&Subagent> = order.into_iter().map(|ix| &agent.subagents[ix]).collect();
-    let left = agent.subagents.len() - shown.len();
+    let shown: Vec<&Subagent> = order.into_iter().map(|ix| own[ix]).collect();
+    let left = own.len() - shown.len();
     (shown, left)
 }
 
 /// How tall what the card says of the helpers is: a title, and a line for
 /// each helper it lists and for the ones it does not.
 pub fn helpers_height(agent: &Agent) -> f64 {
-    if agent.subagents.is_empty() {
+    if agent.helpers().is_empty() {
         return 0.0;
     }
     let (shown, left) = helpers_listed(agent);
@@ -1801,7 +1812,7 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
     if let Some(activity) = activity {
         blocks.push(Block::Activity(activity));
     }
-    if !agent.subagents.is_empty() {
+    if !agent.helpers().is_empty() {
         blocks.push(Block::Helpers);
     }
     let menu = card.menu.as_ref().filter(|menu| {
@@ -2269,6 +2280,45 @@ mod tests {
         assert_eq!(helpers_height(&busy), LABEL + 4.0 + HELPER * 5.0);
         busy.subagents.truncate(2);
         assert_eq!(helpers_height(&busy), LABEL + 4.0 + HELPER * 2.0);
+    }
+
+    #[test]
+    fn a_pane_the_agent_began_is_a_row_under_it_and_not_a_helper_of_the_card_as_well() {
+        let _tidy = Tidy;
+        clear_slot_controls();
+        // The server notes each pane that an agent began as a helper called `pane-N`; "Explore" is what the agent said itself.
+        let mut parent = agent(1, Look::Working);
+        parent.subagents = vec![helper("pane-2", false), helper("Explore", false), helper("pane-3", true), helper("pane-9", false)];
+        let agents = vec![parent.clone(), agent(2, Look::Working), agent(3, Look::Done)];
+        let ids = |agent: &Agent| helpers_listed(agent).0.iter().map(|sub| sub.id.clone()).collect::<Vec<_>>();
+        // Until the window says who began whom, nothing is a row, and every note is a helper.
+        set_family(&agents);
+        assert_eq!(ids(&parent), ["pane-2", "Explore", "pane-3", "pane-9"]);
+        assert_eq!(parent.helpers_at_work(), 3);
+
+        set_parent(&(None, 2), Some((None, 1)));
+        set_parent(&(None, 3), Some((None, 1)));
+        set_family(&agents);
+        // Panes 2 and 3 are rows now. Pane 9 is on no row, so its note is all there is of it.
+        assert_eq!(ids(&parent), ["Explore", "pane-9"]);
+        assert_eq!(parent.helpers_at_work(), 2, "a kid at work is not counted twice, and one that finished is not counted at all");
+        assert_eq!(helpers_height(&parent), LABEL + 4.0 + HELPER * 2.0);
+        assert_eq!(kid_count(&(None, 1)), 2);
+
+        // An agent whose only helpers are panes it began has no list of helpers: the panes under it are the list.
+        let mut only = agent(1, Look::Working);
+        only.subagents = vec![helper("pane-2", false), helper("pane-3", false)];
+        assert_eq!(helpers_height(&only), 0.0);
+        assert_eq!(only.helpers_at_work(), 0);
+        let card = Card { agent: only, menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
+        assert!(!blocks_of(&card, false).contains(&Block::Helpers));
+        assert!(blocks_of(&card, false).contains(&Block::Kids));
+
+        // The same number on another computer is another pane.
+        let mut far = agent(1, Look::Working);
+        far.key = (Some("far".to_string()), 1);
+        far.subagents = vec![helper("pane-2", false)];
+        assert_eq!(ids(&far), ["pane-2"]);
     }
 
     #[test]
