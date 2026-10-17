@@ -30,10 +30,10 @@ fn branch_chip(id: &'static str, branch: String, theme: Theme) -> Stateful<gpui_
     )
 }
 
-/// How wide and where a side panel's box is drawn when `done` of its `Motion::BASE` opening has gone by: it grows from the
-/// edge of the window it sits on, while the panes under it are resized once to their final place.
+/// How wide and where a side panel's box is drawn when `done` of its `design::motion::SIDEBAR` opening has gone by: it grows
+/// from the edge of the window it sits on, while the panes under it are resized once to their final place.
 pub(super) fn eased_dock_box(side: files_panel::Side, rect: Rect, done: f32) -> (f32, f32) {
-    let way = widgets::settle(done);
+    let way = design::motion::SIDEBAR.curve.at(done);
     let w = (rect.w * way).max(0.0);
     let x = match side {
         files_panel::Side::Left => rect.x,
@@ -127,7 +127,7 @@ impl Workspace {
             widgets::moves() && !self.files.sessions.resizing,
             card,
             "dock-width-sessions",
-            widgets::Motion::BASE,
+            design::motion::SIDEBAR.time,
             move |card, done| {
                 let (x, w) = eased_dock_box(files_panel::Side::Left, rect, done);
                 card.left(px(x)).w(px(w))
@@ -438,7 +438,7 @@ impl Workspace {
             widgets::moves() && !self.files.resizing,
             card,
             "dock-width-files",
-            widgets::Motion::BASE,
+            design::motion::SIDEBAR.time,
             move |card, done| {
                 let (x, w) = eased_dock_box(files_panel::Side::Right, rect, done);
                 card.left(px(x)).w(px(w))

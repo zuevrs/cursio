@@ -108,7 +108,18 @@ impl RoundButton {
     /// What shows beside the pointer when it rests on the button (`tip`, `tip_of`, `tip_with`): the library's own
     /// tooltip says one line, and these say what it does, a line more, and its key.
     pub fn tooltip(mut self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
-        self.button.interactivity().tooltip(build);
+        let show_delay = if !moves() || step_mode() { Duration::ZERO } else { TIP_DELAY_CUT };
+        self.button.interactivity().tooltip_show_delay(show_delay);
+        self.button.interactivity().tooltip(move |window, cx| {
+            let view = build(window, cx);
+            if let Ok(tip) = view.clone().downcast::<Tip>() {
+                tip.update(cx, |tip, _| {
+                    tip.started = now();
+                    tip.held = tip_delay(tip.cut, moves()).saturating_sub(show_delay);
+                });
+            }
+            view
+        });
         self
     }
 }
@@ -353,9 +364,9 @@ pub fn breathing(dot: Div, id: impl Into<ElementId>) -> AnyElement {
 }
 
 /// How far into its way something is, from how far into its time: quick at
-/// first, and settling.
+/// first, and settling (`Curve::OUT_STRONG`).
 pub fn settle(time: f32) -> f32 {
-    1.0 - (1.0 - time.clamp(0.0, 1.0)).powi(3)
+    Curve::OUT_STRONG.at(time)
 }
 
 /// How far into its way something is that goes there and back (a layer that slides aside and returns): slow
@@ -365,19 +376,18 @@ pub fn settle_in_out(time: f32) -> f32 {
     if time < 0.5 { 4.0 * time * time * time } else { 1.0 - (2.0 - 2.0 * time).powi(3) / 2.0 }
 }
 
-/// The speed of what grows or moves by itself: a panel arriving, the sidebar, the overview. Rex takes a quarter
-/// of a second; this is a little under, which is as long as the eye wants and no longer than a person waits.
+/// The speed of what grows or moves by itself: a panel arriving, the sidebar, the overview (`SIDEBAR`, 200 ms).
 pub const MOTION: Duration = Motion::BASE;
 
-/// The speed of what only fades: a row or a tab that comes into a list, a button lit by the pointer.
+/// The speed of what only fades: a row or a tab that comes into a list, a button lit by the pointer (`FAST`, 100 ms).
 pub const FADE: Duration = Motion::FAST;
 
-/// How long what comes up takes to arrive.
-pub const ARRIVAL: Duration = MOTION;
+/// How long what comes up (a dialog card) takes to arrive (`NORMAL`, 150 ms).
+pub const ARRIVAL: Duration = crate::design::motion::NORMAL;
 
-/// How long a row that has begun to ask for the user stays lit while it fades: twice `Motion::SLOW`, to the ten milliseconds.
+/// How long a row that has begun to ask for the user stays lit while it fades: twice `Motion::SLOW`.
 #[allow(dead_code)]
-pub const LIGHT: Duration = Duration::from_millis(560);
+pub const LIGHT: Duration = Duration::from_millis(600);
 
 /// An element that steps from `0.0` to `1.0` over `time` without putting its own id on GPUI's element stack, so that
 /// every child inside it keeps the same `GlobalElementId` (its open popovers, hover and click state) while the
@@ -539,7 +549,7 @@ pub fn scaled(size: f32, from: f32, done: f32) -> f32 {
 }
 
 /// How far below its place it starts.
-const RISE: f32 = 8.0;
+const RISE: f32 = 2.0;
 
 /// Where something is, and how clear, when `done` of its arrival is done.
 pub fn arriving(done: f32) -> (f32, f32) {
@@ -551,14 +561,13 @@ pub fn arriving(done: f32) -> (f32, f32) {
 /// fades in and rises a few points, in a moment. `id` tells it from the other
 /// things that arrive, and it starts again when it is brought up again.
 pub fn arrive(card: Div, id: &'static str) -> AnyElement {
-    if !moves() || step_mode() {
-        return card.into_any_element();
+    if id.ends_with("-menu") {
+        return crate::controls::mount(card, id);
     }
-    card.with_animation(id, Animation::new(ARRIVAL), |card, done| {
+    eased(moves(), card, id, ARRIVAL, |card, done| {
         let (clear, below) = arriving(done);
         card.opacity(clear).mt(px(below))
     })
-    .into_any_element()
 }
 
 /// A card that floats above the window: the settings, the welcome. It is
@@ -653,48 +662,57 @@ pub fn menu_overlay(
         // Anywhere else closes it.
         .on_mouse_down(MouseButton::Left, move |_, window, cx| away_left(window, cx))
         .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
-        .child(crate::controls::mount(
-            card(theme)
-                .absolute()
-                .top(px(top))
-                .left(px(left))
-                .w(px(width))
-                // A menu has the corners of a control, and its rows the small ones: they are 6 points in from its edge.
-                .rounded(px(design::R_CONTROL))
-                // What is inside is not "anywhere else".
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                .child(div().flex().flex_col().p(px(6.0)).children(rows)),
-            id,
-        ))
+        .child(
+            div().absolute().top(px(top)).left(px(left)).child(crate::controls::mount(
+                crate::probe::named(
+                    card(theme)
+                        .w(px(width))
+                        // A menu has the corners of a control, and its rows the small ones: they are 6 points in from its edge.
+                        .rounded(px(design::R_CONTROL))
+                        // What is inside is not "anywhere else".
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                        .child(div().flex().flex_col().p(px(6.0)).children(rows)),
+                    move || id.to_string(),
+                ),
+                id,
+            )),
+        )
         .into_any_element()
 }
 
-/// What GPUI waits on its own before it builds a tooltip (its `DEFAULT_TOOLTIP_SHOW_DELAY`). The delay of the policy is counted from
-/// the pointer's arrival, so the tooltip is kept out of sight for what is left of it.
+/// What GPUI waits on its own before it builds a tooltip (its `DEFAULT_TOOLTIP_SHOW_DELAY`).
 const GPUI_TIP_DELAY: Duration = Duration::from_millis(500);
-/// How long a pointer rests on a control before its tooltip shows.
-pub const TIP_DELAY: Duration = Duration::from_millis(600);
-/// And on a title that was cut short to fit: a little longer, so that a pointer going down a list does not light every row.
-pub const TIP_DELAY_CUT: Duration = Duration::from_millis(900);
+/// How long a pointer rests on a control before its tooltip shows (`design::motion::TIP_DELAY`, 500 ms).
+pub const TIP_DELAY: Duration = crate::design::motion::TIP_DELAY;
+/// And on a title that was cut short to fit: sooner (350 ms), because the words are needed to read what was cut.
+pub const TIP_DELAY_CUT: Duration = Duration::from_millis(350);
 /// The room round a tooltip: it sits this far from the pointer, down and to the right of it, or up and to the left where the window's
 /// edge is near (GPUI flips it there), and never under it.
 pub const TIP_GAP: f32 = 12.0;
 /// The most a control's tooltip says on its one line.
 pub const TIP_LINE_CHARS: usize = 40;
 
-/// How long a tooltip that GPUI has built is kept out of sight so that it shows `TIP_DELAY` (or `TIP_DELAY_CUT`, for a title cut short)
-/// after the pointer came. Where motion is not wanted, and in a scripted run, it shows at once.
-fn tip_held(cut: bool, moves: bool) -> Duration {
+/// How long a pointer must rest on a control before its tooltip shows: `TIP_DELAY_CUT` (350 ms) when the title was cut short,
+/// `TIP_DELAY` (500 ms) otherwise, and `0 ms` where motion is not wanted.
+fn tip_delay(cut: bool, moves: bool) -> Duration {
     if !moves {
         return Duration::ZERO;
     }
-    (if cut { TIP_DELAY_CUT } else { TIP_DELAY }).saturating_sub(GPUI_TIP_DELAY)
+    if cut { TIP_DELAY_CUT } else { TIP_DELAY }
+}
+
+/// How long a tooltip that was built after `TIP_DELAY_CUT` is kept out of sight so that it shows `TIP_DELAY` (or at once for a title
+/// cut short) after the pointer came. Where motion is not wanted, and in a scripted run, it shows at once.
+#[cfg(test)]
+fn tip_held(cut: bool, moves: bool) -> Duration {
+    tip_delay(cut, moves).saturating_sub(TIP_DELAY_CUT)
 }
 
 /// What shows beside a control when it is rested on: what the control does, said in a few words, and the key that does the
 /// same, so that a control that is a picture is not a riddle, and the key is learnt from it. It is the one tooltip of the
-/// window: solid, floating, with no line round it, 12 points from what it is for, after 600 ms. A control that has words of its
+/// window: solid, floating, with no line round it, 12 points from what it is for, after 500 ms (or 350 ms when its words were cut
+/// short). A control that has words of its
 /// own says nothing more than they do: it tells its tooltip what it shows (`Anchor::shows`) and what repeats that is left out, so
 /// that a tooltip of nothing else is no card at all; a title that was cut short (`tip_of`) has what was cut. A control that knows
 /// where it is (`Anchor`) has it stand beside it, on the side where nothing of its own is; any other has it 12 points from the
@@ -704,8 +722,10 @@ pub struct Tip {
     hint: Option<SharedString>,
     key: Option<SharedString>,
     theme: Theme,
-    /// What it says is a title that was cut short to fit: it says all of it, and it waits a little longer.
+    /// What it says is a title that was cut short to fit: it says all of it, and it shows sooner.
     cut: bool,
+    /// When the tooltip was built (`widgets::now()`).
+    started: Instant,
     /// How long it is kept out of sight after it was built (`tip_held`).
     held: Duration,
     /// Where the element it is for is, when that is known (`Anchor::hang` says it).
@@ -718,7 +738,13 @@ pub struct Tip {
 
 impl Tip {
     fn new(label: SharedString, hint: Option<SharedString>, key: Option<SharedString>, theme: Theme, cut: bool) -> Self {
-        Tip { label, hint, key, theme, cut, held: tip_held(cut, moves()), beside: None, shown: None, gate: None }
+        let on = moves();
+        let held = if step_mode() {
+            tip_delay(cut, on)
+        } else {
+            tip_delay(cut, on).saturating_sub(GPUI_TIP_DELAY)
+        };
+        Tip { label, hint, key, theme, cut, started: now(), held, beside: None, shown: None, gate: None }
     }
 }
 
@@ -726,11 +752,13 @@ impl Render for Tip {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         if self.gate.as_ref().is_some_and(|(gate, admitted)| !gate.get().speaks(*admitted)) {
             // The list that the element opened is open (or was when this was built): the list says what the element is.
+            crate::probe::forget_exact("tooltip");
             return div().into_any_element();
         }
         let theme = self.theme;
         let Some((label, hint)) = tip_said(&self.label, self.hint.as_deref(), self.cut, self.shown.as_deref()) else {
             // Everything it would say is in front of the pointer already: there is no card.
+            crate::probe::forget_exact("tooltip");
             return div().into_any_element();
         };
         // What names a control is on one line of the least that can be said; what was cut from a title is all of it.
@@ -753,11 +781,30 @@ impl Render for Tip {
             // given, so the card is TIP_GAP from the pointer on whichever side it falls.
             None => div().p(px(TIP_GAP)).child(card),
         };
-        if self.held.is_zero() || step_mode() {
+        if !moves() {
             return placed.into_any_element();
         }
-        // Out of sight (and so not painted at all, with what is in it) until its delay is over.
-        placed.with_animation("tip-held", Animation::new(self.held), |placed, done| if done < 1.0 { placed.invisible() } else { placed }).into_any_element()
+        let elapsed = now().saturating_duration_since(self.started);
+        if elapsed < self.held {
+            // Out of sight (and so not painted at all, with what is in it) until its delay is over.
+            if !step_mode() {
+                window.request_animation_frame();
+            }
+            crate::probe::forget_exact("tooltip");
+            return div().into_any_element();
+        }
+        let in_elapsed = elapsed.saturating_sub(self.held);
+        let in_secs = crate::design::motion::TIP_IN.time.as_secs_f32();
+        let done = if in_secs <= 0.0 {
+            1.0
+        } else {
+            (in_elapsed.as_secs_f32() / in_secs).clamp(0.0, 1.0)
+        };
+        if done < 1.0 && !step_mode() {
+            window.request_animation_frame();
+        }
+        let opacity = crate::design::motion::TIP_IN.curve.at(done);
+        crate::probe::with_opacity(opacity, (0.0, 0.0), placed.opacity(opacity))
     }
 }
 
@@ -801,7 +848,7 @@ fn tip_line(wraps: bool) -> Div {
     if wraps { div().min_w_0().line_clamp(TIP_LINES).text_ellipsis() } else { div().whitespace_nowrap() }
 }
 
-/// The tooltip of a title that was cut short to fit: all of it, a little later than the rest (`TIP_DELAY_CUT`).
+/// The tooltip of a title that was cut short to fit: all of it, sooner than the rest (`TIP_DELAY_CUT`).
 pub fn tip_of(
     label: String,
     hint: Option<&'static str>,
@@ -1541,6 +1588,8 @@ impl Anchor {
     /// is set from.
     pub fn hang(&self, element: &mut Interactivity, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) {
         let (seen, shown, gate) = (self.seen.clone(), self.shown.clone(), self.gate.clone());
+        let show_delay = if !moves() || step_mode() { Duration::ZERO } else { TIP_DELAY_CUT };
+        element.tooltip_show_delay(show_delay);
         element.tooltip(move |window, cx| {
             let view = build(window, cx);
             if let Ok(tip) = view.clone().downcast::<Tip>() {
@@ -1553,6 +1602,8 @@ impl Anchor {
                     (gate, admitted)
                 });
                 tip.update(cx, |tip, _| {
+                    tip.started = now();
+                    tip.held = tip_delay(tip.cut, moves()).saturating_sub(show_delay);
                     tip.beside = seen.get().map(|on| Beside { on, corner });
                     tip.shown = shown.clone();
                     tip.gate = told;
@@ -1611,12 +1662,12 @@ fn tip_placed(card: Div, spot: Spot, corner: (f32, f32)) -> Div {
 pub struct Motion;
 
 impl Motion {
-    /// What answers the pointer or a key: a fill, a menu, a row that is lit.
-    pub const FAST: Duration = Duration::from_millis(120);
-    /// What grows, slides or comes into a list by itself.
-    pub const BASE: Duration = Duration::from_millis(180);
-    /// What goes away, or flashes, and is looked at while it does.
-    pub const SLOW: Duration = Duration::from_millis(280);
+    /// What answers the pointer or a key: a fill, a menu, a row that is lit (`design::motion::FAST`, 100 ms).
+    pub const FAST: Duration = crate::design::motion::FAST;
+    /// What grows, slides or comes into a list by itself (`design::motion::SIDEBAR`, 200 ms).
+    pub const BASE: Duration = crate::design::motion::SIDEBAR.time;
+    /// What goes away, or flashes, and is looked at while it does (`design::motion::TOAST`, 300 ms).
+    pub const SLOW: Duration = crate::design::motion::TOAST.time;
     /// One turn of what goes round and one breath of what pulses: a loop, not a transition, and the only duration that repeats.
     pub const PULSE: Duration = Duration::from_millis(900);
 
@@ -1641,9 +1692,9 @@ impl Motion {
         moves().then_some(Self::SLOW)
     }
 
-    /// How far along its way something is that comes in, `time` of its time being gone: ease-out, quick and settling.
+    /// How far along its way something is that comes in, `time` of its time being gone: ease-out (`design::motion::TOAST`), quick and settling.
     pub fn enter(time: f32) -> f32 {
-        settle(time)
+        crate::design::motion::TOAST.curve.at(time)
     }
 
     /// How far along its way something is that goes away: ease-in, slow at first and quickening, so that it is seen to
@@ -1989,12 +2040,14 @@ mod tests {
     }
 
     #[test]
-    fn a_tooltip_shows_600_ms_after_the_pointer_came_and_a_title_that_was_cut_900() {
-        // GPUI builds it after 500 ms of its own; what is left is held back.
-        assert_eq!(tip_held(false, true), Duration::from_millis(100));
-        assert_eq!(tip_held(true, true), Duration::from_millis(400));
-        assert_eq!(GPUI_TIP_DELAY + tip_held(false, true), TIP_DELAY);
-        assert_eq!(GPUI_TIP_DELAY + tip_held(true, true), TIP_DELAY_CUT);
+    fn a_tooltip_shows_500_ms_after_the_pointer_came_and_a_title_that_was_cut_350() {
+        // GPUI builds it after TIP_DELAY_CUT (350 ms); a normal tooltip holds the remaining 150 ms.
+        assert_eq!(TIP_DELAY, Duration::from_millis(500));
+        assert_eq!(TIP_DELAY_CUT, Duration::from_millis(350));
+        assert_eq!(tip_held(false, true), Duration::from_millis(150));
+        assert_eq!(tip_held(true, true), Duration::ZERO);
+        assert_eq!(TIP_DELAY_CUT + tip_held(false, true), TIP_DELAY);
+        assert_eq!(TIP_DELAY_CUT + tip_held(true, true), TIP_DELAY_CUT);
         // Where nothing moves (a script, someone who asked for less) it is there when it is built.
         assert_eq!((tip_held(false, false), tip_held(true, false)), (Duration::ZERO, Duration::ZERO));
     }
@@ -2150,7 +2203,7 @@ mod tests {
         assert!(MOTION > FADE);
         assert!(MOTION <= Duration::from_millis(250), "Rex takes a quarter of a second at most");
         assert!(FADE >= Duration::from_millis(100));
-        assert_eq!(ARRIVAL, MOTION);
+        assert_eq!(ARRIVAL, crate::design::motion::NORMAL);
     }
 
     #[test]
@@ -2214,7 +2267,7 @@ mod tests {
         assert!(wash(true, Some(LIGHT)).is_none());
         assert!(wash(true, None).is_none());
         assert!(wash(false, Some(Duration::ZERO)).is_none());
-        assert_eq!(LIGHT, Duration::from_millis(560), "a wash lasts as long as two of the slow ones, to the ten milliseconds");
+        assert_eq!(LIGHT, Duration::from_millis(600), "a wash lasts as long as two of the slow ones, to the ten milliseconds");
     }
 
     /// What kind of element `eased` made, which is all there is to see of it without a window.
@@ -2396,6 +2449,7 @@ mod tests {
                 key: key.map(|key| key.to_string().into()),
                 theme,
                 cut: true,
+                started: now(),
                 held: Duration::ZERO,
                 beside: None,
                 shown: None,
@@ -2465,6 +2519,7 @@ mod tests {
                 key: None,
                 theme: Theme::new(crate::theme::Appearance::Dark),
                 cut: false,
+                started: now(),
                 held: Duration::ZERO,
                 beside: Some(beside),
                 shown: None,
@@ -2514,6 +2569,7 @@ mod tests {
                     key: None,
                     theme: Theme::new(crate::theme::Appearance::Dark),
                     cut: false,
+                    started: now(),
                     held: Duration::ZERO,
                     beside: None,
                     shown: Some(shown.to_string().into()),
@@ -2616,11 +2672,11 @@ mod tests {
 
     #[test]
     fn the_three_durations_are_fast_base_and_slow_and_a_loop_is_the_only_long_one() {
-        assert_eq!((Motion::FAST, Motion::BASE, Motion::SLOW), (Duration::from_millis(120), Duration::from_millis(180), Duration::from_millis(280)));
+        assert_eq!((Motion::FAST, Motion::BASE, Motion::SLOW), (Duration::from_millis(100), Duration::from_millis(200), Duration::from_millis(300)));
         assert!(Motion::FAST < Motion::BASE && Motion::BASE < Motion::SLOW);
         // What the old names meant is now one of the three (or twice the slow one), within the eye's notice.
         assert_eq!((MOTION, FADE), (Motion::BASE, Motion::FAST));
-        assert!(Motion::SLOW <= Duration::from_millis(300), "nothing that is a transition takes a third of a second");
+        assert!(Motion::SLOW <= Duration::from_millis(300), "nothing that is a transition takes more than three tenths of a second");
     }
 
     #[test]
@@ -2656,11 +2712,11 @@ mod tests {
         let total = Duration::from_millis(2400);
         let at = |ms: f32| Motion::clear(ms / 2400.0, total, Motion::FAST, Motion::SLOW);
         assert_eq!(at(0.0), 0.0, "it starts clear of nothing");
-        assert!(at(60.0) > 0.5 && at(60.0) < 1.0, "half way in, it is more than half there (it eases out)");
-        assert_eq!(at(120.0), 1.0, "in, in FAST");
+        assert!(at(50.0) > 0.5 && at(50.0) < 1.0, "half way in, it is more than half there (it eases out)");
+        assert_eq!(at(100.0), 1.0, "in, in FAST");
         assert_eq!(at(1200.0), 1.0, "and stays");
-        assert_eq!(at(2400.0 - 280.0), 1.0, "until the last SLOW");
-        assert!(at(2400.0 - 140.0) > 0.5, "half way out, it is still more than half there (it eases in)");
+        assert_eq!(at(2400.0 - 300.0), 1.0, "until the last SLOW");
+        assert!(at(2400.0 - 150.0) > 0.5, "half way out, it is still more than half there (it eases in)");
         assert_eq!(at(2400.0), 0.0, "and gone at the end");
         // Too short for both: it is coming and going, and never above one.
         let short = Motion::clear(0.5, Duration::from_millis(100), Motion::FAST, Motion::SLOW);

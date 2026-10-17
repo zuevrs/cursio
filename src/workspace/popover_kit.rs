@@ -16,8 +16,8 @@ pub(in crate::workspace) fn surface(theme: Theme) -> Div {
     widgets::card(theme).rounded(px(design::R_CONTROL)).p(px(PAD))
 }
 
-/// A surface that mounts in its place: it fades in over 100 ms and slides two points. Where motion is not wanted it is the surface as it
-/// is. `id` tells it from what else mounts. The menus below mount the same way, so every popover has one timing.
+/// A surface that mounts in its place (`design::motion::MENU_IN`: 100 ms `outQuint` and 2 points of slide). Where motion is not wanted it
+/// is the surface as it is. `id` tells it from what else mounts. The menus below mount the same way, so every popover has one timing.
 pub(in crate::workspace) fn arrive(sheet: Div, id: &'static str) -> AnyElement {
     controls::mount(sheet, id)
 }
