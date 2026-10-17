@@ -614,6 +614,8 @@ pub struct ChatView {
     machine: Option<String>,
     /// What is offered for the word that is being written, if there is a word to complete.
     offering: Option<Offering>,
+    /// The sheet of omp's settings over this thread, while it is open (see `omp_settings`).
+    omp_sheet: Option<omp_settings::Open>,
     /// Pictures that were not attached because the agent takes none (see `Event::Takes`): each is offered as a path instead, as a pill
     /// over the field, until it is taken, or the message is sent.
     path_offers: Vec<String>,
@@ -1011,6 +1013,7 @@ impl ChatView {
             local,
             machine: None,
             offering: None,
+            omp_sheet: None,
             path_offers: Vec::new(),
             states,
             index: None,
@@ -1127,6 +1130,11 @@ impl ChatView {
     /// Types, as the input method would.
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if text.is_empty() {
+            return;
+        }
+        // The sheet of omp's settings is over the thread: what is typed is for its search, or for the field that it has open.
+        if let Some(open) = &self.omp_sheet {
+            open.sheet.update(cx, |sheet, cx| sheet.type_text(text, window, cx));
             return;
         }
         // Where the keyboard is in the field of a card that asks, the words are for it.
@@ -1538,6 +1546,12 @@ impl ChatView {
     /// has its own field for an answer in words (see `ask_dock`).
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).value().trim().to_string();
+        // `/settings` in a thread of omp is omp's settings, in this window: it is not said to the agent.
+        if text == "/settings" && self.files.is_empty() && self.is_omp_thread(cx) {
+            self.leave_the_command(window, cx);
+            self.toggle_omp_settings(window, cx);
+            return;
+        }
         let (ready, over) = self.terminal.read(cx).chat().map_or((false, true), |log| (log.ready, log.over));
         if (!ready && !self.restarting) || over {
             return;
@@ -4376,6 +4390,7 @@ impl Render for ChatView {
         forget_named("chat-edit-");
         forget_named("chat-edits-more-");
         forget_named("offer-");
+        forget_named("omp-");
         // The chips of the settings and the rows of their menus are named by the id that the agent gave the setting (`effort`, `thinking`,
         // `reasoning_effort`, or none, for the chip of an agent that says nothing of its options), and the model's chip has its name and how
         // much it thinks in it: a level that the chip does not say any more, or a mode that the agent no longer has, is not where it was.
@@ -4810,7 +4825,12 @@ impl Render for ChatView {
                 // Command-F, Command-G and Shift-Command-G are the window's find of a terminal; with the keyboard in the chat they are the
                 // chat's own (asked before the window is: the one that stops it takes it).
                 .capture_action(cx.listener(|this, _: &OpenFind, window, cx| {
-                    this.open_find(window, cx);
+                    // With the sheet of omp's settings open it is the sheet's search that Command-F goes to.
+                    if let Some(open) = &this.omp_sheet {
+                        open.sheet.update(cx, |sheet, cx| sheet.look(window, cx));
+                    } else {
+                        this.open_find(window, cx);
+                    }
                     cx.stop_propagation();
                 }))
                 .capture_action(cx.listener(|this, _: &FindNext, _, cx| {
@@ -4911,7 +4931,8 @@ impl Render for ChatView {
                         .child(self.states.clone()),
                 )
                 .child(composer)
-                .children(selection),
+                .children(selection)
+                .children(self.omp_sheet.as_ref().map(|open| open.sheet.clone())),
             || "chat".to_string(),
         )
     }
