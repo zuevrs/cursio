@@ -268,9 +268,11 @@ mod tests {
         Target { product, label: label.to_string(), command: "stand-in".to_string(), chat: false }
     }
 
-    /// A conversation that has begun, over a pane of a server inside the test, as `chat_ui`'s tests make one.
+    /// A conversation that has begun, over a stand-in pane whose session is closed and unregistered so no reader OS thread can
+    /// wake the test scheduler.
     fn a_chat(window: &mut Window, cx: &mut Context<Hung>) -> Entity<ChatView> {
         let session = Session::connect(false).expect("a server inside the test");
+        session.close();
         let info = PaneInfo {
             id: 3,
             pid: 1,
@@ -289,6 +291,7 @@ mod tests {
         };
         let theme = theme();
         let terminal = cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx));
+        session.unregister(info.id);
         let said = [
             crate::chat::Event::Reset,
             crate::chat::Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) },
