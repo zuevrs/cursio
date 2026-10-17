@@ -611,14 +611,56 @@ pub fn builtin_cursio_skill() -> Skill {
     }
 }
 
+/// Name of the built-in Cursio plugin-authoring skill offered in the Library.
+pub const BUILTIN_CURSIO_PLUGINS_SKILL_NAME: &str = "cursio-plugins";
+
+/// Description of the built-in `cursio-plugins` skill.
+pub const BUILTIN_CURSIO_PLUGINS_SKILL_DESCRIPTION: &str =
+    "Write a Cursio plugin: a small Rust program that adds commands, rail chips, panels and tools. Use only when the user asks for a plugin.";
+
+/// Body of the built-in `cursio-plugins` skill (`SKILL.md` <= 40 lines with front-matter).
+pub const BUILTIN_CURSIO_PLUGINS_SKILL_BODY: &str = "\
+# Cursio Plugins (Rust)
+A plugin is a standalone Rust binary in `~/.config/cursio/plugins/<id>/` that speaks JSON-RPC over stdin/stdout using the single-file SDK in `src/cursio_plugin.rs`.
+Workflow:
+1. Run `cursio plugin new ID --description \"...\"` (writes `plugin.toml`, `Cargo.toml`, `src/cursio_plugin.rs`, `src/main.rs`, `README.md`; starts Off).
+2. Read `README.md` (or `cursio plugin --skill`) and edit `plugin.toml` and `src/main.rs` against `src/cursio_plugin.rs` (`serde` and `serde_json` only).
+3. Run `cursio plugin build ID` (or `cursio plugin dev ID` to watch and rebuild) and fix any compiler errors printed to stdout.
+4. If the plugin is already on, run `cursio plugin reload ID`; inspect runtime logs with `cursio plugin logs ID` and status with `cursio plugin doctor`.
+5. Tell the user to turn the plugin on in **Settings -> Plugins** or by running `cursio plugin enable ID` in their own terminal outside any agent pane (you cannot and must not run `cursio plugin enable`).
+Rules & Limits:
+- Never turn a plugin on yourself; remind the user: turn on only plugins you wrote or trust.
+- Never start other agents (`agents_start`) from a plugin unless the user asked for it in words.
+- Never open pseudo-terminals (`pty`) in a plugin.
+- Limits: 2 s per `init`/`command` call, 256 KiB per line, 64 MiB RSS, 20 events/s, 3 failures in 60 s stop the plugin and mark it `Failed`.";
+
+/// Full `SKILL.md` content for the built-in `cursio-plugins` skill.
+pub fn builtin_cursio_plugins_skill_md() -> String {
+    format!(
+        "---\nname: {BUILTIN_CURSIO_PLUGINS_SKILL_NAME}\ndescription: {}\n---\n{BUILTIN_CURSIO_PLUGINS_SKILL_BODY}\n",
+        quoted(BUILTIN_CURSIO_PLUGINS_SKILL_DESCRIPTION)
+    )
+}
+
+/// Metadata for the built-in `cursio-plugins` skill.
+pub fn builtin_cursio_plugins_skill() -> Skill {
+    let md = builtin_cursio_plugins_skill_md();
+    Skill {
+        name: BUILTIN_CURSIO_PLUGINS_SKILL_NAME.to_string(),
+        description: BUILTIN_CURSIO_PLUGINS_SKILL_DESCRIPTION.to_string(),
+        files: 1,
+        bytes: md.len() as u64,
+    }
+}
+
 /// Whether `name` is a built-in skill offered by Cursio.
 pub fn is_builtin_skill(name: &str) -> bool {
-    name == BUILTIN_CURSIO_SKILL_NAME
+    matches!(name, BUILTIN_CURSIO_SKILL_NAME | BUILTIN_CURSIO_PLUGINS_SKILL_NAME)
 }
 
 /// All built-in skills offered by Cursio.
 pub fn builtin_skills() -> Vec<Skill> {
-    vec![builtin_cursio_skill()]
+    vec![builtin_cursio_skill(), builtin_cursio_plugins_skill()]
 }
 
 /// A `SKILL.md` with `name` as the one it says it has: its front-matter has the line, or is made. What else it says
@@ -1099,6 +1141,9 @@ impl Library {
             if name == BUILTIN_CURSIO_SKILL_NAME {
                 return Ok(builtin_cursio_skill());
             }
+            if name == BUILTIN_CURSIO_PLUGINS_SKILL_NAME {
+                return Ok(builtin_cursio_plugins_skill());
+            }
             return Err(format!("there is no skill called {name}"));
         }
         self.read_skill(name)
@@ -1107,13 +1152,22 @@ impl Library {
     /// Materializes a built-in skill in `skills/<name>/` if it is not already on disk, so a symlink from an agent's
     /// skills directory resolves to a real `SKILL.md`.
     pub fn ensure_builtin_skill(&self, name: &str) -> Result<(), String> {
-        if name == BUILTIN_CURSIO_SKILL_NAME && !self.skill_dir(name).is_dir() {
-            self.add_skill(
-                BUILTIN_CURSIO_SKILL_NAME,
-                BUILTIN_CURSIO_SKILL_DESCRIPTION,
-                BUILTIN_CURSIO_SKILL_BODY,
-                false,
-            )?;
+        if !self.skill_dir(name).is_dir() {
+            if name == BUILTIN_CURSIO_SKILL_NAME {
+                self.add_skill(
+                    BUILTIN_CURSIO_SKILL_NAME,
+                    BUILTIN_CURSIO_SKILL_DESCRIPTION,
+                    BUILTIN_CURSIO_SKILL_BODY,
+                    false,
+                )?;
+            } else if name == BUILTIN_CURSIO_PLUGINS_SKILL_NAME {
+                self.add_skill(
+                    BUILTIN_CURSIO_PLUGINS_SKILL_NAME,
+                    BUILTIN_CURSIO_PLUGINS_SKILL_DESCRIPTION,
+                    BUILTIN_CURSIO_PLUGINS_SKILL_BODY,
+                    false,
+                )?;
+            }
         }
         Ok(())
     }

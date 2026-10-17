@@ -109,7 +109,13 @@ pub fn state_in(library: &Library, dir: &Path, name: &str) -> State {
     }
 }
 
-/// Lists all skills offered by the library, including built-in skills (`cursio`) alongside user-added skills.
+/// Returns the built-in `cursio-plugins` skill entry offered in the Library.
+#[allow(dead_code)]
+pub fn builtin_cursio_plugins_skill_entry() -> crate::library::Skill {
+    crate::library::builtin_cursio_plugins_skill()
+}
+
+/// Lists all skills offered by the library, including built-in skills (`cursio`, `cursio-plugins`) alongside user-added skills.
 #[allow(dead_code)]
 pub fn scan(library: &Library) -> Vec<crate::library::Skill> {
     let mut items = library.skills().items;
@@ -411,6 +417,42 @@ mod tests {
         let lines = install(&library, Agent::Claude, &folders, &names(&["cursio"]));
         assert!(lines.iter().all(|l| !l.bad), "{lines:?}");
         let installed_md = folders.claude.join("skills/cursio/SKILL.md");
+        assert!(installed_md.is_file());
+        assert_eq!(std::fs::read_to_string(&installed_md).unwrap(), md);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn builtin_cursio_plugins_skill_stub_has_expected_front_matter_length_and_installs() {
+        let (home, folders, library) = fixture("builtin-cursio-plugins");
+        let scanned = scan(&library);
+        let entry = scanned
+            .iter()
+            .find(|s| s.name == "cursio-plugins")
+            .expect("built-in cursio-plugins skill in scan");
+        assert_eq!(
+            entry.description,
+            "Write a Cursio plugin: a small Rust program that adds commands, rail chips, panels and tools. Use only when the user asks for a plugin."
+        );
+
+        let md = crate::library::builtin_cursio_plugins_skill_md();
+        let line_count = md.lines().count();
+        assert!(
+            line_count <= 40,
+            "built-in cursio-plugins SKILL.md must be <= 40 lines, got {line_count}"
+        );
+        assert!(md.contains("name: cursio-plugins"));
+        assert!(md.contains("Use only when the user asks for a plugin."));
+        assert!(md.contains("cursio plugin new ID"));
+        assert!(md.contains("cursio plugin build ID"));
+        assert!(md.contains("cursio plugin reload ID"));
+        assert!(md.contains("cursio plugin enable ID"));
+        assert!(md.contains("cursio plugin logs ID"));
+        assert!(md.contains("64 MiB"));
+
+        let lines = install(&library, Agent::Claude, &folders, &names(&["cursio-plugins"]));
+        assert!(lines.iter().all(|l| !l.bad), "{lines:?}");
+        let installed_md = folders.claude.join("skills/cursio-plugins/SKILL.md");
         assert!(installed_md.is_file());
         assert_eq!(std::fs::read_to_string(&installed_md).unwrap(), md);
         let _ = std::fs::remove_dir_all(&home);
