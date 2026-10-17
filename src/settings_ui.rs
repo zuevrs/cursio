@@ -2570,13 +2570,14 @@ impl SettingsView {
         match page {
             Page::Appearance => self.appearance_items(cx),
             Page::Terminal => self.terminal_items(window, cx),
+            // The editor is below the folders: what a script clicks among them has not moved.
             Page::Projects => vec![
-                self.editor_item(cx),
                 Item::Block {
                     label: "Project folders",
                     words: "projects folders roots where code repos repositories git look find known directory list palette",
                     body: self.roots_block(window, cx).into_any_element(),
                 },
+                self.editor_item(cx),
             ],
             Page::Shortcuts => self.shortcut_items(cx),
             Page::Dictation => self.dictation_items(cx),
