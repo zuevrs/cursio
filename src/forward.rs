@@ -253,8 +253,16 @@ fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) 
         run.set(State::Starting);
         let mut command = Command::new(program);
         command.args(args(machine, run.local, run.remote)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-        let mut child = match command.spawn() {
+        let mut child = match spawn_run(run, &mut command) {
             Ok(child) => child,
+            Err(error) if crate::catalogue::spawn_is_transient(&error) => {
+                failures += 1;
+                run.set(State::Lost(format!("cannot run {program}: {error}")));
+                if !run.wait(Some(pause(failures, unit))) {
+                    break;
+                }
+                continue;
+            }
             Err(error) => {
                 run.set(State::Failed(format!("cannot run {program}: {error}")));
                 if !run.wait(None) {
@@ -328,14 +336,28 @@ fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) 
     run.set(State::Ended);
 }
 
-/// Whether the port here can be had, after a moment for the ssh of a forward that was just ended or changed to let go of
-/// it (the new one is started while the old one is on its way out).
-fn free_soon(run: &Run) -> Result<(), String> {
-    let mut answer = local_free(run.local);
-    for _ in 0..20 {
-        if answer.is_ok() || run.stopped() {
-            break;
+/// Starts `command`, waiting out brief OS contention (`ETXTBSY` while a concurrent `fork` still holds a write descriptor,
+/// `EMFILE`/`ENFILE`/`EAGAIN`/`ENOMEM`/`EINTR` under burst load) unless the forward is stopped.
+fn spawn_run(run: &Run, command: &mut Command) -> std::io::Result<Child> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match command.spawn() {
+            Ok(child) => return Ok(child),
+            Err(error) if crate::catalogue::spawn_is_transient(&error) && !run.stopped() && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => return Err(error),
         }
+    }
+}
+
+/// Whether the port here can be had, after a moment for the ssh of a forward that was just ended or changed to let go of
+/// it (the new one is started while the old one is on its way out). Bounded by wall time rather than a count of sleeps so
+/// a busy scheduler cannot stretch 20 short naps into ten seconds.
+fn free_soon(run: &Run) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let mut answer = local_free(run.local);
+    while answer.is_err() && !run.stopped() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(50));
         answer = local_free(run.local);
     }
@@ -710,13 +732,25 @@ mod tests {
         ForwardConfig { name: format!("{machine}:{local}"), machine: machine.into(), local, remote, label: Some("a label; rm -rf /".into()), on }
     }
 
-    /// A port of this Mac that is free now.
+    /// A port of this Mac that is free now, chosen from a range (`12000..30000`) below the kernel's ephemeral client range
+    /// (`32768+` on Linux, `49152+` on macOS) and never handed out twice in the same test process, so parallel tests whose
+    /// stand-in `ssh` never binds the port cannot be given each other's port or a `connect_timeout` source port.
     fn free_port() -> u16 {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        listener.local_addr().unwrap().port()
+        use std::sync::atomic::AtomicU16;
+        static NEXT: AtomicU16 = AtomicU16::new(0);
+        loop {
+            let offset = NEXT.fetch_add(1, Ordering::Relaxed);
+            let seed = (std::process::id() as u16).wrapping_mul(37);
+            let port = 12_000 + (seed.wrapping_add(offset) % 18_000);
+            if local_free(port).is_ok() {
+                return port;
+            }
+        }
     }
 
     /// A stand-in for ssh, in a folder of its own. It writes how many times it was started to `count`.
+    /// Written to a staging file, synced and closed before it is moved into place so a concurrent `fork`
+    /// never sees a half-written script.
     struct Standin {
         dir: std::path::PathBuf,
         program: String,
@@ -728,9 +762,16 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let program = dir.join("ssh");
+            let stage = dir.join(".ssh.stage");
             let script = format!("#!/bin/sh\necho \"$@\" > '{d}/args'\necho \"$$\" > '{d}/pid'\necho x >> '{d}/count'\n{body}\n", d = dir.display());
-            std::fs::write(&program, script).unwrap();
-            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            {
+                use std::io::Write as _;
+                let mut file = std::fs::File::create(&stage).unwrap();
+                file.write_all(script.as_bytes()).unwrap();
+                file.set_permissions(std::fs::Permissions::from_mode(0o755)).unwrap();
+                let _ = file.sync_all();
+            }
+            std::fs::rename(&stage, &program).unwrap();
             Standin { program: program.to_string_lossy().into_owned(), dir }
         }
 
@@ -749,11 +790,11 @@ mod tests {
         }
     }
 
-    /// Waits for something to be so, for a few seconds.
+    /// Waits for something to be so; the 30 s ceiling leaves headroom for a busy test machine while a quiet one finishes in milliseconds.
     fn until(what: &str, mut so: impl FnMut() -> bool) {
         let began = Instant::now();
         while !so() {
-            assert!(began.elapsed() < Duration::from_secs(8), "waited for {what}");
+            assert!(began.elapsed() < Duration::from_secs(30), "waited for {what}");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -964,5 +1005,23 @@ mod tests {
 
         stop_machine(name);
         until("none to run", || describe(name).is_empty());
+    }
+
+    #[test]
+    fn a_forward_whose_ssh_is_briefly_busy_at_the_start_waits_it_out_and_runs() {
+        let standin = Standin::new("busy", "exec sleep 600");
+        let (local, name) = (free_port(), "fwd-busy");
+        // An open write descriptor on the executable makes `spawn` fail with `ETXTBSY` until the holder closes it,
+        // just as a concurrent `fork` in another thread does before its `exec`.
+        let busy = std::fs::OpenOptions::new().write(true).open(&standin.program).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            drop(busy);
+        });
+        sync_with(&standin.program, UNIT, &machine(name), &[forward(name, local, local, true)]);
+        until("ssh to start once the write descriptor closes", || standin.started() == 1);
+        release.join().unwrap();
+        stop_machine(name);
+        until("it to end", || state(name, local).is_none());
     }
 }
