@@ -12,6 +12,10 @@ use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 
+mod sheet;
+
+pub(in crate::chat_ui) use sheet::Open;
+
 /// omp's tabs in the order its own screen lists them, each with the name that is shown. `internal` is not one of them: omp's screen
 /// does not show those settings, and neither does this sheet.
 pub const TABS: [(&str, &str); 10] = [
@@ -92,7 +96,8 @@ pub enum Request {
 /// Where the settings are written, and when a thread has them, in words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PicksUp {
-    /// A thread that is running watches the file.
+    /// A thread that is running watches the file. No thread of this window is known to yet (see `sheet::picks_up`).
+    #[allow(dead_code)]
     Live,
     /// A thread that is running reads the file when it starts.
     Next,
@@ -307,6 +312,15 @@ impl Model {
     pub fn settle(&mut self, id: &str) {
         if let Some(standing) = self.changes.get_mut(id)
             && standing.change == Change::Saved
+        {
+            standing.change = Change::Idle;
+        }
+    }
+
+    /// A refusal that was said is let be: it was said of what was typed before, or what was typed is let go of.
+    pub fn forget(&mut self, id: &str) {
+        if let Some(standing) = self.changes.get_mut(id)
+            && matches!(standing.change, Change::Failed(_))
         {
             standing.change = Change::Idle;
         }
@@ -735,6 +749,18 @@ mod tests {
         assert!(matches!(model.request("symbolPreset", "braille"), Request::Refused(_)));
         assert!(matches!(model.request("shell.customPath", ""), Request::Refused(_)), "a string cannot be emptied here");
         assert!(matches!(model.request("no.such", "x"), Request::Refused(_)));
+    }
+
+    #[test]
+    fn a_refusal_that_was_said_can_be_let_go_of_and_a_change_that_is_saving_stays() {
+        let mut model = model();
+        assert!(matches!(model.request("compactThreshold", "lots"), Request::Refused(_)));
+        model.forget("compactThreshold");
+        assert_eq!(model.change("compactThreshold"), &Change::Idle);
+        assert!(matches!(model.request("symbolPreset", "nerd"), Request::Start(_)));
+        model.forget("symbolPreset");
+        assert_eq!(model.change("symbolPreset"), &Change::Saving("nerd".to_string()), "only a refusal is let go of");
+        model.forget("no.such");
     }
 
     #[test]

@@ -1,0 +1,1266 @@
+//! The window of the sheet of omp's settings: a layer over the thread that `ChatView` holds while it is open. It opens at once, reads the
+//! settings while it says so, and then lists them by tab or by search; a change shows in its control before omp has answered and goes
+//! to omp in the background, one at a time (`omp_settings::Model` keeps that order and what became of each). Nothing here waits for omp
+//! on the thread that draws: every call runs on the background executor, so the thread under the sheet goes on as it was.
+
+use super::{APPEARANCE_NOTE, Change, Job, Model, PicksUp, Request, Row, TABS, foot, read_failed};
+use crate::assets;
+use crate::chat_ui::{ChatEvent, ChatView};
+use crate::controls::{self, FieldState};
+use crate::design::{Surface as _, Tone};
+use crate::field::{Field, FieldEvent};
+use crate::omp_config::{self, Error, Kind, Out, Runner, Saved, Setting};
+use crate::probe::{forget_named, named, slug};
+use crate::scale::{self, px};
+use crate::sessions::Product;
+use crate::theme::Theme;
+use crate::widgets;
+use crate::workspace::glyph;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::switch::Switch;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, AppContext as _, ClickEvent, Context, DismissEvent, Div, Entity, EventEmitter, FocusHandle, Focusable as _,
+    FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div,
+};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// How wide and how high the sheet is at most, in design points; in a smaller pane it keeps `MARGIN` clear all round.
+const WIDTH: f32 = 760.0;
+const HEIGHT: f32 = 560.0;
+const MARGIN: f32 = controls::LG;
+/// Under this width of the sheet the tabs are a row of chips over the page instead of a list at its left: a list of ten at the left
+/// would leave the page less than 360 points, which a row with a description and a control is too wide for.
+const NARROW: f32 = 560.0;
+/// How wide the list of tabs is.
+const TABS_WIDTH: f32 = 176.0;
+/// How wide the thin field and the button of a menu are.
+const FIELD_WIDTH: f32 = 168.0;
+/// An enum of this many choices or fewer is a row of segments; one of more is a menu.
+const MOST_SEGMENTS: usize = 4;
+/// The most rows that are drawn at once: a search for one letter finds nearly all of the settings, and the page is not a list that
+/// is cut into what is in sight.
+const MOST_ROWS: usize = 150;
+/// How long a change that was saved stays marked as saved, where motion is wanted.
+const SAVED_FOR: Duration = Duration::from_millis(1600);
+/// The height of the title line of a row, which its control is centred on (the settings window's).
+const TITLE_LINE: f32 = 22.0;
+
+/// What the sheet asks of the thread that holds it.
+pub(in crate::chat_ui) enum SheetEvent {
+    /// Esc, a click outside, the close button, or `/settings` once more.
+    Close,
+    /// What the sheet could not do is wanted in omp's own screen.
+    OpenTerminal,
+}
+
+/// What the sheet knows of the settings: it is reading them, it could not, or it has them.
+enum Load {
+    Reading,
+    Failed { title: String, why: String },
+    Ready(Model),
+}
+
+/// The thin field of a number or a text that is being edited: what is typed goes to omp on Enter, and Esc gives back what was there.
+struct Edit {
+    id: String,
+    field: Entity<Field>,
+    _changes: Subscription,
+}
+
+/// The menu of an enum with many choices, open under its button.
+struct Menu {
+    popup: Entity<PopupMenu>,
+    at: (f32, f32),
+    _let_go: Subscription,
+}
+
+/// The sheet: one view over a thread of omp.
+pub(in crate::chat_ui) struct Sheet {
+    theme: Theme,
+    /// The font of what a program said (the reason of a failure).
+    mono: SharedString,
+    /// Where omp runs for this thread (here, or over ssh) with the thread's profile.
+    runner: Arc<dyn Runner + Send + Sync>,
+    /// The name of the computer when it is not this one, for what is said of a computer that cannot be reached.
+    machine: Option<String>,
+    /// The line at the foot: where a change is written and when a running thread has it.
+    foot: String,
+    load: Load,
+    /// Where the keyboard is when it is in the sheet and not in one of its fields.
+    focus: FocusHandle,
+    search: Entity<Field>,
+    edit: Option<Edit>,
+    menu: Option<Menu>,
+    /// The row the arrow keys are on, by the id of its setting.
+    cursor: Option<String>,
+    scroll: ScrollHandle,
+    /// How big the pane under the sheet was when it was last drawn, in design points: the sheet is made to fit it.
+    room: Rc<Cell<(f32, f32)>>,
+    /// Where the button of each menu was drawn (its left and its bottom, in design points), for the menu to open under it.
+    places: Rc<RefCell<HashMap<String, (f32, f32)>>>,
+    reading: Option<Task<()>>,
+    calling: Option<Task<()>>,
+    _search_changes: Subscription,
+}
+
+impl EventEmitter<SheetEvent> for Sheet {}
+
+/// What a failed call to omp is when the thread's computer is not one that the config knows: every call says so.
+struct Unknown(Error);
+
+impl Runner for Unknown {
+    fn run(&self, _: &[String]) -> Result<Out, Error> {
+        Err(self.0.clone())
+    }
+}
+
+impl Sheet {
+    fn new(
+        theme: Theme,
+        mono: SharedString,
+        runner: Arc<dyn Runner + Send + Sync>,
+        machine: Option<String>,
+        foot: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let search = cx.new(|cx| Field::new("Search omp's settings", theme, 12.5, window, cx));
+        let changes = cx.subscribe_in(&search, window, |this, _, _: &FieldEvent, _, cx| this.searched(cx));
+        let mut sheet = Sheet {
+            theme,
+            mono,
+            runner,
+            machine,
+            foot,
+            load: Load::Reading,
+            focus: cx.focus_handle(),
+            search,
+            edit: None,
+            menu: None,
+            cursor: None,
+            scroll: ScrollHandle::new(),
+            room: Rc::new(Cell::new((0.0, 0.0))),
+            places: Rc::new(RefCell::new(HashMap::new())),
+            reading: None,
+            calling: None,
+            _search_changes: changes,
+        };
+        sheet.read(cx);
+        sheet
+    }
+
+    // ---- what is read and written -------------------------------------------------------------------------------------
+
+    /// Asks omp for its settings, in the background; the sheet says that it is reading until they come.
+    fn read(&mut self, cx: &mut Context<Self>) {
+        self.load = Load::Reading;
+        let runner = self.runner.clone();
+        self.reading = Some(cx.spawn(async move |this, cx| {
+            let outcome = cx.background_executor().spawn(async move { omp_config::list(runner.as_ref()) }).await;
+            this.update(cx, |this, cx| this.read_done(outcome, cx)).ok();
+        }));
+        cx.notify();
+    }
+
+    fn read_done(&mut self, outcome: Result<omp_config::Parsed, Error>, cx: &mut Context<Self>) {
+        self.reading = None;
+        self.load = match outcome {
+            Ok(parsed) => {
+                let model = Model::new(parsed.settings);
+                self.cursor = model.rows().first().map(|row| row.setting.id.clone());
+                Load::Ready(model)
+            }
+            Err(error) => {
+                let (title, why) = read_failed(&error, self.machine.as_deref());
+                Load::Failed { title, why }
+            }
+        };
+        cx.notify();
+    }
+
+    /// A setting is asked to be `text`: the control shows it from now on, and omp is asked in the background (at once, or after the
+    /// changes that are ahead of it).
+    fn ask(&mut self, id: &str, text: &str, cx: &mut Context<Self>) -> Request {
+        let Load::Ready(model) = &mut self.load else { return Request::Same };
+        let request = model.request(id, text);
+        if let Request::Start(job) = &request {
+            self.call(job.clone(), cx);
+        }
+        cx.notify();
+        request
+    }
+
+    /// The call that writes one change. The next that waits is made when this one is answered.
+    fn call(&mut self, job: Job, cx: &mut Context<Self>) {
+        let runner = self.runner.clone();
+        let id = job.setting.id.clone();
+        self.calling = Some(cx.spawn(async move |this, cx| {
+            let outcome = cx.background_executor().spawn(async move { omp_config::set(runner.as_ref(), &job.setting, &job.text) }).await;
+            this.update(cx, |this, cx| this.called(&id, outcome, cx)).ok();
+        }));
+    }
+
+    fn called(&mut self, id: &str, outcome: Result<Saved, Error>, cx: &mut Context<Self>) {
+        let Load::Ready(model) = &mut self.load else { return };
+        let next = model.finished(outcome);
+        let saved = matches!(model.change(id), Change::Saved);
+        match next {
+            Some(job) => self.call(job, cx),
+            None => self.calling = None,
+        }
+        // The mark of a change that was saved goes after a moment where motion is wanted; where it is not, it stays, as a picture of it
+        // must not depend on the clock.
+        if saved && widgets::moves() {
+            let id = id.to_string();
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SAVED_FOR).await;
+                this.update(cx, |this, cx| {
+                    if let Load::Ready(model) = &mut this.load {
+                        model.settle(&id);
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    // ---- search, tabs, rows -------------------------------------------------------------------------------------------
+
+    /// The words of the search changed: the page lists what they find, from its top, and the keyboard is on the first row.
+    fn searched(&mut self, cx: &mut Context<Self>) {
+        let text = self.search.read(cx).text().to_string();
+        self.edit = None;
+        if let Load::Ready(model) = &mut self.load {
+            model.search(&text);
+        }
+        self.cursor = self.visible().first().cloned();
+        self.scroll.scroll_to_item(0);
+        cx.notify();
+    }
+
+    /// A tab was picked: a search that was running is over, and the page is that tab's.
+    fn pick_tab(&mut self, tab: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.edit = None;
+        self.menu = None;
+        if !self.search.read(cx).text().is_empty() {
+            self.search.update(cx, |field, cx| field.clear(window, cx));
+        }
+        if let Load::Ready(model) = &mut self.load {
+            model.select(tab);
+        }
+        self.cursor = self.visible().first().cloned();
+        self.scroll.scroll_to_item(0);
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// The ids of the rows that are drawn, in order.
+    fn visible(&self) -> Vec<String> {
+        match &self.load {
+            Load::Ready(model) => model.rows().into_iter().take(MOST_ROWS).map(|row| row.setting.id.clone()).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// How many children the page has before its first row (the note of the Appearance tab).
+    fn lead(&self) -> usize {
+        match &self.load {
+            Load::Ready(model) if !model.searching() && model.tab() == "appearance" => 1,
+            _ => 0,
+        }
+    }
+
+    fn cursor_setting(&self) -> Option<Setting> {
+        let Load::Ready(model) = &self.load else { return None };
+        model.setting(self.cursor.as_deref()?).cloned()
+    }
+
+    // ---- the keyboard -------------------------------------------------------------------------------------------------
+
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = &event.keystroke;
+        let key = keys.key.as_str();
+        let plain = !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt;
+        let searching_here = self.search.read(cx).focus.is_focused(window);
+        let editing_here = self.edit.as_ref().is_some_and(|edit| edit.field.read(cx).focus.is_focused(window));
+        let on_list = self.focus.is_focused(window);
+        match key {
+            // Escape is the sheet's wherever the keyboard is in it, and stops here: it is not the stop of the agent underneath.
+            "escape" if plain => {
+                self.escape(window, cx);
+                cx.stop_propagation();
+            }
+            "enter" if plain && !keys.modifiers.shift => {
+                if editing_here {
+                    self.commit_edit(window, cx);
+                } else if searching_here {
+                    self.to_list(window, cx);
+                } else {
+                    self.activate(window, cx);
+                }
+                cx.stop_propagation();
+            }
+            "down" | "up" if plain && !editing_here => {
+                self.step(if key == "down" { 1 } else { -1 }, window, cx);
+                cx.stop_propagation();
+            }
+            "left" | "right" if plain && !keys.modifiers.shift && on_list => {
+                self.nudge(if key == "right" { 1 } else { -1 }, cx);
+                cx.stop_propagation();
+            }
+            "space" if plain && on_list => {
+                self.toggle_at_cursor(cx);
+                cx.stop_propagation();
+            }
+            "/" if plain && on_list => {
+                self.look(window, cx);
+                cx.stop_propagation();
+            }
+            _ => {
+                // A letter pressed with the keyboard on the list is the first of the words of a search.
+                let letter = keys.key_char.as_deref().filter(|text| text.chars().count() == 1 && !text.chars().any(char::is_control));
+                if let Some(letter) = letter.filter(|_| plain && on_list) {
+                    self.look(window, cx);
+                    let letter = letter.to_string();
+                    self.search.update(cx, |field, cx| field.type_text(&letter, window, cx));
+                    cx.stop_propagation();
+                }
+            }
+        }
+    }
+
+    /// Escape: what is being edited gives back what was there; then the search that is typed is cleared; then the sheet closes.
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.edit.is_some() {
+            self.cancel_edit(window, cx);
+        } else if !self.search.read(cx).text().is_empty() {
+            self.search.update(cx, |field, cx| field.clear(window, cx));
+        } else {
+            cx.emit(SheetEvent::Close);
+        }
+    }
+
+    /// The keyboard goes to the search field, with what was typed there selected.
+    pub(in crate::chat_ui) fn look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.edit = None;
+        self.menu = None;
+        let focus = self.search.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        self.search.update(cx, |field, cx| field.select_all(window, cx));
+        cx.notify();
+    }
+
+    /// Words typed as an input method delivers them (or a script types them): they go to the field that has the keyboard, and to the
+    /// search when none has.
+    pub(in crate::chat_ui) fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(edit) = self.edit.as_ref().filter(|edit| edit.field.read(cx).focus.is_focused(window)) {
+            edit.field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return;
+        }
+        if !self.search.read(cx).focus.is_focused(window) {
+            self.look(window, cx);
+        }
+        self.search.update(cx, |field, cx| field.type_text(text, window, cx));
+    }
+
+    /// Enter in the search: the keyboard goes down to the rows.
+    fn to_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        self.cursor = self.visible().first().cloned();
+        self.scroll.scroll_to_item(self.lead());
+        cx.notify();
+    }
+
+    /// The arrows: the keyboard goes to the next or the previous row.
+    fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let ids = self.visible();
+        if ids.is_empty() {
+            return;
+        }
+        let at = self.cursor.as_ref().and_then(|cursor| ids.iter().position(|id| id == cursor));
+        let next = match at {
+            Some(at) => (at as isize + by).clamp(0, ids.len() as isize - 1) as usize,
+            None if by > 0 => 0,
+            None => ids.len() - 1,
+        };
+        self.cursor = Some(ids[next].clone());
+        window.focus(&self.focus, cx);
+        self.scroll.scroll_to_item(next + self.lead());
+        cx.notify();
+    }
+
+    /// Enter on a row: a switch flips, a number or a text is edited, and the menu of an enum with many choices opens.
+    fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(setting) = self.cursor_setting() else { return };
+        if setting.redacted {
+            return;
+        }
+        match &setting.kind {
+            Kind::Bool => self.toggle_at_cursor(cx),
+            Kind::Number | Kind::Text => self.begin_edit(&setting.id, window, cx),
+            Kind::Choice(choices) if choices.len() > MOST_SEGMENTS => self.open_menu(&setting.id, window, cx),
+            _ => {}
+        }
+    }
+
+    fn toggle_at_cursor(&mut self, cx: &mut Context<Self>) {
+        let Some(setting) = self.cursor_setting().filter(|setting| matches!(setting.kind, Kind::Bool) && !setting.redacted) else { return };
+        let Load::Ready(model) = &self.load else { return };
+        let to = if model.is_on(&setting.id) { "false" } else { "true" };
+        self.ask(&setting.id, to, cx);
+    }
+
+    /// Left and right on a row of a few choices: the one before or after what is chosen.
+    fn nudge(&mut self, by: isize, cx: &mut Context<Self>) {
+        let Some(setting) = self.cursor_setting().filter(|setting| !setting.redacted) else { return };
+        let Kind::Choice(choices) = &setting.kind else { return };
+        let Load::Ready(model) = &self.load else { return };
+        if choices.len() > MOST_SEGMENTS {
+            return;
+        }
+        let now = model.text(&setting.id);
+        let at = choices.iter().position(|choice| *choice == now).map_or(0, |at| at as isize);
+        let next = (at + by).clamp(0, choices.len() as isize - 1);
+        if next != at {
+            self.ask(&setting.id, &choices[next as usize], cx);
+        }
+    }
+
+    // ---- editing a number or a text -----------------------------------------------------------------------------------
+
+    /// The thin field opens on a row, with what was there selected, and the keyboard is in it.
+    fn begin_edit(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Load::Ready(model) = &mut self.load else { return };
+        let Some(setting) = model.setting(id).cloned() else { return };
+        if !matches!(setting.kind, Kind::Number | Kind::Text) || setting.redacted {
+            return;
+        }
+        model.forget(id);
+        let text = model.text(id);
+        let theme = self.theme;
+        let field = cx.new(|cx| Field::new("Not set", theme, 12.5, window, cx));
+        field.update(cx, |field, cx| {
+            field.preset(&text, window, cx);
+            field.select_all(window, cx);
+        });
+        let typed = {
+            let id = id.to_string();
+            cx.subscribe_in(&field, window, move |this, _, _: &FieldEvent, _, cx| this.typed(&id, cx))
+        };
+        let focus = field.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        self.menu = None;
+        self.cursor = Some(id.to_string());
+        self.edit = Some(Edit { id: id.to_string(), field, _changes: typed });
+        cx.notify();
+    }
+
+    /// Typing after a refusal takes the refusal away: it was said of what was typed before.
+    fn typed(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Load::Ready(model) = &mut self.load {
+            model.forget(id);
+        }
+        cx.notify();
+    }
+
+    /// Enter in the thin field: what is typed is asked of omp. A number that is not one is refused here and the field stays, red, with the
+    /// reason under it; the rest closes the field and the row shows what was asked.
+    fn commit_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = &self.edit else { return };
+        let (id, text) = (edit.id.clone(), edit.field.read(cx).text().to_string());
+        if !matches!(self.ask(&id, &text, cx), Request::Refused(_)) {
+            self.edit = None;
+            window.focus(&self.focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// Esc in the thin field: what was there is there again, and nothing was asked.
+    fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(edit) = self.edit.take()
+            && let Load::Ready(model) = &mut self.load
+        {
+            model.forget(&edit.id);
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    // ---- the menu of an enum with many choices ------------------------------------------------------------------------
+
+    /// The choices of an enum with many are a menu under its button (the button knows where it was drawn); the one chosen is marked,
+    /// and a choice is asked of omp when it is picked.
+    fn open_menu(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Load::Ready(model) = &self.load else { return };
+        let Some(setting) = model.setting(id).cloned() else { return };
+        let Kind::Choice(choices) = setting.kind else { return };
+        let current = model.text(id);
+        let at = self.places.borrow().get(id).copied().unwrap_or((scale::design(200.0), scale::design(200.0)));
+        let (view, key, id_owned) = (cx.entity().downgrade(), slug(id, || "setting".to_string()), id.to_string());
+        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.min_w(px(200.0)).max_h(px(320.0)).scrollable(true);
+            for choice in &choices {
+                let (view, id, value) = (view.clone(), id_owned.clone(), choice.clone());
+                let name = format!("omp-set-{key}-{}", slug(choice, || "value".to_string()));
+                let title = SharedString::from(choice.clone());
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        let name = name.clone();
+                        named(div().w_full().min_h(px(controls::MENU_ROW)).flex().items_center().text_size(px(12.5)).child(title.clone()), move || name)
+                    })
+                    .checked(*choice == current)
+                    .on_click(move |_, _, cx| {
+                        view.update(cx, |this, cx| {
+                            this.ask(&id, &value, cx);
+                        })
+                        .ok();
+                    }),
+                );
+            }
+            menu
+        });
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_menu(window, cx));
+        window.focus(&popup.focus_handle(cx), cx);
+        self.edit = None;
+        self.cursor = Some(id.to_string());
+        self.menu = Some(Menu { popup, at, _let_go: let_go });
+        cx.notify();
+    }
+
+    fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu.take().is_some() {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    // ---- for a scripted run -------------------------------------------------------------------------------------------
+
+    /// What the sheet says, as text: the state, the tabs and the rows with what each shows and how its last change stands.
+    pub(in crate::chat_ui) fn report(&self, cx: &App) -> String {
+        let mut out = String::new();
+        match &self.load {
+            Load::Reading => out.push_str("omp settings: reading\n"),
+            Load::Failed { title, why } => out.push_str(&format!("omp settings: failed: {title} | {why}\n")),
+            Load::Ready(model) => {
+                out.push_str(&format!("omp settings: ready, tab {}, search {:?}\n", model.tab(), model.query()));
+                let tabs: Vec<String> = model.tabs().iter().map(|tab| format!("{} {}", tab.name, tab.count)).collect();
+                out.push_str(&format!("omp tabs: {}\n", tabs.join(", ")));
+                let rows = model.rows();
+                out.push_str(&format!("omp rows: {}, saving: {}\n", rows.len(), if model.busy() { "yes" } else { "no" }));
+                for row in rows.iter().take(MOST_ROWS) {
+                    let id = &row.setting.id;
+                    let change = match model.change(id) {
+                        Change::Idle => "idle".to_string(),
+                        Change::Saving(text) => format!("saving {text}"),
+                        Change::Saved => "saved".to_string(),
+                        Change::Failed(why) => format!("failed {why}"),
+                    };
+                    let tab = row.tab.as_ref().map(|tab| format!(" in {tab}")).unwrap_or_default();
+                    out.push_str(&format!("omp row {id}: {}{tab} = {:?}, {change}\n", row.label, model.text(id)));
+                }
+            }
+        }
+        if let Some(cursor) = &self.cursor {
+            out.push_str(&format!("omp cursor: {cursor}\n"));
+        }
+        if let Some(edit) = &self.edit {
+            out.push_str(&format!("omp editing: {} {:?}\n", edit.id, edit.field.read(cx).text()));
+        }
+        out.push_str(&format!("omp foot: {}\n", self.foot));
+        out
+    }
+}
+
+// ---- drawing ------------------------------------------------------------------------------------------------------------
+
+impl Render for Sheet {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        forget_named("omp-");
+        let theme = self.theme;
+        let (room_width, room_height) = match self.room.get() {
+            (width, height) if width > 0.0 && height > 0.0 => (width, height),
+            _ => {
+                let seen = scale::viewport(window);
+                (f32::from(seen.width), f32::from(seen.height))
+            }
+        };
+        let width = (room_width - 2.0 * MARGIN).clamp(280.0, WIDTH);
+        let height = (room_height - 2.0 * MARGIN).clamp(240.0, HEIGHT);
+        let narrow = width < NARROW;
+        let measure = {
+            let room = self.room.clone();
+            canvas(
+                move |bounds, _, _| room.set((scale::design(f32::from(bounds.size.width)), scale::design(f32::from(bounds.size.height)))),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        };
+        let header = self.header(window, cx);
+        let body = self.body(narrow, window, cx);
+        let foot = div()
+            .flex_none()
+            .px(px(controls::LG))
+            .pt(px(controls::XS))
+            .pb(px(controls::MD))
+            .text_size(px(11.5))
+            .line_height(px(16.0))
+            .text_color(theme.text_faint)
+            .child(SharedString::from(self.foot.clone()));
+        let card = div()
+            .w(px(width))
+            .h(px(height))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .rounded(px(controls::RADIUS_SHEET))
+            .tone(&theme, Tone::Floating)
+            // A click inside is not a click on the scrim; it takes the keyboard back to the sheet, and what was being edited is let go.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    if this.edit.is_some() {
+                        this.cancel_edit(window, cx);
+                    }
+                    window.focus(&this.focus, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .child(header)
+            .child(body)
+            .child(named(foot, || "omp-foot".to_string()));
+        let away: widgets::MenuDismiss = {
+            let this = cx.entity();
+            Rc::new(move |window, cx| {
+                this.update(cx, |this, cx| this.close_menu(window, cx));
+            })
+        };
+        named(
+            div()
+                .id("omp-settings")
+                .key_context("OmpSettings")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(theme.scrim)
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(Self::key_down))
+                .on_mouse_down(MouseButton::Left, cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(SheetEvent::Close)))
+                .child(measure)
+                .child(controls::arrive(card, "omp-settings-arrive"))
+                .children(self.menu.as_ref().map(|menu| controls::popup_layer("omp-menu", &menu.popup, menu.at, away))),
+            || "omp-settings".to_string(),
+        )
+    }
+}
+
+impl Sheet {
+    /// The search over everything, and the way to close.
+    fn header(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let focused = self.search.read(cx).focus.is_focused(window);
+        let searching = !self.search.read(cx).text().is_empty();
+        let focus = self.search.read(cx).focus.clone();
+        let state = if focused { FieldState::Focused } else { FieldState::Rest };
+        let well = named(
+            controls::field_well(&theme, state)
+                .id("omp-search-well")
+                .flex_1()
+                .min_w_0()
+                .cursor_text()
+                .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
+                    window.focus(&focus, cx);
+                    cx.stop_propagation();
+                })
+                .child(glyph(assets::SEARCH, controls::ICON, theme.text_dim))
+                .child(div().flex_1().min_w_0().child(self.search.clone()))
+                .when(searching, |well| {
+                    well.child(named(
+                        controls::small_button("omp-search-clear", assets::CLOSE, theme).on(Tone::Sunken).on_click(cx.listener(
+                            |this, _: &ClickEvent, window, cx| {
+                                this.search.update(cx, |field, cx| field.clear(window, cx));
+                                window.focus(&this.focus, cx);
+                            },
+                        )),
+                        || "omp-search-clear".to_string(),
+                    ))
+                }),
+            || "omp-search".to_string(),
+        );
+        let close = named(
+            controls::icon_button("omp-close", assets::CLOSE, theme)
+                .on(Tone::Floating)
+                .tip("Close", Some("Esc"))
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::Close))),
+            || "omp-close".to_string(),
+        );
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(controls::SM))
+            .px(px(controls::MD))
+            .pt(px(controls::MD))
+            .pb(px(controls::SM))
+            .child(well)
+            .child(close)
+    }
+
+    /// The tabs, and the page that goes with them: at the left of it, or over it as a row of chips when the sheet is narrow.
+    fn body(&mut self, narrow: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let tabs = self.tabs_view(narrow, cx);
+        let page = self.page(window, cx);
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .when(narrow, |body| body.flex_col())
+            .child(tabs)
+            .child(div().flex_1().min_w_0().min_h_0().flex().flex_col().child(page))
+    }
+
+    fn tabs_view(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let (tabs, front, searching) = match &self.load {
+            Load::Ready(model) => (
+                model.tabs().into_iter().map(|tab| (tab.id, tab.name, Some(tab.count))).collect::<Vec<_>>(),
+                model.tab().to_string(),
+                model.searching(),
+            ),
+            _ => (TABS.iter().map(|(id, name)| (id.to_string(), name.to_string(), None)).collect(), TABS[0].0.to_string(), false),
+        };
+        if narrow {
+            return div().flex_none().flex().flex_wrap().items_center().gap(px(controls::XS)).px(px(controls::MD)).pb(px(controls::SM)).children(
+                tabs.into_iter().enumerate().map(|(ix, (id, name, count))| {
+                    let active = id == front && !searching;
+                    let label = match count {
+                        Some(count) if searching => format!("{name} {count}"),
+                        _ => name,
+                    };
+                    let key = id.clone();
+                    named(
+                        controls::chip(("omp-chip", ix), label, theme).on(Tone::Floating).selected(active).on_click(cx.listener(
+                            move |this, _: &ClickEvent, window, cx| this.pick_tab(&id, window, cx),
+                        )),
+                        move || format!("omp-tab-{key}"),
+                    )
+                }),
+            );
+        }
+        div()
+            .w(px(TABS_WIDTH))
+            .flex_none()
+            .h_full()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .px(px(controls::SM))
+            .pb(px(controls::SM))
+            .children(tabs.into_iter().enumerate().map(|(ix, (id, name, count))| {
+                let active = id == front && !searching;
+                let none = searching && count == Some(0);
+                let key = id.clone();
+                named(
+                    div()
+                        .id(("omp-tab", ix))
+                        .w_full()
+                        .h(px(32.0))
+                        .flex_none()
+                        .px(px(controls::MD))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(controls::SM))
+                        .rounded(px(controls::RADIUS_CARD))
+                        .cursor_pointer()
+                        .text_size(px(13.0))
+                        .text_color(if active {
+                            theme.text
+                        } else if none {
+                            theme.text_faint
+                        } else {
+                            theme.text_dim
+                        })
+                        .when(active, |tab| tab.selected_tone(&theme, Tone::Floating))
+                        .when(!active, |tab| tab.hover_tone(&theme, Tone::Floating).pressed_tone(&theme, Tone::Floating))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_tab(&id, window, cx)))
+                        .child(div().min_w_0().truncate().child(SharedString::from(name)))
+                        .children(count.map(|count| {
+                            div()
+                                .flex_none()
+                                .text_size(px(11.5))
+                                .text_color(if searching && count > 0 { theme.accent } else { theme.text_faint })
+                                .child(SharedString::from(count.to_string()))
+                        })),
+                    move || format!("omp-tab-{key}"),
+                )
+            }))
+    }
+
+    /// What the page says: that it is reading, that it could not, that nothing goes with the words, or the rows.
+    fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let mono = self.mono.clone();
+        let model = match &self.load {
+            Load::Reading => {
+                return div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(controls::state_block(controls::Phase::Loading, controls::Room::Page, "Reading omp's settings\u{2026}", &theme).named("omp-reading"))
+                    .into_any_element();
+            }
+            Load::Failed { title, why } => {
+                return div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        controls::state_block(controls::Phase::Failed, controls::Room::Page, title.clone(), &theme)
+                            .reason(why, mono)
+                            .retry("omp-retry", cx.listener(|this, _: &ClickEvent, _, cx| this.read(cx)))
+                            .also("omp-open-terminal", "Open omp's own screen", cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::OpenTerminal)))
+                            .named("omp-failed"),
+                    )
+                    .into_any_element();
+            }
+            Load::Ready(model) => model,
+        };
+        let rows = model.rows();
+        if rows.is_empty() {
+            let (title, hint) = if model.searching() {
+                ("No setting matches", "Try another word, or look through the tabs.")
+            } else {
+                ("Nothing in this tab", "Another tab of omp's has settings.")
+            };
+            return div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(controls::state_block(controls::Phase::Empty, controls::Room::Page, title, &theme).icon(assets::SEARCH).hint(hint).named("omp-none"))
+                .into_any_element();
+        }
+        let note = (!model.searching() && model.tab() == "appearance").then(|| {
+            named(
+                div().w_full().flex_none().px(px(controls::MD)).pb(px(controls::SM)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(APPEARANCE_NOTE),
+                || "omp-note".to_string(),
+            )
+        });
+        let more = rows.len().saturating_sub(MOST_ROWS);
+        let keyboard = window.last_input_was_keyboard();
+        let lines: Vec<AnyElement> = rows.iter().take(MOST_ROWS).enumerate().map(|(at, row)| self.row(at, row, model, keyboard, cx)).collect();
+        let list = div()
+            .id("omp-page")
+            .track_scroll(&self.scroll)
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .px(px(controls::SM))
+            .pb(px(controls::MD))
+            .flex()
+            .flex_col()
+            .children(note)
+            .children(lines)
+            .when(more > 0, |list| {
+                list.child(
+                    div()
+                        .w_full()
+                        .flex_none()
+                        .px(px(controls::MD))
+                        .py(px(controls::SM))
+                        .text_size(px(12.0))
+                        .text_color(theme.text_faint)
+                        .child(SharedString::from(format!("{more} more. Type more of the word to narrow them."))),
+                )
+            });
+        named(widgets::scrolling(list, &self.scroll), || "omp-page".to_string()).into_any_element()
+    }
+
+    /// One setting: its words at the left (what it is called, what it does, who decides when it is not the file, why a change was not
+    /// made), its control at the right, and between them the mark of a change that is under way or was made.
+    fn row(&self, at: usize, row: &Row<'_>, model: &Model, keyboard: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let setting = row.setting;
+        let id = setting.id.clone();
+        let key = slug(&id, || at.to_string());
+        let change = model.change(&id);
+        let on_cursor = self.cursor.as_deref() == Some(id.as_str());
+        let editing = self.edit.as_ref().is_some_and(|edit| edit.id == id);
+        let failure = match change {
+            Change::Failed(why) => Some(why.clone()),
+            _ => None,
+        };
+        let described = SharedString::from(setting.description.clone());
+        let long = setting.description.chars().count() > 120;
+        let title = div()
+            .id(("omp-label", at))
+            .min_w_0()
+            .truncate()
+            .text_size(px(13.5))
+            .line_height(px(TITLE_LINE))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(theme.text)
+            // What omp calls it: the id, which is also what the search reads.
+            .tooltip(widgets::tip_of(id.clone(), None, theme))
+            .child(SharedString::from(row.label.clone()));
+        let head = div().flex().items_baseline().gap(px(controls::SM)).child(title).children(row.tab.clone().map(|tab| {
+            div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(tab))
+        }));
+        let words = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(head)
+            .when(!setting.description.is_empty(), |words| {
+                words.child(
+                    div()
+                        .id(("omp-about", at))
+                        .text_size(px(12.0))
+                        .line_height(px(17.0))
+                        .text_color(theme.text_dim)
+                        .line_clamp(2)
+                        .when(long, |about| about.tooltip(widgets::tip_of(setting.description.clone(), None, theme)))
+                        .child(described.clone()),
+                )
+            })
+            .children(model.winner(&id).map(|winner| {
+                named(
+                    div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(winner.words())),
+                    {
+                        let key = key.clone();
+                        move || format!("omp-winner-{key}")
+                    },
+                )
+            }))
+            .children(failure.map(|why| {
+                named(
+                    div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.danger).child(SharedString::from(why)),
+                    {
+                        let key = key.clone();
+                        move || format!("omp-failure-{key}")
+                    },
+                )
+            }));
+        // A place that is always there, so that the control does not move when the mark comes.
+        let mark = div()
+            .flex_none()
+            .size(px(controls::ICON))
+            .flex()
+            .items_center()
+            .justify_center()
+            .children(match change {
+                Change::Saving(_) => Some(named(
+                    div().child(widgets::spinner(controls::ICON - 2.0, theme.text_faint, ("omp-saving", at))),
+                    {
+                        let key = key.clone();
+                        move || format!("omp-saving-{key}")
+                    },
+                )),
+                Change::Saved => Some(named(div().child(glyph(assets::CHECK, controls::ICON, theme.text_faint)), {
+                    let key = key.clone();
+                    move || format!("omp-saved-{key}")
+                })),
+                _ => None,
+            });
+        let control = self.control(at, setting, model, editing, cx);
+        let row_id = id.clone();
+        named(
+            div()
+                .id(("omp-row", at))
+                .w_full()
+                .flex_none()
+                .relative()
+                .min_h(px(scale::row_height(scale::Row::Setting)))
+                .px(px(controls::MD))
+                .py(px(scale::row_pad(scale::Row::Setting)))
+                .rounded(px(controls::RADIUS_CARD))
+                .flex()
+                .items_start()
+                .gap(px(controls::XL))
+                .when(on_cursor, |line| line.selected_tone(&theme, Tone::Floating))
+                .when(!on_cursor, |line| line.hover_tone(&theme, Tone::Floating))
+                .when(on_cursor && keyboard, |line| line.shadow(controls::focus_ring(&theme)))
+                // A press on a row puts the arrow keys on it; the keyboard stays in the field that is being edited.
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                        this.cursor = Some(row_id.clone());
+                        if this.edit.as_ref().is_none_or(|edit| edit.id != row_id) {
+                            window.focus(&this.focus, cx);
+                        }
+                        cx.notify();
+                    }),
+                )
+                .child(words)
+                .child(
+                    div()
+                        .flex_none()
+                        .h(px(TITLE_LINE))
+                        .flex()
+                        .items_center()
+                        .gap(px(controls::SM))
+                        .child(mark)
+                        .child(control),
+                ),
+            move || format!("omp-row-{key}"),
+        )
+        .into_any_element()
+    }
+
+    /// The control of a setting by its kind: a switch, a row of segments for up to four choices or a menu for more, a thin field for
+    /// a number or a text, and a word for what cannot be edited here.
+    fn control(&self, at: usize, setting: &Setting, model: &Model, editing: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let id = setting.id.clone();
+        let key = slug(&id, || at.to_string());
+        let text = model.text(&id);
+        let quiet = |words: &'static str| div().flex_none().text_size(px(12.5)).text_color(theme.text_faint).child(words);
+        if setting.redacted {
+            return named(quiet("Set (hidden)"), move || format!("omp-set-{key}")).into_any_element();
+        }
+        match &setting.kind {
+            Kind::List | Kind::Record => {
+                let tip = widgets::tip_with(
+                    "Not editable here".to_string(),
+                    "omp's own screen edits this one: type /settings in omp in the terminal.".to_string(),
+                    theme,
+                );
+                named(
+                    div().id(("omp-plain", at)).flex_none().text_size(px(12.5)).text_color(theme.text_faint).tooltip(tip).child("Not editable here"),
+                    move || format!("omp-set-{key}"),
+                )
+                .into_any_element()
+            }
+            Kind::Bool => named(
+                div().id(("omp-switch-box", at)).flex().flex_none().child(
+                    Switch::new(("omp-switch", at)).checked(text == "true").tab_stop(false).on_click(cx.listener(
+                        move |this, flipped: &bool, _, cx| {
+                            this.cursor = Some(id.clone());
+                            this.ask(&id, if *flipped { "true" } else { "false" }, cx);
+                        },
+                    )),
+                ),
+                move || format!("omp-set-{key}"),
+            )
+            .into_any_element(),
+            Kind::Choice(choices) if choices.len() <= MOST_SEGMENTS => {
+                let track = controls::segmented(theme).children(choices.iter().enumerate().map(|(ix, choice)| {
+                    let (picked, value) = (id.clone(), choice.clone());
+                    let name = format!("omp-set-{key}-{}", slug(choice, || ix.to_string()));
+                    named(
+                        controls::segment(("omp-segment", at * 10 + ix), choice.clone(), *choice == text, theme).on_click(cx.listener(
+                            move |this, _: &ClickEvent, _, cx| {
+                                this.cursor = Some(picked.clone());
+                                this.ask(&picked, &value, cx);
+                            },
+                        )),
+                        move || name,
+                    )
+                }));
+                named(track, move || format!("omp-set-{key}")).into_any_element()
+            }
+            Kind::Choice(_) => {
+                let places = self.places.clone();
+                let seen = {
+                    let id = id.clone();
+                    canvas(
+                        move |bounds, _, _| {
+                            places
+                                .borrow_mut()
+                                .insert(id.clone(), (scale::design(f32::from(bounds.left())), scale::design(f32::from(bounds.bottom()))));
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                };
+                let open = self.menu.is_some() && self.cursor.as_deref() == Some(id.as_str());
+                let shown = if text.is_empty() { "Not set".to_string() } else { text.clone() };
+                named(
+                    controls::field_well(&theme, FieldState::Rest)
+                        .id(("omp-menu-button", at))
+                        .relative()
+                        .w(px(FIELD_WIDTH))
+                        .cursor_pointer()
+                        .justify_between()
+                        .hover_tone(&theme, Tone::Sunken)
+                        .when(open, |well| well.shadow(controls::focus_ring(&theme)))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_menu(&id, window, cx)))
+                        .child(div().min_w_0().truncate().text_color(if text.is_empty() { theme.text_faint } else { theme.text }).child(SharedString::from(shown)))
+                        .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint))
+                        .child(seen),
+                    move || format!("omp-set-{key}"),
+                )
+                .into_any_element()
+            }
+            Kind::Number | Kind::Text => {
+                let refused = matches!(model.change(&id), Change::Failed(_));
+                if let Some(edit) = self.edit.as_ref().filter(|edit| edit.id == id) {
+                    // The thin field, with the ring (or the red of a refusal): a click in it is its own and does not go on to the sheet.
+                    let state = if refused { FieldState::Refused } else { FieldState::Focused };
+                    return named(
+                        controls::field_well(&theme, state)
+                            .id(("omp-field", at))
+                            .w(px(FIELD_WIDTH))
+                            .cursor_text()
+                            .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+                            .child(div().flex_1().min_w_0().child(edit.field.clone())),
+                        move || format!("omp-set-{key}"),
+                    )
+                    .into_any_element();
+                }
+                let _ = editing;
+                let shown = if text.is_empty() { "Not set".to_string() } else { text.clone() };
+                named(
+                    controls::field_well(&theme, FieldState::Rest)
+                        .id(("omp-field", at))
+                        .w(px(FIELD_WIDTH))
+                        .cursor_text()
+                        .hover_tone(&theme, Tone::Sunken)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.begin_edit(&id, window, cx)))
+                        .child(div().min_w_0().truncate().text_color(if text.is_empty() { theme.text_faint } else { theme.text }).child(SharedString::from(shown))),
+                    move || format!("omp-set-{key}"),
+                )
+                .into_any_element()
+            }
+        }
+    }
+}
+
+// ---- the thread's side ---------------------------------------------------------------------------------------------------
+
+/// What `ChatView` holds while the sheet is open.
+pub(in crate::chat_ui) struct Open {
+    pub(in crate::chat_ui) sheet: Entity<Sheet>,
+    _events: Subscription,
+}
+
+impl ChatView {
+    /// Whether the agent of this thread is omp: the sheet is for its settings only.
+    pub fn is_omp_thread(&self, cx: &App) -> bool {
+        self.terminal.read(cx).chat().is_some_and(|log| Product::named(&log.who) == Some(Product::Omp))
+    }
+
+    /// Opens the sheet of omp's settings over this thread, or puts it away when it is open (`/settings` once more).
+    pub fn toggle_omp_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.omp_sheet.is_some() {
+            self.close_omp_settings(window, cx);
+        } else {
+            self.open_omp_settings(window, cx);
+        }
+    }
+
+    pub(in crate::chat_ui) fn open_omp_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.omp_sheet.is_some() || !self.is_omp_thread(cx) {
+            return;
+        }
+        let (runner, profile, machine) = self.omp_runner();
+        let line = foot(profile.as_deref(), crate::procinfo::home().as_deref(), machine.as_deref(), picks_up());
+        let (theme, mono, computer) = (self.theme, self.mono.clone(), machine.clone());
+        let sheet = cx.new(|cx| Sheet::new(theme, mono, runner, computer, line, window, cx));
+        let events = cx.subscribe_in(&sheet, window, |this, _, event: &SheetEvent, window, cx| match event {
+            SheetEvent::Close => this.close_omp_settings(window, cx),
+            SheetEvent::OpenTerminal => {
+                this.close_omp_settings(window, cx);
+                cx.emit(ChatEvent::OpenTerminal);
+            }
+        });
+        let focus = sheet.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        self.omp_sheet = Some(Open { sheet, _events: events });
+        self.offering = None;
+        cx.notify();
+    }
+
+    pub(in crate::chat_ui) fn close_omp_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.omp_sheet.take().is_some() {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    /// The `/settings` that was written is taken out of the field as a message that was sent is, and none of it is kept as a draft.
+    pub(in crate::chat_ui) fn leave_the_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.draft_task = None;
+        let mut keys = self.current_draft_keys(cx);
+        for old in &self.draft_keys {
+            if !keys.contains(old) {
+                keys.push(old.clone());
+            }
+        }
+        crate::scrollsave::clear_draft_in(&crate::config::data_dir(), &keys);
+        self.composer.update(cx, |input, cx| input.set_value("", window, cx));
+        self.draft_edited = false;
+        self.empty = true;
+        self.offering = None;
+        cx.notify();
+    }
+
+    /// What the sheet says, for a scripted run: nothing while it is shut.
+    pub fn omp_settings_report(&self, cx: &App) -> Option<String> {
+        self.omp_sheet.as_ref().map(|open| open.sheet.read(cx).report(cx))
+    }
+
+    /// Where omp's `config` is run for this thread: on this computer with the thread's profile (an account's folder, unless the
+    /// environment already names one), or on the thread's computer over ssh. The profile and the computer are for the foot line.
+    fn omp_runner(&self) -> (Arc<dyn Runner + Send + Sync>, Option<PathBuf>, Option<String>) {
+        if self.local {
+            let given = std::env::var_os(PROFILE_VARIABLE).filter(|value| !value.is_empty()).map(PathBuf::from);
+            let account = if given.is_none() { crate::accounts::active_env(Product::Omp) } else { None };
+            let mut env = Vec::new();
+            let profile = match (given, account) {
+                (Some(dir), _) => Some(dir),
+                (None, Some((variable, dir))) => {
+                    env.push((variable.to_string(), dir.to_string_lossy().into_owned()));
+                    Some(dir)
+                }
+                (None, None) => None,
+            };
+            return (Arc::new(omp_config::Local::new(env)), profile, None);
+        }
+        let name = self.machine.clone().unwrap_or_default();
+        let (config, _) = crate::config::Config::load();
+        let runner: Arc<dyn Runner + Send + Sync> = match crate::control::find_machine(&config, &name) {
+            Ok(machine) => Arc::new(omp_config::Remote::new(machine, Vec::new())),
+            Err(why) => Arc::new(Unknown(Error::Ssh(why))),
+        };
+        (runner, None, Some(name).filter(|name| !name.is_empty()))
+    }
+}
+
+/// The variable that names omp's folder of its own for a profile.
+const PROFILE_VARIABLE: &str = "PI_CODING_AGENT_DIR";
+
+/// When a thread that is running has a change: omp's own screen and its `--mode rpc` watch the file, `omp acp` reads it when it
+/// starts, and a thread of this window is the second, so a change is in the next thread.
+fn picks_up() -> PicksUp {
+    PicksUp::Next
+}

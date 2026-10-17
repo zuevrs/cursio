@@ -148,6 +148,10 @@ impl Workspace {
             if let Some((rows, at)) = chat.read(cx).offers() {
                 out.push_str(&format!("offers: {rows:?} chosen {at}\n"));
             }
+            // The sheet of omp's settings, when it is open over the thread.
+            if let Some(sheet) = chat.read(cx).omp_settings_report(cx) {
+                out.push_str(&sheet);
+            }
         }
         if !log.commands.is_empty() {
             out.push_str(&format!("commands: {:?}\n", log.commands.iter().map(|command| command.name.as_str()).collect::<Vec<_>>()));
