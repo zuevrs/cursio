@@ -318,8 +318,12 @@ impl Workspace {
             News::TmuxReset => self.tmux_reset(cx),
             News::Elsewhere(rows) => self.on_elsewhere(rows, window, cx),
             News::Runs(runs) => self.on_runs(runs, cx),
-            // The note is on the rows of the pane that asked: they are drawn again.
-            News::Refused(_) => cx.notify(),
+            // The note is on the rows of the pane that asked: they are drawn again. A pane that this window asked to put under a manager,
+            // and that the caps refused, is said where the person is looking.
+            News::Refused(parent) => {
+                self.adoption_refused(parent, cx);
+                cx.notify();
+            }
             // The badge and the rows that are for a manager come and go with the mark, and the layout keeps it: it is saved.
             News::Manager { .. } => {
                 self.touch(cx);
@@ -327,6 +331,12 @@ impl Workspace {
             }
             // A line came into the feed of a manager: the Sessions row and the strip over its chat are drawn again.
             News::Feed(_) => cx.notify(),
+            // Who started a pane is what the family is drawn from (the roster, the rows under a manager, the Board): drawn again. A pane
+            // that this window asked to put under a manager is said to be, where the person is looking.
+            News::Parent(pane) => {
+                self.adoption_heard(pane, cx);
+                cx.notify();
+            }
             News::Link(link) => {
                 // The chip of this computer says how the conversation with it stands, and so do its panes.
                 if let Some(name) = &self.machine {

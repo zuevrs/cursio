@@ -118,6 +118,7 @@ impl Workspace {
             pane_menu_focus: None,
             pick: None,
             pick_focus: cx.focus_handle(),
+            adopting: None,
             ask_hints: 0,
             peek_focus: cx.focus_handle(),
             persist,

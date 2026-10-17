@@ -494,6 +494,12 @@ pub enum Request {
     /// only). Answered with `Feed`. A window that asks is also told each new line as it happens, for as long as it stays connected
     /// and `pane` is marked as a manager.
     Feed { pane: u32 },
+    /// Puts `pane` under `parent` after the fact, as if `parent` had started it: the person dragged it onto a manager, or picked
+    /// "Add to Manager". Refused for a circle (`parent` is under `pane`, or is `pane`), over `orchestration.max_depth`, and over
+    /// `orchestration.max_children`; the switch `orchestration.enabled` is not asked, for it says whether agents may start agents, and
+    /// this is the person's own doing. Answered with `Ok` and told to every window as `Parent`; a refusal is answered with `Refused`
+    /// (its words name the setting), and a pane that is not there with `Error`.
+    Adopt { pane: u32, parent: u32 },
 }
 
 /// Exact diagnostic signals contributing to a pane's current agent state (`cursio agent explain`).
@@ -1245,6 +1251,7 @@ mod tests {
             Request::Manager { pane: 3, on: true },
             Request::Manager { pane: 3, on: false },
             Request::Feed { pane: 3 },
+            Request::Adopt { pane: 4, parent: 3 },
         ];
         for request in requests {
             let bytes = control(&request);

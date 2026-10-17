@@ -125,6 +125,9 @@ pub enum News {
     Manager { pane: u32, on: bool },
     /// The feed of a manager has a new line, or was told whole: what shows it is drawn again.
     Feed(u32),
+    /// The server said who started a pane, or that nobody did (`Reply::Parent`: a start, or a pane that was put under another by
+    /// hand): the family drawn from it is drawn again.
+    Parent(u32),
 }
 
 /// How the conversation with the server stands, for what shows it: the chip of the computer, and a banner over its panes.
@@ -814,6 +817,13 @@ impl Session {
         self.request(&Request::Manager { pane, on });
     }
 
+    /// Asks the server to put `pane` under `parent` as if `parent` had started it. Nothing is changed here until the server says it did
+    /// (`News::Parent`: it tells every window): it may refuse (`News::Refused`, a circle, the depth or the children of the settings).
+    /// Not kept for a link that is being mended: the person did it a moment ago, and a late adoption would be a surprise.
+    pub fn adopt(&self, pane: u32, parent: u32) {
+        self.request(&Request::Adopt { pane, parent });
+    }
+
     /// The pid of the pane's own program on the computer of the server, once the server has said it (when this window
     /// first looked at the pane): the way to it for a pane that this window made, which `panes` does not list.
     pub fn shell_pid(&self, pane: u32) -> Option<u32> {
@@ -1309,17 +1319,20 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 bring_news(shared, News::Gone(pane));
             }
             Outgoing::Reply(Reply::Parent { pane, parent }) => {
-                let mut map = lock(&shared.parent_panes);
-                match parent.filter(|&p| p != pane) {
-                    Some(p) => {
-                        map.insert(pane, p);
-                        // It got what it asked for after all: the note of an earlier refusal would be a stale one.
-                        crate::asked::clear_refusal(p);
-                    }
-                    None => {
-                        map.remove(&pane);
+                {
+                    let mut map = lock(&shared.parent_panes);
+                    match parent.filter(|&p| p != pane) {
+                        Some(p) => {
+                            map.insert(pane, p);
+                            // It got what it asked for after all: the note of an earlier refusal would be a stale one.
+                            crate::asked::clear_refusal(p);
+                        }
+                        None => {
+                            map.remove(&pane);
+                        }
                     }
                 }
+                bring_news(shared, News::Parent(pane));
             }
             Outgoing::Reply(Reply::Refused { parent, message }) => {
                 crate::asked::record_refusal(parent, &message);
@@ -2471,6 +2484,31 @@ sleep 30
         server.say(&Reply::Gone { pane: 160 });
         assert_eq!(news_within(&mut news, 1), vec![News::Gone(160)]);
         assert!(session.feed_of(160).is_empty());
+    }
+
+    #[test]
+    fn a_pane_put_under_another_is_asked_of_the_server_and_the_family_is_drawn_again_when_the_server_says_so() {
+        let server = fake(47);
+        lock(&server.panes).extend([info(170, Some("lead")), info(171, None)]);
+        let session = server.session(Duration::from_secs(2));
+        let mut news = session.news();
+        session.adopt(171, 170);
+        let heard = server.heard_within(Duration::from_millis(400));
+        assert!(heard.contains(&Heard::Request(0, Request::Adopt { pane: 171, parent: 170 })), "{heard:?}");
+        // Nothing changes here until the server says it did: it may refuse.
+        assert_eq!(session.parent_pane(171), None);
+        server.say(&Reply::Parent { pane: 171, parent: Some(170) });
+        assert_eq!(news_within(&mut news, 1), vec![News::Parent(171)]);
+        assert_eq!(session.parent_pane(171), Some(170));
+        // A pane that has no parent any more (told by another window): drawn again as well.
+        server.say(&Reply::Parent { pane: 171, parent: None });
+        assert_eq!(news_within(&mut news, 1), vec![News::Parent(171)]);
+        assert_eq!(session.parent_pane(171), None);
+        // What the server refuses with is what the row of the manager says.
+        server.say(&Reply::Refused { parent: 170, message: "refused: pane 170 is under pane 171 already".into() });
+        assert_eq!(news_within(&mut news, 1), vec![News::Refused(170)]);
+        assert!(crate::asked::refusal_of(170).is_some());
+        crate::asked::clear_refusal(170);
     }
 
     #[test]
