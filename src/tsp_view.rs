@@ -15,15 +15,18 @@ use crate::probe;
 use crate::scale::px;
 use crate::terminal::Terminal;
 use crate::theme::{Theme, mix, to_hsla};
-use crate::tsp::{self, Ask, Input};
+use crate::tsp::{self, Ask, Input, blocks};
 use crate::view::TerminalView;
 use crate::{assets, controls, highlight, widgets};
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::TextView;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, Focusable as _, FontStyle, FontWeight,
+    AnyElement, App, AppContext as _, ClickEvent, Context, DismissEvent, Entity, Focusable as _, FontStyle, FontWeight,
     HighlightStyle, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render,
     ScrollHandle, SharedString, StatefulInteractiveElement, StyleRefinement, Styled, StyledText, Subscription, WeakEntity, Window,
     div, relative,
@@ -79,9 +82,73 @@ struct Editing {
     _hears: Subscription,
 }
 
+/// Where the document that a `TspView` draws is kept, and where what the person does in it goes.
+pub enum Source {
+    /// A pane's program: the document is the terminal's. What is done goes to the program (as `pointer`, `key` and `edit` events
+    /// when it hears those, else as the keys that do the same), and the pane has the keyboard when no field does.
+    Terminal { pane: Entity<TerminalView>, terminal: Entity<Terminal> },
+    /// A plugin's panel: the document is one that this window keeps (`PanelDoc`), built from the news the server tells; what is done
+    /// is said as `TspEvent::Said`, and the window sends it to the plugin. Nothing is ever typed into a pane.
+    Plugin { doc: Entity<PanelDoc> },
+}
+
+/// What the closures that draw hold of a `Source`: where to read the document, which they can clone.
+#[derive(Clone)]
+enum Held {
+    Terminal(Entity<Terminal>),
+    Plugin(Entity<PanelDoc>),
+}
+
+impl Held {
+    fn doc<'a>(&'a self, cx: &'a App) -> &'a tsp::Doc {
+        match self {
+            Held::Terminal(terminal) => &terminal.read(cx).tsp_doc,
+            Held::Plugin(doc) => &doc.read(cx).doc,
+        }
+    }
+}
+
+impl Source {
+    fn held(&self) -> Held {
+        match self {
+            Source::Terminal { terminal, .. } => Held::Terminal(terminal.clone()),
+            Source::Plugin { doc } => Held::Plugin(doc.clone()),
+        }
+    }
+}
+
+/// The document of one plugin's panel as a window holds it: the news that the server tells (`tsp::Native`) applied in order, as a
+/// pane's program's document is, so that the same view draws it.
+#[derive(Default)]
+pub struct PanelDoc {
+    doc: tsp::Doc,
+}
+
+impl PanelDoc {
+    /// Takes in what the server said, and says whether anything is open after it (a panel that was closed has nothing).
+    pub fn apply(&mut self, news: &tsp::Native, cx: &mut Context<Self>) -> bool {
+        self.doc.apply_native(news);
+        cx.notify();
+        self.doc.is_open()
+    }
+
+    pub fn doc(&self) -> &tsp::Doc {
+        &self.doc
+    }
+}
+
+/// What a `TspView` of a plugin's panel tells the window that holds it.
+pub enum TspEvent {
+    /// The person did something in the panel: the plugin is to be told.
+    Said(Input),
+    /// A click that no field took: the keyboard goes back to where it was (the pane).
+    GiveBack,
+}
+
+impl gpui_kit::EventEmitter<TspEvent> for TspView {}
+
 pub struct TspView {
-    pane: Entity<TerminalView>,
-    terminal: Entity<Terminal>,
+    source: Source,
     theme: Theme,
     mono: SharedString,
     list: Entity<MessageScrollerState>,
@@ -95,7 +162,17 @@ pub struct TspView {
     /// The count of the document (`Doc::rev`) that the list and the fields were last made from: nothing is read again while it
     /// is the same.
     synced: Option<u64>,
+    /// The menu of a `select` that is open: which one, where it opens, and the menu.
+    menu: Option<OpenMenu>,
     _watch: Subscription,
+}
+
+/// The menu of a `select` that has more choices than the segmented control has room for, while it is open.
+struct OpenMenu {
+    select: String,
+    at: (f32, f32),
+    popup: Entity<PopupMenu>,
+    _let_go: Subscription,
 }
 
 // ---- what the document says, read -------------------------------------------------------------
@@ -240,7 +317,10 @@ fn base_colour(node: &tsp::SurfaceNode, theme: &Theme, fallback: Hsla) -> Hsla {
 /// What a click on this node is said to do (`actions.click`), for a kind that has no way of telling its clicks of its own: a row, a tab and a
 /// field do, and the rest of what says what a click does hears one as a `pointer` event, where the program takes those.
 fn click_of(node: &tsp::SurfaceNode) -> Option<&str> {
-    let own = matches!(shape(&node.kind), Shape::Item | Shape::Tabs | Shape::Seg | Shape::Field | Shape::Overlay);
+    let own = matches!(
+        shape(&node.kind),
+        Shape::Item | Shape::Tabs | Shape::Seg | Shape::Field | Shape::Overlay | Shape::Button | Shape::Select | Shape::Switch
+    );
     let act = node.props.get("actions")?.get("click")?.as_str()?;
     (!own && !act.is_empty()).then_some(act)
 }
@@ -569,6 +649,10 @@ enum Shape {
     Field,
     Overlay,
     Unknown,
+    Button,
+    Table,
+    Select,
+    Switch,
 }
 
 /// The tone of a card that stands on `on`: raised off the page or off a well, and a well when what it stands on is already raised
@@ -611,6 +695,10 @@ fn shape(kind: &str) -> Shape {
         "status" => Shape::Status,
         "editor" | "input" => Shape::Field,
         "overlay" => Shape::Overlay,
+        "button" => Shape::Button,
+        "table" => Shape::Table,
+        "select" => Shape::Select,
+        "switch" => Shape::Switch,
         _ => Shape::Unknown,
     }
 }
@@ -630,7 +718,11 @@ struct Ctx<'a> {
     view: &'a WeakEntity<TspView>,
     fields: &'a Fields,
     lists: &'a Lists,
-    window: &'a Window,
+    /// The window the document is drawn in, when it has one to ask about focus: a block of the chat has none, and no field there has focus.
+    window: Option<&'a Window>,
+    /// The document is a plugin's: a field of it that is empty has a caret only where the plugin says where it is (a program in a pane
+    /// has its own caret drawn there always).
+    plugin: bool,
     cx: &'a App,
 }
 
@@ -676,6 +768,10 @@ impl Ctx<'_> {
             Shape::Overlay => self.overlay(id, node),
             // A kind that this does not know is what it says, and what is in it: never a hole.
             Shape::Unknown => self.unknown(id, node, on),
+            Shape::Button => self.button(id, node),
+            Shape::Table => self.table(id, node, on),
+            Shape::Select => self.select(id, node, on),
+            Shape::Switch => self.switch(id, node),
         };
         Some(if click_of(node).is_some() { self.pointing(id, el) } else { el })
     }
@@ -1204,7 +1300,7 @@ impl Ctx<'_> {
         let prompt = words(p.get("prompt"), &theme, theme.accent, BODY);
         let held = self.fields.borrow();
         let engine = held.get(id);
-        let focused = engine.is_some_and(|editing| editing.state.focus_handle(self.cx).is_focused(self.window));
+        let focused = engine.is_some_and(|editing| self.window.is_some_and(|window| editing.state.focus_handle(self.cx).is_focused(window)));
         let name = format!("tsp-editor-{id}");
         let body: AnyElement = match engine.filter(|_| focused) {
             Some(editing) => {
@@ -1241,7 +1337,11 @@ impl Ctx<'_> {
                         let (view, node) = (view.clone(), node.clone());
                         view.update(cx, |this, cx| this.field_clicked(&node, window, cx)).ok();
                     })
-                    .child(caret_text(text, cursor, &hint, &theme, design::fill(&theme, well)))
+                    .child(if self.plugin && text.is_empty() && cursor.is_none() {
+                        div().text_color(theme.text_faint).child(SharedString::from(hint.to_string())).into_any_element()
+                    } else {
+                        caret_text(text, cursor, &hint, &theme, design::fill(&theme, well))
+                    })
                     .into_any_element()
             }
         };
@@ -1259,6 +1359,188 @@ impl Ctx<'_> {
             .children(prompt.map(|prompt| div().flex_none().h(line).flex().items_center().child(prompt)))
             .child(body);
         probe::named(well, move || name).into_any_element()
+    }
+}
+
+/// The kinds that a plugin's screen needs besides those above (`tsp::blocks` reads what they say): a button, a table, a choice and a
+/// switch. A pane's program may use them as well.
+impl Ctx<'_> {
+    /// `button`: a small button with words in it, the one fill of the place when its tone is `accent`. A press is a `pointer` event for
+    /// the node, with what `actions.click` says; one that is `disabled` is faint and does nothing.
+    fn button(&self, id: &str, node: &tsp::SurfaceNode) -> AnyElement {
+        let theme = self.theme;
+        let button = blocks::Button::of(node);
+        let name = format!("tsp-button-{id}");
+        let (view, target) = (self.view.clone(), id.to_string());
+        let look = div()
+            .id(SharedString::from(name.clone()))
+            .h(px(22.0))
+            .px(px(9.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .rounded_full()
+            .text_size(px(11.5))
+            .font_weight(FontWeight::MEDIUM);
+        let look = if button.primary {
+            let fills = design::primary(&theme);
+            look.bg(fills.fill).text_color(fills.ink).hover(move |style| style.bg(fills.hover)).active(move |style| style.bg(fills.pressed))
+        } else {
+            let ink = button.tone.as_deref().and_then(|word| tone_colour(word, &theme)).unwrap_or(theme.text_dim);
+            look.text_color(ink).hover_tone(&theme, Tone::Raised).pressed_tone(&theme, Tone::Raised)
+        };
+        let look = if button.disabled {
+            look.opacity(controls::DISABLED)
+        } else {
+            look.cursor_pointer().on_click(move |event: &ClickEvent, _window, cx| {
+                let (view, target) = (view.clone(), target.clone());
+                let at = event.position();
+                view.update(cx, |this, cx| this.node_clicked(&target, (f32::from(at.x), f32::from(at.y)), cx)).ok();
+            })
+        };
+        probe::named(look.child(SharedString::from(button.label)), move || name).into_any_element()
+    }
+
+    /// `switch`: the library's switch, with the words of its label beside it. Flipping it, by the switch or by its words, is a `pointer`
+    /// event for the node (`actions.click`, or `toggle`): the program holds what is on, so the switch shows what the document says and
+    /// no more.
+    fn switch(&self, id: &str, node: &tsp::SurfaceNode) -> AnyElement {
+        let theme = self.theme;
+        let switch = blocks::Switch::of(node);
+        let name = format!("tsp-switch-{id}");
+        let (view, target) = (self.view.clone(), id.to_string());
+        let (label_view, label_target) = (view.clone(), target.clone());
+        let control = Switch::new(SharedString::from(format!("{name}-switch")))
+            .checked(switch.on)
+            .disabled(switch.disabled)
+            .on_click(move |_flipped: &bool, _window, cx| {
+                let (view, target) = (view.clone(), target.clone());
+                view.update(cx, |this, cx| this.switched(&target, cx)).ok();
+            });
+        // The words flip it too, as the label of a switch does; they are no part of the switch, so a press is one event and not two.
+        let label = div()
+            .id(SharedString::from(format!("{name}-label")))
+            .flex()
+            .items_center()
+            .children(words(node.props.get("label").or(node.props.get("text")), &theme, theme.text, BODY))
+            .when(!switch.disabled, |label| {
+                label.cursor_pointer().on_click(move |_: &ClickEvent, _window, cx| {
+                    let (view, target) = (label_view.clone(), label_target.clone());
+                    view.update(cx, |this, cx| this.switched(&target, cx)).ok();
+                })
+            });
+        let row = div().id(SharedString::from(name.clone())).self_start().flex().items_center().gap(px(SM)).child(div().flex().flex_none().child(control)).child(label);
+        probe::named(row, move || name).into_any_element()
+    }
+
+    /// `select`: a few choices are the segmented control, and more are a button that opens a menu under itself. A choice that is picked
+    /// is a `pointer` event for `<node id>/<choice id>`, with what `actions.click` says (`select` when it says none).
+    fn select(&self, id: &str, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
+        let theme = self.theme;
+        let select = blocks::Select::of(node);
+        let caption = words(node.props.get("label"), &theme, theme.text_dim, SMALL);
+        let control: AnyElement = if select.segmented() {
+            let track = controls::segmented(theme).children(select.choices.iter().map(|choice| {
+                let on = select.value.as_deref() == Some(choice.id.as_str());
+                let name = format!("tsp-select-{id}-{}", choice.id);
+                let (view, target, pick) = (self.view.clone(), id.to_string(), choice.id.clone());
+                probe::named(
+                    controls::segment(SharedString::from(name.clone()), choice.label.clone(), on, theme).on_click(move |_: &ClickEvent, _window, cx| {
+                        let (view, target, pick) = (view.clone(), target.clone(), pick.clone());
+                        view.update(cx, |this, cx| this.select_picked(&target, &pick, cx)).ok();
+                    }),
+                    move || name,
+                )
+            }));
+            div().flex().child(track).into_any_element()
+        } else {
+            let name = format!("tsp-select-{id}");
+            let (view, target) = (self.view.clone(), id.to_string());
+            let shown = select.shown().map(str::to_string).unwrap_or_else(|| select.placeholder.clone());
+            let ink = if select.shown().is_some() { theme.text } else { theme.text_faint };
+            let trigger = div()
+                .id(SharedString::from(name.clone()))
+                .h(px(controls::CONTROL))
+                .min_w(px(120.0))
+                .px(px(MD))
+                .flex()
+                .items_center()
+                .gap(px(SM))
+                .rounded(px(R_CONTROL))
+                .tone(&theme, well_tone(on))
+                .text_size(px(BODY))
+                .text_color(ink)
+                .when(!select.disabled, |trigger| {
+                    trigger.cursor_pointer().on_click(move |event: &ClickEvent, window, cx| {
+                        let (view, target) = (view.clone(), target.clone());
+                        let at = event.position();
+                        view.update(cx, |this, cx| this.open_select(&target, (f32::from(at.x), f32::from(at.y)), window, cx)).ok();
+                    })
+                })
+                .when(select.disabled, |trigger| trigger.opacity(controls::DISABLED))
+                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(shown)))
+                .child(crate::workspace::glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint));
+            probe::named(trigger, move || name).into_any_element()
+        };
+        let note = (select.cut > 0).then(|| more(select.cut, &theme));
+        div().flex().flex_col().gap(px(XS)).children(caption).child(control).children(note).into_any_element()
+    }
+
+    /// `table`: a head in the quiet words of a label over a hairline, then a line for each row with a hairline between, in columns
+    /// that the program may give a width and a way to set their cells. A cell is words or a node (a badge, a button). Rows past the
+    /// most are left out, and the table says how many.
+    fn table(&self, id: &str, node: &tsp::SurfaceNode, on: Tone) -> AnyElement {
+        let theme = self.theme;
+        let table = blocks::Table::of(node, &|row| blocks::row_cells(self.surface, row));
+        let column = |at: usize, content: AnyElement| {
+            let col = table.cols.get(at);
+            let (align, width) = (col.map(|col| col.align).unwrap_or_default(), col.and_then(|col| col.width));
+            let cell = div().min_w_0().flex().items_center().overflow_hidden();
+            let cell = match width {
+                Some(width) => cell.w(px(width)).flex_none(),
+                None => cell.flex_1(),
+            };
+            match align {
+                blocks::Align::Start => cell.justify_start(),
+                blocks::Align::Center => cell.justify_center(),
+                blocks::Align::End => cell.justify_end(),
+            }
+            .child(content)
+            .into_any_element()
+        };
+        let line = |cells: Vec<AnyElement>| div().w_full().min_h(px(28.0)).px(px(SM)).flex().items_center().gap(px(MD)).children(cells);
+        let head = table.has_head().then(|| {
+            let cells = table
+                .cols
+                .iter()
+                .enumerate()
+                .map(|(at, col)| column(at, words(Some(&Value::String(col.label.clone())), &theme, theme.text_dim, 11.0).unwrap_or_else(|| div().into_any_element())))
+                .collect();
+            div().w_full().flex().flex_col().child(line(cells)).child(design::divider(&theme, on))
+        });
+        let rows = table.rows.iter().enumerate().map(|(at, row)| {
+            let cells = row
+                .iter()
+                .enumerate()
+                .map(|(col, cell)| {
+                    let content = match cell {
+                        blocks::Cell::Text(text) => words(Some(&Value::String(text.clone())), &theme, theme.text, SMALL),
+                        blocks::Cell::Node(child) => self.node(child, on),
+                    };
+                    column(col, content.unwrap_or_else(|| div().into_any_element()))
+                })
+                .collect();
+            div()
+                .id(SharedString::from(format!("tsp-table-{id}-{at}")))
+                .w_full()
+                .flex()
+                .flex_col()
+                .when(at > 0, |row| row.child(design::divider(&theme, on)))
+                .child(line(cells))
+        });
+        let rest = (table.cut > 0).then(|| more_rows(table.cut, "below", &theme));
+        let body = div().w_full().flex().flex_col().children(head).children(rows).children(rest);
+        probe::named(body, move || format!("tsp-table-{id}")).into_any_element()
     }
 }
 
@@ -1339,11 +1621,20 @@ fn more(left: usize, theme: &Theme) -> AnyElement {
 
 impl TspView {
     pub fn new(pane: Entity<TerminalView>, terminal: Entity<Terminal>, theme: Theme, mono: SharedString, cx: &mut Context<Self>) -> TspView {
-        let list = cx.new(|cx| MessageScrollerState::new(0, cx));
         let watch = cx.observe(&terminal, |_, _, cx| cx.notify());
+        TspView::from_source(Source::Terminal { pane, terminal }, watch, theme, mono, cx)
+    }
+
+    /// The view of a plugin's panel: it draws the document that `doc` holds, and says what the person does as `TspEvent`s.
+    pub fn for_plugin(doc: Entity<PanelDoc>, theme: Theme, mono: SharedString, cx: &mut Context<Self>) -> TspView {
+        let watch = cx.observe(&doc, |_, _, cx| cx.notify());
+        TspView::from_source(Source::Plugin { doc }, watch, theme, mono, cx)
+    }
+
+    fn from_source(source: Source, watch: Subscription, theme: Theme, mono: SharedString, cx: &mut Context<Self>) -> TspView {
+        let list = cx.new(|cx| MessageScrollerState::new(0, cx));
         TspView {
-            pane,
-            terminal,
+            source,
             theme,
             mono,
             list,
@@ -1353,6 +1644,7 @@ impl TspView {
             fields: Rc::new(RefCell::new(HashMap::new())),
             lists: Rc::new(RefCell::new(HashMap::new())),
             synced: None,
+            menu: None,
             _watch: watch,
         }
     }
@@ -1364,9 +1656,17 @@ impl TspView {
         }
     }
 
+    /// The document that this draws, wherever it is kept.
+    fn doc<'a>(&'a self, cx: &'a App) -> &'a tsp::Doc {
+        match &self.source {
+            Source::Terminal { terminal, .. } => &terminal.read(cx).tsp_doc,
+            Source::Plugin { doc } => &doc.read(cx).doc,
+        }
+    }
+
     /// Whether the program has a surface open that this draws: the pane then shows this and not its screen.
     pub fn shows(&self, cx: &App) -> bool {
-        self.terminal.read(cx).tsp_doc.live().is_some()
+        self.doc(cx).live().is_some()
     }
 
     /// Tells the list what the transcript holds now: rows that came, rows that went and rows that changed.
@@ -1376,7 +1676,14 @@ impl TspView {
             self.seen = now;
             self.ids = Rc::new(self.seen.iter().map(|(id, _)| id.clone()).collect());
             let count = self.seen.len();
-            self.list.update(cx, |list, cx| list.reset(count, cx));
+            // A transcript starts at its end; a plugin's panel is read from its top.
+            let from_top = matches!(self.source, Source::Plugin { .. });
+            self.list.update(cx, |list, cx| {
+                list.reset(count, cx);
+                if from_top && count > 0 {
+                    list.scroll_to_item(0, cx);
+                }
+            });
             return;
         }
         if now == self.seen {
@@ -1453,27 +1760,41 @@ impl TspView {
 
     // ---- what a person does here is said to the program ----
 
-    /// Presses keys in the program, one after another, as the pane does for its own dialogs.
+    /// Presses keys in the program, one after another, as the pane does for its own dialogs. A plugin's panel has no program to press
+    /// them in.
     fn press(&mut self, keys: Vec<Press>, cx: &mut Context<Self>) {
-        self.pane.update(cx, |pane, cx| pane.press(keys, cx));
+        if let Source::Terminal { pane, .. } = &self.source {
+            pane.update(cx, |pane, cx| pane.press(keys, cx));
+        }
     }
 
-    /// The surface the program's words are about, and whether it hears a pointer, a key and an edit as such.
+    /// The surface the program's words are about, and whether it hears a pointer, a key and an edit as such. A plugin always does.
     fn speaking(&self, cx: &App) -> Option<(String, bool)> {
-        let terminal = self.terminal.read(cx);
-        terminal.tsp_doc.live().map(|surface| (surface.id.clone(), terminal.tsp_doc.structured()))
+        let doc = self.doc(cx);
+        doc.live().map(|surface| (surface.id.clone(), matches!(self.source, Source::Plugin { .. }) || doc.structured()))
     }
 
-    fn say(&self, input: &Input, cx: &App) -> bool {
+    /// Says what the person did: to the program as the message it reads, or to the window, for a plugin. Whether anyone heard.
+    fn say(&self, input: &Input, cx: &mut Context<Self>) -> bool {
         let Some((sf, true)) = self.speaking(cx) else { return false };
-        self.terminal.read(cx).write(tsp::input_wire(&sf, input))
+        match &self.source {
+            Source::Terminal { terminal, .. } => terminal.read(cx).write(tsp::input_wire(&sf, input)),
+            Source::Plugin { .. } => {
+                cx.emit(TspEvent::Said(input.clone()));
+                true
+            }
+        }
     }
 
-    fn pointer(&self, node: &str, at: (f32, f32), cx: &App) -> bool {
-        let act = {
-            let terminal = self.terminal.read(cx);
-            terminal.tsp_doc.live().and_then(|surface| surface.nodes.get(node)).and_then(|node| node.props.get("actions")).and_then(|actions| actions.get("click")).and_then(Value::as_str).map(str::to_string)
-        };
+    fn pointer(&self, node: &str, at: (f32, f32), cx: &mut Context<Self>) -> bool {
+        let act = self
+            .doc(cx)
+            .live()
+            .and_then(|surface| surface.nodes.get(node))
+            .and_then(|node| node.props.get("actions"))
+            .and_then(|actions| actions.get("click"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
         self.say(&Input::Pointer { id: node.to_string(), act, button: "left", x: at.0, y: at.1 }, cx)
     }
 
@@ -1482,7 +1803,7 @@ impl TspView {
         if self.pointer(item, at, cx) {
             return;
         }
-        let keys = self.terminal.read(cx).tsp_doc.live().map(|surface| item_keys(surface, list, item)).unwrap_or_default();
+        let keys = self.doc(cx).live().map(|surface| item_keys(surface, list, item)).unwrap_or_default();
         self.press(keys, cx);
     }
 
@@ -1492,12 +1813,85 @@ impl TspView {
         self.pointer(node, at, cx);
     }
 
+    /// A switch was flipped: the program is told with what the node says (`toggle` when it says nothing), and it answers with the
+    /// document that has the switch as it is.
+    pub fn switched(&mut self, node: &str, cx: &mut Context<Self>) {
+        let act = self.doc(cx).live().and_then(|surface| surface.nodes.get(node)).map(|node| blocks::Switch::of(node).act);
+        if let Some(act) = act {
+            self.say(&Input::Pointer { id: node.to_string(), act: Some(act), button: "left", x: 0.0, y: 0.0 }, cx);
+        }
+    }
+
+    /// A choice of a `select` was picked: told as a pointer event for `<select id>/<choice id>`, as a tab is.
+    pub fn select_picked(&mut self, select: &str, choice: &str, cx: &mut Context<Self>) {
+        let act = self.doc(cx).live().and_then(|surface| surface.nodes.get(select)).map(|node| blocks::Select::of(node).act.unwrap_or_else(|| "select".to_string()));
+        if let Some(act) = act {
+            self.say(&Input::Pointer { id: format!("{select}/{choice}"), act: Some(act), button: "left", x: 0.0, y: 0.0 }, cx);
+        }
+    }
+
+    /// Opens the menu of a `select` at the place of the click, with the choices that the document lists now.
+    pub fn open_select(&mut self, select: &str, at: (f32, f32), window: &mut Window, cx: &mut Context<Self>) {
+        let Some(chosen) = self.doc(cx).live().and_then(|surface| surface.nodes.get(select)).map(blocks::Select::of) else { return };
+        if chosen.choices.is_empty() {
+            return;
+        }
+        let (theme, this, target) = (self.theme, cx.entity().downgrade(), select.to_string());
+        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.min_w(px(180.0));
+            for choice in chosen.choices.iter().cloned() {
+                let (this, target) = (this.clone(), target.clone());
+                let on = chosen.value.as_deref() == Some(choice.id.as_str());
+                let name = format!("tsp-select-{target}-{}", choice.id);
+                let label = choice.label.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        let name = name.clone();
+                        let look = controls::MenuLook { icon: on.then_some(assets::CHECK), keys: None, destructive: false };
+                        probe::named(controls::menu_line(label.clone(), look, true, theme), move || name)
+                    })
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| {
+                            this.close_menu(window, cx);
+                            this.select_picked(&target, &choice.id, cx);
+                        })
+                        .ok();
+                    }),
+                );
+            }
+            menu
+        });
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_menu(window, cx));
+        window.focus(&popup.focus_handle(cx), cx);
+        self.menu = Some(OpenMenu { select: select.to_string(), at: (at.0 - 12.0, at.1 + 14.0), popup, _let_go: let_go });
+        cx.notify();
+    }
+
+    /// Closes the menu of a `select`, and the keyboard goes back to where it was.
+    fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu.take().is_some() {
+            self.give_back(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// The menu that is open, over the whole window, while the select it belongs to is still in the document.
+    fn menu_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let menu = self.menu.as_ref()?;
+        self.doc(cx).live().and_then(|surface| surface.nodes.get(&menu.select))?;
+        let view = cx.entity();
+        let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
+            view.update(cx, |view, cx| view.close_menu(window, cx));
+        });
+        Some(controls::popup_layer("tsp-select-menu", &menu.popup, menu.at, away))
+    }
+
     /// A tab was clicked.
     pub fn tab_clicked(&mut self, tabs: &str, item: &str, at: (f32, f32), cx: &mut Context<Self>) {
         if self.pointer(&format!("{tabs}/{item}"), at, cx) || self.pointer(tabs, at, cx) {
             return;
         }
-        let keys = self.terminal.read(cx).tsp_doc.live().map(|surface| tab_keys(surface, tabs, item)).unwrap_or_default();
+        let keys = self.doc(cx).live().map(|surface| tab_keys(surface, tabs, item)).unwrap_or_default();
         self.press(keys, cx);
     }
 
@@ -1531,8 +1925,10 @@ impl TspView {
             for key in tsp::edit_keys(&held.0, held.1, &text) {
                 bytes.extend(key.bytes(false));
             }
-            if !bytes.is_empty() {
-                self.terminal.read(cx).input(bytes);
+            if !bytes.is_empty()
+                && let Source::Terminal { terminal, .. } = &self.source
+            {
+                terminal.read(cx).input(bytes);
             }
         }
         if let Some(editing) = self.fields.borrow_mut().get_mut(node) {
@@ -1597,10 +1993,15 @@ impl TspView {
         Some(after.to_string())
     }
 
-    /// The keyboard goes back to the pane, which is where the keys of the program are made.
+    /// The keyboard goes back to the pane, which is where the keys of the program are made. A plugin's panel tells the window to do it.
     fn give_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let focus = self.pane.read(cx).focus.clone();
-        window.focus(&focus, cx);
+        match &self.source {
+            Source::Terminal { pane, .. } => {
+                let focus = pane.read(cx).focus.clone();
+                window.focus(&focus, cx);
+            }
+            Source::Plugin { .. } => cx.emit(TspEvent::GiveBack),
+        }
         cx.notify();
     }
 
@@ -1783,11 +2184,23 @@ impl TspView {
     }
 }
 
+/// A document drawn once, with nothing in it that answers: the blocks of the chat that a plugin draws (`chat_ui::visual::fence`). Its
+/// rows are those that the transcript of the same document has, one under the other, at the width of the place that holds them; a
+/// button or a switch in it is drawn as it is and does nothing, since there is no plugin panel for its clicks to go to.
+pub fn draw_static(doc: &tsp::Doc, theme: Theme, mono: &SharedString, cx: &App) -> AnyElement {
+    let Some(surface) = doc.live() else { return div().into_any_element() };
+    let view = WeakEntity::<TspView>::new_invalid();
+    let (fields, lists): (Fields, Lists) = (Fields::default(), Lists::default());
+    let ctx = Ctx { theme, mono, surface, view: &view, fields: &fields, lists: &lists, window: None, plugin: true, cx };
+    let rows: Vec<AnyElement> = transcript(surface).iter().filter_map(|id| ctx.node(id, Tone::Ground)).collect();
+    div().w_full().flex().flex_col().gap(px(SM)).p(px(LG)).text_size(px(BODY)).text_color(theme.text).children(rows).into_any_element()
+}
+
 impl Render for TspView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let (which, rev) = {
-            let doc = &self.terminal.read(cx).tsp_doc;
+            let doc = self.doc(cx);
             (doc.live().map(|surface| surface.id.clone()), doc.rev())
         };
         let Some(which) = which else {
@@ -1801,8 +2214,7 @@ impl Render for TspView {
         // What needs a state of its own, read from the document when it is not what it was: the rows of the list and the fields.
         if self.synced != Some(rev) {
             let (now, wanted) = {
-                let terminal = self.terminal.read(cx);
-                let Some(surface) = terminal.tsp_doc.live() else { return div().into_any_element() };
+                let Some(surface) = self.doc(cx).live() else { return div().into_any_element() };
                 let rows = transcript(surface)
                     .into_iter()
                     .map(|id| {
@@ -1819,11 +2231,13 @@ impl Render for TspView {
         }
 
         let view = cx.weak_entity();
-        let ask = self.terminal.read(cx).ask.clone();
+        let ask = match &self.source {
+            Source::Terminal { terminal, .. } => terminal.read(cx).ask.clone(),
+            Source::Plugin { .. } => None,
+        };
         let (dock, layer, toast) = {
-            let terminal = self.terminal.read(cx);
-            let Some(surface) = terminal.tsp_doc.live() else { return div().into_any_element() };
-            let ctx = Ctx { theme, mono: &self.mono, surface, view: &view, fields: &self.fields, lists: &self.lists, window, cx };
+            let Some(surface) = self.doc(cx).live() else { return div().into_any_element() };
+            let ctx = Ctx { theme, mono: &self.mono, surface, view: &view, fields: &self.fields, lists: &self.lists, window: Some(window), plugin: matches!(self.source, Source::Plugin { .. }), cx };
             let dock: Vec<AnyElement> = region(surface, "dock").into_iter().filter_map(|id| ctx.node(id, Tone::Ground)).collect();
             let layer: Vec<AnyElement> = region(surface, "layer")
                 .into_iter()
@@ -1838,13 +2252,13 @@ impl Render for TspView {
             (dock, layer, toast)
         };
 
-        let (terminal, mono, ids, fields, lists) = (self.terminal.clone(), self.mono.clone(), self.ids.clone(), self.fields.clone(), self.lists.clone());
+        let (held, mono, ids, fields, lists) = (self.source.held(), self.mono.clone(), self.ids.clone(), self.fields.clone(), self.lists.clone());
         let list_view = view.clone();
+        let is_plugin = matches!(self.source, Source::Plugin { .. });
         let rows = MessageScroller::new("tsp-list", self.list.clone(), move |at, window, cx| {
             let Some(id) = ids.get(at) else { return div().into_any_element() };
-            let terminal = terminal.read(cx);
-            let Some(surface) = terminal.tsp_doc.live() else { return div().into_any_element() };
-            let ctx = Ctx { theme, mono: &mono, surface, view: &list_view, fields: &fields, lists: &lists, window, cx };
+            let Some(surface) = held.doc(cx).live() else { return div().into_any_element() };
+            let ctx = Ctx { theme, mono: &mono, surface, view: &list_view, fields: &fields, lists: &lists, window: Some(window), plugin: is_plugin, cx };
             match ctx.node(id, Tone::Ground) {
                 Some(row) => div().w_full().pb(px(SM)).child(row).into_any_element(),
                 None => div().into_any_element(),
@@ -1852,9 +2266,14 @@ impl Render for TspView {
         })
         .with_row_style(StyleRefinement::default().pb(px(0.0)).px(px(LG)))
         .with_list_style(StyleRefinement::default().pt(px(LG)).pb(px(SM)))
+        // A transcript has a way back to its end; a panel has no end that it goes to.
+        .jump_button(!is_plugin)
         .with_jump_button_label("Back to the latest");
 
-        let pane_focus = self.pane.read(cx).focus.clone();
+        let pane_focus = match &self.source {
+            Source::Terminal { pane, .. } => Some(pane.read(cx).focus.clone()),
+            Source::Plugin { .. } => None,
+        };
         let this = cx.weak_entity();
         div()
             .id("tsp-view")
@@ -1875,7 +2294,12 @@ impl Render for TspView {
                 window.defer(cx, move |window, cx| {
                     let typing = this.read_with(cx, |this, cx| this.typing(window, cx)).unwrap_or(false);
                     if !typing {
-                        window.focus(&pane_focus, cx);
+                        match &pane_focus {
+                            Some(focus) => window.focus(focus, cx),
+                            None => {
+                                this.update(cx, |_, cx| cx.emit(TspEvent::GiveBack)).ok();
+                            }
+                        }
                     }
                 });
             })
@@ -1897,6 +2321,7 @@ impl Render for TspView {
                 )
             })
             .when_some(ask, |page, ask| page.child(self.ask_card(&ask, cx)))
+            .children(self.menu_layer(cx))
             .into_any_element()
     }
 }
@@ -2206,7 +2631,7 @@ mod tests {
                 let surface = self.doc.live().expect("a surface");
                 let (view, fields, mono) = (WeakEntity::<TspView>::new_invalid(), Rc::new(RefCell::new(HashMap::new())), SharedString::from("Menlo"));
                 let (lists, mono) = (Rc::new(RefCell::new(HashMap::new())), mono);
-                let ctx = Ctx { theme: theme(), mono: &mono, surface, view: &view, fields: &fields, lists: &lists, window, cx };
+                let ctx = Ctx { theme: theme(), mono: &mono, surface, view: &view, fields: &fields, lists: &lists, window: Some(window), plugin: false, cx };
                 let all: Vec<AnyElement> = transcript(surface).iter().filter_map(|id| ctx.node(id, Tone::Ground)).collect();
                 self.rows.set(all.len());
                 div().w(px(900.0)).flex().flex_col().children(all)
@@ -2257,6 +2682,10 @@ mod tests {
                 json!({ "id": "k28", "k": "toast", "p": { "text": "saved" } }),
                 json!({ "id": "k29", "k": "rows", "p": { "lines": ["one", "\u{1b}[1mtwo\u{1b}[0m"] } }),
                 json!({ "id": "k30", "k": "hologram", "p": { "text": "a kind nobody knows" }, "c": [{ "id": "k30a", "k": "text", "p": { "text": "inside it" } }] }),
+                json!({ "id": "k31", "k": "button", "p": { "label": "Merge", "tone": "accent", "actions": { "click": "merge" } } }),
+                json!({ "id": "k32", "k": "table", "p": { "cols": [{ "label": "PR" }, { "label": "State", "align": "end" }], "rows": [["#12", "open"], ["#13", "merged"]] } }),
+                json!({ "id": "k33", "k": "select", "p": { "label": "Sort", "value": "new", "choices": [{ "id": "new", "label": "Newest" }, { "id": "old", "label": "Oldest" }] } }),
+                json!({ "id": "k34", "k": "switch", "p": { "label": "Drafts", "value": true } }),
             ];
             ops.extend(nodes.into_iter().map(|node| add("main", node)));
             ops
@@ -2269,7 +2698,65 @@ mod tests {
             for kind in tsp::KINDS {
                 assert!(kinds.contains(kind), "the document of this test has no `{kind}`");
             }
-            assert_eq!(drawn(cx, doc), 30, "one row for each node of main, and none of them a hole");
+            assert_eq!(drawn(cx, doc), 34, "one row for each node of main, and none of them a hole");
+        }
+
+        /// A pane's view reads the document of its terminal, as it always did, and the same news in a plugin's panel makes the same tree:
+        /// the two sources differ in where the document is kept and where what the person does goes, and in nothing else.
+        #[gpui_kit::test]
+        fn a_pane_view_draws_the_document_of_its_terminal_and_a_panel_given_the_same_news_holds_the_same_tree(cx: &mut TestAppContext) {
+            use crate::{session::Session, wire::PaneInfo};
+            let _guard = crate::probe::lock_window();
+            let session = Session::connect(false).expect("a server inside the test");
+            let info = PaneInfo {
+                id: 3,
+                pid: 1,
+                cols: 80,
+                rows: 24,
+                scrollback: 100,
+                process: "cursio".into(),
+                cwd: None,
+                title: None,
+                exited: None,
+                status: None,
+                name: None,
+                ports: Vec::new(),
+                parent: None,
+                children: Vec::new(),
+            };
+            let theme = theme();
+            let news = tsp::panel::news(&json!({ "k": "col", "c": [
+                { "id": "head", "k": "text", "p": { "text": "Open PRs" } },
+                { "id": "list", "k": "list", "p": { "selected": "a" }, "c": [
+                    { "id": "a", "k": "item", "p": { "label": "One" } },
+                    { "id": "b", "k": "item", "p": { "label": "Two" } },
+                ] },
+            ] }))
+            .expect("a good document");
+            cx.update(|cx| {
+                gpui_kit::init(cx);
+                let terminal = cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx));
+                let (_, view) = gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+                    let pane = cx.new(|cx| TerminalView::new(terminal.clone(), theme, px(13.0), window, cx));
+                    cx.new(|cx| TspView::new(pane, terminal.clone(), theme, "Menlo".into(), cx))
+                })
+                .expect("a window");
+                assert!(!view.read(cx).shows(cx), "a pane whose program has no surface open shows its screen");
+                terminal.update(cx, |terminal, _| terminal.tsp_doc.apply_native(&news));
+                assert!(view.read(cx).shows(cx), "a surface that the program opened is what the view draws");
+                let panel = cx.new(|_| PanelDoc::default());
+                panel.update(cx, |panel, cx| {
+                    panel.apply(&news, cx);
+                });
+                assert_eq!(tsp::panel::describe(view.read(cx).doc(cx)), tsp::panel::describe(panel.read(cx).doc()));
+                let pane_rows = transcript(view.read(cx).doc(cx).live().expect("a surface"));
+                let panel_rows = transcript(panel.read(cx).doc().live().expect("a surface"));
+                assert_eq!(pane_rows, panel_rows, "the same rows, one under the other");
+                assert_eq!(pane_rows, ["head", "list"]);
+                terminal.update(cx, |terminal, _| terminal.tsp_doc.clear());
+                assert!(!view.read(cx).shows(cx), "when the program takes its surface away the pane shows its screen again");
+                assert!(panel.read(cx).doc().live().is_some(), "and a plugin's panel is not a pane's: it is not touched");
+            });
         }
 
         #[gpui_kit::test]
