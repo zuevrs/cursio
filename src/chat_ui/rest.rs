@@ -2,10 +2,14 @@
 //!
 //! In Cursor the end of an answer that is being written does not sink down to the card of the field: it rests about half way down the
 //! window, with a good deal of empty room under it, and when the turn is over the room goes away. Here the room is one number, the
-//! padding under the last row of the list (`ChatView::rest_padding`, which is `S5` and what this file adds): not a row, so that `Spans`,
-//! the find, the selection and the sticky card do not know of it, and not a scroll, so that a reader who scrolled up sees nothing of it.
-//! The list in follow mode puts the end of what it has, padding included, at the bottom of its box, so a taller padding is all it takes
-//! for the last row to stand above the card; the rows that arrive grow into the room (`glide`) and the end stays where it is.
+//! height of an empty space under the last row of the list (`ChatView::room_now`, put there by `under`): not a row of its own, so that
+//! `Spans`, the find, the selection and the sticky card do not know of it, and not a scroll, so that a reader who scrolled up sees nothing
+//! of it. The list in follow mode puts the end of what it has at the bottom of its box, so the space under the last row is all it takes
+//! for that row to stand above the card; the rows that arrive grow into the room (`glide`) and the end stays where it is.
+//!
+//! The space is part of the last row and not the list's own bottom padding on purpose: the library's wheel and scrollbar work out where
+//! the list is from the heights of the rows alone and leave the padding out, so with the room in the padding the first touch of the
+//! wheel would take the room away at once, and the rows would jump down by all of it.
 
 use super::*;
 use std::cell::Cell;
@@ -83,6 +87,11 @@ impl Room {
             }
         }
         self.at(now)
+    }
+
+    /// Whether there is room, or it is on its way to there being some.
+    pub fn is_up(&self) -> bool {
+        self.to.is_some_and(|to| to > 0.0)
     }
 
     /// Whether the room is still on its way, and a frame is wanted.
@@ -179,19 +188,31 @@ fn clock() -> Instant {
     widgets::now()
 }
 
+/// The row `row` with the room under it, when it is the last row of the list (`last`) and there is room: an empty space of that height in
+/// the same box. The marks that `Spans` keeps are taken inside `row`, so they do not cover the space.
+pub(super) fn under(row: AnyElement, last: bool, room: f32) -> AnyElement {
+    if !last || room <= 0.0 {
+        return row;
+    }
+    div().w_full().flex().flex_col().child(row).child(div().w_full().h(px(room))).into_any_element()
+}
+
 impl ChatView {
-    /// The padding under the last row of the list in this frame: `S5`, and the room to rest in while a turn is at work (see the top of the
-    /// file). While the room is on its way a frame is asked for, unless the clock is stepped by hand.
-    pub(super) fn rest_padding(&mut self, working: bool, window: &mut Window) -> f32 {
+    /// The room under the last row of the list in this frame: the room to rest in while a turn is at work, none otherwise (see the top of
+    /// the file). A reader who is up in the conversation (`scrolled_up`) keeps the room that there is after the turn is over, until he is
+    /// back at the end: the room that goes would take the list from under him, and move what he reads by all it is. While the room is on
+    /// its way a frame is asked for, unless the clock is stepped by hand.
+    pub(super) fn room_now(&mut self, working: bool, scrolled_up: bool, window: &mut Window) -> f32 {
         let now = clock();
         let marks = self.rest.marks.clone();
-        let room = self.rest.room.lay(wanted(working, &marks), now, widgets::moves());
-        marks.working.set(working);
+        let at_work = working || (scrolled_up && self.rest.room.is_up());
+        let room = self.rest.room.lay(wanted(at_work, &marks), now, widgets::moves());
+        marks.working.set(at_work);
         marks.to.set(self.rest.room.to);
         if self.rest.room.moving(now) && !widgets::step_mode() {
             window.request_animation_frame();
         }
-        S5 + room
+        room
     }
 }
 
@@ -522,6 +543,56 @@ mod tests {
             run(&view, start, (1125, 1500, 25), false, window, cx);
             assert_eq!(top_of(&view, 0, cx), before, "the room going away does not move the rows of a reader who is up in the conversation");
             assert!(view.read(cx).list.read(cx).is_scrolled_up(), "and he is still offered the way back");
+            STEPPED.with(|stepped| stepped.set(None));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_reader_who_wheeled_up_a_little_keeps_his_rows_when_the_turn_ends_and_the_room_goes_when_he_is_back_at_the_end(cx: &mut TestAppContext) {
+        let (_guard, handle, terminal, view) = chat_window(cx, true, turns(16));
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(860.0), px(900.0)));
+            window.bounds_changed(cx);
+            let start = Instant::now();
+            run(&view, start, (0, 100, 25), true, window, cx);
+            begins(&terminal, &view, cx);
+            frame(&view, start, 100, window, cx);
+            glided();
+            run(&view, start, (125, 1000, 25), true, window, cx);
+            let last = terminal.read(cx).chat().unwrap().items.len() - 1;
+            let before = top_of(&view, last, cx);
+            let list = drawn("chat-transcript");
+            let room = list.1 + list.3 - bottom_of(&view, last, cx);
+            // A touch of the trackpad: much less than the room that is under the end.
+            let wheel = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+                position: gpui_kit::point(px(430.0), px(300.0)),
+                delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(80.0))),
+                modifiers: gpui_kit::Modifiers::none(),
+                touch_phase: gpui_kit::TouchPhase::Moved,
+            });
+            window.dispatch_event(wheel, cx);
+            run(&view, start, (1025, 1100, 25), false, window, cx);
+            assert!(view.read(cx).list.read(cx).is_scrolled_up(), "the wheel took the reader off the end");
+            let seen = top_of(&view, last, cx);
+            assert!(seen > before + 40.0 && seen - before < room / 2.0, "the touch moved the rows by what it is, and not by the room under the end: {before} to {seen}, room {room}");
+            // The turn ends: his rows stay where they are, and he is still off the end.
+            terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Done { how: How::Fine, words: "done".into(), secs: 3 }], cx));
+            view.update(cx, |view, cx| view.sync(cx));
+            for ms in (1125..=1700).step_by(25) {
+                frame(&view, start, ms, window, cx);
+                assert_eq!(top_of(&view, last, cx), seen, "{ms} ms: the rows of a reader who is up are not moved by the room that goes");
+                assert!(view.read(cx).list.read(cx).is_scrolled_up(), "{ms} ms: and he is not taken to the end");
+            }
+            // He goes back to the end: now the room goes, in a move, and the end is at the card.
+            view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_end(cx)));
+            frame(&view, start, 1725, window, cx);
+            glided();
+            run(&view, start, (1750, 2300, 25), false, window, cx);
+            assert!(!view.read(cx).list.read(cx).is_scrolled_up(), "back at the end the list follows it");
+            let list = drawn("chat-transcript");
+            let footer = terminal.read(cx).chat().unwrap().items.len() - 1;
+            assert!((bottom_of(&view, footer, cx) - (list.1 + list.3 - S5)).abs() < 1.5, "and the end is at the card: {list:?}");
             STEPPED.with(|stepped| stepped.set(None));
         })
         .unwrap();

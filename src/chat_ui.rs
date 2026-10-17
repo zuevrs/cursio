@@ -4450,13 +4450,16 @@ impl Render for ChatView {
         // The end of the list glides in its box while the reader follows it and motion is wanted (see `glide`).
         self.find_end(cx);
         // While a turn is at work the end of the list rests above the card, with room under it, and the room goes when the turn ends (see `rest`).
-        let list_bottom = self.rest_padding(working, window);
+        let up = self.list.read(cx).is_scrolled_up();
+        let room = self.room_now(working, up, window);
         let marks = self.rest.marks.clone();
         let has_todos = terminal.read(cx).chat().is_some_and(|log| !log.todos.is_empty());
         let rows = {
             let (terminal, view, mono) = (terminal.clone(), view.clone(), mono.clone());
             let unread = self.unread;
             let scrolled_up = self.list.read(cx).is_scrolled_up();
+            // The count is read here: the list holds its state while it lays rows out, and the closure of the rows cannot ask it.
+            let list_count = self.list.read(cx).item_count();
             // While the earlier rows are left out, the first row of the list is the way to them and the items are the rows after it.
             let (built, earlier) = (self.from, chat_msgs::earlier(self.from));
             let seen = self.spans.clone();
@@ -4465,7 +4468,7 @@ impl Render for ChatView {
                 .foreground(theme.on_fill)
                 .hover(mix(theme.accent, gpui_kit::white(), 0.14))
                 .active(mix(theme.accent, gpui_kit::black(), 0.14));
-            MessageScroller::new("chat-list", self.list.clone(), move |at, window, cx| {
+            let row_at = move |at: usize, window: &mut Window, cx: &mut App| -> AnyElement {
                 if built > 0 && at == 0 {
                     return earlier_row(earlier, theme, &view);
                 }
@@ -4494,11 +4497,12 @@ impl Render for ChatView {
                     Some(item) => glide::tail(cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view), entry, at, &view, cx),
                     None => div().into_any_element(),
                 }
-            })
+            };
+            MessageScroller::new("chat-list", self.list.clone(), move |at, window, cx| rest::under(row_at(at, window, cx), at + 1 == list_count, room))
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.
             .with_row_style(StyleRefinement::default().pb(px(0.0)).px(px(S4)))
-            .with_list_style(StyleRefinement::default().pt(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 })).pb(px(list_bottom)))
+            .with_list_style(StyleRefinement::default().pt(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 })).pb(px(S5)))
             .with_jump_button_label("Back to the latest")
             // The pill comes up and goes down over `Tempo::LEAVE`; where motion is not wanted it is there or not.
             .with_jump_button_transition(if widgets::moves() { widgets::Tempo::LEAVE.time } else { Duration::ZERO })
