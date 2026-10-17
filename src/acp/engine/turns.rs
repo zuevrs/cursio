@@ -44,6 +44,12 @@ impl Engine {
             Edit::Submit(prompt) => {
                 // The line stays as it was typed, and what follows is below.
                 self.put(out, "\n");
+                if self.try_omp_role_slash(&prompt, out) {
+                    if self.opts.interactive {
+                        self.draw_prompt(out);
+                    }
+                    return;
+                }
                 self.begin_turn(Saying::words(prompt), false, true, out);
             }
             Edit::Changed => self.draw_prompt(out),
@@ -509,6 +515,9 @@ impl Engine {
             self.window(out, chat::Event::Note { text, bad: true });
         }
         if line.trim().is_empty() && files.is_empty() {
+            return;
+        }
+        if files.is_empty() && self.try_omp_role_slash(&line, out) {
             return;
         }
         // A window is told of it as it is said: what has to wait is shown waiting.
