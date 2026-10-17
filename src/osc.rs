@@ -141,6 +141,8 @@ pub struct Taps {
     origin: Option<bool>,
     /// The folder the shell last said it is in.
     pub cwd: Option<String>,
+    /// How many commands were said to have begun (`OSC 133 ; C`) since this was last emptied.
+    pub started: usize,
     /// The commands that were said to be done since this was last emptied, the oldest first, as many as can be of use.
     pub finished: Vec<Finished>,
     /// The `OSC 7770` Tern Surface Protocol events heard since this was last emptied, with the grid row each occurred at.
@@ -415,6 +417,7 @@ pub fn advance<L: EventListener>(
                 if parser.sync_bytes_count() == 0 && taps.marking == Marking::Prompted {
                     crate::marks::command_started(term, taps.stamp());
                     taps.marking = Marking::Started;
+                    taps.started = taps.started.saturating_add(1);
                 }
             }
             Tap::CommandEnd { exit } => {
