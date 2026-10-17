@@ -2538,6 +2538,10 @@ pub struct State {
     /// How wide that panel was made, once it was taken by its edge.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sessions_width: Option<f32>,
+    /// Whether the Usage block at the foot of the Sessions panel was told for the last 30 days and not the last 7 (the switch in it).
+    /// A layout written before there was a switch reads as 7 days.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub usage_month: bool,
     /// What was picked in the one search lately (see `palette::goto::Recent`), the latest first: a key for each, not a thing.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub goto_recent: Vec<String>,
@@ -3703,6 +3707,7 @@ mod tests {
             sidebar_activity: true,
             sessions: true,
             sessions_width: Some(280.0),
+            usage_month: true,
             goto_recent: vec!["cmd:Split Right".into(), "file:/Users/me/code/app/src/main.rs".into()],
             closed_tabs: vec![ClosedTab {
                 title: "build".into(),
@@ -3725,6 +3730,10 @@ mod tests {
         assert!(text.contains(r#""sessions":true"#) && text.contains(r#""sessions_width":280.0"#));
         let closed = serde_json::to_string(&State { sessions: false, sessions_width: None, ..state.clone() }).unwrap();
         assert!(!closed.contains("sessions\"") && !closed.contains("sessions_width"), "{closed}");
+        // The switch of the Usage block (7 days or 30) is written when it is at 30 days, and not at all when it is at 7, which is what
+        // every layout has.
+        assert!(text.contains(r#""usage_month":true"#), "{text}");
+        assert!(!serde_json::to_string(&State { usage_month: false, ..state.clone() }).unwrap().contains("usage_month"));
         // A tab saved before the marks is read without them, and one without
         // marks is written without the field.
         let old = r#"{"tabs":[{"root":{"leaf":{"pane":1,"cwd":null}},"focused":1}]}"#;
@@ -3950,10 +3959,24 @@ mod tests {
         assert_eq!(state.files_view, None);
         assert!(!state.sessions);
         assert_eq!(state.sessions_width, None);
+        // The Usage block of a layout that was written before it had a switch is told for 7 days, as it was.
+        assert!(!state.usage_month);
         assert!(state.projects.is_empty());
         assert!(state.session_names.is_empty());
         assert!(!state.session_all && state.session_chips.is_empty());
         assert!(state.folded.is_empty());
+    }
+
+    #[test]
+    fn the_usage_block_is_told_for_30_days_only_where_the_layout_says_so() {
+        assert!(!serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().usage_month);
+        assert!(!serde_json::from_str::<State>(r#"{"usage_month":false}"#).unwrap().usage_month);
+        let month: State = serde_json::from_str(r#"{"usage_month":true}"#).unwrap();
+        assert!(month.usage_month);
+        // It is kept as it was left: written, read, and written again, it is still 30 days; and a plain layout stays plain.
+        let again: State = serde_json::from_str(&serde_json::to_string(&month).unwrap()).unwrap();
+        assert!(again.usage_month);
+        assert_eq!(serde_json::to_string(&State::default()).unwrap().contains("usage_month"), false);
     }
 
     #[test]

@@ -188,6 +188,8 @@ mod notify;
 #[cfg(feature = "gui")]
 mod palette;
 #[cfg(feature = "gui")]
+mod pricing;
+#[cfg(feature = "gui")]
 mod panel;
 #[cfg(feature = "gui")]
 mod probe;
