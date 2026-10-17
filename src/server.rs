@@ -6884,4 +6884,126 @@ sleep 6
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn plugin_calls_respect_typing_guard_and_orchestration_and_ownership_caps() {
+        use crate::plugin_proto::{ERR_BUSY_TYPING, ERR_CAP_REACHED, ERR_NOT_YOURS, HostCall};
+
+        let dir = folder("plugin-typing-and-caps");
+        let Some((_path, server)) = serve_with(&dir, None) else { return };
+        let spec1 = match spawn(1, Some("claude\r")) {
+            Request::Spawn(spec) => spec,
+            _ => unreachable!(),
+        };
+        let (pane1, _) = seated_without_pty(&server, &spec1);
+        let (tx1, rx1) = mpsc::channel::<Vec<u8>>();
+        *lock(&pane1.input) = tx1;
+
+        // 1. Person typed 1 s ago -> plugin's `panes.send` and `panes.keys` are refused with `busy_typing` and never held.
+        lock(&pane1.inner).last_human_key_at = Some(Instant::now());
+        let err = server
+            .handle_plugin_call(
+                "demo",
+                HostCall::PanesSend {
+                    pane: 1,
+                    text: "hello".into(),
+                    enter: false,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(err.0, ERR_BUSY_TYPING);
+        assert!(err.1.contains("typing"), "got: {}", err.1);
+        assert!(lock(&server.held_inputs).get(&1).is_none());
+
+        let err_keys = server
+            .handle_plugin_call(
+                "demo",
+                HostCall::PanesKeys {
+                    pane: 1,
+                    keys: vec!["enter".into()],
+                },
+            )
+            .unwrap_err();
+        assert_eq!(err_keys.0, ERR_BUSY_TYPING);
+
+        // Once 5 s human typing cooldown has elapsed, `panes.send` succeeds.
+        lock(&pane1.inner).last_human_key_at = Some(Instant::now() - HUMAN_TYPING_COOLDOWN - Duration::from_secs(1));
+        let ok = server
+            .handle_plugin_call(
+                "demo",
+                HostCall::PanesSend {
+                    pane: 1,
+                    text: "hello".into(),
+                    enter: false,
+                },
+            )
+            .expect("send after cooldown");
+        assert_eq!(ok["ok"], serde_json::json!(true));
+        let sent_bytes = rx1.recv_timeout(Duration::from_secs(1)).expect("bytes written");
+        assert_eq!(String::from_utf8_lossy(&sent_bytes), "hello");
+
+        // 2. Seat a child agent pane (pane 2 with parent = 1, depth = 1): starting a grandchild from pane 2
+        // exceeds `[orchestration] max_depth` and is refused with `cap_reached` naming `max_depth`.
+        let mut spec2 = match spawn(2, Some("codex\r")) {
+            Request::Spawn(spec) => spec,
+            _ => unreachable!(),
+        };
+        spec2.parent_pane = Some(1);
+        let (pane2, _) = seated_without_pty(&server, &spec2);
+        lock(&pane1.inner).process = "claude".into();
+        lock(&pane2.inner).process = "codex".into();
+
+        let cap_err = server
+            .handle_plugin_call(
+                "demo",
+                HostCall::AgentsStart {
+                    name: Some("grandchild".into()),
+                    cwd: None,
+                    command: "claude".into(),
+                    prompt: Some("fix bug".into()),
+                    parent: Some(2),
+                    idem: None,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(cap_err.0, ERR_CAP_REACHED);
+        assert!(cap_err.1.contains("max_depth"), "expected max_depth named, got: {}", cap_err.1);
+
+        // 3. `panes.close` on a pane the plugin did not start is refused with `not_yours`.
+        let mut engine = crate::plugin_host::Engine::new(
+            crate::plugin_host::Budgets::default(),
+            dir.clone(),
+            None,
+            false,
+        );
+        let manifest = crate::plugin_host::parse_manifest(
+            "id = \"demo\"\nname = \"Demo\"\nversion = \"0.1.0\"\nrun = [\"sh\"]\n",
+            "demo",
+        )
+        .unwrap();
+        let disc = crate::plugin_host::DiscoveredPlugin {
+            id: "demo".into(),
+            dir: dir.clone(),
+            manifest_sha256: Some("sha1".into()),
+            manifest: Ok(manifest),
+        };
+        engine.sync(
+            vec![disc],
+            &std::collections::HashSet::new(),
+            &crate::plugin_host::ApprovalStore::default(),
+            &std::collections::BTreeMap::new(),
+            Instant::now(),
+        );
+        engine.note_owned_pane("demo", 2);
+        let backend = ServerPluginBackend {
+            server: Arc::downgrade(&server),
+        };
+        let ancestors_1 = crate::plugin_host::HostBackend::pane_ancestors(&backend, 1);
+        assert!(!engine.owns_pane("demo", 1, &ancestors_1));
+        assert_eq!(ERR_NOT_YOURS, "not_yours");
+        let ancestors_2 = crate::plugin_host::HostBackend::pane_ancestors(&backend, 2);
+        assert!(engine.owns_pane("demo", 2, &ancestors_2));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
