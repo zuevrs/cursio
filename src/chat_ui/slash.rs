@@ -1,0 +1,205 @@
+//! The commands of the window's own that a message can begin with (`/model`, `/plan`, `/new` ...). What an agent's screen does under them
+//! is done here, by what the footer and the panes already have, and is never said to a model as words, which cannot do it. What the `/`
+//! menu offers, and what a message that begins with a slash is, is `chat_offer`'s and has no window; what is done about it is here.
+
+use super::*;
+use crate::chat_offer::{Away, Builtin, Pick, Said, Talk, Tier3Action};
+
+impl ChatView {
+    /// The parts of the thread that the commands read, where there is a thread that a command could be run in.
+    fn talk(&self, cx: &App) -> Option<Talk> {
+        self.terminal.read(cx).chat().filter(|log| !log.over && log.asked().is_none()).map(Talk::of)
+    }
+
+    /// A word of the window's own in the thread: in the tone of a note, which is quiet, and not of an error, which is red.
+    fn quiet(&mut self, words: &str, cx: &mut Context<Self>) {
+        self.terminal.update(cx, |terminal, cx| terminal.chat_put(Item::Note { text: words.to_string(), bad: false }, cx));
+        self.sync(cx);
+        self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+    }
+
+    /// A command that was run here leaves the field as a message that was sent does, and the arrow up brings it back.
+    fn spent(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.recall.push(text);
+        self.clear_field(window, cx);
+        self.empty = true;
+        self.offering = None;
+        cx.notify();
+    }
+
+    /// Enter on a message that begins with a `/`: whether a command took it, of the window's own or of the agent's screen (it is run, or
+    /// the thread says why it cannot be), so that it is not for the agent. What is the agent's goes on as it was typed.
+    pub(super) fn run_typed(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !text.starts_with('/') {
+            return false;
+        }
+        let Some(talk) = self.talk(cx) else { return false };
+        let skills = self.mentions.skills.clone().unwrap_or_default();
+        match chat_offer::said(&talk, &skills, text) {
+            Said::Agent => false,
+            Said::Own(which, words) => {
+                self.run_own(which, &words, text, &talk, window, cx);
+                true
+            }
+            Said::Cannot(why) => {
+                self.quiet(&why, cx);
+                self.spent(text, window, cx);
+                true
+            }
+            Said::Away(name) => {
+                self.quiet(&chat_offer::away_words(&talk.who, name, talk.terminal().is_some()), cx);
+                self.spent(text, window, cx);
+                true
+            }
+        }
+    }
+
+    /// The chosen row of the `/` menu, where it is one that is run and not written into the field: whether it was taken.
+    pub(super) fn accept_slash(&mut self, offer: &Offer, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let text = self.composer.read(cx).value().trim().to_string();
+        let taken = match offer {
+            Offer::Pick(pick) => {
+                self.choose(pick, &text, window, cx);
+                true
+            }
+            // What the agent is told in words is written into the field, as a command of the agent's is.
+            Offer::Builtin(own) if !own.which.is_said() => {
+                if let Some(talk) = self.talk(cx) {
+                    self.run_own(own.which, "", &format!("/{}", own.name), &talk, window, cx);
+                }
+                true
+            }
+            Offer::TerminalOnly(away) => {
+                if let Some(talk) = self.talk(cx) {
+                    self.run_away(away, &text, &talk, window, cx);
+                }
+                true
+            }
+            _ => false,
+        };
+        if taken {
+            window.focus(&self.focus, cx);
+        }
+        taken
+    }
+
+    /// The quiet head over a part of the `/` list: its name in the small words of the list's own foot, with the room that a row has at its side.
+    pub(super) fn offer_head(&self, section: chat_offer::Section) -> AnyElement {
+        div().flex_none().px(px(S3)).pt(px(S1)).pb(px(1.0)).text_size(px(META)).text_color(dim(self.theme)).child(section.words()).into_any_element()
+    }
+
+    /// A command of the window's own, run. `words` is what followed its name, `text` the message as it was typed.
+    fn run_own(&mut self, which: Builtin, words: &str, text: &str, talk: &Talk, window: &mut Window, cx: &mut Context<Self>) {
+        match which {
+            Builtin::Model | Builtin::Thinking | Builtin::Mode => self.run_listed(which, words, text, talk, window, cx),
+            Builtin::Plan => {
+                let Some(switch) = chat_offer::plan_switch(&talk.footer()) else { return };
+                // `/plan add a retry` goes to plan mode and leaves the words in the field, to be sent as the message that they are.
+                let on = !words.is_empty() || !switch.on;
+                if on != switch.on {
+                    let value = if on { switch.plan.clone() } else { switch.back.clone() };
+                    if !self.tell(&chat::Input::Set { id: switch.id.clone(), value }, cx) {
+                        return;
+                    }
+                }
+                self.quiet(if on { "Plan mode on." } else { "Plan mode off." }, cx);
+                self.spent(text, window, cx);
+                self.add_text(words, window, cx);
+            }
+            Builtin::Fast => {
+                let Some(switch) = chat_offer::fast_switch(&talk.footer()) else { return };
+                let on = match words.to_lowercase().as_str() {
+                    "" => !switch.on,
+                    "on" => true,
+                    "off" => false,
+                    _ => {
+                        self.quiet("Say /fast on or /fast off.", cx);
+                        return;
+                    }
+                };
+                let value = if on { switch.on_value.clone() } else { switch.off_value.clone() };
+                if self.tell(&chat::Input::Set { id: switch.id.clone(), value }, cx) {
+                    self.quiet(if on { "Fast mode on." } else { "Fast mode off." }, cx);
+                    self.spent(text, window, cx);
+                }
+            }
+            Builtin::New => {
+                // A new thread lets go of the one that runs: not while the agent is at work, where a typed word would end the turn.
+                if talk.working {
+                    self.quiet("The agent is at work. Stop it first, then start a new thread.", cx);
+                    return;
+                }
+                self.spent(text, window, cx);
+                cx.emit(ChatEvent::NewChat);
+            }
+            Builtin::Fork => {
+                let Some(at) = talk.last_user else { return };
+                self.spent(text, window, cx);
+                cx.emit(ChatEvent::ForkFrom(at));
+            }
+            Builtin::Undo => {
+                let Some(at) = talk.last_user else { return };
+                // The field is emptied first: taking the message back puts his words in it, and what stood there goes to the undo history.
+                self.spent(text, window, cx);
+                self.begin_revert(at, window, cx);
+            }
+            Builtin::Diff => {
+                self.spent(text, window, cx);
+                cx.emit(ChatEvent::Review);
+            }
+            Builtin::Checkpoint => {
+                self.spent(text, window, cx);
+                cx.emit(ChatEvent::Checkpoints);
+            }
+            // The agent is told it in words: nothing is run here.
+            Builtin::Compact => {}
+        }
+    }
+
+    /// `/model opus`, `/thinking high`, `/mode plan`: the row that the words name is chosen. Where they name none alone, the rows that they
+    /// fit are listed under the field, to choose from, and the field keeps what was typed.
+    fn run_listed(&mut self, which: Builtin, words: &str, text: &str, talk: &Talk, window: &mut Window, cx: &mut Context<Self>) {
+        let found = chat_offer::picks(talk, which, words);
+        if let Some(pick) = chat_offer::pick_one(&found, words).cloned() {
+            self.choose(&pick, text, window, cx);
+            return;
+        }
+        if found.is_empty() {
+            let noun = match which {
+                Builtin::Model => "model",
+                Builtin::Thinking => "level",
+                _ => "mode",
+            };
+            self.quiet(&format!("No {noun} has these words."), cx);
+            return;
+        }
+        let said = format!("/{} {words}", which.names()[0]);
+        self.composer.update(cx, |input, cx| {
+            input.set_value(said.clone(), window, cx);
+            input.set_cursor_position(end_of(&said), window, cx);
+        });
+        self.empty = false;
+        window.focus(&self.focus, cx);
+        self.offer(cx);
+    }
+
+    /// A value was chosen, by its words or in the list: the setting is changed as the menu of its chip does, and the thread says so. Where
+    /// it could not be told to the agent the field keeps what it had (`tell` has said why).
+    fn choose(&mut self, pick: &Pick, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.tell(&chat::Input::Set { id: pick.id.clone(), value: pick.value.clone() }, cx) {
+            return;
+        }
+        self.quiet(&format!("{} set to {}.", pick.what, pick.title), cx);
+        self.spent(text, window, cx);
+    }
+
+    /// A command of the agent's own screen was chosen in the list: where the agent has a terminal it goes there, and where it has none the
+    /// thread says that it is not to be had here. What the row does lives in `chat_offer::tier3_action`.
+    fn run_away(&mut self, away: &Away, text: &str, talk: &Talk, window: &mut Window, cx: &mut Context<Self>) {
+        self.spent(text, window, cx);
+        match chat_offer::tier3_action(talk.terminal(), away.name) {
+            Tier3Action::OpenTerminal if away.terminal => cx.emit(ChatEvent::OpenTerminal),
+            Tier3Action::OpenTerminal => self.quiet(&chat_offer::away_words(&talk.who, away.name, false), cx),
+        }
+    }
+}

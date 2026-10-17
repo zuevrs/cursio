@@ -4,8 +4,10 @@
 //! web (`@url:`), a function or a type of the source (`@symbol:`). Which word is being completed, which offers go with it, and what a
 //! choice puts in its place. There is no window in it, so tests read it.
 
-use crate::chat::Command;
+use crate::chat::{ChatLog, Command, Item, Setting};
+use crate::chat_options::{self, Footer, OtherKind};
 use crate::library::{NativeItem, NativeKind, NativeSource};
+use crate::sessions::Product;
 use std::ops::Range;
 use std::path::PathBuf;
 
@@ -16,6 +18,8 @@ pub enum Kind {
     Command,
     /// `@src/main.rs`: a word that begins with `@`.
     File,
+    /// `/model opus`: what follows a command of Cursio's own that lists values to choose from (see `argument_at`).
+    Argument,
 }
 
 /// The word that the caret is at the end of, when it is one that is completed.
@@ -123,6 +127,12 @@ pub enum Offer {
     Hint(Hint),
     /// omp's settings, in this window: `/settings` in a thread of omp opens the sheet of them and is not said to the agent.
     OmpSettings,
+    /// A command of Cursio's own, run in the window (tier 1 of the `/` menu).
+    Builtin(Own),
+    /// One value of a command of Cursio's own that lists them: `/model` and the models.
+    Pick(Pick),
+    /// A command of the agent's own screen that a thread cannot run (tier 3).
+    TerminalOnly(Away),
 }
 
 /// A path as a mention: `@name` ends at a space, so a path that has one is put in quotes after the `@`.
@@ -143,6 +153,9 @@ impl Offer {
             Offer::Skill(skill) => format!("/{} ", skill.name),
             Offer::Hint(hint) => format!("@{}", hint.word),
             Offer::OmpSettings => "/settings ".to_string(),
+            Offer::Builtin(own) => format!("/{} ", own.name),
+            Offer::Pick(pick) => format!("{} ", pick.value),
+            Offer::TerminalOnly(away) => format!("/{} ", away.name),
         }
     }
 
@@ -158,6 +171,9 @@ impl Offer {
             Offer::Skill(skill) => format!("/{}", skill.name),
             Offer::Hint(hint) => format!("@{}", hint.word),
             Offer::OmpSettings => "/settings".to_string(),
+            Offer::Builtin(own) => format!("/{}", own.name),
+            Offer::Pick(pick) => pick.title.clone(),
+            Offer::TerminalOnly(away) => format!("/{}", away.name),
         }
     }
 
@@ -179,14 +195,52 @@ impl Offer {
             Offer::Skill(skill) => skill.about.clone(),
             Offer::Hint(hint) => hint.about.to_string(),
             Offer::OmpSettings => OMP_SETTINGS_ABOUT.to_string(),
+            Offer::Builtin(own) => own.which.about().to_string(),
+            Offer::Pick(pick) => pick.note.clone(),
+            Offer::TerminalOnly(away) if away.terminal => String::new(),
+            Offer::TerminalOnly(_) => "Not available in a thread".to_string(),
         }
     }
 
-    /// The small tag after the title, for a row that says whose it is.
+    /// The small tag after the title, for a row that says whose it is, where it stands now or where it goes.
     pub fn badge(&self) -> Option<&str> {
         match self {
             Offer::Skill(skill) => Some(skill.badge.as_str()),
+            Offer::Builtin(own) => own.now.as_deref(),
+            Offer::Pick(pick) => pick.current.then_some("Current"),
+            Offer::TerminalOnly(away) => away.terminal.then_some("Open in terminal"),
             _ => None,
+        }
+    }
+
+    /// The part of the `/` menu that the row belongs to, for the quiet heads between the parts: none for what is not a command.
+    pub fn section(&self) -> Option<Section> {
+        match self {
+            Offer::Builtin(_) => Some(Section::Thread),
+            Offer::Command(_) | Offer::Skill(_) => Some(Section::Agent),
+            Offer::TerminalOnly(_) => Some(Section::Terminal),
+            _ => None,
+        }
+    }
+}
+
+/// The three parts of the `/` menu, in the order they are listed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    /// What the window does for the thread itself.
+    Thread,
+    /// What the agent says it can do, and the skills of its folders.
+    Agent,
+    /// What the agent's own screen has and a thread has not.
+    Terminal,
+}
+
+impl Section {
+    pub fn words(self) -> &'static str {
+        match self {
+            Section::Thread => "Thread",
+            Section::Agent => "Agent",
+            Section::Terminal => "In terminal",
         }
     }
 }
@@ -262,7 +316,480 @@ pub fn is_all_typed(rows: &[Offer], word: &str) -> bool {
         [only @ Offer::Command(_)] => only.text().trim_end() == word,
         [only @ Offer::Skill(skill)] => !skill.foreign && only.text().trim_end() == word,
         [only @ Offer::OmpSettings] => only.text().trim_end() == word,
+        // What the window runs asks something of its own (`/model` asks which): Enter chooses it. What the agent is told in words is sent.
+        [only @ Offer::Builtin(own)] => own.which.is_said() && only.text().trim_end() == word,
         _ => false,
+    }
+}
+
+// The `/` menu has three tiers. What the window does for the thread itself comes first (`Builtin`), then what the agent says it can do and
+// the skills of the folders (`slash`), then what only the agent's own screen has (`TERMINAL_ONLY`), listed only once it is typed. An agent
+// leaves the commands that draw a screen out of what it advertises, so before this a typed `/model` went to the model as words.
+
+/// A command that the window has of its own, for a thread with any agent. The agent's screen runs `/model` or `/new` itself; a thread
+/// gets them as words for a model, which cannot do them, so the window runs them as it runs the chips of the footer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Builtin {
+    Model,
+    Thinking,
+    Mode,
+    Plan,
+    Fast,
+    Compact,
+    New,
+    Fork,
+    Undo,
+    Diff,
+    Checkpoint,
+}
+
+impl Builtin {
+    /// All of them, in the order that the menu lists them.
+    pub const ALL: [Builtin; 11] = [
+        Builtin::Model,
+        Builtin::Thinking,
+        Builtin::Mode,
+        Builtin::Plan,
+        Builtin::Fast,
+        Builtin::Compact,
+        Builtin::New,
+        Builtin::Fork,
+        Builtin::Undo,
+        Builtin::Diff,
+        Builtin::Checkpoint,
+    ];
+
+    /// The names it answers to, its own first.
+    pub fn names(self) -> &'static [&'static str] {
+        match self {
+            Builtin::Model => &["model"],
+            Builtin::Thinking => &["thinking", "effort"],
+            Builtin::Mode => &["mode"],
+            Builtin::Plan => &["plan"],
+            Builtin::Fast => &["fast"],
+            Builtin::Compact => &["compact"],
+            Builtin::New => &["new", "clear"],
+            Builtin::Fork => &["fork"],
+            Builtin::Undo => &["undo", "revert"],
+            Builtin::Diff => &["diff", "changes"],
+            Builtin::Checkpoint => &["checkpoint", "checkpoints"],
+        }
+    }
+
+    /// What the menu says of it.
+    pub fn about(self) -> &'static str {
+        match self {
+            Builtin::Model => "Switch model or thinking effort",
+            Builtin::Thinking => "Set how much it thinks",
+            Builtin::Mode => "Change how freely it acts",
+            Builtin::Plan => "Switch plan mode on or off",
+            Builtin::Fast => "Switch fast mode on or off",
+            Builtin::Compact => "Compact the context of this thread",
+            Builtin::New => "Start a new thread in this pane",
+            Builtin::Fork => "Branch this thread into a new tab",
+            Builtin::Undo => "Go back to before your last message",
+            Builtin::Diff => "Open the changes of the project",
+            Builtin::Checkpoint => "Open the checkpoints of the project",
+        }
+    }
+
+    /// The one that goes by `name`, in any case.
+    pub fn named(name: &str) -> Option<Builtin> {
+        Builtin::ALL.into_iter().find(|builtin| builtin.names().iter().any(|own| own.eq_ignore_ascii_case(name)))
+    }
+
+    /// It is said to the agent as words, and not run here: the agent does it (the context ring says `/compact` the same way).
+    pub fn is_said(self) -> bool {
+        matches!(self, Builtin::Compact)
+    }
+
+    /// It lists values after its name, one row each: `/model ` the models.
+    pub fn has_picks(self) -> bool {
+        matches!(self, Builtin::Model | Builtin::Thinking | Builtin::Mode)
+    }
+}
+
+/// A command of the window's own as a row of the menu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Own {
+    pub which: Builtin,
+    /// The name that the row has: the one that was typed, when the command has more than one.
+    pub name: &'static str,
+    /// Where it stands now, in a few words, for the small tag after its name.
+    pub now: Option<String>,
+}
+
+/// One value of a setting, as a row under a command that lists them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pick {
+    /// The setting that the value is of, and the value as the agent names it.
+    pub id: String,
+    pub value: String,
+    pub title: String,
+    pub note: String,
+    pub current: bool,
+    /// What the value is of, for the thread's note that it was set: `Model`, `Thinking`, `Mode`.
+    pub what: &'static str,
+}
+
+/// A command of the agent's own screen, as a row of the menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Away {
+    pub name: &'static str,
+    /// The agent has a terminal of its own to go to (`Product::named`); the others have nowhere.
+    pub terminal: bool,
+}
+
+/// What the offers and what Enter does need of a thread: a copy of the parts of its log that they read, so that they are made, and tested, with no window.
+#[derive(Clone, Debug, Default)]
+pub struct Talk {
+    pub who: String,
+    pub ready: bool,
+    pub settings: Vec<Setting>,
+    pub commands: Vec<Command>,
+    /// The last item that is a message the agent has taken (not one that waits its turn).
+    pub last_user: Option<usize>,
+    /// The agent is at work.
+    pub working: bool,
+}
+
+impl Talk {
+    pub fn of(log: &ChatLog) -> Talk {
+        Talk {
+            who: log.who.clone(),
+            ready: log.ready,
+            settings: log.settings.clone(),
+            commands: log.commands.clone(),
+            last_user: log.items.iter().rposition(|item| matches!(item, Item::User { queued: false, .. })),
+            working: log.working.is_some(),
+        }
+    }
+
+    /// The agent's own screen, when it has one.
+    pub fn terminal(&self) -> Option<Product> {
+        Product::named(&self.who)
+    }
+
+    pub fn footer(&self) -> Footer {
+        chat_options::footer(&self.who, &self.settings)
+    }
+
+    /// The agent has a command of this name that takes words after it: what is typed after the name is for the agent, and the window
+    /// leaves it be (`/compact keep the tests`).
+    fn takes_words(&self, name: &str) -> bool {
+        self.commands.iter().any(|command| command.name.eq_ignore_ascii_case(name) && command.hint.is_some())
+    }
+
+    /// The agent has a command of this name, or one of the skills is.
+    fn has(&self, skills: &[Skill], name: &str) -> bool {
+        self.commands.iter().any(|command| command.name.eq_ignore_ascii_case(name)) || skills.iter().any(|skill| skill.name.eq_ignore_ascii_case(name))
+    }
+
+    /// The agent compacts its context when it is told `/compact`: it says so, or it is one of those that do.
+    fn compacts(&self) -> bool {
+        self.commands.iter().any(|command| command.name.eq_ignore_ascii_case("compact"))
+            || matches!(self.terminal(), Some(Product::Claude | Product::Codex | Product::Omp | Product::Pi | Product::OpenCode))
+    }
+}
+
+/// The commands of the window's own that this thread can run now, in the order the menu lists them. A command that the agent has with
+/// words to take after its name (`/compact`, `/fast`) is the agent's, and is not among them.
+pub fn builtins(talk: &Talk) -> Vec<Builtin> {
+    if !talk.ready {
+        return Vec::new();
+    }
+    let footer = talk.footer();
+    Builtin::ALL
+        .into_iter()
+        .filter(|builtin| match builtin {
+            Builtin::Model => footer.model.as_ref().is_some_and(|model| !model.rows.is_empty() || !model.levels.is_empty()),
+            Builtin::Thinking => footer.model.as_ref().is_some_and(|model| model.levels_id.is_some() && !model.levels.is_empty()),
+            Builtin::Mode => footer.mode.as_ref().is_some_and(|mode| !mode.rows.is_empty()),
+            Builtin::Plan => plan_switch(&footer).is_some(),
+            Builtin::Fast => fast_switch(&footer).is_some() && !talk.takes_words("fast"),
+            Builtin::Compact => talk.compacts() && !talk.takes_words("compact"),
+            // The pane starts its next thread by its agent's own program: an agent that is not one of the six has none to start.
+            Builtin::New => talk.terminal().is_some(),
+            // A branch is started the way a new thread is, by the agent's own program; going back to a message restarts the one that runs.
+            Builtin::Fork => talk.terminal().is_some() && talk.last_user.is_some(),
+            Builtin::Undo => talk.last_user.is_some(),
+            Builtin::Diff | Builtin::Checkpoint => true,
+        })
+        .collect()
+}
+
+/// Where a command of the window's own stands now, in a few words.
+fn now_of(which: Builtin, footer: &Footer) -> Option<String> {
+    // How much it thinks, in the words that its rows have.
+    let level = |model: &chat_options::ModelControl| model.levels.iter().find(|row| row.current).map(|row| row.label.clone()).or_else(|| model.level.clone());
+    match which {
+        Builtin::Model => footer.model.as_ref().map(|model| match level(model) {
+            Some(level) => format!("{} \u{b7} {level}", model.chip),
+            None => model.chip.clone(),
+        }),
+        Builtin::Thinking => footer.model.as_ref().and_then(level),
+        Builtin::Mode => footer.mode.as_ref().map(|mode| mode.chip.clone()),
+        Builtin::Fast => fast_switch(footer).map(|fast| if fast.on { "On" } else { "Off" }.to_string()),
+        _ => None,
+    }
+}
+
+/// The commands of the agent's own screen: what an agent leaves out of the commands it advertises, because they draw a screen.
+const TERMINAL_ONLY: &[&str] = &[
+    "settings", "config", "theme", "login", "logout", "oauth", "setup", "status", "permissions", "mcp", "plugins", "extensions", "memories", "hooks",
+    "keys", "hotkeys", "vim", "tree", "branch", "resume", "jobs", "tasks", "bg", "voice", "reload", "update", "doctor", "models", "role", "smol",
+    "slow", "modelpreset",
+];
+
+/// What the menu offers for what was typed after the `/`, in its three tiers: the window's own, the agent's and the skills' (`slash`, but
+/// without the names that the window's own took), and the commands of the agent's screen, once something is typed that they begin with.
+pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Offer> {
+    let typed = typed.to_lowercase();
+    let own = builtins(talk);
+    let taken = |name: &str| own.iter().any(|which| which.names().iter().any(|known| known.eq_ignore_ascii_case(name)));
+    let footer = talk.footer();
+    let mut first: Vec<(u8, usize, Offer)> = Vec::new();
+    for (at, which) in own.iter().enumerate() {
+        // The name that goes best with what was typed; the first of them where they go alike. What the window says of its own is not looked
+        // into: `/set` is for `/settings`, whatever `/thinking` says of itself.
+        let best = which.names().iter().filter_map(|name| rank_of(&typed, name, "").map(|rank| (rank, *name))).min_by_key(|(rank, _)| *rank);
+        if let Some((rank, name)) = best {
+            first.push((rank, at, Offer::Builtin(Own { which: *which, name, now: now_of(*which, &footer) })));
+        }
+    }
+    first.sort_by_key(|(rank, at, _)| (*rank, *at));
+    let theirs: Vec<Command> = talk.commands.iter().filter(|command| !taken(&command.name)).cloned().collect();
+    let kept: Vec<Skill> = skills.iter().filter(|skill| !taken(&skill.name)).cloned().collect();
+    let mut rows: Vec<Offer> = first.into_iter().map(|(_, _, offer)| offer).collect();
+    rows.extend(slash(&theirs, &kept, &typed, usize::MAX));
+    if !typed.is_empty() {
+        let terminal = talk.terminal().is_some();
+        rows.extend(
+            TERMINAL_ONLY
+                .iter()
+                .filter(|name| name.starts_with(typed.as_str()) && !taken(name) && !talk.has(skills, name))
+                .map(|name| Offer::TerminalOnly(Away { name, terminal })),
+        );
+    }
+    rows.truncate(most);
+    rows
+}
+
+/// What a message that begins with `/` is, for this thread.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Said {
+    /// Not the window's: it goes to the agent as it is.
+    Agent,
+    /// A command of the window's own, with the words after its name.
+    Own(Builtin, String),
+    /// A command of the window's own that this thread cannot run now: the words that say why.
+    Cannot(String),
+    /// A command of the agent's own screen, by its name.
+    Away(&'static str),
+}
+
+/// What `text` is, said in this thread. Whatever the agent says it has under a name is the agent's, but where the window has a command of
+/// that name that it can run (the agent's screen has no `/model` that a thread could be told).
+pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
+    let text = text.trim();
+    let Some(rest) = text.strip_prefix('/') else {
+        return Said::Agent;
+    };
+    // Words on more than one line are a message for the agent that happens to begin with a slash.
+    if text.contains('\n') {
+        return Said::Agent;
+    }
+    let (name, words) = rest.split_once(char::is_whitespace).map_or((rest, ""), |(name, words)| (name, words.trim()));
+    if name.is_empty() || name.contains('/') {
+        return Said::Agent;
+    }
+    if let Some(which) = Builtin::named(name) {
+        if which.is_said() {
+            return Said::Agent;
+        }
+        if builtins(talk).contains(&which) {
+            return Said::Own(which, words.to_string());
+        }
+        return if talk.has(skills, name) { Said::Agent } else { Said::Cannot(cannot(which, talk)) };
+    }
+    if talk.has(skills, name) {
+        return Said::Agent;
+    }
+    match TERMINAL_ONLY.iter().find(|away| away.eq_ignore_ascii_case(name)) {
+        Some(away) => Said::Away(away),
+        None => Said::Agent,
+    }
+}
+
+/// Why the thread cannot run a command of the window's own now, in words for the thread's own quiet note.
+fn cannot(which: Builtin, talk: &Talk) -> String {
+    let who = if talk.who.is_empty() { "This agent" } else { talk.who.as_str() };
+    if !talk.ready {
+        return "The thread is not ready yet.".to_string();
+    }
+    match which {
+        Builtin::Fork if talk.last_user.is_some() => format!("{who} cannot branch a thread from here."),
+        Builtin::Fork => "There is no message yet to branch from.".to_string(),
+        Builtin::Undo => "There is no message yet to go back to.".to_string(),
+        Builtin::New => format!("{who} has no terminal to start a new thread in."),
+        Builtin::Fast => format!("{who} has no fast mode to switch."),
+        Builtin::Plan => format!("{who} has no plan mode to switch."),
+        Builtin::Model => format!("{who} has no model to switch."),
+        Builtin::Thinking => format!("{who} has no thinking level to set."),
+        Builtin::Mode => format!("{who} has no mode to change."),
+        Builtin::Compact | Builtin::Diff | Builtin::Checkpoint => format!("/{} is not available in this thread.", which.names()[0]),
+    }
+}
+
+/// The value that is being typed after a command of the window's own that lists values (`/model opu`), when the text goes on to its end
+/// and the cursor is there: the command, and the word with the range of what was typed after the name.
+pub fn argument_at(text: &str, cursor: usize) -> Option<(Builtin, Word)> {
+    if cursor != text.len() || text.contains('\n') {
+        return None;
+    }
+    let (name, after) = text.strip_prefix('/')?.split_once(char::is_whitespace)?;
+    let which = Builtin::named(name).filter(|which| which.has_picks())?;
+    let typed = after.trim_start();
+    Some((which, Word { kind: Kind::Argument, range: text.len() - typed.len()..text.len(), typed: typed.to_string() }))
+}
+
+/// Whether every word of `query` is in `hay`, in any case: what the menu of the models does with what is typed in it.
+fn has_words(hay: &str, query: &str) -> bool {
+    let hay = hay.to_lowercase();
+    query.split_whitespace().all(|word| hay.contains(&word.to_lowercase()))
+}
+
+/// The values that `which` lists, for what was typed after its name: every word of it must be in the title or the value of a row. `/model`
+/// lists the models and, while nothing is typed, how much they think after them, as the chip of the model does.
+pub fn picks(talk: &Talk, which: Builtin, typed: &str) -> Vec<Pick> {
+    let footer = talk.footer();
+    let mut rows: Vec<Pick> = Vec::new();
+    let level = |id: &str, row: &chat_options::LevelRow, note: String| Pick {
+        id: id.to_string(),
+        value: row.value.clone(),
+        title: row.label.clone(),
+        note,
+        current: row.current,
+        what: "Thinking",
+    };
+    match which {
+        Builtin::Model => {
+            if let Some(model) = &footer.model {
+                rows.extend(model.rows.iter().map(|row| Pick {
+                    id: model.id.clone(),
+                    value: row.value.clone(),
+                    title: row.title.clone(),
+                    note: row.tip.clone().unwrap_or_default(),
+                    current: row.current,
+                    what: "Model",
+                }));
+                if let (true, Some(id)) = (typed.trim().is_empty(), &model.levels_id) {
+                    rows.extend(model.levels.iter().map(|row| level(id, row, model.levels_title.clone())));
+                }
+            }
+        }
+        Builtin::Thinking => {
+            if let Some((model, id)) = footer.model.as_ref().and_then(|model| model.levels_id.as_ref().map(|id| (model, id))) {
+                rows.extend(model.levels.iter().map(|row| level(id, row, row.tip.clone().unwrap_or_default())));
+            }
+        }
+        Builtin::Mode => {
+            if let Some(mode) = &footer.mode {
+                rows.extend(mode.rows.iter().map(|row| Pick {
+                    id: mode.id.clone(),
+                    value: row.value.clone(),
+                    title: row.title.clone(),
+                    note: row.note.clone(),
+                    current: row.current,
+                    what: "Mode",
+                }));
+            }
+        }
+        _ => {}
+    }
+    rows.retain(|pick| has_words(&format!("{} {}", pick.title, pick.value), typed));
+    rows
+}
+
+/// The row that `typed` names alone: one that has just that title or value, or the only one there is.
+pub fn pick_one<'a>(found: &'a [Pick], typed: &str) -> Option<&'a Pick> {
+    let typed = typed.trim();
+    if typed.is_empty() {
+        return None;
+    }
+    let just: Vec<&Pick> = found.iter().filter(|pick| pick.title.eq_ignore_ascii_case(typed) || pick.value.eq_ignore_ascii_case(typed)).collect();
+    match (just.as_slice(), found) {
+        ([only], _) => Some(only),
+        ([], [only]) => Some(only),
+        _ => None,
+    }
+}
+
+/// Where plan mode is switched: the setting, its value for plan, the value to go back to, and whether plan is on now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanSwitch {
+    pub id: String,
+    pub plan: String,
+    pub back: String,
+    pub on: bool,
+}
+
+/// Plan mode is a value of the agent's mode (`plan` of Claude's, Cursor's, OpenCode's and omp's) or of an option of its own (Codex's
+/// collaboration mode), and it goes back to the value that the agent starts in.
+pub fn plan_switch(footer: &Footer) -> Option<PlanSwitch> {
+    type Rows<'a> = Vec<(&'a str, &'a str, bool)>;
+    let from_mode = footer.mode.as_ref().map(|mode| (mode.id.as_str(), mode.rows.iter().map(|row| (row.value.as_str(), row.title.as_str(), row.current)).collect::<Rows>()));
+    let from_others = footer.others.iter().map(|other| (other.id.as_str(), other.rows.iter().map(|row| (row.value.as_str(), row.title.as_str(), row.current)).collect::<Rows>()));
+    from_mode.into_iter().chain(from_others).find_map(|(id, rows)| {
+        let (plan, _, on) = *rows.iter().find(|(value, title, _)| value.eq_ignore_ascii_case("plan") || title.eq_ignore_ascii_case("plan"))?;
+        let usual = ["default", "agent", "build", "code", "normal"];
+        let others = || rows.iter().filter(|(value, _, _)| *value != plan);
+        let back = others().find(|(value, _, _)| usual.iter().any(|name| value.eq_ignore_ascii_case(name))).or_else(|| others().next())?.0;
+        Some(PlanSwitch { id: id.to_string(), plan: plan.to_string(), back: back.to_string(), on })
+    })
+}
+
+/// Where fast mode is switched.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FastSwitch {
+    pub id: String,
+    pub on_value: String,
+    pub off_value: String,
+    pub on: bool,
+}
+
+/// Whether an option is called fast mode, by its id or by what the agent calls it: `fast`, `fast_mode`, `fast-mode`, `Fast mode`.
+fn is_fast(words: &str) -> bool {
+    matches!(words.trim().to_lowercase().replace(['-', ' '], "_").as_str(), "fast" | "fast_mode")
+}
+
+/// Fast mode is an option of the agent that is a plain on/off (Codex's, Cursor's), and it is called so.
+pub fn fast_switch(footer: &Footer) -> Option<FastSwitch> {
+    footer.others.iter().find_map(|other| match &other.kind {
+        OtherKind::Switch { on, on_value, off_value } if is_fast(&other.id) || is_fast(&other.name) => {
+            Some(FastSwitch { id: other.id.clone(), on_value: on_value.clone(), off_value: off_value.clone(), on: *on })
+        }
+        _ => None,
+    })
+}
+
+/// What a row of the agent's screen does when it is chosen in a thread. Today every one of them goes to the agent's terminal; the day one
+/// of them has a menu of its own in the window (omp's `/settings`), it gets its arm here and nowhere else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tier3Action {
+    OpenTerminal,
+}
+
+pub fn tier3_action(_product: Option<Product>, _name: &str) -> Tier3Action {
+    Tier3Action::OpenTerminal
+}
+
+/// The quiet words for a command of the agent's screen that was typed in a thread (or chosen in it, where the agent has no screen).
+pub fn away_words(who: &str, name: &str, terminal: bool) -> String {
+    match (terminal, who.is_empty()) {
+        (true, _) => format!("/{name} is a screen of {who}'s terminal. Choose it from the / menu to open it."),
+        (false, false) => format!("/{name} is not available in a thread with {who}."),
+        (false, true) => format!("/{name} is not available in a thread."),
     }
 }
 
@@ -286,7 +813,6 @@ pub fn skills(found: &[NativeItem], who: &str) -> Vec<Skill> {
 
 /// Whose folders an agent reads its own skills from.
 pub fn own_source(who: &str) -> Option<NativeSource> {
-    use crate::sessions::Product;
     match Product::named(who)? {
         Product::Claude => Some(NativeSource::Claude),
         Product::Cursor => Some(NativeSource::Cursor),
@@ -418,6 +944,7 @@ pub fn files(index: &[String], typed: &str, most: usize) -> Vec<Offer> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chat::{Choose, Item};
 
     fn command(name: &str, about: &str, hint: Option<&str>) -> Command {
         Command { name: name.into(), about: about.into(), hint: hint.map(str::to_string) }
@@ -725,5 +1252,342 @@ mod tests {
         let other = Skill { foreign: true, ..own.clone() };
         assert!(is_all_typed(&[Offer::Skill(own)], "/ship"));
         assert!(!is_all_typed(&[Offer::Skill(other)], "/ship"), "choosing it is what puts its file along");
+    }
+
+    // The three tiers of the `/` menu (R43).
+
+    fn setting(id: &str, category: &str, current: &str, choices: &[(&str, &str)]) -> Setting {
+        Setting {
+            id: id.into(),
+            name: id.into(),
+            category: category.into(),
+            current: current.into(),
+            choices: choices
+                .iter()
+                .map(|(value, name)| Choose { value: (*value).into(), name: (*name).into(), note: String::new(), group: String::new() })
+                .collect(),
+            note: String::new(),
+        }
+    }
+
+    fn models() -> Setting {
+        setting("model", "model", "sonnet", &[("sonnet", "Claude Sonnet 4.5"), ("opus", "Claude Opus 4.1"), ("haiku", "Claude Haiku 4.5")])
+    }
+
+    fn levels() -> Setting {
+        Setting { name: "Thinking".into(), ..setting("effort", "thought_level", "high", &[("low", "Low"), ("medium", "Medium"), ("high", "High")]) }
+    }
+
+    fn modes() -> Setting {
+        setting("mode", "mode", "default", &[("default", "Default"), ("acceptEdits", "Accept Edits"), ("plan", "Plan")])
+    }
+
+    fn talk(who: &str, settings: Vec<Setting>, commands: Vec<Command>) -> Talk {
+        Talk { who: who.into(), ready: true, settings, commands, last_user: Some(1), working: false }
+    }
+
+    fn claude() -> Talk {
+        talk("Claude", vec![models(), levels(), modes()], vec![command("init", "Set up a project", None), command("review", "Review a change", None)])
+    }
+
+    fn omp() -> Talk {
+        let agent = vec![
+            command("compact", "Compact the context", Some("instructions")),
+            command("fast", "Toggle fast service", Some("on|off|status")),
+            command("mcp", "Manage servers", None),
+        ];
+        talk("omp", vec![models(), levels(), modes()], agent)
+    }
+
+    /// An agent that is not one of the six: no terminal of its own to go to.
+    fn dsh() -> Talk {
+        talk("dsh", vec![models(), modes()], vec![])
+    }
+
+    fn footer_of(talk: &Talk) -> Footer {
+        chat_options::footer(&talk.who, &talk.settings)
+    }
+
+    fn is_builtin(row: &Offer, which: Builtin) -> bool {
+        matches!(row, Offer::Builtin(own) if own.which == which)
+    }
+
+    #[test]
+    fn a_bare_slash_lists_what_the_window_does_for_the_thread_before_what_the_agent_says() {
+        let rows = offers(&claude(), &[], "", 40);
+        assert_eq!(
+            titles(&rows),
+            ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/checkpoint", "/init", "/review"]
+        );
+        let sections: Vec<_> = rows.iter().map(|row| row.section()).collect();
+        assert!(sections[..10].iter().all(|section| *section == Some(Section::Thread)), "{sections:?}");
+        assert!(sections[10..].iter().all(|section| *section == Some(Section::Agent)), "{sections:?}");
+        // What each stands at now is its small tag.
+        assert_eq!(rows[0].badge(), Some("Claude Sonnet 4.5 \u{b7} High"));
+        assert_eq!(rows[1].badge(), Some("High"));
+        assert_eq!(rows[2].badge(), Some("Default"));
+        assert_eq!(rows[3].badge(), None);
+        // The screens that a thread has not are not there until they are asked for.
+        assert!(rows.iter().all(|row| !matches!(row, Offer::TerminalOnly(_))));
+        assert_eq!(titles(&offers(&claude(), &[], "", 3)), ["/model", "/thinking", "/mode"], "the list is cut at `most`");
+    }
+
+    #[test]
+    fn a_command_of_the_window_is_offered_only_where_the_thread_can_run_it() {
+        // Nothing to switch, nothing yet to go back to: what is left is what needs nothing of the thread.
+        let fresh = Talk { last_user: None, ..talk("Claude", vec![], vec![]) };
+        assert_eq!(builtins(&fresh), [Builtin::Compact, Builtin::New, Builtin::Diff, Builtin::Checkpoint]);
+        // Every one of them, for an agent that has what they need.
+        let every = talk("Codex", vec![models(), levels(), modes(), setting("fast-mode", "", "false", &[("true", "On"), ("false", "Off")])], vec![]);
+        assert_eq!(builtins(&every), Builtin::ALL.to_vec());
+        // An agent that is not one of the six has no terminal to start another thread in, and no compacting of its own.
+        assert_eq!(builtins(&dsh()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::Undo, Builtin::Diff, Builtin::Checkpoint]);
+        // A thread that is not ready runs none: the agent is not there to be told.
+        assert!(builtins(&Talk { ready: false, ..claude() }).is_empty());
+        // Plan is the window's only where the agent has a plan mode to switch to.
+        let no_plan = talk("Claude", vec![setting("mode", "mode", "default", &[("default", "Default"), ("acceptEdits", "Accept Edits")])], vec![]);
+        assert!(!builtins(&no_plan).contains(&Builtin::Plan));
+        assert!(builtins(&no_plan).contains(&Builtin::Mode));
+    }
+
+    #[test]
+    fn what_the_agent_says_it_has_under_the_name_of_one_of_the_windows_is_left_to_the_window() {
+        let agent = vec![command("model", "Pick a model", None), command("new", "Start over", None), command("review", "Review a change", None)];
+        let skill = Skill { name: "diff".into(), about: String::new(), badge: "Claude".into(), path: PathBuf::new(), foreign: false };
+        let rows = offers(&talk("Claude", vec![models()], agent), &[skill], "", 40);
+        assert!(is_builtin(&rows[0], Builtin::Model));
+        let theirs: Vec<_> = rows.iter().filter_map(|row| if let Offer::Command(command) = row { Some(command.name.as_str()) } else { None }).collect();
+        assert_eq!(theirs, ["review"]);
+        assert!(rows.iter().all(|row| !matches!(row, Offer::Skill(_))), "a skill of the name of one of the window's is hidden by it");
+        assert_eq!(rows.iter().filter(|row| row.title() == "/model").count(), 1);
+        assert_eq!(rows.iter().filter(|row| row.title() == "/new").count(), 1);
+    }
+
+    #[test]
+    fn compact_and_fast_are_the_agents_where_they_take_words_after_them() {
+        let rows = offers(&omp(), &[], "", 40);
+        assert!(matches!(rows.iter().find(|row| row.title() == "/compact"), Some(Offer::Command(_))), "{:?}", titles(&rows));
+        assert!(matches!(rows.iter().find(|row| row.title() == "/fast"), Some(Offer::Command(_))));
+        assert_eq!(rows.iter().filter(|row| row.title() == "/compact" || row.title() == "/fast").count(), 2, "one row each");
+        // Where the agent says nothing of them, compact is the window's and fast is nobody's: no setting, nothing to switch.
+        let rows = offers(&claude(), &[], "", 40);
+        assert!(rows.iter().any(|row| is_builtin(row, Builtin::Compact)));
+        assert!(rows.iter().all(|row| row.title() != "/fast"));
+        // With a setting for it, fast is the window's.
+        let codex = talk("Codex", vec![models(), setting("fast-mode", "", "false", &[("true", "On"), ("false", "Off")])], vec![]);
+        let rows = offers(&codex, &[], "fast", 40);
+        assert!(is_builtin(&rows[0], Builtin::Fast), "{rows:?}");
+        assert_eq!(rows[0].badge(), Some("Off"));
+    }
+
+    #[test]
+    fn a_command_of_the_agents_screen_is_offered_once_it_is_typed_and_says_where_it_goes() {
+        assert!(offers(&omp(), &[], "", 80).iter().all(|row| !matches!(row, Offer::TerminalOnly(_))), "none until something is typed");
+        let rows = offers(&omp(), &[], "set", 40);
+        assert_eq!(titles(&rows), ["/settings", "/setup"]);
+        assert_eq!(rows[0].badge(), Some("Open in terminal"));
+        assert_eq!(rows[0].section(), Some(Section::Terminal));
+        assert_eq!(rows[0].text(), "/settings ");
+        for who in ["omp", "Claude", "Codex", "pi", "OpenCode", "Cursor Agent"] {
+            let rows = offers(&talk(who, vec![], vec![]), &[], "settings", 8);
+            assert_eq!(rows[0].badge(), Some("Open in terminal"), "{who}");
+        }
+        // An agent with no screen of its own has nowhere to send it: the row says so, with no tag.
+        let rows = offers(&dsh(), &[], "set", 40);
+        assert_eq!(titles(&rows), ["/settings", "/setup"]);
+        assert_eq!(rows[0].badge(), None);
+        assert_eq!(rows[0].note(), "Not available in a thread");
+        // What the agent says it has, it runs itself: its screen's command of the same name is not listed beside it.
+        let rows = offers(&omp(), &[], "mcp", 40);
+        assert_eq!(rows.len(), 1);
+        assert!(matches!(rows[0], Offer::Command(_)));
+        // A name that none of the three tiers has is nobody's.
+        assert!(offers(&omp(), &[], "zzz", 40).is_empty());
+    }
+
+    #[test]
+    fn a_command_of_the_window_with_two_names_is_offered_under_the_one_that_was_typed() {
+        let rows = offers(&claude(), &[], "clear", 8);
+        assert_eq!(titles(&rows), ["/clear"]);
+        assert!(is_builtin(&rows[0], Builtin::New));
+        assert_eq!(titles(&offers(&claude(), &[], "effort", 8)), ["/effort"]);
+        assert_eq!(titles(&offers(&claude(), &[], "revert", 8)), ["/revert"]);
+        assert_eq!(titles(&offers(&claude(), &[], "changes", 8)), ["/changes"]);
+        // Typed the first name, or nothing: the first name.
+        assert_eq!(titles(&offers(&claude(), &[], "new", 8)), ["/new"]);
+        assert_eq!(titles(&offers(&claude(), &[], "th", 8)), ["/thinking", "/theme"], "and the agent's screens come after the window's");
+        // The one that has just the name typed comes before those that begin with it.
+        assert_eq!(titles(&offers(&claude(), &[], "mode", 8))[0], "/mode");
+        assert_eq!(titles(&offers(&claude(), &[], "mod", 8))[..2], ["/model", "/mode"]);
+    }
+
+    #[test]
+    fn a_command_of_the_window_that_is_said_to_the_agent_is_typed_in_full_like_one_of_the_agents() {
+        let rows = offers(&claude(), &[], "compact", 8);
+        assert!(is_all_typed(&rows, "/compact"), "Enter sends it, as it does a command of the agent's");
+        assert!(!is_all_typed(&rows, "/comp"));
+        let rows = offers(&claude(), &[], "model", 8);
+        assert!(!is_all_typed(&rows, "/model"), "Enter chooses the row: the window has things to ask");
+    }
+
+    #[test]
+    fn a_message_that_begins_with_a_command_of_the_window_is_run_there() {
+        let t = claude();
+        assert_eq!(said(&t, &[], "/model"), Said::Own(Builtin::Model, String::new()));
+        assert_eq!(said(&t, &[], "/model  opus 4"), Said::Own(Builtin::Model, "opus 4".into()));
+        assert_eq!(said(&t, &[], "  /Clear "), Said::Own(Builtin::New, String::new()));
+        assert_eq!(said(&t, &[], "/revert"), Said::Own(Builtin::Undo, String::new()));
+        assert_eq!(said(&t, &[], "/effort high"), Said::Own(Builtin::Thinking, "high".into()));
+        assert_eq!(said(&t, &[], "/plan"), Said::Own(Builtin::Plan, String::new()));
+        // Words for the agent are the agent's, as they were typed.
+        for text in ["hello", "", "/", "/usr/bin/env x", "/review", "/review the diff", "/nothing-of-ours", "look at /model", "/model\nand then use opus"] {
+            assert_eq!(said(&t, &[], text), Said::Agent, "{text:?}");
+        }
+        // Compact is done by the agent, which is told in words.
+        assert_eq!(said(&t, &[], "/compact keep the tests"), Said::Agent);
+        assert_eq!(said(&omp(), &[], "/fast on"), Said::Agent, "omp says it has fast, and takes words after it");
+    }
+
+    #[test]
+    fn a_command_of_the_agents_screen_that_is_typed_is_never_said_to_the_model() {
+        assert_eq!(said(&omp(), &[], "/settings"), Said::Away("settings"));
+        assert_eq!(said(&omp(), &[], "/Login now"), Said::Away("login"));
+        assert_eq!(said(&dsh(), &[], "/theme"), Said::Away("theme"));
+        // What the agent says it has is its own, and so is a skill of that name: it is the user's.
+        assert_eq!(said(&omp(), &[], "/mcp list"), Said::Agent);
+        let skill = Skill { name: "tree".into(), about: String::new(), badge: "Claude".into(), path: PathBuf::new(), foreign: false };
+        assert_eq!(said(&claude(), &[skill], "/tree"), Said::Agent);
+    }
+
+    #[test]
+    fn a_command_of_the_window_that_cannot_run_says_why() {
+        let why = |talk: &Talk, text: &str| match said(talk, &[], text) {
+            Said::Cannot(words) => words,
+            other => panic!("{text}: {other:?}"),
+        };
+        assert!(why(&claude(), "/fast").contains("fast"), "no fast mode in this thread");
+        let fresh = Talk { last_user: None, ..claude() };
+        assert!(why(&fresh, "/fork").contains("message"), "{}", why(&fresh, "/fork"));
+        assert!(why(&fresh, "/undo").contains("message"));
+        assert!(why(&dsh(), "/new").contains("dsh"), "{}", why(&dsh(), "/new"));
+        assert!(why(&dsh(), "/fork").contains("dsh"), "{}", why(&dsh(), "/fork"));
+        assert!(why(&dsh(), "/thinking").contains("dsh"));
+        assert!(why(&Talk { ready: false, ..claude() }, "/model").contains("ready"));
+    }
+
+    #[test]
+    fn what_is_typed_after_a_command_that_lists_values_is_completed() {
+        let word = |typed: &str, range: Range<usize>| Word { kind: Kind::Argument, range, typed: typed.into() };
+        assert_eq!(argument_at("/model ", 7), Some((Builtin::Model, word("", 7..7))));
+        assert_eq!(argument_at("/model opu", 10), Some((Builtin::Model, word("opu", 7..10))));
+        assert_eq!(argument_at("/Effort  hi", 11), Some((Builtin::Thinking, word("hi", 9..11))));
+        assert_eq!(argument_at("/mode pl", 8).map(|(which, _)| which), Some(Builtin::Mode));
+        // The caret is not at the end, the command lists nothing, or it is not the first word.
+        assert_eq!(argument_at("/model opu", 8), None);
+        assert_eq!(argument_at("/compact x", 10), None);
+        assert_eq!(argument_at("/fast ", 6), None);
+        assert_eq!(argument_at("/modelx y", 9), None);
+        assert_eq!(argument_at("say /model x", 12), None);
+        assert_eq!(argument_at("/model a\nb", 10), None);
+        assert_eq!(argument_at("/model", 6), None);
+    }
+
+    #[test]
+    fn a_command_that_lists_values_lists_those_of_the_setting_it_is_for() {
+        let t = claude();
+        let all = picks(&t, Builtin::Model, "");
+        let names: Vec<_> = all.iter().map(|pick| pick.title.as_str()).collect();
+        assert_eq!(names, ["Claude Sonnet 4.5", "Claude Opus 4.1", "Claude Haiku 4.5", "Low", "Medium", "High"], "the models, then how much it thinks");
+        assert_eq!((all[0].id.as_str(), all[0].value.as_str(), all[0].current), ("model", "sonnet", true));
+        assert_eq!((all[5].id.as_str(), all[5].value.as_str(), all[5].current, all[5].note.as_str()), ("effort", "high", true, "Thinking"));
+        // Once something is typed, the models that have all its words.
+        let values = |typed: &str| picks(&t, Builtin::Model, typed).into_iter().map(|pick| pick.value).collect::<Vec<_>>();
+        assert_eq!(values("OPUS"), ["opus"]);
+        assert_eq!(values("claude 4.5"), ["sonnet", "haiku"]);
+        assert!(values("gpt").is_empty());
+        let thinking: Vec<_> = picks(&t, Builtin::Thinking, "").into_iter().map(|pick| pick.title).collect();
+        assert_eq!(thinking, ["Low", "Medium", "High"]);
+        let modes: Vec<_> = picks(&t, Builtin::Mode, "pl").into_iter().map(|pick| (pick.id, pick.value)).collect();
+        assert_eq!(modes, [("mode".to_string(), "plan".to_string())]);
+        assert!(picks(&t, Builtin::Plan, "").is_empty(), "what lists nothing lists nothing");
+        assert!(picks(&dsh(), Builtin::Thinking, "").is_empty(), "no levels, no rows");
+        // A row of the menu says what it is a value of, where it is current.
+        assert_eq!(Offer::Pick(all[0].clone()).badge(), Some("Current"));
+        assert_eq!(Offer::Pick(all[1].clone()).badge(), None);
+    }
+
+    #[test]
+    fn a_name_that_fits_one_row_chooses_it() {
+        let t = claude();
+        let found = picks(&t, Builtin::Model, "opus");
+        assert_eq!(pick_one(&found, "opus").map(|pick| pick.value.as_str()), Some("opus"));
+        let found = picks(&t, Builtin::Model, "claude");
+        assert_eq!(pick_one(&found, "claude"), None, "three fit it");
+        assert_eq!(pick_one(&found, ""), None);
+        assert_eq!(pick_one(&[], "x"), None);
+        // One that is just what was typed is chosen though another has it too.
+        let t = talk("Claude", vec![setting("model", "model", "a", &[("a", "GPT 5"), ("b", "GPT 5 mini")])], vec![]);
+        let found = picks(&t, Builtin::Model, "gpt 5");
+        assert_eq!(found.len(), 2);
+        assert_eq!(pick_one(&found, "GPT 5").map(|pick| pick.value.as_str()), Some("a"));
+        assert_eq!(pick_one(&found, "b").map(|pick| pick.value.as_str()), Some("b"), "or by its value");
+    }
+
+    #[test]
+    fn plan_mode_is_found_in_the_agents_mode_or_in_codexs_collaboration_mode() {
+        let plan = plan_switch(&footer_of(&claude())).expect("a mode with a plan");
+        assert_eq!((plan.id.as_str(), plan.plan.as_str(), plan.back.as_str(), plan.on), ("mode", "plan", "default", false));
+        let on = talk("Claude", vec![setting("mode", "mode", "plan", &[("default", "Default"), ("plan", "Plan")])], vec![]);
+        assert!(plan_switch(&footer_of(&on)).expect("on").on);
+        let cursor = talk("Cursor Agent", vec![setting("mode", "mode", "agent", &[("agent", "Agent"), ("plan", "Plan"), ("ask", "Ask")])], vec![]);
+        assert_eq!(plan_switch(&footer_of(&cursor)).map(|switch| switch.back), Some("agent".to_string()));
+        let codex = talk("Codex", vec![setting("collaboration_mode", "", "default", &[("default", "Default"), ("plan", "Plan")])], vec![]);
+        let plan = plan_switch(&footer_of(&codex)).expect("codex's own");
+        assert_eq!((plan.id.as_str(), plan.plan.as_str(), plan.back.as_str(), plan.on), ("collaboration_mode", "plan", "default", false));
+        assert_eq!(plan_switch(&footer_of(&talk("dsh", vec![models()], vec![]))), None);
+    }
+
+    #[test]
+    fn fast_mode_is_found_in_a_switch_that_is_called_fast() {
+        let codex = talk("Codex", vec![setting("fast-mode", "", "false", &[("true", "On"), ("false", "Off")])], vec![]);
+        let fast = fast_switch(&footer_of(&codex)).expect("codex's");
+        assert_eq!((fast.id.as_str(), fast.on_value.as_str(), fast.off_value.as_str(), fast.on), ("fast-mode", "true", "false", false));
+        let cursor = talk("Cursor Agent", vec![setting("fast_mode", "", "true", &[("true", "On"), ("false", "Off")])], vec![]);
+        assert!(fast_switch(&footer_of(&cursor)).expect("cursor's").on);
+        // A switch with another name is not fast mode, and an agent with none has none.
+        let other = talk("Codex", vec![setting("web-search", "", "true", &[("true", "On"), ("false", "Off")])], vec![]);
+        assert_eq!(fast_switch(&footer_of(&other)), None);
+        assert_eq!(fast_switch(&footer_of(&claude())), None);
+    }
+
+    #[test]
+    fn every_command_of_the_agents_screen_goes_to_its_terminal_today() {
+        for product in [Some(Product::Omp), Some(Product::Claude), None] {
+            assert_eq!(tier3_action(product, "settings"), Tier3Action::OpenTerminal);
+            assert_eq!(tier3_action(product, "login"), Tier3Action::OpenTerminal);
+        }
+    }
+
+    #[test]
+    fn the_words_for_a_command_of_the_agents_screen_say_where_it_is() {
+        assert_eq!(away_words("omp", "settings", true), "/settings is a screen of omp's terminal. Choose it from the / menu to open it.");
+        assert_eq!(away_words("dsh", "settings", false), "/settings is not available in a thread with dsh.");
+        assert_eq!(away_words("", "settings", false), "/settings is not available in a thread.");
+    }
+
+    #[test]
+    fn a_talk_is_what_the_log_says_of_the_thread() {
+        let mut log = ChatLog { who: "omp".into(), ready: true, settings: vec![models()], commands: vec![command("mcp", "", None)], ..ChatLog::default() };
+        log.items = vec![
+            Item::User { text: "first".into(), queued: false, files: Vec::new() },
+            Item::Said("answer".into()),
+            Item::User { text: "second".into(), queued: false, files: Vec::new() },
+            Item::User { text: "waits its turn".into(), queued: true, files: Vec::new() },
+        ];
+        let talk = Talk::of(&log);
+        assert_eq!((talk.who.as_str(), talk.ready, talk.working), ("omp", true, false));
+        assert_eq!(talk.last_user, Some(2), "a message that waits its turn is not one that the agent has taken");
+        assert_eq!((talk.settings.len(), talk.commands.len()), (1, 1));
+        assert_eq!(Talk::of(&ChatLog::default()).last_user, None);
     }
 }
