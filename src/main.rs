@@ -139,6 +139,8 @@ mod farwatch;
 #[cfg(feature = "gui")]
 mod field;
 #[cfg(feature = "gui")]
+mod family;
+#[cfg(feature = "gui")]
 mod files;
 #[cfg(feature = "gui")]
 mod files_list;

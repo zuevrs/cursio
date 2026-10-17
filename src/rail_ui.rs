@@ -881,7 +881,7 @@ fn label(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
 fn helpers_of(agent: &Agent, tone: Hsla, theme: Theme) -> gpui_kit::Div {
     let at_work = agent.helpers_at_work();
     let title = match at_work {
-        0 => format!("SUBAGENTS \u{b7} {} done", agent.subagents.len()),
+        0 => format!("SUBAGENTS \u{b7} {} done", agent.helpers().len()),
         n => format!("SUBAGENTS \u{b7} {n} at work"),
     };
     let (shown, left) = rail::helpers_listed(agent);

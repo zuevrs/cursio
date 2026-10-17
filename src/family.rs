@@ -1,0 +1,438 @@
+//! Who started whom, as the window puts it in front of the person: the panes that another pane began stand under it in the
+//! lists that have them (the Sessions panel, the roster over a chat's field), and say the same words. Nothing here draws or
+//! asks the window: a list gives it who began whom and how each pane stands, and it says how the panes are grouped, whether a
+//! family is folded, and what is written about it. The rail nests by the same rule (`rail::set_family`): one level, and a pane
+//! that was begun by a pane that was begun by another stands under the head of the line.
+
+use crate::rail::Look;
+
+/// A pane that no listed pane began, and the listed panes that stand under it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Group {
+    /// Where the head is in the list that was given.
+    pub head: usize,
+    /// The panes under it, in the order of the list.
+    pub kids: Vec<Kid>,
+}
+
+/// A pane under a head.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kid {
+    /// Where it is in the list that was given.
+    pub at: usize,
+    /// When it was begun by another kid and not by the head itself, where that kid is: the row says `via` its name.
+    pub via: Option<usize>,
+}
+
+/// Puts the panes of a list in families. `parents[at]` is where the pane that began the pane at `at` is in the same list, or
+/// none when it was not begun by a pane of the list (a person began it, or its parent is not listed). The groups are in the order of
+/// their heads in the list, each with its kids in the order of the list. A line that goes round has no head: nothing stands under
+/// anything in it, and each of its panes is a head of its own.
+pub fn groups(parents: &[Option<usize>]) -> Vec<Group> {
+    let len = parents.len();
+    let head_of = |at: usize| -> usize {
+        let mut here = at;
+        for _ in 0..len {
+            match parents[here].filter(|&above| above < len && above != here) {
+                Some(above) => here = above,
+                None => return here,
+            }
+        }
+        at
+    };
+    let heads: Vec<usize> = (0..len).map(head_of).collect();
+    let mut out: Vec<Group> = (0..len).filter(|&at| heads[at] == at).map(|head| Group { head, kids: Vec::new() }).collect();
+    for at in 0..len {
+        let head = heads[at];
+        if head == at {
+            continue;
+        }
+        let via = parents[at].filter(|&parent| parent != head && parent < len);
+        if let Some(group) = out.iter_mut().find(|group| group.head == head) {
+            group.kids.push(Kid { at, via });
+        }
+    }
+    out
+}
+
+/// Whether the panes under a head are folded away: when the person said so (`opened`), as they said; when nobody did, they are
+/// folded once every one of them is at rest (done, or with nothing to say), and are in sight while one works, asks or failed.
+pub fn folded(kids: &[Look], opened: Option<bool>) -> bool {
+    match opened {
+        Some(open) => !open,
+        None => !kids.is_empty() && kids.iter().all(|look| matches!(look, Look::Done | Look::Idle)),
+    }
+}
+
+/// `count` (how many panes, in the words of the place), and what of them wants the person: `2 panes · 1 needs you`. The one rule
+/// of the rail's line over the panes under a slot and of the Sessions panel's row of an agent that started some.
+pub fn with_standing(count: String, kids: &[Look]) -> String {
+    let asking = kids.iter().filter(|look| **look == Look::Waiting).count();
+    let failed = kids.iter().filter(|look| **look == Look::Error).count();
+    match (asking, failed) {
+        (0, 0) => count,
+        (1, 0) => format!("{count} \u{b7} 1 needs you"),
+        (many, 0) => format!("{count} \u{b7} {many} need you"),
+        (0, failed) => format!("{count} \u{b7} {failed} failed"),
+        (asking, failed) => format!("{count} \u{b7} {asking} asking, {failed} failed"),
+    }
+}
+
+/// What the row of a pane says of the panes it began: how many, and what of them wants the person (`2 started · 1 needs you`).
+pub fn started_words(kids: &[Look]) -> String {
+    with_standing(format!("{} started", kids.len()), kids)
+}
+
+/// What a pane of a list is, to put it in a family.
+#[derive(Clone, Copy, Debug)]
+pub struct Pane {
+    /// Where the pane that began it is in the list, when it is in it.
+    pub parent: Option<usize>,
+    pub look: Look,
+    /// Whether the list is of this pane's place (the folder of the Sessions panel). A pane that is not is listed with the family
+    /// of its head only.
+    pub here: bool,
+    /// What the person chose for the panes under it: open (true) or folded (false); none when they have not.
+    pub opened: Option<bool>,
+}
+
+/// Where a line of the list stands in a family.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// It began none and was begun by none that is listed.
+    Alone,
+    /// It began panes: `kids` are all of them, listed or folded away, and `folded` says whether the list leaves them out.
+    Head { kids: Vec<usize>, folded: bool },
+    /// Begun by `head`, or by a pane under `head` (`via`: the pane that did).
+    Kid { head: usize, via: Option<usize> },
+}
+
+/// A line of the list: which pane (where it was in the list given), and how it stands in its family.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub at: usize,
+    pub role: Role,
+}
+
+/// The lines of a list of panes in the order they are shown: each family under its head, the families in the order of what is most
+/// pressing in them (what asks, then what failed, as `Look::urgency` says; two alike as they were), and under a head the panes
+/// that ask first. The panes of a head that is not `here` are not listed unless they are `here` themselves, and then each stands
+/// alone. The panes under a head are left out of the list when they are folded (`folded`).
+pub fn lines(panes: &[Pane]) -> Vec<Line> {
+    let parents: Vec<Option<usize>> = panes.iter().map(|pane| pane.parent).collect();
+    let mut families: Vec<(u8, Vec<Line>)> = Vec::new();
+    for group in groups(&parents) {
+        let head = panes[group.head];
+        if !head.here {
+            for kid in group.kids.iter().filter(|kid| panes[kid.at].here) {
+                families.push((panes[kid.at].look.urgency(), vec![Line { at: kid.at, role: Role::Alone }]));
+            }
+            continue;
+        }
+        let urgency = group.kids.iter().map(|kid| panes[kid.at].look.urgency()).chain([head.look.urgency()]).min().unwrap_or(u8::MAX);
+        if group.kids.is_empty() {
+            families.push((urgency, vec![Line { at: group.head, role: Role::Alone }]));
+            continue;
+        }
+        let looks: Vec<Look> = group.kids.iter().map(|kid| panes[kid.at].look).collect();
+        let fold = folded(&looks, head.opened);
+        let mut kids = group.kids.clone();
+        kids.sort_by_key(|kid| panes[kid.at].look.urgency());
+        let mut lines = vec![Line { at: group.head, role: Role::Head { kids: kids.iter().map(|kid| kid.at).collect(), folded: fold } }];
+        if !fold {
+            lines.extend(kids.iter().map(|kid| Line { at: kid.at, role: Role::Kid { head: group.head, via: kid.via } }));
+        }
+        families.push((urgency, lines));
+    }
+    families.sort_by_key(|(urgency, _)| *urgency);
+    families.into_iter().flat_map(|(_, lines)| lines).collect()
+}
+
+/// What the bar over a chat's field says of the panes that the chat started.
+pub fn chat_words(count: usize) -> String {
+    match count {
+        1 => "1 agent started from this chat".to_string(),
+        count => format!("{count} agents started from this chat"),
+    }
+}
+
+/// What a row says when it is a pane that stands under another one that is not its head: `via` the name of the one that began it.
+pub fn via_words(name: &str) -> String {
+    format!("via {name}")
+}
+
+/// What a row says for the panes under it when the person is asked to end all of them with it: `End this and 2 it started`.
+pub fn end_words(kids: usize) -> String {
+    match kids {
+        0 => "End this".to_string(),
+        kids => format!("End this and {kids} it started"),
+    }
+}
+
+/// The number that follows `label` in a refusal of the server (`max_depth = 1`, `already started 6 agents`), if any.
+fn number_after(message: &str, label: &str) -> Option<u32> {
+    let rest = message.split(label).nth(1)?;
+    let digits: String = rest.trim_start().chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+
+/// The one line that a parent's row says when the server refused to start an agent for it (`refused: 6 agents already; Settings,
+/// Agents`): what the server said for the command line's sake, put short and with where to change it. A refusal that is not one of the
+/// caps is said as the server said it, cut to a line.
+pub fn refusal_note(message: &str) -> String {
+    let message = message.trim();
+    if message.contains("orchestration.enabled") || message.contains("orchestration is disabled") {
+        return "refused: agents may not start agents; Settings, Agents".to_string();
+    }
+    if message.contains("max_depth") {
+        return match number_after(message, "max_depth =") {
+            Some(1) => "refused: one level only; Settings, Agents".to_string(),
+            Some(levels) => format!("refused: {levels} levels only; Settings, Agents"),
+            None => "refused: too deep; Settings, Agents".to_string(),
+        };
+    }
+    if message.contains("max_children") {
+        return match number_after(message, "already started") {
+            Some(1) => "refused: 1 agent already; Settings, Agents".to_string(),
+            Some(count) => format!("refused: {count} agents already; Settings, Agents"),
+            None => "refused: too many agents; Settings, Agents".to_string(),
+        };
+    }
+    let line = message.lines().next().unwrap_or_default();
+    let line = line.strip_prefix("refused:").map_or(line, str::trim);
+    let mut cut: String = line.chars().take(90).collect();
+    if line.chars().count() > 90 {
+        cut.push('\u{2026}');
+    }
+    format!("refused: {cut}")
+}
+
+/// Whether a message of the server is a refusal of a start (they all begin so), and so is a note for a parent's row.
+pub fn is_refusal(message: &str) -> bool {
+    message.trim_start().starts_with("refused:")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kid(at: usize) -> Kid {
+        Kid { at, via: None }
+    }
+
+    #[test]
+    fn a_list_of_panes_that_nobody_began_is_a_group_of_a_head_each() {
+        assert_eq!(groups(&[]), vec![]);
+        assert_eq!(
+            groups(&[None, None, None]),
+            vec![Group { head: 0, kids: vec![] }, Group { head: 1, kids: vec![] }, Group { head: 2, kids: vec![] }]
+        );
+    }
+
+    #[test]
+    fn the_panes_a_pane_began_stand_under_it_wherever_they_are_in_the_list() {
+        // 0 began 2 and 3; 1 is alone; 4 was begun by 1.
+        let parents = [None, None, Some(0), Some(0), Some(1)];
+        assert_eq!(
+            groups(&parents),
+            vec![Group { head: 0, kids: vec![kid(2), kid(3)] }, Group { head: 1, kids: vec![kid(4)] }]
+        );
+    }
+
+    #[test]
+    fn a_pane_begun_by_a_kid_is_flattened_under_the_head_and_says_who_began_it() {
+        // 0 began 1, which began 2, which began 3: one level, the rest under the head with the one that began each.
+        let parents = [None, Some(0), Some(1), Some(2)];
+        assert_eq!(
+            groups(&parents),
+            vec![Group { head: 0, kids: vec![kid(1), Kid { at: 2, via: Some(1) }, Kid { at: 3, via: Some(2) }] }]
+        );
+    }
+
+    #[test]
+    fn a_parent_that_is_not_in_the_list_makes_a_head_of_its_child() {
+        // The pane that began 0 is somewhere else (another folder, ended): it has no place here.
+        assert_eq!(groups(&[Some(9), None]), vec![Group { head: 0, kids: vec![] }, Group { head: 1, kids: vec![] }]);
+    }
+
+    #[test]
+    fn a_line_that_goes_round_has_no_head_and_a_pane_is_not_its_own_parent() {
+        assert_eq!(groups(&[Some(1), Some(0)]), vec![Group { head: 0, kids: vec![] }, Group { head: 1, kids: vec![] }]);
+        assert_eq!(groups(&[Some(0)]), vec![Group { head: 0, kids: vec![] }]);
+        // A pane that leads into the circle without being in it is a head of its own as well.
+        assert_eq!(
+            groups(&[Some(1), Some(0), Some(0)]),
+            vec![Group { head: 0, kids: vec![] }, Group { head: 1, kids: vec![] }, Group { head: 2, kids: vec![] }]
+        );
+    }
+
+    #[test]
+    fn every_pane_is_in_one_group_once() {
+        let parents = [None, Some(0), Some(0), None, Some(3), Some(4), Some(2), Some(5), None];
+        let mut seen: Vec<usize> = groups(&parents).iter().flat_map(|group| std::iter::once(group.head).chain(group.kids.iter().map(|kid| kid.at))).collect();
+        seen.sort_unstable();
+        assert_eq!(seen, (0..parents.len()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_panes_are_folded_when_all_are_at_rest_unless_the_person_said_otherwise() {
+        use Look::{Done, Error, Idle, Waiting, Working};
+        assert!(!folded(&[], None), "nothing under it, nothing to fold");
+        assert!(folded(&[Done, Done], None));
+        assert!(folded(&[Done, Idle], None));
+        assert!(!folded(&[Done, Working], None));
+        assert!(!folded(&[Done, Waiting], None), "one that asks is in sight");
+        assert!(!folded(&[Error], None), "one that failed is in sight");
+        assert!(!folded(&[Done, Done], Some(true)), "opened by the person stays open");
+        assert!(folded(&[Working, Waiting], Some(false)), "folded by the person stays folded");
+    }
+
+    fn pane(parent: Option<usize>, look: Look) -> Pane {
+        Pane { parent, look, here: true, opened: None }
+    }
+
+    fn ats(lines: &[Line]) -> Vec<usize> {
+        lines.iter().map(|line| line.at).collect()
+    }
+
+    #[test]
+    fn a_head_is_followed_by_its_panes_and_the_one_that_asks_comes_first() {
+        // 0 began 1 (at work) and 2 (asks); 3 is alone and done.
+        let panes = [pane(None, Look::Working), pane(Some(0), Look::Working), pane(Some(0), Look::Waiting), pane(None, Look::Done)];
+        let listed = lines(&panes);
+        assert_eq!(ats(&listed), [0, 2, 1, 3]);
+        assert_eq!(listed[0].role, Role::Head { kids: vec![2, 1], folded: false });
+        assert_eq!(listed[1].role, Role::Kid { head: 0, via: None });
+        assert_eq!(listed[3].role, Role::Alone);
+        assert!(lines(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_family_goes_where_its_most_pressing_member_would() {
+        // 0 is quiet and began 1 which asks; 2 is at work alone: the family of 0 asks, so it is first.
+        let panes = [pane(None, Look::Idle), pane(Some(0), Look::Waiting), pane(None, Look::Working)];
+        assert_eq!(ats(&lines(&panes)), [0, 1, 2]);
+        // The other way about: 0 is at work alone, and a family that asks comes after it in the list but goes before it.
+        let panes = [pane(None, Look::Working), pane(None, Look::Idle), pane(Some(1), Look::Waiting)];
+        assert_eq!(ats(&lines(&panes)), [1, 2, 0]);
+        // Two alike keep the order they had.
+        let panes = [pane(None, Look::Working), pane(None, Look::Working), pane(Some(1), Look::Working)];
+        assert_eq!(ats(&lines(&panes)), [0, 1, 2]);
+    }
+
+    #[test]
+    fn the_panes_under_a_head_are_folded_when_all_are_done_and_the_person_can_open_or_fold_them() {
+        let mut panes = [pane(None, Look::Working), pane(Some(0), Look::Done), pane(Some(0), Look::Done)];
+        let listed = lines(&panes);
+        assert_eq!(ats(&listed), [0]);
+        assert_eq!(listed[0].role, Role::Head { kids: vec![1, 2], folded: true });
+        panes[0].opened = Some(true);
+        assert_eq!(ats(&lines(&panes)), [0, 1, 2]);
+        panes[0].opened = Some(false);
+        panes[1].look = Look::Working;
+        assert_eq!(ats(&lines(&panes)), [0], "folded by the person, whatever stands under it");
+    }
+
+    #[test]
+    fn a_pane_begun_by_a_pane_under_the_head_is_listed_under_the_head_with_who_began_it() {
+        let panes = [pane(None, Look::Working), pane(Some(0), Look::Working), pane(Some(1), Look::Working)];
+        let listed = lines(&panes);
+        assert_eq!(ats(&listed), [0, 1, 2]);
+        assert_eq!(listed[2].role, Role::Kid { head: 0, via: Some(1) });
+        assert_eq!(listed[0].role, Role::Head { kids: vec![1, 2], folded: false });
+    }
+
+    #[test]
+    fn the_panes_of_a_head_from_another_place_are_listed_only_when_they_are_of_this_one() {
+        let mut panes = [pane(None, Look::Working), pane(Some(0), Look::Working), pane(Some(0), Look::Waiting)];
+        panes[0].here = false;
+        panes[2].here = false;
+        // 1 is of the folder, and stands alone; its head and its sister are not listed.
+        let listed = lines(&panes);
+        assert_eq!(ats(&listed), [1]);
+        assert_eq!(listed[0].role, Role::Alone);
+        // A head of the folder lists all its panes, whichever folder they work in.
+        let mut panes = [pane(None, Look::Working), pane(Some(0), Look::Working)];
+        panes[1].here = false;
+        assert_eq!(ats(&lines(&panes)), [0, 1]);
+    }
+
+    #[test]
+    fn every_pane_of_the_list_is_in_it_at_most_once() {
+        let looks = [Look::Working, Look::Waiting, Look::Done, Look::Error, Look::Idle];
+        let parents = [None, Some(0), Some(0), None, Some(3), Some(4), Some(2), Some(5), None, Some(8)];
+        let panes: Vec<Pane> = parents.iter().enumerate().map(|(at, parent)| pane(*parent, looks[at % looks.len()])).collect();
+        let listed = ats(&lines(&panes));
+        let mut once = listed.clone();
+        once.sort_unstable();
+        once.dedup();
+        assert_eq!(once.len(), listed.len());
+    }
+
+    #[test]
+    fn a_row_says_how_many_it_started_and_what_of_them_wants_the_person() {
+        use Look::{Done, Error, Waiting, Working};
+        assert_eq!(started_words(&[Working]), "1 started");
+        assert_eq!(started_words(&[Working, Done]), "2 started");
+        assert_eq!(started_words(&[Working, Waiting]), "2 started \u{b7} 1 needs you");
+        assert_eq!(started_words(&[Waiting, Waiting, Done]), "3 started \u{b7} 2 need you");
+        assert_eq!(started_words(&[Error, Done]), "2 started \u{b7} 1 failed");
+        assert_eq!(started_words(&[Error, Waiting]), "2 started \u{b7} 1 asking, 1 failed");
+    }
+
+    #[test]
+    fn the_bar_of_a_chat_says_how_many_agents_it_started() {
+        assert_eq!(chat_words(1), "1 agent started from this chat");
+        assert_eq!(chat_words(2), "2 agents started from this chat");
+    }
+
+    #[test]
+    fn the_words_of_the_row_menu_count_the_panes_that_end_with_it() {
+        assert_eq!(end_words(0), "End this");
+        assert_eq!(end_words(1), "End this and 1 it started");
+        assert_eq!(end_words(3), "End this and 3 it started");
+        assert_eq!(via_words("builder"), "via builder");
+    }
+
+    #[test]
+    fn a_refusal_of_the_caps_is_one_line_that_says_where_to_change_it() {
+        // The sentences are the ones `server::check_orchestration_caps` writes.
+        assert_eq!(
+            refusal_note("refused: pane 3 already started 6 agents; raise `orchestration.max_children` in config.toml or Settings"),
+            "refused: 6 agents already; Settings, Agents"
+        );
+        assert_eq!(
+            refusal_note("refused: pane 3 already started 1 agents; raise `orchestration.max_children` in config.toml or Settings"),
+            "refused: 1 agent already; Settings, Agents"
+        );
+        assert_eq!(
+            refusal_note("refused: pane 5 is at subagent depth 1 (max_depth = 1); raise `orchestration.max_depth` in config.toml or Settings"),
+            "refused: one level only; Settings, Agents"
+        );
+        assert_eq!(
+            refusal_note("refused: pane 5 is at subagent depth 2 (max_depth = 2); raise `orchestration.max_depth` in config.toml or Settings"),
+            "refused: 2 levels only; Settings, Agents"
+        );
+        assert_eq!(
+            refusal_note("refused: subagent orchestration is disabled; set `orchestration.enabled = true` in config.toml or Settings"),
+            "refused: agents may not start agents; Settings, Agents"
+        );
+    }
+
+    #[test]
+    fn a_refusal_that_is_not_one_of_the_caps_is_said_as_it_was_in_one_line() {
+        assert_eq!(refusal_note("refused: the agent is waiting for you\nanswer it first"), "refused: the agent is waiting for you");
+        let long = format!("refused: {}", "x".repeat(200));
+        let note = refusal_note(&long);
+        assert!(note.starts_with("refused: xxx") && note.chars().count() <= "refused: ".len() + 91, "{note}");
+        assert!(note.ends_with('\u{2026}'));
+    }
+
+    #[test]
+    fn only_a_message_that_begins_with_refused_is_a_refusal() {
+        assert!(is_refusal("refused: pane 3 already started 6 agents"));
+        assert!(is_refusal("  refused: x"));
+        assert!(!is_refusal("no such pane"));
+        assert!(!is_refusal("the start was refused: x"));
+    }
+}
