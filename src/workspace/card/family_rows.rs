@@ -109,27 +109,10 @@ impl Workspace {
     }
 
     /// How the panes under the panes `heads` stand now, each counted once, as the window has the family: what works, what asks, what
-    /// failed and what is done (`manager::Count`, which says it as `2 working, 1 needs you`). The heads themselves are not counted.
+    /// failed and what is done (`manager::Count`, which says it as `2 working, 1 needs you`). See `count_under`.
     pub(in crate::workspace) fn family_count(&self, heads: &[PaneId], agents: &[rail::Agent]) -> crate::manager::Count {
         let relations: Vec<(u32, Option<u32>)> = self.panes.keys().map(|id| (*id, self.session.parent_pane(*id))).collect();
-        let mut counted: HashSet<PaneId> = HashSet::new();
-        let mut count = crate::manager::Count::default();
-        for head in heads {
-            for pane in crate::wire::subtree_panes(*head, &relations).into_iter().skip(1) {
-                if !counted.insert(pane) {
-                    continue;
-                }
-                match agents.iter().find(|agent| agent.key.1 == pane).map(|agent| agent.look) {
-                    Some(rail::Look::Working) => count.working += 1,
-                    Some(rail::Look::Waiting) => count.asking += 1,
-                    Some(rail::Look::Error) => count.failed += 1,
-                    Some(rail::Look::Done) => count.done += 1,
-                    // A pane that has said nothing is not at work, and has finished nothing.
-                    Some(rail::Look::Idle) | None => {}
-                }
-            }
-        }
-        count
+        count_under(heads, &relations, agents)
     }
 
     /// What the two views of a manager's feed say (the section of its row in the Sessions panel, the strip over the field of its chat): how
@@ -406,6 +389,29 @@ impl Workspace {
     }
 }
 
+/// How the panes under `heads` stand (`manager::Count`): `relations` says who began whom, and an agent of `agents` says how its pane looks.
+/// A pane that is under two of the heads is counted once, and a head is counted only when another head began it; a pane that is no agent,
+/// or has said nothing, is not at work and has finished nothing, so it is not counted.
+fn count_under(heads: &[PaneId], relations: &[(u32, Option<u32>)], agents: &[rail::Agent]) -> crate::manager::Count {
+    let mut counted: HashSet<PaneId> = HashSet::new();
+    let mut count = crate::manager::Count::default();
+    for head in heads {
+        for pane in crate::wire::subtree_panes(*head, relations).into_iter().skip(1) {
+            if !counted.insert(pane) {
+                continue;
+            }
+            match agents.iter().find(|agent| agent.key.1 == pane).map(|agent| agent.look) {
+                Some(rail::Look::Working) => count.working += 1,
+                Some(rail::Look::Waiting) => count.asking += 1,
+                Some(rail::Look::Error) => count.failed += 1,
+                Some(rail::Look::Done) => count.done += 1,
+                Some(rail::Look::Idle) | None => {}
+            }
+        }
+    }
+    count
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -428,6 +434,31 @@ mod tests {
             outside: None,
             gone: None,
         }
+    }
+
+    #[test]
+    fn the_count_of_a_family_has_every_pane_under_the_heads_once_and_not_the_heads() {
+        // 1 began 2, 3, 4 and 8; 3 began 5; 6 began nothing and 7 is under no one.
+        let relations = [(1, None), (2, Some(1)), (3, Some(1)), (4, Some(1)), (5, Some(3)), (6, None), (7, None), (8, Some(1))];
+        let agents = [
+            agent(1, rail::Look::Working),
+            agent(2, rail::Look::Working),
+            agent(3, rail::Look::Waiting),
+            agent(4, rail::Look::Done),
+            agent(5, rail::Look::Error),
+            agent(6, rail::Look::Working),
+            agent(8, rail::Look::Idle),
+        ];
+        let one = count_under(&[1], &relations, &agents);
+        assert_eq!((one.working, one.asking, one.failed, one.done), (1, 1, 1, 1), "2 works, 3 asks, 4 is done, 5 (under 3) failed, 8 said nothing");
+        assert_eq!(one.words(), "1 working, 1 needs you, 1 failed, 1 done");
+        // A head that began nothing, and a pane that is no agent, count for nothing.
+        assert_eq!(count_under(&[6], &relations, &agents), crate::manager::Count::default());
+        assert_eq!(count_under(&[7], &relations, &[]).words(), "nothing running");
+        // A tab of two panes, 1 and 9, where 1 began 9 and 9 began 10: 9 counts because 1 began it, and 10, which is under both, once.
+        let relations = [(1, None), (9, Some(1)), (10, Some(9))];
+        let both = count_under(&[1, 9], &relations, &[agent(9, rail::Look::Working), agent(10, rail::Look::Waiting)]);
+        assert_eq!((both.working, both.asking, both.panes()), (1, 1, 2));
     }
 
     #[test]
