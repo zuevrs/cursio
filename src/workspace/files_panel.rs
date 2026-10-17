@@ -130,17 +130,19 @@ impl Workspace {
 
     /// How wide the panel at the left (the sessions) and the one at the right (the files and the changes) are drawn in a
     /// window that has `avail` of width less its sidebar: 0 for one that is not open, or has no room (see `fit_docks`).
-    pub(super) fn docks(&self, avail: f32) -> (f32, f32) {
+    /// While the sidebar is drawn (`in_sidebar`) the sessions are a section of its column and have no panel beside the
+    /// panes: the left is 0 then, however wide the panel was made, and that width is kept for the window that has none.
+    pub(super) fn docks(&self, avail: f32, in_sidebar: bool) -> (f32, f32) {
         let wanted = |open: bool, made, begins| open.then(|| wanted_width(made, begins, avail));
         fit_docks(
             avail,
-            wanted(self.files.sessions.open, self.files.sessions.width, SESSIONS_WIDTH),
+            wanted(self.files.sessions.open && !in_sidebar, self.files.sessions.width, SESSIONS_WIDTH),
             wanted(self.files.open, self.files.width, FILES_WIDTH),
         )
     }
 
     /// What the two panels were in the last frame, as text for a scripted run: each as wide as it was drawn, or that it
-    /// is shut, or that it is open and has no room.
+    /// is shut, or that it is open and has no room; the sessions, that they are in the sidebar while they were a section of it.
     pub(super) fn describe_panels(&self) -> String {
         let (sessions, files) = self.files.drawn.get();
         let say = |open: bool, drawn: f32| match (open, drawn > 0.0) {
@@ -148,7 +150,12 @@ impl Workspace {
             (true, false) => "no room".to_string(),
             (true, true) => format!("{drawn:.0} wide"),
         };
-        format!("panels: sessions {} | files {}\n", say(self.files.sessions.open, sessions), say(self.files.open, files))
+        let sessions = if self.files.sessions.open && self.sidebar.split.get().is_some() {
+            "in the sidebar".to_string()
+        } else {
+            say(self.files.sessions.open, sessions)
+        };
+        format!("panels: sessions {sessions} | files {}\n", say(self.files.open, files))
     }
 
     /// Whether either panel is open: the project of the pane in front is followed while one is.
@@ -156,12 +163,14 @@ impl Workspace {
         self.files.open || self.files.sessions.open
     }
 
-    /// Whether a panel is open and is drawn, in the window as it is now.
+    /// Whether a panel is open and is drawn, in the window as it is now: the sessions are, as a section of the sidebar, while
+    /// that is on the screen.
     pub(super) fn dock_drawn(&self, side: Side, window: &Window) -> bool {
         let width = f32::from(crate::scale::viewport(window).width);
-        let (sessions, files) = self.docks(width - self.side_width(width));
+        let left = self.side_width(width);
+        let (sessions, files) = self.docks(width - left, left > 0.0);
         match side {
-            Side::Left => sessions > 0.0,
+            Side::Left => sessions > 0.0 || (self.files.sessions.open && left > 0.0),
             Side::Right => files > 0.0,
         }
     }
@@ -208,7 +217,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Shows the sessions of the project at the left of the panes, or puts them away. The panel at the right is not touched.
+    /// Shows the sessions of the project, or puts them away: as a section under the tabs while the sidebar is drawn, and else as
+    /// a panel at the left of the panes. The panel at the right is not touched.
     pub fn toggle_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.files.sessions.open {
             self.files.sessions.open = false;
@@ -713,7 +723,7 @@ impl Workspace {
         // The sidebar, when there is one, is what the panel at the left is measured from.
         let left = self.side_width(window_width);
         let avail = window_width - left;
-        let (sessions, files) = self.docks(avail);
+        let (sessions, files) = self.docks(avail, left > 0.0);
         let pointer = crate::scale::design(f32::from(event.position.x));
         match side {
             Side::Left => self.files.sessions.width = Some(dragged_width(pointer - left - INSET, avail, files)),

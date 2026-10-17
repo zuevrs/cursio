@@ -922,6 +922,8 @@ impl Workspace {
                 self.files.card.earlier = None;
                 self.files.card.heard = None;
             }
+            // Asked for, the sessions are shown: a section that was folded to its head (in the sidebar) comes back.
+            self.files.sessions.folded = false;
             self.card_follow(cx);
         } else {
             self.card_show(view, window, cx);

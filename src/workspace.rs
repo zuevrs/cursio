@@ -1210,9 +1210,9 @@ impl Render for Workspace {
         self.follow_projects(cx);
         // The sidebar, when the tabs are in it, takes the left of the window from top to bottom.
         let left = self.side_width(f32::from(viewport.width));
-        // The sessions take the left of what is left, the files and the changes its right, and the panes what is between
-        // them: a panel that is open and has no room is not drawn (see `fit_docks`).
-        let (sessions_width, files_width) = self.docks(f32::from(viewport.width) - left);
+        // The sessions take the left of what is left (unless they are a section of the sidebar), the files and the changes
+        // its right, and the panes what is between them: a panel that is open and has no room is not drawn (see `fit_docks`).
+        let (sessions_width, files_width) = self.docks(f32::from(viewport.width) - left, left > 0.0);
         self.files.drawn.set((sessions_width, files_width));
         let (beside_left, beside_right) = (
             if sessions_width > 0.0 { sessions_width + GAP } else { 0.0 },

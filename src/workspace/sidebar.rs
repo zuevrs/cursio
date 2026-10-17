@@ -106,7 +106,7 @@ pub(super) struct SidebarState {
     end: Option<Task<()>>,
     /// How high the last frame made the list of the tabs and the Sessions section under it, when the section was there: what
     /// a scripted run reads of how the column was shared (`model::split`).
-    split: Cell<Option<(f32, f32)>>,
+    pub(super) split: Cell<Option<(f32, f32)>>,
 }
 
 /// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
