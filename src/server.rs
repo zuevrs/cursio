@@ -3253,6 +3253,14 @@ impl Server {
             native,
             feeds: AtomicBool::new(false),
         });
+        client.reply(&Reply::Welcome {
+            version: wire::VERSION,
+            server_id: self.id,
+            pid: std::process::id(),
+            panes: self.infos(),
+            chat_tokens: true,
+            parent_panes: self.parent_panes_list(),
+        });
         lock(&self.clients).push(client.clone());
         std::thread::Builder::new()
             .name("client writes".into())
@@ -3269,14 +3277,6 @@ impl Server {
                 let _ = stream.shutdown(std::net::Shutdown::Both);
             })
             .ok();
-        client.reply(&Reply::Welcome {
-            version: wire::VERSION,
-            server_id: self.id,
-            pid: std::process::id(),
-            panes: self.infos(),
-            chat_tokens: true,
-            parent_panes: self.parent_panes_list(),
-        });
         // A window that joins is told what is there at once, not at the next change.
         if outside {
             let list = lock(&self.outside).table.list(Instant::now());
