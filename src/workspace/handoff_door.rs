@@ -289,6 +289,7 @@ mod tests {
             parent: None,
             children: Vec::new(),
             manager: false,
+            tab: None,
         };
         let theme = theme();
         let terminal = cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx));

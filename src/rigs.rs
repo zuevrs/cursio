@@ -716,6 +716,7 @@ mod tests {
             parent: None,
             children: Vec::new(),
             manager: false,
+            tab: None,
         };
         let text = rig_table(&rig(), &vec![(String::new(), vec![builder.clone()])]);
         let lines: Vec<&str> = text.lines().collect();
@@ -816,6 +817,7 @@ mod tests {
             parent: None,
             children: Vec::new(),
             manager: false,
+            tab: None,
         };
         // A pane of that name on this computer is not the seat on the other.
         let panes: Panes = vec![

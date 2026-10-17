@@ -530,6 +530,7 @@ fn sdk_and_host_protocol_structs_agree_on_every_field_name() {
             parent: None,
             children: vec![2],
             manager: false,
+            tab: None,
         }],
     });
     assert_wire_roundtrip::<proto::PaneFocusedResult, sdk::PaneFocusedReply>(&proto::PaneFocusedResult {

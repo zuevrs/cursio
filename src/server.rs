@@ -802,6 +802,7 @@ impl Pane {
             parent: self.parent(),
             children: Vec::new(),
             manager: self.is_manager(),
+            tab: None,
         }
     }
 
@@ -3362,6 +3363,7 @@ impl Server {
                     client.reply(&Reply::PluginOpened { plugin, opener, path, doc: None, error: Some("the plugin host is not running".into()) });
                 }
             }
+            Request::OpenTab(_) => {}
             Request::Shutdown => {
                 self.shutdown();
                 return false;
