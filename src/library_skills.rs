@@ -1,7 +1,8 @@
 //! The library's skills, offered to the agents: a link in the agent's skills folder to the library's copy.
 //!
 //! A skill is a folder, and the agents that read skills read them from a folder of their own (`~/.claude/skills`,
-//! `~/.codex/skills`, `~/.cursor/skills`, and pi's and omp's). One copy in the library, linked to from each, means
+//! `~/.codex/skills`, `~/.cursor/skills`, `~/.config/opencode/skills`, and pi's and omp's). One copy in the library,
+//! linked to from each, means
 //! an edit is made once. What is there that is not Cursio's is never touched: a folder the person put there, or a
 //! link that goes somewhere else, stays as it is and is said to be in the way. What is Cursio's is told by where
 //! the link goes (into the library, whose copy has a `.cursio-managed` file in it): `remove` takes away those
@@ -429,15 +430,22 @@ mod tests {
     #[test]
     fn an_agent_that_is_not_here_or_has_no_folder_of_skills_is_not_offered_any() {
         let (home, folders, library) = fixture("not-offered");
-        for agent in [Agent::Gemini, Agent::OpenCode] {
+        let plan = skills_plan(&library, Agent::Gemini, &folders, &names(&["pdf"]), false);
+        assert!(plan.steps.is_empty() && plan.note.as_deref().unwrap().contains("no skills for it"));
+        assert!(apply(&plan).iter().all(|line| !line.bad));
+        for agent in [Agent::OpenCode, Agent::Pi] {
             let plan = skills_plan(&library, agent, &folders, &names(&["pdf"]), false);
-            assert!(plan.steps.is_empty() && plan.note.as_deref().unwrap().contains("no skills for it"), "{agent:?}");
-            assert!(apply(&plan).iter().all(|line| !line.bad));
+            assert!(plan.note.as_deref().unwrap().contains("not here"), "{agent:?}");
         }
-        let plan = skills_plan(&library, Agent::Pi, &folders, &names(&["pdf"]), false);
-        assert!(plan.note.as_deref().unwrap().contains("not here"));
-        assert!(!folders.pi.exists(), "nothing was made for an agent that is not here");
-        // omp and pi are offered once they have a folder.
+        assert!(!folders.opencode.exists() && !folders.pi.exists(), "nothing was made for an agent that is not here");
+        // OpenCode, omp and pi are offered once they have a folder.
+        std::fs::create_dir_all(&folders.opencode).unwrap();
+        let opencode_plan = skills_plan(&library, Agent::OpenCode, &folders, &names(&["pdf"]), false);
+        assert!(opencode_plan.changes());
+        assert!(apply(&opencode_plan).iter().all(|line| !line.bad));
+        let opencode_link = folders.opencode.join("skills/pdf");
+        assert_eq!(std::fs::read_link(&opencode_link).unwrap(), library.skill_dir("pdf"));
+        assert!(opencode_link.join("SKILL.md").is_file());
         std::fs::create_dir_all(&folders.omp).unwrap();
         assert!(skills_plan(&library, Agent::Omp, &folders, &names(&["pdf"]), false).changes());
         let _ = std::fs::remove_dir_all(&home);
