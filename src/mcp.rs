@@ -4036,7 +4036,7 @@ mod tests {
             ) -> Result<crate::plugin_proto::ToolCallResult, String> {
                 let list = locked(&self.tools).clone();
                 let Some(found) = list.iter().find(|t| t.mcp_name == full_name) else {
-                    return Err(format!("plugin demo is not running"));
+                    return Err("plugin demo is not running".to_string());
                 };
                 if arguments.get("fail").and_then(Value::as_bool).unwrap_or(false) {
                     return Ok(crate::plugin_proto::ToolCallResult::text("something broke", true));
