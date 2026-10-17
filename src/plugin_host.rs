@@ -4017,10 +4017,12 @@ title = "Sync"
         let user_configs = Arc::new(Mutex::new(user_cfg));
 
         let budgets = Budgets {
-            call_timeout: Duration::from_millis(120),
-            pipe_timeout: Duration::from_millis(200),
-            backoff_first: Duration::from_millis(60),
-            backoff_second: Duration::from_millis(100),
+            // Wide enough that a loaded machine (a gate beside other builds, load of 100) still starts `sh` and answers in time: the
+            // test is about what the host does with an answer or a silence, not about how fast a shell starts.
+            call_timeout: Duration::from_millis(600),
+            pipe_timeout: Duration::from_millis(1000),
+            backoff_first: Duration::from_millis(100),
+            backoff_second: Duration::from_millis(150),
             failure_window: Duration::from_secs(10),
             max_failures: 3,
             kill_grace: Duration::from_millis(20),
@@ -4060,8 +4062,8 @@ title = "Sync"
             "cli"
         );
 
-        // Wait up to 400ms for `init` handshake and `env_dump.txt`.
-        for _ in 0..40 {
+        // Wait up to 3 s for `init` handshake and `env_dump.txt`.
+        for _ in 0..300 {
             if env_out.exists() {
                 break;
             }
@@ -4072,7 +4074,7 @@ title = "Sync"
         assert!(!dumped.contains("CURSIO_PANE="));
 
         // Wait for `init` response to be processed, then run `sync` command and send `agent_state` event.
-        std::thread::sleep(Duration::from_millis(40));
+        std::thread::sleep(Duration::from_millis(250));
         let cmd_res = host.run_command("demo", "sync", Some(1)).expect("command round-trip");
         assert!(cmd_res.ok);
         assert_eq!(cmd_res.message.as_deref(), Some("ran-sync"));
@@ -4087,7 +4089,7 @@ title = "Sync"
             activity: None,
         });
         let mut saw_chip = false;
-        for _ in 0..40 {
+        for _ in 0..300 {
             let list = host.list();
             let d = list.iter().find(|p| p.id == "demo").unwrap();
             if d.rail_chips.iter().any(|c| c.label == "working-now") {
@@ -4112,10 +4114,10 @@ title = "Sync"
             PluginStatus::NeedsApproval
         );
 
-        // Enable `stuck` plugin -> killed at its 120ms init budget and trips circuit breaker after 3 failures.
+        // Enable `stuck` plugin -> killed at its 600 ms init budget and trips circuit breaker after 3 failures.
         host.set_enabled("stuck", true, false, "cli").unwrap();
         let mut stuck_failed = false;
-        for _ in 0..60 {
+        for _ in 0..400 {
             let list = host.list();
             let s = list.iter().find(|p| p.id == "stuck").unwrap();
             if matches!(&s.status, PluginStatus::Failed(r) if r.contains("timed out")) && s.pid.is_none() {
