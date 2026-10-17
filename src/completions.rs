@@ -170,8 +170,8 @@ pub const VERBS: &[Verb] = &[
     ),
     verb(
         "manager",
-        "multi-agent worker roster, shared ask queue and team rig presets",
-        &["roster", "asks", "presets", "plan"],
+        "the team presets, and the seats of one",
+        &["presets", "plan"],
         &["--name", "--agent", "--cwd", "--json", "--help"],
         More::Nothing,
     ),

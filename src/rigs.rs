@@ -433,6 +433,13 @@ pub struct Ask {
     pub prompt: String,
 }
 
+/// How a seat is started: named for its rig and seat, with its program typed in, and as a child of `parent`, the pane that brings the
+/// rig up (`CURSIO_PANE`). When the person marked that pane as a manager, the seats are the panes of its family: its feed tells when
+/// each started, finished or asked, and the Board puts their cards under its card.
+fn seat_launch(plan: &Plan, cwd: Option<String>, parent: Option<u32>) -> Launch {
+    Launch { cwd, name: Some(plan.name.clone()), input: plan.run.as_ref().map(|run| format!("{run}\r")), parent_pane: parent, idem: None }
+}
+
 /// Starts the seats that are not up: a worktree when the seat has one, then the pane, named and started with its
 /// program typed in. What is said goes to `say`, what went wrong to `warn`, a line each. The seats that are up, the
 /// prompts still to be said (see `say_prompts`), and whether any seat failed.
@@ -489,16 +496,7 @@ pub fn bring_up(
             }
             (cwd, false) => cwd.clone(),
         };
-        let launched = control::launch(
-            line,
-            Launch {
-                cwd,
-                name: Some(plan.name.clone()),
-                input: plan.run.as_ref().map(|run| format!("{run}\r")),
-                parent_pane: crate::control::current_pane(),
-                idem: None,
-            },
-        );
+        let launched = control::launch(line, seat_launch(plan, cwd, control::current_pane()));
         match launched {
             Ok(pane) => {
                 say(format!("{:<24} pane {pane}{on}  {}", plan.name, plan.run.as_deref().unwrap_or("shell")));
@@ -627,6 +625,20 @@ mod tests {
         assert_eq!(plans[0].cwd.as_deref(), Some("/here"));
         let plans = plan(&bare, None, None);
         assert_eq!(plans[0].cwd, None);
+    }
+
+    #[test]
+    fn a_seat_is_started_as_a_child_of_the_pane_that_brings_the_rig_up_and_of_none_when_no_pane_does() {
+        let plans = plan(&rig(), Some("/here"), Some(Path::new("/home/me")));
+        // A manager's pane brings the rig up: its seats are its children, named and started as always.
+        let launch = seat_launch(&plans[0], Some("/work/builder".to_string()), Some(7));
+        assert_eq!(launch.parent_pane, Some(7));
+        assert_eq!((launch.name.as_deref(), launch.cwd.as_deref()), (Some("review/builder"), Some("/work/builder")));
+        assert_eq!(launch.input.as_deref(), Some("claude\r"));
+        assert_eq!(launch.idem, None);
+        // A seat with no program starts a shell; one brought up from no pane (a shell outside Cursio, a schedule) has no parent.
+        let shell = seat_launch(&plans[2], None, None);
+        assert_eq!((shell.parent_pane, shell.input), (None, None));
     }
 
     #[test]

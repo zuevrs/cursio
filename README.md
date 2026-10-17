@@ -119,7 +119,7 @@ completions of the whole command line where your shell looks.
 | `cursio library` | one library of prompts, skills and MCP servers for every agent |
 | `cursio sessions` | the sessions that agents had before, a project's or all of Codex's, newest first |
 | `cursio account` | named account profiles and quota status for Claude Code, Codex, Cursor Agent, OpenCode and omp |
-| `cursio manager` | multi-agent worker roster, shared ask queue and team rig presets |
+| `cursio manager` | the team presets (`presets`), and the seats of one (`plan NAME`; it starts nothing) |
 | `cursio rail` | what the rail's windows are as the system has them |
 | `cursio completions` | the completions of this whole command line for your shell, printed, or put where the shell looks |
 | `cursio report` | a file to read, and to send yourself if you want |

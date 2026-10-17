@@ -346,9 +346,9 @@ usage: cursio                 open the window
        cursio account [list|add|use|status|rotate|auto-rotate] [AGENT] [PROFILE] [--json]
                               named account profiles and quota status for coding
                               agents (cursio account --help)
-       cursio manager [roster|asks|presets|plan] [--name NAME] [--agent AGENT] [--cwd DIR] [--json]
-                              multi-agent worker roster, shared ask queue and
-                              team rig presets (cursio manager --help)
+       cursio manager [presets|plan] [--name NAME] [--agent AGENT] [--cwd DIR] [--json]
+                              the team presets, and the seats of one (nothing is
+                              started: cursio manager --help)
        cursio rail status [--json]
                               what the rail's windows are as the system has them
                               (Spaces, level, Dock icon), asked of the window that runs

@@ -640,60 +640,6 @@ impl Queue {
         self.entries.values().map(|entry| &entry.waiting).find(|waiting| waiting.id == *id)
     }
 
-    /// Answers the pending ask on `key` directly, returning the route and pick to deliver.
-    pub fn answer_pane(&mut self, key: &Key, by: Place, pick: Pick, now: Instant) -> Result<Taken, Refused> {
-        let Some(id) = self.entries.get(key).map(|entry| entry.waiting.id.clone()) else {
-            return Err(match self.answered.get(key) {
-                Some(done) => Refused::Already { by: done.by, label: done.label.clone() },
-                None => Refused::Gone,
-            });
-        };
-        self.answer(&id, by, pick, now)
-    }
-
-    /// Resolves a human or lead-agent choice (1-based option index, option label, `"skip"`, or free text)
-    /// against the pending ask on `key` and records the answer in the queue.
-    pub fn answer_choice(&mut self, key: &Key, by: Place, choice: &str, now: Instant) -> Result<Taken, Refused> {
-        let trimmed = choice.trim();
-        if trimmed.is_empty() {
-            return Err(Refused::NoWords);
-        }
-        let Some(waiting) = self.of_pane(key) else {
-            return Err(match self.answered.get(key) {
-                Some(done) => Refused::Already { by: done.by, label: done.label.clone() },
-                None => Refused::Gone,
-            });
-        };
-        let pick = if let Some(ix) = waiting
-            .options
-            .iter()
-            .position(|opt| opt.label.eq_ignore_ascii_case(trimmed))
-            .or_else(|| {
-                let lower = trimmed.to_ascii_lowercase();
-                let matches: Vec<usize> = waiting
-                    .options
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, opt)| opt.label.to_ascii_lowercase().starts_with(&lower))
-                    .map(|(ix, _)| ix)
-                    .collect();
-                (matches.len() == 1).then(|| matches[0])
-            })
-        {
-            Pick::Option(ix)
-        } else if let Ok(num) = trimmed.parse::<usize>() {
-            if num == 0 {
-                return Err(Refused::NoSuchOffer);
-            }
-            Pick::Option(num - 1)
-        } else if trimmed.eq_ignore_ascii_case("skip") || trimmed.eq_ignore_ascii_case("dismiss") {
-            Pick::Skip
-        } else {
-            Pick::Text(trimmed.to_string())
-        };
-        self.answer_pane(key, by, pick, now)
-    }
-
     /// Where an ask stands among all, and how many there are: "2 of 3".
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn place_of(&self, id: &Id) -> Option<(usize, usize)> {
