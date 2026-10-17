@@ -180,6 +180,7 @@ fn plan(dictation: bool, region: bool) -> Vec<Row> {
     more.push(Row::Item { title: "Drop Down From the Top", command: Command::ToggleDropdown });
     more.push(Row::Item { title: "Over Full-Screen Apps", command: Command::ToggleFullscreen });
     vec![
+        Row::Item { title: "Quick Entry\u{2026}", command: Command::QuickEntry },
         Row::Item { title: "Show Cursio", command: Command::Toggle },
         Row::Item { title: "New Tab", command: Command::NewTab },
         Row::Item { title: "Answer Agents", command: Command::Inbox },
@@ -446,6 +447,7 @@ mod tests {
         assert_eq!(
             titles(&all),
             [
+                "Quick Entry\u{2026}",
                 "Show Cursio",
                 "New Tab",
                 "Answer Agents",

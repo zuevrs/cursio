@@ -38,6 +38,96 @@ impl Workspace {
         out
     }
 
+    // ---- the quick-entry bar (`quick_entry_ui`): words sent without the window coming forward ------------------
+
+    /// What the folder of the tab in front is called, where a new chat from the quick-entry bar starts: the project it is in, else the
+    /// folder itself. None where the tab has no folder.
+    pub fn quick_project(&self, cx: &gpui_kit::App) -> Option<String> {
+        let folder = self.current_directory(cx)?;
+        let root = projects::find(&folder, crate::procinfo::home().as_deref()).map_or(folder, |found| found.root);
+        Some(projects::name_of(&root))
+    }
+
+    /// Says words to the agent of a pane and brings nothing forward. A conversation takes them as a message of its own (an agent at work
+    /// keeps it for its turn, as its own field does); a program in a terminal is typed into, unless its screen shows a menu: what is typed
+    /// over a menu would answer it. Why it was not sent comes back as one line, for whoever sent it to keep the words.
+    pub fn say_to_agent(&mut self, id: PaneId, text: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let text = text.trim();
+        let Some(pane) = self.panes.get(&id) else {
+            return Err("That agent is not there any more".to_string());
+        };
+        let terminal = pane.terminal.clone();
+        if let Some(log) = terminal.read(cx).chat() {
+            if log.over {
+                return Err("That chat has ended".to_string());
+            }
+            if !log.ready {
+                return Err("That chat is not ready for a message yet".to_string());
+            }
+            let input = crate::chat::Input::Say { text: text.to_string(), files: Vec::new() };
+            if crate::chat::too_long_to_say(&input) {
+                return Err("That is too long to send as one message".to_string());
+            }
+            if terminal.read(cx).send_chat(&input) {
+                return Ok(());
+            }
+            return Err(if terminal.read(cx).signing_in() {
+                "The agent is signing in: try again in a moment".to_string()
+            } else {
+                "Reconnecting: try again when it is back".to_string()
+            });
+        }
+        if crate::menu::find(&terminal.read(cx).screen_text_marked()).is_some() {
+            return Err("It is asking something on its screen: answer that first".to_string());
+        }
+        if text.contains('\n') && !self.keeps_pastes(id, cx) {
+            return Err("That program would run each line as a command: send one line".to_string());
+        }
+        self.reply_to(id, text, cx);
+        Ok(())
+    }
+
+    /// Opens a chat in the folder of the tab in front without bringing the window, and says `text` in it as soon as the agent is ready
+    /// (a minute is the most that is waited: the words are told in the chat then, and are not lost). The pane it is in comes back.
+    pub fn new_chat_saying(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<PaneId, String> {
+        let before = self.tabs.len();
+        self.new_chat(window, cx);
+        if self.tabs.len() == before {
+            return Err("No chat agent found: Settings, Agents says where to get one".to_string());
+        }
+        let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else {
+            return Err("The chat could not be opened".to_string());
+        };
+        let words = text.trim().to_string();
+        cx.spawn(async move |this, cx| {
+            for _ in 0..240 {
+                cx.background_executor().timer(Duration::from_millis(250)).await;
+                let Ok(ready) = this.update(cx, |this, cx| {
+                    this.panes.get(&id).map(|pane| pane.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over))
+                }) else {
+                    return;
+                };
+                match ready {
+                    None => return,
+                    Some(false) => continue,
+                    Some(true) => {
+                        let _ = this.update(cx, |this, cx| {
+                            if let Err(why) = this.say_to_agent(id, &words, cx) {
+                                this.say_for(id, format!("Not sent: {why}. Your words: {words}"), true, TROUBLED, cx);
+                            }
+                        });
+                        return;
+                    }
+                }
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.say_for(id, format!("The chat did not start in time. Your words: {words}"), true, TROUBLED, cx);
+            });
+        })
+        .detach();
+        Ok(id)
+    }
+
     /// Which agent something goes to when it is sent to "the agent".
     pub(super) fn who(&self, cx: &gpui_kit::App) -> (Who, Vec<Recipient>) {
         let choices = self.agent_choices(cx);

@@ -211,6 +211,8 @@ pub enum Command {
     DesignGallery,
     /// Copy the session identifier of the chat in the pane in front.
     CopySessionId,
+    /// The quick-entry bar over every window: words to an agent, an answer to what one asks, or a new chat, without Cursio coming forward.
+    QuickEntry,
 }
 
 impl Command {
@@ -245,6 +247,7 @@ impl Command {
         Command::PreviousPane,
         Command::NextAttention,
         Command::AnswerAgents,
+        Command::QuickEntry,
         Command::PointAtScreen,
         Command::EqualizePanes,
         Command::Find,
@@ -405,6 +408,7 @@ impl Command {
             Command::TogglePromptBar => "Toggle Prompt Bar",
             Command::DesignGallery => "Design Gallery",
             Command::CopySessionId => "Copy Session ID",
+            Command::QuickEntry => "Quick Entry",
         }
     }
 
@@ -501,6 +505,7 @@ impl Command {
             | Command::TogglePromptBar
             | Command::DesignGallery
             | Command::CopySessionId
+            | Command::QuickEntry
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -635,6 +640,7 @@ impl Command {
             Command::TogglePromptBar => "prompt bar input editor bottom shell agent mode mention file history warp",
             Command::DesignGallery => "design gallery calm tones sheet parts states look",
             Command::CopySessionId => "copy session id identifier clipboard resume chat conversation",
+            Command::QuickEntry => "quick entry bar ask agent reply answer send message new chat floating over every window spotlight field type",
         }
     }
 }
