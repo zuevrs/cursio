@@ -952,6 +952,73 @@ pub struct Server {
     /// What the panes that each pane started did lately (`manager::Ring`: the last 50), for every pane that started any, so that a
     /// pane that the person marks as a manager later has its past. In memory only; a pane's goes with it.
     feeds: Mutex<HashMap<u32, manager::Ring>>,
+    /// Supervised plugin host for this session server.
+    plugins: Mutex<Option<crate::plugin_host::Handle>>,
+    /// Last pane that received human input (`0` if none yet).
+    last_focused_pane: AtomicU32,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        if let Some(handle) = lock(&self.plugins).take() {
+            handle.shutdown();
+        }
+    }
+}
+
+struct ServerPluginBackend {
+    server: std::sync::Weak<Server>,
+}
+
+impl crate::plugin_host::HostBackend for ServerPluginBackend {
+    fn handle_call(
+        &self,
+        plugin_id: &str,
+        call: crate::plugin_proto::HostCall,
+    ) -> Result<serde_json::Value, (String, String)> {
+        let Some(server) = self.server.upgrade() else {
+            return Err((
+                crate::plugin_proto::ERR_REFUSED.to_string(),
+                "server is shutting down".to_string(),
+            ));
+        };
+        server.handle_plugin_call(plugin_id, call)
+    }
+
+    fn broadcast_plugins(&self, plugins: Vec<crate::plugin_proto::PluginSummary>) {
+        if let Some(server) = self.server.upgrade() {
+            server.tell_everyone(&Reply::Plugins { plugins });
+        }
+    }
+
+    fn broadcast_toast(&self, plugin: String, level: String, title: String, sub: Option<String>) {
+        if let Some(server) = self.server.upgrade() {
+            server.tell_everyone(&Reply::PluginToast {
+                plugin,
+                level,
+                title,
+                sub,
+            });
+        }
+    }
+
+    fn load_config(
+        &self,
+    ) -> (
+        std::collections::HashSet<String>,
+        std::collections::BTreeMap<String, crate::plugin_host::PluginUserConfig>,
+    ) {
+        let cfg = config::Config::load().0;
+        (cfg.enabled_plugins_set(), cfg.plugin_user_configs())
+    }
+
+    fn set_enabled_in_config(&self, id: &str, enabled: bool) -> Result<(), String> {
+        crate::config_edit::set_plugin_enabled(id, enabled).map(|_| ())
+    }
+
+    fn set_setting_in_config(&self, id: &str, key: &str, value: &serde_json::Value) -> Result<(), String> {
+        crate::config_edit::set_plugin_setting(id, key, value).map(|_| ())
+    }
 }
 
 impl Server {
@@ -984,7 +1051,346 @@ impl Server {
             held_inputs: Mutex::new(HashMap::new()),
             live_waits: Mutex::new(HashMap::new()),
             feeds: Mutex::new(HashMap::new()),
+            plugins: Mutex::new(None),
+            last_focused_pane: AtomicU32::new(0),
         })
+    }
+
+    /// Starts (or returns) the supervised plugin host for this server.
+    pub fn plugin_host(self: &Arc<Self>) -> crate::plugin_host::Handle {
+        let mut guard = lock(&self.plugins);
+        if let Some(ref handle) = *guard {
+            return handle.clone();
+        }
+        let handle = crate::plugin_host::start(crate::plugin_host::Setup {
+            plugins_dir: config::plugins_dir(),
+            data_dir: config::data_dir(),
+            sock_path: config::socket_path(),
+            machine: None,
+            safe_mode: crate::plugin_host::is_safe_mode(),
+            budgets: crate::plugin_host::Budgets::default(),
+            backend: Box::new(ServerPluginBackend {
+                server: Arc::downgrade(self),
+            }),
+        });
+        *guard = Some(handle.clone());
+        handle
+    }
+
+    /// Sends a server event to the plugin host if it has been started.
+    fn notify_plugin_event(&self, event: crate::plugin_proto::PluginEvent) {
+        let handle = lock(&self.plugins).clone();
+        if let Some(h) = handle {
+            h.notify_event(event);
+        }
+    }
+
+    /// Executes a reverse RPC call from a plugin against this server.
+    fn handle_plugin_call(
+        self: &Arc<Self>,
+        _plugin_id: &str,
+        call: crate::plugin_proto::HostCall,
+    ) -> Result<serde_json::Value, (String, String)> {
+        use crate::plugin_proto::{
+            ERR_BAD_PARAMS, ERR_BUSY_TYPING, ERR_CAP_REACHED, ERR_REFUSED, ERR_TIMEOUT, HostCall,
+        };
+        match call {
+            HostCall::HostInfo => Err((ERR_REFUSED.into(), "handled by engine".into())),
+            HostCall::KvGet { .. } | HostCall::KvSet { .. } | HostCall::KvDelete { .. } | HostCall::SettingsGet => {
+                Err((ERR_REFUSED.into(), "handled by engine".into()))
+            }
+            HostCall::PanesList => {
+                let panes: Vec<serde_json::Value> = self
+                    .infos()
+                    .into_iter()
+                    .map(|p| {
+                        serde_json::json!({
+                            "id": p.id,
+                            "pid": p.pid,
+                            "name": p.name,
+                            "process": p.process,
+                            "cwd": p.cwd,
+                            "title": p.title,
+                            "exited": p.exited,
+                            "state": p.status.as_ref().map(|s| s.state.word()),
+                            "parent": p.parent,
+                            "children": p.children,
+                        })
+                    })
+                    .collect();
+                Ok(serde_json::json!({ "panes": panes }))
+            }
+            HostCall::PanesFocused => {
+                let last = self.last_focused_pane.load(Ordering::Relaxed);
+                let focused = if last != 0 && self.pane(last).is_some() {
+                    Some(last)
+                } else {
+                    self.infos().into_iter().find(|p| p.exited.is_none()).map(|p| p.id)
+                };
+                Ok(serde_json::json!({ "pane": focused }))
+            }
+            HostCall::PanesRead { pane, lines } => match self.read(pane, lines.unwrap_or(0), false) {
+                Ok(text) => Ok(serde_json::json!({ "pane": pane, "text": text })),
+                Err(msg) => Err((ERR_BAD_PARAMS.into(), msg)),
+            },
+            HostCall::PanesSend { pane, text, enter } => {
+                if let Err(msg) = self.gate_plugin_input(pane, false) {
+                    return Err((ERR_BUSY_TYPING.into(), msg));
+                }
+                let (tx, rx) = mpsc::channel();
+                self.say(pane, &text, enter, move |res| {
+                    let _ = tx.send(res);
+                });
+                match rx.recv_timeout(Duration::from_secs(2)) {
+                    Ok(Ok(())) => Ok(serde_json::json!({ "ok": true })),
+                    Ok(Err(msg)) => Err((ERR_BAD_PARAMS.into(), msg)),
+                    Err(_) => Err((ERR_TIMEOUT.into(), "send timed out".into())),
+                }
+            }
+            HostCall::PanesKeys { pane, keys } => {
+                if let Some(unknown) = keys.iter().find(|key| control::key_bytes(key, false).is_none()) {
+                    return Err((ERR_BAD_PARAMS.into(), format!("{unknown} is not a key")));
+                }
+                if let Err(msg) = self.gate_plugin_input(pane, false) {
+                    return Err((ERR_BUSY_TYPING.into(), msg));
+                }
+                let (tx, rx) = mpsc::channel();
+                self.press(pane, keys, move |res| {
+                    let _ = tx.send(res);
+                });
+                match rx.recv_timeout(Duration::from_secs(2)) {
+                    Ok(Ok(())) => Ok(serde_json::json!({ "ok": true })),
+                    Ok(Err(msg)) => Err((ERR_BAD_PARAMS.into(), msg)),
+                    Err(_) => Err((ERR_TIMEOUT.into(), "keys timed out".into())),
+                }
+            }
+            HostCall::PanesSpawn {
+                name,
+                cwd,
+                command,
+                parent,
+                idem,
+            } => {
+                let cfg = config::Config::load().0;
+                if !cfg.orchestration.enabled {
+                    return Err((
+                        ERR_CAP_REACHED.into(),
+                        "refused: subagent orchestration is disabled".into(),
+                    ));
+                }
+                let input = command.map(|c| if c.ends_with('\n') { c } else { format!("{c}\n") });
+                match self.launch(wire::Launch {
+                    cwd,
+                    input,
+                    name,
+                    idem,
+                    parent_pane: parent,
+                }) {
+                    Ok(pane) => Ok(serde_json::json!({ "pane": pane })),
+                    Err(msg) => {
+                        let code = if msg.contains("refused:") || msg.contains("orchestration") {
+                            ERR_CAP_REACHED
+                        } else {
+                            ERR_REFUSED
+                        };
+                        Err((code.into(), msg))
+                    }
+                }
+            }
+            HostCall::PanesClose { pane, subtree } => {
+                let closed = if subtree {
+                    self.close_subtree(pane)
+                } else if self.close_one(pane) {
+                    vec![pane]
+                } else {
+                    Vec::new()
+                };
+                for gone in &closed {
+                    self.tell_everyone(&Reply::Gone { pane: *gone });
+                }
+                Ok(serde_json::json!({ "closed": closed }))
+            }
+            HostCall::AgentsStart {
+                name,
+                cwd,
+                command,
+                prompt,
+                parent,
+                idem,
+            } => {
+                let cfg = config::Config::load().0;
+                if !cfg.orchestration.enabled {
+                    return Err((
+                        ERR_CAP_REACHED.into(),
+                        "refused: subagent orchestration is disabled".into(),
+                    ));
+                }
+                let line = match prompt.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+                    Some(p) => {
+                        let escaped = p.replace('\'', "'\\''");
+                        format!("{command} '{escaped}'\n")
+                    }
+                    None => format!("{command}\n"),
+                };
+                match self.launch(wire::Launch {
+                    cwd,
+                    input: Some(line),
+                    name,
+                    idem,
+                    parent_pane: parent,
+                }) {
+                    Ok(pane) => Ok(serde_json::json!({ "pane": pane })),
+                    Err(msg) => {
+                        let code = if msg.contains("refused:") || msg.contains("orchestration") {
+                            ERR_CAP_REACHED
+                        } else {
+                            ERR_REFUSED
+                        };
+                        Err((code.into(), msg))
+                    }
+                }
+            }
+            HostCall::AgentsPrompt { pane, text } => {
+                if let Err(msg) = self.gate_plugin_input(pane, false) {
+                    return Err((ERR_BUSY_TYPING.into(), msg));
+                }
+                let (tx, rx) = mpsc::channel();
+                self.say(pane, &text, true, move |res| {
+                    let _ = tx.send(res);
+                });
+                match rx.recv_timeout(Duration::from_secs(2)) {
+                    Ok(Ok(())) => Ok(serde_json::json!({ "ok": true })),
+                    Ok(Err(msg)) => Err((ERR_BAD_PARAMS.into(), msg)),
+                    Err(_) => Err((ERR_TIMEOUT.into(), "prompt timed out".into())),
+                }
+            }
+            HostCall::AgentsWait {
+                panes,
+                states,
+                any,
+                timeout_ms,
+            } => {
+                if panes.is_empty() {
+                    return Err((ERR_BAD_PARAMS.into(), "panes cannot be empty".into()));
+                }
+                let wait_limit = Duration::from_millis(timeout_ms.unwrap_or(0).min(2000));
+                let start = Instant::now();
+                loop {
+                    let mut snapshots = Vec::with_capacity(panes.len());
+                    let mut matched_count = 0usize;
+                    for &pane in &panes {
+                        let Some(p) = self.pane(pane) else {
+                            return Err((ERR_BAD_PARAMS.into(), format!("no such pane {pane}")));
+                        };
+                        let (state_word, msg, exited) = {
+                            let inner = lock(&p.inner);
+                            let st = inner
+                                .status
+                                .as_ref()
+                                .map(|s| s.state.word().to_string())
+                                .or_else(|| inner.exited.map(|_| "exited".to_string()))
+                                .unwrap_or_else(|| "idle".to_string());
+                            let m = inner.status.as_ref().and_then(|s| s.message.clone());
+                            (st, m, inner.exited)
+                        };
+                        let m = if states.is_empty() {
+                            matches!(state_word.as_str(), "waiting" | "done" | "error" | "exited")
+                        } else {
+                            states.iter().any(|w| w.eq_ignore_ascii_case(&state_word))
+                        };
+                        if m {
+                            matched_count += 1;
+                        }
+                        snapshots.push(serde_json::json!({
+                            "pane": pane,
+                            "state": state_word,
+                            "message": msg,
+                            "exited": exited,
+                        }));
+                    }
+                    let done = if any {
+                        matched_count > 0
+                    } else {
+                        matched_count == panes.len()
+                    };
+                    if done || start.elapsed() >= wait_limit {
+                        if !done && !states.is_empty() && timeout_ms.unwrap_or(0) > 0 {
+                            return Err((ERR_TIMEOUT.into(), "agents.wait timed out".into()));
+                        }
+                        return Ok(serde_json::json!({
+                            "panes": snapshots,
+                            "pane": snapshots.first().and_then(|v| v.get("pane")).cloned(),
+                            "state": snapshots.first().and_then(|v| v.get("state")).cloned(),
+                        }));
+                    }
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+            }
+            HostCall::AgentsAnswer { pane, option, label } => {
+                if let Err(msg) = self.gate_plugin_input(pane, true) {
+                    return Err((ERR_BUSY_TYPING.into(), msg));
+                }
+                let response = option.or(label).unwrap_or_default();
+                let (tx, rx) = mpsc::channel();
+                self.say(pane, &response, true, move |res| {
+                    let _ = tx.send(res);
+                });
+                match rx.recv_timeout(Duration::from_secs(2)) {
+                    Ok(Ok(())) => Ok(serde_json::json!({ "ok": true, "chosen": response })),
+                    Ok(Err(msg)) => Err((ERR_BAD_PARAMS.into(), msg)),
+                    Err(_) => Err((ERR_TIMEOUT.into(), "answer timed out".into())),
+                }
+            }
+            HostCall::AgentsRoster => {
+                let cfg = config::Config::load().0;
+                let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
+                let mut agents = Vec::new();
+                for p in panes {
+                    let inner = lock(&p.inner);
+                    if p.is_agent(&inner, &cfg) {
+                        agents.push(serde_json::json!({
+                            "pane": p.id,
+                            "name": inner.name,
+                            "process": inner.process,
+                            "cwd": inner.cwd,
+                            "state": inner.status.as_ref().map(|s| s.state.word()),
+                            "message": inner.status.as_ref().and_then(|s| s.message.clone()),
+                            "parent": p.parent_pane,
+                        }));
+                    }
+                }
+                agents.sort_by_key(|v| v["pane"].as_u64().unwrap_or(0));
+                Ok(serde_json::json!({ "agents": agents }))
+            }
+            HostCall::AgentsExplain { pane } => match self.explain(Some(pane)) {
+                Ok(items) => Ok(serde_json::json!({ "explained": items })),
+                Err(msg) => Err((ERR_BAD_PARAMS.into(), msg)),
+            },
+            _ => Err((ERR_REFUSED.into(), "handled by engine".into())),
+        }
+    }
+
+    /// Evaluates the server's typing guard for a plugin call (`InputCaller::Agent`, never held).
+    fn gate_plugin_input(&self, target_id: u32, allow_waiting: bool) -> Result<(), String> {
+        let Some(target) = self.pane(target_id) else {
+            return Err("no such pane".to_string());
+        };
+        let now = Instant::now();
+        let (mut state, human_typed_recently) = {
+            let inner = lock(&target.inner);
+            let recent = inner
+                .last_human_key_at
+                .is_some_and(|at| now.saturating_duration_since(at) < HUMAN_TYPING_COOLDOWN);
+            (target.target_input_state(&inner), recent)
+        };
+        if allow_waiting && state == TargetInputState::WaitingForPerson {
+            state = TargetInputState::Idle;
+        }
+        match decide_input(InputCaller::Agent, state, human_typed_recently, false, false) {
+            InputDecision::Send => Ok(()),
+            InputDecision::HoldUntilIdle => Err("refused: target pane is busy".to_string()),
+            InputDecision::Refuse(msg) => Err(msg),
+        }
     }
 
     /// Registers or clears a live `cursio wait` call from `caller_pane` on `targets` for `client_id`.
@@ -1226,6 +1632,18 @@ impl Server {
             .name(format!("pane {} waits", spec.pane))
             .spawn(move || wait_pane(feeding, waiting, spawned.child))
             .map_err(|e| e.to_string())?;
+        let (pane_name, pane_proc) = {
+            let inner = lock(&pane.inner);
+            (inner.name.clone(), inner.process.clone())
+        };
+        self.notify_plugin_event(crate::plugin_proto::PluginEvent::PaneStarted {
+            pane: spec.pane,
+            ts: crate::plugin_host::now_ms(),
+            name: pane_name,
+            cwd: spec.cwd.clone(),
+            process: pane_proc,
+            parent: parent_pane,
+        });
         Ok(())
     }
 
@@ -1423,6 +1841,17 @@ impl Server {
         let reply = pane.info_reply(inner);
         inner.broadcast_reply(&reply);
         if !repeat {
+            if let Some(ref status) = inner.status {
+                self.notify_plugin_event(crate::plugin_proto::PluginEvent::AgentState {
+                    pane: pane.id,
+                    ts: crate::plugin_host::now_ms(),
+                    state: status.state.word().to_string(),
+                    agent: status.agent.clone(),
+                    message: status.message.clone(),
+                    task: status.task.clone(),
+                    activity: status.activity.clone(),
+                });
+            }
             self.propagate_to_parent(pane, inner);
             if pane.chat.is_none() {
                 self.flush_parent_inbox_locked(pane, inner, Instant::now());
@@ -1717,6 +2146,13 @@ impl Server {
             }
         }
         if matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error) {
+            self.notify_plugin_event(crate::plugin_proto::PluginEvent::SubagentWake {
+                pane: wake.parent_pane,
+                child: wake.child_pane,
+                ts: crate::plugin_host::now_ms(),
+                wake_kind: wake.state.word().to_string(),
+                summary: wake.message.clone().or_else(|| wake.ask.clone()).unwrap_or_default(),
+            });
             self.tell_everyone(&Reply::SubagentWake(wake));
         }
     }
@@ -2088,6 +2524,9 @@ impl Server {
 
     /// Ends every program and, for the standalone server, the process.
     fn shutdown(&self) {
+        if let Some(handle) = lock(&self.plugins).take() {
+            handle.shutdown();
+        }
         if self.standalone {
             let _ = self.flush_all_atomic(&config::data_dir());
         }
@@ -2702,6 +3141,43 @@ impl Server {
                     }
                 }
             }
+            Request::PluginList => {
+                let plugins = self.plugin_host().list();
+                client.reply(&Reply::Plugins { plugins });
+            }
+            Request::PluginSetEnabled { id, enabled, from_pane } => {
+                let via = if self.standalone { "cli" } else { "gui" };
+                match self.plugin_host().set_enabled(&id, enabled, from_pane, via) {
+                    Ok(plugins) => client.reply(&Reply::Plugins { plugins }),
+                    Err(message) => client.reply(&Reply::Error { pane: None, message }),
+                };
+            }
+            Request::PluginReload { id } => {
+                match self.plugin_host().reload(&id) {
+                    Ok(plugins) => client.reply(&Reply::Plugins { plugins }),
+                    Err(message) => client.reply(&Reply::Error { pane: None, message }),
+                };
+            }
+            Request::PluginRunCommand { id, command, pane } => {
+                match self.plugin_host().run_command(&id, &command, pane) {
+                    Ok(res) => {
+                        let text = res.message.unwrap_or_default();
+                        client.reply(&Reply::Text {
+                            pane: pane.unwrap_or(0),
+                            text,
+                        });
+                    }
+                    Err(message) => {
+                        client.reply(&Reply::Error { pane, message });
+                    }
+                }
+            }
+            Request::PluginSetting { id, key, value } => {
+                match self.plugin_host().set_setting(&id, &key, value) {
+                    Ok(plugins) => client.reply(&Reply::Plugins { plugins }),
+                    Err(message) => client.reply(&Reply::Error { pane: None, message }),
+                };
+            }
             Request::Shutdown => {
                 self.shutdown();
                 return false;
@@ -2780,6 +3256,8 @@ impl Server {
             if !list.is_empty() {
                 client.reply(&Reply::Elsewhere(list));
             }
+            let plugins = self.plugin_host().list();
+            client.reply(&Reply::Plugins { plugins });
         }
 
         while client.alive.load(Ordering::Acquire) {
@@ -2790,6 +3268,7 @@ impl Server {
                     }
                 }
                 Ok(Incoming::Input { pane, data }) => {
+                    self.last_focused_pane.store(pane, Ordering::Relaxed);
                     if let Some(pane) = self.pane(pane) {
                         lock(&pane.inner).last_human_key_at = Some(Instant::now());
                         // The screen is looked at before the keys reach the program, not
@@ -3063,12 +3542,43 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
         };
         osc::advance(&mut inner.parser, &mut inner.term, &mut inner.taps, Some(&inner.events), bytes);
         answer(&server, &pane, inner);
+        let started_cmds = std::mem::take(&mut inner.taps.started);
+        let finished_cmds = std::mem::take(&mut inner.taps.finished);
+        let cwd_event = if let Some(ref dir) = inner.taps.cwd
+            && inner.cwd.as_deref() != Some(dir.as_str())
+        {
+            inner.cwd = Some(dir.clone());
+            Some(dir.clone())
+        } else {
+            None
+        };
         // The scrollback on disk is out of date now; it is written when the program is quiet (see `save_panes`).
         inner.printed = Instant::now();
         inner.unsaved = true;
         server.hear_output(&pane, inner, bytes);
         if !inner.subscribers.is_empty() {
             inner.broadcast(Arc::new(wire::output(pane.id, bytes)));
+        }
+        drop(guard);
+        let ts = crate::plugin_host::now_ms();
+        for _ in 0..started_cmds {
+            server.notify_plugin_event(crate::plugin_proto::PluginEvent::CommandStarted { pane: pane.id, ts });
+        }
+        for fin in finished_cmds {
+            let dur = fin.started.map(|s| fin.ended.saturating_sub(s));
+            server.notify_plugin_event(crate::plugin_proto::PluginEvent::CommandFinished {
+                pane: pane.id,
+                ts,
+                exit: fin.exit,
+                duration_ms: dur,
+            });
+        }
+        if let Some(dir) = cwd_event {
+            server.notify_plugin_event(crate::plugin_proto::PluginEvent::CwdChanged {
+                pane: pane.id,
+                ts,
+                cwd: dir,
+            });
         }
     }
     pane.drained.store(true, Ordering::Release);
@@ -3114,7 +3624,7 @@ fn write_pane(mut file: File, input: Receiver<Vec<u8>>) {
 }
 
 /// Notices when the shell has ended and tells the windows, after the last of
-/// its output, and the feed of the pane that started it.
+/// its output, and the feed of the pane that started it, and the plugins that listen.
 fn wait_pane(server: Arc<Server>, pane: Arc<Pane>, mut child: Child) {
     let status = child.wait();
     let code = status.map(pty::exit_code).unwrap_or(-1);
@@ -3137,6 +3647,11 @@ fn wait_pane(server: Arc<Server>, pane: Arc<Pane>, mut child: Child) {
     if let Some(parent) = pane.parent() {
         server.note_feed(parent, pane.id, &called, FeedKind::Ended, None, None);
     }
+    server.notify_plugin_event(crate::plugin_proto::PluginEvent::PaneExited {
+        pane: pane.id,
+        ts: crate::plugin_host::now_ms(),
+        code,
+    });
 }
 
 fn say_bytes(text: &str, bracketed: bool) -> Vec<u8> {
@@ -3278,6 +3793,7 @@ fn watch_panes(server: Arc<Server>) {
             }
             let forgotten = at_the_prompt && inner.status.is_some();
             let ports_changed = found.as_ref().is_some_and(|ports| *ports != inner.ports);
+            let cwd_changed_to = (inner.cwd != cwd).then(|| cwd.clone()).flatten();
             if inner.process != process || inner.cwd != cwd || forgotten || ports_changed {
                 inner.process = process;
                 inner.cwd = cwd;
@@ -3294,6 +3810,13 @@ fn watch_panes(server: Arc<Server>) {
                 inner.broadcast_reply(&reply);
             }
             drop(inner);
+            if let Some(dir) = cwd_changed_to {
+                server.notify_plugin_event(crate::plugin_proto::PluginEvent::CwdChanged {
+                    pane: pane.id,
+                    ts: crate::plugin_host::now_ms(),
+                    cwd: dir,
+                });
+            }
             server.flush_parent_inbox(pane.id, now);
         }
     }
@@ -3304,6 +3827,7 @@ fn watch_panes(server: Arc<Server>) {
 /// A server inside this process, for one window.
 pub fn embedded() -> UnixStream {
     let server = Server::new(false);
+    let _ = server.plugin_host();
     let (window, serving) = UnixStream::pair().expect("a socket pair");
     start_watching(&server);
     std::thread::Builder::new()
@@ -3383,6 +3907,7 @@ pub fn run_daemon() -> std::io::Result<()> {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
 
     let server = Server::new(true);
+    let _ = server.plugin_host();
     install_shutdown_signals(&server);
     start_watching(&server);
     start_saving(&server);
@@ -3610,6 +4135,14 @@ fn answers(request: &Request, reply: &Reply) -> bool {
             | (Request::Launch(_), Reply::Launched { .. })
             | (Request::Read { .. }, Reply::Text { .. })
             | (Request::RunSchedule { .. }, Reply::Text { .. })
+            | (Request::PluginRunCommand { .. }, Reply::Text { .. })
+            | (
+                Request::PluginList
+                    | Request::PluginSetEnabled { .. }
+                    | Request::PluginReload { .. }
+                    | Request::PluginSetting { .. },
+                Reply::Plugins { .. },
+            )
             | (Request::Runs { .. }, Reply::Runs(_))
             | (Request::Tmux(_), Reply::TmuxAttached { .. })
             | (Request::TmuxSessions { .. }, Reply::TmuxSessions(_))
