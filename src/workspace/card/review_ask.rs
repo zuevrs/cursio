@@ -13,6 +13,11 @@ use crate::workspace::ship::Row;
 /// The most files the request names: the others are counted, not named.
 const MOST_NAMED: usize = 40;
 
+/// The width of the menu of asks and of what a line of it holds (the menu's own padding is taken off): a line is as wide as that and
+/// no more, so that its words are cut with an ellipsis and the menu stays inside the window; the tooltip has the whole of them.
+const MENU_WIDTH: f32 = 340.0;
+const ROW_WIDTH: f32 = 316.0;
+
 /// One file of the request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Asked {
@@ -148,16 +153,19 @@ impl Workspace {
         if self.ask_lines_now().is_empty() {
             return None;
         }
-        let theme = self.theme;
+        let (theme, menu_open) = (self.theme, self.files.card.menu.is_some());
         Some(
             probe::named(
                 controls::icon_button("changes-ask", assets::BOT, theme)
-                    .tooltip(widgets::tip(
-                        "Ask the agent",
-                        Some("Each ask goes on the agent’s line: read it, add to it, then send"),
-                        None,
-                        theme,
-                    ))
+                    // A tooltip under the pointer would cover the first line of the menu that this button opens.
+                    .when(!menu_open, |button| {
+                        button.tooltip(widgets::tip(
+                            "Ask the agent",
+                            Some("Each ask goes on the agent’s line: read it, add to it, then send"),
+                            None,
+                            theme,
+                        ))
+                    })
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_ask_menu(event.position(), window, cx))),
                 || "changes-ask".to_string(),
             )
@@ -174,7 +182,7 @@ impl Workspace {
         }
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.min_w(px(300.0)).max_w(px(380.0));
+            menu = menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH));
             for line in lines {
                 let this = this.clone();
                 let (shown, name, text) = (line.clone(), line.name.clone(), line.text);
@@ -183,7 +191,7 @@ impl Workspace {
                         let name = name.clone();
                         let row = ask_row(&shown, theme).id(SharedString::from(shown.name.clone()));
                         let row = row.tooltip(widgets::tip_with("Goes on the agent’s line".to_string(), clipped(&shown.text), theme));
-                        probe::named(div().w_full().child(row), move || name)
+                        probe::named(div().w(px(ROW_WIDTH)).child(row), move || name)
                     })
                     .on_click(move |_, window, cx| {
                         let text = text.clone();
@@ -258,7 +266,8 @@ fn clipped(text: &str) -> String {
 /// A line of that menu as it is drawn: what it says, and under it, dim, the beginning of what it puts on the line of the agent.
 fn ask_row(line: &AskLine, theme: Theme) -> gpui_kit::Div {
     div()
-        .w_full()
+        .w(px(ROW_WIDTH))
+        .overflow_hidden()
         .min_h(px(controls::MENU_ROW))
         .py(px(design::XS))
         .flex()
