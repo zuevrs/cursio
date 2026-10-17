@@ -437,6 +437,33 @@ impl Default for MenubarConfig {
     }
 }
 
+/// What a plain click on Cursio's icon in the menu bar opens. (A click with Option held shows or hides the window, and a right
+/// click, or Control and a click, is always the menu.)
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MenubarClick {
+    /// The quick-entry bar, as the icon of Claude opens its own: the menu comes with the right click.
+    #[default]
+    Bar,
+    /// The menu, as it was before the bar: both clicks open it, and the bar is a shortcut or a row of the menu away.
+    Menu,
+}
+
+/// The quick-entry bar: a field over every window that sends words to an agent without Cursio coming forward.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct QuickEntryConfig {
+    /// A key that opens the bar from anywhere (and closes it again): modifiers and a key joined by dashes, as for the window.
+    /// Empty is no key: the icon in the menu bar and the palette open it.
+    pub key: String,
+}
+
+impl Default for QuickEntryConfig {
+    fn default() -> Self {
+        QuickEntryConfig { key: "ctrl-alt-q".to_string() }
+    }
+}
+
 /// When Cursio speaks up through the system, while you are somewhere else.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
@@ -1323,6 +1350,11 @@ pub struct Config {
     pub default_chat_agent: Option<String>,
     /// Limits on subagent orchestration (`[orchestration]`).
     pub orchestration: OrchestrationConfig,
+    /// What a plain click on the icon in the menu bar opens: `bar` (the default: the quick-entry bar, and the menu on the right
+    /// click) or `menu` (both clicks open the menu).
+    pub menubar_click: MenubarClick,
+    /// The quick-entry bar's own settings.
+    pub quick_entry: QuickEntryConfig,
 }
 
 #[allow(clippy::derivable_impls)]
@@ -1376,6 +1408,8 @@ impl Default for Config {
             own_acp: Vec::new(),
             default_chat_agent: None,
             orchestration: OrchestrationConfig::default(),
+            menubar_click: MenubarClick::default(),
+            quick_entry: QuickEntryConfig::default(),
         }
     }
 }
@@ -1759,6 +1793,16 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # key = "ctrl-alt-p"
 # talk = true
 
+# The quick-entry bar: a line that opens over whatever you are doing, to type a prompt for an
+# agent, add files or a picture of the screen, and send it, without bringing Cursio forward.
+# The key opens it, and the same key or Esc puts it away; what you typed is kept until it is
+# sent. A plain click on the menu bar icon opens it too (menubar_click, below). Modifiers and a
+# key joined by dashes, as for the window. Empty is no key: the icon, the menu and the palette
+# still open it. Option and Space alone ("opt-space") is allowed here, if no other program
+# (Raycast, Spotlight, ChatGPT) has taken it.
+# [quick_entry]
+# key = "ctrl-alt-q"
+
 # What the agents used, in the panel of the sessions: tokens a day and in each
 # project, over the last week. In money too, if you give the prices (per million
 # tokens, for what a model is given new, what it writes, and what it reads again
@@ -1870,6 +1914,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the window, for example "ctrl-alt-n". Empty (the default) is no key: "Go to the Next
 # Agent That Waits for You" in the palette and in the menu bar does the same.
 # next_waiting = ""
+
+# What a plain click on the menu bar icon does. "bar" opens the quick-entry bar, a line to type a
+# prompt into from anywhere (see [quick_entry]); "menu" opens the menu, as it did before. A right
+# click, or a click with Control held, is the menu either way, and Option and click shows or hides
+# the window. While dictation listens, a plain click on the icon ends it (with "bar").
+# menubar_click = "bar"
 
 # The rail (the pill of agents at the edge of the screen) is on every Space, and beside
 # an app that has the whole screen. Whether it is shown over such an app is for macOS to
@@ -2665,6 +2715,42 @@ mod tests {
         let line: String = TEMPLATE.lines().filter(|line| line.starts_with("# next_waiting")).map(|line| format!("{}\n", &line[2..])).collect();
         assert_eq!(Config::parse(&line).unwrap().next_waiting, "");
         assert_eq!(line.lines().count(), 1);
+    }
+
+    #[test]
+    fn a_click_on_the_icon_opens_the_bar_unless_the_file_says_menu() {
+        assert_eq!(Config::default().menubar_click, MenubarClick::Bar);
+        assert_eq!(Config::parse("").unwrap().menubar_click, MenubarClick::Bar);
+        for (word, choice) in [("bar", MenubarClick::Bar), ("menu", MenubarClick::Menu)] {
+            assert_eq!(Config::parse(&format!("menubar_click = \"{word}\"")).unwrap().menubar_click, choice, "{word}");
+        }
+        assert!(Config::parse("menubar_click = \"both\"").is_err());
+        assert!(Config::parse("menubar_click = true").is_err());
+        // The template says it, at its default, in a line that is read apart from the tables before it.
+        let line: String =
+            TEMPLATE.lines().filter(|line| line.starts_with("# menubar_click")).map(|line| format!("{}\n", &line[2..])).collect();
+        assert_eq!(line.lines().count(), 1, "the template says it once");
+        assert_eq!(Config::parse(&line).unwrap().menubar_click, MenubarClick::Bar);
+    }
+
+    #[test]
+    fn the_quick_entry_key_is_ctrl_alt_q_until_the_file_says_another_or_none() {
+        assert_eq!(Config::default().quick_entry.key, "ctrl-alt-q");
+        assert_eq!(Config::parse("").unwrap().quick_entry.key, "ctrl-alt-q");
+        assert_eq!(Config::parse("[quick_entry]\nkey = \"cmd-shift-space\"").unwrap().quick_entry.key, "cmd-shift-space");
+        // Empty is no key, which is how it is turned off.
+        assert_eq!(Config::parse("[quick_entry]\nkey = \"\"").unwrap().quick_entry.key, "");
+        assert!(Config::parse("[quick_entry]\nkey = 5").is_err());
+        // The key is one the hotkey reader knows, and none of the other shortcuts has it.
+        let key = crate::hotkey::parse(&Config::default().quick_entry.key).unwrap();
+        let defaults = Config::default();
+        for other in [&defaults.hotkey.key, &defaults.voice.key, &defaults.rail.key, &defaults.region.key] {
+            assert_ne!(crate::hotkey::parse(other).unwrap(), key, "{other}");
+        }
+        // The template says it, in its table, at its default.
+        let config = Config::parse(TEMPLATE).unwrap();
+        assert_eq!(config.quick_entry, defaults.quick_entry);
+        assert!(TEMPLATE.lines().any(|line| line == "# [quick_entry]"), "the template has the table");
     }
 
     #[test]

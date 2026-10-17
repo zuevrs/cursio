@@ -131,6 +131,13 @@ pub fn next_waiting_key(down: bool) {
     }
 }
 
+/// The shortcut for the quick-entry bar went down, or came up.
+pub fn quick_entry_key(down: bool) {
+    if down {
+        send(Command::QuickEntry);
+    }
+}
+
 /// A rectangle on a screen, in the system's own coordinates for windows: the
 /// origin is the bottom left corner of the main screen, and y grows upwards.
 #[derive(Clone, Copy, Debug, PartialEq)]

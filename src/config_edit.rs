@@ -112,6 +112,8 @@ pub enum Shortcut {
     Region,
     /// Goes to the agent that has waited for the user longest.
     NextWaiting,
+    /// Opens the quick-entry bar.
+    QuickEntry,
 }
 
 /// What the settings window changes, one thing at a time, and what that is in
@@ -238,6 +240,8 @@ pub enum Pick {
     AgentLevels(u32),
     /// How many agents one agent may have started at once (`[orchestration] max_children`).
     AgentsEach(u32),
+    /// What a plain click on the icon in the menu bar opens (`menubar_click`).
+    MenubarClick(config::MenubarClick),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -344,8 +348,20 @@ impl Pick {
                     ],
                     (Shortcut::Region, None) => vec![set("region", "enabled", Setting::Bool(false))],
                     (Shortcut::NextWaiting, key) => vec![set("", "next_waiting", Setting::Text(key.clone().unwrap_or_default()))],
+                    (Shortcut::QuickEntry, key) => vec![set("quick_entry", "key", Setting::Text(key.clone().unwrap_or_default()))],
                 }
             }
+            Pick::MenubarClick(click) => one(
+                "",
+                "menubar_click",
+                Setting::Text(
+                    match click {
+                        config::MenubarClick::Bar => "bar",
+                        config::MenubarClick::Menu => "menu",
+                    }
+                    .to_string(),
+                ),
+            ),
             Pick::MenuBarIcon(on) => one("menubar", "icon", Setting::Bool(*on)),
             Pick::Dictation(on) => one("voice", "enabled", Setting::Bool(*on)),
             Pick::DictationMode(mode) => one(
@@ -1622,6 +1638,25 @@ mod tests {
         assert_eq!(Config::parse(&waiting).unwrap().font.size, 14.0, "{waiting}");
         let gone = apply(&waiting, &Pick::Shortcut(Shortcut::NextWaiting, None).changes()).unwrap();
         assert_eq!(Config::parse(&gone).unwrap().next_waiting, "", "{gone}");
+    }
+
+    #[test]
+    fn the_quick_entry_key_is_set_or_turned_off_in_its_own_table_and_the_icon_click_at_the_top() {
+        let on = apply("[font]\nsize = 14\n", &Pick::Shortcut(Shortcut::QuickEntry, Some("alt-space".into())).changes()).unwrap();
+        let config = Config::parse(&on).unwrap();
+        assert_eq!(config.quick_entry.key, "alt-space", "{on}");
+        assert_eq!(config.font.size, 14.0, "what was there stays:\n{on}");
+        // None is an empty key, which is how the file says that it is off (the default would otherwise come back).
+        let off = apply(&on, &Pick::Shortcut(Shortcut::QuickEntry, None).changes()).unwrap();
+        assert_eq!(Config::parse(&off).unwrap().quick_entry.key, "", "{off}");
+
+        let menu = apply(&on, &Pick::MenubarClick(config::MenubarClick::Menu).changes()).unwrap();
+        assert_eq!(Config::parse(&menu).unwrap().menubar_click, config::MenubarClick::Menu, "{menu}");
+        assert_eq!(Config::parse(&menu).unwrap().quick_entry.key, "alt-space", "{menu}");
+        let bar = apply(&menu, &Pick::MenubarClick(config::MenubarClick::Bar).changes()).unwrap();
+        assert_eq!(Config::parse(&bar).unwrap().menubar_click, config::MenubarClick::Bar, "{bar}");
+        // It is a key at the top of the file, not one of the table above it.
+        assert!(bar.lines().take_while(|line| !line.starts_with('[')).any(|line| line.starts_with("menubar_click")), "{bar}");
     }
 
     #[test]

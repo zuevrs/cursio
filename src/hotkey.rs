@@ -173,7 +173,10 @@ pub fn parse(spec: &str) -> Result<Hotkey, String> {
     let function_key = name.starts_with('f') && name.len() > 1 && name[1..].chars().all(|c| c.is_ascii_digit());
     // Shift alone only types capital letters, and alt alone special
     // characters: such a shortcut would take them from every program.
-    if modifiers & (CMD | CTRL) == 0 && !function_key {
+    // Option and Space is the one that launchers have always had (what it types is a space that does not break
+    // the line), and it is let through: no other key with option alone is.
+    let launcher = name == "space" && modifiers == ALT;
+    if modifiers & (CMD | CTRL) == 0 && !function_key && !launcher {
         return Err(format!(
             "`{spec}` would take ordinary typing from every program; add ctrl or cmd"
         ));
@@ -301,7 +304,12 @@ pub enum Slot {
     Region = 4,
     /// The agent that has waited for the user longest.
     NextWaiting = 5,
+    /// The quick-entry bar.
+    QuickEntry = 6,
 }
+
+/// Every slot, in the order of their numbers: what a registration list and a test can walk through.
+pub const SLOTS: [Slot; 6] = [Slot::Window, Slot::Voice, Slot::Rail, Slot::Region, Slot::NextWaiting, Slot::QuickEntry];
 
 /// The system's own way to listen for a key everywhere. It needs no
 /// permission: the system tells us only about these combinations.
@@ -373,7 +381,7 @@ mod carbon {
     type Callback = fn(bool);
     /// What to call for each slot: with `true` when its key goes down, and
     /// with `false` when it comes up.
-    static CALLBACKS: Mutex<[Option<Callback>; 6]> = Mutex::new([None; 6]);
+    static CALLBACKS: Mutex<[Option<Callback>; super::SLOTS.len() + 1]> = Mutex::new([None; super::SLOTS.len() + 1]);
 
     extern "C" fn pressed(_next: *mut c_void, event: *mut c_void, _user: *mut c_void) -> i32 {
         let mut id = EventHotKeyId { signature: 0, id: 0 };
@@ -575,9 +583,30 @@ mod tests {
         // The example the config file gives for it.
         assert_eq!(parse("ctrl-alt-n"), Ok(Hotkey { code: 0x2D, modifiers: CTRL | ALT }));
         // The system tells the keys apart by these numbers: none is used twice, and the callbacks have room for all.
-        let slots = [Slot::Window, Slot::Voice, Slot::Rail, Slot::Region, Slot::NextWaiting];
-        let numbers: Vec<usize> = slots.iter().map(|slot| *slot as usize).collect();
-        assert_eq!(numbers, [1, 2, 3, 4, 5]);
+        let numbers: Vec<usize> = SLOTS.iter().map(|slot| *slot as usize).collect();
+        assert_eq!(numbers, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(Slot::QuickEntry as usize, 6, "the quick-entry bar's key is the last of the slots");
+    }
+
+    #[test]
+    fn the_quick_entry_key_is_ctrl_alt_q_and_no_other_shortcut_of_the_defaults_has_it() {
+        let key = parse(&crate::config::Config::default().quick_entry.key).unwrap();
+        assert_eq!(key, Hotkey { code: 0x0C, modifiers: CTRL | ALT });
+        assert_eq!(key.describe(), "⌃⌥Q");
+        assert_eq!(key.menu_key(), Some('q'));
+    }
+
+    #[test]
+    fn option_and_space_alone_is_the_launchers_key_and_is_allowed_while_other_option_keys_still_are_not() {
+        assert_eq!(parse("opt-space"), Ok(Hotkey { code: 0x31, modifiers: ALT }));
+        assert_eq!(spec_for("space", false, true, false, false), Ok("alt-space".to_string()));
+        assert_eq!(parse("opt-space").unwrap().describe(), "⌥Space");
+        // What it takes from typing is a space that does not break the line: no other key with Option alone is let go.
+        assert!(parse("alt-w").is_err());
+        assert!(parse("alt-return").is_err());
+        assert!(parse("alt-shift-space").is_err());
+        assert!(parse("shift-space").is_err());
+        assert!(parse("space").is_err());
     }
 }
 
