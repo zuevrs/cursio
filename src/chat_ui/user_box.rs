@@ -312,7 +312,7 @@ mod tests {
         let (dark, light) = (Theme::from_scheme(schemes::default_for(Appearance::Dark)), Theme::from_scheme(schemes::default_for(Appearance::Light)));
         // To the digit, as far as the rounding of the middle grey goes (one level of a channel).
         let near = |got: Hsla, measured: u32| {
-            let (got, want) = (got.to_rgb(), gpui_kit::rgb(measured).to_rgb());
+            let (got, want) = (got.to_rgb(), gpui_kit::rgb(measured));
             [(got.r, want.r), (got.g, want.g), (got.b, want.b)].iter().all(|(a, b)| (a - b).abs() * 255.0 <= 1.01)
         };
         for (theme, measured) in [(&dark, [0x0f0f0f, 0x2b2b2b, 0x474747]), (&light, [0xbdbdbd, 0xd7d7d7, 0xf0f0f0])] {
