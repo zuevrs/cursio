@@ -1709,6 +1709,7 @@ mod tests {
             state,
             message: None,
             ask: ask.map(str::to_string),
+            report: None,
         };
         let mut store = SubagentAskStore::new();
         // Pane 12 was begun by pane 11, which pane 10 began: it asks, and the chat of pane 10 lists it.
