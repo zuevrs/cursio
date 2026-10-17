@@ -482,7 +482,7 @@ impl Workspace {
     /// moment more to answer; until then a quiet line says it was asked, and what comes of it is `preview_plugin_answer`. A file that is
     /// outside the project that the Files panel shows is not looked at, and nothing is asked.
     pub(in crate::workspace) fn preview_ask_plugin(&mut self, opener: &plugins::OpenerView, pane: Option<PaneId>, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.files.card.preview.as_ref().is_some_and(|preview| preview.path == path) {
+        if self.files.card.preview.as_ref().is_none_or(|preview| preview.path != path) {
             self.preview_open(path, window, cx);
         }
         let Some(preview) = self.files.card.preview.as_mut().filter(|preview| preview.path == path) else { return };
