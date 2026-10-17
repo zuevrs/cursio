@@ -225,12 +225,22 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// What the line under a head's name says of the panes it began: how many, and what of them wants the person. For a manager whose row
+    /// has its feed under it, how many only: the head of the feed says how they stand, and two counts in different words are one too many.
+    pub(super) fn started_words_of(&self, agent: &rail::Agent, kids: &[rail::Agent], cx: &gpui_kit::App) -> String {
+        if agent.key.0 == self.machine && !self.manager_feed(agent.key.1, cx).is_empty() {
+            return format!("{} started", kids.len());
+        }
+        let looks: Vec<rail::Look> = kids.iter().map(|kid| kid.look).collect();
+        family::started_words(&looks)
+    }
+
     /// The line under the name of an agent that began panes: a chevron, how many it started, and what of them wants the person. A click
     /// opens or folds them.
     fn started_line(&self, ix: usize, agent: &rail::Agent, kids: &[rail::Agent], folded: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let looks: Vec<rail::Look> = kids.iter().map(|kid| kid.look).collect();
-        let words = family::started_words(&looks);
+        let words = self.started_words_of(agent, kids, cx);
         let ink = if looks.contains(&rail::Look::Waiting) {
             theme.waiting
         } else if looks.contains(&rail::Look::Error) {

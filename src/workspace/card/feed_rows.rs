@@ -73,9 +73,10 @@ impl Workspace {
         let theme = self.theme;
         let pane = line.pane;
         let tone = crate::rail_ui::tone(family::feed_look(line.kind), &theme);
+        // What a pane that is gone once asked or failed is history: nothing in the colour of what wants the person.
         let words_ink = match line.kind {
-            crate::wire::FeedKind::Waiting => theme.waiting,
-            crate::wire::FeedKind::Failed => theme.danger,
+            crate::wire::FeedKind::Waiting if line.there => theme.waiting,
+            crate::wire::FeedKind::Failed if line.there => theme.danger,
             _ => theme.text_faint,
         };
         let name_ink = if line.there { theme.text } else { theme.text_faint };
@@ -117,7 +118,8 @@ impl Workspace {
             )
             .child(div().flex_1().min_w_0().truncate().text_color(words_ink).child(SharedString::from(line.words.clone())))
             .child(div().flex_none().text_color(theme.text_faint).child(SharedString::from(line.ago.clone())))
-            .children(open);
+            // A cell as wide as the button, empty for a pane that is gone: the how-long-ago of every line then ends at the same place.
+            .child(div().flex_none().w(px(controls::ICON_BUTTON_SMALL)).flex().justify_end().children(open));
         probe::named(row, move || format!("session-feed-line-{ix}-{at}")).into_any_element()
     }
 }

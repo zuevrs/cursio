@@ -11,8 +11,12 @@ use crate::manager::{Feed, Line};
 use crate::probe::forget_exact;
 use crate::wire::FeedKind;
 
-/// How tall the list is at most before it scrolls: six lines of it fit.
-const MOST_HEIGHT: f32 = 156.0;
+/// How tall a line is, whether it has its Open or not (the button is 22 pt: a line without it stood shorter and the list was uneven).
+const LINE: f32 = 22.0;
+/// How wide the cell of Open is (the button measured 42 pt at 11 pt type).
+const OPEN_WIDTH: f32 = 42.0;
+/// How tall the list is at most before it scrolls: six lines of it fit, a gap between them and the padding above and under.
+const MOST_HEIGHT: f32 = 6.0 * LINE + 5.0 * S1 + 2.0 * S2;
 
 /// What the chat keeps of the strip between frames.
 #[derive(Default)]
@@ -40,6 +44,10 @@ impl ChatView {
     /// row for each line it lists. Nothing when the strip is not drawn.
     pub fn feed_describe(&self, cx: &gpui_kit::App) -> Vec<String> {
         let feed = self.feed.source.as_ref().map(|source| source(cx)).unwrap_or_default();
+        // A question that the chat asks is the one card over the field: the strip gives way to it (see `calm` where the field is built).
+        if !feed.is_empty() && self.terminal.read(cx).chat().is_some_and(|log| log.asked().is_some()) {
+            return vec!["chat feed: put away while the chat asks".to_string()];
+        }
         let mut out = feed.describe("chat feed", feed.lines.len());
         if !out.is_empty() {
             out.insert(1, format!("chat feed list: {}", if !self.feed.shut && !feed.lines.is_empty() { "open" } else { "shut" }));
@@ -148,9 +156,10 @@ fn line_row(ix: usize, line: &Line, theme: Theme, view: &WeakEntity<ChatView>) -
     let pane = line.pane;
     let dim = dim(theme);
     let tone = crate::rail_ui::tone(family::feed_look(line.kind), &theme);
+    // What a pane that is gone once asked or failed is history: nothing in the colour of what wants the person.
     let words_ink = match line.kind {
-        FeedKind::Waiting => legible(theme.waiting, theme),
-        FeedKind::Failed => legible(theme.danger, theme),
+        FeedKind::Waiting if line.there => legible(theme.waiting, theme),
+        FeedKind::Failed if line.there => legible(theme.danger, theme),
         _ => dim,
     };
     let go = view.clone();
@@ -162,6 +171,7 @@ fn line_row(ix: usize, line: &Line, theme: Theme, view: &WeakEntity<ChatView>) -
     let row = div()
         .id(("chat-feed-row", ix))
         .w_full()
+        .h(px(LINE))
         .flex()
         .items_center()
         .gap(px(S2))
@@ -179,6 +189,7 @@ fn line_row(ix: usize, line: &Line, theme: Theme, view: &WeakEntity<ChatView>) -
         )
         .child(div().flex_1().min_w_0().truncate().text_color(words_ink).child(SharedString::from(line.words.clone())))
         .child(div().flex_none().text_color(dim).child(SharedString::from(line.ago.clone())))
-        .children(open);
+        // A cell as wide as Open, empty for a pane that is gone: the how-long-ago of every line then ends at the same place.
+        .child(div().flex_none().w(px(OPEN_WIDTH)).flex().justify_end().children(open));
     named(row, move || names(ix)[0].clone()).into_any_element()
 }
