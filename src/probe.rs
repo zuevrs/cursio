@@ -12,10 +12,13 @@ use std::collections::BTreeMap;
 #[cfg(feature = "offscreen")]
 use std::sync::Mutex;
 
-/// Where each named control was drawn last: x, y, width, height, opacity, dx, dy,
-/// in points from the top left of the window.
+/// Where a named control was drawn: x, y, width, height, opacity, dx, dy, in points from the top left of the window.
 #[cfg(feature = "offscreen")]
-static SEEN: Mutex<BTreeMap<String, (f32, f32, f32, f32, f32, f32, f32)>> = Mutex::new(BTreeMap::new());
+type Seen = (f32, f32, f32, f32, f32, f32, f32);
+
+/// Where each named control was drawn last.
+#[cfg(feature = "offscreen")]
+static SEEN: Mutex<BTreeMap<String, Seen>> = Mutex::new(BTreeMap::new());
 
 #[cfg(feature = "offscreen")]
 static MOTION_STACK: Mutex<Vec<(f32, f32, f32)>> = Mutex::new(Vec::new());

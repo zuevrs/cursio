@@ -5313,7 +5313,7 @@ fn chat_rows_overlap_never_draws_sticky_prompt_over_short_turns_or_inter_turn_no
             boxes = frames_of(window, cx);
         }
         // Collect vertical spans of all visible message boxes, answers, and sticky prompt card.
-        let mut rows: Vec<(&str, (f32, f32, f32, f32))> = boxes
+        let mut rows: Vec<_> = boxes
             .iter()
             .filter(|(name, b)| {
                 b.3 > 0.0

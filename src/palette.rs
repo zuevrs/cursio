@@ -3664,7 +3664,7 @@ mod tests {
         let mut counts = HashMap::new();
         assert_eq!(probe_name(&row.choice, &mut counts), "palette-thread-settings");
         assert!(counts.is_empty());
-        assert_eq!(rank(&[row.clone()], "thread set").len(), 1, "typing its words finds it");
+        assert_eq!(rank(std::slice::from_ref(&row), "thread set").len(), 1, "typing its words finds it");
         assert_eq!(rank(&[row], "thread zzz").len(), 0, "and typing others does not");
     }
 

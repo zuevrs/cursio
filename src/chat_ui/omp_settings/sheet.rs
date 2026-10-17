@@ -67,11 +67,15 @@ pub(in crate::chat_ui) enum SheetEvent {
     OpenTerminal,
 }
 
+/// Where the button of each menu was drawn, by the id of its setting: its left, its top and its bottom, in design points.
+type Places = Rc<RefCell<HashMap<String, (f32, f32, f32)>>>;
+
 /// What the sheet knows of the settings: it is reading them, it could not, or it has them.
+/// The settings are boxed: the model is far larger than the two other states.
 enum Load {
     Reading,
     Failed { title: String, why: String },
-    Ready(Model),
+    Ready(Box<Model>),
 }
 
 /// The thin field of a number or a text that is being edited: what is typed goes to omp on Enter, and Esc gives back what was there.
@@ -112,7 +116,7 @@ pub(in crate::chat_ui) struct Sheet {
     room: Rc<Cell<(f32, f32)>>,
     /// Where the button of each menu was drawn (its left, its top and its bottom, in design points), for the menu to open under it, or
     /// over it where the window has no room below.
-    places: Rc<RefCell<HashMap<String, (f32, f32, f32)>>>,
+    places: Places,
     reading: Option<Task<()>>,
     calling: Option<Task<()>>,
     _search_changes: Subscription,
@@ -195,7 +199,7 @@ impl Sheet {
             Ok(parsed) => {
                 // No row is the keyboard's until an arrow puts it there: a ring on the first one would say that something is chosen.
                 self.cursor = None;
-                Load::Ready(Model::new(parsed.settings))
+                Load::Ready(Box::new(Model::new(parsed.settings)))
             }
             Err(error) => {
                 let (title, why) = read_failed(&error, self.machine.as_deref());
@@ -324,7 +328,7 @@ impl Sheet {
                 if editing_here {
                     self.commit_edit(window, cx);
                 } else if searching_here {
-                    self.to_list(window, cx);
+                    self.go_down_to_rows(window, cx);
                 } else {
                     self.activate(window, cx);
                 }
@@ -394,7 +398,7 @@ impl Sheet {
     }
 
     /// Enter in the search: the keyboard goes down to the rows.
-    fn to_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn go_down_to_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         self.cursor = self.visible().first().cloned();
         self.scroll.scroll_to_item(self.lead());
