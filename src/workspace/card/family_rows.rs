@@ -1,0 +1,318 @@
+//! The Running list of the Sessions panel with its families in it: an agent that began other panes (`cursio agent start`) has them
+//! under its row, in a step and marked with a branch, and says how many it started and what of them wants the person; they fold away
+//! when every one of them is done. What stands where is `family::lines` (the same rule as the rail's: one level, a pane begun by a pane
+//! under the head stands under the head and says `via` its name); here is what the window gives it, what a row of a family shows, and
+//! the menu of such a row (open the pane that began this one, end this one and the panes it started).
+
+use super::*;
+
+/// How far in from the edge of the list a pane that another one began stands, and how large the branch is that marks it.
+const INDENT: f32 = 10.0;
+const BRANCH: f32 = 11.0;
+
+/// How a line of the Running list stands in its family.
+pub(super) enum Role {
+    /// It began none, and none that is listed began it.
+    Alone,
+    /// It began panes: all of them, whether they are listed or folded away.
+    Head { kids: Vec<rail::Agent>, folded: bool },
+    /// Begun by the pane `head` (or by one that stands under it: `via` is the name of that one).
+    Kid { head: rail::Key, via: Option<String> },
+}
+
+/// A line of the Running list: an agent, and how it stands in its family.
+pub(super) struct Line {
+    pub(super) agent: rail::Agent,
+    pub(super) role: Role,
+}
+
+/// What a click in the menu of a row of a family does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FamilyDo {
+    Open,
+    OpenParent,
+    End,
+}
+
+/// What a row of a pane that another began says under its name: what it asks when it asks (the question itself: that it needs the person
+/// is said at the end of the row), else what it does. What it is called already is not said twice.
+fn detail_of(title: &str, agent: &rail::Agent) -> Option<String> {
+    let telling = agent.say(|view| view.telling_line());
+    let (telling, message, task) = (telling.as_deref(), agent.message.as_deref(), agent.task.as_deref());
+    let candidates = if agent.look == rail::Look::Waiting { [message, telling, task] } else { [telling, message, task] };
+    let said = tabs::first_non_empty(candidates.map(|said| said.filter(|said| said.trim() != title)), "");
+    (!said.is_empty()).then_some(said)
+}
+
+impl Workspace {
+    /// Whether the pane of `agent` is in the project at `root`: its project is that one, or the folder its program works in is under it.
+    pub(super) fn agent_in_project(&self, agent: &rail::Agent, root: &Path, cx: &gpui_kit::App) -> bool {
+        self.panes.get(&agent.key.1).is_some_and(|pane| {
+            pane.project.as_ref().is_some_and(|found| projects::same_folder(&found.root, root))
+                || pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| projects::belongs_to(root, cwd))
+        })
+    }
+
+    /// What a pane is called in a row that names it: the name its tab was given (by the person, or by `agent start --name`), else
+    /// what the agent is.
+    fn family_name(&self, agent: &rail::Agent) -> String {
+        let named = self.tabs.iter().find(|tab| tab.root.leaves().contains(&agent.key.1)).and_then(|tab| tabs::non_empty(tab.name.as_deref()));
+        named.unwrap_or_else(|| agent.title()).to_string()
+    }
+
+    /// The agents that are at work in the project as lines of a list: what asks first and what failed next, as every list of agents
+    /// has them, with the panes that an agent began under it (see `family::lines`). Of two alike, the order of the tabs.
+    pub(super) fn running_lines(&self, root: &Path, cx: &gpui_kit::App) -> Vec<Line> {
+        let agents = self.agents(cx);
+        let panes: Vec<family::Pane> = agents
+            .iter()
+            .map(|agent| family::Pane {
+                parent: rail::parent_of(&agent.key).and_then(|parent| agents.iter().position(|other| other.key == parent)),
+                look: agent.look,
+                here: self.agent_in_project(agent, root, cx),
+                opened: self.files.card.family_open.get(&agent.key).copied(),
+            })
+            .collect();
+        family::lines(&panes)
+            .into_iter()
+            .map(|line| {
+                let role = match line.role {
+                    family::Role::Alone => Role::Alone,
+                    family::Role::Head { kids, folded } => Role::Head { kids: kids.into_iter().map(|at| agents[at].clone()).collect(), folded },
+                    family::Role::Kid { head, via } => {
+                        Role::Kid { head: agents[head].key.clone(), via: via.map(|at| self.family_name(&agents[at])) }
+                    }
+                };
+                Line { agent: agents[line.at].clone(), role }
+            })
+            .collect()
+    }
+
+    /// What a row of a family says under its name, the whole width of the row (under the state at its end too): what the head started
+    /// (which is also what folds and opens them), or, for a pane that another began, who began it when that is not the head and what it
+    /// does or asks. A row that is alone has none.
+    pub(super) fn running_second(&self, ix: usize, title: &str, line: &Line, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let theme = self.theme;
+        match &line.role {
+            Role::Alone => None,
+            Role::Head { kids, folded } => Some(self.started_line(ix, &line.agent, kids, *folded, cx)),
+            Role::Kid { via, .. } => family::kid_line(via.as_deref(), detail_of(title, &line.agent).as_deref()).map(|words| {
+                let ink = if line.agent.look == rail::Look::Waiting { theme.waiting } else { theme.text_faint };
+                div().w_full().min_w_0().truncate().text_size(px(10.5)).line_height(px(13.0)).text_color(ink).child(SharedString::from(words)).into_any_element()
+            }),
+        }
+    }
+
+    /// The cell of a row of a family: its words and the state at its end on the first line, and the second line under both.
+    pub(super) fn family_cell(&self, words: gpui_kit::AnyElement, slot: gpui_kit::Div, second: gpui_kit::AnyElement) -> gpui_kit::AnyElement {
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .child(div().w_full().h(px(18.0)).flex().items_center().gap(px(design::SM)).child(words).child(slot))
+            .child(second)
+            .into_any_element()
+    }
+
+    /// The line under the name of an agent that began panes: a chevron, how many it started, and what of them wants the person. A click
+    /// opens or folds them.
+    fn started_line(&self, ix: usize, agent: &rail::Agent, kids: &[rail::Agent], folded: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let looks: Vec<rail::Look> = kids.iter().map(|kid| kid.look).collect();
+        let words = family::started_words(&looks);
+        let ink = if looks.contains(&rail::Look::Waiting) {
+            theme.waiting
+        } else if looks.contains(&rail::Look::Error) {
+            theme.danger
+        } else {
+            theme.text_faint
+        };
+        let head = agent.key.clone();
+        let hint = if folded { "Show the panes it started." } else { "Fold the panes it started away." };
+        probe::named(
+            div()
+                .id(("session-family-toggle", ix))
+                .flex_none()
+                .max_w_full()
+                .flex()
+                .items_center()
+                .gap(px(3.0))
+                .cursor_pointer()
+                .text_size(px(10.5))
+                .line_height(px(13.0))
+                .text_color(ink)
+                .tooltip(widgets::tip_with(words.clone(), hint.to_string(), theme))
+                .child(glyph(if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, 10.0, ink))
+                .child(div().min_w_0().truncate().child(SharedString::from(words)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    // A folded list opens, an open one folds: and what the person chose stays, whatever the panes do after.
+                    this.files.card.family_open.insert(head.clone(), folded);
+                    cx.notify();
+                })),
+            move || format!("session-family-toggle-{ix}"),
+        )
+        .into_any_element()
+    }
+
+    /// What stands before the tile of a pane that another one began: the room it is moved in by, and the branch.
+    pub(super) fn kid_lead(&self) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        div()
+            .flex_none()
+            .ml(px(INDENT))
+            .w(px(BRANCH))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(glyph(assets::GIT_BRANCH, BRANCH, theme.text_faint))
+            .into_any_element()
+    }
+
+    /// What a row of a family can be asked at its end, over its state, while it is pointed at: a pane that was begun by another opens
+    /// (a click on the row does so too), and the menu of the row is under the three dots. The head keeps its pencil, which names its tab.
+    pub(super) fn family_actions(&self, ix: usize, line: &Line, rename: Option<gpui_kit::AnyElement>, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        let (theme, pane) = (self.theme, line.agent.key.1);
+        let mut actions: Vec<gpui_kit::AnyElement> = Vec::new();
+        match &line.role {
+            Role::Alone => return rename.into_iter().collect(),
+            Role::Kid { .. } => actions.push(
+                probe::named(
+                    controls::icon_button(("session-kid-open", ix), assets::OPEN, theme)
+                        .lifted()
+                        .tooltip(widgets::tip_for_icon("Open", None, theme))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.reveal(pane, window, cx);
+                        })),
+                    move || format!("session-kid-open-{ix}"),
+                )
+                .into_any_element(),
+            ),
+            Role::Head { .. } => actions.extend(rename),
+        }
+        actions.push(
+            probe::named(
+                controls::icon_button(("session-family-menu", ix), assets::MORE, theme)
+                    .lifted()
+                    .tooltip(widgets::tip_for_icon("More", None, theme))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_family_menu(pane, event.position(), window, cx);
+                    })),
+                move || format!("session-family-menu-{ix}"),
+            )
+            .into_any_element(),
+        );
+        actions
+    }
+
+    /// Opens the menu of a row of a family where it was asked for. The keyboard goes to it, to be given back when it is closed. It is
+    /// the menu of a session (`session_menu_layer` draws it, `close_session_menu` puts it away): there is one at a time.
+    pub(super) fn open_family_menu(&mut self, pane: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let (theme, this) = (self.theme, cx.entity().downgrade());
+        let begun_by = self.session.parent_pane(pane);
+        // The panes under it that the server ends with it: all that descend from it, not only the ones the list shows.
+        let started = self.session.subtree_panes(pane).len().saturating_sub(1);
+        let mut lines: Vec<(String, &'static str, FamilyDo)> = vec![("Open".to_string(), "open", FamilyDo::Open)];
+        if begun_by.is_some() {
+            lines.push(("Open parent".to_string(), "parent", FamilyDo::OpenParent));
+        }
+        lines.push((family::end_words(started), "end", FamilyDo::End));
+        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.min_w(px(216.0));
+            for (label, key, what) in lines {
+                let this = this.clone();
+                // What ends something sits apart from what only goes to a pane.
+                if what == FamilyDo::End {
+                    menu = menu.separator();
+                }
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        let look = controls::MenuLook { destructive: what == FamilyDo::End, ..controls::MenuLook::default() };
+                        probe::named(controls::menu_line(label.clone(), look, true, theme), move || format!("family-menu-{key}"))
+                    })
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| this.family_do(what, pane, window, cx)).ok();
+                    }),
+                );
+            }
+            menu
+        });
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_session_menu(window, cx));
+        let focus = popup.focus_handle(cx);
+        // When the press is over: the panel takes the keyboard on a press that is on it, and the menu is to have it, for Esc and the arrows.
+        window.defer(cx, {
+            let focus = focus.clone();
+            move |window, cx| window.focus(&focus, cx)
+        });
+        let card = &mut self.files.card;
+        card.menu_focus = Some(focus);
+        card.menu = Some(session_rows::SessionMenu { at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
+        self.files_menu = None;
+        cx.notify();
+    }
+
+    /// Does what was picked in the menu of a row of a family, and closes the menu.
+    fn family_do(&mut self, what: FamilyDo, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.files.card.menu = None;
+        self.focus_current(window, cx);
+        match what {
+            FamilyDo::Open => {
+                self.reveal(pane, window, cx);
+            }
+            FamilyDo::OpenParent => {
+                if let Some(parent) = self.session.parent_pane(pane) {
+                    self.reveal(parent, window, cx);
+                }
+            }
+            // The server ends the pane and every pane that descends from it, the children first; each one is taken out of its tab here.
+            FamilyDo::End => {
+                for id in self.session.close_subtree(pane) {
+                    self.close_pane_by_id(id, window, cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agent(pane: u32, look: rail::Look) -> rail::Agent {
+        rail::Agent {
+            key: (None, pane),
+            name: "Claude Code".to_string(),
+            seat: None,
+            place: None,
+            look,
+            message: None,
+            task: None,
+            activity: None,
+            for_secs: 0,
+            guessed: false,
+            silence: None,
+            subagents: Vec::new(),
+            mark: Default::default(),
+            outside: None,
+            gone: None,
+        }
+    }
+
+    #[test]
+    fn what_a_pane_does_is_said_under_its_name_and_not_twice() {
+        let mut asking = agent(2, rail::Look::Waiting);
+        asking.message = Some("Run the tests before I merge?".to_string());
+        assert!(detail_of("reviewer", &asking).is_some_and(|said| said.contains("Run the tests before I merge?")));
+        // When its name is what it said, there is nothing more to say of it.
+        let mut same = agent(3, rail::Look::Working);
+        same.message = Some("Writing the settings page".to_string());
+        let detail = detail_of("Writing the settings page", &same);
+        assert!(detail.as_deref() != Some("Writing the settings page"), "{detail:?}");
+        assert_eq!(detail_of("builder", &agent(4, rail::Look::Idle)), None);
+    }
+}
