@@ -1751,7 +1751,9 @@ mod tests {
         let git_bin = crate::disk::git().unwrap_or_else(|| PathBuf::from("git"));
         let mut cmd = Command::new(git_bin);
         crate::testkit::git::hermetic(&mut cmd);
+        // The identity is the test's to give: a machine whose account has no full name (a CI runner) cannot guess one, and a commit then fails.
         let out = cmd
+            .args(["-c", "user.name=Cursio", "-c", "user.email=c@example.invalid"])
             .args(args)
             .current_dir(dir)
             .stdin(Stdio::null())
