@@ -160,9 +160,22 @@ impl SettingsView {
     /// `tabs-layout-vertical`).
     fn preset(&self, id: &'static str, label: &'static str, chosen: bool, picture: Div, pick: Pick, cx: &mut Context<Self>) -> AnyElement {
         let name = format!("{id}-{}", probe::slug(label, String::new));
+        // A stop of the Tab key: Enter and Space choose it, as a click does.
+        let stop = self.stop(&name, cx);
+        let ring = self.ringed(&stop);
+        let (theme, keyed) = (self.theme, pick.clone());
         named(
             controls::picture_choice(SharedString::from(name.clone()), label, chosen, picture, &self.theme)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx))),
+                .relative()
+                .track_focus(&stop.tab_stop(true))
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                    if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                        this.pick(keyed.clone(), cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx)))
+                .when(ring, move |card| card.child(super::keys::ring_over(&theme, controls::RADIUS_CARD))),
             move || name.clone(),
         )
         .into_any_element()

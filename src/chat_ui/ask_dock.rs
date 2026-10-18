@@ -39,6 +39,8 @@ pub(super) struct AskState {
     pub focus: FocusHandle,
     /// The field that words of the user's own are written in: inside the last row of the card.
     pub field: Entity<AskField>,
+    /// A permission waits (its card is up and not shut to its pill): Tab brings the keyboard into the card from anywhere in the chat.
+    pub permit: bool,
 }
 
 impl AskState {
@@ -49,7 +51,7 @@ impl AskState {
             AskFieldEvent::Focused => this.ask_typed(true, cx),
             AskFieldEvent::Entered => this.ask_entered(window, cx),
         });
-        (AskState { of: None, draft: Draft::default(), focus: cx.focus_handle(), field }, typing)
+        (AskState { of: None, draft: Draft::default(), focus: cx.focus_handle(), field, permit: false }, typing)
     }
 }
 
@@ -224,12 +226,36 @@ pub(super) fn ask_key_target(keys: &Keystroke, reach: usize, permits: bool, page
         "escape" | "enter" => return Keyed::Card,
         "up" | "down" | "space" if !permits => return Keyed::Card,
         "left" | "right" if pages => return Keyed::Card,
+        // The buttons of a permission are walked with these.
+        "tab" | "left" | "right" if permits => return Keyed::Card,
         _ => {}
     }
     if row_of(keys, reach).is_some() {
         return Keyed::Card;
     }
     written(keys).map_or(Keyed::Past, Keyed::Message)
+}
+
+/// Where a key moves the keyboard among the buttons of a permission, which are `count` and in the order they are drawn, the primary one
+/// last (`Spec::permit_acts`): Tab and Right go to the next, Shift-Tab and Left to the one before, round the ends; from no button at
+/// all they begin at the primary one (Tab, Right) or at the first (Shift-Tab, Left). A key that is not for the buttons is nothing.
+pub(super) fn permit_key(keys: &Keystroke, at: Option<usize>, count: usize) -> Option<usize> {
+    let modifiers = &keys.modifiers;
+    if count == 0 || modifiers.control || modifiers.platform || modifiers.alt || modifiers.function {
+        return None;
+    }
+    let back = match keys.key.as_str() {
+        "tab" => modifiers.shift,
+        "left" if !modifiers.shift => true,
+        "right" if !modifiers.shift => false,
+        _ => return None,
+    };
+    Some(match (at, back) {
+        (None, false) => count - 1,
+        (None, true) => 0,
+        (Some(at), true) => (at.min(count - 1) + count - 1) % count,
+        (Some(at), false) => (at.min(count - 1) + 1) % count,
+    })
 }
 
 impl ChatView {
@@ -332,8 +358,12 @@ impl ChatView {
 
     /// The card over the field, or the pill it is shut to. `None` while nothing asks.
     pub(super) fn ask_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (ask, ix) = self.ask_now(cx)?;
+        let Some((ask, ix)) = self.ask_now(cx) else {
+            self.ask.permit = false;
+            return None;
+        };
         let spec = self.ask_spec(&ask, ix, cx);
+        self.ask.permit = spec.permits() && !self.ask.draft.shut;
         let theme = self.theme;
         // A card whose conversation was changed before `ask_sync` came to it is drawn from nothing.
         let draft = if self.ask.of == Some(place_of(&ask)) { self.ask.draft.clone() } else { Draft::default() };
@@ -548,11 +578,25 @@ impl ChatView {
                 true
             }
             _ if !on_card => false,
+            // The buttons of a permission: Tab and the side arrows move the keyboard from one to the next, and Enter presses the one it is on.
+            "tab" | "left" | "right" if spec.permits() => {
+                if let Some(to) = permit_key(keys, self.ask.draft.cursor, spec.permit_acts().len()) {
+                    self.ask.draft.cursor = Some(to);
+                    self.ask.draft.keys = true;
+                    cx.notify();
+                }
+                true
+            }
             "enter" => {
                 match &spec.foot {
-                    // A permission is let by Enter only once the keyboard has been used in the card: an Enter that was meant for the
-                    // field, pressed as the card came up, never lets a command run.
-                    Foot::Permit { .. } if self.ask.draft.keys => self.ask_act(Act::Allow, window, cx),
+                    // A permission is answered by Enter only once the keyboard has been used in the card: an Enter that was meant for the
+                    // field, pressed as the card came up, never lets a command run. It presses the button the keyboard is on, and
+                    // `Allow once` when it is on none.
+                    Foot::Permit { .. } if self.ask.draft.keys => {
+                        let acts = spec.permit_acts();
+                        let act = self.ask.draft.cursor.and_then(|at| acts.get(at).copied()).unwrap_or(Act::Allow);
+                        self.ask_act(act, window, cx)
+                    }
                     Foot::Permit { .. } => {}
                     Foot::Pick => {
                         if !self.ask.draft.can_send(&spec, &words) && !spec.multi {
@@ -600,6 +644,22 @@ impl ChatView {
                 None => false,
             },
         }
+    }
+
+    /// Tab (or Shift-Tab) with a permission waiting and the keyboard elsewhere in the chat: the keyboard goes into the card, to the
+    /// primary button, or to the first when it was Shift-Tab, and the ring is drawn there. Whether the card took it.
+    pub(super) fn ask_take_keyboard(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((ask, ix)) = self.ask_now(cx) else { return false };
+        let spec = self.ask_spec(&ask, ix, cx);
+        if !spec.permits() || self.ask.draft.shut || self.ask.of != Some(place_of(&ask)) {
+            return false;
+        }
+        let count = spec.permit_acts().len();
+        self.ask.draft.cursor = Some(if back { 0 } else { count - 1 });
+        self.ask.draft.keys = true;
+        window.focus(&self.ask.focus, cx);
+        cx.notify();
+        true
     }
 
     /// A key that the card has no use for goes to the field of the message as if the field had been clicked first: the keyboard moves there
@@ -675,6 +735,36 @@ mod tests {
         assert_eq!(ask_key_target(&key("escape"), 0, true, false), Keyed::Card);
         assert_eq!(ask_key_target(&key("up"), 0, true, false), Keyed::Past);
         assert_eq!(ask_key_target(&key("down"), 0, true, false), Keyed::Past);
+    }
+
+    #[test]
+    fn tab_and_the_side_arrows_walk_the_buttons_of_a_permission_and_no_other_key_does() {
+        // Three buttons: Always allow, Reject, Allow once. The last is the primary one.
+        let at = |text: &str, from: Option<usize>| permit_key(&key(text), from, 3);
+        // From no button at all, forwards begin at the primary one and backwards at the first.
+        for forwards in ["tab", "right"] {
+            assert_eq!(at(forwards, None), Some(2), "{forwards}");
+        }
+        for backwards in ["shift-tab", "left"] {
+            assert_eq!(at(backwards, None), Some(0), "{backwards}");
+        }
+        // From a button, to the next or the one before, and round at the ends.
+        assert_eq!((at("tab", Some(0)), at("tab", Some(1)), at("tab", Some(2))), (Some(1), Some(2), Some(0)));
+        assert_eq!((at("shift-tab", Some(2)), at("shift-tab", Some(1)), at("shift-tab", Some(0))), (Some(1), Some(0), Some(2)));
+        assert_eq!((at("right", Some(1)), at("left", Some(1))), (Some(2), Some(0)));
+        // A button that is not there (the card had one more) is taken as the last.
+        assert_eq!(at("tab", Some(7)), Some(0));
+        // Nothing else moves it, and a chord is a command.
+        for other in ["enter", "escape", "up", "down", "space", "a->a", "1->1", "ctrl-tab", "cmd-right", "alt-left", "shift-left", "shift-right"] {
+            assert_eq!(at(other, Some(1)), None, "{other}");
+        }
+        assert_eq!(permit_key(&key("tab"), None, 0), None, "no buttons to walk");
+        // On a permission these keys are the card's, and never the start of a message; on a card of rows with no pager they are not.
+        for walks in ["tab", "shift-tab", "left", "right"] {
+            assert_eq!(ask_key_target(&key(walks), 0, true, false), Keyed::Card, "{walks}");
+        }
+        assert_eq!(ask_key_target(&key("left"), 3, false, false), Keyed::Past);
+        assert_eq!(ask_key_target(&key("tab"), 3, false, false), Keyed::Past);
     }
 
     #[test]

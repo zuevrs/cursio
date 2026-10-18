@@ -394,6 +394,10 @@ fn bind_keys(cx: &mut gpui_kit::App) {
     for keys in ["tab", "shift-tab"] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("QuickEntry")));
     }
+    // A chat with a permission waiting keeps Tab for it: it brings the keyboard into the card and walks its buttons (`ask_dock.rs`).
+    for keys in ["tab", "shift-tab"] {
+        bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Permit")));
+    }
     bindings.extend(field_keys());
     cx.bind_keys(bindings);
 }

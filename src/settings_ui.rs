@@ -24,6 +24,7 @@ use crate::widgets::{self, Kind};
 use crate::workspace::glyph;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
@@ -270,12 +271,6 @@ impl Page {
             Page::Schedules => "schedules".to_string(),
             _ => self.title().to_lowercase(),
         }
-    }
-
-    fn next(self, forward: bool) -> Page {
-        let at = Page::ALL.iter().position(|page| *page == self).unwrap_or(0);
-        let count = Page::ALL.len();
-        Page::ALL[if forward { (at + 1) % count } else { (at + count - 1) % count }]
     }
 }
 
@@ -1791,8 +1786,6 @@ impl SettingsView {
                 self.schedule_tab(held.shift, window, cx);
                 cx.stop_propagation();
             }
-            // Tab does not go on to what is behind the settings.
-            "tab" => cx.stop_propagation(),
             // What was found: the arrows move through it and Return goes to the row; with nothing found it has nothing to say.
             "enter" if in_search => {
                 self.open_result(self.cursor, window, cx);
@@ -1805,9 +1798,13 @@ impl SettingsView {
             // Looking for something: a slash, as in a browser, or Cmd-F.
             "/" if bare && !in_field => self.focus_search(window, cx),
             "f" if held.platform && !held.control && !held.alt => self.focus_search(window, cx),
-            // The pages, one after the other, with the arrows.
-            "down" | "up" if bare && !in_field && self.search.read(cx).text().is_empty() => {
-                self.go(self.page.next(event.keystroke.key == "down"), window, cx);
+            // The pages, one after the other, with the arrows, while the window itself has the keyboard: a control that has it
+            // (a switch, a row of choices) is not turned away from its page by them.
+            "down" | "up" if bare && !in_field && self.focus.is_focused(window) && self.search.read(cx).text().is_empty() => {
+                let at = Page::ALL.iter().position(|page| *page == self.page).unwrap_or(0);
+                if let Some(to) = keys::page_key(event.keystroke.key.as_str(), at, Page::ALL.len()) {
+                    self.go(Page::ALL[to], window, cx);
+                }
                 cx.stop_propagation();
             }
             _ => {}
@@ -1837,12 +1834,14 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         // The library's switch: it glides to its other end by itself, takes the keyboard
-        // (Tab to it, Space flips it) and shows where the keyboard is.
+        // (Tab to it, Space flips it) and shows where the keyboard is. The box round it is a place of ours that holds the
+        // keyboard when the switch does (it is not a stop itself), so that a script can be told who has it.
         let id: ElementId = id.into();
+        let stop = self.stop(&name, cx);
         named(
             // A flex box, so that the mark of its name (which is out of the flow) is at its
             // start, and not after the switch.
-            div().id(id.clone()).flex().flex_none().child(
+            div().id(id.clone()).flex().flex_none().track_focus(&stop).child(
                 Switch::new((id, "switch"))
                     .checked(on)
                     .on_click(cx.listener(move |this, flipped: &bool, _, cx| this.pick(pick(*flipped), cx))),
@@ -1855,8 +1854,9 @@ impl SettingsView {
     /// listener instead of a `Pick`.
     fn limits_switch(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let id: ElementId = "claude-limits".into();
+        let stop = self.stop("claude-limits", cx);
         named(
-            div().id(id.clone()).flex().flex_none().child(
+            div().id(id.clone()).flex().flex_none().track_focus(&stop).child(
                 Switch::new((id, "switch"))
                     .checked(self.claude_limits)
                     .on_click(cx.listener(|this, flipped: &bool, _, cx| this.change_limits(*flipped, cx))),
@@ -1895,18 +1895,33 @@ impl SettingsView {
             let slug = probe::slug(&label, || ix.to_string());
             named(Tab::new().label(label), move || format!("{id}-{slug}"))
         });
-        div().flex_none().child(
-            TabBar::new(id)
-                .segmented()
-                .with_size(Size::Small)
-                .when_some(chosen, |bar, chosen| bar.selected_index(chosen))
-                .on_click(cx.listener(move |this, ix: &usize, _, cx| {
-                    if let Some(value) = values.get(*ix) {
-                        this.pick(pick(value.clone()), cx);
-                    }
-                }))
-                .children(tabs),
-        )
+        // One stop of the Tab key for the whole row: the arrows choose inside it.
+        let keyed = values.clone();
+        let bar = TabBar::new(id)
+            .segmented()
+            .with_size(Size::Small)
+            .when_some(chosen, |bar, chosen| bar.selected_index(chosen))
+            .on_click(cx.listener(move |this, ix: &usize, _, cx| {
+                if let Some(value) = values.get(*ix) {
+                    this.pick(pick(value.clone()), cx);
+                }
+            }))
+            .children(tabs);
+        div().flex_none().child(self.stop_of(
+            id,
+            controls::RADIUS_CARD,
+            move |this, event, _, cx| {
+                let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen.unwrap_or(0), keyed.len()) else {
+                    return false;
+                };
+                if let Some(value) = keyed.get(to).filter(|_| Some(to) != chosen) {
+                    this.pick(pick(value.clone()), cx);
+                }
+                true
+            },
+            bar,
+            cx,
+        ))
     }
 
     /// A number that goes up and down by a step.
@@ -1929,7 +1944,9 @@ impl SettingsView {
                 move || format!("{id}-{}", if which == 0 { "down" } else { "up" }),
             )
         };
-        div()
+        // One stop of the Tab key for the whole stepper: the arrows go up and down inside it.
+        let (down_key, up_key) = (down.clone(), up.clone());
+        let inner = div()
             .flex_none()
             .flex()
             .items_center()
@@ -1945,7 +1962,20 @@ impl SettingsView {
                     .text_color(theme.text)
                     .child(SharedString::from(shown)),
             )
-            .child(button(1, assets::PLUS, up, cx))
+            .child(button(1, assets::PLUS, up, cx));
+        div().flex_none().child(self.stop_of(
+            id,
+            controls::RADIUS_CARD,
+            move |this, event, _, cx| {
+                let Some(goes_up) = keys::step_key(event.keystroke.key.as_str()) else { return false };
+                if let Some(pick) = if goes_up { up_key.clone() } else { down_key.clone() } {
+                    this.pick(pick, cx);
+                }
+                true
+            },
+            inner,
+            cx,
+        ))
     }
 
     /// A setting: its name, what it does in words that can be read, and the control that changes it. The words are there only
@@ -3435,23 +3465,32 @@ impl SettingsView {
         );
         let search = named(search, || "settings-search".to_string());
         let open_config = self.config_link("open-config", Tone::Ground, cx);
+        // The pages are one stop of the Tab key, whichever way they are laid out: the arrows go from one to the next inside it,
+        // and the ring is on the page that is lit while the keyboard is there.
+        let group = self.stop("pages", cx);
+        let group_ring = self.ringed(&group);
         if shape.narrow {
             let chips = Page::ALL.iter().enumerate().map(|(ix, page)| {
                 let page = *page;
-                named(
-                    controls::chip(
-                        ("page-chip", ix),
-                        if searching { format!("{} {}", page.title(), self.counts[ix]) } else { page.title().to_string() },
-                        theme,
-                    )
-                    .on(Tone::Ground)
-                    .selected(page == self.page && !searching)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.go(page, window, cx);
-                        window.focus(&this.focus, cx);
-                    })),
-                    move || format!("page-{}", page.name()),
-                )
+                let lit = page == self.page && !searching;
+                div()
+                    .relative()
+                    .flex_none()
+                    .child(named(
+                        controls::chip(
+                            ("page-chip", ix),
+                            if searching { format!("{} {}", page.title(), self.counts[ix]) } else { page.title().to_string() },
+                            theme,
+                        )
+                        .on(Tone::Ground)
+                        .selected(lit)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.go(page, window, cx);
+                            window.focus(&this.focus, cx);
+                        })),
+                        move || format!("page-{}", page.name()),
+                    ))
+                    .when(group_ring && lit, |chip| chip.child(keys::ring_over(&theme, controls::RADIUS)))
             });
             // In a low window the strip is two lines: the search with the way to the file beside it, and the pages in one row
             // that scrolls (a wheel or a trackpad moves it; the page that is open is brought into view).
@@ -3485,6 +3524,8 @@ impl SettingsView {
                             .gap(px(controls::XS))
                             .overflow_x_scroll()
                             .track_scroll(&self.stops.chips)
+                            .track_focus(&group.tab_stop(true))
+                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.pages_key(event, window, cx)))
                             .children(chips),
                     );
             }
@@ -3498,7 +3539,17 @@ impl SettingsView {
                 .rounded_t(px(controls::RADIUS_BIG))
                 .bg(ground)
                 .child(search)
-                .child(div().flex().flex_wrap().items_center().gap(px(controls::XS)).children(chips).child(open_config));
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(controls::XS))
+                        .track_focus(&group.tab_stop(true))
+                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.pages_key(event, window, cx)))
+                        .children(chips)
+                        .child(open_config),
+                );
         }
         // A page is a row of its own: the one that is open is lit as a row of a list is, the one that is pointed at a little less.
         // While a search runs each says how many of its settings were found, and a page with none is the faintest.
@@ -3535,6 +3586,7 @@ impl SettingsView {
                         window.focus(&this.focus, cx);
                     }))
                     .child(page.title())
+                    .when(group_ring && active, |row| row.child(keys::ring_over(&theme, controls::RADIUS_CARD)))
                     .when(searching, |row| {
                         row.child(
                             div()
@@ -3576,6 +3628,8 @@ impl SettingsView {
                     .flex_col()
                     .gap(px(controls::XS))
                     .overflow_y_scroll()
+                    .track_focus(&group.tab_stop(true))
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.pages_key(event, window, cx)))
                     .children(pages),
             )
             .child(open_config)
@@ -3700,8 +3754,10 @@ impl Render for SettingsView {
             }
         }
 
+        // Tab walks the controls of the settings, round from the last to the first, and never the ones of the window behind.
         div()
             .id("settings")
+            .focus_trap("settings-trap", &self.focus)
             .key_context("Settings")
             .absolute()
             .top_0()
@@ -3918,13 +3974,12 @@ mod tests {
         // The settings open on Appearance, and a search lists the pages in this order.
         assert_eq!(Page::ALL[0], Page::Appearance);
         // The arrows walk the list as it is shown, and come round again at its ends.
-        let mut walked = Page::ALL[0];
-        for next in Page::ALL.iter().skip(1) {
-            walked = walked.next(true);
-            assert_eq!(walked, *next);
+        let count = Page::ALL.len();
+        for at in 1..count {
+            assert_eq!(keys::page_key("down", at - 1, count), Some(at));
         }
-        assert_eq!(walked.next(true), Page::ALL[0]);
-        assert_eq!(Page::ALL[0].next(false), Page::ALL[Page::ALL.len() - 1]);
+        assert_eq!(keys::page_key("down", count - 1, count), Some(0));
+        assert_eq!(keys::page_key("up", 0, count), Some(count - 1));
     }
 
     #[test]

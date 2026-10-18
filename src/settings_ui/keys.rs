@@ -12,6 +12,51 @@ use std::cell::{Cell, RefCell};
 /// What the way to the config file is called, in the list of pages and on the Automations page alike.
 pub(super) const FILE_LINK: &str = "Open config file";
 
+/// A key on the list of pages: the page that it goes to from the one at `at` of `count`, or nothing when the key is not the
+/// list's. The arrows go round (the last page is followed by the first, as they always have), Home and End go to the ends.
+pub(super) fn page_key(key: &str, at: usize, count: usize) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    match key {
+        "down" | "right" => Some((at + 1) % count),
+        "up" | "left" => Some((at + count - 1) % count),
+        "home" => Some(0),
+        "end" => Some(count - 1),
+        _ => None,
+    }
+}
+
+/// A key on a row of choices: the choice it goes to from the one at `at` of `count`. The arrows stop at the ends (a row of choices
+/// is not a ring), Home and End go to the ends. A key that is the row's and goes nowhere gives the same choice again, so that it
+/// is taken and does not go on to turn the page.
+pub(super) fn choice_key(key: &str, at: usize, count: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    let at = at.min(last);
+    match key {
+        "left" | "up" => Some(at.saturating_sub(1)),
+        "right" | "down" => Some((at + 1).min(last)),
+        "home" => Some(0),
+        "end" => Some(last),
+        _ => None,
+    }
+}
+
+/// A key on a stepper: whether it goes up, or nothing when the key is not the stepper's.
+pub(super) fn step_key(key: &str) -> Option<bool> {
+    match key {
+        "up" | "right" => Some(true),
+        "down" | "left" => Some(false),
+        _ => None,
+    }
+}
+
+/// The ring over a control that has a fill of its own (a ring on the control itself would be under what it holds): a layer the size
+/// of its box, with the one ring of the app.
+pub(super) fn ring_over(theme: &Theme, radius: f32) -> Div {
+    div().absolute().top_0().left_0().size_full().rounded(px(radius)).shadow(controls::focus_ring(theme))
+}
+
 /// The stops that Cursio makes, and where the keyboard was when the last frame was laid out.
 #[derive(Default)]
 pub(super) struct Stops {
@@ -43,29 +88,74 @@ impl SettingsView {
     pub(super) fn note_keyboard(&self, window: &Window, cx: &gpui_kit::App) {
         let on = window.focused(cx);
         self.stops.by_key.set(window.last_input_was_keyboard());
-        *self.stops.name.borrow_mut() = match &on {
-            None => "none".to_string(),
-            Some(handle) => self.name_of(handle, cx),
-        };
+        *self.stops.name.borrow_mut() = self.name_of(window, cx);
         *self.stops.on.borrow_mut() = on;
     }
 
-    /// What a stop is called to the scripts.
-    fn name_of(&self, handle: &FocusHandle, cx: &gpui_kit::App) -> String {
-        if *handle == self.focus {
-            return "settings".to_string();
-        }
-        if *handle == self.search.read(cx).focus {
+    /// What the one who has the keyboard is called to the scripts: a stop holds it when it is the one or a control inside it is.
+    fn name_of(&self, window: &Window, cx: &gpui_kit::App) -> String {
+        if self.search.read(cx).focus.is_focused(window) {
             return "search".to_string();
         }
-        let handles = self.stops.handles.borrow();
-        handles.iter().find(|(_, stop)| *stop == handle).map_or_else(|| "other".to_string(), |(name, _)| name.clone())
+        if let Some((name, _)) = self.stops.handles.borrow().iter().find(|(_, stop)| stop.contains_focused(window, cx)) {
+            return name.clone();
+        }
+        let name = if self.focus.is_focused(window) { "settings" } else if window.focused(cx).is_some() { "other" } else { "none" };
+        name.to_string()
     }
 
     /// For the scripts: who has the keyboard, by the name the control has in `controls` (`pages` is the list of pages), and
     /// whether its ring is drawn.
     pub(super) fn describe_keyboard(&self) -> String {
         format!("  keyboard: {}{}\n", self.stops.name.borrow(), if self.stops.by_key.get() { " (ring)" } else { "" })
+    }
+
+    /// What is drawn as one stop of the Tab key (`stop_of`): it has the keyboard when Tab comes to it, `on_key` is given the keys while it has
+    /// (whether it took one), and the ring is drawn round it all, over what it holds (which has a fill of its own), when a key put
+    /// the keyboard there.
+    pub(super) fn stop_of(
+        &self,
+        name: &str,
+        radius: f32,
+        on_key: impl Fn(&mut Self, &KeyDownEvent, &mut Window, &mut Context<Self>) -> bool + 'static,
+        inner: impl IntoElement,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let theme = self.theme;
+        let stop = self.stop(name, cx);
+        let ring = self.ringed(&stop);
+        div()
+            .id((ElementId::from(SharedString::from(name.to_string())), "stop"))
+            .relative()
+            .flex_none()
+            .track_focus(&stop.tab_stop(true))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                let held = &event.keystroke.modifiers;
+                if !held.control && !held.alt && !held.platform && !held.shift && on_key(this, event, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .child(inner)
+            .when(ring, move |stop| stop.child(ring_over(&theme, radius)))
+    }
+
+    /// The keys of the list of pages when it has the keyboard: the arrows, Home and End open the page they go to (the page that
+    /// is open is what is lit, so the keyboard needs no other mark), Enter and Space leave a search for the page that is lit.
+    pub(super) fn pages_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let held = &event.keystroke.modifiers;
+        if held.control || held.alt || held.platform || held.shift {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        let at = Page::ALL.iter().position(|page| *page == self.page).unwrap_or(0);
+        if let Some(to) = page_key(key, at, Page::ALL.len()) {
+            self.go(Page::ALL[to], window, cx);
+        } else if matches!(key, "enter" | "space") {
+            self.go(self.page, window, cx);
+        } else {
+            return;
+        }
+        cx.stop_propagation();
     }
 
     /// The way to the config file, the same wherever it stands: a file and its name, quiet until it is pointed at or has the
@@ -127,5 +217,60 @@ mod tests {
             }
         }
         assert_eq!(FILE_LINK, "Open config file");
+    }
+
+    #[test]
+    fn the_list_of_pages_is_walked_by_the_arrows_and_goes_round() {
+        // (key, from, to) with twelve pages.
+        for (key, at, to) in [
+            ("down", 0, Some(1)),
+            ("right", 4, Some(5)),
+            ("up", 5, Some(4)),
+            ("left", 1, Some(0)),
+            // Round the ends, as the arrows always went.
+            ("down", 11, Some(0)),
+            ("up", 0, Some(11)),
+            ("home", 7, Some(0)),
+            ("end", 3, Some(11)),
+            // Keys that are not the list's are nobody's here.
+            ("tab", 3, None),
+            ("enter", 3, None),
+            ("a", 3, None),
+        ] {
+            assert_eq!(page_key(key, at, 12), to, "{key} from page {at}");
+        }
+        assert_eq!(page_key("down", 0, 0), None, "no pages, no move");
+    }
+
+    #[test]
+    fn a_row_of_choices_is_walked_by_the_arrows_and_stops_at_its_ends() {
+        for (key, at, to) in [
+            ("right", 0, Some(1)),
+            ("down", 1, Some(2)),
+            ("left", 2, Some(1)),
+            ("up", 1, Some(0)),
+            // Not round: at an end the key is taken and stays where it was.
+            ("left", 0, Some(0)),
+            ("right", 2, Some(2)),
+            ("home", 2, Some(0)),
+            ("end", 0, Some(2)),
+            ("tab", 1, None),
+            ("enter", 1, None),
+            ("space", 1, None),
+        ] {
+            assert_eq!(choice_key(key, at, 3), to, "{key} from choice {at}");
+        }
+        assert_eq!(choice_key("right", 0, 0), None, "no choices, no move");
+        assert_eq!(choice_key("right", 9, 3), Some(2), "a choice that is not in the row counts as its last");
+    }
+
+    #[test]
+    fn a_stepper_goes_up_and_down_with_the_arrows() {
+        assert_eq!(step_key("up"), Some(true));
+        assert_eq!(step_key("right"), Some(true));
+        assert_eq!(step_key("down"), Some(false));
+        assert_eq!(step_key("left"), Some(false));
+        assert_eq!(step_key("tab"), None);
+        assert_eq!(step_key("enter"), None);
     }
 }
