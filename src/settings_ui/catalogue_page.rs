@@ -535,9 +535,15 @@ impl SettingsView {
             ))
             .child(if empty {
                 self.list_card(vec![div().child(
-                    controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No thread agent was found on this Mac", &theme)
-                        .icon(assets::BOT)
-                        .named("state-catalogue-none"),
+                    controls::state_block(
+                        controls::Phase::Empty,
+                        controls::Room::Panel,
+                        controls::no_agent_found(controls::AgentKind::Thread, controls::Host::ThisMac),
+                        &theme,
+                    )
+                    .icon(assets::BOT)
+                    .hint("Show every known agent to see how to get one")
+                    .named("state-catalogue-none"),
                 )])
             } else {
                 self.list_card(rows)

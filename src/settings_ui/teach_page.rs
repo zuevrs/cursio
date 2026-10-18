@@ -366,9 +366,14 @@ impl SettingsView {
             ))
             .when(none, |column| {
                 column.child(self.list_card(vec![div().child(
-                    controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No agent that reads skills was found on This Mac", &theme)
-                        .icon(assets::BOT)
-                        .named("state-teach-none"),
+                    controls::state_block(
+                        controls::Phase::Empty,
+                        controls::Room::Panel,
+                        controls::no_agent_found(controls::AgentKind::ReadsSkills, controls::Host::ThisMac),
+                        &theme,
+                    )
+                    .icon(assets::BOT)
+                    .named("state-teach-none"),
                 )]))
             })
             .when(!none, |column| column.child(self.list_card(rows)))

@@ -1448,6 +1448,60 @@ impl RenderOnce for StateBlock {
     }
 }
 
+// ---- an agent that is not there ----------------------------------------------------------------------------------------
+
+/// Which agents were looked for, and not found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentKind {
+    /// An agent that a thread can be had with.
+    Thread,
+    /// An agent that reads skills.
+    ReadsSkills,
+    /// Any coding agent (what the first run looks for).
+    Coding,
+}
+
+/// Where they were looked for: the Mac that the window is on, or a computer by the name that the person gave it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Host<'a> {
+    ThisMac,
+    Computer(&'a str),
+}
+
+impl Host<'_> {
+    /// Inside a sentence: "this Mac", or the computer's own name.
+    pub fn in_a_sentence(&self) -> String {
+        match self {
+            Host::ThisMac => "this Mac".to_string(),
+            Host::Computer(name) => name.to_string(),
+        }
+    }
+
+    /// As the name of a computer in a list: "This Mac", or the computer's own name.
+    pub fn in_a_list(&self) -> String {
+        match self {
+            Host::ThisMac => "This Mac".to_string(),
+            Host::Computer(name) => name.to_string(),
+        }
+    }
+}
+
+/// The one sentence that says that no agent of a kind was found, and where it was looked for. Every place that says it says it with
+/// this, so that the words and the way "this Mac" is written are the same on the Agents page, in the palette and in a note of the window.
+pub fn no_agent_found(kind: AgentKind, on: Host) -> String {
+    let which = match kind {
+        AgentKind::Thread => "thread agent",
+        AgentKind::ReadsSkills => "agent that reads skills",
+        AgentKind::Coding => "coding agent",
+    };
+    format!("No {which} found on {}", on.in_a_sentence())
+}
+
+/// The same for a place that has room for one line and no button: it says where the way to get one is.
+pub fn no_agent_found_line(kind: AgentKind, on: Host) -> String {
+    format!("{}: Settings, Agents says where to get one", no_agent_found(kind, on))
+}
+
 #[cfg(test)]
 mod deep_tests {
     use super::*;
@@ -1549,6 +1603,49 @@ mod state_block_tests {
         let empty = state_block(Phase::Empty, Room::Panel, "Nothing", &theme).icon("x").hint("y").action("a", "B", no).also("c", "D", no);
         let Body::Empty { icon, hint, action } = &empty.body else { panic!("an empty place stays empty") };
         assert_eq!((*icon, hint.as_deref(), action.as_ref().map(Way::label)), (Some("x"), Some("y"), Some("B")));
+    }
+
+    #[test]
+    fn no_agent_found_is_one_sentence_for_every_kind_of_agent_and_every_place_and_this_mac_is_written_one_way_in_it() {
+        let table = [
+            (AgentKind::Thread, Host::ThisMac, "No thread agent found on this Mac"),
+            (AgentKind::ReadsSkills, Host::ThisMac, "No agent that reads skills found on this Mac"),
+            (AgentKind::Coding, Host::ThisMac, "No coding agent found on this Mac"),
+            (AgentKind::Thread, Host::Computer("devbox"), "No thread agent found on devbox"),
+            (AgentKind::Coding, Host::Computer("Mac mini"), "No coding agent found on Mac mini"),
+        ];
+        for (kind, on, said) in table {
+            assert_eq!(no_agent_found(kind, on), said);
+            // A line with no button says where the way to one is, after the same sentence.
+            assert_eq!(no_agent_found_line(kind, on), format!("{said}: Settings, Agents says where to get one"));
+        }
+        // "this Mac" in a sentence, "This Mac" as a name in a list; a computer is called what the person called it in both.
+        assert_eq!((Host::ThisMac.in_a_sentence(), Host::ThisMac.in_a_list()), ("this Mac".to_string(), "This Mac".to_string()));
+        assert_eq!((Host::Computer("devbox").in_a_sentence(), Host::Computer("devbox").in_a_list()), ("devbox".to_string(), "devbox".to_string()));
+    }
+
+    #[test]
+    fn the_places_that_say_no_agent_found_say_it_with_the_one_function_and_not_in_words_of_their_own() {
+        // The sentences that were written out in each place are gone from the source: a line that says one has the function in it.
+        let sources = [
+            ("palette.rs", include_str!("palette.rs")),
+            ("settings_ui.rs", include_str!("settings_ui.rs")),
+            ("settings_ui/catalogue_page.rs", include_str!("settings_ui/catalogue_page.rs")),
+            ("settings_ui/teach_page.rs", include_str!("settings_ui/teach_page.rs")),
+            ("workspace/palette.rs", include_str!("workspace/palette.rs")),
+            ("workspace/send.rs", include_str!("workspace/send.rs")),
+        ];
+        let mut written_out = Vec::new();
+        for (file, source) in sources {
+            for line in source.lines().filter(|line| !line.trim_start().starts_with("//") && !line.contains("fn the_places_that_say")) {
+                let lower = line.to_lowercase();
+                let says_it = lower.contains("no thread agent") || lower.contains("no agent that reads skills") || lower.contains("agent found");
+                if says_it && !line.contains("no_agent_found") {
+                    written_out.push(format!("{file}: {}", line.trim()));
+                }
+            }
+        }
+        assert!(written_out.is_empty(), "sentences of 'No agent found' that are written out and not built by the function: {written_out:#?}");
     }
 
     #[test]
