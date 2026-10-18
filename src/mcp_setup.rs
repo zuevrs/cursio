@@ -38,36 +38,63 @@ fn about(serve: &[String]) -> String {
     format!("Cursio's tools: {can}")
 }
 
+impl From<Agent> for crate::vendors::VendorId {
+    fn from(agent: Agent) -> Self {
+        match agent {
+            Agent::Claude => crate::vendors::VendorId::Claude,
+            Agent::Codex => crate::vendors::VendorId::Codex,
+            Agent::Cursor => crate::vendors::VendorId::Cursor,
+            Agent::Omp => crate::vendors::VendorId::Omp,
+            Agent::Pi => crate::vendors::VendorId::Pi,
+            Agent::OpenCode => crate::vendors::VendorId::OpenCode,
+        }
+    }
+}
+
+impl TryFrom<crate::vendors::VendorId> for Agent {
+    type Error = ();
+
+    fn try_from(vendor: crate::vendors::VendorId) -> Result<Self, Self::Error> {
+        match vendor {
+            crate::vendors::VendorId::Claude => Ok(Agent::Claude),
+            crate::vendors::VendorId::Codex => Ok(Agent::Codex),
+            crate::vendors::VendorId::Cursor => Ok(Agent::Cursor),
+            crate::vendors::VendorId::Omp => Ok(Agent::Omp),
+            crate::vendors::VendorId::Pi => Ok(Agent::Pi),
+            crate::vendors::VendorId::OpenCode => Ok(Agent::OpenCode),
+            crate::vendors::VendorId::Gemini
+            | crate::vendors::VendorId::Grok
+            | crate::vendors::VendorId::Dsh => Err(()),
+        }
+    }
+}
+
 impl Agent {
     pub const ALL: [Agent; 6] = [Agent::Claude, Agent::Codex, Agent::Cursor, Agent::Omp, Agent::Pi, Agent::OpenCode];
 
-    pub fn word(self) -> &'static str {
+    /// The vendor specification for this agent.
+    pub const fn spec(self) -> &'static crate::vendors::VendorSpec {
         match self {
-            Agent::Claude => "claude",
-            Agent::Codex => "codex",
-            // The program of the Cursor editor is `cursor`: this is its agent.
-            Agent::Cursor => "cursor-agent",
-            Agent::Omp => "omp",
-            Agent::Pi => "pi",
-            Agent::OpenCode => "opencode",
+            Agent::Claude => &crate::vendors::claude::SPEC,
+            Agent::Codex => &crate::vendors::codex::SPEC,
+            Agent::Cursor => &crate::vendors::cursor::SPEC,
+            Agent::Omp => &crate::vendors::omp::SPEC,
+            Agent::Pi => &crate::vendors::pi::SPEC,
+            Agent::OpenCode => &crate::vendors::opencode::SPEC,
         }
+    }
+
+    pub fn word(self) -> &'static str {
+        self.spec().tui_binary
     }
 
     pub fn title(self) -> &'static str {
-        match self {
-            Agent::Claude => "Claude Code",
-            Agent::Codex => "Codex",
-            Agent::Cursor => "Cursor Agent",
-            Agent::Omp => "omp",
-            Agent::Pi => "pi",
-            Agent::OpenCode => "OpenCode",
-        }
+        self.spec().display_name
     }
 
     fn parse(word: &str) -> Option<Agent> {
-        // `cursor` is what most people call it.
-        let word = if word == "cursor" { "cursor-agent" } else { word };
-        Agent::ALL.into_iter().find(|agent| agent.word() == word)
+        let vendor = crate::vendors::by_key(word)?;
+        Agent::try_from(vendor).ok().filter(|agent| agent.word() == word || word == "cursor")
     }
 
     /// The commands of the agent that take Cursio off its list, and put it on:

@@ -26,6 +26,38 @@ pub enum Agent {
     Dsh,
 }
 
+impl From<Agent> for crate::vendors::VendorId {
+    fn from(agent: Agent) -> Self {
+        match agent {
+            Agent::Claude => crate::vendors::VendorId::Claude,
+            Agent::Codex => crate::vendors::VendorId::Codex,
+            Agent::Gemini => crate::vendors::VendorId::Gemini,
+            Agent::Cursor => crate::vendors::VendorId::Cursor,
+            Agent::Grok => crate::vendors::VendorId::Grok,
+            Agent::Pi => crate::vendors::VendorId::Pi,
+            Agent::OpenCode => crate::vendors::VendorId::OpenCode,
+            Agent::Omp => crate::vendors::VendorId::Omp,
+            Agent::Dsh => crate::vendors::VendorId::Dsh,
+        }
+    }
+}
+
+impl From<crate::vendors::VendorId> for Agent {
+    fn from(vendor: crate::vendors::VendorId) -> Self {
+        match vendor {
+            crate::vendors::VendorId::Claude => Agent::Claude,
+            crate::vendors::VendorId::Codex => Agent::Codex,
+            crate::vendors::VendorId::Gemini => Agent::Gemini,
+            crate::vendors::VendorId::Cursor => Agent::Cursor,
+            crate::vendors::VendorId::Grok => Agent::Grok,
+            crate::vendors::VendorId::Pi => Agent::Pi,
+            crate::vendors::VendorId::OpenCode => Agent::OpenCode,
+            crate::vendors::VendorId::Omp => Agent::Omp,
+            crate::vendors::VendorId::Dsh => Agent::Dsh,
+        }
+    }
+}
+
 impl Agent {
     pub const ALL: [Agent; 9] = [
         Agent::Claude,
@@ -39,6 +71,26 @@ impl Agent {
         Agent::Dsh,
     ];
 
+    /// All welcome agents in their onboarding display order.
+    pub const fn all() -> &'static [Agent] {
+        &Self::ALL
+    }
+
+    /// The vendor specification for this agent.
+    pub const fn spec(self) -> &'static crate::vendors::VendorSpec {
+        match self {
+            Agent::Claude => &crate::vendors::claude::SPEC,
+            Agent::Codex => &crate::vendors::codex::SPEC,
+            Agent::Gemini => &crate::vendors::gemini::SPEC,
+            Agent::Cursor => &crate::vendors::cursor::SPEC,
+            Agent::Grok => &crate::vendors::grok::SPEC,
+            Agent::Pi => &crate::vendors::pi::SPEC,
+            Agent::OpenCode => &crate::vendors::opencode::SPEC,
+            Agent::Omp => &crate::vendors::omp::SPEC,
+            Agent::Dsh => &crate::vendors::dsh::SPEC,
+        }
+    }
+
     /// The agent that a program is, by what it is called on the command line.
     pub fn of_program(program: &str) -> Option<Agent> {
         Agent::ALL.into_iter().find(|agent| agent.word() == program)
@@ -46,31 +98,11 @@ impl Agent {
 
     /// What it is called on the command line.
     pub fn word(self) -> &'static str {
-        match self {
-            Agent::Claude => "claude",
-            Agent::Codex => "codex",
-            Agent::Gemini => "gemini",
-            Agent::Cursor => "cursor-agent",
-            Agent::Grok => "grok",
-            Agent::Pi => "pi",
-            Agent::OpenCode => "opencode",
-            Agent::Omp => "omp",
-            Agent::Dsh => "dsh",
-        }
+        self.spec().tui_binary
     }
 
     pub fn title(self) -> &'static str {
-        match self {
-            Agent::Claude => "Claude Code",
-            Agent::Codex => "Codex",
-            Agent::Gemini => "Gemini CLI",
-            Agent::Cursor => "Cursor Agent",
-            Agent::Grok => "Grok",
-            Agent::Pi => "pi",
-            Agent::OpenCode => "OpenCode",
-            Agent::Omp => "omp",
-            Agent::Dsh => "dsh",
-        }
+        self.spec().display_name
     }
 
     /// What setting it up gives.

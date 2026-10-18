@@ -101,6 +101,7 @@ mod tmuxsrv;
 mod tsp;
 mod tsp_cards;
 mod ttyio;
+mod vendors;
 mod waiting;
 mod welcome;
 mod wire;

@@ -196,40 +196,78 @@ pub enum Product {
     OpenCode,
 }
 
+impl From<Product> for crate::vendors::VendorId {
+    fn from(product: Product) -> Self {
+        match product {
+            Product::Claude => crate::vendors::VendorId::Claude,
+            Product::Codex => crate::vendors::VendorId::Codex,
+            Product::Omp => crate::vendors::VendorId::Omp,
+            Product::Pi => crate::vendors::VendorId::Pi,
+            Product::Cursor => crate::vendors::VendorId::Cursor,
+            Product::OpenCode => crate::vendors::VendorId::OpenCode,
+        }
+    }
+}
+
+impl TryFrom<crate::vendors::VendorId> for Product {
+    type Error = ();
+
+    fn try_from(vendor: crate::vendors::VendorId) -> Result<Self, Self::Error> {
+        match vendor {
+            crate::vendors::VendorId::Claude => Ok(Product::Claude),
+            crate::vendors::VendorId::Codex => Ok(Product::Codex),
+            crate::vendors::VendorId::Omp => Ok(Product::Omp),
+            crate::vendors::VendorId::Pi => Ok(Product::Pi),
+            crate::vendors::VendorId::Cursor => Ok(Product::Cursor),
+            crate::vendors::VendorId::OpenCode => Ok(Product::OpenCode),
+            crate::vendors::VendorId::Gemini
+            | crate::vendors::VendorId::Grok
+            | crate::vendors::VendorId::Dsh => Err(()),
+        }
+    }
+}
+
 impl Product {
+    pub const ALL: [Product; 6] = [
+        Product::Claude,
+        Product::Codex,
+        Product::Omp,
+        Product::Pi,
+        Product::Cursor,
+        Product::OpenCode,
+    ];
+
+    /// The vendor specification for this product.
+    pub const fn spec(self) -> &'static crate::vendors::VendorSpec {
+        match self {
+            Product::Claude => &crate::vendors::claude::SPEC,
+            Product::Codex => &crate::vendors::codex::SPEC,
+            Product::Omp => &crate::vendors::omp::SPEC,
+            Product::Pi => &crate::vendors::pi::SPEC,
+            Product::Cursor => &crate::vendors::cursor::SPEC,
+            Product::OpenCode => &crate::vendors::opencode::SPEC,
+        }
+    }
+
     /// What the agent is called, as the rail calls it.
     pub fn name(self) -> &'static str {
-        match self {
-            Product::Claude => "Claude Code",
-            Product::Codex => "Codex",
-            Product::Omp => "omp",
-            Product::Pi => "pi",
-            Product::Cursor => "Cursor Agent",
-            Product::OpenCode => "OpenCode",
-        }
+        self.spec().display_name
     }
 
     /// What the agent is called in what is kept of the user's choices: also the program that runs it in its own screen.
     pub fn key(self) -> &'static str {
-        match self {
-            Product::Claude => "claude",
-            Product::Codex => "codex",
-            Product::Omp => "omp",
-            Product::Pi => "pi",
-            Product::Cursor => "cursor-agent",
-            Product::OpenCode => "opencode",
-        }
+        self.spec().tui_binary
     }
 
     /// The binary that runs the agent in its own screen (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`).
     pub fn binary(self) -> &'static str {
-        self.key()
+        self.spec().tui_binary
     }
 
     /// Whether the agent keeps each session in a file of its own that `earlier` reads. Cursor Agent and OpenCode do not:
     /// what they had is what they say when asked, which is how their sessions come to be listed.
     pub fn keeps_files(self) -> bool {
-        !matches!(self, Product::Cursor | Product::OpenCode)
+        self.spec().keeps_local_session_files
     }
 
     /// What is typed in a shell to go back to a session. An id is only ever
@@ -316,18 +354,10 @@ impl Product {
         } else if let Some(&first) = slice.first() {
             let trimmed = first.trim_matches(['"', '\'']);
             let base = trimmed.rsplit('/').next().unwrap_or(trimmed);
-            if matches!(
-                base,
-                "claude"
-                    | "claude-agent-acp"
-                    | "codex"
-                    | "codex-acp"
-                    | "omp"
-                    | "pi"
-                    | "pi-acp"
-                    | "cursor-agent"
-                    | "opencode"
-            ) {
+            if crate::vendors::by_binary(base)
+                .and_then(|v| Product::try_from(v).ok())
+                .is_some()
+            {
                 idx += 1;
                 if matches!(slice.get(idx).copied(), Some("acp" | "--acp")) {
                     idx += 1;
@@ -457,30 +487,31 @@ impl Product {
     /// The agent that a name or a program is of: `claude`, `Claude Code`, `omp`, `pi`, `cursor-agent` and `opencode`, as the
     /// rail and the shell say them. A bare `cursor` is no one's: it is as likely to be the editor.
     pub fn named(name: &str) -> Option<Product> {
-        match name.trim().to_ascii_lowercase().as_str() {
-            "claude" | "claude code" | "claude-code" => Some(Product::Claude),
-            "codex" => Some(Product::Codex),
-            "omp" => Some(Product::Omp),
-            "pi" => Some(Product::Pi),
-            "cursor-agent" | "cursor agent" => Some(Product::Cursor),
-            "opencode" => Some(Product::OpenCode),
-            _ => None,
+        let name = name.trim();
+        for product in Self::ALL {
+            let spec = product.spec();
+            if name.eq_ignore_ascii_case(spec.tui_binary)
+                || name.eq_ignore_ascii_case(spec.display_name)
+            {
+                return Some(product);
+            }
         }
+        if name.eq_ignore_ascii_case("claude-code") {
+            return Some(Product::Claude);
+        }
+        None
     }
 
     /// The adapter that runs the agent over ACP, and the name it is shown by: omp speaks ACP itself, and
     /// Claude Code, Codex and pi through the adapters of the ACP registry, which tell what was said in a session as
     /// omp does (and which need `npx`; `pi-acp` runs the `pi` that is installed, so that has to be there as well).
-    /// Cursor Agent and OpenCode speak it themselves, and their command is the one that the list of known agents has for
-    /// their chat (`agents::chat_command_of`), so that what a session is gone back to as and what the palette starts are one.
-    fn adapter(self) -> Option<(&'static str, &'static str)> {
-        Some(match self {
-            Product::Omp => ("omp", "omp acp"),
-            Product::Claude => ("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp"),
-            Product::Codex => ("Codex", "npx -y @agentclientprotocol/codex-acp"),
-            Product::Pi => ("pi", "npx -y pi-acp"),
-            Product::Cursor | Product::OpenCode => (self.name(), crate::agents::chat_command_of(self.name())?),
-        })
+    /// Cursor Agent and OpenCode speak it themselves, and their command is the one in their vendor specification.
+    pub(crate) fn adapter(self) -> Option<(&'static str, &'static str)> {
+        let spec = self.spec();
+        let cmd = spec
+            .default_acp_command
+            .or_else(|| crate::agents::chat_command_of(spec.display_name))?;
+        Some((spec.display_name, cmd))
     }
 
     /// What is typed in a shell to run the agent in its own screen: going back to a session, when there is one. A
@@ -653,10 +684,10 @@ impl Homes {
             _ => home.join(otherwise),
         };
         Homes {
-            claude: named(claude, ".claude"),
-            codex: named(codex, ".codex"),
-            omp: named(omp, ".omp/agent"),
-            pi: named(pi, ".pi/agent"),
+            claude: named(claude, crate::vendors::claude::SPEC.default_home_rel),
+            codex: named(codex, crate::vendors::codex::SPEC.default_home_rel),
+            omp: named(omp, crate::vendors::omp::SPEC.default_home_rel),
+            pi: named(pi, crate::vendors::pi::SPEC.default_home_rel),
         }
     }
 
@@ -665,16 +696,16 @@ impl Homes {
     pub fn here() -> Option<Homes> {
         let home = crate::procinfo::home()?;
         let env = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-        let agent_dir = || env("PI_CODING_AGENT_DIR");
+        let env_of = |spec: &crate::vendors::VendorSpec| spec.config_env_vars.iter().find_map(|name| env(name));
         let active_home = |product: Product| {
             crate::accounts::active_dir(product).filter(|dir| profile_dir_has_sessions(product, dir))
         };
         Some(Homes::of(
             &home,
-            env("CLAUDE_CONFIG_DIR").or_else(|| active_home(Product::Claude)),
-            env("CODEX_HOME").or_else(|| active_home(Product::Codex)),
-            env("OMP_CODING_AGENT_DIR").or_else(agent_dir).or_else(|| active_home(Product::Omp)),
-            agent_dir(),
+            env_of(&crate::vendors::claude::SPEC).or_else(|| active_home(Product::Claude)),
+            env_of(&crate::vendors::codex::SPEC).or_else(|| active_home(Product::Codex)),
+            env_of(&crate::vendors::omp::SPEC).or_else(|| active_home(Product::Omp)),
+            env_of(&crate::vendors::pi::SPEC),
         ))
     }
 
@@ -682,7 +713,7 @@ impl Homes {
     /// An active account profile directory overrides the default home only when it already contains session data.
     #[cfg(test)]
     pub fn here_in(home: &Path, accounts_base: &Path, env: impl Fn(&str) -> Option<PathBuf>, now: i64) -> Homes {
-        let agent_dir = || env("PI_CODING_AGENT_DIR");
+        let env_of = |spec: &crate::vendors::VendorSpec| spec.config_env_vars.iter().find_map(|name| env(name));
         let active_home = |product: Product| {
             crate::accounts::active_env_in(accounts_base, product, now)
                 .map(|(_, dir)| dir)
@@ -690,10 +721,10 @@ impl Homes {
         };
         Homes::of(
             home,
-            env("CLAUDE_CONFIG_DIR").or_else(|| active_home(Product::Claude)),
-            env("CODEX_HOME").or_else(|| active_home(Product::Codex)),
-            env("OMP_CODING_AGENT_DIR").or_else(agent_dir).or_else(|| active_home(Product::Omp)),
-            agent_dir(),
+            env_of(&crate::vendors::claude::SPEC).or_else(|| active_home(Product::Claude)),
+            env_of(&crate::vendors::codex::SPEC).or_else(|| active_home(Product::Codex)),
+            env_of(&crate::vendors::omp::SPEC).or_else(|| active_home(Product::Omp)),
+            env_of(&crate::vendors::pi::SPEC),
         )
     }
 }
