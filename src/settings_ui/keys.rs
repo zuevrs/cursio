@@ -71,6 +71,9 @@ pub(super) struct Stops {
     pub(super) chips: ScrollHandle,
     /// The page that row was last brought to.
     pub(super) chips_at: Cell<Option<usize>>,
+    /// The frames the row has been laid out in since the window last came down to a low one: its first frame knows neither its own room
+    /// nor its overflow, so a request to bring a page into view that is made in it is spent for nothing.
+    pub(super) chips_frames: Cell<u8>,
 }
 
 impl SettingsView {

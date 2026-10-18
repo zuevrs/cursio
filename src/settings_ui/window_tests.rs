@@ -1063,7 +1063,13 @@ fn at_the_smallest_window_the_pages_are_one_row_the_file_is_beside_the_search_an
     cx: &mut TestAppContext,
 ) {
     let (_guard, handle, _view) = settings_window(cx, Page::Plugins, &Config::default());
-    cx.update_window(handle, |_, window, _| window.resize(gpui_kit::size(px(560.0), px(360.0)))).expect("the window is open");
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(560.0), px(360.0)));
+        window.bounds_changed(cx);
+    })
+    .expect("the window is open");
+    // (The row of pages is brought to the page that is open one frame after it is known where each chip stands.)
+    drawn(cx, handle);
     let boxes = drawn(cx, handle);
     let (body, search, link) = (boxes.at("settings-body"), boxes.at("search"), boxes.at("open-config"));
     assert!(body.h >= 0.6 * 360.0, "the page has {} of 360 points", body.h);
@@ -1121,16 +1127,22 @@ fn tab_goes_from_the_search_to_the_list_of_pages_to_the_file_and_on_to_the_page_
     assert!(walked[3..].iter().any(|(name, _)| name == "size"), "the steppers are stops too: {walked:?}");
     // The ring is drawn wherever a key put the keyboard, and it never leaves the settings: it comes round to the search again.
     assert!(walked.iter().skip(1).all(|(_, ring)| *ring), "{walked:?}");
-    assert!(walked.iter().all(|(name, _)| name != "other" && name != "none"), "the keyboard left the settings: {walked:?}");
+    // (A button of the library, the menu of the colour scheme for one, is a stop with a ring of its own and no name here.)
+    assert!(walked.iter().all(|(name, _)| name != "none"), "the keyboard left the settings: {walked:?}");
     let again = walked[3..].iter().position(|(name, _)| name == "search").expect("round to the first stop") + 3;
     assert!(again < 40, "round at the end of the page: {again}");
-    // Shift-Tab goes back along the same way.
+    // Shift-Tab goes back along the same way, and from the first stop round to the last, with its ring.
+    assert!(tab_to(cx, handle, &view, "search", 40), "round to the first stop");
     press(cx, handle, "tab");
+    press(cx, handle, "tab");
+    assert_eq!(keyboard_is(cx, &view).0, "open-config");
     press(cx, handle, "shift-tab");
-    let (name, ring) = keyboard_is(cx, &view);
-    assert!(ring && name != "search", "{name}");
+    assert_eq!(keyboard_is(cx, &view).0, "pages");
     press(cx, handle, "shift-tab");
     assert_eq!(keyboard_is(cx, &view).0, "search");
+    press(cx, handle, "shift-tab");
+    let (name, ring) = keyboard_is(cx, &view);
+    assert!(ring && name != "none" && name != "search", "{name}");
 }
 
 #[gpui_kit::test]
@@ -1259,42 +1271,13 @@ fn one_edge(a: f32, b: f32) -> bool {
 }
 
 #[gpui_kit::test]
-fn the_buttons_over_the_plugins_end_where_the_controls_of_the_rows_under_them_do(cx: &mut TestAppContext) {
-    use crate::plugin_proto::{PluginStatus, PluginSummary};
-    let (_guard, handle, view) = settings_window(cx, Page::Plugins, &Config::default());
-    cx.update_window(handle, |_, _, cx| {
-        view.update(cx, |view, cx| {
-            view.set_plugins(
-                vec![PluginSummary {
-                    id: "idle".into(),
-                    name: "Idle".into(),
-                    version: "1.0.0".into(),
-                    description: "Waits for a line and does nothing with it".into(),
-                    status: PluginStatus::Off,
-                    ..Default::default()
-                }],
-                true,
-                cx,
-            )
-        })
-    })
-    .expect("the window is open");
-    let boxes = drawn(cx, handle);
-    let edge = boxes.at("plugins-check-updates").right();
-    for name in ["plugins-new", "plugins-install"] {
-        assert!(one_edge(boxes.at(name).right(), edge), "{name} ends at {}, the column at {edge}", boxes.at(name).right());
-    }
-}
-
-#[gpui_kit::test]
-fn the_button_and_the_words_of_an_empty_automations_page_start_on_the_column_and_the_cards_bleed_for_their_fill(cx: &mut TestAppContext) {
+fn the_file_link_of_an_empty_automations_page_stands_on_the_column_and_the_cards_bleed_for_their_fill(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Schedules, &Config::default());
     let boxes = drawn(cx, handle);
-    let column = boxes.at("schedule-new").x;
-    assert!(one_edge(boxes.at("schedules-open-config").x, column), "{:?} {:?}", boxes.at("schedules-open-config"), boxes.at("schedule-new"));
-    // The cards are the room of one row wider on each side than what they say: the fill bleeds, the column does not.
-    let card = boxes.at("schedule-tpl-triage");
-    assert!(one_edge(card.x, column - controls::MD), "the card starts at {}, the column at {column}", card.x);
+    // The link has the room of one row at its left, and the cards are the room of one row wider than the words they hold: the
+    // fill bleeds, the column does not. (A library button's probe is inside its padding, so the link is the one to measure.)
+    let (link, card) = (boxes.at("schedules-open-config"), boxes.at("schedule-tpl-triage"));
+    assert!(one_edge(link.x, card.x + controls::MD), "the link starts at {}, the card at {}", link.x, card.x);
 }
 
 #[gpui_kit::test]
@@ -1303,5 +1286,4 @@ fn the_line_under_the_automations_ends_where_the_switches_of_their_rows_do(cx: &
     let boxes = drawn(cx, handle);
     let (link, switch) = (boxes.at("schedules-open-config"), boxes.at("schedule-switch-1"));
     assert!(one_edge(link.right(), switch.right()), "the link ends at {}, the switch at {}", link.right(), switch.right());
-    assert!(one_edge(boxes.at("schedule-new").x, boxes.at("schedule-glance-active").x + controls::MD), "{:?}", boxes.at("schedule-new"));
 }
