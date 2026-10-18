@@ -2055,7 +2055,6 @@ impl WelcomeView {
                     .children(rows)
                     .child(self.note("The config is copied before anything is written, and Settings, Appearance, Import has Undo import."))
             })
-            .child(self.note("Settings has all of these, and more, whenever you want to change one."))
     }
 
     /// Step 4: the keys that work from anywhere, and dictation. Each key is a button to change it by, and dictation and the screen
