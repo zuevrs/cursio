@@ -279,8 +279,7 @@ impl Workspace {
 fn custom_acp_after_dash_dash(command: &str) -> Option<(&str, &str)> {
     let (_, after) = command.split_once(" -- ")?;
     let after = after.trim();
-    let first = after.split_whitespace().next()?;
-    let base = first.rsplit('/').next().unwrap_or(first);
+    let base = first_command_binary(after)?;
     if matches!(
         base,
         "npx" | "omp" | "cursor-agent" | "opencode" | "claude" | "claude-agent-acp" | "codex" | "codex-acp" | "pi" | "pi-acp"
@@ -291,8 +290,17 @@ fn custom_acp_after_dash_dash(command: &str) -> Option<(&str, &str)> {
 }
 
 fn first_command_binary(command: &str) -> Option<&str> {
-    let word = command.split_whitespace().next()?;
-    Some(word.rsplit('/').next().unwrap_or(word))
+    let command = command.trim_start();
+    let word = if let Some(rest) = command.strip_prefix('"') {
+        rest.split_once('"').map_or(rest, |(quoted, _)| quoted)
+    } else if let Some(rest) = command.strip_prefix('\'') {
+        rest.split_once('\'').map_or(rest, |(quoted, _)| quoted)
+    } else {
+        command.split_whitespace().next()?
+    };
+    let word = word.trim_matches(['"', '\'']);
+    let base = word.rsplit('/').next().unwrap_or(word);
+    (!base.is_empty()).then_some(base)
 }
 
 /// Maximum number of concurrent agent resumes allowed for a machine with `cores` CPU cores.
@@ -986,5 +994,41 @@ mod tests {
             assert_eq!(same_state.server_id, ws.session.server_id());
             assert!(ws.pending_carry_on.is_empty());
         });
+    }
+
+    #[test]
+    fn first_command_binary_strips_quotes_and_extracts_basename() {
+        let cases: &[(&str, Option<&str>)] = &[
+            ("\"/tmp/bin/claude\" --resume s1", Some("claude")),
+            ("'/tmp/bin/claude' --resume s1", Some("claude")),
+            ("/usr/local/bin/claude --resume s1", Some("claude")),
+            ("claude", Some("claude")),
+            ("\"/Applications/My Agents/claude-code\" --resume s1", Some("claude-code")),
+            ("'/Users/me/My Tools/custom-agent' --acp", Some("custom-agent")),
+            ("", None),
+            ("   ", None),
+            ("\"\"", None),
+            ("''", None),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(first_command_binary(input), *expected, "input: {input:?}");
+        }
+
+        // Also verify `decide` with a quoted custom path in `saved.command`:
+        let saved = saved_agent(
+            Some(Product::Claude),
+            "Claude Code",
+            Some("sess-quoted"),
+            false,
+            Some("\"/tmp/my tools/claude\" --resume sess-quoted"),
+        );
+        assert_eq!(
+            decide(&saved, |bin| bin == "claude", |_, _| true),
+            WhatToDo::Screen {
+                command: "claude --resume sess-quoted".to_string(),
+                session: "sess-quoted".to_string(),
+                label: "Claude Code".to_string(),
+            }
+        );
     }
 }
