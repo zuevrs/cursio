@@ -1870,6 +1870,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # agents_may_focus = false
 
 # [font]
+# The family of the panes. Left out, it is SF Mono where this Mac has it and Menlo where it has not; a family named here stays.
 # family = "Menlo"
 # size = 13
 # Where a glyph that the family lacks is drawn from, in order: the symbols of the Nerd Fonts (the powerline arrows
