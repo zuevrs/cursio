@@ -1,0 +1,507 @@
+use super::*;
+
+impl ChatView {
+    /// Where an ask was answered from, when it was not here (the rail): its line says so.
+    pub(super) fn answered_from(&self, ask: u64, cx: &App) -> Option<String> {
+        self.terminal.read(cx).chat().and_then(|log| log.answered_from_of(ask)).map(str::to_string)
+    }
+
+    /// Changes a setting of the session: the agent is asked, and what it says is what it is.
+    pub(super) fn set(&mut self, id: String, value: String, cx: &mut Context<Self>) {
+        self.tell(&chat::Input::Set { id, value }, cx);
+    }
+
+    // ---- what can be changed
+
+    /// The chips of the settings, as the controls of the bar under the field (see `slots`), in the order that the bar draws them: the
+    /// model, which is ONE chip with how much it thinks inside it (`Claude Sonnet 4.5 · High`) and one menu for both, then how much of
+    /// the agent's plan is left where it has told (`left_entry`, which is no setting and opens nothing: the bar drops it first where the
+    /// room is short), how freely the agent acts, which is there only when the agent has modes, and then any other setting that is not as
+    /// it is by default, one chip each: the bar tells what differs, not everything, and the rest are only in the list behind the three
+    /// dots. All chips are one family (`setting_chip`). What there is to show and in what words is `chat_options::footer`'s to say: this
+    /// draws it. A chip opens the menu of its setting, and where the bar has no room for the chip, the overflow lists that same menu (the
+    /// model is never left out, so it has no listing).
+    pub(super) fn settings_row(&self, cx: &mut Context<Self>) -> Option<Vec<slots::Entry>> {
+        let log = self.terminal.read(cx).chat()?;
+        if !log.ready || log.over {
+            return None;
+        }
+        let theme = self.theme;
+        let (who, settings) = (log.who.clone(), log.settings.clone());
+        let footer = chat_options::footer(&who, &settings);
+        let view = cx.entity().downgrade();
+        let bare = theme.pill_hover.opacity(0.0);
+        // What a chip is known by to the window is the place of its setting among the others, told by the id that the agent gave it.
+        let at_of = |id: &str| settings.iter().position(|setting| setting.id == id).unwrap_or(settings.len());
+        let mut entries = Vec::new();
+        if let Some(control) = &footer.model {
+            // An agent that says nothing of its models has itself to show in this chip: it is named as the model all the same.
+            let id = if control.id.is_empty() { "model" } else { control.id.as_str() };
+            let name = chip_words(control.chip.clone()).text_color(theme.text);
+            let mut parts = vec![
+                widgets::disc(14.0, crate::mark::auto_rgb(&control.mark), agent_face(&control.mark), None, theme).into_any_element(),
+                named(name, || "chat-model-name".to_string()).into_any_element(),
+            ];
+            if let Some(level) = level_words(control) {
+                // Where the chip is wider than its row it is the name that is cut, never how much the model thinks.
+                let level = div().flex_none().text_color(theme.text_faint).child(SharedString::from(format!("\u{b7} {level}")));
+                parts.push(named(level, || "chat-model-level".to_string()).into_any_element());
+            }
+            let chip = if control.rows.is_empty() && control.levels.is_empty() {
+                // Nothing to choose from: the name of the agent is a label, with no caret and no menu (to go on with another agent is the
+                // door at its name in the head).
+                self.badge_chip(cx, at_of(&control.id), id, parts)
+            } else {
+                let menu = model_menu(control, theme, &view);
+                self.setting_chip(cx, at_of(&control.id), id, parts, bare, theme.pill_hover, menu)
+            };
+            // The model is also the picker of the model: the name that the card's control has in words that do not depend on how an agent
+            // calls its settings.
+            entries.push(slots::Entry::new(slots::Slot::Model, named(chip, || "chat-model-picker".to_string()).into_any_element()));
+        }
+        // How much of the plan is left, after the model, where the agent has told (what the rail and the card read last: nothing is read for
+        // this) and is on this computer, whose limits those are.
+        if self.local && self.machine.is_none() {
+            entries.extend(self.left_entry(&who, crate::limits::said_for(&who).as_ref()));
+        }
+        if let Some(control) = &footer.mode
+            && let Some(setting) = settings.iter().find(|setting| setting.id == control.id)
+        {
+            // A chip like the others, whatever the mode: plain words. What it says besides its words is how freely the agent acts there
+            // (`mode_lead`): a mode that edits without asking has a small quiet marker before them, and one that does what it likes has the
+            // colour of a warning and its shield, so that it is not missed.
+            let tone = mode_tone_of(&setting.current, setting.current_name());
+            let (ink, fill, hover) = mode_chip_look(tone, theme);
+            let mut parts = Vec::new();
+            match mode_lead(&setting.current, setting.current_name()) {
+                ModeLead::Shield => parts.push(glyph(SHIELD, 13.0, ink).into_any_element()),
+                ModeLead::Mark => parts.push(chip_mark(&setting.id, theme).into_any_element()),
+                ModeLead::Nothing => {}
+            }
+            parts.push(chip_words(control.bar.clone()).text_color(ink).into_any_element());
+            let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, fill, hover, mode_menu(control, theme, &view));
+            // The mode has no title in its menu (the chip says what it is), and in a list among others it needs one.
+            let rows = mode_menu(control, theme, &view);
+            let listed = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
+                rows(menu.item(quiet_label("Mode", "chat-more-mode".to_string(), theme)), window, cx)
+            };
+            // And the mode is the option of the mode.
+            entries.push(slots::Entry::new(slots::Slot::Mode, named(chip, || "chat-opt-mode".to_string()).into_any_element()).listed(listed));
+        }
+        for (place, control) in footer.others.iter().enumerate() {
+            let Some(words) = &control.chip else {
+                // The option is as it is by default: the bar says nothing of it, and the list behind the three dots has it all the same, in
+                // the agent's order among the others that are shown.
+                entries.push(slots::Entry::new(slots::Slot::Menu(place), div().into_any_element()).listed(other_menu(control, theme, &view)));
+                continue;
+            };
+            let mut parts = Vec::new();
+            if control.marked {
+                parts.push(chip_mark(&control.id, theme).into_any_element());
+            }
+            parts.push(chip_words(words.clone()).into_any_element());
+            let chip = self.setting_chip(cx, at_of(&control.id), &control.id, parts, bare, theme.pill_hover, other_menu(control, theme, &view));
+            entries.push(slots::Entry::new(slots::Slot::Other(place), chip.into_any_element()).listed(other_menu(control, theme, &view)));
+        }
+        if entries.is_empty() {
+            return None;
+        }
+        Some(entries)
+    }
+
+    /// A chip of a setting: what it shows (`parts`), in the fill it has and the fill it has when it is pointed at, that opens `menu` and is
+    /// known as `chat-setting-{id}`. It has a caret always: that is what says it is a menu. No tip on it: it would be drawn over the menu,
+    /// which has the name of the setting at its head. The chip is as wide as what it shows, whatever the pane: it is never made narrower
+    /// to fit (a lint of the layout reads a chip that is narrower than its words as squeezed), and the bar it is in leaves it behind its
+    /// overflow instead (`slots`). Only the chip of the model that is wider than the whole row is cut, with an ellipsis (`chip_words`), so
+    /// that it cannot push the send out of the card.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn setting_chip(
+        &self,
+        cx: &mut Context<Self>,
+        at: usize,
+        id: &str,
+        parts: Vec<AnyElement>,
+        fill: gpui_kit::Hsla,
+        hover: gpui_kit::Hsla,
+        menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+    ) -> Div {
+        let theme = self.theme;
+        let look = ButtonCustomVariant::new(cx).color(fill).foreground(dim(theme)).hover(hover).active(theme.pill_active);
+        let button = Button::new(("setting", at))
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(slots::HEIGHT))
+            .px(px(S2))
+            .rounded(px(slots::HEIGHT / 2.0))
+            .text_size(px(META))
+            .dropdown_caret(true)
+            .tab_stop(false)
+            .children(parts);
+        let id = id.to_string();
+        let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, menu);
+        named(div().flex_none().max_w_full().child(chip), move || format!("chat-setting-{id}"))
+    }
+
+    /// The chip after the model that says how much of the plan is left, for the agent `who` that has told `said`: its words only (no caret
+    /// and no menu: it is read, not pressed), the tip when the pointer rests on it, and none where nothing was told. A control of the bar
+    /// like the others, but the first to go where the room is short, and it has no place behind the overflow (`slots::plan`).
+    pub(super) fn left_entry(&self, who: &str, said: Option<&crate::limits::Said>) -> Option<slots::Entry> {
+        let chip = left_chip(said)?;
+        let theme = self.theme;
+        let (ink, fill) = left_chip_look(chip.danger, theme);
+        let name = crate::sessions::Product::named(who).map_or(who, |product| product.name());
+        let body = div()
+            .id("chat-plan-left")
+            .flex_none()
+            .h(px(slots::HEIGHT))
+            .px(px(S2))
+            .flex()
+            .items_center()
+            .rounded(px(slots::HEIGHT / 2.0))
+            .bg(fill)
+            .text_size(px(META))
+            .text_color(ink)
+            .whitespace_nowrap()
+            .child(SharedString::from(chip.words))
+            .tooltip(widgets::tip_with(format!("{name}: plan left"), chip.tip, theme));
+        Some(slots::Entry::new(slots::Slot::Left, named(body, || "chat-plan-left".to_string()).into_any_element()))
+    }
+
+    /// What the chip of the model is for an agent that has no model to choose and no levels: the same chip, as high and as wide as its
+    /// words, but a label: no caret, no fill, nothing under the pointer and no menu, so that it does not promise what it cannot do.
+    pub(super) fn badge_chip(&self, cx: &mut Context<Self>, at: usize, id: &str, parts: Vec<AnyElement>) -> Div {
+        let theme = self.theme;
+        let bare = theme.pill_hover.opacity(0.0);
+        let look = ButtonCustomVariant::new(cx).color(bare).foreground(dim(theme)).hover(bare).active(bare);
+        let badge = Button::new(("setting", at))
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(slots::HEIGHT))
+            .px(px(S2))
+            .rounded(px(slots::HEIGHT / 2.0))
+            .text_size(px(META))
+            .tab_stop(false)
+            .children(parts);
+        let id = id.to_string();
+        named(div().flex_none().max_w_full().child(badge), move || format!("chat-setting-{id}"))
+    }
+
+    /// Asks the agent to stop what it is doing, if it is doing something or waits to be answered.
+    pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
+        let busy = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some());
+        if busy {
+            self.tell(&chat::Input::Cancel, cx);
+        }
+    }
+
+    /// Opens what a row has to show, or closes it.
+    pub(super) fn toggle(&mut self, key: &str, row: usize, cx: &mut Context<Self>) {
+        if !self.flipped.remove(key) {
+            self.flipped.insert(key.to_string());
+        }
+        self.moves.get_mut().touched(key, widgets::now());
+        self.thoughts.get_mut().touched(key);
+        if let Some(rows) = self.list_rows_of(row) {
+            self.list.update(cx, |list, cx| {
+                list.remeasure_items(rows, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn hunk_state(&self, tool_id: &str, h: usize) -> chat_tools::HunkState {
+        self.hunk_states.get(&(tool_id.to_string(), h)).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn turn_change_state(&self, footer_ix: usize) -> chat_tools::HunkState {
+        self.kept_turns.get(&footer_ix).copied().unwrap_or_default()
+    }
+
+    pub(super) fn find_tool_hunk(&self, tool_id: &str, h: usize, cx: &App) -> Option<(PathBuf, Option<String>, chat_tools::ToolHunk)> {
+        let term = self.terminal.read(cx);
+        let log = term.chat()?;
+        let cwd = if log.cwd.is_empty() { term.cwd.clone().unwrap_or_default() } else { PathBuf::from(&log.cwd) };
+        let tool = log.items.iter().enumerate().find_map(|(ix, item)| match item {
+            Item::Tool(tool) if tool.id == tool_id || (tool.id.is_empty() && ix.to_string() == tool_id) => Some(tool),
+            _ => None,
+        })?;
+        let (_, said) = chat_tools::words(tool, tool.state);
+        let fallback = (!said.is_empty()).then_some(said);
+        let hunks = chat_tools::hunks_of(tool);
+        let hunk = hunks.into_iter().find(|one| one.index == h)?;
+        Some((cwd, fallback, hunk))
+    }
+
+    pub(crate) fn accept_hunk(&mut self, tool_id: String, h: usize, root: usize, cx: &mut Context<Self>) {
+        let prev = self.hunk_state(&tool_id, h);
+        if prev == chat_tools::HunkState::Accepted {
+            return;
+        }
+        if prev == chat_tools::HunkState::Rejected && self.local
+            && let Some((cwd, fallback, hunk)) = self.find_tool_hunk(&tool_id, h, cx)
+            && let Some(raw_path) = hunk.path.as_deref().or(fallback.as_deref())
+        {
+            let candidate = cwd.join(raw_path.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"')));
+            if (candidate.exists() || Path::new(raw_path).is_absolute())
+                && let Err(err) = chat_tools::apply_hunk(&cwd, fallback.as_deref(), &hunk, false)
+            {
+                self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
+                return;
+            }
+        }
+        self.hunk_states.insert((tool_id, h), chat_tools::HunkState::Accepted);
+        if let Some(rows) = self.list_rows_of(root) {
+            self.list.update(cx, |list, cx| {
+                list.remeasure_items(rows, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn reject_hunk(&mut self, tool_id: String, h: usize, root: usize, cx: &mut Context<Self>) {
+        if self.hunk_state(&tool_id, h) == chat_tools::HunkState::Rejected {
+            return;
+        }
+        if self.local
+            && let Some((cwd, fallback, hunk)) = self.find_tool_hunk(&tool_id, h, cx)
+            && let Some(raw_path) = hunk.path.as_deref().or(fallback.as_deref())
+        {
+            let cleaned = raw_path.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
+            let direct = Path::new(cleaned);
+            let exists = if direct.is_absolute() {
+                direct.exists()
+            } else {
+                cwd.join(direct).exists()
+                    || cleaned
+                        .strip_prefix("a/")
+                        .or_else(|| cleaned.strip_prefix("b/"))
+                        .is_some_and(|s| cwd.join(s).exists())
+            };
+            if exists
+                && let Err(err) = chat_tools::revert_hunk(&cwd, fallback.as_deref(), &hunk)
+            {
+                self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
+                return;
+            }
+        }
+        self.hunk_states.insert((tool_id, h), chat_tools::HunkState::Rejected);
+        if let Some(rows) = self.list_rows_of(root) {
+            self.list.update(cx, |list, cx| {
+                list.remeasure_items(rows, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn keep_turn_changes(&mut self, footer_ix: usize, cx: &mut Context<Self>) {
+        let tool_hunks: Vec<(String, usize, usize)> = self
+            .terminal
+            .read(cx)
+            .chat()
+            .map(|log| {
+                let end = footer_ix.min(log.items.len());
+                let start = log.items[..end]
+                    .iter()
+                    .rposition(|item| matches!(item, Item::User { queued: false, .. }))
+                    .map_or(0, |at| at + 1);
+                let mut out = Vec::new();
+                for (at, item) in log.items[start..end].iter().enumerate() {
+                    let row_ix = start + at;
+                    if let Item::Tool(tool) = item {
+                        let id = if tool.id.is_empty() { row_ix.to_string() } else { tool.id.clone() };
+                        for hunk in chat_tools::hunks_of(tool) {
+                            out.push((id.clone(), hunk.index, row_ix));
+                        }
+                    }
+                }
+                out
+            })
+            .unwrap_or_default();
+        for (id, h, row_ix) in tool_hunks {
+            if self.hunk_state(&id, h) == chat_tools::HunkState::Pending {
+                self.hunk_states.insert((id, h), chat_tools::HunkState::Accepted);
+                if let Some(rows) = self.list_rows_of(row_ix) {
+                    self.list.update(cx, |list, cx| {
+                        list.remeasure_items(rows, cx);
+                    });
+                }
+            }
+        }
+        self.kept_turns.insert(footer_ix, chat_tools::HunkState::Accepted);
+        if let Some(rows) = self.list_rows_of(footer_ix) {
+            self.list.update(cx, |list, cx| {
+                list.remeasure_items(rows, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn revert_turn_changes(&mut self, footer_ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // Check if this turn has an associated git checkpoint right after its footer.
+        let checkpoint_turn = self.terminal.read(cx).chat().and_then(|log| match log.items.get(footer_ix + 1) {
+            Some(Item::Checkpoint { turn, scope, root, files }) if *files > 0 => Some(crate::chat_checkpoint::Turn {
+                root: PathBuf::from(root),
+                scope: scope.clone(),
+                n: *turn,
+            }),
+            _ => None,
+        });
+        if let Some(turn) = checkpoint_turn
+            && let Ok(reading) = crate::chat_checkpoint::read(&turn)
+        {
+            if !reading.conflicts.is_empty() {
+                self.open_undo(turn, window, cx);
+                return;
+            }
+            if let Ok(report) = crate::chat_checkpoint::undo(&turn.root, &reading.start, &reading.end, &[]) {
+                let said = Item::Undone {
+                    turn: turn.n,
+                    again: false,
+                    words: crate::chat_checkpoint::restored_words(&report),
+                    root: turn.root.to_string_lossy().into_owned(),
+                    around: None,
+                };
+                self.terminal.update(cx, |terminal, cx| terminal.chat_put(said, cx));
+                self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
+                cx.notify();
+                return;
+            }
+        }
+
+        // Otherwise revert the turn's file patches directly on disk (inverse patch application with conflict check).
+        let (cwd, pending_hunks, all_ids) = self
+            .terminal
+            .read(cx)
+            .chat()
+            .map(|log| {
+                let cwd = if log.cwd.is_empty() {
+                    self.terminal.read(cx).cwd.clone().unwrap_or_default()
+                } else {
+                    PathBuf::from(&log.cwd)
+                };
+                let end = footer_ix.min(log.items.len());
+                let start = log.items[..end]
+                    .iter()
+                    .rposition(|item| matches!(item, Item::User { queued: false, .. }))
+                    .map_or(0, |at| at + 1);
+                let mut hunks = Vec::new();
+                let mut ids = Vec::new();
+                for (at, item) in log.items[start..end].iter().enumerate() {
+                    let row_ix = start + at;
+                    if let Item::Tool(tool) = item {
+                        let id = if tool.id.is_empty() { row_ix.to_string() } else { tool.id.clone() };
+                        let (_, said) = chat_tools::words(tool, tool.state);
+                        let fallback = (!said.is_empty()).then_some(said);
+                        for hunk in chat_tools::hunks_of(tool) {
+                            let idx = hunk.index;
+                            if self.hunk_state(&id, idx) != chat_tools::HunkState::Rejected {
+                                hunks.push((fallback.clone(), hunk));
+                            }
+                            ids.push((id.clone(), idx, row_ix));
+                        }
+                    }
+                }
+                (cwd, hunks, ids)
+            })
+            .unwrap_or_default();
+
+        if self.local && !pending_hunks.is_empty() {
+            let any_exists = pending_hunks.iter().any(|(fallback, hunk)| {
+                hunk.path.as_deref().or(fallback.as_deref()).is_some_and(|raw| {
+                    let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
+                    let direct = Path::new(cleaned);
+                    if direct.is_absolute() {
+                        direct.exists()
+                    } else {
+                        cwd.join(direct).exists()
+                            || cleaned
+                                .strip_prefix("a/")
+                                .or_else(|| cleaned.strip_prefix("b/"))
+                                .is_some_and(|s| cwd.join(s).exists())
+                    }
+                })
+            });
+            if any_exists
+                && let Err(err) = chat_tools::revert_turn_hunks(&cwd, &pending_hunks)
+            {
+                self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
+                return;
+            }
+        }
+        for (id, h, row_ix) in all_ids {
+            self.hunk_states.insert((id, h), chat_tools::HunkState::Rejected);
+            if let Some(rows) = self.list_rows_of(row_ix) {
+                self.list.update(cx, |list, cx| {
+                    list.remeasure_items(rows, cx);
+                });
+            }
+        }
+        self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
+        if let Some(rows) = self.list_rows_of(footer_ix) {
+            self.list.update(cx, |list, cx| {
+                list.remeasure_items(rows, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// Whether what a row shows is shown: what is usual for it (`usual`), turned over if the user did.
+    pub(super) fn is_open(&self, key: &str, usual: bool) -> bool {
+        usual != self.flipped.contains(key) || self.found_open(key)
+    }
+
+    /// `is_open`, and the move that the disclosure is in, when it is in one: it was seen to change a moment ago, whether the user pressed it
+    /// or it shut of itself (a thought that ended), and motion is wanted (see `motion::Disclosures`).
+    pub(super) fn disclosure(&self, key: &str, usual: bool, tempo: widgets::Tempo) -> (bool, Option<motion::Moving>) {
+        let open = self.is_open(key, usual);
+        (open, self.looked(key, open, tempo))
+    }
+
+    /// The move that a disclosure is in that is `open` as of now, when it is in one.
+    pub(super) fn looked(&self, key: &str, open: bool, tempo: widgets::Tempo) -> Option<motion::Moving> {
+        self.moves.borrow_mut().look(key, open, tempo, widgets::now(), widgets::moves())
+    }
+
+    /// What the body of the thought `key` is going through, as of now, when it is `open` or shut: the stages of its fold after it ended.
+    pub(super) fn folding(&self, key: &str, open: bool) -> motion::Stage {
+        self.thoughts.borrow_mut().look(key, motion::clock(), open, widgets::moves())
+    }
+
+    /// Whether the rows of the run of work that begins at `first` are shown: what the user chose, and, where they did not choose,
+    /// what the turn makes of it (`shut`: see `Slot::shut`).
+    pub(super) fn run_open(&self, first: usize, shut: bool) -> bool {
+        self.fold_open(first, shut) || self.found_in_run(first)
+    }
+
+    /// Whether the run that begins at `first` is open as its line was left by a click (or by what it is when it is not clicked), whatever the
+    /// find opens for the match that it looks at.
+    pub(super) fn fold_open(&self, first: usize, shut: bool) -> bool {
+        self.folds.get(&first).copied().unwrap_or(!shut)
+    }
+
+    /// What tells the fade-in of the row at `ix` from that of the row that was in its place before, while it is on: the row came a
+    /// moment ago, and motion is wanted. A row that came longer ago, or was there when the window began, is as it is.
+    pub(super) fn arrival(&self, ix: usize) -> Option<usize> {
+        // `arrived` is by the place among the rows that are built, which begin at `from`.
+        let (sig, at) = self.arrived.get(&ix.checked_sub(self.from)?)?;
+        (widgets::moves() && widgets::now().saturating_duration_since(*at) < ARRIVED).then(|| fade_key(ix, *sig))
+    }
+
+    /// Opens a run of work that is one line (`first` is its line, it is of `count` rows), or shuts it. The rows in it were not rows
+    /// while it was shut: they are measured as they are now.
+    pub(super) fn toggle_fold(&mut self, first: usize, count: usize, cx: &mut Context<Self>) {
+        let shut = self.slots.get(first).is_some_and(|slot| slot.shut);
+        let open = self.fold_open(first, shut);
+        self.folds.insert(first, !open);
+        self.moves.get_mut().touched(&format!("fold-{first}"), widgets::now());
+        if let Some(rows) = self.list_rows_range(first, count) {
+            self.list.update(cx, |list, cx| {
+                list.remeasure_items(rows, cx);
+            });
+        }
+        cx.notify();
+    }
+}

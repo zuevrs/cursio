@@ -1,0 +1,419 @@
+use super::*;
+
+impl ChatView {
+    /// The first list row of the item at `ix`.
+    pub(super) fn list_row_of(&self, ix: usize) -> Option<usize> {
+        if ix < self.from {
+            return None;
+        }
+        let lead = usize::from(self.from > 0);
+        let pos = self.rows.partition_point(|entry| entry.ix < ix);
+        if self.rows.get(pos).is_some_and(|entry| entry.ix == ix) {
+            Some(lead + pos)
+        } else {
+            chat_msgs::row_of(ix, self.from)
+        }
+    }
+
+    /// The range of list rows belonging to the item at `ix`.
+    pub(super) fn list_rows_of(&self, ix: usize) -> Option<std::ops::Range<usize>> {
+        self.list_rows_range(ix, 1)
+    }
+
+    /// The range of list rows belonging to the items `first..first + count`.
+    pub(super) fn list_rows_range(&self, first: usize, count: usize) -> Option<std::ops::Range<usize>> {
+        if first < self.from || count == 0 {
+            return None;
+        }
+        let lead = usize::from(self.from > 0);
+        let start = self.rows.partition_point(|entry| entry.ix < first);
+        let end = self.rows.partition_point(|entry| entry.ix < first + count);
+        if start < end {
+            Some((lead + start)..(lead + end))
+        } else {
+            chat_msgs::row_of(first, self.from).map(|row| row..row + count)
+        }
+    }
+
+    /// The list goes to the item at `ix`. Rows that were left out are built first, with a step of what is before it for company.
+    pub(super) fn reveal(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if ix < self.from {
+            self.widen_to(ix.saturating_sub(chat_msgs::STEP), cx);
+        }
+        if let Some(row) = self.list_row_of(ix) {
+            let part_offset = if self.find.is_open() && !self.find.query().trim().is_empty() {
+                self.terminal
+                    .read(cx)
+                    .chat()
+                    .and_then(|log| match log.items.get(ix) {
+                        Some(Item::Said(text)) => {
+                            let cached = ensure_said(&self.said_blocks, ix, text);
+                            cached.split.then(|| first_matching_part(&cached.blocks, self.find.query()))
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+            let target = row + part_offset;
+            self.list.update(cx, |list, cx| {
+                list.scroll_to_item(target, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// The way to the rows that were left out was clicked: the next step of them is built, or all of them.
+    pub(super) fn show_earlier(&mut self, all: bool, cx: &mut Context<Self>) {
+        let len = self.terminal.read(cx).chat().map_or(0, |log| log.items.len());
+        let to = if all { 0 } else { chat_msgs::window(len, self.from, chat_msgs::STEP).start };
+        self.widen_to(to, cx);
+    }
+
+    /// The rows from the item `to` on are built, where those from `self.from` on were. The new ones go in under the way to them, and the
+    /// list is put to stand on the row that was the first of the content, so that what the reader looks at stays where it was looked at.
+    pub(super) fn widen_to(&mut self, to: usize, cx: &mut Context<Self>) {
+        let old = self.from;
+        if to >= old {
+            return;
+        }
+        let Some(log) = self.terminal.read(cx).chat() else { return };
+        let fresh_at = self
+            .read_mark
+            .and_then(|mark| unread::first_unread(&log.items, mark))
+            .map(|first| unread::carrier(&log.items, &self.slots, first).max(to));
+        let mut fresh_moved = false;
+        for (at, slot) in self.slots.iter_mut().enumerate() {
+            let wanted = fresh_at == Some(at);
+            if slot.fresh != wanted {
+                slot.fresh = wanted;
+                fresh_moved = true;
+            }
+        }
+        let sigs = signatures_from_with_tree(log, &self.slots, to, &self.tree);
+        let added_rows = build_rows_range(log, &self.slots, &sigs, to, to..old, self.render_summary.last_footer, &self.said_blocks);
+        let added_count = added_rows.len();
+        self.rows = if fresh_moved {
+            build_rows_range(
+                log,
+                &self.slots,
+                &sigs,
+                to,
+                to..log.items.len(),
+                self.render_summary.last_footer,
+                &self.said_blocks,
+            )
+        } else {
+            let mut rows = added_rows;
+            rows.append(&mut self.rows);
+            rows
+        };
+        self.sigs = sigs;
+        self.from = to;
+        self.widened = true;
+        self.arrived.clear();
+        let anchor = chat_msgs::row_after(1, to + added_count, to);
+        self.list.update(cx, |list, cx| {
+            // The way to the rows goes with the last of them.
+            list.splice(if to == 0 { 0..1 } else { 1..1 }, added_count, cx);
+            list.scroll_to_item(anchor, cx);
+        });
+        cx.notify();
+    }
+
+    // ---- Command-F: finding words in the conversation (see `find`) ----
+
+    /// Opens the bar of the find over the conversation (Command-F, or the button in the head of the chat), with the keyboard in it and what
+    /// was looked for last selected, so that typing replaces it. Where it is open already, the keyboard comes back to it.
+    pub(crate) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.find.is_open() {
+            self.find_update(false, cx, |find, items| find.open(items));
+        }
+        let focus = self.find_field.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        self.find_field.update(cx, |field, cx| field.select_all(window, cx));
+        cx.notify();
+    }
+
+    /// Shuts the bar: the rows that it lit are as they were, and the keyboard goes back to the field to write in.
+    pub(super) fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.find.is_open() {
+            return;
+        }
+        self.find_update(false, cx, |find, _| find.close());
+        window.focus(&self.focus, cx);
+    }
+
+    /// What is typed in the bar is another: the rows that say it are looked for, and the list goes to the one that is looked at.
+    pub(super) fn find_changed(&mut self, cx: &mut Context<Self>) {
+        let query = self.find_field.read(cx).text().to_string();
+        if self.find.is_open() && query != self.find.query() {
+            self.find_update(true, cx, |find, items| find.ask(items, &query));
+        }
+    }
+
+    /// Enter, the arrows and Command-G: the next match, or the one before it. The list goes to it.
+    pub(super) fn find_step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        self.find_update(true, cx, |find, _| {
+            find.step(forward);
+        });
+    }
+
+    /// The conversation changed under an open bar: the rows that say the words are looked for again, and the list stays where it is (it is
+    /// the reader's, and the agent may be writing).
+    pub(super) fn find_refresh(&mut self, cx: &mut Context<Self>) {
+        let Some(told) = self.terminal.read(cx).chat().map(|log| log.told) else { return };
+        if self.find.is_open() && told != self.find_told {
+            self.find_update(false, cx, |find, items| find.refresh(items));
+        }
+    }
+
+    /// Changes what the find holds, and shows what that comes to: the rows that were opened for the match that is left are shut, those for
+    /// the match that comes are opened and the list goes to it, when `scroll` says that the person asked for it.
+    pub(super) fn find_update(&mut self, scroll: bool, cx: &mut Context<Self>, change: impl FnOnce(&mut find::Find, &[Item])) {
+        let was = self.find.item();
+        if let Some(log) = self.terminal.read(cx).chat() {
+            change(&mut self.find, &log.items);
+            self.find_told = log.told;
+        }
+        let now = self.find.item();
+        self.find_rows(was, now, cx);
+        if let Some(ix) = now.filter(|_| scroll) {
+            self.reveal(ix, cx);
+        }
+        cx.notify();
+    }
+
+    /// The row of a match is shown whole while it is the one looked at (`found_open`, `found_in_run`): when the match moves from `was` to
+    /// `now`, the rows that this changes are measured again, which are those of the line of work that each is in.
+    pub(super) fn find_rows(&mut self, was: Option<usize>, now: Option<usize>, cx: &mut Context<Self>) {
+        if was == now {
+            return;
+        }
+        for ix in [was, now].into_iter().flatten() {
+            let (first, count) = match self.slots.get(ix).map(|slot| slot.shown) {
+                Some(Shown::Inside(first)) => (first, if let Some(Shown::Run(count)) = self.slots.get(first).map(|slot| slot.shown) { count } else { 1 }),
+                _ => (ix, 1),
+            };
+            if let Some(rows) = self.list_rows_range(first, count) {
+                self.list.update(cx, |list, cx| {
+                    list.remeasure_items(rows, cx);
+                });
+            }
+        }
+    }
+
+    /// Whether the disclosure with this key is that of a thought, a tool or a plan that the find looks at: it is open for as long as it is
+    /// the match, so that what was found can be seen. A click on it still counts for after the find has gone on.
+    pub(super) fn found_open(&self, key: &str) -> bool {
+        let number = ["tool-", "thought-", "plan-", "user-"].iter().find_map(|prefix| key.strip_prefix(prefix)).and_then(|number| number.parse::<usize>().ok());
+        number.is_some() && number == self.find.item()
+    }
+
+    /// Whether the rows of the run of work that begins at `first` have the match that the find looks at in them.
+    pub(super) fn found_in_run(&self, first: usize) -> bool {
+        self.find.item().is_some_and(|ix| ix == first || matches!(self.slots.get(ix).map(|slot| slot.shown), Some(Shown::Inside(at)) if at == first))
+    }
+
+    /// What the find says, in a line (for the scripts): whether the bar is open, what is looked for and where it is among the matches.
+    #[allow(dead_code)]
+    pub fn find_line(&self) -> String {
+        if !self.find.is_open() {
+            return "find shut".to_string();
+        }
+        format!("find {:?} {} at item {:?}", self.find.query(), self.find.label(), self.find.item())
+    }
+
+    /// Types in the bar of the find, as the input method would.
+    #[allow(dead_code)]
+    pub fn find_type(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.find_field.update(cx, |field, cx| field.type_text(text, window, cx));
+    }
+
+    /// The bar of the find over the list: a search icon, the field, how many rows say the words and which of them is shown, the arrows that go
+    /// through them and the way to shut it. Enter and Down go on, Shift and Enter and Up go back, Escape shuts it. It is a row above the list and
+    /// not a card over it, as the Pinned chip is, so that it covers no message.
+    pub(super) fn find_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.find.is_open() {
+            return None;
+        }
+        let theme = self.theme;
+        let count = div()
+            .flex_none()
+            .px(px(S1))
+            .text_size(px(META))
+            .text_color(if self.find.nothing_found() { theme.warn } else { dim(theme) })
+            .child(SharedString::from(self.find.label()));
+        type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+        let button = |id: &'static str, icon: &'static str, label: &'static str, key: &'static str, click: ClickHandler| {
+            named(
+                round_button(id, icon, theme, STRIP)
+                    .tooltip(widgets::tip(label, None, Some(key.to_string()), theme))
+                    .on_click(click),
+                move || id.to_string(),
+            )
+        };
+        let bar = div()
+            .id("chat-find-bar")
+            .w_full()
+            .max_w(px(COLUMN))
+            .h(px(FIND_BAR))
+            .px(px(S3))
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .rounded(px(CARD))
+            .bg(field_ground(theme))
+            .border_1()
+            .border_color(theme.card_border)
+            // Enter and the arrows go through the matches and Escape shuts the bar, as they do in the find of a terminal; the field leaves
+            // them to whoever holds it (see `app::field_keys`), and none of them gets on to the chat's own keys while the bar has the keyboard.
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                let keys = &event.keystroke;
+                match keys.key.as_str() {
+                    "escape" => this.close_find(window, cx),
+                    "enter" => this.find_step(!keys.modifiers.shift, cx),
+                    "down" => this.find_step(true, cx),
+                    "up" => this.find_step(false, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .child(glyph(assets::SEARCH, 14.0, theme.text_faint))
+            .child(named(div().flex_1().min_w_0().child(self.find_field.clone()), || "chat-find-input".to_string()))
+            .child(named(count, || "chat-find-count".to_string()))
+            .child(button(
+                "chat-find-prev",
+                assets::CHEVRON_UP,
+                "Previous match",
+                "Shift Enter",
+                Box::new(cx.listener(|this, _: &ClickEvent, _, cx| this.find_step(false, cx))),
+            ))
+            .child(button(
+                "chat-find-next",
+                assets::CHEVRON_DOWN,
+                "Next match",
+                "Enter",
+                Box::new(cx.listener(|this, _: &ClickEvent, _, cx| this.find_step(true, cx))),
+            ))
+            .child(button(
+                "chat-find-close",
+                assets::CLOSE,
+                "Close",
+                "Esc",
+                Box::new(cx.listener(|this, _: &ClickEvent, window, cx| this.close_find(window, cx))),
+            ));
+        // Above the list, a row of its own like that of the Env chip: it covers no message.
+        Some(
+            div()
+                .flex_none()
+                .w_full()
+                .flex()
+                .justify_center()
+                .px(px(S4))
+                .pt(px(S2))
+                .child(named(bar, || "chat-find-bar".to_string()))
+                .into_any_element(),
+        )
+    }
+
+    /// The button in the head of the chat that opens the bar of the find (Command-F does it too).
+    pub(super) fn find_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let button = round_button("chat-find-open", assets::SEARCH, theme, CHIP)
+            .border_1()
+            .border_color(if self.find.is_open() { theme.accent } else { theme.card_border })
+            .tooltip(widgets::tip("Find in this thread", None, Some("\u{2318}F".to_string()), theme))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_find(window, cx)));
+        named(div().flex_none().child(button), || "chat-find-open".to_string()).into_any_element()
+    }
+
+    /// The strip at the top right of the chat column: the Find button. The `Env` pill that stood beside it is gone: where a session runs is
+    /// said once, in the strip under the field, and only when it is not plain.
+    pub(super) fn header_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.terminal.read(cx).chat()?;
+
+        Some(
+            div()
+                .flex_none()
+                .w_full()
+                .flex()
+                .justify_center()
+                .px(px(S4))
+                .pt(px(S2))
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(COLUMN))
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .gap(px(S2))
+                        .child(self.find_button(cx)),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// A message that waits for its turn is taken back out of the queue: it is not told to the agent. `at` is its place among
+    /// those that wait; the words go with it, for the one that was meant to be taken if the queue has moved since.
+    pub(crate) fn unqueue(&mut self, at: usize, text: String, cx: &mut Context<Self>) -> bool {
+        if !self.tell(&chat::Input::Unqueue { at, text }, cx) {
+            return false;
+        }
+        self.terminal.update(cx, |terminal, cx| {
+            terminal.chat_spent(chat::ChatLog::UNQUEUE_TAG + at, cx);
+        });
+        self.sync(cx);
+        cx.notify();
+        true
+    }
+
+    /// Reorders a queued message (`from` -> `to` among waiting messages).
+    pub(crate) fn queue_move(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        if from == to || !self.tell(&chat::Input::QueueMove { from, to }, cx) {
+            return;
+        }
+        let packed = chat::ChatLog::QUEUE_SWAP_TAG + ((from & 0xfff) << 12) + (to & 0xfff);
+        self.terminal.update(cx, |terminal, cx| {
+            terminal.chat_spent(packed, cx);
+        });
+        self.sync(cx);
+        cx.notify();
+    }
+
+    /// Pulls a queued message (`place` among waiting messages) back into the composer for editing.
+    pub(crate) fn queue_edit(&mut self, place: usize, text: String, files: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.unqueue(place, text.clone(), cx) {
+            return;
+        }
+        self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
+        self.composer.update(cx, |input, cx| {
+            input.replace_all(text.clone(), window, cx);
+            input.set_cursor_position(end_of(&text), window, cx);
+        });
+        self.empty = text.trim().is_empty();
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    /// "Send now" on the message that waits at `place` among those that wait: the program asks the agent to stop what it is doing and
+    /// says this message first (`Engine::send_now`); the others stay queued, in their order. The window moves nothing itself: it is told
+    /// of each move, as of everything else that goes on in the program.
+    pub(crate) fn queue_send_now(&mut self, place: usize, text: String, cx: &mut Context<Self>) {
+        if !self.tell(&chat::Input::SendNow { at: place, text }, cx) {
+            return;
+        }
+        self.sync(cx);
+        cx.notify();
+    }
+
+    /// "Send now" from the menu of the message at row `ix`, when it is one that waits.
+    pub(super) fn send_now_message(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(log) = self.terminal.read(cx).chat() else { return };
+        let Some(Item::User { text, queued: true, .. }) = log.items.get(ix) else { return };
+        let (place, text) = (log.queue_place(ix), text.clone());
+        self.queue_send_now(place, text, cx);
+    }
+}

@@ -1,0 +1,759 @@
+use super::*;
+
+impl ChatView {
+    /// What the empty field says: whom it is that is written to. A question that can be answered in words has a field of its own in its
+    /// card (see `ask_dock`): the field here is for what the user says to the agent, whatever is asked.
+    pub(super) fn address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (has_commands, prefill, dropped) = match self.terminal.read(cx).chat() {
+            Some(log) => (!log.commands.is_empty(), log.editor_prefill.clone(), log.dropped_queue.clone()),
+            None => Default::default(),
+        };
+        if let Some((seq, text)) = prefill
+            && seq > self.prefill_seq
+        {
+            self.prefill_seq = seq;
+            self.empty = text.trim().is_empty();
+            self.composer.update(cx, |input, cx| input.set_value(text, window, cx));
+        }
+        if let Some((seq, texts)) = dropped
+            && seq > self.dropped_queue_seq
+        {
+            self.dropped_queue_seq = seq;
+            let mut draft = self.composer.read(cx).value().to_string();
+            for text in &texts {
+                if !text.is_empty() {
+                    let more = added(&draft, text);
+                    draft.push_str(&more);
+                }
+            }
+            self.composer.update(cx, |input, cx| {
+                input.set_value(draft.clone(), window, cx);
+                input.set_cursor_position(end_of(&draft), window, cx);
+            });
+            self.empty = draft.trim().is_empty();
+            self.draft_edited = true;
+            self.draft_save_now(cx);
+        }
+        // What can be asked for while writing is said where it is written, as long as the field is empty.
+        let placeholder = hint_words(has_commands, self.local);
+        if placeholder != self.says {
+            self.composer.update(cx, |input, cx| input.set_placeholder(placeholder.clone(), window, cx));
+            self.says = placeholder;
+        }
+    }
+
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
+        self.states.update(cx, |states, cx| states.set_look(look_of(theme), cx));
+        if let Some(open) = &self.omp_sheet {
+            open.sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
+        }
+        cx.notify();
+    }
+
+    /// Says which computer of the settings the agent is on, for the strip under the field to name; `None` is this one.
+    pub fn set_machine(&mut self, machine: Option<String>, cx: &mut Context<Self>) {
+        if self.machine != machine {
+            self.machine = machine;
+            cx.notify();
+        }
+    }
+
+    /// What the error rows say, for the `chat` step of a script (the words of a row are not among the probes): a line for each end of a turn
+    /// that failed, with the one thing that the newest offers (the older ones have no button), and the line that counts the failures where the
+    /// ends of the tries that were tried again are folded (see `chat::Fold`).
+    pub fn errors_describe(&self, cx: &App) -> Vec<String> {
+        let Some(log) = self.terminal.read(cx).chat() else {
+            return Vec::new();
+        };
+        let set = chat::folds(&log.items);
+        let newest = log.retry().map(|retry| retry.row);
+        let now = crate::limits::now();
+        log.items
+            .iter()
+            .enumerate()
+            .filter_map(|(ix, item)| {
+                let Item::Footer { how: How::Failed, words, .. } = item else {
+                    return None;
+                };
+                Some(match set[ix] {
+                    chat::Fold::Earlier => format!("error {ix}: folded into the line that counts the failures"),
+                    chat::Fold::Failures(times) => format!("error {ix}: {}", chat_states::words::failed_times(times)),
+                    chat::Fold::Plain | chat::Fold::Again => {
+                        let plain = chat_states::plain_error_with(words, None, now);
+                        let action = plain.action.filter(|_| newest == Some(ix)).map_or("none", |action| action.label());
+                        format!("error {ix}: {} | {action}{}", plain.line, if plain.details.is_empty() { "" } else { " | more" })
+                    }
+                })
+            })
+            .collect()
+    }
+
+    /// What the conversation is in, as far as going back to a session goes, in a line (for the scripts).
+    pub fn state_line(&self, cx: &App) -> String {
+        self.states.read(cx).line(cx)
+    }
+
+    /// Types, as the input method would.
+    pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if text.is_empty() {
+            return;
+        }
+        // The sheet of omp's settings is over the thread: what is typed is for its search, or for the field that it has open.
+        if let Some(open) = &self.omp_sheet {
+            open.sheet.update(cx, |sheet, cx| sheet.type_text(text, window, cx));
+            return;
+        }
+        // Where the keyboard is in the field of a card that asks, the words are for it.
+        if self.ask.field.read(cx).focus.is_focused(window) {
+            self.ask.field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return;
+        }
+        // And where it is in the field that heads the menu of the model, what is typed is what is searched for, not the message.
+        if let Some(field) = self.model_search.as_ref().and_then(WeakEntity::upgrade).filter(|field| field.read(cx).focus.is_focused(window)) {
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return;
+        }
+        // Where the keyboard is in the box that edits his message, the words are for it, not for the field under the conversation.
+        if let Some(field) = self.editing.as_ref().map(|edit| edit.field.clone())
+            && gpui_kit::Focusable::focus_handle(&field, cx).is_focused(window)
+        {
+            let text = text.to_string();
+            field.update(cx, |input, cx| input.replace(text, window, cx));
+            self.sync_open_edit_draft(cx);
+            self.draft_save_now(cx);
+            return;
+        }
+        // And where it is in the place to answer a pane that this chat started, the words are that answer.
+        if let Some(field) = self.family_field_in_use(window, cx) {
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return;
+        }
+        let text = text.to_string();
+        self.composer.update(cx, |input, cx| input.replace(text, window, cx));
+        self.empty = self.composer.read(cx).value().trim().is_empty();
+        self.draft_edited = true;
+        self.draft_save_now(cx);
+        cx.notify();
+    }
+
+    /// Puts text at the end of what is written, for the person to add to and send from here: a blank line stands
+    /// between them when something is written (see `added`), what was written stays, and the caret is after the new
+    /// text. When the box that edits an earlier message is open, the words go to that box instead. Nothing is sent,
+    /// and what is put there is not an answer to what the agent asked.
+    pub fn add_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if text.is_empty() {
+            return;
+        }
+        if let Some((ix, field)) = self.editing.as_ref().map(|edit| (edit.ix, edit.field.clone())) {
+            let draft = field.read(cx).value().to_string();
+            let more = added(&draft, text);
+            field.update(cx, |input, cx| {
+                input.set_cursor_position(end_of(&draft), window, cx);
+                input.insert(more, window, cx);
+                input.focus(window, cx);
+            });
+            self.sync_open_edit_draft(cx);
+            self.draft_save_now(cx);
+            self.remeasure_message(ix, cx);
+            cx.notify();
+            return;
+        }
+        let draft = self.composer.read(cx).value().to_string();
+        let more = added(&draft, text);
+        self.composer.update(cx, |input, cx| {
+            // At the end, not where the caret is: a draft that is written is added to, not broken into.
+            input.set_cursor_position(end_of(&draft), window, cx);
+            input.insert(more, window, cx);
+        });
+        self.empty = self.composer.read(cx).value().trim().is_empty();
+        self.draft_edited = true;
+        self.draft_save_now(cx);
+        cx.notify();
+    }
+
+    /// The buttons that plugins put in the footer of the field: the window tells them when the plugins change and when the chat is made.
+    /// They stand at the end of the left of the bar and are the first to go behind its overflow.
+    pub fn set_plugin_actions(&mut self, actions: Vec<ComposerAction>, cx: &mut Context<Self>) {
+        if self.plugin_actions != actions {
+            self.plugin_actions = actions;
+            cx.notify();
+        }
+    }
+
+    /// What is written, for a test to read.
+    pub fn draft(&self, cx: &App) -> String {
+        self.composer.read(cx).value().to_string()
+    }
+
+    /// What is written in the open message-edit box (`(message_index, words)`), when one is open.
+    pub fn editing_draft(&self, cx: &App) -> Option<(usize, String)> {
+        self.editing
+            .as_ref()
+            .map(|edit| (edit.ix, edit.field.read(cx).value().to_string()))
+    }
+
+    pub(super) fn current_draft_keys(&self, cx: &App) -> Vec<String> {
+        let machine = self.machine.as_deref().unwrap_or("");
+        let term = self.terminal.read(cx);
+        let mut keys = Vec::new();
+        if let Some(session) = term.session().filter(|s| !s.is_empty()) {
+            let session_key = format!("chat-session:{machine}:{session}");
+            let is_resumed = term.resumed_from().is_some()
+                || term.revive.is_some()
+                || term.chat().is_some_and(|log| log.resumed.is_some());
+            if claim_session_draft_key(&session_key, term.pane_id(), is_resumed, &self.terminal, cx) {
+                keys.push(session_key);
+            }
+        }
+        keys.push(format!("chat-pane:{machine}:{}", term.pane_id()));
+        if let Some(old) = term.revive {
+            keys.push(format!("chat-pane:{machine}:{old}"));
+        }
+        keys
+    }
+
+    pub(super) fn draft_touch(&mut self, cx: &mut Context<Self>) {
+        if self.draft_task.is_some() {
+            return;
+        }
+        self.draft_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(300)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.draft_task = None;
+                this.draft_save_now(cx);
+            });
+        }));
+    }
+
+    pub(crate) fn draft_save_now(&self, cx: &App) {
+        let mut keys = self.current_draft_keys(cx);
+        for old in &self.draft_keys {
+            if !keys.contains(old) {
+                keys.push(old.clone());
+            }
+        }
+        let text = self.composer.read(cx).value().to_string();
+        let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+        let mut edits_map = self.edit_drafts.clone();
+        let mut open_edit = None;
+        if let Some(edit) = &self.editing {
+            let ix = edit.ix;
+            let words = edit.field.read(cx).value().to_string();
+            let edit_files = edit.files.clone();
+            let orig = self.terminal.read(cx).chat().and_then(|log| log.said_at(ix));
+            let unchanged = orig.is_some_and(|(orig_text, orig_files)| words == orig_text && edit_files == orig_files);
+            if (words.trim().is_empty() && edit_files.is_empty()) || unchanged {
+                edits_map.remove(&ix);
+            } else {
+                edits_map.insert(ix, crate::scrollsave::SavedEdit { ix, text: words, files: edit_files });
+                open_edit = Some(ix);
+            }
+        }
+        let draft = crate::scrollsave::ChatDraft {
+            text,
+            files,
+            edits: edits_map.into_values().collect(),
+            open_edit,
+        };
+        let _ = crate::scrollsave::write_chat_draft_in(&crate::config::data_dir(), &keys, &draft);
+    }
+
+    pub(super) fn restore_pending_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.pending_open_edit else { return };
+        if self.editing.is_some() {
+            self.pending_open_edit = None;
+            return;
+        }
+        let can_open = self
+            .terminal
+            .read(cx)
+            .chat()
+            .is_some_and(|log| log.items.get(ix).is_some_and(|item| edit_box::editable(item, &chat_msgs::Now::of(log))));
+        if can_open {
+            self.pending_open_edit = None;
+            self.open_edit(ix, window, cx);
+        }
+    }
+
+    pub(super) fn draft_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.restore_pending_edit(window, cx);
+        if self.draft_edited || !self.empty || !self.files.is_empty() {
+            return;
+        }
+        let keys = self.current_draft_keys(cx);
+        if !keys.is_empty() && keys.iter().all(|k| self.draft_keys.contains(k)) {
+            return;
+        }
+        for key in &keys {
+            if !self.draft_keys.contains(key) {
+                self.draft_keys.push(key.clone());
+            }
+        }
+        let Some(saved) = crate::scrollsave::read_chat_draft_in(&crate::config::data_dir(), &keys) else {
+            return;
+        };
+        if !saved.text.trim().is_empty() {
+            self.composer.update(cx, |input, cx| {
+                input.set_value(saved.text.clone(), window, cx);
+                input.set_cursor_position(end_of(&saved.text), window, cx);
+            });
+            self.empty = false;
+        }
+        for path_str in saved.files {
+            if self.files.len() >= MOST_FILES || self.files.iter().any(|file| file.path == path_str) {
+                continue;
+            }
+            let path = Path::new(&path_str);
+            let size = std::fs::metadata(path).map_or(0, |meta| meta.len());
+            let lines = count_lines(path, size);
+            self.files.push(Attached { path: path_str, size, lines, pill: None });
+        }
+        for edit in saved.edits {
+            self.edit_drafts.entry(edit.ix).or_insert(edit);
+        }
+        if saved.open_edit.is_some() && self.editing.is_none() {
+            self.pending_open_edit = saved.open_edit;
+        }
+        self.restore_pending_edit(window, cx);
+    }
+
+    /// What the list is told when the conversation changes: rows that came, and rows that are not as they
+    /// were.
+    pub(super) fn sync(&mut self, cx: &mut Context<Self>) {
+        // The box that edits his message holds only while its message is still one that can be edited (a turn that began, or a list that was
+        // cut under it, closes it).
+        if let Some(ix) = self.editing.as_ref().map(|edit| edit.ix) {
+            let holds = self
+                .terminal
+                .read(cx)
+                .chat()
+                .is_some_and(|log| log.items.get(ix).is_some_and(|item| edit_box::editable(item, &chat_msgs::Now::of(log))));
+            if !holds {
+                self.close_edit(None, cx);
+            }
+        }
+        // While a session replay is still in progress (`State::Loading`), the list of messages is hidden by `States`
+        // (`hides_the_list`), so we skip rebuilding `slots`, `tree` and `sigs` on intermediate batches and run once
+        // when `Hello { ready: true }` arrives.
+        if self.states.read(cx).hides_the_list(cx) {
+            return;
+        }
+        let Some(log) = self.terminal.read(cx).chat() else {
+            return;
+        };
+        if log.ready && !log.over {
+            self.restarting = false;
+            if let Some((text, files)) = self.pending_restart_say.take() {
+                let _ = self.terminal.read(cx).send_chat(&chat::Input::Say { text, files });
+            }
+        }
+        if log.told == self.told {
+            return;
+        }
+        let told = log.told;
+        // Whom it is with, and where the head of the agent is wanted: from where the agent became another, and from the first turn of a
+        // conversation that nobody here began.
+        if !log.who.is_empty() && log.who != self.who {
+            if !self.who.is_empty() && !log.items.is_empty() {
+                self.heads.push(log.items.len());
+            }
+            self.who = log.who.clone();
+        }
+        if self.sigs.is_empty() && !log.items.is_empty() && !self.spoke && self.heads.first() != Some(&0) {
+            self.heads.insert(0, 0);
+        }
+        let from = self.from;
+        let seen = from + self.sigs.len();
+        let grew_cleanly = log.items.len() >= self.slots.len() && self.waiting == 0;
+        let turn_cut = if grew_cleanly && !self.slots.is_empty() {
+            let last = log.items[..self.slots.len()].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).unwrap_or(0);
+            // A question that says again the one before it is set with the tries before it: their ends are folded by what comes after.
+            chat::first_try(&log.items, last)
+        } else {
+            0
+        };
+        self.tree = chat_tools::Tree::of_from(&log.items, turn_cut, &self.tree);
+        let mut slots = slots_from(&log.items, &self.heads, &self.tree, turn_cut, &self.slots, self.read_mark);
+        let prev_last_plan = self.render_summary.last_plan;
+        let prev_last_footer = self.render_summary.last_footer;
+        self.render_summary = RenderSummary::compute_from(log, &self.tree, turn_cut, &self.render_summary);
+        let now_last_plan = self.render_summary.last_plan;
+        let now_last_footer = self.render_summary.last_footer;
+        let can_incremental_from_cut = grew_cleanly
+            && turn_cut > from
+            && self.sigs.len() > turn_cut - from
+            && prev_last_plan == now_last_plan
+            && prev_last_footer == now_last_footer;
+        let sigs = if can_incremental_from_cut {
+            signatures_from_cut(log, &slots, from, &self.tree, turn_cut, &self.sigs, now_last_plan)
+        } else {
+            signatures_from_with_tree(log, &slots, from, &self.tree)
+        };
+        let waiting = std::mem::replace(&mut self.waiting, waiting_at_end(log));
+        let before = std::mem::replace(&mut self.sigs, sigs.clone());
+        // The rows are those of the items from `from` on, so that the ones that came are the items from here.
+        if widgets::moves() {
+            let now = widgets::now();
+            note_arrivals(&mut self.arrived, before.len(), &sigs, now);
+            // A message that waited and was taken has a row now, where it has no more than the line over the field before.
+            note_taken(&mut self.arrived, &log.items, &self.slots, &slots, from, &sigs, now);
+        }
+        // The end of a turn that comes now is stamped with the time it came, whether it is that of this turn or of a replay; so is what the
+        // user says (the time of day in the pill that shows over it while it is pointed at).
+        let stamp_from = if grew_cleanly { turn_cut } else { 0 };
+        sync_stamps_from(&mut self.stamps, &log.items, stamp_from, crate::sessions::wall_now());
+        if let Some(new_items) = log.items.get(seen..) {
+            for item in new_items {
+                if let Item::User { text, queued: false, .. } = item {
+                    self.recall.push(text);
+                }
+            }
+        }
+        // What belongs to a message that is gone is let go of: a handle of the focus for each message that ever had its buttons drawn
+        // would be kept for good, and the tick of Copied would be on the message that has its place now.
+        if log.items.len() < seen {
+            self.strips.borrow_mut().retain(|at, _| *at < log.items.len());
+            self.said_blocks.borrow_mut().retain(|at, _| *at < log.items.len());
+            if self.copied.is_some_and(|(at, _)| at >= log.items.len()) {
+                self.copied = None;
+            }
+        }
+        note_times_from(&mut self.took, &log.items, stamp_from);
+        if log.working.is_none() {
+            for seen in self.took.values_mut() {
+                if seen.took.is_none() {
+                    seen.took = Some(seen.began.elapsed());
+                }
+            }
+        }
+        // What the agent wrote since the last look, and any message taken from the queue into the transcript, count for a reader who is away
+        // from the end of the conversation: away is further than a row from it (see `motion::at_the_end`). A turn that the reader sent straight
+        // into the transcript goes to the end whatever they were reading; a message taken from the queue and what the agent does go there only
+        // while the reader is at the end.
+        let (came, arrived, took_queued) = motion::arrived_drawn(&log.items, seen, waiting, self.waiting);
+        // The end that the reader is at is the end of what is drawn: the messages that wait, at the end of the items, have no row.
+        let end = last_drawn(&slots).and_then(|last| self.spans.borrow().end_of(last));
+        let goes = motion::goes_to_end(came, end);
+        self.told = told;
+        let scrolled_up = self.list.read(cx).is_scrolled_up();
+        // What waited was taken back: only the rows from the first that is not as it was are told as new, and what was opened stays
+        // open. Any other loss of rows is that it began again.
+        let shrank = sigs.len() < before.len();
+        let kept = if shrank { before.iter().zip(&sigs).take_while(|(then, now)| then == now).count() } else { 0 };
+        let taken_back = shrank && before.len() - kept <= waiting;
+        self.unread = if shrank && !taken_back {
+            0
+        } else {
+            motion::unread_after(self.unread, arrived, scrolled_up && !goes)
+        };
+        let at_end = !scrolled_up;
+        let window_active = cx.active_window().is_some() || std::env::var_os("CURSIO_SCRIPT").is_some();
+        let mark = if shrank && !taken_back {
+            log.items.len()
+        } else {
+            let prev = self.read_mark.unwrap_or(log.items.len()).min(log.items.len());
+            if log.items.len() != seen || came == motion::Came::You {
+                unread::mark_after(prev, log.items.len(), at_end, window_active, came)
+            } else {
+                prev
+            }
+        };
+        self.read_mark = Some(mark);
+        let began = shrank && !taken_back || (before.is_empty() && from == 0 && log.items.len() > chat_msgs::FIRST);
+        // The rows that are left out are looked for again when it began again, and when the conversation has grown to twice what is
+        // built while the reader is at its end and has not asked for more: the top is let go, as it is far from sight (see `window`).
+        let target = (began || (!self.widened && sigs.len() >= 2 * chat_msgs::FIRST)).then(|| chat_msgs::first_from(&log.items));
+        // The reader is at the end (or has not looked yet: the list that has not been laid out is not following anything, and is not
+        // scrolled up either).
+        let moves_on = !began && target.is_some_and(|target| target > from) && !self.list.read(cx).is_scrolled_up();
+        let view_from = target.filter(|_| began || moves_on).unwrap_or(from);
+        let fresh_at = unread::first_unread(&log.items, mark).map(|first| unread::carrier(&log.items, &slots, first).max(view_from));
+        let again = log.retry().map(|retry| retry.row);
+        for at in 0..slots.len() {
+            let wanted = fresh_at == Some(at);
+            if slots[at].fresh != wanted {
+                slots[at].fresh = wanted;
+                if at >= from
+                    && let Some(sig) = self.sigs.get_mut(at - from)
+                {
+                    *sig = signature_at(log, &slots, &self.tree, at, &log.items[at], again, now_last_plan);
+                }
+            }
+        }
+        let cut_fresh_same = self
+            .slots
+            .get(..turn_cut)
+            .is_some_and(|old| old.iter().zip(&slots[..turn_cut]).all(|(a, b)| a.fresh == b.fresh));
+        let rebuilt = target.filter(|_| began || moves_on).map(|target| (target, signatures_from_with_tree(log, &slots, target, &self.tree)));
+        self.slots = slots;
+        // The row that is the way to the earlier ones is the first of the list while rows are left out.
+        let lead = usize::from(from > 0);
+        if let Some((target, rows)) = rebuilt {
+            if shrank && !taken_back {
+                // It began again: all of it is to be told as new, and what was opened is shut.
+                self.flipped.clear();
+                self.folds.clear();
+                self.stamps.clear();
+                self.strips.borrow_mut().clear();
+                self.said_blocks.borrow_mut().clear();
+                self.copied = None;
+                self.moves.get_mut().clear();
+                self.thoughts.get_mut().clear();
+                self.heads.clear();
+                self.spoke = false;
+                self.widened = false;
+                self.hunk_states.clear();
+                self.kept_turns.clear();
+                self.revert_confirm = None;
+                self.revert_ask = None;
+                self.cancelled_subagents.clear();
+            }
+            self.arrived.clear();
+            self.from = target;
+            self.sigs = rows;
+            self.rows = build_rows_range(log, &self.slots, &self.sigs, target, target..log.items.len(), now_last_footer, &self.said_blocks);
+            let count = self.rows.len() + usize::from(target > 0);
+            self.list.update(cx, |list, cx| list.reset(count, cx));
+            return;
+        }
+        let now_rows = if can_incremental_from_cut && cut_fresh_same {
+            let keep_rows = self.rows.partition_point(|entry| entry.ix < turn_cut);
+            let mut out = Vec::with_capacity(keep_rows + (log.items.len() - turn_cut));
+            out.extend_from_slice(&self.rows[..keep_rows]);
+            out.extend(build_rows_range(log, &self.slots, &self.sigs, from, turn_cut..log.items.len(), now_last_footer, &self.said_blocks));
+            out
+        } else {
+            build_rows_range(log, &self.slots, &self.sigs, from, from..log.items.len(), now_last_footer, &self.said_blocks)
+        };
+        let before_rows = std::mem::replace(&mut self.rows, now_rows);
+        if taken_back {
+            let kept_rows = before_rows.iter().zip(&self.rows).take_while(|(a, b)| a.same_layout(**b)).count();
+            self.list.update(cx, |list, cx| list.splice(lead + kept_rows..lead + before_rows.len(), self.rows.len() - kept_rows, cx));
+            return;
+        }
+        if self.rows.len() >= before_rows.len()
+            && before_rows.iter().zip(&self.rows).all(|(a, b)| a.ix == b.ix && a.part == b.part)
+        {
+            let mut changed_ranges: Vec<std::ops::Range<usize>> = Vec::new();
+            for (r, (old, now)) in before_rows.iter().zip(&self.rows).enumerate() {
+                if !old.same_layout(*now) {
+                    let row = lead + r;
+                    if let Some(last) = changed_ranges.last_mut().filter(|range| range.end == row) {
+                        last.end = row + 1;
+                    } else {
+                        changed_ranges.push(row..row + 1);
+                    }
+                }
+            }
+            let added = self.rows.len() - before_rows.len();
+            if added == 1 {
+                // The one row that is added to the parts of an answer that was cut into rows already is a row that came (see `glide`).
+                let continues = before_rows.last().is_some_and(|last| last.parts_len > 1 && last.ix == self.rows[before_rows.len()].ix);
+                self.glide.grew(lead + before_rows.len(), continues, widgets::now());
+            }
+            if added > 0 || !changed_ranges.is_empty() {
+                self.list.update(cx, |list, cx| {
+                    if added > 0 {
+                        list.append(added, cx);
+                    }
+                    for range in changed_ranges {
+                        list.remeasure_items(range, cx);
+                    }
+                    // The reader is a scroll of less than a row from the end, or has said something: the list goes with what came.
+                    if (added > 0 || took_queued) && scrolled_up && goes {
+                        list.scroll_to_end(cx);
+                    }
+                });
+            }
+        } else {
+            let kept_rows = before_rows.iter().zip(&self.rows).take_while(|(a, b)| a.same_layout(**b)).count();
+            let old_len = before_rows.len();
+            let new_len = self.rows.len();
+            self.list.update(cx, |list, cx| {
+                list.splice(lead + kept_rows..lead + old_len, new_len - kept_rows, cx);
+                if scrolled_up && goes {
+                    list.scroll_to_end(cx);
+                }
+            });
+        }
+    }
+
+    /// Sends what is written to the agent. A question that waits is let go of first (`Skipped`) and the words go on as a steer: the card
+    /// has its own field for an answer in words (see `ask_dock`).
+    pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.composer.read(cx).value().trim().to_string();
+        // `/settings` in a thread of omp is omp's settings, in this window: it is not said to the agent.
+        if text == "/settings" && self.files.is_empty() && self.is_omp_thread(cx) {
+            self.leave_the_command(window, cx);
+            self.toggle_omp_settings(window, cx);
+            return;
+        }
+        let (ready, over) = self.terminal.read(cx).chat().map_or((false, true), |log| (log.ready, log.over));
+        if (!ready && !self.restarting) || over {
+            return;
+        }
+        // What a mention names is still being read: the message waits for it, as it is not to go without what it names.
+        if !self.mentions.reading.is_empty() {
+            return;
+        }
+        // Files alone can be sent. When the field is empty and queued messages wait while the agent is idle (for instance, a queue that
+        // came back on `session/load` after a crash), Return or Send starts the front queued message; not while a question waits (the
+        // card has the keyboard then).
+        if text.is_empty() && self.files.is_empty() {
+            let first_waiting = self.terminal.read(cx).chat().and_then(|log| {
+                if log.asked().is_some() || log.working.is_some() {
+                    return None;
+                }
+                log.items.iter().find_map(|item| match item {
+                    Item::User { text, queued: true, .. } => Some(text.clone()),
+                    _ => None,
+                })
+            });
+            if let Some(queued_text) = first_waiting
+                && self.tell(&chat::Input::SendNow { at: 0, text: queued_text }, cx)
+            {
+                cx.notify();
+            }
+            return;
+        }
+        // A command of the window's own (`/model`, `/new`) is run here and is not said to the agent, which would take it for words.
+        if ready && self.files.is_empty() && self.run_typed(&text, window, cx) {
+            return;
+        }
+        // What is written leaves the field only once it was sent: while the link to the session server is down or being mended it
+        // stays where it is, with its files, and the chat says so (see `tell`).
+        if !self.ask_gives_way(cx) {
+            return;
+        }
+        let waits = self
+            .terminal
+            .read(cx)
+            .chat()
+            .is_some_and(|log| log.working.is_some() || waiting_at_end(log) > 0);
+        let sent = {
+            let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+            let saved_prelude = self.restart_prelude.clone();
+            let outbound = crate::chat_restart::take_prelude(&mut self.restart_prelude, &text);
+            let sent = if !ready && self.restarting {
+                if chat::too_long_to_say(&chat::Input::Say { text: outbound.clone(), files: files.clone() }) {
+                    self.terminal.update(cx, |terminal, cx| terminal.note(NOT_SENT_TOO_LONG, cx));
+                    false
+                } else {
+                    self.pending_restart_say = Some((outbound, files));
+                    true
+                }
+            } else {
+                self.tell(&chat::Input::Say { text: outbound, files }, cx)
+            };
+            if sent {
+                self.files.clear();
+                self.path_offers.clear();
+                self.spoke = true;
+                self.recall.push(&text);
+            } else {
+                self.restart_prelude = saved_prelude;
+            }
+            sent
+        };
+        if !sent {
+            return;
+        }
+        self.clear_field(window, cx);
+        // What was said straight into the conversation is at the end of it; what waits in the strip above the field leaves a
+        // scrolled-up reader where they are. Either way, whatever was above has been seen enough to reply to.
+        if let Some(len) = self.terminal.read(cx).chat().map(|log| log.items.len()) {
+            let prev = self.read_mark.unwrap_or(len).min(len);
+            self.read_mark = Some(unread::mark_after(prev, len, true, true, motion::Came::You));
+        }
+        self.sync(cx);
+        if !waits {
+            self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+        }
+        self.empty = true;
+        cx.notify();
+    }
+
+    /// The field is emptied, and its draft with it: what was written was sent, or was run as a command (`slash`).
+    pub(super) fn clear_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.recall.at = None;
+        self.draft_task = None;
+        self.composer.update(cx, |input, cx| input.set_value("", window, cx));
+        self.empty = true;
+        self.draft_save_now(cx);
+        self.draft_edited = false;
+    }
+
+    /// The arrow up or down: it brings back what was sent, or goes forward again from there (see `Recall`). Whether the key
+    /// was the history's; when it was not, it is the editor's, and moves the caret.
+    pub(super) fn recall_step(&mut self, older: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let (field, cursor) = {
+            let composer = self.composer.read(cx);
+            (composer.value().to_string(), composer.cursor())
+        };
+        let next = if older { self.recall.older(&field, cursor) } else { self.recall.newer(&field, cursor) };
+        let Some(text) = next else { return false };
+        if text != field {
+            self.composer.update(cx, |input, cx| {
+                input.set_value(text.clone(), window, cx);
+                input.set_cursor_position(end_of(&text), window, cx);
+            });
+            // What is held is not what the offers were for.
+            self.empty = text.trim().is_empty();
+            self.offering = None;
+            cx.notify();
+        }
+        true
+    }
+
+    /// Escape, while what was brought back is in the field: it stays there as it is. Whether the key was the history's;
+    /// when it was not, it is Escape as ever (which stops the agent when the field is empty).
+    pub(super) fn recall_leave(&mut self, cx: &mut Context<Self>) -> bool {
+        let field = self.composer.read(cx).value().to_string();
+        self.recall.leave(&field)
+    }
+
+    /// What the agent was told in the last turn, which did not end well, is told again, as if it was written and sent once more.
+    pub(super) fn retry(&mut self, cx: &mut Context<Self>) {
+        let Some(retry) = self.terminal.read(cx).chat().and_then(|log| log.retry()) else { return };
+        self.say_again(retry.text, retry.files, cx);
+    }
+
+    /// Switches the active account profile for the session's agent and retries the failed turn.
+    pub(super) fn switch_account_and_retry(&mut self, profile: String, cx: &mut Context<Self>) {
+        let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
+        if let Some(product) = crate::accounts::product_for_command(&[], &who) {
+            let _ = crate::accounts::use_profile(product, &profile);
+        }
+        self.retry(cx);
+    }
+
+    /// Words and files that were told once are told again, as a new turn at the end of the conversation: nothing before it is rewritten
+    /// (an agent cannot take back what it did). It is what Retry does for a turn that did not end well.
+    pub(super) fn say_again(&mut self, text: String, files: Vec<String>, cx: &mut Context<Self>) {
+        if !self.tell(&chat::Input::Say { text: text.clone(), files }, cx) {
+            return;
+        }
+        self.recall.push(&text);
+        self.spoke = true;
+        self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+    }
+
+    /// Says something to the agent. Whether it was sent: when it was not (the link to the session server is down or being mended,
+    /// or a sign-in goes on: see `Terminal::send_chat`) the chat says so in a note, and whoever meant to say it keeps what it had.
+    pub(super) fn tell(&mut self, input: &chat::Input, cx: &mut Context<Self>) -> bool {
+        #[cfg(all(test, feature = "offscreen"))]
+        window_tests::told(input);
+        // What the program cannot take as one command is not sent: it would be dropped there, and the words would be gone from the field.
+        if chat::too_long_to_say(input) {
+            self.terminal.update(cx, |terminal, cx| terminal.note(NOT_SENT_TOO_LONG, cx));
+            return false;
+        }
+        if self.terminal.read(cx).send_chat(input) {
+            return true;
+        }
+        let why = if self.terminal.read(cx).signing_in() { NOT_SENT_SIGNING_IN } else { NOT_SENT_RECONNECTING };
+        self.terminal.update(cx, |terminal, cx| terminal.note(why, cx));
+        false
+    }
+}

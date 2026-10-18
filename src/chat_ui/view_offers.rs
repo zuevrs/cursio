@@ -1,0 +1,846 @@
+use super::*;
+
+impl ChatView {
+    /// ⌘V with a picture on the clipboard (a screenshot) and no words: the picture goes along with the next message, as a
+    /// file that is written for it, as a dropped picture does. Whether the key was the picture's; with words on the
+    /// clipboard it is the field's. Only where the files are the agent's too.
+    ///
+    /// Files that were copied in the Finder (and folders) paste as their paths, where the person would otherwise get their names alone.
+    pub(super) fn paste_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.local {
+            return false;
+        }
+        let item = cx.read_from_clipboard();
+        if let Some(paths) = item.as_ref().and_then(paths_on) {
+            let words = path_words(&paths);
+            self.composer.update(cx, |input, cx| input.insert(words, window, cx));
+            return true;
+        }
+        let Some(picture) = item.as_ref().and_then(picture_on) else { return false };
+        let Ok(path) = keep_picture(&picture, &pasted_dir()) else { return false };
+        self.attach(&[path], cx);
+        true
+    }
+
+    /// Paths that were dropped on the field: files go along with the message, a folder is its path in the words, as a paste of one is.
+    pub(super) fn drop_paths(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        let (folders, files): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().cloned().partition(|path| path.is_dir());
+        if !folders.is_empty() {
+            let words = path_words(&folders);
+            self.composer.update(cx, |input, cx| input.insert(words, window, cx));
+        }
+        self.attach(&files, cx);
+    }
+
+    /// A picture that was not attached is offered as its path, in the words of the message.
+    pub(super) fn use_path_offer(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix < self.path_offers.len() {
+            let path = self.path_offers.remove(ix);
+            let words = path_words(&[PathBuf::from(path)]);
+            self.composer.update(cx, |input, cx| input.insert(words, window, cx));
+            cx.notify();
+        }
+    }
+
+    /// Where the agent works is where the pane is; what the conversation says of it is for reading, and is the way to it when the
+    /// pane does not know.
+    pub(super) fn agent_root(&self, cx: &App) -> Option<PathBuf> {
+        self.terminal.read(cx).cwd.clone().or_else(|| {
+            let home = std::env::var_os("HOME").map(PathBuf::from);
+            self.terminal.read(cx).chat().and_then(|log| crate::projects::expand_root(&log.cwd, home.as_deref()))
+        })
+    }
+
+    /// A path that a row of a tool said is pressed: the window is asked to show that file (`turn::open_target` says which, from where
+    /// the agent works). Where the agent is on another computer the file is not on this one, and nothing is asked.
+    pub(super) fn open_said_path(&mut self, said: &str, cx: &mut Context<Self>) {
+        if !self.local {
+            return;
+        }
+        let root = self.agent_root(cx).unwrap_or_default();
+        if let Some((path, _line)) = turn::open_target(&root, said) {
+            cx.emit(ChatEvent::OpenFile(path));
+        }
+    }
+
+    /// What is written is read again: what is offered goes with the word that the caret is at the end of. At a `/` that begins the
+    /// message: what the window does for the thread itself, the commands of the agent, and the skills and commands that the agents keep
+    /// in their folders on this computer, each with whose it is, and, once something is typed, the commands that only the agent's own
+    /// screen has (`chat_offer::offers`). After the name of a command of the window's own that lists values (`/model `): the values.
+    /// At an `@` (where the agent is on this computer): the files and folders of the project, and the changes, the nearest terminal, a
+    /// page and a symbol, which go along as pills.
+    pub(super) fn offer(&mut self, cx: &mut Context<Self>) {
+        let (text, cursor) = {
+            let composer = self.composer.read(cx);
+            (composer.value().to_string(), composer.cursor())
+        };
+        // A question that waits is answered in the field, and the message is not what is written.
+        let restarting = self.restarting;
+        let (talk, usable) = match self.terminal.read(cx).chat() {
+            Some(log) if (log.ready || restarting) && !log.over && log.asked().is_none() => (chat_offer::Talk::of(log), true),
+            _ => (chat_offer::Talk::default(), false),
+        };
+        let who = talk.who.clone();
+        let root = self.agent_root(cx);
+        let word = if usable { chat_offer::word_at(&text, cursor) } else { None };
+        let argument = if usable && word.is_none() { chat_offer::argument_at(&text, cursor) } else { None };
+        let rows = match &word {
+            Some(word) if word.kind == OfferKind::Command => {
+                self.want_skills(root.as_deref(), &who, cx);
+                let skills = self.mentions.skills.clone().unwrap_or_default();
+                let rows = chat_offer::offers(&talk, &skills, &word.typed, OFFERS_MOST);
+                // In a thread of omp the window's own `/settings` is among them, in the place of omp's command of that name.
+                let rows = if self.is_omp_thread(cx) { chat_offer::with_omp_settings(rows, &word.typed, OFFERS_MOST) } else { rows };
+                // What is typed is all of the one command that goes with it: Enter is for sending it.
+                if text.get(word.range.clone()).is_some_and(|typed| chat_offer::is_all_typed(&rows, typed)) {
+                    Vec::new()
+                } else {
+                    rows
+                }
+            }
+            Some(word) if self.local && root.is_some() => {
+                let root = root.unwrap_or_default();
+                self.want_index(&root, cx);
+                let lowered = word.typed.to_ascii_lowercase();
+                if lowered.starts_with("sym") {
+                    self.want_symbols(&root, cx);
+                }
+                let git = self.is_repo(&root);
+                let terminal = (lowered.is_empty() || "terminal".starts_with(&lowered)) && self.mentions.terminal.as_ref().is_some_and(|source| source(cx, 1).is_some());
+                let ready = self.indexed_for.as_ref() == Some(&root);
+                let files: &[String] = match &self.index {
+                    Some(index) if ready => index.as_slice(),
+                    _ => &[],
+                };
+                let folders: &[String] = match &self.mentions.folders {
+                    Some(list) if ready => list.as_slice(),
+                    _ => &[],
+                };
+                let symbols: &[chat_offer::Symbol] = match &self.mentions.symbols {
+                    Some(list) if self.mentions.symbols_for.as_ref() == Some(&root) => list.as_slice(),
+                    _ => &[],
+                };
+                chat_offer::mentions(&chat_offer::Sources { files, folders, symbols, git, terminal }, &word.typed, OFFERS_MOST)
+            }
+            _ => Vec::new(),
+        };
+        // What follows `/model ` is not a word of its own: the values of the command are what is offered, and the one it fits is chosen.
+        let (word, rows) = match argument {
+            Some((which, argument)) => {
+                let picks = chat_offer::picks(&talk, which, &argument.typed);
+                (Some(argument), picks.into_iter().take(OFFERS_MOST).map(Offer::Pick).collect())
+            }
+            None => (word, rows),
+        };
+        self.offering = match word {
+            Some(word) if !rows.is_empty() => Some(Offering { word, rows, at: 0 }),
+            _ => None,
+        };
+        cx.notify();
+    }
+
+    /// Whether the folder is in a clone, which is when its changes can be named; asked of the disk once for each folder.
+    pub(super) fn is_repo(&mut self, root: &Path) -> bool {
+        if let Some((was, yes)) = &self.mentions.repo
+            && was == root
+        {
+            return *yes;
+        }
+        let yes = crate::disk::root_of(root).join(".git").exists();
+        self.mentions.repo = Some((root.to_path_buf(), yes));
+        yes
+    }
+
+    /// The files of where the agent works are looked for, once, when the first `@` is typed, and the folders that they are in.
+    pub(super) fn want_index(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if self.indexed_for.as_deref() == Some(root) || self.indexing_for.as_deref() == Some(root) {
+            return;
+        }
+        self.indexing_for = Some(root.to_path_buf());
+        let root = root.to_path_buf();
+        cx.spawn(async move |this, cx| {
+            let (index, folders) = cx
+                .background_executor()
+                .spawn(async move {
+                    let index = crate::disk::index(&root);
+                    let folders = chat_offer::folders_of(&index);
+                    (index, folders)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.index = Some(Arc::new(index));
+                this.mentions.folders = Some(Arc::new(folders));
+                this.indexed_for = this.indexing_for.take();
+                this.offer(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The functions and types of the source are read, once, when the first `@symbol:` is typed, from the files that the index has.
+    pub(super) fn want_symbols(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if self.mentions.symbols_for.as_deref() == Some(root) || self.mentions.symbolling.as_deref() == Some(root) {
+            return;
+        }
+        // The index is read first; the offers are made again when it is there, and this is asked again then.
+        let Some(index) = self.index.clone().filter(|_| self.indexed_for.as_deref() == Some(root)) else { return };
+        self.mentions.symbolling = Some(root.to_path_buf());
+        let root = root.to_path_buf();
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { context::scan_symbols(&root, &index) }).await;
+            this.update(cx, |this, cx| {
+                this.mentions.symbols = Some(Arc::new(found));
+                this.mentions.symbols_for = this.mentions.symbolling.take();
+                this.offer(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The skills and commands that the agents keep in their folders are looked for, once, when the first `/` is typed. Where the agent
+    /// is on another computer they are not the ones that it has: none are offered.
+    pub(super) fn want_skills(&mut self, root: Option<&Path>, who: &str, cx: &mut Context<Self>) {
+        if self.mentions.skills.is_some() || self.mentions.skilling {
+            return;
+        }
+        if !self.local {
+            self.mentions.skills = Some(Arc::default());
+            return;
+        }
+        self.mentions.skilling = true;
+        let root = root.map(crate::disk::root_of);
+        let who = who.to_string();
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+                    Some(chat_offer::skills(&crate::library::discover_native(root.as_deref(), &home), &who))
+                })
+                .await
+                .unwrap_or_default();
+            this.update(cx, |this, cx| {
+                this.mentions.skills = Some(Arc::new(found));
+                this.mentions.skilling = false;
+                this.offer(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// What `@terminal` reads is given by the window, which knows the panes that are beside this one.
+    pub fn set_terminal_source(&mut self, source: context::TerminalSource) {
+        self.mentions.terminal = Some(source);
+    }
+
+    /// The last lines of the nearest terminal go along with the message, as a pill.
+    pub(super) fn read_terminal(&mut self, cx: &mut Context<Self>) {
+        let made = match self.mentions.terminal.as_ref().and_then(|source| source(cx, context::TERMINAL_LINES)) {
+            Some((title, tail)) => context::terminal_snapshot(&title, &tail),
+            None => Err("there is no terminal beside this thread".to_string()),
+        };
+        self.context_made(context::Kind::Terminal, made, cx);
+    }
+
+    /// What a mention names is read, away from the keys (a program may be waited for), and goes along with the message as a pill. While
+    /// it is read the pill says so, and the message is held back: it is not sent without what it names.
+    pub(super) fn read_context(&mut self, want: context::Want, cx: &mut Context<Self>) {
+        let Some(root) = self.agent_root(cx).filter(|_| self.local) else { return };
+        let (kind, words) = (want.kind(), want.words());
+        if self.mentions.reading.iter().any(|(was, same)| *was == kind && *same == words) {
+            return;
+        }
+        self.mentions.reading.push((kind, words.clone()));
+        let files = self.index.clone();
+        cx.spawn(async move |this, cx| {
+            let made = cx.background_executor().spawn(async move { context::read(&root, &want, files.as_deref().map_or(&[][..], |list| list.as_slice())) }).await;
+            this.update(cx, |this, cx| {
+                if let Some(at) = this.mentions.reading.iter().position(|(was, same)| *was == kind && *same == words) {
+                    this.mentions.reading.remove(at);
+                }
+                this.context_made(kind, made, cx);
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// What was read for a mention goes along as a pill, or the conversation says why it could not.
+    pub(super) fn context_made(&mut self, kind: context::Kind, made: Result<context::Snapshot, String>, cx: &mut Context<Self>) {
+        match made {
+            Ok(snapshot) => self.keep_context(snapshot, cx),
+            Err(why) => self.terminal.update(cx, |terminal, cx| terminal.note(&format!("@{}: {why}", kind.word()), cx)),
+        }
+        cx.notify();
+    }
+
+    /// What a mention read is written to a private file, which is what goes along with the message, under a pill with its name.
+    pub(super) fn keep_context(&mut self, snapshot: context::Snapshot, cx: &mut Context<Self>) {
+        let word = snapshot.kind.word();
+        let bytes = snapshot.text.into_bytes();
+        let path = match keep_file(&bytes, word, snapshot.kind.extension(), &context_dir()) {
+            Ok(path) => path,
+            Err(why) => {
+                self.terminal.update(cx, |terminal, cx| terminal.note(&format!("@{word}: it could not be kept for the message: {why}"), cx));
+                return;
+            }
+        };
+        let Some(text) = path.to_str().map(str::to_string) else { return };
+        if self.files.iter().any(|file| file.path == text) {
+            return;
+        }
+        if self.files.len() >= MOST_FILES {
+            self.terminal.update(cx, |terminal, cx| terminal.note(&format!("@{word}: {MOST_FILES} files are the most that go along with a message"), cx));
+            return;
+        }
+        let lines = lines_in(&bytes);
+        self.files.push(Attached { path: text, size: bytes.len() as u64, lines, pill: Some(context::Pill { kind: snapshot.kind, label: snapshot.label }) });
+        self.draft_edited = true;
+        self.draft_save_now(cx);
+    }
+
+    /// The arrows choose among the offers, and go round at the ends.
+    pub(super) fn offer_step(&mut self, by: isize, cx: &mut Context<Self>) {
+        if let Some(offering) = self.offering.as_mut() {
+            let count = offering.rows.len() as isize;
+            offering.at = (offering.at as isize + by).rem_euclid(count.max(1)) as usize;
+            cx.notify();
+        }
+    }
+
+    /// The chosen offer is put in place of the word that was being written. A file goes along with the message; so does what a
+    /// mention names, as a pill, once it is read; and a skill of another agent, as its file.
+    pub(super) fn offer_accept(&mut self, at: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Offering { word, rows, at: chosen }) = self.offering.take() else {
+            return;
+        };
+        let Some(offer) = rows.get(at.unwrap_or(chosen)).cloned() else {
+            return;
+        };
+        // What the window runs (a command of its own, a value of one, a screen of the agent's) is run and not written into the field.
+        if self.accept_slash(&offer, window, cx) {
+            return;
+        }
+        let text = self.composer.read(cx).value().to_string();
+        // The editor counts in UTF-16 units.
+        let units = |upto: usize| text.get(..upto).map_or(0, |head| head.encode_utf16().count());
+        let range = units(word.range.start)..units(word.range.end);
+        // omp's settings are not put in the field: the word that was begun is taken away and the sheet opens (see `omp_settings`).
+        let said = if matches!(offer, Offer::OmpSettings) { String::new() } else { offer.text() };
+        self.composer.update(cx, |composer, cx| composer.replace_text_in_range(Some(range), &said, window, cx));
+        window.focus(&self.focus, cx);
+        match &offer {
+            Offer::File(path) => {
+                if let Some(root) = self.indexed_for.clone() {
+                    self.attach(&[root.join(path)], cx);
+                }
+            }
+            Offer::Folder(path) => self.read_context(context::Want::Folder(path.clone()), cx),
+            Offer::Context(chat_offer::Context::Diff) => self.read_context(context::Want::Diff { branch: false }, cx),
+            Offer::Context(chat_offer::Context::BranchDiff) => self.read_context(context::Want::Diff { branch: true }, cx),
+            Offer::Context(chat_offer::Context::Terminal) => self.read_terminal(cx),
+            Offer::Url(url) => self.read_context(context::Want::Url(url.clone()), cx),
+            Offer::Symbol(symbol) => self.read_context(context::Want::Symbol(symbol.clone()), cx),
+            Offer::Skill(skill) if skill.foreign => self.attach(std::slice::from_ref(&skill.path), cx),
+            Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) | Offer::Builtin(_) | Offer::Pick(_) | Offer::TerminalOnly(_) => {}
+            Offer::OmpSettings => self.open_omp_settings(window, cx),
+        }
+        cx.notify();
+    }
+
+    /// The offers are let go, with what is written left as it is.
+    pub(super) fn offer_close(&mut self, cx: &mut Context<Self>) {
+        if self.offering.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// What is offered, for a test to read: what the rows say, and which is chosen.
+    pub fn offers(&self) -> Option<(Vec<String>, usize)> {
+        self.offering.as_ref().map(|offering| (offering.rows.iter().map(Offer::title).collect(), offering.at))
+    }
+
+    /// The list of offers, over what stands over the field: as wide as the card, a panel as it is (14), and 8 points over what is highest
+    /// of what stands on it. `lift` is how much of the working line is over the card's top edge, which the list clears.
+    pub(super) fn offers_list(&self, lift: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let Some(offering) = self.offering.as_ref() else {
+            forget_named("chat-offers");
+            return None;
+        };
+        let theme = self.theme;
+        let top = if offering.at < OFFERS_SHOWN { 0 } else { offering.at + 1 - OFFERS_SHOWN };
+        // A quiet head over each part of the list, where it has more than one (see `Offer::section`).
+        let parted = offering.rows.iter().filter_map(Offer::section).collect::<Vec<_>>().windows(2).any(|pair| pair[0] != pair[1]);
+        let mut under = None;
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (at, offer) in offering.rows.iter().enumerate().skip(top).take(OFFERS_SHOWN) {
+            if let Some(section) = offer.section().filter(|section| parted && under != Some(*section)) {
+                rows.push(self.offer_head(section));
+            }
+            under = offer.section();
+            let chosen = at == offering.at;
+            let (title, note) = (offer.title(), offer.note());
+            rows.push(named(
+                div()
+                    .id(("offer", at))
+                    .h(px(OFFER_ROW))
+                    .px(px(S3))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(S3))
+                    .rounded(px(design::R_CONTROL))
+                    .cursor_pointer()
+                    .when(chosen, |this| this.selected_tone(&theme, Tone::Floating))
+                    .hover_tone(&theme, Tone::Floating)
+                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                        window.prevent_default();
+                        gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
+                    })
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.offer_accept(Some(at), window, cx)))
+                    // What kind of thing it is, as the pill of a mention shows it.
+                    .child(div().flex_none().child(glyph(offer_icon(offer), 14.0, dim(theme))))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(ROW))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .when(
+                                matches!(offer, Offer::Command(_) | Offer::Skill(_) | Offer::Symbol(_) | Offer::OmpSettings | Offer::Builtin(_) | Offer::TerminalOnly(_)),
+                                |this| this.font_family(self.mono.clone()),
+                            )
+                            .text_color(theme.text)
+                            .child(SharedString::from(title)),
+                    )
+                    // Whose a skill is: Claude, Cursor, Codex, omp or the project's.
+                    .children(offer.badge().map(|badge| {
+                        div()
+                            .flex_none()
+                            .px(px(S1 + 1.0))
+                            .rounded(px(S1))
+                            .bg(theme.pill_active)
+                            .text_size(px(10.0))
+                            .line_height(relative(1.5))
+                            .text_color(dim(theme))
+                            .child(SharedString::from(badge.to_string()))
+                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(META))
+                            .text_color(dim(theme))
+                            .child(SharedString::from(note)),
+                    ),
+                move || format!("offer-{at}"),
+            )
+            .into_any_element());
+        }
+        Some(
+            named(div(), || "chat-offers".to_string())
+                .absolute()
+                .left(px(0.0))
+                .right(px(0.0))
+                .bottom(relative(1.0))
+                .mb(px(S2 + lift))
+                .p(px(S1))
+                .flex()
+                .flex_col()
+                .gap(px(1.0))
+                .rounded(px(design::R_PANEL))
+                .tone(&theme, Tone::Floating)
+                .children(rows)
+                .child(
+                    div()
+                        .px(px(S3))
+                        .pt(px(S1))
+                        .pb(px(1.0))
+                        .text_size(px(META))
+                        .text_color(dim(theme))
+                        .child("\u{2191}\u{2193} to choose  \u{b7}  Enter or Tab to take it  \u{b7}  Esc to leave it"),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// Asks which files are to go along with the next message.
+    pub(super) fn pick_files(&mut self, cx: &mut Context<Self>) {
+        let asked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Attach".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = asked.await {
+                this.update(cx, |this, cx| this.attach(&paths, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Files that go along with the next message: only files, each once, and not so many.
+    ///
+    /// What the agent cannot be given is not attached, and a line says so: a file over the most that goes with a message (`chat::MOST_FILE`),
+    /// and a picture where the agent takes none, which is offered as its path instead (`path_offers`).
+    pub fn attach(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        if !self.local {
+            return;
+        }
+        let (who, no_images) = self.terminal.read(cx).chat().map_or((String::new(), false), |log| (log.who.clone(), log.no_images));
+        for path in paths {
+            let (Some(text), Ok(meta)) = (path.to_str(), std::fs::metadata(path)) else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            let name = path.file_name().map_or_else(|| text.to_string(), |name| name.to_string_lossy().into_owned());
+            if let Some(words) = refusal_words(&name, meta.len(), no_images && is_picture(path), &who) {
+                if no_images && is_picture(path) && meta.len() <= chat::MOST_FILE && !self.path_offers.iter().any(|offered| offered == text) {
+                    self.path_offers.push(text.to_string());
+                }
+                self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+                continue;
+            }
+            if self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == text) {
+                self.files.push(Attached { path: text.to_string(), size: meta.len(), lines: count_lines(path, meta.len()), pill: None });
+                self.draft_edited = true;
+            }
+        }
+        self.draft_save_now(cx);
+        cx.notify();
+    }
+
+    /// A file is not to go along after all.
+    pub(super) fn detach(&mut self, at: usize, cx: &mut Context<Self>) {
+        if at < self.files.len() {
+            self.files.remove(at);
+            self.draft_edited = true;
+            self.draft_save_now(cx);
+            cx.notify();
+        }
+    }
+
+    /// What goes along, for a test to read.
+    pub fn attached(&self) -> Vec<String> {
+        self.files.iter().map(|file| file.path.clone()).collect()
+    }
+
+    /// What the cards of the pictures that were pasted say, for a test to read: a line for the field and one for each message that has
+    /// some (`field: ["Pasted image"]`, `message 3: ["Pasted image", "Pasted image 2"]`). A file that is no pasted picture is not told.
+    pub fn pasted_lines(&self, cx: &App) -> Vec<String> {
+        let dir = pasted_dir();
+        let called = |paths: Vec<&str>| pasted_names(&paths, &dir).into_iter().flatten().collect::<Vec<_>>();
+        let mut lines = Vec::new();
+        let field = called(self.files.iter().map(|file| file.path.as_str()).collect());
+        if !field.is_empty() {
+            lines.push(format!("field: {field:?}"));
+        }
+        if let Some(log) = self.terminal.read(cx).chat() {
+            for (ix, item) in log.items.iter().enumerate() {
+                if let Item::User { files, .. } = item {
+                    let sent = called(files.iter().map(String::as_str).collect());
+                    if !sent.is_empty() {
+                        lines.push(format!("message {ix}: {sent:?}"));
+                    }
+                }
+            }
+        }
+        lines
+    }
+
+    /// Sets explicit context file paths to suggest as dashed pills above the composer.
+    #[allow(dead_code)]
+    pub fn set_suggested_files(&mut self, files: Vec<String>, cx: &mut Context<Self>) {
+        self.suggested_files = files;
+        self.dismissed_suggestions.clear();
+        cx.notify();
+    }
+
+    /// Sets an explicit failed command `(command, exit_code)` to suggest as a dashed pill above the composer.
+    #[allow(dead_code)]
+    pub fn set_suggested_error(&mut self, error: Option<FailedRun>, cx: &mut Context<Self>) {
+        self.suggested_error = error;
+        cx.notify();
+    }
+
+    /// Computes up to 3 active context suggestions (files not yet attached, and optional recent failed command).
+    pub fn active_suggestions(&self, cx: &App) -> (Vec<String>, Option<FailedRun>) {
+        let (derived_files, derived_err) = self
+            .terminal
+            .read(cx)
+            .chat()
+            .map(|log| {
+                if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
+                    self.render_summary.derived_suggestions.clone()
+                } else {
+                    derive_suggestions(log)
+                }
+            })
+            .unwrap_or_default();
+
+        let error = self
+            .suggested_error
+            .clone()
+            .or(derived_err)
+            .filter(|(cmd, code)| !self.dismissed_suggestions.contains(&error_key(cmd, *code)));
+
+        let max_files = if error.is_some() { 2 } else { 3 };
+        let mut files = Vec::new();
+        for candidate in self.suggested_files.iter().chain(derived_files.iter()) {
+            let trimmed = candidate.trim();
+            if trimmed.is_empty() || self.dismissed_suggestions.contains(trimmed) {
+                continue;
+            }
+            let already_attached = self.files.iter().any(|f| {
+                f.path == trimmed
+                    || Path::new(&f.path).file_name() == Path::new(trimmed).file_name() && f.path.ends_with(trimmed)
+            });
+            if already_attached || files.iter().any(|existing: &String| existing == trimmed) {
+                continue;
+            }
+            files.push(trimmed.to_string());
+            if files.len() >= max_files {
+                break;
+            }
+        }
+        (files, error)
+    }
+
+    /// Accepts a suggested file chip (`chat-suggest-file-{ix}`), promoting it into an attached file pill.
+    pub(crate) fn accept_suggested_file(&mut self, path: String, cx: &mut Context<Self>) {
+        self.dismissed_suggestions.insert(path.clone());
+        self.suggested_files.retain(|item| item != &path);
+        let (resolved, size) = if Path::new(&path).is_relative() {
+            let base = {
+                let term = self.terminal.read(cx);
+                term.chat()
+                    .map(|c| c.cwd.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from)
+                    .or_else(|| term.cwd.clone())
+            };
+            match base
+                .map(|b| b.join(&path))
+                .and_then(|cand| std::fs::metadata(&cand).ok().map(|meta| (cand, meta.len())))
+            {
+                Some((cand, len)) => (cand.to_string_lossy().into_owned(), len),
+                None => (path, 0),
+            }
+        } else {
+            let len = std::fs::metadata(&path).map_or(0, |meta| meta.len());
+            (path, len)
+        };
+        if self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == resolved) {
+            let lines = count_lines(Path::new(&resolved), size);
+            self.files.push(Attached { path: resolved, size, lines, pill: None });
+            self.draft_edited = true;
+            self.draft_save_now(cx);
+        }
+        cx.notify();
+    }
+
+    /// Accepts the failed-command chip (`chat-suggest-error`), inserting its context into the composer draft.
+    pub(crate) fn accept_suggested_error(&mut self, cmd: String, code: Option<i32>, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismissed_suggestions.insert(error_key(&cmd, code));
+        self.suggested_error = None;
+        let words = match code {
+            Some(code) => format!("Fix `{cmd}` (exit {code})"),
+            None => format!("Fix `{cmd}`"),
+        };
+        self.add_text(&words, window, cx);
+    }
+
+    /// Turns a suggestion away without taking it (the cross of its chip): `key` is the path of a file, or `err:{command}:{exit}` for the
+    /// failed command. It stays away as one that was taken does, until the files that are suggested are set again.
+    pub(crate) fn dismiss_suggestion(&mut self, key: String, cx: &mut Context<Self>) {
+        if key.starts_with("err:") {
+            self.suggested_error = None;
+        } else {
+            self.suggested_files.retain(|item| item != &key);
+        }
+        self.dismissed_suggestions.insert(key);
+        cx.notify();
+    }
+
+    /// The tone of the active composer mode: what its chip is tinted with. The field itself has no tint of the mode.
+    pub(crate) fn active_mode_tone(&self, cx: &App) -> ModeTone {
+        let Some(log) = self.terminal.read(cx).chat() else {
+            return ModeTone::Quiet;
+        };
+        let Some(setting) = log.settings.iter().find(|s| s.category == "mode" || s.id == "mode") else {
+            return ModeTone::Quiet;
+        };
+        mode_tone_of(&setting.current, setting.current_name())
+    }
+
+    /// The files that go along with what is being written, as cards above the field, each with a way to take it
+    /// back, followed by up to 3 small quiet suggestion chips, each with a cross (`chat-suggest-file-{ix}`, `chat-suggest-error`).
+    pub(super) fn files_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let asked_only = self
+            .terminal
+            .read(cx)
+            .chat()
+            .and_then(|log| log.asked())
+            .is_some_and(|ask| ask.shape.free.is_none());
+        let (suggested_files, suggested_error) = if asked_only {
+            (Vec::new(), None)
+        } else {
+            self.active_suggestions(cx)
+        };
+        if self.files.is_empty() && self.mentions.reading.is_empty() && self.path_offers.is_empty() && suggested_files.is_empty() && suggested_error.is_none() {
+            return None;
+        }
+        let theme = self.theme;
+        let dim = dim(theme);
+        let view = cx.entity().downgrade();
+        let called = pasted_names(&self.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), &pasted_dir());
+        let cards = self.files.iter().enumerate().map(|(at, file)| {
+            let view = view.clone();
+            let remove = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                view.update(cx, |this, cx| this.detach(at, cx)).ok();
+            };
+            // What a mention read is a pill with its name; a file is a card.
+            match &file.pill {
+                Some(pill) => {
+                    let card = context_card(pill, &file.path, Some(file.size), file.lines, ("chat-context", at), theme)
+                        .on_click(remove.clone())
+                        .on_remove(remove);
+                    named(div().flex_none().child(card), move || format!("chat-context-{at}")).into_any_element()
+                }
+                None => {
+                    let card = file_card(&file.path, called[at].as_deref(), Some(file.size), file.lines, ("chat-file", at), theme)
+                        .on_click(remove.clone())
+                        .on_remove(remove);
+                    named(with_preview(card, &file.path, ("chat-file-chip", at), theme), move || format!("chat-file-{at}")).into_any_element()
+                }
+            }
+        });
+        // What a mention names is being read: its pill is there as a dashed outline until it is.
+        let reading = self.mentions.reading.iter().enumerate().map(|(at, (kind, words))| {
+            let label = format!("Reading @{}\u{2026}", kind.word());
+            let tip = words.clone();
+            named(
+                div()
+                    .id(("chat-context-reading", at))
+                    .flex_none()
+                    .h(px(PILL))
+                    .px(px(S2))
+                    .max_w(px(260.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(S1))
+                    .rounded(px(6.0))
+                    .border_1()
+                    .border_dashed()
+                    .border_color(theme.card_border)
+                    .tooltip(widgets::tip_with(label.clone(), tip, theme))
+                    .child(glyph(kind.icon(), 12.0, dim))
+                    .child(div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(label))),
+                move || format!("chat-context-reading-{at}"),
+            )
+            .into_any_element()
+        });
+        let labels = chip_labels(&suggested_files);
+        let file_suggestions = suggested_files.into_iter().zip(labels).enumerate().map(|(ix, (path, label))| {
+            let (accept_view, dismiss_view) = (view.clone(), view.clone());
+            let (tip_path, click_path, key) = (path.clone(), path.clone(), path);
+            let parts = vec![
+                glyph(assets::FILE_TEXT, 12.0, dim).into_any_element(),
+                div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(label)).into_any_element(),
+            ];
+            suggestion_chip(
+                ("chat-suggest-file", ix),
+                format!("chat-suggest-file-{ix}"),
+                parts,
+                "Attach suggested file",
+                tip_path,
+                move |_: &ClickEvent, _, cx| {
+                    accept_view.update(cx, |this, cx| this.accept_suggested_file(click_path.clone(), cx)).ok();
+                },
+                move |_: &ClickEvent, _, cx| {
+                    dismiss_view.update(cx, |this, cx| this.dismiss_suggestion(key.clone(), cx)).ok();
+                },
+                theme,
+            )
+        });
+        // A picture that was not attached, offered as its path: a pill with no fill at rest and a tone under the pointer, which puts the path in the words.
+        let path_offers = self.path_offers.iter().enumerate().map(|(ix, path)| {
+            let view = view.clone();
+            let name = Path::new(path).file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
+            let label = format!("Add the path of {name}");
+            named(
+                div()
+                    .id(("chat-path-offer", ix))
+                    .flex_none()
+                    .h(px(PILL))
+                    .px(px(S2))
+                    .max_w(px(260.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(S1))
+                    .rounded(px(6.0))
+                    .cursor_pointer()
+                    .hover_tone(&theme, Tone::Sunken)
+                    .on_click(move |_: &ClickEvent, window, cx| {
+                        view.update(cx, |this, cx| this.use_path_offer(ix, window, cx)).ok();
+                    })
+                    .child(glyph(assets::FILE, 12.0, dim))
+                    .child(div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(label))),
+                move || format!("chat-path-offer-{ix}"),
+            )
+            .into_any_element()
+        });
+        // A command that failed, as a chip of the quiet kind: what it adds in short words, the command cut to the one line that it begins with
+        // (a heredoc is many) in mono, and the exit code as a dim suffix. The command is all of it in the tip and in what a click adds.
+        let error_suggestion = suggested_error.map(|(cmd, code)| {
+            let (accept_view, dismiss_view) = (view.clone(), view.clone());
+            let (accept_cmd, key) = (cmd.clone(), error_key(&cmd, code));
+            let line = suggestion_command(&cmd);
+            let command = div().min_w_0().truncate().font_family(self.mono.clone()).text_size(px(META)).text_color(dim).child(SharedString::from(line));
+            let mut parts = vec![
+                glyph(assets::PROMPT, 12.0, dim).into_any_element(),
+                div().flex_none().text_size(px(META)).text_color(dim).child("Add the error of").into_any_element(),
+                named(command, || "chat-suggest-error-command".to_string()).into_any_element(),
+            ];
+            // The code is said where the tool gave one: a code that was made up would be a fact that nobody told.
+            parts.extend(code.map(|code| div().flex_none().text_size(px(META)).text_color(theme.text_faint).child(SharedString::from(format!("exit {code}"))).into_any_element()));
+            suggestion_chip(
+                "chat-suggest-error",
+                "chat-suggest-error".to_string(),
+                parts,
+                "Add failed command context",
+                code.map_or_else(|| format!("{cmd} failed"), |code| format!("{cmd} exited with {code}")),
+                move |_: &ClickEvent, window, cx| {
+                    accept_view.update(cx, |this, cx| this.accept_suggested_error(accept_cmd.clone(), code, window, cx)).ok();
+                },
+                move |_: &ClickEvent, _, cx| {
+                    dismiss_view.update(cx, |this, cx| this.dismiss_suggestion(key.clone(), cx)).ok();
+                },
+                theme,
+            )
+        });
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.0))
+                .pt(px(4.0))
+                .pb(px(8.0))
+                .pr(px(6.0))
+                .children(cards)
+                .children(reading)
+                .children(path_offers)
+                .children(file_suggestions)
+                .children(error_suggestion)
+                .into_any_element(),
+        )
+    }
+}
