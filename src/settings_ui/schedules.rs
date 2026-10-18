@@ -871,7 +871,7 @@ mod tests {
     #[test]
     fn a_failure_is_told_once_in_the_row_and_not_again_in_the_first_line_of_the_history() {
         let failed = Run { note: Some("oops-3/run ended with code 3\nmore of it".into()), ..run(3, "oops", Status::Failed) };
-        let row = last_words(&[failed.clone()], "oops", NOW);
+        let row = last_words(std::slice::from_ref(&failed), "oops", NOW);
         assert!(row.starts_with("Failed ") && row.ends_with(": oops-3/run ended with code 3"), "{row}");
         let first = history_line(&failed, true, NOW);
         assert!(first.starts_with("Failed, ") && first.ends_with(", by hand") && !first.contains("ended with code 3"), "the row has the reason: {first}");
@@ -880,7 +880,7 @@ mod tests {
         assert!(older.ends_with(": oops-3/run ended with code 3"), "{older}");
         // The row does not tell what a run that went well said, so the history does.
         let done = Run { note: Some("all 12 passed".into()), ..run(4, "oops", Status::Done) };
-        assert!(!last_words(&[done.clone()], "oops", NOW).contains("all 12 passed"));
+        assert!(!last_words(std::slice::from_ref(&done), "oops", NOW).contains("all 12 passed"));
         assert!(history_line(&done, true, NOW).ends_with(": all 12 passed"));
         // A run that said nothing has nothing to cut.
         let silent = run(5, "oops", Status::Failed);
