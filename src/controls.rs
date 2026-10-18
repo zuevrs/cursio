@@ -1634,12 +1634,13 @@ mod state_block_tests {
             ("settings_ui/teach_page.rs", include_str!("settings_ui/teach_page.rs")),
             ("workspace/palette.rs", include_str!("workspace/palette.rs")),
             ("workspace/send.rs", include_str!("workspace/send.rs")),
+            ("welcome_ui.rs", include_str!("welcome_ui.rs")),
         ];
         let mut written_out = Vec::new();
         for (file, source) in sources {
             for line in source.lines().filter(|line| !line.trim_start().starts_with("//") && !line.contains("fn the_places_that_say")) {
                 let lower = line.to_lowercase();
-                let says_it = lower.contains("no thread agent") || lower.contains("no agent that reads skills") || lower.contains("agent found");
+                let says_it = lower.contains("no thread agent") || lower.contains("no agent that reads skills") || lower.contains("no coding agent");
                 if says_it && !line.contains("no_agent_found") {
                     written_out.push(format!("{file}: {}", line.trim()));
                 }
