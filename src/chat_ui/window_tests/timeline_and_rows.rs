@@ -658,6 +658,8 @@ fn todos_phase_drawer_and_subagents_roster_render_and_steer_cancel_in_window(cx:
 
     let said = vec![
         Event::Hello { who: "omp".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-omp".into()) },
+        // The agent runs over omp's RPC, which is what takes the steering and the cancelling of a subagent.
+        Event::Steerable { can: true },
         Event::Todos { phases },
         Event::Subagents { items: subagents },
     ];

@@ -111,7 +111,7 @@ impl Render for ChatView {
         let up = self.list.read(cx).is_scrolled_up();
         let room = self.room_now(working, up, window);
         let marks = self.rest.marks.clone();
-        let has_todos = terminal.read(cx).chat().is_some_and(|log| !log.todos.is_empty());
+        let has_todos = self.todos_at(cx) == strip::TodosAt::Drawer;
         let rows = {
             let (terminal, view, mono) = (terminal.clone(), view.clone(), mono.clone());
             let unread = self.unread;
@@ -372,7 +372,6 @@ impl Render for ChatView {
         self.spans.borrow_mut().unwatch();
         self.watch_end(cx);
         let above = self.pills_above(working, cx).filter(|_| calm);
-        let goal = self.goal_line(cx).filter(|_| calm);
         let strip = self.plan_strip(cx).filter(|_| calm);
         let queued = self.queued_strip(strip.is_none(), cx);
         let has_cap = strip.is_some() || queued.is_some();
@@ -488,7 +487,6 @@ impl Render for ChatView {
                 .flex_col()
                 .children(asking)
                 .children(above)
-                .children(goal)
                 .children(subagents)
                 .children(family)
                 // What stands on the card, with the working line when it is over the strips: the list of offers is as wide as it is, and ends
