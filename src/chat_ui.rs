@@ -8872,6 +8872,9 @@ pub(crate) fn prose_style(theme: Theme) -> TextViewStyle {
         .code_block(StyleRefinement::default().p_3().border_0().line_height(relative(PROSE_LINE)))
         // As it was: 8 px across, 4 up and down, and the size of the prose.
         .table_cell(StyleRefinement::default().px_2().py_1().text_size(px(PROSE)))
+        // The head row is in the quiet words of the look: the library's own grey was one grey for every look, 2.25 : 1 on Cursio Dark and 2.10 : 1
+        // on Tokyo Night, and the names that say what the numbers are nearly vanished.
+        .table_head(StyleRefinement::default().text_color(dim(theme)))
 }
 
 /// How big a heading of this level is: a step for each level, as far as the words that it stands over.
@@ -11656,6 +11659,19 @@ mod tests {
         let moved = legible_on(light.accent, tag, light);
         assert_ne!(moved, light.accent);
         assert!(contrast(moved, tag) >= READABLE);
+    }
+
+    #[test]
+    fn the_head_of_a_table_is_in_the_quiet_words_of_the_look_and_is_read_on_the_pane_in_all_sixteen_looks() {
+        let schemes = crate::theme::schemes::all();
+        assert_eq!(schemes.len(), 16);
+        for scheme in schemes {
+            let theme = Theme::from_scheme(scheme);
+            let ink = prose_style(theme).table_head.text.color.unwrap_or_else(|| panic!("{}: the head of a table has an ink of the look's own", scheme.name));
+            assert_eq!(ink, dim(theme), "{}: it is the quiet words of the look", scheme.name);
+            let ratio = contrast(ink, pane(theme));
+            assert!(ratio >= READABLE, "{}: the head of a table is {ratio:.2} : 1 on the pane, under {READABLE}", scheme.name);
+        }
     }
 
     #[test]
