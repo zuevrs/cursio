@@ -1611,4 +1611,56 @@ mod tests {
         };
         assert!(!at_rest.moving(&lanes));
     }
+
+    #[test]
+    fn a_running_pills_dot_stands_still_and_asks_for_no_animation_frame_whether_motion_is_on_or_off() {
+        let now = widgets::now();
+        let began = now.checked_sub(Duration::from_secs(11 * 60)).unwrap_or(now);
+        let lanes = vec![Lane {
+            key: (None, 1),
+            name: "Researcher".into(),
+            mark: "claude".into(),
+            seat: None,
+            place: None,
+            model: None,
+            state: Pill::Running,
+            runs: vec![Run {
+                began: Some(began),
+                ended: None,
+                state: Pill::Running,
+                title: "Trace session restore edge cases".into(),
+                said: None,
+                whole: true,
+                state_since: Some(began),
+            }],
+        }];
+
+        // The running pill shows its dot (`parts_of` has `dot: true`).
+        assert!(parts_of(180.0, true, true, 2).dot);
+
+        // Whether `moves` is true or false, and across subsequent ticks of a running pill, `State` and `Frame::moving` ask for no frame.
+        let state = State::default();
+        for offset_ms in [0_u64, 50, 120, 250, 500, 2_000] {
+            let at = now + Duration::from_millis(offset_ms);
+            let turns = state.record_turns(&lanes, at);
+            let chips = state.record_chips(&lanes, at);
+            let arrivals = state.record_arrivals(&lanes, &turns, at);
+            for moves in [false, true] {
+                let frame = Frame {
+                    now: drawn_now(at, moves),
+                    raw_now: at,
+                    moves,
+                    story: false,
+                    keyed: None,
+                    turns: turns.clone(),
+                    chips: chips.clone(),
+                    arrivals: arrivals.clone(),
+                };
+                assert!(
+                    !frame.moving(&lanes),
+                    "running pill's still dot must never ask for an animation frame (moves={moves}, offset={offset_ms}ms)",
+                );
+            }
+        }
+    }
 }
