@@ -568,15 +568,16 @@ mod tests {
     }
 
     /// The floors, as the web counts contrast (the colour laid on the tone, then the ratio of the two): words 7 to 1, the
-    /// quieter words 4.5 and the faintest 3, which are captions and hints that never carry what is only said there. What a
+    /// quieter words 4.5 and the faintest 4.5 too (the owner's `look_small` of 2026-10-18: every faint grey is read). What a
     /// thing is filled with in a state is the tone taken towards the text, so there the floors are the ones that stay
-    /// when the fill has moved a few per cent towards the words: 4.5 for the text and the dim words, 2.9 for the faintest
-    /// (Cursio Light's, black at 44 per cent, is 2.97 on a well that is being pressed; no one reads a caption through a press).
+    /// when the fill has moved a few per cent towards the words: 4.5 for the text and the dim words, and for the faintest
+    /// pointed at and picked; while it is being pressed a caption is held to 3 (no one reads one through a press).
     const TEXT: f32 = 7.0;
     const DIM: f32 = 4.5;
-    const FAINT: f32 = 3.0;
+    const FAINT: f32 = crate::theme::FAINT_LEAST;
     const TEXT_IN_A_STATE: f32 = 4.5;
-    const FAINT_IN_A_STATE: f32 = 2.9;
+    const FAINT_IN_A_STATE: f32 = crate::theme::FAINT_LEAST;
+    const FAINT_IN_A_PRESS: f32 = crate::theme::FAINT_PRESSED_LEAST;
 
     #[test]
     fn the_words_read_on_every_tone_and_in_every_state_of_it_in_every_scheme() {
@@ -598,7 +599,7 @@ mod tests {
                 check("at rest", rest, [TEXT, DIM, FAINT]);
                 check("hovered", hover(&theme, tone), [TEXT_IN_A_STATE, DIM, FAINT_IN_A_STATE]);
                 check("picked", selected(&theme, tone), [TEXT_IN_A_STATE, DIM, FAINT_IN_A_STATE]);
-                check("pressed", pressed(&theme, tone), [TEXT_IN_A_STATE, DIM, FAINT_IN_A_STATE]);
+                check("pressed", pressed(&theme, tone), [TEXT_IN_A_STATE, DIM, FAINT_IN_A_PRESS]);
             }
         }
         assert!(misses.is_empty(), "words that cannot be read (scheme, words, tone, state, contrast):\n{misses}");
