@@ -53,6 +53,9 @@ pub(super) struct Pill {
     until: Instant,
     /// The pointer is on it.
     pointed: bool,
+    /// The pane that began the first of the tabs, when it was known: what makes two tabs the work of one program, because a pane's name
+    /// changes with what it runs (a shell that runs `cursio tab new` is "cursio" for a moment) and the pane does not.
+    by: Option<u32>,
 }
 
 /// A timer for the window to start: how long to wait, and the number to give back. A timer whose number is not the last one handed
@@ -70,6 +73,8 @@ pub(super) struct Pills {
     shown: Option<Pill>,
     notes: u64,
     serial: u64,
+    /// The pane that began the tab that the next `announce` is about, for that one call (`by`).
+    began_by: Option<u32>,
 }
 
 impl Pills {
@@ -77,18 +82,31 @@ impl Pills {
         self.shown.as_ref()
     }
 
+    /// Says which pane began the tab that the next `announce` is about. Two tabs of one pane are the work of one program, whatever the
+    /// pane is called at each of the two moments; a tab whose pane is not said is told from the others by the name.
+    pub fn by(&mut self, pane: Option<u32>) -> &mut Self {
+        self.began_by = pane;
+        self
+    }
+
     /// A tab that something else opened lies behind the front one. It joins the note that is up when the same program opened that
     /// one and it comes within `TOGETHER` of the tab before (or it is a tab the note has: asking again is no second tab); anything
     /// else is a note of its own, and takes the place of the one that was up. The note lasts `LASTS` from now.
     pub fn announce(&mut self, tab: u64, name: String, who: Option<String>, now: Instant) -> Timer {
+        let by = self.began_by.take();
         let joins = self.shown.as_ref().is_some_and(|pill| {
-            pill.who == who && (pill.tabs.iter().any(|one| one.tab == tab) || now.saturating_duration_since(pill.last) <= TOGETHER)
+            let one_program = match (pill.by, by) {
+                (Some(was), Some(is)) => was == is,
+                _ => pill.who == who,
+            };
+            one_program && (pill.tabs.iter().any(|one| one.tab == tab) || now.saturating_duration_since(pill.last) <= TOGETHER)
         });
         match self.shown.as_mut().filter(|_| joins) {
             Some(pill) => {
                 if !pill.tabs.iter().any(|one| one.tab == tab) {
                     pill.tabs.push(Opened { tab, name });
                 }
+                pill.by = pill.by.or(by);
                 pill.last = now;
                 pill.until = now + LASTS;
             }
@@ -97,7 +115,7 @@ impl Pills {
                 // The pointer that was on the note that goes is on its place still: the new one has the same element, which keeps
                 // what it knows of the pointer.
                 let pointed = self.shown.as_ref().is_some_and(|pill| pill.pointed);
-                self.shown = Some(Pill { id: self.notes, who, tabs: vec![Opened { tab, name }], last: now, until: now + LASTS, pointed });
+                self.shown = Some(Pill { id: self.notes, who, tabs: vec![Opened { tab, name }], last: now, until: now + LASTS, pointed, by });
             }
         }
         self.arm(LASTS)
@@ -194,9 +212,21 @@ impl Workspace {
             return;
         };
         let name = self.tab_label(ix, cx).0;
-        let timer = self.tab_pill.announce(id, name, who, Instant::now());
+        let by = self.tab_parent(ix);
+        let timer = self.tab_pill.by(by).announce(id, name, who, Instant::now());
         self.pill_timer(timer, cx);
         cx.notify();
+    }
+
+    /// The pane of this window that began the tab at `ix` (`tab_started_by` says what it is called, which changes with what it runs):
+    /// the pane in front is asked first, and then the others. `None` for a tab that no pane began.
+    fn tab_parent(&self, ix: usize) -> Option<PaneId> {
+        let tab = self.tabs.get(ix)?;
+        let mut ids = vec![tab.focused];
+        ids.extend(tab.root.leaves().into_iter().filter(|id| *id != tab.focused));
+        ids.into_iter()
+            .find_map(|id| self.session.parent_pane(id).filter(|parent| *parent != id))
+            .filter(|parent| self.panes.contains_key(parent))
     }
 
     /// What a tab that something else opened, or asked the person to look at, is done with. The window goes to it when it was asked to
@@ -387,6 +417,24 @@ mod tests {
         pills.announce(15, "e".into(), Some("omp".into()), start + SECOND + TOGETHER + 2 * SECOND + TOGETHER + SECOND);
         assert_eq!(words_of(&pills), "omp opened e");
         assert_ne!(pills.shown().map(|pill| pill.id), id);
+    }
+
+    #[test]
+    fn two_tabs_of_one_pane_are_one_note_whatever_the_pane_is_called_that_moment_and_two_panes_called_alike_are_two() {
+        let (mut pills, start) = (Pills::default(), Instant::now());
+        // A shell that runs `cursio tab new` is called "a" at one moment and "cursio" at the next: it is one program all the same.
+        pills.by(Some(1)).announce(11, "one".into(), Some("a".into()), start);
+        pills.by(Some(1)).announce(12, "two".into(), Some("cursio".into()), start + SECOND);
+        assert_eq!(words_of(&pills), "a opened 2 tabs");
+        // Another pane that is called the same is another program, and its tab is a note of its own.
+        pills.by(Some(2)).announce(13, "three".into(), Some("a".into()), start + SECOND);
+        assert_eq!(words_of(&pills), "a opened three");
+        // A tab whose pane is not known is told from the others by the name, as it is when no pane is ever said; and the pane said
+        // for one call is not kept for the next.
+        pills.announce(14, "four".into(), Some("a".into()), start + SECOND);
+        assert_eq!(words_of(&pills), "a opened 2 tabs");
+        pills.announce(15, "five".into(), Some("b".into()), start + SECOND);
+        assert_eq!(words_of(&pills), "b opened five");
     }
 
     #[test]
