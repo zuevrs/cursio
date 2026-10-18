@@ -760,7 +760,7 @@ fn prune(dir: &Path, keep: usize) {
 // ---- reading the file of a session that is over ----------------------------------------------------------------------
 
 /// The text of the content of a message: it is a string, or a list of parts of which the ones that are words count.
-fn words_of(content: &Value) -> String {
+pub(crate) fn words_of(content: &Value) -> String {
     match content {
         Value::String(text) => text.clone(),
         Value::Array(parts) => parts
@@ -775,13 +775,13 @@ fn words_of(content: &Value) -> String {
 
 /// Whether what a "user" line says is something a program added, and not the person: a wrapper in angle brackets, or the
 /// instructions of a folder that an agent puts in front of its first message.
-fn is_added(text: &str) -> bool {
+pub(crate) fn is_added(text: &str) -> bool {
     let text = text.trim_start();
     text.starts_with('<') || text.starts_with("# AGENTS.md") || text.starts_with("Caveat: The messages below")
 }
 
 /// The steps of a todo list in the words of any of the agents.
-fn steps_in(list: &Value) -> Vec<Step> {
+pub(crate) fn steps_in(list: &Value) -> Vec<Step> {
     list.as_array()
         .map(|items| {
             items
@@ -801,7 +801,7 @@ fn steps_in(list: &Value) -> Vec<Step> {
 }
 
 /// The files that the lines of a patch name (`*** Update File: path`).
-fn patched_files(text: &str, into: &mut Builder) {
+pub(crate) fn patched_files(text: &str, into: &mut Builder) {
     for line in text.lines() {
         if let Some(path) = ["*** Add File: ", "*** Update File: ", "*** Delete File: "].iter().find_map(|head| line.strip_prefix(head)) {
             into.edited(path.trim());
@@ -810,7 +810,7 @@ fn patched_files(text: &str, into: &mut Builder) {
 }
 
 /// Every string in a piece of JSON, in the order they come (the ones that are far down are not looked for).
-fn strings_in<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
+pub(crate) fn strings_in<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
     match value {
         Value::String(text) => out.push(text),
         Value::Array(items) => items.iter().take(20).for_each(|item| strings_in(item, out)),

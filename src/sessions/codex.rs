@@ -51,7 +51,7 @@ const FRESH: Duration = Duration::from_secs(20);
 
 /// What a listing is asked for.
 #[derive(Clone, Copy)]
-pub(super) struct Ask<'a> {
+pub(crate) struct Ask<'a> {
     /// The folders whose sessions are wanted: one that was in one of them, or in a folder inside, is. None is every folder.
     pub roots: Option<&'a [PathBuf]>,
     /// The sessions that are being written to as well (see `LIVE`): then what Codex Desktop calls them is not read either, for
@@ -69,7 +69,7 @@ pub(super) struct Ask<'a> {
 
 /// The sessions of Codex in `home` that the question asks for, as many as its files tell of: the newest `MOST_FILES` of the
 /// ones kept, and of the ones put away (those only when they are asked for).
-pub(super) fn sessions(home: &Path, ask: Ask, now: SystemTime) -> Vec<Past> {
+pub(crate) fn sessions(home: &Path, ask: Ask, now: SystemTime) -> Vec<Past> {
     let mut files = match ask.reach.only {
         // One session that is asked for by its id is looked for by the name of its file, and not among the newest of them.
         Some(_) => named(&home.join("sessions"), ask.reach),
@@ -126,7 +126,7 @@ pub(super) fn sessions(home: &Path, ask: Ask, now: SystemTime) -> Vec<Past> {
 
 /// Every session of Codex in `home`, in whatever folder it was in, the newest first, at most `most` of them (those that Codex put
 /// away only when `archived` says so).
-pub(super) fn all(home: &Path, most: usize, within: Option<Duration>, now: SystemTime, archived: bool) -> Vec<Past> {
+pub(crate) fn all(home: &Path, most: usize, within: Option<Duration>, now: SystemTime, archived: bool) -> Vec<Past> {
     let mut found = sessions(home, Ask { roots: None, going: false, archived, within, reach: Reach::ALL }, now);
     found.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
     found.truncate(most);

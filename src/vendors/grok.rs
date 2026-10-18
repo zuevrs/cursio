@@ -48,6 +48,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     can_take_session_start_hint: false,
     prompt_folders: &[],
     hooks: Some(&HOOKS),
+    sessions: None,
 };
 
 impl VendorHooks for GrokHooks {

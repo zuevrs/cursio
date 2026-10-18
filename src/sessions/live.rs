@@ -34,14 +34,13 @@ fn roots_of(cwd: &Path) -> Vec<PathBuf> {
 
 /// The sessions of `product` in these folders, the ones that are going on among them.
 fn listed(product: Product, homes: &Homes, roots: &[PathBuf], reach: Reach) -> Vec<Past> {
-    let now = SystemTime::now();
-    match product {
-        Product::Claude => claude_sessions(roots, &homes.claude, true, reach),
-        Product::Codex => codex_sessions(roots, &homes.codex, now, true, reach),
-        Product::Omp => omp_sessions(Product::Omp, roots, &homes.omp, now, true, reach),
-        Product::Pi if homes.pi != homes.omp => omp_sessions(Product::Pi, roots, &homes.pi, now, true, reach),
-        _ => Vec::new(),
+    if product == Product::Pi && homes.pi == homes.omp {
+        return Vec::new();
     }
+    let Some(store) = product.spec().sessions else {
+        return Vec::new();
+    };
+    store.sessions(roots, store.home_in(homes), SystemTime::now(), true, reach)
 }
 
 /// Whether the session `id` of `product`, which was in `cwd`, has something in it: it is one that its agent keeps, and something

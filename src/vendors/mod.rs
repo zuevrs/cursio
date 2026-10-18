@@ -131,7 +131,70 @@ pub struct VendorSpec {
     pub prompt_folders: &'static [(&'static str, bool)],
     /// Hook parsing and installation behavior for this vendor (`None` when the agent speaks Warp's protocol natively with nothing to install, i.e. `omp`).
     pub hooks: Option<&'static dyn VendorHooks>,
+    /// Local session file storage, listing, digest folding, and handoff parsing for this vendor (`None` when the agent keeps no local session files Cursio reads directly).
+    pub sessions: Option<&'static dyn VendorSessionStore>,
 }
+
+/// Stateful per-file line folder for [`crate::sessions::Digest`].
+pub trait SessionFold: Send {
+    /// Folds a single JSONL line into this session's running usage, model tally, and last assistant words.
+    fn line(&mut self, text: &str);
+
+    /// Finishes folding the file and returns `(total_usage, per_model_usage, last_assistant_words)`.
+    fn done(self: Box<Self>) -> (Option<crate::sessions::Usage>, Vec<crate::sessions::ByModel>, Option<String>);
+}
+
+/// How a vendor stores, lists, folds, and hands off its local session files.
+pub trait VendorSessionStore: Send + Sync {
+    /// Selects this vendor's resolved session home from a [`crate::sessions::Homes`] bundle.
+    fn home_in<'a>(&self, homes: &'a crate::sessions::Homes) -> &'a Path;
+
+    /// Subdirectory inside a named account profile directory (`dir`) where this vendor stores its sessions.
+    fn profile_sessions_dir(&self, dir: &Path) -> PathBuf;
+
+    /// Whether a named account profile directory (`dir`) contains any session data for this vendor.
+    fn profile_has_sessions(&self, dir: &Path) -> bool {
+        crate::sessions::profile_subdir_has_sessions(dir, &self.profile_sessions_dir(dir))
+    }
+
+    /// Whether `session_id` exists in `home` (returns `true` when the store is absent or empty so fresh setups are not pruned).
+    fn session_exists(&self, home: &Path, session_id: &str) -> bool;
+
+    /// Lists the sessions of a project (`roots`) under `home`, newest first.
+    fn sessions(
+        &self,
+        roots: &[PathBuf],
+        home: &Path,
+        now: std::time::SystemTime,
+        going: bool,
+        reach: crate::sessions::Reach<'_>,
+    ) -> Vec<crate::sessions::Past>;
+
+    /// Session IDs under `home` that are actively running right now (`claude`'s `sessions/*.json` PID files).
+    fn live_ids(&self, _home: &Path) -> std::collections::HashSet<String> {
+        std::collections::HashSet::new()
+    }
+
+    /// Creates a stateful per-file line folder for [`crate::sessions::Digest`].
+    fn new_fold(&self) -> Box<dyn SessionFold>;
+
+    /// Folds one parsed JSONL record into a [`crate::handoff::Builder`] brief.
+    fn handoff_line(&self, line: &serde_json::Value, into: &mut crate::handoff::Builder);
+}
+
+impl std::fmt::Debug for &'static dyn VendorSessionStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("VendorSessionStore")
+    }
+}
+
+impl PartialEq for &'static dyn VendorSessionStore {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(*self, *other)
+    }
+}
+
+impl Eq for &'static dyn VendorSessionStore {}
 
 /// How a vendor reports its state to Cursio and how Cursio's hooks or extensions are installed, checked, and removed.
 pub trait VendorHooks: Send + Sync {

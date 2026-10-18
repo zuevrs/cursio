@@ -1,14 +1,19 @@
 //! Vendor specification for pi.
 
-use super::{McpCliSetup, McpConfigShape, VendorHooks, VendorId, VendorSpec};
+use super::{McpCliSetup, McpConfigShape, SessionFold, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
 use crate::hooks::{Verdict, warp};
 use crate::install::Hooked;
 use crate::plugins::{self, Which};
+use crate::sessions::{Homes, Past, Product, Reach};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 pub struct PiHooks;
 pub static HOOKS: PiHooks = PiHooks;
+
+pub struct PiSessions;
+pub static SESSIONS: PiSessions = PiSessions;
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Pi,
@@ -49,7 +54,34 @@ pub const SPEC: VendorSpec = VendorSpec {
     can_take_session_start_hint: false,
     prompt_folders: &[("prompts", false)],
     hooks: Some(&HOOKS),
+    sessions: Some(&SESSIONS),
 };
+
+impl VendorSessionStore for PiSessions {
+    fn home_in<'a>(&self, homes: &'a Homes) -> &'a Path {
+        &homes.pi
+    }
+
+    fn profile_sessions_dir(&self, dir: &Path) -> PathBuf {
+        dir.join("sessions")
+    }
+
+    fn session_exists(&self, home: &Path, session_id: &str) -> bool {
+        super::omp::omp_session_exists(home, session_id)
+    }
+
+    fn sessions(&self, roots: &[PathBuf], home: &Path, now: SystemTime, going: bool, reach: Reach<'_>) -> Vec<Past> {
+        super::omp::omp_sessions(Product::Pi, roots, home, now, going, reach)
+    }
+
+    fn new_fold(&self) -> Box<dyn SessionFold> {
+        Box::new(super::omp::OmpFold::default())
+    }
+
+    fn handoff_line(&self, line: &Value, into: &mut crate::handoff::Builder) {
+        super::omp::omp_handoff_line(line, into);
+    }
+}
 
 impl VendorHooks for PiHooks {
     fn parse_hook_stdin(&self, report: &Value) -> Verdict {

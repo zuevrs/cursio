@@ -48,6 +48,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     can_take_session_start_hint: true,
     prompt_folders: &[("commands", true)],
     hooks: Some(&HOOKS),
+    sessions: None,
 };
 
 impl VendorHooks for GeminiHooks {
