@@ -1,6 +1,6 @@
 //! The welcome: shown once, when Cursio is first opened, and again from the palette ("Set Up Agents"). Four steps, each of which
 //! can be skipped: the agents on this Mac and how each one stands, with one button each (install it, sign in, set up its hooks) and
-//! one for all of them; the look and the way of working (a colour scheme, where the tabs are, how agents start, what chats are given);
+//! one for all of them; the look and the way of working (a colour scheme, where the tabs are, how agents start, what threads are given);
 //! a first tab, in a folder, with an agent; and the keys that work from anywhere, which can be tried and changed here.
 //!
 //! Nothing is changed before a click, and a click on "Set up" (or on the one for every agent) shows what would change before
@@ -296,16 +296,16 @@ fn scheme_picture(look: &Theme) -> Div {
         }))
 }
 
-/// What the switch for the cockpit tools writes: the tools for chats at the level the Tools page has chosen (it is that page's own
-/// switch for chats), and a checkpoint at each turn, so that a turn can be taken back. Off writes both off. What is already so is
-/// not written again.
+/// What the switch for the cockpit tools writes: the tools for threads at the level the Tools page has chosen (it is that page's own
+/// switch for threads), and a checkpoint at each turn, so that a turn can be taken back. Off turns the tools off and leaves checkpoints
+/// as they were unless they were explicitly on. What is already so is not written again.
 fn cockpit_picks(config: &Config, on: bool) -> Vec<Pick> {
     let level = if on { ChatTools::of(config.tools.set) } else { ChatTools::None };
     let mut picks = Vec::new();
     if config.chat_tools() != level {
         picks.push(Pick::ChatTools(level));
     }
-    // Chats keep checkpoints unless the config says no: turning the tools off does not turn that off, and writes it only where it was on by
+    // Threads keep checkpoints unless the config says no: turning the tools off does not turn that off, and writes it only where it was on by
     // a word of the person's own.
     if (on && config.checkpoints != Some(true)) || (!on && config.checkpoints == Some(true)) {
         picks.push(Pick::Checkpoints(on));
@@ -313,7 +313,7 @@ fn cockpit_picks(config: &Config, on: bool) -> Vec<Pick> {
     picks
 }
 
-/// What the cockpit tools are, in two lines: what the chats are given (or would be, were the switch turned on), and what the
+/// What the cockpit tools are, in two lines: what the threads are given (or would be, were the switch turned on), and what the
 /// checkpoints do.
 fn cockpit_words(config: &Config) -> (&'static str, &'static str) {
     let level = if config.chat_tools() == ChatTools::None { ChatTools::of(config.tools.set) } else { config.chat_tools() };
@@ -1982,7 +1982,7 @@ impl WelcomeView {
             .child(self.note(said))
     }
 
-    /// The cockpit tools: one switch for what chats are given of Cursio's tools and for a checkpoint at each turn.
+    /// The cockpit tools: one switch for what threads are given of Cursio's tools and for a checkpoint at each turn.
     fn cockpit_card(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let on = self.config.chat_tools() != ChatTools::None;

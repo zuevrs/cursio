@@ -852,7 +852,7 @@ impl ChatTools {
         }
     }
 
-    /// What follows `mcp` when the agent of the chat starts `cursio mcp`; none where the level gives no tools.
+    /// What follows `mcp` when the agent of the thread starts `cursio mcp`; none where the level gives no tools.
     pub fn serve(self) -> Option<&'static [&'static str]> {
         match self {
             ChatTools::None => None,
