@@ -12115,9 +12115,12 @@ mod tests {
         tool_item(title, kind, chat::ToolState::Done, Vec::new())
     }
 
+    /// A row of the tables below: what the Thread is called, the tools it holds, and the command that is offered (if any) with its code.
+    type Offered = (&'static str, Vec<Item>, Option<FailedRun>);
+
     #[test]
     fn a_failed_command_that_a_later_call_mended_is_not_offered() {
-        let table: Vec<(&str, Vec<Item>, Option<(String, Option<i32>)>)> = vec![
+        let table: Vec<Offered> = vec![
             ("a good call after it", vec![failed_run("cargo build", 101), good_call("Read Cargo.toml", "read")], None),
             ("a good command after it", vec![failed_run("cargo build", 101), good_call("cargo build", "execute")], None),
             (
@@ -12142,7 +12145,7 @@ mod tests {
 
     #[test]
     fn a_refused_call_is_not_offered_as_an_error() {
-        let table: Vec<(&str, Vec<Item>, Option<(String, Option<i32>)>)> = vec![
+        let table: Vec<Offered> = vec![
             ("a refused call is all it did", vec![refused_call("opencode in pane")], None),
             ("two refused calls", vec![refused_call("pane_send"), refused_call("pane_send")], None),
             ("a refused call, and a good call after it", vec![refused_call("pane_send"), good_call("pane_read", "execute")], None),
@@ -12162,7 +12165,7 @@ mod tests {
     #[test]
     fn the_last_failed_command_is_still_offered() {
         let said = |text: &str| Item::User { text: text.into(), queued: false, files: Vec::new() };
-        let table: Vec<(&str, Vec<Item>, Option<(String, Option<i32>)>)> = vec![
+        let table: Vec<Offered> = vec![
             ("nothing was done", Vec::new(), None),
             ("it is the only thing the agent did", vec![failed_run("cargo test", 101)], Some(("cargo test".to_string(), Some(101)))),
             ("what was asked and what was said come between", vec![said("run it"), failed_run("cargo test", 101)], Some(("cargo test".to_string(), Some(101)))),
