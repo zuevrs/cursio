@@ -137,6 +137,11 @@ impl States {
         // What a band that is gone drew is not there any more (the card and its controls: `chat-ended` and `chat-ended-...`).
         forget_named("chat-ended");
         let terminal = self.terminal.read(cx);
+        // A Thread that never opened says so in one card of the room, with the ways on that it has (`failed`): a band over the field would
+        // say it a second time, with a button that says the same.
+        if terminal.chat().is_some_and(did_not_open) {
+            return None;
+        }
         let ended = terminal.ended()?;
         FIELD_PROBES.iter().for_each(|name| forget_exact(name));
         let who = terminal.chat().map(|log| log.who.clone()).unwrap_or_default();
@@ -163,7 +168,7 @@ impl States {
         }
         // The agent's own screen is where an agent that has one goes on from the same session; one that is only a Thread has none.
         if Product::named(&who).is_some() {
-            buttons.push(self.button_of(Tone::Sunken, "chat-ended-terminal", "Open in Terminal", Way::Terminal, cx));
+            buttons.push(self.button_of(Tone::Sunken, "chat-ended-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
         }
         let how = install.filter(|_| self.how);
         // Only S2 above and below: where the buttons wrap under the line (a narrow pane) the two rows still fit in the height of the

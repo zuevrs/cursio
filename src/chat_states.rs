@@ -78,6 +78,12 @@ pub(crate) mod words {
     pub const MORE: &str = "more";
     pub const LESS: &str = "less";
 
+    // A Thread that did not open: what the card says, and its buttons.
+    pub const DID_NOT_OPEN: &str = "This thread did not open";
+    pub const OPEN_IN_TERMINAL: &str = "Open in Terminal";
+    pub const START_NEW_THREAD: &str = "Start a new thread";
+    pub const DETAILS: &str = "Details";
+
     /// The line of a limit: which one it is, and when it lifts where the program said (`wait` is how long: `2h`, `45m`). Where it did
     /// not say, a rate limit lifts soon enough to try again later, and a plan limit is for the person's plan to settle.
     pub fn limit(kind: LimitKind, wait: Option<&str>) -> String {
@@ -118,17 +124,24 @@ fn said_nothing(log: &ChatLog) -> bool {
     log.items.iter().all(|item| matches!(item, Item::Note { .. }))
 }
 
+/// Whether the Thread was asked to go back to a session and could not come up: its program is over and it was never ready (a Thread that was
+/// up and then ended is another thing, which `ended` says). The card in the room is what says it (`State::Failed`), and what the pane round
+/// the card leaves to the card: the red note of the head, the band over the field, and the refusal of a press that would end the pane.
+pub fn did_not_open(log: &ChatLog) -> bool {
+    !log.ready && log.session.is_some() && !log.login && log.over
+}
+
 /// What the conversation is in. `content` is whether the session is known to have something in it, where that could be found out
 /// (its file, on this computer): without it, an agent that told nothing of a session may have had nothing to tell. `anew` is
 /// whether the pane was switched to a conversation that begins anew, for want of a session to go back to.
 pub fn state_of(log: &ChatLog, content: Option<bool>, anew: bool) -> State {
     // Asked for a session, and not up yet: the first thing the program says carries the session that was asked for, and a new
     // session is not known until the agent has begun it.
+    if did_not_open(log) {
+        let (words, details) = failure_of(log);
+        return State::Failed { words, details };
+    }
     if !log.ready && log.session.is_some() && !log.login {
-        if log.over {
-            let (words, details) = failure_of(log);
-            return State::Failed { words, details };
-        }
         let waiting = log.items.iter().rev().find_map(|item| match item {
             Item::Note { text, bad: false } if text.contains(WAITING) => Some(text.clone()),
             _ => None,
@@ -155,7 +168,8 @@ pub fn state_of(log: &ChatLog, content: Option<bool>, anew: bool) -> State {
 /// What went wrong, in words, and the lines the program printed with it: the last failure that was told, and the quiet note that
 /// follows it (the program tells both, one after the other, when it could not come up).
 fn failure_of(log: &ChatLog) -> (String, Vec<String>) {
-    let Some(at) = log.items.iter().rposition(|item| matches!(item, Item::Note { bad: true, .. })) else {
+    // What the window said since, of a press that it could not carry out, is not what went wrong.
+    let Some(at) = log.items.iter().rposition(|item| matches!(item, Item::Note { bad: true, text } if !is_refusal(text))) else {
         return ("it stopped before it was up".to_string(), Vec::new());
     };
     let words = match &log.items[at] {
@@ -163,7 +177,7 @@ fn failure_of(log: &ChatLog) -> (String, Vec<String>) {
         _ => String::new(),
     };
     let details = match log.items.get(at + 1) {
-        Some(Item::Note { text, bad: false }) => text
+        Some(Item::Note { text, bad: false }) if !is_refusal(text) => text
             .lines()
             .map(str::trim)
             .filter(|line| !line.is_empty())
@@ -192,9 +206,31 @@ pub fn failure_words(raw: &str, session: Option<&str>) -> String {
     text
 }
 
-/// The words of the card of a failure.
-pub fn failure_line(words: &str) -> String {
-    format!("It could not go back to this session: {words}")
+/// Whether a note is what the window said of a press that it could not carry out (`Terminal::resume_refusal`), and not what the program said.
+fn is_refusal(text: &str) -> bool {
+    [NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN].contains(&text)
+}
+
+/// The last press that the window could not carry out, in its words: what is said under the buttons of the card, where the press was.
+fn refusal_of(log: &ChatLog) -> Option<String> {
+    log.items.iter().rev().find_map(|item| match item {
+        Item::Note { text, bad: true } if is_refusal(text) => Some(text.clone()),
+        _ => None,
+    })
+}
+
+/// What the card of a Thread that did not open lists behind `Details`: what the program said as it said it, where the line leaves some of it
+/// out, and then what it printed. No line twice, and not more than `MOST_DETAILS` of them.
+fn detail_lines(words: &str, printed: &[String]) -> Vec<String> {
+    let said = plain_error(words).details;
+    let mut lines: Vec<String> = Vec::new();
+    for line in said.lines().map(str::trim).filter(|line| !line.is_empty()).map(|line| line.chars().take(DETAIL_LINE).collect::<String>()).chain(printed.iter().cloned()) {
+        if !lines.contains(&line) {
+            lines.push(line);
+        }
+    }
+    lines.truncate(MOST_DETAILS);
+    lines
 }
 
 /// The words that say the agent shows nothing of the session, which it remembers.
@@ -233,7 +269,9 @@ pub fn describe(state: &State, who: &str) -> String {
         State::Plain => "plain".to_string(),
         State::Loading { waiting: Some(waiting) } => format!("loading: {waiting}"),
         State::Loading { waiting: None } => "loading".to_string(),
-        State::Failed { words, details } => format!("failed: {} [{} lines]", failure_line(words), details.len()),
+        State::Failed { words, details } => {
+            format!("failed: {}: {} [{} lines]", words::DID_NOT_OPEN, plain_error(words).line, detail_lines(words, details).len())
+        }
         State::Silent { .. } => format!("silent: {}", silent_line(who)),
         State::Anew => format!("new: {}", anew_line(who)),
         State::Ended(ended) => format!("ended: {}", ended_line(who, ended.code, ended.why)),
@@ -638,9 +676,18 @@ impl States {
         room.child(skeleton(self.look.theme, skeleton_phase())).into_any_element()
     }
 
+    /// The card of a Thread that did not open: the one thing in the room. It says so, says why in plain words (`plain_error`: the program's
+    /// own are behind `Details`), and has the two ways on: the same session asked for again, or the agent's own screen (a program that
+    /// Cursio does not know has none, and is offered a new Thread instead). A press that could not be carried out says why under the
+    /// buttons (`refusal_of`), and the reason above them stays the one that was.
     fn failed(&self, who: &str, words: &str, details: &[String], cx: &mut Context<Self>) -> AnyElement {
         let Look { theme, dim, red, .. } = self.look;
-        let clamped_err = plain_error(words).line;
+        let reason = plain_error(words).line;
+        let lines = detail_lines(words, details);
+        let (session, refusal) = {
+            let terminal = self.terminal.read(cx);
+            (terminal.session().map(str::to_string), terminal.chat().and_then(refusal_of))
+        };
         let toggle = named(
             div()
                 .id("chat-state-fold")
@@ -650,27 +697,46 @@ impl States {
                 .cursor_pointer()
                 .text_size(px(META))
                 .text_color(dim)
-                .child(SharedString::from(if self.open { "\u{25be} Details" } else { "\u{25b8} Details" }))
+                .child(SharedString::from(format!("{} {}", if self.open { "\u{25be}" } else { "\u{25b8}" }, words::DETAILS)))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.open = !this.open;
                     cx.notify();
                 })),
             || "chat-state-details".to_string(),
         );
-        let lines = (self.open && !details.is_empty()).then(|| {
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .p(px(S2))
-                .rounded(px(design::R_SMALL))
-                .tone(&theme, Tone::Sunken)
-                .font_family(self.mono.clone())
-                .text_size(px(META - 0.5))
-                .text_color(dim)
-                .children(details.iter().map(|line| div().w_full().truncate().child(SharedString::from(line.clone()))))
+        let shown = (self.open && !lines.is_empty()).then(|| {
+            named(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .p(px(S2))
+                    .rounded(px(design::R_SMALL))
+                    .tone(&theme, Tone::Sunken)
+                    .font_family(self.mono.clone())
+                    .text_size(px(META - 0.5))
+                    .text_color(dim)
+                    .children(lines.iter().map(|line| div().w_full().truncate().child(SharedString::from(line.clone())))),
+                || "chat-state-detail-lines".to_string(),
+            )
         });
+        let ways = {
+            // The agent's own screen is where an agent that Cursio knows goes on from the same session; one that is only a Thread has none.
+            let away = if Product::named(who).is_some() {
+                self.button("chat-state-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx)
+            } else {
+                self.button("chat-state-new", words::START_NEW_THREAD, Way::NewChat, cx)
+            };
+            div()
+                .pt(px(S1))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(S2))
+                .child(self.button("chat-state-retry", words::TRY_AGAIN, Way::Resume(session), cx))
+                .child(away)
+        };
         let card = div()
             .w_full()
             .max_w(px(460.0))
@@ -686,25 +752,25 @@ impl States {
                     .items_center()
                     .gap(px(S2))
                     .child(Self::disc(who, 20.0, theme))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_size(px(PROSE))
-                            .text_color(theme.text)
-                            .child("Couldn't load this thread."),
-                    ),
+                    .child(div().font_weight(FontWeight::MEDIUM).text_size(px(PROSE)).text_color(theme.text).child(words::DID_NOT_OPEN)),
             )
-            .child(div().text_size(px(META)).text_color(red).child(SharedString::from(clamped_err)))
-            .when(!details.is_empty(), |card| card.child(toggle).children(lines))
-            .child({
-                let can_resume_in_terminal = Product::named(who).is_some();
-                let action = if can_resume_in_terminal {
-                    self.button("chat-state-terminal", "Open in terminal", Way::Terminal, cx)
-                } else {
-                    self.button("chat-state-new", "Start a new thread", Way::NewChat, cx)
-                };
-                div().pt(px(S1)).flex().items_center().child(action)
-            });
+            // The reason has the mark of a failure, a dot in the danger tone, and is no louder than that: the words are the ordinary ones.
+            .child(
+                named(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(S2))
+                        .text_size(px(ROW))
+                        .text_color(theme.text)
+                        .child(widgets::dot(red, 6.0))
+                        .child(div().min_w_0().child(SharedString::from(reason))),
+                    || "chat-state-reason".to_string(),
+                ),
+            )
+            .child(ways)
+            .children(refusal.map(|said| named(div().text_size(px(META)).text_color(dim).child(SharedString::from(said)), || "chat-state-refusal".to_string())))
+            .when(!lines.is_empty(), |card| card.child(toggle).children(shown));
         named(Self::centred().child(named(card, || "chat-state-card".to_string())), || "chat-state-failed".to_string()).into_any_element()
     }
 
@@ -1234,7 +1300,8 @@ mod tests {
                 details: vec!["first line".into(), "at one (a.js:1)".into(), "at two (b.js:2)".into()],
             }
         );
-        assert_eq!(failure_line("ACP session load was cancelled"), "It could not go back to this session: ACP session load was cancelled");
+        // The card says it did not open and why in plain words, and counts what is behind `Details`: what the program said, and what it printed.
+        assert_eq!(describe(&state_of(&failed, None, false), "Claude Code"), "failed: This thread did not open: The agent could not load this session [4 lines]");
         // Without the quiet note there are no details; without any note, a failure is still one.
         let bare = log(vec![hello(false, Some("old-1")), note("the agent ended (exit code 1)", true), Event::Over]);
         assert_eq!(state_of(&bare, None, false), State::Failed { words: "the agent ended (exit code 1)".into(), details: vec![] });
@@ -1252,6 +1319,51 @@ mod tests {
         let State::Failed { details, .. } = state_of(&long, None, false) else { panic!("not a failure") };
         assert_eq!(details.len(), MOST_DETAILS);
         assert!(details.iter().all(|line| line.chars().count() == DETAIL_LINE), "{details:?}");
+    }
+
+    #[test]
+    fn a_thread_that_did_not_open_is_told_apart_from_one_that_was_up_and_then_ended() {
+        let never = log(vec![hello(false, Some("old-1")), note("no session: the session file is locked", true), Event::Over]);
+        assert!(did_not_open(&never));
+        // It was up, and then it was over: that is a Thread that ended, which has its band and keeps what was said.
+        let ended = log(vec![hello(true, Some("old-1")), note("the agent ended (exit code 1)", true), Event::Over]);
+        assert!(!did_not_open(&ended));
+        // Still asked for, or a new Thread that had no session to go back to: neither is a Thread that did not open.
+        assert!(!did_not_open(&log(vec![hello(false, Some("old-1"))])));
+        assert!(!did_not_open(&log(vec![hello(false, None), note("no session: nope", true), Event::Over])));
+    }
+
+    #[test]
+    fn a_press_that_was_refused_is_said_under_the_card_and_is_not_what_went_wrong() {
+        let events = || vec![hello(false, Some("old-1")), note("no session: Internal error (the session file is locked)", true), note("at open (adapter.js:12:3)", false), Event::Over];
+        let untouched = log(events());
+        let mut refused = log(events());
+        refused.say_here(NOT_RESUMED_RECONNECTING);
+        assert_eq!(refusal_of(&untouched), None);
+        assert_eq!(refusal_of(&refused).as_deref(), Some(NOT_RESUMED_RECONNECTING));
+        // The reason and the lines behind it are still what the program said, and not the window's note that came after.
+        assert_eq!(state_of(&refused, None, false), state_of(&untouched, None, false));
+        assert_eq!(
+            state_of(&refused, None, false),
+            State::Failed { words: "the session file is locked".into(), details: vec!["at open (adapter.js:12:3)".into()] }
+        );
+        for text in [NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN] {
+            assert!(is_refusal(text), "{text}");
+        }
+        assert!(!is_refusal("no session: the session file is locked"));
+    }
+
+    #[test]
+    fn behind_details_are_the_words_of_the_program_and_what_it_printed_with_no_line_twice() {
+        let printed = |lines: &[&str]| lines.iter().map(|line| line.to_string()).collect::<Vec<_>>();
+        // A reason that the line says as it was said has nothing of its own behind it: the lines that were printed are all.
+        assert_eq!(detail_lines("the session file is locked", &printed(&["at open (adapter.js:12:3)"])), ["at open (adapter.js:12:3)"]);
+        // One that the line made plain is given whole, and first.
+        assert_eq!(detail_lines("ECONNRESET: socket hang up", &printed(&["at open (adapter.js:12:3)"])), ["ECONNRESET: socket hang up", "at open (adapter.js:12:3)"]);
+        assert_eq!(detail_lines("ECONNRESET: socket hang up", &printed(&["ECONNRESET: socket hang up"])), ["ECONNRESET: socket hang up"]);
+        // Not more of them than the card holds.
+        let many = (0..30).map(|n| format!("line {n}")).collect::<Vec<_>>();
+        assert_eq!(detail_lines("ECONNRESET: socket hang up", &many).len(), MOST_DETAILS);
     }
 
     #[test]
@@ -1347,7 +1459,7 @@ mod tests {
     fn a_state_is_told_in_a_line() {
         assert_eq!(describe(&State::Plain, "A"), "plain");
         assert_eq!(describe(&State::Loading { waiting: None }, "A"), "loading");
-        assert_eq!(describe(&State::Failed { words: "boom".into(), details: vec!["x".into()] }, "A"), "failed: It could not go back to this session: boom [1 lines]");
+        assert_eq!(describe(&State::Failed { words: "boom".into(), details: vec!["x".into()] }, "A"), "failed: This thread did not open: Boom [1 lines]");
         assert_eq!(describe(&State::Silent { only_resumed: true }, "Codex"), "silent: Codex does not show the earlier messages, but it remembers them");
         assert_eq!(capitalised("waiting for it"), "Waiting for it");
         assert_eq!(capitalised(""), "");
