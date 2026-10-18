@@ -3,6 +3,7 @@
 //! runs it inside GPUI and talks to the server about it.
 
 use crate::chat::{self, ChatLog};
+use crate::chat_states::Ended;
 use crate::cmdblocks::{Blocks, Part};
 use crate::config::ClipboardOsc52;
 use crate::marks;
@@ -287,6 +288,15 @@ pub struct Terminal {
     /// Starts the shell of a pane nobody has looked at yet.
     _grace: Option<Task<()>>,
     _pump: Task<()>,
+    /// How the program behind the conversation ended, when it did and the pane went on (see `thread_ended`): the conversation stays, and
+    /// says so. Gone when the program is started again in the pane (`restart_thread`).
+    ended: Option<Ended>,
+    /// Whether a program in this pane has told a conversation at all: a pane that was started to run one and never heard of it has none
+    /// to keep, and one that dropped its conversation on purpose (a session that is gone) is not given a new one.
+    heard_chat: bool,
+    /// The lines that `restart_thread` typed into the shell, for the tests.
+    #[cfg(all(test, feature = "offscreen"))]
+    typed: Vec<String>,
 }
 
 impl Terminal {
@@ -460,6 +470,10 @@ impl Terminal {
             _sync_timer: None,
             _grace: None,
             _pump: pump,
+            ended: None,
+            heard_chat: false,
+            #[cfg(all(test, feature = "offscreen"))]
+            typed: Vec::new(),
         }
     }
 
@@ -594,6 +608,11 @@ impl Terminal {
             }
             chat::Next::Take => {}
         }
+        self.heard_chat = true;
+        // A program that begins again where one had ended (the way it is told: from the start) is the end of what the band said.
+        if self.ended.is_some() && matches!(event, chat::Event::Reset | chat::Event::Hello { ready: false, .. }) {
+            self.ended = None;
+        }
         let begins = self.chat.is_none();
         let was_signing_in = self.signing_in();
         let old_session = self.chat.as_ref().and_then(|chat| chat.session.clone());
@@ -649,6 +668,81 @@ impl Terminal {
     /// The conversation, when a program in the pane tells it.
     pub fn chat(&self) -> Option<&ChatLog> {
         self.chat.as_ref()
+    }
+
+    /// How the program behind the conversation ended, when it has: what `thread_ended` found, or else what the program said itself
+    /// (`Event::Over`, with the exit code that the engine gave of the agent). The conversation stays either way.
+    pub fn ended(&self) -> Option<Ended> {
+        self.ended.clone().or_else(|| {
+            self.chat.as_ref().filter(|log| log.over).map(|log| Ended::stopped(crate::chat_states::exit_code_in(log)))
+        })
+    }
+
+    /// The program behind the conversation is gone, and the pane goes on: the shell is back in front, or says that its command is over.
+    /// The conversation is not thrown away with it. It stays where it is, read-only, with what it said, and `ended` says how it ended (a
+    /// band in the place of the field, see `chat_states`). `shell_exit` is the exit code that the shell gave the command, when it said one:
+    /// the engine's word for the agent's own code is the better one, and the shell's is what is left where the engine said nothing
+    /// (it was killed, or it was never there). Whether a conversation is kept.
+    fn thread_ended(&mut self, shell_exit: Option<i32>, cx: &mut Context<Self>) -> bool {
+        let heard = self.heard_chat;
+        let command = self.chat_command.clone();
+        let begins = self.chat.is_none();
+        if begins {
+            // A conversation that never said a word (its program was not there, or died at once) is made from what the pane was
+            // started with, so that there is something to say it of. One that was dropped on purpose is not.
+            let Some(command) = command.as_deref().filter(|_| !heard) else {
+                return false;
+            };
+            let mut log = ChatLog::default();
+            log.who = crate::chat_states::who_of_command(command).unwrap_or_default();
+            log.cwd = self.cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
+            self.chat = Some(log);
+        }
+        let Some(log) = self.chat.as_mut() else {
+            return false;
+        };
+        let ended = crate::chat_states::end_thread(log, shell_exit, heard, command.as_deref());
+        if self.ended.as_ref() != Some(&ended) {
+            self.ended = Some(ended);
+            if begins {
+                cx.emit(TerminalEvent::Chat);
+            }
+            cx.notify();
+        }
+        true
+    }
+
+    /// Whether the shell of the pane is at its prompt, with nothing running that would take what is typed.
+    pub fn shell_is_free(&self) -> bool {
+        self.exited.is_none() && self.process.as_deref().is_none_or(is_shell)
+    }
+
+    /// A conversation whose program ended is started again where it stands: `line` (the same agent, going back to the same session)
+    /// is typed into the pane's own shell, and the conversation waits for what the new program says, as one that is being opened does.
+    /// Nothing is typed into a shell that has something else to do, nor where the pane cannot be reached for the moment: the words that
+    /// say so are the answer, and the conversation stays as it was. `session` is the one that the line goes back to, if it has one.
+    pub fn restart_thread(&mut self, line: &str, session: Option<String>, cx: &mut Context<Self>) -> Result<(), &'static str> {
+        if self.ended().is_none() {
+            return Ok(());
+        }
+        if !self.shell_is_free() {
+            return Err(crate::chat_states::NOT_RESUMED_BUSY);
+        }
+        if !self.write(format!("{line}\r").into_bytes()) {
+            return Err(crate::chat_states::NOT_RESUMED_RECONNECTING);
+        }
+        #[cfg(all(test, feature = "offscreen"))]
+        self.typed.push(line.to_string());
+        self.ended = None;
+        self.chat_hearing = chat::Hearing::default();
+        if let Some(log) = self.chat.as_mut() {
+            let (who, cwd) = (log.who.clone(), log.cwd.clone());
+            // What was said is told again by the program when it loads the session, and not before: the list waits for it.
+            log.apply(chat::Event::Reset);
+            log.apply(chat::Event::Hello { who, cwd, ready: false, session });
+        }
+        cx.notify();
+        Ok(())
     }
 
     /// An ask of the conversation is being answered from somewhere else than the chat (see `ChatLog::answered_elsewhere`).
@@ -857,6 +951,30 @@ impl Terminal {
         }
     }
 
+    /// What the server says is in the front of the pane now, for the tests of what the window does when the program of a conversation ends.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn process_is(&mut self, process: &str, cx: &mut Context<Self>) {
+        self.apply_process(process.to_string(), None, cx);
+    }
+
+    /// The shell says that its command is over, with this exit code (for the same tests).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn command_over(&mut self, exit: Option<i32>, cx: &mut Context<Self>) {
+        self.command_done(Finished { exit, started: Some(1), ended: 2 }, cx);
+    }
+
+    /// The pane was started to run a conversation with this command (for the same tests: the pane is attached, which has none).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn started_as(&mut self, command: &str) {
+        self.chat_command = crate::agents::fresh_chat_command(command);
+    }
+
+    /// What `restart_thread` typed into the shell, for the tests (no shell is there to read it).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn typed_lines(&self) -> &[String] {
+        &self.typed
+    }
+
     /// Something that the window itself has to say in the conversation (a message that was not sent): a note that stays.
     pub fn note(&mut self, text: &str, cx: &mut Context<Self>) {
         if let Some(chat) = self.chat.as_mut() {
@@ -1051,11 +1169,12 @@ impl Terminal {
                     self.status = None;
                 }
                 self.title = None;
-                self.resumed_from = None;
                 self.began_anew = false;
                 self.chat_hearing = chat::Hearing::default();
-                if self.chat.take().is_some() {
-                    cx.emit(TerminalEvent::Chat);
+                // The conversation that was shown for the program stays, read-only, and says that it ended (it is not thrown away with
+                // the program, and the person is not left in a bare shell). Where it stays, the session it was in stays known too.
+                if !self.thread_ended(None, cx) {
+                    self.resumed_from = None;
                 }
                 if !self.tsp {
                     self.tsp_session.finish_shell_command();
@@ -1104,6 +1223,11 @@ impl Terminal {
                 "{agent_label} could not resume session {session} (the session is gone) \u{2014} open the Sessions panel (\u{2318}\u{21e7}S) to pick another session."
             );
             self.note_quiet_line(&note, cx);
+        }
+        // A shell that says its command is over has said that the program behind the conversation is gone, also where the pane's
+        // foreground was never seen to change (a program that is not found is over before it could be looked at).
+        if done.started.is_some() && (self.chat.is_some() || (!self.heard_chat && self.chat_command.is_some())) {
+            self.thread_ended(done.exit, cx);
         }
         let Some(began) = done.started else {
             return;

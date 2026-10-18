@@ -1,0 +1,357 @@
+//! A Thread whose agent program has ended: it stays where it is, read-only, and says so in one line with the way on.
+//!
+//! The program behind a Thread (`cursio acp` and the agent it runs) can end under it: it crashes, it is killed, it leaves, or it was
+//! never there. The pane keeps the Thread (what was said, the place in the list, the files that were touched) and draws a band where
+//! the field was: what happened in one line (`ended_line`, no command line in it: the program's own words are on the screen of the
+//! pane, in the Terminal), and the way on. The band is `States::band`; what its buttons ask of the window is `Way`.
+//!
+//! This file is the one place that knows what an ended Thread looks like: `Ended` is how it ended, `exit_code_in` reads the code
+//! from what the engine said, and the rest is the band.
+
+use super::*;
+use crate::welcome::Agent;
+use std::os::unix::fs::PermissionsExt as _;
+
+/// Why the program behind a Thread is not there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// It ran and is gone: it crashed, was killed, or left.
+    Stopped,
+    /// It was never there: its command was not found.
+    NotInstalled,
+}
+
+/// How the program behind a Thread ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ended {
+    /// The exit code, when it is known: the engine tells it of the agent, the shell of the program in the pane.
+    pub code: Option<i32>,
+    pub why: Why,
+}
+
+impl Ended {
+    pub fn stopped(code: Option<i32>) -> Ended {
+        Ended { code, why: Why::Stopped }
+    }
+}
+
+/// The one line of the band: `Claude Code stopped`, with ` (exit code N)` only where the code is known and is not 0, and
+/// `Claude Code is not installed` for a program that was not found. No command line, and no path.
+pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
+    let agent = match agent.trim() {
+        "" => "The agent",
+        named => named,
+    };
+    match why {
+        Why::NotInstalled => format!("{agent} is not installed"),
+        Why::Stopped => match code.filter(|code| *code != 0) {
+            Some(code) => format!("{agent} stopped (exit code {code})"),
+            None => format!("{agent} stopped"),
+        },
+    }
+}
+
+/// What the band says when `Resume thread` was pressed and nothing was typed: the shell of the pane has something else to do.
+pub const NOT_RESUMED_BUSY: &str = "Not resumed: something else is running in this pane.";
+/// The same where the pane cannot be reached for the moment (see `Terminal::send_chat`).
+pub const NOT_RESUMED_RECONNECTING: &str = "Not resumed: reconnecting. Try again when it is back.";
+/// The same for an agent that Cursio does not know how to start again.
+pub const NOT_RESUMED_UNKNOWN: &str = "Not resumed: Cursio does not know how to start this agent again.";
+
+/// The words that the engine ends a Thread with when the agent's program ended (`acp::engine::turns`): its exit code, when it had one.
+const ENDED_WITH: &str = "the agent ended (exit code ";
+
+/// The exit code of the agent's program, as the engine said it in the Thread: the last failure that was told and that carries one.
+pub fn exit_code_in(log: &ChatLog) -> Option<i32> {
+    log.items.iter().rev().find_map(|item| match item {
+        Item::Note { text, bad: true } => {
+            let rest = text.trim().strip_prefix(ENDED_WITH)?;
+            rest.split(')').next()?.trim().parse().ok()
+        }
+        _ => None,
+    })
+}
+
+/// What `--name` says in the command that starts a Thread (`cursio acp --name "Claude Code" -- ...`): who it is with, for a Thread that never
+/// said it itself. Before the first ` -- ` only, where Cursio's own words are.
+pub fn who_of_command(command: &str) -> Option<String> {
+    let head = command.split(" -- ").next()?;
+    let (_, after) = head.split_once(" --name ")?;
+    let after = after.trim_start();
+    let word = match after.chars().next()? {
+        quote @ ('"' | '\'') => after[1..].split(quote).next()?,
+        _ => after.split_whitespace().next()?,
+    };
+    (!word.trim().is_empty()).then(|| word.trim().to_string())
+}
+
+/// Whether the program that a command starts a Thread of is not on this computer: the first word after the `--` is a path that is
+/// not a program, or a name that none of the folders a program is looked for in has.
+pub fn program_missing(command: &str) -> bool {
+    let Some(program) = crate::agents::acp_command_of(command).and_then(crate::agents::binary_of) else {
+        return false;
+    };
+    let program = program.trim_matches(['"', '\'']);
+    if program.contains('/') {
+        return !std::fs::metadata(program).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0);
+    }
+    !crate::agents::installed(&[program], &crate::agents::search_dirs()).contains(program)
+}
+
+/// What becomes of a Thread when its program is gone and the pane goes on: nothing that was said is taken from it. It is told that it is
+/// over (where the program did not say so itself: it was killed, or it never spoke) and how it ended is the answer. `shell_exit` is the
+/// code the shell gave the command, when it said one; the engine's word for the agent's own code is the better one. `heard` is whether
+/// the program ever spoke, and `command` what the pane was started with: a program that never spoke and whose command is not found
+/// (the shell says 127, or the program is not on this computer) is not installed.
+pub fn end_thread(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool, command: Option<&str>) -> Ended {
+    let code = exit_code_in(log).or(shell_exit.filter(|code| *code != 0));
+    let missing = !heard && (shell_exit == Some(127) || command.is_some_and(program_missing));
+    if !log.over {
+        log.apply(crate::chat::Event::Over);
+    }
+    Ended { code, why: if missing { Why::NotInstalled } else { Why::Stopped } }
+}
+
+/// The line that installs an agent, which Settings already shows (never run by Cursio), by the name the Thread has for it or by the
+/// program its command starts.
+pub fn install_line_of(who: &str, command: Option<&str>) -> Option<&'static str> {
+    let program = command.and_then(crate::agents::acp_command_of).and_then(crate::agents::binary_of).map(|word| word.rsplit('/').next().unwrap_or(word));
+    let agent = Agent::ALL
+        .into_iter()
+        .find(|agent| agent.title().eq_ignore_ascii_case(who.trim()))
+        .or_else(|| program.and_then(Agent::of_program))
+        .or_else(|| Product::named(who).and_then(|product| Agent::of_program(product.key())))?;
+    crate::firstrun::install_line(agent)
+}
+
+/// How tall the band is at the least, so that the list above it stays where it was: the card of the field at rest, and the row of
+/// the bar under it that the field has and the band has not.
+const BAND_ROOM: f32 = 76.0;
+
+impl States {
+    /// The band that stands where the field was, when the Thread's program has ended: the line, and the way on. The window draws it in
+    /// the composer's place (`chat_ui`), as wide as the field is.
+    pub(crate) fn band(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // The controls of a band that is gone are not there any more.
+        forget_named("chat-ended-");
+        let terminal = self.terminal.read(cx);
+        let ended = terminal.ended()?;
+        let who = terminal.chat().map(|log| log.who.clone()).unwrap_or_default();
+        let session = terminal.session().map(str::to_string);
+        let command = terminal.chat_command().map(str::to_string);
+        let Look { theme, dim, red } = self.look;
+        let line = ended_line(&who, ended.code, ended.why);
+        let alarming = ended.why == Why::NotInstalled || ended.code.is_some_and(|code| code != 0);
+        let install = (ended.why == Why::NotInstalled).then(|| install_line_of(&who, command.as_deref())).flatten();
+        let mut buttons: Vec<AnyElement> = Vec::new();
+        match ended.why {
+            Why::Stopped => buttons.push(self.button("chat-ended-resume", "Resume thread", Way::Resume(session), cx)),
+            Why::NotInstalled if install.is_some() => buttons.push(
+                named(
+                    self.look_button("chat-ended-install", "Show how to install", cx).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.how = !this.how;
+                        cx.notify();
+                    })),
+                    || "chat-ended-install".to_string(),
+                )
+                .into_any_element(),
+            ),
+            Why::NotInstalled => {}
+        }
+        // The agent's own screen is where an agent that has one goes on from the same session; one that is only a Thread has none.
+        if Product::named(&who).is_some() {
+            buttons.push(self.button("chat-ended-terminal", "Open in Terminal", Way::Terminal, cx));
+        }
+        let how = install.filter(|_| self.how);
+        let card = div()
+            .w_full()
+            .min_w_0()
+            .min_h(px(BAND_ROOM))
+            .px(px(S4))
+            .py(px(S3))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .content_center()
+            .gap_x(px(S3))
+            .gap_y(px(S2))
+            .rounded(px(design::R_PANEL))
+            .bg(theme.field_ground())
+            .child(
+                named(
+                    div()
+                        .flex_1()
+                        .min_w(px(160.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(S2))
+                        .text_size(px(ROW))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.text)
+                        .child(widgets::dot(if alarming { red } else { theme.text_faint }, 6.0))
+                        .child(div().min_w_0().child(SharedString::from(line))),
+                    || "chat-ended-line".to_string(),
+                ),
+            )
+            .child(div().flex_none().flex().items_center().gap(px(S2)).children(buttons))
+            .children(how.map(|how| {
+                named(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .px(px(S2))
+                        .py(px(S1))
+                        .rounded(px(design::R_SMALL))
+                        .tone(&theme, Tone::Sunken)
+                        .font_family(self.mono.clone())
+                        .text_size(px(META))
+                        .text_color(dim)
+                        .child(SharedString::from(how)),
+                    || "chat-ended-install-line".to_string(),
+                )
+            }));
+        Some(named(card, || "chat-ended".to_string()).into_any_element())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_line_names_the_agent_and_the_exit_code_only_where_it_is_known_and_not_zero() {
+        let table = [
+            ("Claude Code", None, Why::Stopped, "Claude Code stopped"),
+            ("Claude Code", Some(0), Why::Stopped, "Claude Code stopped"),
+            ("Claude Code", Some(3), Why::Stopped, "Claude Code stopped (exit code 3)"),
+            ("Codex", Some(137), Why::Stopped, "Codex stopped (exit code 137)"),
+            ("omp", Some(-1), Why::Stopped, "omp stopped (exit code -1)"),
+            (" Claude Code ", Some(1), Why::Stopped, "Claude Code stopped (exit code 1)"),
+            ("", None, Why::Stopped, "The agent stopped"),
+            ("", Some(2), Why::Stopped, "The agent stopped (exit code 2)"),
+            ("Claude Code", None, Why::NotInstalled, "Claude Code is not installed"),
+            ("Claude Code", Some(127), Why::NotInstalled, "Claude Code is not installed"),
+            ("", Some(127), Why::NotInstalled, "The agent is not installed"),
+        ];
+        for (agent, code, why, line) in table {
+            assert_eq!(ended_line(agent, code, why), line, "{agent:?} {code:?} {why:?}");
+        }
+    }
+
+    #[test]
+    fn the_line_has_no_command_line_in_it() {
+        for why in [Why::Stopped, Why::NotInstalled] {
+            let line = ended_line("Claude Code", Some(3), why);
+            assert!(!line.contains("cursio") && !line.contains("--") && !line.contains('/') && !line.contains("npx"), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_exit_code_is_what_the_engine_said_of_the_agent_and_nothing_else_that_was_said() {
+        let said = |text: &str, bad| Item::Note { text: text.to_string(), bad };
+        let log = |items: Vec<Item>| ChatLog { items, ..ChatLog::default() };
+        assert_eq!(exit_code_in(&log(vec![said("the agent ended (exit code 3)", true), said("boom: out of memory", false)])), Some(3));
+        assert_eq!(exit_code_in(&log(vec![said("the agent ended (exit code 137)", true)])), Some(137));
+        assert_eq!(exit_code_in(&log(vec![said("the agent ended", true)])), None, "killed by a signal: no code");
+        assert_eq!(exit_code_in(&log(vec![said("the agent ended (exit code 3)", false)])), None, "a quiet note is not the engine's word");
+        assert_eq!(exit_code_in(&log(vec![said("no session: the session is gone", true)])), None);
+        assert_eq!(exit_code_in(&log(vec![Item::Said("the agent ended (exit code 9)".to_string())])), None, "what the agent said is not the engine's");
+        // The last one counts: a thread that was resumed and ended again.
+        assert_eq!(exit_code_in(&log(vec![said("the agent ended (exit code 3)", true), said("the agent ended (exit code 4)", true)])), Some(4));
+    }
+
+    /// A conversation as the engine tells it.
+    fn told(events: Vec<crate::chat::Event>) -> ChatLog {
+        let mut log = ChatLog::default();
+        for event in events {
+            log.apply(event);
+        }
+        log
+    }
+
+    fn up() -> Vec<crate::chat::Event> {
+        use crate::chat::Event;
+        vec![
+            Event::Hello { who: "Claude Code".into(), cwd: "~/work".into(), ready: true, session: Some("s1".into()) },
+            Event::User { text: "hello".into(), queued: false, files: Vec::new() },
+            Event::Said { text: "Hello from the agent.".into(), fresh: true },
+            Event::User { text: "crash".into(), queued: false, files: Vec::new() },
+        ]
+    }
+
+    #[test]
+    fn a_thread_whose_agent_crashed_keeps_its_transcript() {
+        use crate::chat::Event;
+        let mut events = up();
+        events.extend([
+            Event::Note { text: "the agent ended (exit code 3)".into(), bad: true },
+            Event::Note { text: "boom: out of memory".into(), bad: false },
+            Event::Over,
+        ]);
+        let mut log = told(events);
+        let before = log.items.clone();
+        assert!(before.len() >= 5, "{before:?}");
+        // The shell came back with its own code, which is not the agent's.
+        let ended = end_thread(&mut log, Some(1), true, Some("\"$CURSIO_BIN\" acp --name \"Claude Code\" -- npx -y x"));
+        assert_eq!(log.items, before, "not a row is taken from it, and none is added");
+        assert!(log.over);
+        assert_eq!(log.session.as_deref(), Some("s1"), "the session it was in stays known: it is what resuming goes back to");
+        assert_eq!(ended, Ended { code: Some(3), why: Why::Stopped }, "the engine's word for the agent's code");
+    }
+
+    #[test]
+    fn a_thread_whose_program_was_killed_is_told_it_is_over_and_has_the_shells_code_and_one_that_never_spoke_is_not_installed() {
+        use crate::chat::Event;
+        // Killed: the engine could not say anything, and the shell has 137.
+        let mut log = told(up());
+        let before = log.items.clone();
+        assert!(!log.over);
+        assert_eq!(end_thread(&mut log, Some(137), true, None), Ended { code: Some(137), why: Why::Stopped });
+        assert!(log.over && log.items == before);
+        // A shell that says 0 has no code to say; nor one that says nothing.
+        assert_eq!(end_thread(&mut told(up()), Some(0), true, None), Ended { code: None, why: Why::Stopped });
+        assert_eq!(end_thread(&mut told(up()), None, true, None), Ended { code: None, why: Why::Stopped });
+        // A program that said it was there was there, whatever the shell says: 127 is the code of a program that is not found.
+        assert_eq!(end_thread(&mut told(up()), Some(127), true, None).why, Why::Stopped);
+        // One that never spoke, whose command is not found: not installed, by the shell's word and by the program's absence.
+        let command = "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- /nonexistent/claude-agent-acp";
+        let (mut never, mut also) = (ChatLog::default(), ChatLog::default());
+        assert_eq!(end_thread(&mut never, Some(127), false, None), Ended { code: Some(127), why: Why::NotInstalled });
+        assert_eq!(end_thread(&mut also, None, false, Some(command)), Ended { code: None, why: Why::NotInstalled });
+        assert!(never.over && also.over && never.items.is_empty());
+        // One that never spoke and whose program is there died of something else.
+        assert_eq!(end_thread(&mut ChatLog::default(), Some(1), false, Some("/tmp/cursio acp -- /bin/sh")), Ended { code: Some(1), why: Why::Stopped });
+        // Over already: the engine's own end is kept, and nothing is told twice.
+        let mut over = told(vec![Event::Hello { who: "A".into(), cwd: "/".into(), ready: true, session: None }, Event::Over]);
+        let told_before = over.told;
+        end_thread(&mut over, None, true, None);
+        assert_eq!(over.told, told_before);
+    }
+
+    #[test]
+    fn who_a_thread_is_with_is_read_from_the_name_in_the_command_that_started_it() {
+        assert_eq!(who_of_command("\"$CURSIO_BIN\" acp --name \"Claude Code\" -- npx -y x").as_deref(), Some("Claude Code"));
+        assert_eq!(who_of_command("/tmp/cursio acp --thoughts --name omp --tools all -- omp acp").as_deref(), Some("omp"));
+        assert_eq!(who_of_command("/tmp/cursio acp --name 'Cursor Agent' -- cursor-agent acp").as_deref(), Some("Cursor Agent"));
+        assert_eq!(who_of_command("/tmp/cursio acp -- agent --name inside"), None, "the agent's own words are not Cursio's");
+        assert_eq!(who_of_command("/tmp/cursio acp -- agent"), None);
+    }
+
+    #[test]
+    fn a_program_that_is_not_there_is_missing_and_one_that_is_found_is_not() {
+        assert!(program_missing("/tmp/cursio acp --name \"Claude Code\" -- /nonexistent/claude-agent-acp"));
+        assert!(program_missing("/tmp/cursio acp -- cursio-test-no-such-agent --flag"));
+        assert!(!program_missing("/tmp/cursio acp -- /bin/sh -c true"));
+        assert!(!program_missing("/tmp/cursio acp -- env FAKE=1 /bin/sh"), "a word of the environment is not the program");
+        assert!(!program_missing("claude --resume x"), "a command that is no Thread has none missing");
+    }
+
+    #[test]
+    fn the_install_line_is_the_one_settings_has_for_the_agent_by_its_name_or_its_program() {
+        assert_eq!(install_line_of("Claude Code", None), crate::firstrun::install_line(Agent::Claude));
+        assert_eq!(install_line_of("", Some("/tmp/cursio acp -- codex acp")), crate::firstrun::install_line(Agent::Codex));
+        assert_eq!(install_line_of("omp", None), crate::firstrun::install_line(Agent::Omp));
+        assert!(install_line_of("Claude Code", None).is_some_and(|line| line.contains("claude.ai")));
+        assert_eq!(install_line_of("A custom agent", Some("/tmp/cursio acp -- /opt/mine/agent")), None);
+    }
+}
