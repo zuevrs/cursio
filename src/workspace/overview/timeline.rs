@@ -331,7 +331,8 @@ impl Render for HoverCard {
 
 /// Which story a run that takes pictures draws in place of the window's own agents, when it says so: the clip's four lanes
 /// (`CURSIO_TIMELINE_SAMPLE=1`), or the same with a part of the past that was not kept (`kept`). Read once, and only by a run that
-/// takes deterministic pictures (`widgets::deterministic_clock`): the app of a person never draws a story.
+/// takes deterministic pictures (`widgets::deterministic_clock`): the app of a person never draws a story, and a build without
+/// `offscreen` has no story at all (so no stand-in of this function is kept there to be dead code).
 #[cfg(feature = "offscreen")]
 fn story() -> Option<&'static str> {
     static WORD: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
@@ -341,11 +342,6 @@ fn story() -> Option<&'static str> {
             .flatten()
     })
     .as_deref()
-}
-
-#[cfg(not(feature = "offscreen"))]
-fn story() -> Option<&'static str> {
-    None
 }
 
 /// What the runs of the story did (the data keeps no calls of a run that has ended), by lane and run.
