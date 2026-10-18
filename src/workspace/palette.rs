@@ -1,5 +1,6 @@
 use super::*;
 use crate::catalogue;
+use crate::controls::{AgentKind, Host, no_agent_found_line};
 use crate::palette::RowTip;
 use crate::palette::goto::Narrow;
 
@@ -736,7 +737,7 @@ impl Workspace {
         let dirs = agents::search_dirs();
         let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
         let Some(entry) = catalogue::default_of(&merged.entries, &self.config, &state_of) else {
-            self.say_here("No thread agent found: Settings, Agents says where to get one".to_string(), true, cx);
+            self.say_here(no_agent_found_line(AgentKind::Thread, Host::ThisMac), true, cx);
             return;
         };
         let (cwd, line) = (self.current_directory(cx), entry.start_line());
@@ -765,7 +766,7 @@ impl Workspace {
                 row
             })
             .collect();
-        let nothing = "No thread agent found: Settings, Agents says where to get one".to_string();
+        let nothing = no_agent_found_line(AgentKind::Thread, Host::ThisMac);
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::chat_agents(entries, nothing, theme, window, cx).with_tips(tips));
         self.show_palette(palette, window, cx);

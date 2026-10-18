@@ -141,7 +141,7 @@ impl Workspace {
         let before = self.tabs.len();
         self.new_chat(window, cx);
         if self.tabs.len() == before {
-            return Err("No thread agent found: Settings, Agents says where to get one".to_string());
+            return Err(crate::controls::no_agent_found_line(crate::controls::AgentKind::Thread, crate::controls::Host::ThisMac));
         }
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else {
             return Err("The thread could not be opened".to_string());

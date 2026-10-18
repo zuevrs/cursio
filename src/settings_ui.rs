@@ -2225,7 +2225,7 @@ impl SettingsView {
             let (detail, color, give, take) = if busy {
                 ("Working on it\u{2026}".to_string(), theme.text_dim, None, false)
             } else if !entry.here {
-                ("Not found on this Mac".to_string(), theme.text_faint, None, false)
+                (format!("Not found on {}", controls::Host::ThisMac.in_a_sentence()), theme.text_faint, None, false)
             } else {
                 match &entry.standing {
                     Has::Absent => ("Has none of them".to_string(), theme.text_dim, Some("Give"), false),
@@ -2376,9 +2376,9 @@ impl SettingsView {
                     None => widgets::Face::Initials(crate::rail::monogram(name)),
                 };
                 let (said, color) = match (on, here) {
-                    (true, false) => ("Opens as a thread, but it is not found on This Mac", theme.warn),
-                    (true, true) => ("Opens as a thread, drawn by Cursio", theme.text_dim),
-                    (false, _) => ("Opens in the terminal", theme.text_dim),
+                    (true, false) => (format!("Opens as a thread, but it is not found on {}", controls::Host::ThisMac.in_a_sentence()), theme.warn),
+                    (true, true) => ("Opens as a thread, drawn by Cursio".to_string(), theme.text_dim),
+                    (false, _) => ("Opens in the terminal".to_string(), theme.text_dim),
                 };
                 self.list_row()
                     .child(widgets::disc(28.0, crate::mark::auto_rgb(name), face, None, theme))
@@ -2396,7 +2396,7 @@ impl SettingsView {
                                     .text_color(theme.text)
                                     .child(name),
                             )
-                            .child(div().text_size(px(12.0)).text_color(color).child(said)),
+                            .child(div().text_size(px(12.0)).text_color(color).child(SharedString::from(said))),
                     )
                     .child(self.switch_for(
                         ("acp-agent", ix),
@@ -2418,9 +2418,14 @@ impl SettingsView {
             ))
             .when(none, |column| {
                 column.child(self.list_card(vec![div().child(
-                    controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No thread agent found on This Mac", &theme)
-                        .icon(assets::BOT)
-                        .named("state-acp-none"),
+                    controls::state_block(
+                        controls::Phase::Empty,
+                        controls::Room::Panel,
+                        controls::no_agent_found(controls::AgentKind::Thread, controls::Host::ThisMac),
+                        &theme,
+                    )
+                    .icon(assets::BOT)
+                    .named("state-acp-none"),
                 )]))
             })
             .when(!none, |column| column.child(self.list_card(rows)))
