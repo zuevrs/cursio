@@ -614,9 +614,11 @@ impl Workspace {
                         .text_color(if picked || status.is_some() { theme.text } else { theme.text_dim })
                         .child(SharedString::from(row.title.clone())),
                 )
-                // Only where another tab has the same name: which of them this is.
+                // Only where another tab has the same name: which of them this is. Not the name over again: a shell is named after
+                // its folder, and the project of that folder is the same word.
                 .when(twin, |this| {
-                    let place = row.folder.clone().or_else(|| row.project.as_deref().map(crate::projects::name_of));
+                    let project = row.project.as_deref().map(crate::projects::name_of);
+                    let place = tabs::place_after(&row.title, row.folder.as_deref(), project.as_deref());
                     this.when_some(place, |this, place| {
                         this.child(
                             div()
@@ -1579,6 +1581,7 @@ impl Workspace {
                 self.sidebar.chosen.map(|share| format!(" | split {share:.2}")).unwrap_or_default()
             ));
         }
+        let twins = tabs::shared_names(&rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>());
         let machines = self.machines.read(cx);
         for (ix, chip) in machines.chips.iter().enumerate() {
             let front = ix == machines.active;
@@ -1594,8 +1597,14 @@ impl Workspace {
                     }
                     for at in &group.rows {
                         let row = &rows[*at];
+                        // What a row says after its title when another has that title.
+                        let project = row.project.as_deref().map(crate::projects::name_of);
+                        let after = tabs::place_after(&row.title, row.folder.as_deref(), project.as_deref())
+                            .filter(|_| twins[*at])
+                            .map(|place| format!(" | after: {place}"))
+                            .unwrap_or_default();
                         out.push_str(&format!(
-                            "      row {} tab {}: {} | {} | {}{}{}{}\n",
+                            "      row {} tab {}: {} | {} | {}{}{}{}{}\n",
                             row.place,
                             row.tab,
                             row.title,
@@ -1604,6 +1613,7 @@ impl Workspace {
                             row.held.map(|secs| format!(" | {}", model::ago(secs))).unwrap_or_default(),
                             if row.unread { " | unread" } else { "" },
                             if row.front { " | picked" } else { "" },
+                            after,
                         ));
                     }
                 }
