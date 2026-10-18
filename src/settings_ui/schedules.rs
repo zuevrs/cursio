@@ -1,8 +1,9 @@
-//! The Schedules page of the settings: "New schedule" at the top (the form is `schedule_form.rs`), over a strip of three
-//! figures (what is on, how the runs went, what is due first), a row for each schedule of the config, with what the person can
-//! do to it (switch it, run it now, see how its runs went, change it, delete it), the ones the config's reader refused with
-//! what is wrong with them, and, when there is none, a line about what a schedule is and four to start from. The file is still
-//! one click away: the form writes the keys it knows, and the rest is said there.
+//! The Automations page of the settings (`Page::Schedules`): "New automation" at the top (the form is `schedule_form.rs`, and takes
+//! the button's place while it is open), over a strip of three figures (what is on, how the runs went, what is due first), a row for
+//! each automation of the config, with what the person can do to it (switch it, see how its runs went, and in one list run it now,
+//! change it or delete it), the ones the config's reader refused with what is wrong with them, and, when there is none, a line
+//! about what an automation is and four to start from. The file is still one click away: the form writes the keys it knows, and
+//! the rest is said there.
 
 use super::schedule_form::{ScheduleForm, TEMPLATES, Template, unread_time};
 use super::*;
@@ -25,6 +26,8 @@ const MOST_HISTORY: usize = 6;
 const WHAT_SHOWN: usize = 44;
 /// How wide the list at the end of a row is.
 const MENU_WIDTH: f32 = 168.0;
+/// How wide the button for the history is: room for Hide history as for Show history, which is wider by a few points.
+const HISTORY_WIDTH: f32 = 112.0;
 
 /// What the list at the end of a row offers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,14 +41,53 @@ enum RowDo {
 const GLANCE_WORDS: &str = "schedules automations active runs ok failed next up due count";
 const TEMPLATE_WORDS: &str = "automations schedules templates template start example morning triage nightly test sweep repo health check weekly changelog";
 
+/// What Run now was answered, under the row of the automation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Said {
+    text: String,
+    /// Whether it went wrong: it is red, and it stays until the next press.
+    wrong: bool,
+    /// The run that the server said it started, which is what the words are about.
+    run: Option<u64>,
+}
+
+impl Said {
+    /// Whether the words are still to be read. What was said of a run that began is told while it goes on: once the history has it
+    /// ended, the row says how it went and the green line goes. A refusal stays until the next press.
+    fn stands(&self, history: &[Run]) -> bool {
+        match self.run {
+            Some(id) => !history.iter().any(|run| run.id == id && run.status != Status::Running),
+            None => true,
+        }
+    }
+}
+
+/// The number of the run that the server says it started: `run 3 of oops started` is the third.
+fn run_told(text: &str) -> Option<u64> {
+    text.strip_prefix("run ")?.split(' ').next()?.parse().ok()
+}
+
+/// A line of the history under a row. The newest run is what the row's "Last:" line is about, and when that line told what the run
+/// said (the reason of a failure), the history does not tell it a second time: a failure is told once.
+fn history_line(run: &Run, row_tells_it: bool, now: i64) -> String {
+    let line = history_words(run, now);
+    let told_above = row_tells_it && matches!(run.status, Status::Failed | Status::NeedsYou | Status::Skipped);
+    let reason = run.note.as_deref().and_then(|note| note.lines().map(str::trim).find(|line| !line.is_empty()));
+    let without = reason.and_then(|reason| line.strip_suffix(&format!(": {reason}"))).map(str::to_string);
+    match without {
+        Some(without) if told_above => without,
+        _ => line,
+    }
+}
+
 /// What the page keeps besides the config.
 pub(super) struct Extras {
     /// What the schedules of this computer did, as the history file had it when it was last read.
     history: Vec<Run>,
     /// The schedule whose history is shown under its row.
     open: Option<String>,
-    /// What was said when a schedule was asked to run now: the words, and whether it went wrong.
-    said: HashMap<String, (String, bool)>,
+    /// What was said when a schedule was asked to run now.
+    said: HashMap<String, Said>,
     /// The schedules that were asked to run and have not been answered.
     asking: HashSet<String>,
     /// Reads the history again now and then while the page is open.
@@ -247,7 +289,7 @@ impl SettingsView {
         if !self.schedules.asking.insert(name.to_string()) {
             return;
         }
-        self.schedules.said.insert(name.to_string(), ("Asking Cursio's background server".to_string(), false));
+        self.schedules.said.insert(name.to_string(), Said { text: "Asking Cursio's background server".to_string(), wrong: false, run: None });
         cx.notify();
         let asked = name.to_string();
         cx.spawn(async move |this, cx| {
@@ -256,8 +298,8 @@ impl SettingsView {
             let _ = this.update(cx, |this, cx| {
                 this.schedules.asking.remove(&name);
                 let said = match answer {
-                    Ok(text) => (text, false),
-                    Err(why) => (why, true),
+                    Ok(text) => Said { run: run_told(&text), text, wrong: false },
+                    Err(why) => Said { text: why, wrong: true, run: None },
                 };
                 this.schedules.said.insert(name, said);
                 this.schedules.history = runs::load(&runs::path());
@@ -458,7 +500,7 @@ impl SettingsView {
         let name = schedule.name.clone();
         let asking = self.schedules.asking.contains(&name);
         let open = self.schedules.open.as_deref() == Some(name.as_str());
-        let said = self.schedules.said.get(&name).cloned();
+        let said = self.schedules.said.get(&name).filter(|said| said.stands(history)).cloned();
         let sure = self.schedules.form.sure.as_deref() == Some(name.as_str());
         let (history_name, switch_name) = (name.clone(), name.clone());
         let dot = match standing_of(schedule.enabled, history, &name) {
@@ -519,8 +561,10 @@ impl SettingsView {
                     // The dot is at the name, whatever the lines under it come to.
                     .child(div().self_start().mt(px(6.0)).child(dot))
                     .child(named(words, move || format!("schedule-text-{n}")))
+                    // The same room for both words, so that nothing beside it moves when the history opens.
                     .child(named(
                         widgets::button(("schedule-history", ix), if open { "Hide history" } else { "Show history" }, Kind::Quiet, theme)
+                            .w(px(HISTORY_WIDTH))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_schedule_history(&history_name, cx))),
                         move || format!("schedule-history-{n}"),
                     ))
@@ -533,14 +577,14 @@ impl SettingsView {
                         cx,
                     )),
             )
-            .when_some(said, |column, (text, wrong)| {
+            .when_some(said, |column, said| {
                 column.child(
                     div()
                         .pl(px(18.0))
                         .text_size(px(12.0))
                         .line_height(px(17.0))
-                        .text_color(if wrong { theme.danger } else { theme.ok })
-                        .child(SharedString::from(text)),
+                        .text_color(if said.wrong { theme.danger } else { theme.ok })
+                        .child(SharedString::from(said.text)),
                 )
             })
             .when(sure, |column| column.child(self.schedule_confirm(ix, &name, cx)))
@@ -555,7 +599,7 @@ impl SettingsView {
                         .line_height(px(17.0))
                         .text_color(theme.text_dim)
                         .when(runs_shown.is_empty(), |lines| lines.child("No runs yet"))
-                        .children(runs_shown.iter().map(|run| div().child(SharedString::from(history_words(run, now))))),
+                        .children(runs_shown.iter().enumerate().map(|(at, run)| div().child(SharedString::from(history_line(run, at == 0, now))))),
                 )
             })
     }
@@ -717,7 +761,11 @@ impl SettingsView {
                 next_words(schedule, history, now),
                 last_words(history, &schedule.name, now),
                 if self.schedules.open.as_deref() == Some(schedule.name.as_str()) { " | history shown" } else { "" },
-                self.schedules.said.get(&schedule.name).map_or(String::new(), |(text, wrong)| format!(" | said {text:?}{}", if *wrong { " (wrong)" } else { "" })),
+                self.schedules
+                    .said
+                    .get(&schedule.name)
+                    .filter(|said| said.stands(history))
+                    .map_or(String::new(), |said| format!(" | said {:?}{}", said.text, if said.wrong { " (wrong)" } else { "" })),
             ));
         }
         for problem in &self.config.schedules.problems {
@@ -816,6 +864,45 @@ mod tests {
         assert_eq!(timing_line(&event, &[], NOW), "When files that match src/** change and are quiet for 30 seconds");
         let off_event = ScheduleConfig { enabled: false, ..event };
         assert!(timing_line(&off_event, &[], NOW).ends_with(" \u{b7} off"), "an event that is off says so");
+    }
+
+    /// The failure of a run was in the row ("Last: Failed 3s ago: oops-3/run ended with code 3") and again in the first line under it
+    /// when the history was opened.
+    #[test]
+    fn a_failure_is_told_once_in_the_row_and_not_again_in_the_first_line_of_the_history() {
+        let failed = Run { note: Some("oops-3/run ended with code 3\nmore of it".into()), ..run(3, "oops", Status::Failed) };
+        let row = last_words(&[failed.clone()], "oops", NOW);
+        assert!(row.starts_with("Failed ") && row.ends_with(": oops-3/run ended with code 3"), "{row}");
+        let first = history_line(&failed, true, NOW);
+        assert!(first.starts_with("Failed, ") && first.ends_with(", by hand") && !first.contains("ended with code 3"), "the row has the reason: {first}");
+        // An older run is told in the history alone, so its line keeps what it said.
+        let older = history_line(&failed, false, NOW);
+        assert!(older.ends_with(": oops-3/run ended with code 3"), "{older}");
+        // The row does not tell what a run that went well said, so the history does.
+        let done = Run { note: Some("all 12 passed".into()), ..run(4, "oops", Status::Done) };
+        assert!(!last_words(&[done.clone()], "oops", NOW).contains("all 12 passed"));
+        assert!(history_line(&done, true, NOW).ends_with(": all 12 passed"));
+        // A run that said nothing has nothing to cut.
+        let silent = run(5, "oops", Status::Failed);
+        assert_eq!(history_line(&silent, true, NOW), history_words(&silent, NOW));
+    }
+
+    /// "run 3 of oops started" stayed in green under a row that already showed the run, failed, in red.
+    #[test]
+    fn the_green_line_of_a_run_that_began_goes_when_that_run_is_over_and_a_refusal_stays() {
+        assert_eq!(run_told("run 3 of oops started"), Some(3));
+        assert_eq!(run_told("Cursio's background server is not running"), None);
+        assert_eq!(run_told("run x of oops started"), None);
+        let said = Said { text: "run 3 of oops started".into(), wrong: false, run: run_told("run 3 of oops started") };
+        assert!(said.stands(&[]), "the history does not have the run yet");
+        assert!(said.stands(&[run(3, "oops", Status::Running)]), "it is going");
+        for over in [Status::Done, Status::Failed, Status::TimedOut, Status::Skipped, Status::NeedsYou] {
+            assert!(!said.stands(&[run(3, "oops", over)]), "{over:?}: the run is over, and the row says how it went");
+        }
+        assert!(said.stands(&[run(2, "oops", Status::Failed)]), "an older run that ended is not this one");
+        let asking = Said { text: "Asking Cursio's background server".into(), wrong: false, run: None };
+        let refused = Said { text: "Cursio's background server is not running".into(), wrong: true, run: None };
+        assert!(asking.stands(&[run(3, "oops", Status::Failed)]) && refused.stands(&[run(3, "oops", Status::Failed)]), "these are told until the next press");
     }
 
     /// The lines that the reader of the config really writes for what it leaves out, one for each way an entry is wrong.
