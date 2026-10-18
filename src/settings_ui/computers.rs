@@ -1600,12 +1600,6 @@ impl SettingsView {
                                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(theme.text)
                                     .child(SharedString::from(controls::Host::ThisMac.in_a_list())),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.5))
-                                    .text_color(theme.text_dim)
-                                    .child("Here"),
                             ),
                     )
                     .child(Self::status_badge("Ready", theme.ok)),
@@ -1941,7 +1935,7 @@ impl SettingsView {
                                 .line_height(px(17.0))
                                 .text_color(if behind { theme.warn } else { theme.text_dim })
                                 .child(SharedString::from(match build {
-                                    remote::Build::Same => format!("Same build as this Cursio ({})", crate::BUILD),
+                                    remote::Build::Same => "Same version as this Mac".to_string(),
                                     remote::Build::Other(id) => {
                                         format!("A different build is there ({id}; this is {}). Update there installs this one", crate::BUILD)
                                     }
