@@ -424,7 +424,7 @@ fn a_local_chat_with_nothing_to_report_has_no_strip_and_a_remote_chat_draws_its_
     .unwrap();
 
     // Audit `Config::load()` calls in window-reachable GUI modules: `ChatView::new` must not call `Config::load()` in tests.
-    let chat_ui_src = include_str!("../chat_ui.rs");
+    let chat_ui_src = include_str!("../../chat_ui.rs");
     let unguarded: Vec<&str> = chat_ui_src
         .lines()
         .filter(|line| line.contains("Config::load()") && !line.trim_start().starts_with("//"))
@@ -432,7 +432,7 @@ fn a_local_chat_with_nothing_to_report_has_no_strip_and_a_remote_chat_draws_its_
     assert_eq!(
         unguarded.len(),
         1,
-        "only initial_chat_tools under #[cfg(not(test))] may call Config::load() in chat_ui.rs: {unguarded:?}"
+        "only config_of_the_thread under #[cfg(not(test))] may call Config::load() in chat_ui.rs: {unguarded:?}"
     );
     // Allowed window-side Config::load() sites and why they are fine in window tests:
     // - src/terminal.rs: clipboard_setting() (only when OSC 52 is written) and transient_prompts (a bool that does not affect chat layout)

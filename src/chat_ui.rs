@@ -1014,6 +1014,19 @@ pub(crate) fn with_test_chat_tools<R>(
     f()
 }
 
+/// The config as a Thread reads it when it is made: the owner's file in the app and the defaults in a test, where his `chat_tools` or
+/// his `checkpoints` would otherwise decide what a window draws. It is the one place of this file that loads the config (a test audits that).
+fn config_of_the_thread() -> crate::config::Config {
+    #[cfg(test)]
+    {
+        crate::config::Config::default()
+    }
+    #[cfg(not(test))]
+    {
+        crate::config::Config::load().0
+    }
+}
+
 fn initial_chat_tools() -> (Option<String>, Option<String>) {
     #[cfg(test)]
     let (level, plain) = TEST_CHAT_TOOLS.with(|slot| slot.get()).unwrap_or_else(|| {
@@ -1022,7 +1035,7 @@ fn initial_chat_tools() -> (Option<String>, Option<String>) {
     });
     #[cfg(not(test))]
     let (level, plain) = {
-        let (cfg, _) = crate::config::Config::load();
+        let cfg = config_of_the_thread();
         (cfg.chat_tools(), crate::config::ChatTools::of(cfg.tools.set))
     };
     (cursor::tools_words(level), cursor::tools_words(plain))
@@ -1129,7 +1142,7 @@ impl ChatView {
             }
         })
         .detach();
-        let config = crate::config::Config::load().0;
+        let config = config_of_the_thread();
         let mut view = ChatView {
             terminal,
             theme,
