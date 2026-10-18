@@ -325,6 +325,43 @@ fn the_agents_step_offers_one_button_for_every_agent_that_is_here_and_has_hooks_
     assert!(!drawn(cx, handle2).iter().any(|name| name == "welcome-setup-all"));
 }
 
+/// A Mac with every agent of the list, and none of them on it.
+fn facts_of_all_away() -> Facts {
+    let mut facts = facts();
+    facts.rows = Agent::ALL
+        .into_iter()
+        .map(|agent| row(agent, false, if agent == Agent::Omp { Standing::Itself } else { Standing::Absent }))
+        .collect();
+    facts
+}
+
+#[gpui_kit::test]
+fn with_no_agent_found_the_agents_step_says_so_once_each_row_says_only_not_found_and_nothing_is_asked_of_agents_that_are_not_there(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts_of_all_away());
+    let said = describe(cx, &view);
+    // One sentence for the whole list.
+    assert!(said.contains("  none: No agent found. Show command tells how to get one\n"), "{said}");
+    // The question to the agents, and the offer for all of them, are not made where there is no agent.
+    assert!(!said.contains("  teach:") && !said.contains("all found agents"), "{said}");
+    let names = drawn(cx, handle);
+    for name in ["welcome-teach-yes", "welcome-teach-not-now", "welcome-setup-all"] {
+        assert!(!names.iter().any(|drawn| drawn == name), "{name} is drawn where nothing is found: {names:?}");
+    }
+    // Every row says that it was not found, and offers the command that installs it where there is one (Grok and dsh have none).
+    for agent in Agent::ALL {
+        let slug = probe::slug(agent.title(), String::new);
+        let shows = firstrun::install_line(agent).is_some();
+        assert_eq!(names.iter().any(|name| *name == format!("install-{slug}")), shows, "{agent:?}: {names:?}");
+        let row = said.lines().find(|line| line.starts_with(&format!("  {}: not found", agent.title()))).unwrap_or_else(|| panic!("{agent:?}\n{said}"));
+        assert_eq!(row.ends_with(" [Show command]"), shows, "{row}");
+    }
+    // The whole list is in sight: the last of the rows that has a button is above the foot of what the body shows.
+    let spots = spots(cx, handle);
+    let body = cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.scroll.bounds())).expect("the window is open");
+    let [_, omp, _, height] = spots["install-omp"];
+    assert!(omp + height <= f32::from(body.origin.y) + f32::from(body.size.height), "the row of omp ends at {} and the body at {}", omp + height, f32::from(body.origin.y) + f32::from(body.size.height));
+}
+
 #[gpui_kit::test]
 fn an_install_command_is_run_in_a_tab_only_by_the_button_under_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts());
