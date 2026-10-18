@@ -17,6 +17,20 @@ pub(super) fn details_line(name: &str, base: &str, path: &str) -> String {
     format!("A new branch {}{name} from {base}, in {path}.", worktree::BRANCH_PREFIX)
 }
 
+/// The line that says what comes into the task besides what git has: the files and the folders that were asked for (`.worktreeinclude`,
+/// the project's file), all with the one verb. None when nothing was asked for.
+pub(super) fn carried_line(files: &[String], folders: &[String]) -> Option<String> {
+    let names: Vec<String> = files.iter().chain(folders).cloned().collect();
+    (!names.is_empty()).then(|| format!("Copies {} into it.", names_shown(&names)))
+}
+
+/// A line of words as the pieces it may be broken between: after a space and after a slash, never before a slash, so that a path
+/// that does not fit goes on from the slash that ends a folder and not from the one that comes before the next. Put together, the
+/// pieces are the line.
+fn wrap_units(words: &str) -> Vec<&str> {
+    words.split_inclusive(' ').flat_map(|word| word.split_inclusive('/')).collect()
+}
+
 /// What the question of an archive says of what is lost: one sentence, and how it is told. Taking a task away loses what is not
 /// committed and leaves the commits on the branch; the words say what is true of this task and nothing more.
 pub(super) fn archive_words(state: &worktree::State, agent_working: bool) -> (String, Line) {
@@ -48,16 +62,35 @@ pub(super) fn archive_words(state: &worktree::State, agent_working: bool) -> (St
 }
 
 impl Workspace {
-    /// A line of words, in the colour of what it says.
-    pub(super) fn task_line(&self, words: String, how: Line) -> gpui_kit::AnyElement {
+    /// The colour of a line of words: what it says is plain, good, a warning, or bad.
+    fn task_ink(&self, how: Line) -> gpui_kit::Hsla {
         let theme = self.theme;
-        let ink = match how {
+        match how {
             Line::Plain => theme.text_dim,
             Line::Good => theme.ok,
             Line::Warning => theme.warn,
             Line::Bad => theme.danger,
-        };
-        div().text_size(px(12.5)).text_color(ink).child(SharedString::from(words)).into_any_element()
+        }
+    }
+
+    /// A line of words, in the colour of what it says.
+    pub(super) fn task_line(&self, words: String, how: Line) -> gpui_kit::AnyElement {
+        div().text_size(px(12.5)).text_color(self.task_ink(how)).child(SharedString::from(words)).into_any_element()
+    }
+
+    /// A line of Details. One with a path in it (a slash) is a row of pieces that wraps between them (`wrap_units`), so that the path
+    /// breaks after a slash and the next line does not begin with one; the others are plain lines.
+    fn task_detail_line(&self, words: String, how: Line) -> gpui_kit::AnyElement {
+        if !words.contains('/') {
+            return self.task_line(words, how);
+        }
+        div()
+            .flex()
+            .flex_wrap()
+            .text_size(px(12.5))
+            .text_color(self.task_ink(how))
+            .children(wrap_units(&words).into_iter().map(|piece| div().child(SharedString::from(piece.to_string()))))
+            .into_any_element()
     }
 
     /// The sentence under the row of the card: dim, with the names in it (the project, the branch, the agent) in the text's own tone.
@@ -111,8 +144,8 @@ impl Workspace {
         if form.making.is_some() { MAKING } else { start_words(form.problem.is_some()) }
     }
 
-    /// The panel the sheet and the question are in: it floats, and has no stroke. It does not clip, so that what opens under a
-    /// button is not cut by its edge.
+    /// The panel the sheet and the question are in: it floats, and has no stroke. It does not clip: what opens under a button in the
+    /// sheet is in the flow of the body that scrolls, and is reached by scrolling and not cut by an edge.
     fn task_panel(&self) -> Div {
         div().flex().flex_col().gap(px(controls::MD)).p(px(controls::LG)).rounded(px(design::R_PANEL)).tone(&self.theme, Tone::Floating)
     }
@@ -152,6 +185,18 @@ impl Workspace {
             .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint))
     }
 
+    /// What makes a part of the card a stop of the keyboard: the handle it has, the ring that is drawn while the keyboard (and not the
+    /// mouse) is on it, a press of the mouse that leaves the keyboard where it was (in the prompt, so that what is typed goes on), and
+    /// the keys of the stop.
+    fn task_stop_on(&self, element: Stateful<Div>, stop: Stop, handle: &FocusHandle, cx: &mut Context<Self>) -> Stateful<Div> {
+        let theme = self.theme;
+        element
+            .track_focus(handle)
+            .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| this.task_stop_key(stop, event, window, cx)))
+    }
+
     /// Where it all goes, as far as it is known before anything is made: the lines Details has, and a script reads.
     pub(super) fn new_task_lines(&self, form: &NewTask, prompt: &str, typed: &str) -> Vec<(String, Line)> {
         let home = crate::procinfo::home();
@@ -177,11 +222,8 @@ impl Workspace {
                         }
                     },
                 }
-                // What goes into it besides the files: the folders that `.worktreeinclude` names, which are cloned, not copied.
-                let copies = (!project.carry.is_empty()).then(|| format!("Copies {} into it.", names_shown(&project.carry)));
-                let clones = (!project.include_folders.is_empty())
-                    .then(|| format!("Clones {} into it, with Copy-on-Write.", names_shown(&project.include_folders)));
-                lines.extend(copies.into_iter().chain(clones).map(|line| (line, Line::Plain)));
+                // What goes into it besides what git has: the files and the folders that were asked for, as one thing.
+                lines.extend(carried_line(&project.carry, &project.include_folders).map(|line| (line, Line::Plain)));
                 if let Some(setup) = &project.setup {
                     lines.push((format!("Then runs {setup} in it, once."), Line::Plain));
                 }
@@ -205,6 +247,20 @@ impl Workspace {
         let typed = form.name.read(cx).text().to_string();
         let busy = form.making.is_some();
         let lines = self.new_task_lines(form, &prompt, &typed);
+        // When the keyboard goes to a stop, or a list opens, the part of the card that has it is brought into view (the card scrolls
+        // only for a change, and not at every frame, so that a wheel is not undone).
+        let stop = self.task_stop_of(form, window, cx);
+        let name_focused = stop == Some(Stop::Name) && !busy;
+        let before = form.scrolled_for.replace((stop, form.menu));
+        if before.0 != stop && let Some(stop) = stop {
+            form.scroll.scroll_to_item(stop.part());
+        } else if before.1 != form.menu && let Some(menu) = form.menu {
+            form.scroll.scroll_to_item(match menu {
+                Menu::Project => 0,
+                Menu::Agent => 1,
+                Menu::Base => 3,
+            });
+        }
         let state = if !busy && form.prompt.focus_handle(cx).is_focused(window) { controls::FieldState::Focused } else { controls::FieldState::Rest };
         let well = probe::named(
             controls::field_well(&theme, state)
@@ -251,8 +307,12 @@ impl Workspace {
         );
         let head = div()
             .flex()
+            .flex_none()
             .items_center()
             .gap(px(controls::MD))
+            .px(px(controls::LG))
+            .pt(px(controls::LG))
+            .pb(px(controls::MD))
             .child(div().flex_none().text_size(px(15.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child("New task"))
             .child(project_label)
             .child(div().flex_1())
@@ -263,16 +323,28 @@ impl Workspace {
         let agent = form.agent.and_then(|ix| form.agents.get(ix));
         let agent_button = match agent {
             Some(agent) => probe::named(
-                self.task_menu_button("task-agent", Some(self.task_agent_face(agent)), agent.name.clone(), form.menu == Some(Menu::Agent))
-                    .when(busy, |button| button.text_color(theme.text_faint).cursor_default().hover(|style| style).active(|style| style))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.task_menu(Menu::Agent, cx))),
+                self.task_stop_on(
+                    self.task_menu_button("task-agent", Some(self.task_agent_face(agent)), agent.name.clone(), form.menu == Some(Menu::Agent)),
+                    Stop::Agent,
+                    &form.stops.agent,
+                    cx,
+                )
+                .when(busy, |button| button.text_color(theme.text_faint).cursor_default().hover(|style| style).active(|style| style))
+                .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                    if !event.is_keyboard() {
+                        this.task_menu(Menu::Agent, cx)
+                    }
+                })),
                 || "task-agent".to_string(),
             )
             .into_any_element(),
             None => div().text_size(px(12.5)).text_color(theme.text_dim).child("No agent found: a shell opens").into_any_element(),
         };
         let has_project = matches!(form.project, Some(Ok(_)));
-        let choice = has_project.then(|| {
+        // A project with no commit has no worktree to choose: the choice is not there, and one line says why.
+        let no_worktree = no_worktree_why(&form.project);
+        let track = self.task_stop_on(controls::segmented(theme).id("task-copy"), Stop::Place, &form.stops.place, cx);
+        let choice = (has_project && no_worktree.is_none()).then(|| {
             let segment = |id: &'static str, label: &'static str, copy: bool| {
                 let one = controls::segment(id, label, form.copy == copy, theme);
                 let one = if busy {
@@ -283,7 +355,7 @@ impl Workspace {
                 probe::named(one, move || id.to_string())
             };
             probe::named(
-                controls::segmented(theme).child(segment("task-copy-copy", "A new worktree", true)).child(segment("task-copy-folder", "This folder", false)),
+                track.child(segment("task-copy-copy", "A new worktree", true)).child(segment("task-copy-folder", "This folder", false)),
                 || "task-copy".to_string(),
             )
         });
@@ -321,6 +393,7 @@ impl Workspace {
             // The key that does the same is in the button, in the colour of the words a step towards the fill.
             let key = crate::theme::mix(primary.ink, primary.fill, 0.35);
             let start = widgets::button("task-create", self.task_card_button(form), widgets::Kind::Primary, theme)
+                .tab_index(1)
                 .child(div().ml(px(design::XS)).text_size(px(11.5)).text_color(key).child("\u{2318}\u{21b5}"))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.create_task(window, cx)));
             probe::named(start, || "task-create".to_string()).into_any_element()
@@ -336,6 +409,7 @@ impl Workspace {
             .child(go);
         let (story_parts, story_how) = self.task_card_story(form, &prompt);
         let sentence = self.task_story(&story_parts, story_how);
+        let reason = no_worktree.map(|words| self.task_line(words, Line::Plain));
 
         // A failure keeps its line, over the row that tries again.
         let failed = form.problem.as_ref().filter(|_| !busy).map(|problem| self.task_line(problem.clone(), Line::Bad));
@@ -349,7 +423,7 @@ impl Workspace {
                     .map(|(ix, agent)| {
                         let name = agent.name.clone();
                         probe::named(
-                            widgets::menu_row(("task-agent-row", ix), name.clone(), None, Some(self.task_agent_face(agent)), true, form.agent == Some(ix), theme)
+                            widgets::menu_row(("task-agent-row", ix), name.clone(), None, Some(self.task_agent_face(agent)), true, form.cursor == ix, theme)
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.task_pick_agent(ix, cx))),
                             move || format!("task-agent-{}", probe::slug(&name, || ix.to_string())),
                         )
@@ -379,7 +453,7 @@ impl Workspace {
                     .map(|(ix, branch)| {
                         let name = branch.clone();
                         probe::named(
-                            widgets::menu_row(("task-base-row", ix), name.clone(), None, Some(glyph(assets::GIT_BRANCH, controls::ICON, theme.text_faint).into_any_element()), true, form.base == ix, theme)
+                            widgets::menu_row(("task-base-row", ix), name.clone(), None, Some(glyph(assets::GIT_BRANCH, controls::ICON, theme.text_faint).into_any_element()), true, form.cursor == ix, theme)
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.task_pick_base(ix, cx))),
                             move || format!("task-base-{}", probe::slug(&name, || ix.to_string())),
                         )
@@ -389,31 +463,51 @@ impl Workspace {
             )),
             None => None,
         };
-        // The list of projects opens under the chip that is in the head; the others, under the row.
-        let (head_list, row_list) = if form.menu == Some(Menu::Project) { (list, None) } else { (None, list) };
+        // The list of projects opens under the chip that is in the head, the one of branches under the button that is in Details, and the
+        // agent's, under the row.
+        let (head_list, row_list, base_list) = match form.menu {
+            Some(Menu::Project) => (list, None, None),
+            Some(Menu::Base) => (None, None, list),
+            _ => (None, list, None),
+        };
 
         // Details: closed, a word; open, the one sentence, the name, where it starts from, and what else goes into it.
         let disclosure = probe::named(
-            div()
-                .id("task-details")
+            self.task_stop_on(div().id("task-details"), Stop::Details, &form.stops.details, cx)
                 .flex()
                 .flex_none()
                 .items_center()
                 .gap(px(4.0))
                 .h(px(24.0))
+                // Room for the ring, taken back from the left so that the word stays where it was.
+                .px(px(6.0))
+                .ml(px(-6.0))
+                .rounded(px(design::R_CONTROL))
                 .cursor_pointer()
                 .text_size(px(12.0))
                 .text_color(theme.text_dim)
                 .hover(move |style| style.text_color(theme.text))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.task_toggle_details(cx)))
+                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                    if !event.is_keyboard() {
+                        this.task_toggle_details(window, cx)
+                    }
+                }))
                 .child(glyph(if form.details { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, controls::ICON_SMALL, theme.text_faint))
                 .child("Details"),
             || "task-details".to_string(),
         );
         let details = form.details.then(|| {
             let base = form.bases.get(form.base).cloned();
+            // A name that git would not take is red; a name that has the keyboard has the ring that the prompt has.
+            let name_state = if !typed.trim().is_empty() && worktree::tidy_name(&typed).is_err() {
+                controls::FieldState::Refused
+            } else if name_focused {
+                controls::FieldState::Focused
+            } else {
+                controls::FieldState::Rest
+            };
             let name_well = probe::named(
-                controls::field_well(&theme, if typed.trim().is_empty() || worktree::tidy_name(&typed).is_ok() { controls::FieldState::Rest } else { controls::FieldState::Refused })
+                controls::field_well(&theme, name_state)
                     .flex_1()
                     .min_w_0()
                     .child(div().flex_1().min_w_0().child(form.name.clone())),
@@ -421,8 +515,17 @@ impl Workspace {
             );
             let from = (form.copy && has_project).then(|| {
                 probe::named(
-                    self.task_menu_button("task-base", Some(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint).into_any_element()), base.unwrap_or_else(|| "HEAD".to_string()), form.menu == Some(Menu::Base))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.task_menu(Menu::Base, cx))),
+                    self.task_stop_on(
+                        self.task_menu_button("task-base", Some(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint).into_any_element()), base.unwrap_or_else(|| "HEAD".to_string()), form.menu == Some(Menu::Base)),
+                        Stop::Base,
+                        &form.stops.base,
+                        cx,
+                    )
+                    .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                        if !event.is_keyboard() {
+                            this.task_menu(Menu::Base, cx)
+                        }
+                    })),
                     || "task-base".to_string(),
                 )
             });
@@ -430,22 +533,34 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap(px(controls::SM))
-                .children(lines.iter().take(1).map(|(words, how)| self.task_line(words.clone(), *how)))
+                .children(lines.iter().take(1).map(|(words, how)| self.task_detail_line(words.clone(), *how)))
                 .when(form.copy, |details| {
-                    details.child(div().flex().items_center().gap(px(controls::SM)).child(name_well).children(from))
+                    details.child(div().flex().items_center().gap(px(controls::SM)).child(name_well).children(from)).children(base_list)
                 })
-                .children(lines.iter().skip(1).map(|(words, how)| self.task_line(words.clone(), *how)))
+                .children(lines.iter().skip(1).map(|(words, how)| self.task_detail_line(words.clone(), *how)))
         });
 
-        self.task_panel()
-            .child(head)
-            .children(head_list)
-            .child(well)
-            .children(failed)
-            .child(div().flex().flex_col().gap(px(controls::SM)).child(row).children(row_list).child(sentence))
+        // The head stays where it is and what is under it scrolls when the window has no room for all of it (at 560 x 360 it has
+        // not): its parts are the children of the scroll, which is how a key that moves the keyboard can bring one into view.
+        let room = card_room(f32::from(crate::scale::viewport(window).height));
+        let top = div().flex().flex_col().gap(px(controls::MD)).children(head_list).child(well).children(failed);
+        let block = div().flex().flex_col().gap(px(controls::SM)).child(row).children(row_list).child(sentence).children(reason);
+        let body = div()
+            .id("task-scroll")
+            .track_scroll(&form.scroll)
+            .flex()
+            .flex_col()
+            .gap(px(controls::MD))
+            .px(px(controls::LG))
+            .pb(px(controls::LG))
+            .overflow_y_scroll()
+            .child(top)
+            .child(block)
             .child(disclosure)
-            .children(details)
-            .into_any_element()
+            .children(details);
+        // What is known by its name is the place the body is shown in, which does not move when the body does.
+        let shown = probe::named(widgets::scrolling(body, &form.scroll), || "task-body".to_string());
+        self.task_panel().p_0().max_h(px(room)).child(head).child(shown).into_any_element()
     }
 
     /// What the question says of the task: one sentence of what is lost, and whether something would be.
@@ -526,6 +641,34 @@ mod tests {
         assert_eq!(words, "Nothing is lost: cursio/fix keeps its commits.");
         assert!(matches!(how, Line::Plain));
         assert!(archive_words(&state(0, 0, 0, true), true).0.ends_with("An agent is working in it and will be stopped."));
+    }
+
+    #[test]
+    fn details_name_the_files_and_the_folders_with_the_one_verb() {
+        let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+        assert_eq!(carried_line(&names(&[".env"]), &[]).as_deref(), Some("Copies .env into it."), "the line a script looks for does not change");
+        assert_eq!(carried_line(&names(&[".env"]), &names(&["certs"])).as_deref(), Some("Copies .env, certs into it."));
+        assert_eq!(carried_line(&[], &names(&["certs"])).as_deref(), Some("Copies certs into it."), "a folder is copied as a file is");
+        assert_eq!(carried_line(&[], &[]), None);
+        let both = carried_line(&names(&[".env"]), &names(&["certs"])).unwrap();
+        assert!(!both.contains("Clones") && !both.contains("Copy-on-Write"), "{both}");
+    }
+
+    #[test]
+    fn a_path_breaks_after_a_slash_and_never_before_one() {
+        let line = "A new branch cursio/check-the-include-list from main, in ~/projects/alpha-worktrees/check-the-include-list.";
+        let pieces = wrap_units(line);
+        assert_eq!(pieces.concat(), line, "the pieces are the line");
+        // A break comes between two pieces, so no piece but the first may begin with a slash, or a line would begin with one.
+        for (at, piece) in pieces.iter().enumerate().skip(1) {
+            assert!(!piece.starts_with('/'), "piece {at} ({piece:?}) would begin a line with a slash");
+        }
+        assert!(pieces.contains(&"alpha-worktrees/") && pieces.contains(&"check-the-include-list."));
+        // The pieces that can end a line end in a space or a slash: a word is never cut in the middle.
+        for piece in &pieces[..pieces.len() - 1] {
+            assert!(piece.ends_with('/') || piece.ends_with(' '), "{piece:?} may be followed by a break");
+        }
+        assert_eq!(wrap_units("no path here"), ["no ", "path ", "here"]);
     }
 
     #[test]

@@ -23,6 +23,21 @@ const CANCELLED: &str = "Task cancelled. Its worktree is still there";
 /// points of words and must stay on the one line the form has before it starts, or the card grows by a row at the press of Start.
 const TASK_WIDTH: f32 = 640.0;
 
+/// How much of the card is kept at the least, whatever the window: the head and the first lines of the body.
+const CARD_LEAST: f32 = 160.0;
+
+/// How far under the top of the window the card begins: a small step of the window's height, and not less than 40 points.
+fn card_top(window_height: f32) -> f32 {
+    (window_height * 0.12).max(40.0)
+}
+
+/// How tall the card may be: what the window has under the card's top, less the margin the card keeps at its foot. A card that has
+/// more in it than that scrolls inside this (its head stays), so that at the smallest window the card ends inside the window and
+/// Start is still one scroll away.
+fn card_room(window_height: f32) -> f32 {
+    (window_height - card_top(window_height) - controls::LG).max(CARD_LEAST)
+}
+
 /// What is asked of the person over the window: one thing at a time.
 pub(super) enum Dialog {
     New(Box<NewTask>),
@@ -44,6 +59,58 @@ enum Menu {
     Agent,
     Project,
     Base,
+}
+
+impl Menu {
+    /// What the rows of the list are called to a script (`controls`), before the name of the row itself.
+    fn rows(self) -> &'static str {
+        match self {
+            Menu::Agent => "task-agent-",
+            Menu::Project => "task-repo-",
+            Menu::Base => "task-base-",
+        }
+    }
+}
+
+/// Where the keyboard is on the card, in the order that Tab goes in: Start is the last of them, whatever its place on the card.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Stop {
+    Prompt,
+    Agent,
+    Place,
+    Details,
+    Name,
+    Base,
+    Start,
+}
+
+impl Stop {
+    /// The part of the card's scroll that the stop is in (`new_task_body` makes the parts in this order): the prompt and what is
+    /// over it; the row of the agent, the choice and Start, with its list and the sentence; Details; what Details holds.
+    fn part(self) -> usize {
+        match self {
+            Stop::Prompt => 0,
+            Stop::Agent | Stop::Place | Stop::Start => 1,
+            Stop::Details => 2,
+            Stop::Name | Stop::Base => 3,
+        }
+    }
+}
+
+/// What the keyboard stops at on the card besides its two text boxes and Start: the agent's button, the choice of a worktree or this
+/// folder, Details, and the button of the branch that Details holds. Each has a handle of its own for as long as the card is open, so
+/// that the card can tell where the keyboard is.
+struct Stops {
+    agent: FocusHandle,
+    place: FocusHandle,
+    details: FocusHandle,
+    base: FocusHandle,
+}
+
+impl Stops {
+    fn new(cx: &mut Context<Workspace>) -> Self {
+        Self { agent: cx.focus_handle().tab_stop(true), place: cx.focus_handle().tab_stop(true), details: cx.focus_handle().tab_stop(true), base: cx.focus_handle().tab_stop(true) }
+    }
 }
 
 /// The sheet of a new task.
@@ -86,6 +153,24 @@ pub(super) struct NewTask {
     key: PathBuf,
     /// The branch that a form put away had chosen, to be chosen again once git has said which there are.
     want_base: Option<String>,
+    /// What scrolls when the card is taller than the window has room for: everything under the head (`card_room`).
+    scroll: ScrollHandle,
+    stops: Stops,
+    /// The row of the open list that the keyboard is on.
+    cursor: usize,
+    /// What the card last scrolled for (where the keyboard was, which list was open): it scrolls when one of them changes, and not at
+    /// every frame, so that a wheel is not undone.
+    scrolled_for: std::cell::Cell<(Option<Stop>, Option<Menu>)>,
+}
+
+impl NewTask {
+    /// The list that is open is put away. Its rows are not drawn any more, and a script's `controls` would still have them where they
+    /// were drawn last.
+    fn put_away_menu(&mut self) {
+        if let Some(menu) = self.menu.take() {
+            probe::forget_named(menu.rows());
+        }
+    }
 }
 
 /// What a form of a new task had in it when it was put away without making the task: what was typed, and what was chosen.
@@ -215,6 +300,43 @@ fn names_shown(names: &[String]) -> String {
     match names.split_at_checked(SHOWN) {
         Some((first, more)) if !more.is_empty() => format!("{} and {} more", first.join(", "), more.len()),
         _ => names.join(", "),
+    }
+}
+
+/// Where the keyboard is in a list of `rows` after `step` rows down (up when it is negative): it stops at the ends.
+fn moved(cursor: usize, step: isize, rows: usize) -> usize {
+    (cursor as isize + step).clamp(0, rows.saturating_sub(1) as isize) as usize
+}
+
+/// Whether the card is for a new worktree once git has looked at the project: yes when nothing else was chosen and the project can make
+/// one. A project that has no commit to make one from cannot, whatever was chosen before (a form that was put away comes back with its
+/// choice). `chosen` is what the person chose themselves, if they did.
+fn copy_after_look(project: &Result<worktree::Project, String>, chosen: Option<bool>) -> bool {
+    match project {
+        Ok(project) if project.without_commits() => false,
+        Ok(_) => chosen.unwrap_or(true),
+        Err(_) => chosen.unwrap_or(false),
+    }
+}
+
+/// The branches the card offers to make a task from: the one that is checked out first, then the others. A branch that nothing was
+/// committed to has nothing to make a task from, so it is not offered.
+fn bases_of(project: &worktree::Project) -> Vec<String> {
+    let mut bases: Vec<String> = project.branch.iter().filter(|_| !project.unborn).cloned().collect();
+    for branch in &project.branches {
+        if !bases.contains(branch) {
+            bases.push(branch.clone());
+        }
+    }
+    bases.truncate(MOST_BASES);
+    bases
+}
+
+/// Why the card offers no worktree, in a sentence, when the reason is that the project has no commit to make one from.
+fn no_worktree_why(project: &Option<Result<worktree::Project, String>>) -> Option<String> {
+    match project {
+        Some(Ok(project)) if project.without_commits() => Some(sentence(worktree::NO_COMMITS)),
+        _ => None,
     }
 }
 
@@ -374,6 +496,7 @@ impl Workspace {
         let theme = self.theme;
         let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 9).placeholder("What should the agent do?"));
         let name = cx.new(|cx| Field::new("Named from the prompt", theme, 13.0, window, cx));
+        let stops = Stops::new(cx);
         let typing = vec![
             cx.subscribe_in(&prompt, window, |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::PressEnter { secondary: true, .. } => this.create_task(window, cx),
@@ -381,6 +504,9 @@ impl Workspace {
                 _ => {}
             }),
             cx.subscribe_in(&name, window, |this, _, _: &FieldEvent, _, cx| this.task_typed(cx)),
+            // A list that is open is closed when the keyboard goes on to something else: its arrows are no longer the keys' to use.
+            cx.on_blur(&stops.agent, window, |this, _, cx| this.task_menu_left(Menu::Agent, cx)),
+            cx.on_blur(&stops.base, window, |this, _, cx| this.task_menu_left(Menu::Base, cx)),
         ];
         let focus = prompt.focus_handle(cx);
         window.focus(&focus, cx);
@@ -461,6 +587,10 @@ impl Workspace {
             _typing: typing,
             key,
             want_base: draft.as_ref().and_then(|draft| draft.base.clone()),
+            scroll: ScrollHandle::new(),
+            stops,
+            cursor: 0,
+            scrolled_for: std::cell::Cell::default(),
         })));
         if let Some(draft) = draft {
             self.task_restore(&draft, window, cx);
@@ -516,7 +646,7 @@ impl Workspace {
         let Some(Dialog::New(form)) = &mut self.task else {
             return;
         };
-        form.menu = None;
+        form.put_away_menu();
         if form.making.is_some() || ix >= form.repos.len() || form.repo == Some(ix) {
             cx.notify();
             return;
@@ -545,24 +675,13 @@ impl Workspace {
         };
         if let Ok(project) = &project {
             // The branch that is checked out is the one to start from, unless another is chosen.
-            let mut bases: Vec<String> = project.branch.iter().cloned().collect();
-            for branch in &project.branches {
-                if !bases.contains(branch) {
-                    bases.push(branch.clone());
-                }
-            }
-            bases.truncate(MOST_BASES);
-            form.bases = bases;
+            form.bases = bases_of(project);
             // The branch that a form put away had chosen is chosen again when it is still one of them.
             form.base = form.want_base.take().and_then(|wanted| form.bases.iter().position(|base| *base == wanted)).unwrap_or(0);
         }
-        // A folder that is no repository has nothing to make a copy of: the agent starts in the folder. A person's own choice stays.
-        if project.is_err() && !form.copy_chosen {
-            form.copy = false;
-        }
-        if project.is_ok() && !form.copy_chosen {
-            form.copy = true;
-        }
+        // A folder that is no repository, or has no commit, has nothing to make a worktree of: the agent starts in the folder. A person's
+        // own choice stays, unless it cannot be had.
+        form.copy = copy_after_look(&project, form.copy_chosen.then_some(form.copy));
         form.project = Some(project);
         form.work = None;
         cx.notify();
@@ -578,7 +697,7 @@ impl Workspace {
 
     fn task_pick_agent(&mut self, ix: usize, cx: &mut Context<Self>) {
         if let Some(Dialog::New(form)) = &mut self.task {
-            form.menu = None;
+            form.put_away_menu();
             if form.making.is_none() && ix < form.agents.len() {
                 form.agent = Some(ix);
             }
@@ -588,7 +707,7 @@ impl Workspace {
 
     fn task_pick_base(&mut self, ix: usize, cx: &mut Context<Self>) {
         if let Some(Dialog::New(form)) = &mut self.task {
-            form.menu = None;
+            form.put_away_menu();
             if form.making.is_none() && ix < form.bases.len() {
                 form.base = ix;
                 form.problem = None;
@@ -597,35 +716,165 @@ impl Workspace {
         }
     }
 
-    /// A list under its button opens, or closes when it was the one that was open.
+    /// A list under its button opens, or closes when it was the one that was open. The keyboard is on the row that is chosen.
     fn task_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
         if let Some(Dialog::New(form)) = &mut self.task
             && form.making.is_none()
         {
-            form.menu = if form.menu == Some(menu) { None } else { Some(menu) };
+            let closing = form.menu == Some(menu);
+            form.put_away_menu();
+            if !closing {
+                form.menu = Some(menu);
+            }
+            form.cursor = match menu {
+                Menu::Agent => form.agent,
+                Menu::Project => form.repo,
+                Menu::Base => Some(form.base),
+            }
+            .unwrap_or(0);
             cx.notify();
         }
     }
 
-    /// A new worktree or this folder is chosen.
+    /// The button of a list is pressed. A click of the mouse opens the list or closes it; a key opens it, and takes the row that the
+    /// keyboard is on once it is open.
+    fn task_press_menu(&mut self, menu: Menu, by_key: bool, cx: &mut Context<Self>) {
+        let open = matches!(&self.task, Some(Dialog::New(form)) if form.menu == Some(menu));
+        if by_key && open { self.task_pick_cursor(cx) } else { self.task_menu(menu, cx) }
+    }
+
+    /// The row that the keyboard is on is picked, in the list that is open.
+    fn task_pick_cursor(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::New(form)) = &self.task else { return };
+        let (menu, at) = (form.menu, form.cursor);
+        match menu {
+            Some(Menu::Agent) => self.task_pick_agent(at, cx),
+            Some(Menu::Project) => self.task_pick_repo(at, cx),
+            Some(Menu::Base) => self.task_pick_base(at, cx),
+            None => {}
+        }
+    }
+
+    /// The keyboard goes `step` rows down (up when it is negative) in the list that is open.
+    fn task_cursor_by(&mut self, step: isize, cx: &mut Context<Self>) {
+        if let Some(Dialog::New(form)) = &mut self.task
+            && let Some(menu) = form.menu
+        {
+            let rows = match menu {
+                Menu::Agent => form.agents.len(),
+                Menu::Project => form.repos.len(),
+                Menu::Base => form.bases.len(),
+            };
+            form.cursor = moved(form.cursor, step, rows);
+            cx.notify();
+        }
+    }
+
+    /// The list that is open is put away (Esc: the card stays).
+    fn task_close_menu(&mut self, cx: &mut Context<Self>) {
+        if let Some(Dialog::New(form)) = &mut self.task {
+            form.put_away_menu();
+            cx.notify();
+        }
+    }
+
+    /// The keyboard left the button of this list: the list closes with it, if it is the one that is open.
+    fn task_menu_left(&mut self, menu: Menu, cx: &mut Context<Self>) {
+        if let Some(Dialog::New(form)) = &mut self.task
+            && form.menu == Some(menu)
+        {
+            form.put_away_menu();
+            cx.notify();
+        }
+    }
+
+    /// A new worktree or this folder is chosen. A project that has no commit has no worktree to choose.
     fn task_set_copy(&mut self, on: bool, cx: &mut Context<Self>) {
         if let Some(Dialog::New(form)) = &mut self.task
             && form.making.is_none()
+            && !(on && no_worktree_why(&form.project).is_some())
         {
             form.copy = on;
             form.copy_chosen = true;
             form.problem = None;
+            form.put_away_menu();
             cx.notify();
         }
     }
 
-    /// Details open or close.
-    fn task_toggle_details(&mut self, cx: &mut Context<Self>) {
+    /// Details open or close. What was in them cannot keep the keyboard once they are shut: it goes back to the prompt.
+    fn task_toggle_details(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(Dialog::New(form)) = &mut self.task {
             form.details = !form.details;
-            form.menu = None;
+            form.put_away_menu();
             probe::forget_named("task-base-");
+            if !form.details && (form.name.read(cx).focus.is_focused(window) || form.stops.base.is_focused(window)) {
+                let prompt = form.prompt.focus_handle(cx);
+                window.focus(&prompt, cx);
+            }
             cx.notify();
+        }
+    }
+
+    /// A key was pressed while the keyboard is on a stop of the card. Enter and Space press what is under it (as keys that are
+    /// pressed, which is also what a script's key is: the library's own buttons act when the key is let go); the arrows move in the
+    /// choice of a worktree or this folder, and in a list that is open.
+    fn task_stop_key(&mut self, stop: Stop, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.modifiers.modified() || self.task_busy() {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        let pressed = matches!(key, "enter" | "space") && !event.is_held;
+        let open = matches!(&self.task, Some(Dialog::New(form)) if form.menu.is_some());
+        let handled = match (stop, key) {
+            (Stop::Agent, _) if pressed => {
+                self.task_press_menu(Menu::Agent, true, cx);
+                true
+            }
+            (Stop::Base, _) if pressed => {
+                self.task_press_menu(Menu::Base, true, cx);
+                true
+            }
+            (Stop::Details, _) if pressed => {
+                self.task_toggle_details(window, cx);
+                true
+            }
+            (Stop::Agent | Stop::Base, "up" | "down") if open => {
+                self.task_cursor_by(if key == "down" { 1 } else { -1 }, cx);
+                true
+            }
+            (Stop::Place, "left" | "up") => {
+                self.task_set_copy(true, cx);
+                true
+            }
+            (Stop::Place, "right" | "down") => {
+                self.task_set_copy(false, cx);
+                true
+            }
+            _ => false,
+        };
+        if handled {
+            cx.stop_propagation();
+        }
+    }
+
+    /// Where the keyboard is on the card: the stop that has it, and Start when it is on something else that the card has (the button
+    /// is the library's, and its handle is not kept here).
+    fn task_stop_of(&self, form: &NewTask, window: &Window, cx: &gpui_kit::App) -> Option<Stop> {
+        if form.prompt.focus_handle(cx).is_focused(window) {
+            Some(Stop::Prompt)
+        } else if form.stops.agent.is_focused(window) {
+            Some(Stop::Agent)
+        } else if form.stops.place.is_focused(window) {
+            Some(Stop::Place)
+        } else if form.stops.details.is_focused(window) {
+            Some(Stop::Details)
+        } else if form.name.read(cx).focus.is_focused(window) {
+            Some(Stop::Name)
+        } else if form.stops.base.is_focused(window) {
+            Some(Stop::Base)
+        } else {
+            window.focused(cx).map(|_| Stop::Start)
         }
     }
 
@@ -706,7 +955,7 @@ impl Workspace {
         let base = form.bases.get(form.base).cloned();
         let cow_cfg = self.config.worktree_cow;
         form.making = Some("Making a worktree\u{2026}".to_string());
-        form.menu = None;
+        form.put_away_menu();
         form.step = Step::Git;
         form.stop = worktree::Stop::default();
         let stop = form.stop.clone();
@@ -1049,8 +1298,10 @@ impl Workspace {
                 let typed = form.name.read(cx).text().to_string();
                 // The card's own words, read from what the card draws: its title, its button, and the sentence under its row.
                 let (story_parts, _) = self.task_card_story(form, &prompt);
+                // Why the card offers no worktree, when it says so under its sentence.
+                let why = no_worktree_why(&form.project).map(|words| format!("    why no worktree: {words}\n")).unwrap_or_default();
                 format!(
-                    "task form: prompt {prompt:?}, name {:?}, agent {}, from {}, {}{}{}\n    title: New task, {}\n    button: {}\n    sentence: {}\n{}",
+                    "task form: prompt {prompt:?}, name {:?}, agent {}, from {}, {}{}{}\n    title: New task, {}\n    button: {}\n    sentence: {}\n{why}{}",
                     self.task_name_for(form, &prompt, &typed),
                     form.agent.and_then(|ix| form.agents.get(ix)).map_or("none", |agent| agent.name.as_str()),
                     form.bases.get(form.base).map_or("(not known yet)", String::as_str),
@@ -1082,6 +1333,11 @@ impl Workspace {
     /// has a button that says so.
     fn task_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match (&self.task, event.keystroke.key.as_str()) {
+            // A list that is open is put away first: the card stays, as it would for a menu.
+            (Some(Dialog::New(form)), "escape") if form.menu.is_some() => {
+                cx.stop_propagation();
+                self.task_close_menu(cx);
+            }
             (Some(_), "escape") => {
                 cx.stop_propagation();
                 self.cancel_task(window, cx);
@@ -1123,7 +1379,7 @@ impl Workspace {
                 .flex()
                 .justify_center()
                 .items_start()
-                .pt(px((f32::from(viewport.height) * 0.12).max(40.0)))
+                .pt(px(card_top(f32::from(viewport.height))))
                 .bg(theme.scrim)
                 .when_some(focus, |root, focus| root.track_focus(&focus))
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.task_key(event, window, cx)))
@@ -1520,5 +1776,107 @@ mod tests {
         assert_eq!(project_name(None, &repos, None, folder), "src", "no repository: the folder it was opened in");
         assert_eq!(project_name(None, &repos, Some(9), folder), "src", "a choice that is gone is not a name");
         assert_eq!(project_name(None, &[], None, Path::new("/")), "/");
+    }
+
+    #[test]
+    fn the_card_ends_inside_the_window_and_one_that_fits_is_left_alone() {
+        for height in [360.0, 400.0, 600.0, 836.0, 1400.0] {
+            assert!(card_top(height) + card_room(height) <= height, "at {height} the card ends inside the window");
+            assert!(card_room(height) >= CARD_LEAST);
+        }
+        // The smallest window: 12 per cent of 360 is 43.2 under the top, and the margin at the foot is 16.
+        assert!((card_room(360.0) - 300.8).abs() < 0.01, "{}", card_room(360.0));
+        // A window of an ordinary size has room for a card with everything open, so nothing is cut or scrolled there.
+        assert!(card_room(836.0) > 600.0);
+        assert_eq!(card_room(100.0), CARD_LEAST, "a window too small for it still keeps the head and a few lines");
+    }
+
+    #[test]
+    fn the_arrows_move_in_a_list_and_stop_at_its_ends() {
+        assert_eq!(moved(0, 1, 3), 1);
+        assert_eq!(moved(2, 1, 3), 2, "the last row stays the last");
+        assert_eq!(moved(0, -1, 3), 0, "the first row stays the first");
+        assert_eq!(moved(1, -1, 3), 0);
+        assert_eq!(moved(0, 1, 0), 0, "a list with no row has none to go to");
+        assert_eq!(moved(5, 1, 3), 2, "a place that is past the end is brought back to it");
+    }
+
+    #[test]
+    fn each_stop_of_the_keyboard_is_in_the_part_of_the_card_that_is_scrolled_to_for_it() {
+        let table = [
+            (Stop::Prompt, 0),
+            (Stop::Agent, 1),
+            (Stop::Place, 1),
+            (Stop::Details, 2),
+            (Stop::Name, 3),
+            (Stop::Base, 3),
+            (Stop::Start, 1),
+        ];
+        for (stop, part) in table {
+            assert_eq!(stop.part(), part, "{stop:?}");
+        }
+    }
+
+    fn project(unborn: bool, branches: &[&str]) -> worktree::Project {
+        worktree::Project {
+            top: PathBuf::from("/p"),
+            main: PathBuf::from("/p"),
+            branch: Some("main".to_string()),
+            branches: branches.iter().map(|branch| branch.to_string()).collect(),
+            carry: Vec::new(),
+            caches: Vec::new(),
+            include_folders: Vec::new(),
+            cow: None,
+            setup: None,
+            trouble: None,
+            unborn,
+        }
+    }
+
+    #[test]
+    fn a_project_with_no_commit_starts_in_this_folder_whatever_was_chosen_before() {
+        let with: Result<worktree::Project, String> = Ok(project(false, &["main"]));
+        let none: Result<worktree::Project, String> = Ok(project(true, &[]));
+        let not_git: Result<worktree::Project, String> = Err("not a repository".to_string());
+        assert!(copy_after_look(&with, None), "a project is for a worktree unless the person chose the folder");
+        assert!(!copy_after_look(&with, Some(false)), "the person's own choice stays");
+        assert!(copy_after_look(&with, Some(true)));
+        assert!(!copy_after_look(&not_git, None), "no repository: the folder itself");
+        assert!(!copy_after_look(&none, None), "no commit: the folder itself");
+        assert!(!copy_after_look(&none, Some(true)), "a form that was put away with a worktree chosen has none to have now");
+        assert_eq!(
+            no_worktree_why(&Some(none.clone())).as_deref(),
+            Some("This folder has no commits yet, so a worktree cannot be made."),
+            "the one line the card says"
+        );
+        assert_eq!(no_worktree_why(&Some(with)), None, "a project that can make one says nothing");
+        assert_eq!(no_worktree_why(&Some(not_git)), None, "a folder that is no repository has its own words");
+        assert_eq!(no_worktree_why(&None), None, "nothing is said before git has looked");
+    }
+
+    #[test]
+    fn a_branch_that_has_no_commit_is_not_offered_to_make_a_task_from() {
+        let mut one = project(false, &["main", "feature-x"]);
+        one.branch = Some("feature-x".to_string());
+        assert_eq!(bases_of(&one), ["feature-x", "main"], "the branch that is checked out comes first");
+        let mut begun = project(true, &["main"]);
+        begun.branch = Some("new".to_string());
+        assert_eq!(bases_of(&begun), ["main"], "a branch that was begun with nothing committed has nothing to start from");
+        assert!(bases_of(&project(true, &[])).is_empty());
+    }
+
+    #[test]
+    fn a_list_that_is_put_away_forgets_its_rows_and_never_its_button() {
+        // `forget_named` takes every name that begins with what it is given: the rows of a list go from a script's `controls`, and the
+        // button that opened it is still drawn there.
+        let table = [
+            (Menu::Agent, "task-agent", "task-agent-claude-code"),
+            (Menu::Project, "task-project", "task-repo-cursio"),
+            (Menu::Base, "task-base", "task-base-feature-x"),
+        ];
+        for (menu, button, row) in table {
+            assert!(row.starts_with(menu.rows()), "{row} is a row of the list that {button} opens");
+            assert!(!button.starts_with(menu.rows()), "{button} would go with the rows of its list");
+        }
     }
 }
