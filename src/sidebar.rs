@@ -127,6 +127,48 @@ pub fn split(total: f32, want: Want, open: bool, folded: bool) -> (f32, f32) {
     (tabs, total - tabs)
 }
 
+/// Whether the Sessions section draws the row under its head that holds the filter and the scope: the glyph of the head opened
+/// it, or something typed in the well is still narrowing the list. A row cannot be put away over a filter that is at work:
+/// nothing would then say why the list is short.
+pub fn filter_row_shown(opened: bool, typed: bool) -> bool {
+    opened || typed
+}
+
+/// What the search glyph of the head does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Glyph {
+    /// The row was away: it is opened and the keyboard goes to its well.
+    Open,
+    /// The row is open and the well is empty: it is put away.
+    Close,
+    /// The row is open and something is typed in the well: the keyboard goes back to it, and nothing typed is lost.
+    Focus,
+}
+
+/// What the glyph does, with `shown` (`filter_row_shown`) and whether something is typed in the well.
+pub fn glyph_does(shown: bool, typed: bool) -> Glyph {
+    match (shown, typed) {
+        (false, _) => Glyph::Open,
+        (true, false) => Glyph::Close,
+        (true, true) => Glyph::Focus,
+    }
+}
+
+/// What Esc does in the well of the section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Esc {
+    /// The keyboard goes back to the pane; the row stays, and so does what is typed in it.
+    Leave,
+    /// The well is empty: the row is put away.
+    Close,
+}
+
+/// What Esc does, with whether something is typed in the well: it never clears what was typed (the well's own clear button does
+/// that), and it puts the row away only when there is nothing in the well.
+pub fn esc_does(typed: bool) -> Esc {
+    if typed { Esc::Leave } else { Esc::Close }
+}
+
 /// The share of the column to keep when the divider is dragged to make the list of the tabs `tabs` tall in a column of `column`
 /// points: a share and not a height, so that a window that is made taller or shorter does not break what was chosen. It is held
 /// to what `split` would give, so that the divider is never drawn where the pointer is and the list is somewhere else.
@@ -904,6 +946,28 @@ mod tests {
                 assert!((got - held).abs() < 0.01, "{column}: dragged to {tabs}, the list is {got} and not {held}");
             }
         }
+    }
+
+    #[test]
+    fn the_row_of_the_filter_is_shown_when_it_was_opened_and_while_what_is_typed_in_it_narrows_the_list() {
+        assert!(!filter_row_shown(false, false));
+        assert!(filter_row_shown(true, false));
+        // A filter that is at work is not hidden: closed, the row would leave a short list and nothing to say why.
+        assert!(filter_row_shown(false, true));
+        assert!(filter_row_shown(true, true));
+    }
+
+    #[test]
+    fn the_glyph_opens_the_row_and_puts_it_away_only_when_nothing_typed_would_be_lost() {
+        assert_eq!(glyph_does(false, false), Glyph::Open);
+        assert_eq!(glyph_does(true, false), Glyph::Close);
+        assert_eq!(glyph_does(true, true), Glyph::Focus);
+    }
+
+    #[test]
+    fn esc_in_the_well_clears_nothing_and_puts_the_row_away_only_when_the_well_is_empty() {
+        assert_eq!(esc_does(false), Esc::Close);
+        assert_eq!(esc_does(true), Esc::Leave);
     }
 
     #[test]

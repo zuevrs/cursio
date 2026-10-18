@@ -1934,7 +1934,7 @@ impl Workspace {
             (list, items) = self.earlier_section(list, &root, rect, window, cx);
         }
         // The way to a new session is the plus in the head of the panel (`render_sessions`): the list has nothing under it.
-        let head = self.sessions_head(&items, window, cx);
+        let head = self.sessions_head(&items, in_sidebar, window, cx);
         let list = widgets::scrolling(list, &self.files.card.scroll_sessions);
         let mut column = div().flex_1().min_h_0().flex().flex_col().child(head).child(list);
         if let Some(foot) = self.usage_foot(rect, cx) {
