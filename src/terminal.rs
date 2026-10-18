@@ -29,6 +29,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+/// How a quiet carry-on note tells the person where to find another session: in the one search (`⌘⇧S`, `Command::GotoSessions`)
+/// or in the Sessions panel at the left of the window.
+pub(crate) const OPEN_SESSIONS_HINT: &str = "open Sessions in the search (\u{2318}\u{21e7}S) or in the Sessions panel";
+
 pub enum TerminalEvent {
     /// The title or the foreground program changed.
     Title,
@@ -624,7 +628,7 @@ impl Terminal {
             self.status = None;
             self.input(b"\x03");
             let note = format!(
-                "{agent_label} could not resume session {session} (the session is gone) \u{2014} open the Sessions panel (\u{2318}\u{21e7}S) to pick another session."
+                "{agent_label} could not resume session {session} (the session is gone) \u{2014} {OPEN_SESSIONS_HINT} to pick another session."
             );
             self.note_quiet_line(&note, cx);
             cx.emit(TerminalEvent::Chat);
@@ -1135,7 +1139,7 @@ impl Terminal {
                     && let Some((agent_label, session)) = self.carry_on_pending.take()
                 {
                     let note = format!(
-                        "{agent_label} could not resume session {session} (the session is gone) \u{2014} open the Sessions panel (\u{2318}\u{21e7}S) to pick another session."
+                        "{agent_label} could not resume session {session} (the session is gone) \u{2014} {OPEN_SESSIONS_HINT} to pick another session."
                     );
                     self.note_quiet_line(&note, cx);
                 }
@@ -1195,7 +1199,7 @@ impl Terminal {
                 self.status = None;
             }
             let note = format!(
-                "{agent_label} could not resume session {session} (the session is gone) \u{2014} open the Sessions panel (\u{2318}\u{21e7}S) to pick another session."
+                "{agent_label} could not resume session {session} (the session is gone) \u{2014} {OPEN_SESSIONS_HINT} to pick another session."
             );
             self.note_quiet_line(&note, cx);
         }

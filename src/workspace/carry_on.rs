@@ -39,7 +39,7 @@ pub(crate) enum WhatToDo {
         label: String,
     },
     /// The agent was running before the restart, but no session id was reported (e.g. `omp` or `pi` without a session hook).
-    /// Leave the pane a plain shell with a quiet selectable line offering the Sessions panel (`⌘⇧S`).
+    /// Leave the pane a plain shell with a quiet selectable line offering Sessions in the search (`⌘⇧S`) or in the Sessions panel.
     GuessOnly {
         label: String,
         note: String,
@@ -201,20 +201,23 @@ pub(crate) fn decide(
 }
 
 pub(crate) fn guess_only_note(label: &str) -> String {
+    let hint = crate::terminal::OPEN_SESSIONS_HINT;
     format!(
-        "{label} was running here before the restart (no session ID was reported) \u{2014} open the Sessions panel (\u{2318}\u{21e7}S) to pick a session."
+        "{label} was running here before the restart (no session ID was reported) \u{2014} {hint} to pick a session."
     )
 }
 
 pub(crate) fn missing_command_note(label: &str, binary: &str) -> String {
+    let hint = crate::terminal::OPEN_SESSIONS_HINT;
     format!(
-        "{label} could not be resumed (`{binary}` was not found on PATH) \u{2014} install `{binary}` or open the Sessions panel (\u{2318}\u{21e7}S)."
+        "{label} could not be resumed (`{binary}` was not found on PATH) \u{2014} install `{binary}` or {hint}."
     )
 }
 
 pub(crate) fn missing_session_note(label: &str, session: &str) -> String {
+    let hint = crate::terminal::OPEN_SESSIONS_HINT;
     format!(
-        "{label} could not resume session {session} (the session is gone) \u{2014} open the Sessions panel (\u{2318}\u{21e7}S) to pick another session."
+        "{label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session."
     )
 }
 
@@ -1030,5 +1033,37 @@ mod tests {
                 label: "Claude Code".to_string(),
             }
         );
+    }
+
+    #[test]
+    fn no_source_file_says_sessions_panel_has_cmd_shift_s_shortcut() {
+        let hint = crate::terminal::OPEN_SESSIONS_HINT;
+        assert_eq!(hint, "open Sessions in the search (\u{2318}\u{21e7}S) or in the Sessions panel");
+        assert!(guess_only_note("omp").contains(hint));
+        assert!(missing_command_note("Claude Code", "claude").contains(hint));
+        assert!(missing_session_note("Claude Code", "sess-1").contains(hint));
+
+        let forbidden_raw = concat!("Sessions panel (", "\u{2318}\u{21e7}S)");
+        let forbidden_escaped = concat!("Sessions panel (", "\\u{2318}\\u{21e7}S)");
+        let forbidden_ticked = concat!("Sessions panel (`", "\u{2318}\u{21e7}S`)");
+        let mut stack = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")];
+        while let Some(dir) = stack.pop() {
+            let entries = std::fs::read_dir(&dir).expect("read src dir");
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                    let text = std::fs::read_to_string(&path).expect("read rs file");
+                    assert!(
+                        !text.contains(forbidden_raw)
+                            && !text.contains(forbidden_escaped)
+                            && !text.contains(forbidden_ticked),
+                        "{} still claims the Sessions panel has the ⌘⇧S shortcut",
+                        path.display()
+                    );
+                }
+            }
+        }
     }
 }
