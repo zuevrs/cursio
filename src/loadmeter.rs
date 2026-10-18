@@ -371,6 +371,8 @@ fn clock_offset(at: i64) -> i64 {
         return 0;
     }
     let mut local: libc::tm = unsafe { std::mem::zeroed() };
+    // On musl `libc::time_t` is marked deprecated (its width is going to change); the cast is still the type `localtime_r` takes.
+    #[allow(deprecated)]
     let secs = at as libc::time_t;
     // SAFETY: `localtime_r` is thread-safe and writes into `local`.
     if unsafe { libc::localtime_r(&secs, &mut local) }.is_null() {
