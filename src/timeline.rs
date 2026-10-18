@@ -103,6 +103,8 @@ pub struct Run {
     pub said: Option<String>,
     /// True only when the start of the whole turn was told by the protocol (false for failed turns and split wait/work stretches).
     pub whole: bool,
+    /// When the run entered its current `state`.
+    pub state_since: Option<Instant>,
 }
 
 impl Run {
@@ -281,6 +283,7 @@ impl Timeline {
                                     title: wait_title,
                                     said: wait_said,
                                     whole: false,
+                                    state_since: Some(wait_at),
                                 });
                                 runs.push(Run {
                                     began: Some(fin_began),
@@ -289,6 +292,7 @@ impl Timeline {
                                     title: summary,
                                     said,
                                     whole: false,
+                                    state_since: Some(ended),
                                 });
                             } else {
                                 // The agent did not restart its clock after the answer (`[u]` in study 4.1):
@@ -300,6 +304,7 @@ impl Timeline {
                                     title: summary,
                                     said,
                                     whole: began.is_some(),
+                                    state_since: Some(ended),
                                 });
                             }
                         } else {
@@ -310,6 +315,7 @@ impl Timeline {
                                 title: summary,
                                 said,
                                 whole: began.is_some(),
+                                state_since: Some(ended),
                             });
                         }
                     }
@@ -322,6 +328,7 @@ impl Timeline {
                             title: summary,
                             said,
                             whole: false,
+                            state_since: Some(item.at),
                         });
                     }
                     FeedKind::Ended => {
@@ -346,6 +353,7 @@ impl Timeline {
                             title: wait_title,
                             said: wait_said,
                             whole: false,
+                            state_since: Some(wait_at),
                         });
                         runs.push(Run {
                             began: Some(run_began),
@@ -354,6 +362,7 @@ impl Timeline {
                             title: live_title,
                             said: None,
                             whole: false,
+                            state_since: Some(run_began),
                         });
                     } else {
                         runs.push(Run {
@@ -363,6 +372,7 @@ impl Timeline {
                             title: live_title,
                             said: None,
                             whole: true,
+                            state_since: Some(run_began),
                         });
                     }
                     Pill::Running
@@ -370,9 +380,9 @@ impl Timeline {
                 Pill::Needs => {
                     counts.asking += 1;
                     let wait_began = now.checked_sub(Duration::from_secs(seat.for_secs)).unwrap_or(now);
-                    let (title, said) = match pending_wait.take() {
-                        Some((_, wait_title, wait_said)) => (wait_title, wait_said),
-                        None => (live_title, None),
+                    let (state_since, title, said) = match pending_wait.take() {
+                        Some((wait_at, wait_title, wait_said)) => (Some(wait_at), wait_title, wait_said),
+                        None => (Some(wait_began), live_title, None),
                     };
                     runs.push(Run {
                         began: Some(wait_began),
@@ -381,6 +391,7 @@ impl Timeline {
                         title,
                         said,
                         whole: false,
+                        state_since,
                     });
                     Pill::Needs
                 }
@@ -1134,6 +1145,23 @@ mod tests {
                 "timeline link: Writer run 2 -> Reviewer run 1",
             ]
         );
+    }
+
+    #[test]
+    fn each_run_records_when_its_state_began() {
+        let now = base_time();
+        let sample = Timeline::sample(now);
+        let mins_ago = |m: u64| now.checked_sub(Duration::from_secs(m * 60));
+        // Researcher: done run ended 20m ago; running run began 11m ago.
+        assert_eq!(sample.lanes[0].runs[0].state_since, mins_ago(20));
+        assert_eq!(sample.lanes[0].runs[1].state_since, mins_ago(11));
+        // Writer: waiting stretch began 14m ago; done stretch ended 4m ago.
+        assert_eq!(sample.lanes[1].runs[0].state_since, mins_ago(14));
+        assert_eq!(sample.lanes[1].runs[1].state_since, mins_ago(4));
+        // Reviewer: waiting stretch began 2m ago.
+        assert_eq!(sample.lanes[2].runs[0].state_since, mins_ago(2));
+        // Ops: failed stretch happened 7m ago.
+        assert_eq!(sample.lanes[3].runs[0].state_since, mins_ago(7));
     }
 }
 

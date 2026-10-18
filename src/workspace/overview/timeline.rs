@@ -72,6 +72,8 @@ pub(super) struct State {
     drawn: RefCell<Vec<Vec<Drawn>>>,
     /// How many minutes the last frame's track held.
     window: Cell<u32>,
+    /// For each lane (`key`), the last state of its latest pill and the `(from, at)` of any state turn on it.
+    turns: RefCell<Vec<(data::Key, Pill, Pill, Instant)>>,
 }
 
 impl State {
@@ -84,16 +86,75 @@ impl State {
     fn pane_at(&self, (lane, pill): (usize, usize)) -> Option<Option<PaneId>> {
         self.drawn.borrow().get(lane)?.get(pill).map(|&(pane, _)| pane)
     }
+
+    /// For each lane and run of `lanes` at `raw_now`, the `(from, since_at)` of its state turn.
+    fn record_turns(&self, lanes: &[Lane], raw_now: Instant) -> Vec<Vec<(Pill, Instant)>> {
+        let mut stored = self.turns.borrow_mut();
+        let mut out = Vec::with_capacity(lanes.len());
+        for lane in lanes {
+            let mut lane_turns = Vec::with_capacity(lane.runs.len());
+            for (run_idx, run) in lane.runs.iter().enumerate() {
+                let is_last = run_idx + 1 == lane.runs.len();
+                let since_default = run.state_since.unwrap_or(raw_now);
+                let model_from = if run.state == Pill::Running
+                    && !run.whole
+                    && run_idx > 0
+                    && lane.runs[run_idx - 1].state == Pill::Needs
+                    && lane.runs[run_idx - 1].ended == run.began
+                {
+                    Pill::Needs
+                } else {
+                    run.state
+                };
+                if !is_last {
+                    lane_turns.push((model_from, since_default));
+                    continue;
+                }
+                if let Some(entry) = stored.iter_mut().find(|(key, _, _, _)| *key == lane.key) {
+                    if entry.1 != run.state {
+                        let from = entry.1;
+                        let span = turn_span(from, run.state);
+                        let at = run
+                            .state_since
+                            .filter(|&sc| raw_now.saturating_duration_since(sc) < span)
+                            .unwrap_or(raw_now);
+                        *entry = (lane.key.clone(), run.state, from, at);
+                    }
+                    lane_turns.push((entry.2, entry.3));
+                } else {
+                    let span = turn_span(model_from, run.state);
+                    let (from, at) = if model_from != run.state
+                        && run.state_since.is_some_and(|sc| raw_now.saturating_duration_since(sc) < span)
+                    {
+                        (model_from, since_default)
+                    } else {
+                        (run.state, since_default)
+                    };
+                    stored.push((lane.key.clone(), run.state, from, at));
+                    lane_turns.push((from, at));
+                }
+            }
+            out.push(lane_turns);
+        }
+        stored.retain(|(key, _, _, _)| lanes.iter().any(|lane| lane.key == *key));
+        out
+    }
 }
 
 /// What a frame tells each pill that it draws.
 struct Frame {
     /// The moment the frame was made for: every length and every "ago" is taken from it, never from the clock again.
     now: Instant,
+    /// The unrounded moment the frame was made at, for sub-second transitions.
+    raw_now: Instant,
+    /// Whether motion is wanted on this frame.
+    moves: bool,
     /// The lanes are a picture's story and not the agents of the window.
     story: bool,
     /// The pill the keys are on.
     keyed: Option<(usize, usize)>,
+    /// For each `(lane, run)`, the `(from, since_at)` of its state turn.
+    turns: Vec<Vec<(Pill, Instant)>>,
 }
 
 // ---- the plain functions ------------------------------------------------------------------------------------------------
@@ -150,6 +211,59 @@ fn look_of(pill: Pill) -> rail::Look {
         Pill::Done => rail::Look::Done,
         Pill::Failed => rail::Look::Error,
         Pill::Idle => rail::Look::Idle,
+    }
+}
+
+/// The `(fill, ink)` of a pill in `state` when settled.
+fn pill_colours(state: Pill, theme: &Theme) -> (Hsla, Hsla) {
+    let raised = design::fill(theme, Tone::Raised);
+    match state {
+        // Grey from the text's own colour, not from the tone of the dot: that one is dimmer where motion is wanted, and a pill is no
+        // lighter or darker for it.
+        Pill::Running => (mix(raised, theme.text, 0.14), theme.text),
+        Pill::Needs => (mix(raised, theme.waiting, 0.2), theme.warn),
+        Pill::Failed => (mix(raised, theme.danger, 0.16), theme.danger),
+        Pill::Done | Pill::Idle => (crate::theme::over(theme.chip, raised), theme.text_dim),
+    }
+}
+
+/// Where a pill's look stands while it turns from one state into another: `mix` from 0.0 (all `from`) to 1.0 (all `to`), with the
+/// blended `fill` and `ink`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Blend {
+    mix: f32,
+    fill: Hsla,
+    ink: Hsla,
+}
+
+/// How long a pill takes to turn from `from` into `to`: amber to working 300 ms (`Dur::SLOWER`), working to done 200 ms (`Dur::SLOW`),
+/// and anything to failed (or any other pair) at once.
+fn turn_span(from: Pill, to: Pill) -> Duration {
+    match (from, to) {
+        (Pill::Needs, Pill::Running) => widgets::Dur::SLOWER,
+        (Pill::Running, Pill::Done) => widgets::Dur::SLOW,
+        _ => widgets::Dur::AT_ONCE,
+    }
+}
+
+/// A pill's blended look `since` after its state changed from `from` to `to`: eased with `Curve::EASE_IN_OUT`, or at once when `moves` is
+/// false or the transition is immediate (such as anything to `Pill::Failed`).
+fn turn_of(from: Pill, to: Pill, since: Duration, moves: bool, theme: &Theme) -> Blend {
+    let span = if moves { turn_span(from, to) } else { widgets::Dur::AT_ONCE };
+    let (to_fill, to_ink) = pill_colours(to, theme);
+    if span.is_zero() || since >= span || from == to {
+        return Blend { mix: 1.0, fill: to_fill, ink: to_ink };
+    }
+    let (from_fill, from_ink) = pill_colours(from, theme);
+    if since.is_zero() {
+        return Blend { mix: 0.0, fill: from_fill, ink: from_ink };
+    }
+    let t = (since.as_secs_f32() / span.as_secs_f32()).clamp(0.0, 1.0);
+    let way = widgets::Curve::EASE_IN_OUT.at(t);
+    Blend {
+        mix: way,
+        fill: mix(from_fill, to_fill, way),
+        ink: mix(from_ink, to_ink, way),
     }
 }
 
@@ -459,6 +573,8 @@ impl Workspace {
         let compact = card_w < WIDE_FROM;
         let label_w = label_for(card_w);
         let window = data::window_for(card_w, label_w);
+        let raw_now = widgets::now();
+        let moves = widgets::moves();
         let (model, story) = self.timeline_model(agents, window);
         let track_room = (card_w - label_w - data::TRACK_GUTTER_PT).max(MIN_TRACK);
         let track_w = (window as f32 * data::PX_PER_MIN).min(track_room);
@@ -466,7 +582,8 @@ impl Workspace {
         let placed = model.layout(track_w, per_min);
         let track_x = PAD + label_w + GAP;
         let raised = design::fill(&theme, Tone::Raised);
-        let frame = Frame { now: model.now, story, keyed: overview.timeline.at.get() };
+        let turns = overview.timeline.record_turns(&model.lanes, raw_now);
+        let frame = Frame { now: model.now, raw_now, moves, story, keyed: overview.timeline.at.get(), turns };
 
         // Where each pill lies and which pane it takes the person to, for the keys.
         let mut drawn: Vec<Vec<Drawn>> = vec![Vec::new(); model.lanes.len()];
@@ -771,14 +888,14 @@ impl Workspace {
         let run: &Run = &lane.runs[place.run];
         let raised = design::fill(&theme, Tone::Raised);
         let tone = crate::rail_ui::tone(look_of(Pill::Running), &theme);
-        let (fill, ink) = match run.state {
-            // Grey from the text's own colour, not from the tone of the dot: that one is dimmer where motion is wanted, and a pill is no
-            // lighter or darker for it.
-            Pill::Running => (mix(raised, theme.text, 0.14), theme.text),
-            Pill::Needs => (mix(raised, theme.waiting, 0.2), theme.warn),
-            Pill::Failed => (mix(raised, theme.danger, 0.16), theme.danger),
-            Pill::Done | Pill::Idle => (crate::theme::over(theme.chip, raised), theme.text_dim),
-        };
+        let (from, since_at) = frame
+            .turns
+            .get(i)
+            .and_then(|lane_turns| lane_turns.get(place.run))
+            .copied()
+            .unwrap_or((run.state, frame.raw_now));
+        let blend = turn_of(from, run.state, frame.raw_now.saturating_duration_since(since_at), frame.moves, &theme);
+        let (fill, ink) = (blend.fill, blend.ink);
         // A pill of a pane that is not here is dim, and goes nowhere.
         let ink = if there { ink } else { theme.text_faint };
         let verbs = self.timeline_verbs(i, lane, place.run, run, frame.story);
@@ -1154,6 +1271,7 @@ mod tests {
                         title: "Draft migration".into(),
                         said: None,
                         whole: true,
+                        state_since: Some(ended),
                     }],
                 }],
                 links: Vec::new(),
@@ -1182,5 +1300,54 @@ mod tests {
         assert_ne!(place_at(base, true), place_at(at_14, true));
         assert_ne!(place_at(at_14, true), place_at(at_16, true));
         assert_ne!(place_at(base, true), place_at(at_16, true));
+    }
+
+    #[test]
+    fn a_pill_turns_between_states_on_its_tempo_and_at_once_when_failed_or_still() {
+        let theme = Theme::new(Appearance::Dark);
+        let (needs_fill, needs_ink) = pill_colours(Pill::Needs, &theme);
+        let (run_fill, run_ink) = pill_colours(Pill::Running, &theme);
+        let (done_fill, done_ink) = pill_colours(Pill::Done, &theme);
+        let (fail_fill, fail_ink) = pill_colours(Pill::Failed, &theme);
+
+        // Amber to working: 300 ms (`Dur::SLOWER`) with `Curve::EASE_IN_OUT`.
+        let at_0 = turn_of(Pill::Needs, Pill::Running, Duration::ZERO, true, &theme);
+        assert_eq!(at_0, Blend { mix: 0.0, fill: needs_fill, ink: needs_ink });
+        let at_half = turn_of(Pill::Needs, Pill::Running, Duration::from_millis(150), true, &theme);
+        assert!((at_half.mix - 0.5).abs() < 0.01, "halfway at 150 ms: {}", at_half.mix);
+        assert_ne!(at_half.fill, needs_fill);
+        assert_ne!(at_half.fill, run_fill);
+        assert_ne!(at_half.ink, needs_ink);
+        assert_ne!(at_half.ink, run_ink);
+        let at_end = turn_of(Pill::Needs, Pill::Running, widgets::Dur::SLOWER, true, &theme);
+        assert_eq!(at_end, Blend { mix: 1.0, fill: run_fill, ink: run_ink });
+
+        // Working to done: 200 ms (`Dur::SLOW`) with `Curve::EASE_IN_OUT`.
+        let done_0 = turn_of(Pill::Running, Pill::Done, Duration::ZERO, true, &theme);
+        assert_eq!(done_0, Blend { mix: 0.0, fill: run_fill, ink: run_ink });
+        let done_half = turn_of(Pill::Running, Pill::Done, Duration::from_millis(100), true, &theme);
+        assert!((done_half.mix - 0.5).abs() < 0.01, "halfway at 100 ms: {}", done_half.mix);
+        assert_ne!(done_half.fill, run_fill);
+        assert_ne!(done_half.fill, done_fill);
+        let done_end = turn_of(Pill::Running, Pill::Done, widgets::Dur::SLOW, true, &theme);
+        assert_eq!(done_end, Blend { mix: 1.0, fill: done_fill, ink: done_ink });
+
+        // Anything to failed is at once, even at 0 ms with `moves` true.
+        for from in [Pill::Running, Pill::Needs, Pill::Done, Pill::Idle] {
+            assert_eq!(
+                turn_of(from, Pill::Failed, Duration::ZERO, true, &theme),
+                Blend { mix: 1.0, fill: fail_fill, ink: fail_ink },
+            );
+        }
+
+        // With `moves` false, every transition gives the end state at 0 ms.
+        assert_eq!(
+            turn_of(Pill::Needs, Pill::Running, Duration::ZERO, false, &theme),
+            Blend { mix: 1.0, fill: run_fill, ink: run_ink },
+        );
+        assert_eq!(
+            turn_of(Pill::Running, Pill::Done, Duration::ZERO, false, &theme),
+            Blend { mix: 1.0, fill: done_fill, ink: done_ink },
+        );
     }
 }
