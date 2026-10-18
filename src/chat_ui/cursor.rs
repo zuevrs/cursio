@@ -893,7 +893,7 @@ fn tools_menu(
                         .flex()
                         .items_center()
                         .gap(px(S2))
-                        .child(glyph(assets::WRENCH, 11.0, dim(theme)))
+                        .child(glyph(assets::WRENCH, crate::controls::ICON_SMALL, dim(theme)))
                         .child(
                             div()
                                 .min_w_0()
@@ -1392,7 +1392,7 @@ impl ChatView {
                             .bg(theme.chip)
                             .text_size(px(META))
                             .text_color(ink)
-                            .child(glyph(assets::SERVER, 11.0, ink))
+                            .child(glyph(assets::SERVER, crate::controls::ICON_SMALL, ink))
                             .child(div().min_w_0().truncate().child(SharedString::from(name)))
                             .child(div().w(px(6.0)).h(px(6.0)).rounded(px(3.0)).bg(dot_color).flex_none()),
                         || "chat-footer-env".to_string(),
@@ -1416,7 +1416,7 @@ impl ChatView {
                                 .flex()
                                 .items_center()
                                 .gap(px(S1))
-                                .child(glyph(assets::WRENCH, 11.0, dim))
+                                .child(glyph(assets::WRENCH, crate::controls::ICON_SMALL, dim))
                                 .child("Tools"),
                         );
                     let menu = tools_menu(mcp_servers.clone(), theme);

@@ -152,7 +152,7 @@ fn field_item(field: &Entity<Field>, theme: Theme) -> PopupMenuItem {
             .rounded(px(FIELD_ROUND))
             .bg(theme.sunken)
             .edged(design::edge_on(&theme, theme.sunken))
-            .child(glyph(assets::SEARCH, 13.0, theme.text_faint))
+            .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))
             .child(div().flex_1().min_w_0().child(field.clone()));
         named(well, || "chat-model-search".to_string())
     })

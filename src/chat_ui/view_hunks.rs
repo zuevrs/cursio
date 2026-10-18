@@ -74,7 +74,7 @@ impl ChatView {
             let (ink, fill, hover) = mode_chip_look(tone, theme);
             let mut parts = Vec::new();
             match mode_lead(&setting.current, setting.current_name()) {
-                ModeLead::Shield => parts.push(glyph(SHIELD, 13.0, ink).into_any_element()),
+                ModeLead::Shield => parts.push(glyph(SHIELD, crate::controls::ICON_SMALL, ink).into_any_element()),
                 ModeLead::Mark => parts.push(chip_mark(&setting.id, theme).into_any_element()),
                 ModeLead::Nothing => {}
             }

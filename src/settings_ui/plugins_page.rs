@@ -468,7 +468,7 @@ impl SettingsView {
                         }),
                 )
                 .when(has_settings, |head| {
-                    head.child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, 14.0, theme.text_faint))
+                    head.child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, crate::controls::ICON, theme.text_faint))
                 }),
             {
                 let name = format!("plugin-card-{id}");

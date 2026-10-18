@@ -1514,7 +1514,7 @@ impl Workspace {
             .bg(theme.overlay)
             .border_1()
             .border_color(color.opacity(0.6))
-            .child(glyph(assets::ALERT, 14.0, color))
+            .child(glyph(assets::ALERT, crate::controls::ICON, color))
             .child(
                 div()
                     .flex_1()

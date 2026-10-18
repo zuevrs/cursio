@@ -1080,7 +1080,7 @@ impl TerminalView {
                     }),
                 )
                 .child(
-                    div().size(px(14.0)).flex_none().flex().items_center().justify_center().when(candidate.dir, |icon| {
+                    div().size(px(crate::controls::ICON)).flex_none().flex().items_center().justify_center().when(candidate.dir, |icon| {
                         icon.child(crate::workspace::glyph("icons/folder.svg", crate::controls::ICON, theme.text_dim))
                     }),
                 )

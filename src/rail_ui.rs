@@ -299,7 +299,7 @@ fn rail_tile(agent: &Agent, size: f32, status: Option<crate::mark::Status>, them
         widgets::brand_ink(brand, well, theme.text)
     };
     let face = match agent.logo().filter(|_| agent.gone.is_none()) {
-        Some(path) => glyph(path, size * 0.6, ink).into_any_element(),
+        Some(path) => glyph(path, crate::controls::in_tile(size), ink).into_any_element(),
         None => SharedString::from(agent.monogram()).into_any_element(),
     };
     div()
@@ -1585,7 +1585,7 @@ fn tool(id: &'static str, icon: &'static str, color: Hsla, theme: Theme) -> Stat
         .cursor_pointer()
         .hover_tone(&theme, Tone::Sunken)
         .pressed_tone(&theme, Tone::Sunken)
-        .child(glyph(icon, 14.0, color))
+        .child(glyph(icon, crate::controls::ICON, color))
 }
 
 /// The well of the card's own shape that an answer in flight is told in, in place of the one the reply is written in: it is as tall,
@@ -1680,7 +1680,7 @@ impl CardView {
                         });
                         cx.notify();
                     }))
-                    .child(glyph(assets::PIN, 13.0, if pinned { theme.text } else { theme.text_dim })),
+                    .child(glyph(assets::PIN, crate::controls::ICON, if pinned { theme.text } else { theme.text_dim })),
                 || "rail-card-pin".into(),
             )
         };
@@ -1724,7 +1724,7 @@ impl CardView {
                                 .text_color(theme.warn)
                                 .child("Muted")
                         } else {
-                            this.w(px(24.0)).child(glyph(BELL, 13.0, theme.text_dim))
+                            this.w(px(24.0)).child(glyph(BELL, crate::controls::ICON, theme.text_dim))
                         }
                     }),
                 || "rail-card-mute".into(),
@@ -2004,7 +2004,7 @@ impl CardView {
                                 .bg(if has_text { design::primary(&theme).fill } else { design::selected(&theme, Tone::Sunken) })
                                 .when(has_text, |this| this.cursor_pointer())
                                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
-                                .child(glyph(assets::SEND, 14.0, if has_text { design::primary(&theme).ink } else { theme.text_faint })),
+                                .child(glyph(assets::SEND, crate::controls::ICON, if has_text { design::primary(&theme).ink } else { theme.text_faint })),
                             || "rail-send".into(),
                         ),
                     ),

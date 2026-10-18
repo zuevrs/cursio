@@ -254,7 +254,7 @@ fn button(id: &'static str, icon: &'static str, theme: Theme) -> Stateful<gpui_k
         .rounded_full()
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
-        .child(svg().path(icon).size(px(13.0)).flex_none().text_color(theme.text_dim))
+        .child(svg().path(icon).size(px(crate::controls::ICON)).flex_none().text_color(theme.text_dim))
 }
 
 impl Render for FindBar {
@@ -292,7 +292,7 @@ impl Render for FindBar {
             .child(
                 svg()
                     .path(assets::SEARCH)
-                    .size(px(15.0))
+                    .size(px(crate::controls::ICON))
                     .flex_none()
                     .text_color(theme.text_faint),
             )

@@ -231,13 +231,6 @@ mod tests {
         ("view.rs", include_str!("view.rs")),
     ];
 
-    /// The icons that are drawn at a size of their own, and why: one that is not a control's picture but a picture on its own.
-    const OWN_SIZE: [(&str, &str, &str); 1] = [(
-        "workspace/card/preview.rs",
-        "glyph(icon, 30.0",
-        "the large picture over the words of a file that cannot be shown: it is the page's, and no button's",
-    )];
-
     /// The calls of `glyph(` in `source` whose size, the second argument, is a number written out: the line, and the call as far
     /// as the size.
     fn icons_of_a_number(source: &str) -> Vec<(usize, String)> {
@@ -282,18 +275,13 @@ mod tests {
             calls,
             ["2: glyph(assets::A, 9.0", "5: glyph(if open { assets::C } else { assets::D }, 12.0", "6: glyph(assets::E, 14.0"]
         );
-        // None of the files has one, but the ones that are said to, and each of those is still there.
+        // None of the files has one: a picture over its words (the page of a file that cannot be shown) is `ICON_LARGE`.
         let mut left = Vec::new();
-        let mut used = [false; OWN_SIZE.len()];
         for (file, source) in DRAWN_AFTER {
             for (line, call) in icons_of_a_number(source) {
-                match OWN_SIZE.iter().position(|(name, allowed, _)| *name == file && call.starts_with(allowed)) {
-                    Some(ix) => used[ix] = true,
-                    None => left.push(format!("src/{file}:{line}: {call}")),
-                }
+                left.push(format!("src/{file}:{line}: {call}"));
             }
         }
         assert!(left.is_empty(), "an icon has a size of `controls` (ICON_SMALL, ICON, ICON_LARGE), not a number: {left:#?}");
-        assert!(used.iter().all(|&used| used), "a reason that is no longer needed: {OWN_SIZE:?}");
     }
 }

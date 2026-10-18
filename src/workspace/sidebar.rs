@@ -25,7 +25,7 @@ const NO_ROWS: f32 = 64.0;
 /// How often the ages are painted again while the window is in front.
 const AGES_EVERY: Duration = Duration::from_secs(60);
 /// The size of the branch that a tab has before its title when another pane began it.
-const KID_GLYPH: f32 = 11.0;
+const KID_GLYPH: f32 = crate::controls::ICON_SMALL;
 /// How much higher the second square stands behind the mark of a tab with more than one program, and how far it is drawn in from the
 /// sides of the mark: its top edge is what shows.
 const STACK_RISE: f32 = 3.0;
@@ -636,7 +636,7 @@ impl Workspace {
         };
         // The pin, where it can be seen without resting on the row.
         let pin = row.pinned.then(|| {
-            probe::named(div().flex_none().child(glyph(assets::PIN, 11.0, theme.text_faint)), move || format!("side-pin-{ix}"))
+            probe::named(div().flex_none().child(glyph(assets::PIN, crate::controls::ICON_SMALL, theme.text_faint)), move || format!("side-pin-{ix}"))
         });
         // A tab that another pane began (an agent started it) has a branch before its title, and says whose it is when it is rested on.
         let kid = row.started_by.clone().filter(|_| !renaming).map(|who| {
@@ -645,7 +645,7 @@ impl Workspace {
                     .id(("side-kid", id))
                     .flex_none()
                     .tooltip(widgets::tip_of(format!("Started by {who}"), None, theme))
-                    .child(glyph(assets::GIT_BRANCH, KID_GLYPH, theme.text_faint)),
+                    .child(glyph(assets::GIT_BRANCH, crate::controls::ICON_SMALL, theme.text_faint)),
                 move || format!("side-kid-{ix}"),
             )
         });

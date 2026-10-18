@@ -1013,7 +1013,7 @@ impl Sheet {
             .justify_center()
             .children(match change {
                 Change::Saving(_) => Some(named(
-                    div().child(widgets::spinner(controls::ICON - 2.0, theme.text_faint, ("omp-saving", at))),
+                    div().child(widgets::spinner(controls::ICON_SMALL, theme.text_faint, ("omp-saving", at))),
                     {
                         let key = key.clone();
                         move || format!("omp-saving-{key}")

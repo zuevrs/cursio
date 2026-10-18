@@ -619,7 +619,7 @@ fn choices(theme: &Theme) -> Div {
     let field = |state: FieldState, picture: &'static str, text: &'static str, placeholder: bool| {
         controls::field_well(theme, state)
             .w(px(220.0))
-            .child(glyph(picture, 14.0, theme.text_faint))
+            .child(glyph(picture, crate::controls::ICON, theme.text_faint))
             .child(div().text_color(if placeholder { theme.text_faint } else { theme.text }).child(text))
             .when(state == FieldState::Focused, |well| well.child(div().w(px(1.0)).h(px(14.0)).bg(theme.text)))
     };

@@ -241,15 +241,16 @@ impl Render for ChatView {
                 }
             };
             let colours = colours_of(lit, stopping);
-            let (id, other, icon, target) = if stopping {
-                ("chat-stop", "chat-send", assets::SQUARE, STOP_TARGET)
-            } else {
-                ("chat-send", "chat-stop", assets::SEND, SEND)
-            };
+            let (id, other, target) = if stopping { ("chat-stop", "chat-send", STOP_TARGET) } else { ("chat-send", "chat-stop", SEND) };
             forget_named(other);
             forget_named("chat-stop-spinner");
-            // Stop is a 24 pt target with a quiet filled square (no second spinner on the button: the transcript edge has the working indicator).
-            let icon_size = if stopping { 9.0 } else { 14.0 };
+            // Stop is a 24 pt target with a quiet filled square of 10 pt (no second spinner on the button: the transcript edge has the working
+            // indicator); Send is the arrow at the size of a button's picture.
+            let picture = if stopping {
+                glyph(assets::SQUARE, crate::controls::ICON_LARGE, colours.text)
+            } else {
+                glyph(assets::SEND, crate::controls::ICON, colours.text)
+            };
             let button = div()
                 .id(id)
                 .relative()
@@ -267,7 +268,7 @@ impl Render for ChatView {
                     window.prevent_default();
                     gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
                 })
-                .child(glyph(icon, icon_size, colours.text));
+                .child(picture);
             let button = if stopping {
                 button
                     .tooltip(widgets::tip("Stop", None, Some("Esc".to_string()), theme))

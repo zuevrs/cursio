@@ -924,7 +924,7 @@ impl Workspace {
                 .items_center()
                 .justify_center()
                 .gap(px(8.0))
-                .child(glyph(icon, 30.0, theme.text_faint))
+                .child(glyph(icon, crate::controls::ICON_LARGE, theme.text_faint))
                 .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(title)))
                 .child(div().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(line)))
                 .into_any_element()

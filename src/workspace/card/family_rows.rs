@@ -8,7 +8,7 @@ use super::*;
 
 /// How far in from the edge of the list a pane that another one began stands, and how large the branch is that marks it.
 const INDENT: f32 = 10.0;
-const BRANCH: f32 = 11.0;
+const BRANCH: f32 = crate::controls::ICON_SMALL;
 
 /// How a line of the Running list stands in its family.
 pub(super) enum Role {
@@ -266,7 +266,7 @@ impl Workspace {
                 .line_height(px(13.0))
                 .text_color(ink)
                 .tooltip(widgets::tip_with(words.clone(), hint.to_string(), theme))
-                .child(glyph(if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, 10.0, ink))
+                .child(glyph(if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, crate::controls::ICON_SMALL, ink))
                 .child(div().min_w_0().truncate().child(SharedString::from(words)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
@@ -289,7 +289,7 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .child(glyph(assets::GIT_BRANCH, BRANCH, theme.text_faint))
+            .child(glyph(assets::GIT_BRANCH, crate::controls::ICON_SMALL, theme.text_faint))
             .into_any_element()
     }
 

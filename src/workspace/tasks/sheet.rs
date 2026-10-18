@@ -384,7 +384,7 @@ impl Workspace {
                     .text_size(px(12.5))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(primary.ink)
-                    .child(widgets::spinner(14.0, primary.ink, "task-spinner"))
+                    .child(widgets::spinner(controls::ICON_SMALL, primary.ink, "task-spinner"))
                     .child(MAKING),
                 || "task-making".to_string(),
             );

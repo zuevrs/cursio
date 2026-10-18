@@ -403,7 +403,7 @@ impl ChatView {
                     })
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.offer_accept(Some(at), window, cx)))
                     // What kind of thing it is, as the pill of a mention shows it.
-                    .child(div().flex_none().child(glyph(offer_icon(offer), 14.0, dim(theme))))
+                    .child(div().flex_none().child(glyph(offer_icon(offer), crate::controls::ICON, dim(theme))))
                     .child(
                         div()
                             .flex_none()

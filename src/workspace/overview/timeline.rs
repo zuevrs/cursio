@@ -54,7 +54,7 @@ const DASH: f32 = 3.0;
 /// What a pill shows: the room at each end, between its parts, a glyph, and how much a word needs to be drawn at all.
 const PILL_PAD: f32 = 8.0;
 const PILL_GAP: f32 = 6.0;
-const GLYPH: f32 = 12.0;
+const GLYPH: f32 = crate::controls::ICON_SMALL;
 const DOT: f32 = 7.0;
 const TEXT_ROOM: f32 = 14.0;
 /// The inline "Answer" button on a pill that asks, and the least width a live asking pill is drawn at so the button fits.
