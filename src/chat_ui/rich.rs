@@ -1047,24 +1047,27 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
             .child(label);
         named(button, move || probe.to_string()).into_any_element()
     };
+    // What the goal is matters more than what is spent of it, and nothing is ever cut to a piece that reads as something else (a budget
+    // of `12` for `12.4k / 50k`): where the pane has no room for the whole of the budget it goes under the objective with the ways, and
+    // the line has two rows. The objective keeps a few words on the first row (`min_w`), and the ways stay together at the right.
     let line = div()
         .w_full()
         .min_w_0()
         .px(px(S3))
         .py(px(S1 + 2.0))
         .flex()
+        .flex_wrap()
         .items_center()
-        .gap(px(S2))
+        .gap_x(px(S2))
+        .gap_y(px(S1))
         .text_size(px(META))
         .child(glyph(assets::ZAP, 12.0, mark))
         .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(head).child(SharedString::from(words.head.clone())))
-        // What the goal is matters more than what is spent of it: where the pane is narrow the budget gives way first and the objective keeps
-        // a few words (the room is the whole line less the head and the ways, which do not shrink).
         .child(div().flex_1().min_w(px(110.0)).truncate().text_color(dim).child(SharedString::from(words.objective.clone())))
         .when_some(words.budget.clone(), |this, budget| {
-            this.child(div().flex_shrink(1.0).min_w_0().overflow_hidden().whitespace_nowrap().font_family(mono.clone()).text_color(theme.text_faint).child(SharedString::from(budget)))
+            this.child(div().flex_none().whitespace_nowrap().font_family(mono.clone()).text_color(theme.text_faint).child(SharedString::from(budget)))
         })
-        .children(words.ways.iter().map(|way| button(*way)));
+        .child(div().flex().flex_none().items_center().gap(px(S1)).ml_auto().children(words.ways.iter().map(|way| button(*way))));
     named(line, || "chat-goal-line".to_string()).into_any_element()
 }
 
