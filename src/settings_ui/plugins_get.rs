@@ -31,13 +31,15 @@ impl SettingsView {
         if self.plugins.install_field.is_none() {
             let field = cx.new(|cx| {
                 Field::new(
-                    "Git URL, owner/repo, folder, or catalog name",
+                    "Git URL, owner/repo, folder, or catalogue name",
                     theme,
                     13.0,
                     window,
                     cx,
                 )
             });
+            // Install is dim while the field is empty, so the page must be drawn again when the words appear and when they go.
+            cx.subscribe(&field, |_, _, _: &FieldEvent, cx| cx.notify()).detach();
             self.plugins.install_field = Some(field);
         }
         if self.plugins.clear_install_field {
@@ -290,6 +292,8 @@ impl SettingsView {
             div().flex_1().into_any_element()
         };
 
+        // Nothing to install from: the button is dim and does not take a click, and not a press that does nothing and says nothing.
+        let nothing_typed = self.plugins.install_field.as_ref().is_none_or(|field| field.read(cx).text().trim().is_empty());
         let install_btn = named(
             widgets::button(
                 "plugins-install-btn",
@@ -297,7 +301,7 @@ impl SettingsView {
                 Kind::Primary,
                 theme,
             )
-            .disabled(busy_install)
+            .disabled(busy_install || nothing_typed)
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.trigger_install_from_field(cx);
             })),
