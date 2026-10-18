@@ -4887,6 +4887,39 @@ fn the_plan_is_over_the_field_only_while_its_card_is_out_of_sight_and_is_gone_wh
     .unwrap();
 }
 
+#[gpui_kit::test]
+fn the_line_that_ends_a_stopped_turn_is_in_sight_at_the_end_of_the_thread_and_not_when_the_thread_is_scrolled_away_from_it(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::User { text: "slow".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "A line of the answer, which goes on a little.\n\n".repeat(40), fresh: true },
+        Event::ToolBegan { id: "t1".into(), title: "Think hard".into(), kind: "think".into(), parent: None, agent: None, args: None },
+        Event::Done { how: How::Stopped, words: "Stopped".into(), secs: 1 },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    let footer = cx.update(|cx| view.read(cx).terminal.read(cx).chat().unwrap().items.iter().rposition(|item| matches!(item, Item::Footer { .. })).unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        // At the end of the thread the line that says `Stopped` is on screen, so the head of the pane does not say it too.
+        let boxes = drawn_at(window, cx, 860.0);
+        assert!(boxes.contains_key(&format!("chat-stopped-line-{footer}")), "the line of the stop is drawn: {:?}", names_with(&boxes, "chat-stopped"));
+        assert!(view.read(cx).end_in_sight(cx), "the line is in sight at the end of the thread");
+        // Scrolled to the start of the thread the line is far away, and the head says the word for it.
+        view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(0, cx)));
+        let boxes = drawn_at(window, cx, 860.0);
+        assert!(!boxes.contains_key(&format!("chat-stopped-line-{footer}")), "the line is not drawn: it is far below");
+        assert!(!view.read(cx).end_in_sight(cx), "the line is out of sight when the thread is scrolled away from it");
+        // A turn that ended well has no line to wait for: whatever is in sight, the head has no word of the stop to leave to it.
+        let next = [
+            Event::User { text: "again".into(), queued: false, files: Vec::new() },
+            Event::Said { text: "Done.".into(), fresh: true },
+            Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+        ];
+        terminal.update(cx, |terminal, cx| terminal.hears(&next, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        assert!(view.read(cx).end_in_sight(cx), "the last turn was not stopped");
+    })
+    .unwrap();
+}
+
 /// Types an `@` in the field, which opens the list of what can be named, draws the window at this width, lets `then` look at the boxes,
 /// and puts the field back as it was.
 fn with_the_offers_open(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, width: f32, then: impl FnOnce(&Boxes)) {

@@ -171,10 +171,13 @@ fn ended_badly(log: &crate::chat::ChatLog) -> Option<crate::chat::How> {
 /// How the header of a chat takes the word of its agent when the last turn of the chat did not end well. The feed under the header says
 /// how, in its own words (the error of the turn, the line that says `Stopped`), so the header keeps the chip and no line: the line would
 /// say the same words twice. An agent that is done and was stopped is `stopped`, a word of the header's own (the agent says only that it is
-/// done). A failure that the feed has no turn for keeps its line, which is all that tells it. Returns the word, and whether the line is kept.
-fn ended_says(said: Option<&str>, ended: Option<crate::chat::How>) -> (Option<&str>, bool) {
+/// done), and only while the line of the feed that says it is out of sight (`line_in_sight`): where it can be read, `Stopped` is said once,
+/// there, and the header has neither the chip nor the agent's own words for it. A failure that the feed has no turn for keeps its line,
+/// which is all that tells it. Returns the word, and whether the line is kept.
+fn ended_says(said: Option<&str>, ended: Option<crate::chat::How>, line_in_sight: bool) -> (Option<&str>, bool) {
     use crate::chat::How;
     match (said, ended) {
+        (Some("done"), Some(How::Stopped)) if line_in_sight => (Some("done"), false),
         (Some("done"), Some(How::Stopped)) => (Some("stopped"), false),
         (Some("failed"), Some(How::Failed)) => (Some("failed"), false),
         (said, _) => (said, true),
@@ -532,7 +535,8 @@ impl Workspace {
         }
         .filter(|_| exited.is_none() && !lost && !asking);
         let ended = if shows_chat { pane.terminal.read(cx).chat().and_then(ended_badly) } else { None };
-        let (said, keeps_line) = ended_says(said, ended);
+        let line_in_sight = pane.chat.as_ref().is_none_or(|chat| chat.read(cx).end_in_sight(cx));
+        let (said, keeps_line) = ended_says(said, ended, line_in_sight);
         let chip = self.pane_says(id, said.map(state_of_word), cx, |view| view.chip());
         let branch = pane.project.as_ref().and_then(|project| project.branch.clone()).filter(|_| exited.is_none() && !lost);
         let sentence = status
@@ -851,7 +855,8 @@ impl Workspace {
         let said = said.filter(|_| !asking);
         // A chat whose last turn did not end well says so in its chip and has no line: the feed under the header has the words.
         let ended = if shows_chat { pane.terminal.read(cx).chat().and_then(ended_badly) } else { None };
-        let (word, keeps_line) = ended_says(said.map(|(word, _)| word), ended);
+        let line_in_sight = pane.chat.as_ref().is_none_or(|chat| chat.read(cx).end_in_sight(cx));
+        let (word, keeps_line) = ended_says(said.map(|(word, _)| word), ended, line_in_sight);
         let said = match word {
             Some("stopped") => Some(("stopped", theme.text_dim)),
             _ => said,
@@ -1906,14 +1911,27 @@ mod tests {
         let again = told_log(vec![user("go", false), Event::Started, done(How::Stopped), user("again", false), Event::Started]);
         assert_eq!(ended_badly(&again), None);
         // The word and the line of the header, for each way the agent stands and the turn ended.
-        assert_eq!(ended_says(Some("done"), Some(How::Stopped)), (Some("stopped"), false), "the agent is done, and it was stopped");
-        assert_eq!(ended_says(Some("failed"), Some(How::Failed)), (Some("failed"), false));
-        assert_eq!(ended_says(Some("failed"), None), (Some("failed"), true), "a failure that the feed has no turn for keeps the line that tells it");
-        assert_eq!(ended_says(Some("done"), None), (Some("done"), true));
-        assert_eq!(ended_says(Some("done"), Some(How::Fine)), (Some("done"), true));
-        assert_eq!(ended_says(Some("working"), Some(How::Stopped)), (Some("working"), true));
-        assert_eq!(ended_says(Some("waiting"), Some(How::Failed)), (Some("waiting"), true));
-        assert_eq!(ended_says(None, Some(How::Stopped)), (None, true));
+        assert_eq!(ended_says(Some("done"), Some(How::Stopped), false), (Some("stopped"), false), "the agent is done, it was stopped, and the line that says so is out of sight");
+        assert_eq!(
+            ended_says(Some("done"), Some(How::Stopped), true),
+            (Some("done"), false),
+            "the line that says Stopped is in sight: the head neither has the chip nor says it in the agent's words"
+        );
+        for in_sight in [false, true] {
+            assert_eq!(ended_says(Some("failed"), Some(How::Failed), in_sight), (Some("failed"), false));
+            assert_eq!(ended_says(Some("failed"), None, in_sight), (Some("failed"), true), "a failure that the feed has no turn for keeps the line that tells it");
+            assert_eq!(ended_says(Some("done"), None, in_sight), (Some("done"), true));
+            assert_eq!(ended_says(Some("done"), Some(How::Fine), in_sight), (Some("done"), true));
+            assert_eq!(ended_says(Some("working"), Some(How::Stopped), in_sight), (Some("working"), true));
+            assert_eq!(ended_says(Some("waiting"), Some(How::Failed), in_sight), (Some("waiting"), true));
+            assert_eq!(ended_says(None, Some(How::Stopped), in_sight), (None, true));
+        }
+        // The chip that follows from it: a stop whose line is in sight has none, and one whose line is out of sight has the word.
+        let chip_of = |in_sight: bool| {
+            let (word, _) = ended_says(Some("done"), Some(How::Stopped), in_sight);
+            state_chip(word, "Done", false, false).and_then(|chip| chip.text)
+        };
+        assert_eq!((chip_of(true), chip_of(false)), (None, Some("Stopped".to_string())));
         // The chip: the one word, as quiet as a pane that is done for a stop, and in the colour of a failure for one. A pane that is done has none.
         assert_eq!(state_of_word("stopped"), AgentState::Done);
         assert_eq!(state_chip(Some("stopped"), "Done", false, false), Some(StateChip { stand: Some(Stand::Stopped), text: Some("Stopped".into()) }));

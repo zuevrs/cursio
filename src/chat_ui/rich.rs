@@ -194,13 +194,13 @@ fn first(words: &str) -> (String, bool) {
 /// A tool that took less than this has no time on its row: under a second is not worth its words.
 const FAST: Duration = Duration::from_secs(1);
 
-/// What a row says of how long its tool took: `Stopped` for one that was stopped; nothing for one at work (its verb shimmers, and the
+/// What a row says of how long its tool took: nothing for one that was stopped (its picture is the stop, and the line that ends the turn
+/// says `Stopped` once: a word on every row that was at work would say it again), nothing for one at work (its verb shimmers, and the
 /// time of the whole turn is on the pill over the field: a clock on every row would be a second sign of the one fact) and nothing for
 /// one that was quick.
 pub(super) fn time_words(state: ToolState, took: Option<Duration>) -> Option<String> {
     match state {
-        ToolState::Stopped => Some("Stopped".to_string()),
-        ToolState::Running => None,
+        ToolState::Stopped | ToolState::Running => None,
         ToolState::Done | ToolState::Failed => took.filter(|took| *took >= FAST).map(took_words),
     }
 }
@@ -1538,12 +1538,14 @@ mod tests {
         assert_eq!(time_words(ToolState::Done, Some(FAST)).as_deref(), Some("1.0 s"));
         assert_eq!(time_words(ToolState::Done, Some(MS(4_200))).as_deref(), Some("4.2 s"));
         assert_eq!(time_words(ToolState::Done, Some(Duration::from_secs(75))).as_deref(), Some("1m 15s"));
-        // A failure keeps its time as well; one that was stopped says so, and one at work has no clock of its own (its verb shimmers, and
-        // the pill over the field has the time of the whole turn).
+        // A failure keeps its time as well; one that was stopped has no word on its row (the line that ends the turn says `Stopped`, once,
+        // and the row has the picture of the stop), and one at work has no clock of its own (its verb shimmers, and the pill over the
+        // field has the time of the whole turn).
         assert_eq!(time_words(ToolState::Failed, Some(MS(3_000))).as_deref(), Some("3.0 s"));
         assert_eq!(time_words(ToolState::Failed, Some(MS(10))), None);
-        assert_eq!(time_words(ToolState::Stopped, Some(MS(10))).as_deref(), Some("Stopped"));
-        assert_eq!(time_words(ToolState::Stopped, None).as_deref(), Some("Stopped"));
+        assert_eq!(time_words(ToolState::Stopped, Some(MS(10))), None, "a stopped row does not say Stopped beside the line that does");
+        assert_eq!(time_words(ToolState::Stopped, Some(Duration::from_secs(75))), None, "whatever time it had");
+        assert_eq!(time_words(ToolState::Stopped, None), None);
         assert_eq!(time_words(ToolState::Running, Some(MS(40_000))), None);
     }
 
@@ -1610,7 +1612,7 @@ mod tests {
         assert_eq!(child_time_words(ToolState::Done, Some(MS(4_200))).as_deref(), Some("4.2 s"));
         assert_eq!(child_time_words(ToolState::Done, Some(MS(40))), None);
         assert_eq!(child_time_words(ToolState::Failed, Some(MS(3_000))).as_deref(), Some("3.0 s"));
-        assert_eq!(child_time_words(ToolState::Stopped, None).as_deref(), Some("Stopped"));
+        assert_eq!(child_time_words(ToolState::Stopped, None), None, "a child that was stopped has the picture of the stop, and the line of the turn says the word");
         // The time of any other row at work is still not on the row.
         assert_eq!(time_words(ToolState::Running, Some(MS(40_000))), None);
     }

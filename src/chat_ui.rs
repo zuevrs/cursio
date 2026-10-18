@@ -4996,6 +4996,7 @@ impl Render for ChatView {
         // The line over the field stands in for a card of the conversation (the plan's while the agent works, the changes' once it has
         // ended) and watches whether the card is in sight: the first to say which card it is, is the one that is asked.
         self.spans.borrow_mut().unwatch();
+        self.watch_end(cx);
         let above = self.pills_above(working, cx).filter(|_| calm);
         let goal = self.goal_line(cx).filter(|_| calm);
         let strip = self.plan_strip(cx).filter(|_| calm);
