@@ -20,7 +20,7 @@ use crate::import::Source;
 use crate::probe::{self, named};
 use crate::settings_ui::{describe_key, presets};
 use crate::speech::{self, Access};
-use crate::theme::{Theme, mix, schemes, to_hsla};
+use crate::theme::{Appearance, Theme, mix, schemes, to_hsla};
 use crate::welcome::{self, Agent, Standing};
 use crate::widgets::{self, Kind};
 use futures::StreamExt as _;
@@ -32,6 +32,7 @@ use gpui_kit::{
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Render, ScrollHandle, SharedString,
     Stateful, StatefulInteractiveElement, Styled, Task, Window, div, relative,
 };
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -125,8 +126,38 @@ impl EventEmitter<WelcomeEvent> for WelcomeView {}
 
 const WIDTH: f32 = 560.0;
 
+/// The word on every button that tries something out (dictation, the picture of a part of the screen), so that one kind of button is
+/// one word.
+const TRY_IT: &str = "Try it";
+
+/// What the foot of the card says on every step: where the choices of the welcome are had again.
+const CHANGE_IN_SETTINGS: &str = "You can change all this in Settings";
+
 /// What the welcome says once the agents were taught, and where it is taken away.
 const TAUGHT: &str = "Done. Remove takes it away, in Settings under Agents";
+
+/// Whether there is more of a body that scrolls above and below what it shows, from where it stands: how far it was taken up (an
+/// offset is never above 0) and how far it can go.
+fn edges_of(offset: f32, most: f32) -> (bool, bool) {
+    let at = -offset;
+    (at > 1.0, most - at > 1.0)
+}
+
+/// A fade over the top or the foot of what scrolls, where there is more beyond: from nothing to the card's own colour, so that a row
+/// that the edge cuts is seen to go on and not to end there.
+fn edge_fade(theme: &Theme, top: bool) -> Div {
+    let card = design::fill(theme, Tone::Floating);
+    let clear = Hsla { a: 0.0, ..card };
+    let (from, to) = if top { (card, clear) } else { (clear, card) };
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .h(px(28.0))
+        .when(top, |fade| fade.top_0())
+        .when(!top, |fade| fade.bottom_0())
+        .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(to, 1.0)))
+}
 
 /// How the line under an agent's name is tinted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,6 +228,28 @@ fn theme_name(choice: ThemeChoice) -> String {
 
 /// A card's picture of a colour scheme: a terminal in its colours, with a strip of tabs, a prompt, two lines of text and four of
 /// the colours that programs draw in. Every fill is a whole colour, the tones the real parts have.
+/// A window that is half of one look and half of another: the choice that follows the system.
+fn halves_picture(left: &Theme, right: &Theme) -> Div {
+    let (width, height) = presets::PICTURE;
+    div()
+        .relative()
+        .flex_none()
+        .w(px(width))
+        .h(px(height))
+        .overflow_hidden()
+        .child(div().absolute().top_0().left_0().w(px(width / 2.0)).h(px(height)).overflow_hidden().child(scheme_picture(left)))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .right_0()
+                .w(px(width / 2.0))
+                .h(px(height))
+                .overflow_hidden()
+                .child(scheme_picture(right).absolute().top_0().left(px(-width / 2.0))),
+        )
+}
+
 fn scheme_picture(look: &Theme) -> Div {
     let (width, height) = presets::PICTURE;
     let (bg, text) = (to_hsla(look.term.bg), to_hsla(look.term.fg));
@@ -392,6 +445,8 @@ pub struct WelcomeView {
     teach_storage: Option<(crate::library::Library, crate::library::Folders, PathBuf)>,
     /// Whether the first tab's step, which says no agent was found, shows how each agent is installed.
     first_tab_install: bool,
+    /// Whether the body had more above and below what it showed, when it was last drawn: what the fades at its edges say (none yet).
+    edges_seen: Cell<Option<(bool, bool)>>,
 }
 
 /// What the welcome shows of this Mac, looked at once when it opens: the agents and how each stands, the folders for a first tab,
@@ -462,6 +517,7 @@ impl WelcomeView {
             teach_done: false,
             teach_storage: facts.teach_storage,
             first_tab_install: false,
+            edges_seen: Cell::new(None),
         };
         window.focus(&view.focus, cx);
         view
@@ -560,6 +616,13 @@ impl WelcomeView {
     pub fn describe(&self) -> String {
         let mut out = String::from("welcome: open\n");
         out.push_str(&format!("  step: {} of {} ({})\n", self.number(self.step), self.steps().len(), self.step.title(!self.looks.is_empty())));
+        // What the fades at the edges of the body say, as the last frame drew them.
+        match self.edges_seen.get() {
+            Some((true, true)) => out.push_str("  scroll: more above and below\n"),
+            Some((true, false)) => out.push_str("  scroll: more above\n"),
+            Some((false, true)) => out.push_str("  scroll: more below\n"),
+            _ => {}
+        }
         match self.step {
             Step::Agents => self.describe_agents(&mut out),
             Step::FirstTab => self.describe_first_tab(&mut out),
@@ -730,9 +793,9 @@ impl WelcomeView {
             out.push_str(&format!("  trouble: {problem}\n"));
         }
         if config.voice.enabled && self.access == Access::Ready {
-            out.push_str(&format!("  dictation can be tried [Test Voice]{}\n", if self.testing { " (listening)" } else { "" }));
+            out.push_str(&format!("  dictation can be tried [{TRY_IT}]{}\n", if self.testing { " (listening)" } else { "" }));
         }
-        out.push_str("  the screen can be tried [Try Region Capture]\n");
+        out.push_str(&format!("  the screen can be tried [{TRY_IT}]\n"));
         if let Some(words) = &self.heard {
             out.push_str(&format!("  heard: \"{words}\"\n"));
         }
@@ -1453,7 +1516,7 @@ impl WelcomeView {
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(fills.ink)
                 .when(!testing, |button| button.hover(move |style| style.bg(fills.hover)))
-                .child(if self.testing { "Listening\u{2026}" } else { "Test Voice" })
+                .child(if self.testing { "Listening\u{2026}" } else { TRY_IT })
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.test_voice(true, cx)))
                 .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.test_voice(false, cx)))
                 .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.test_voice(false, cx))),
@@ -1770,8 +1833,10 @@ impl WelcomeView {
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose_theme(choice, cx)));
             Some(named(card, move || format!("welcome-theme-{id}")))
         });
+        // The choice that follows the system is a card like the others, a window of half of each of the two looks, and the first of them.
+        let (dark, light) = (Theme::from_scheme(schemes::default_for(Appearance::Dark)), Theme::from_scheme(schemes::default_for(Appearance::Light)));
         let follow = named(
-            widgets::chip(("welcome-theme", 99usize), "Follow the system", self.config.theme == ThemeChoice::Auto, theme)
+            self.card_of(("welcome-theme", 99usize), "Follow the system", self.config.theme == ThemeChoice::Auto, halves_picture(&dark, &light))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.choose_theme(ThemeChoice::Auto, cx))),
             || "welcome-theme-auto".to_string(),
         );
@@ -1782,8 +1847,7 @@ impl WelcomeView {
             .items_start()
             .gap(px(controls::SM))
             .py(px(controls::XS))
-            .child(controls::picture_track(&theme).flex_wrap().w_full().children(swatches))
-            .child(follow)
+            .child(controls::picture_track(&theme).flex_wrap().w_full().child(follow).children(swatches))
     }
 
     /// Where the tabs are, as two small windows of the look that is in use: along the top, or down the side.
@@ -1952,12 +2016,13 @@ impl WelcomeView {
         let others = !rows.is_empty();
         self.body()
             .children(self.trouble_note())
-            .child(self.section("Colour scheme"))
+            // What Thread and Terminal mean is the choice that matters here, so it is in sight at the top.
+            .child(self.section("How agents start"))
+            .child(self.experience_choice(cx))
+            .child(self.section("Color scheme"))
             .child(self.theme_choice(cx))
             .child(self.section("Tabs"))
             .child(self.tabs_choice(cx))
-            .child(self.section("How agents start"))
-            .child(self.experience_choice(cx))
             .child(self.section("Cockpit tools"))
             .child(self.cockpit_card(cx))
             .when(others, |body| {
@@ -2011,7 +2076,7 @@ impl WelcomeView {
                 .child(SharedString::from(format!("You said: \u{201c}{words}\u{201d}. That is what is typed where the cursor is.")))
         });
         let region = named(
-            widgets::button("welcome-region-try", "Try Region Capture", Kind::Secondary, theme)
+            widgets::button("welcome-region-try", TRY_IT, Kind::Secondary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.try_region(cx))),
             || "welcome-region-try".to_string(),
         )
@@ -2077,6 +2142,12 @@ impl Render for WelcomeView {
             Step::FirstTab => ("Start", "welcome-start"),
             Step::Hints => ("Done", "welcome-done"),
         };
+        // More above or below what the body shows is said by a fade at that edge; where it stands is known from the last frame, so the
+        // frame after a change is asked for once (a body that has just been made knows how long it is only after it is drawn).
+        let (more_above, more_below) = edges_of(f32::from(self.scroll.offset().y), f32::from(self.scroll.max_offset().y));
+        if self.edges_seen.replace(Some((more_above, more_below))) != Some((more_above, more_below)) {
+            window.request_animation_frame();
+        }
         let (number, count) = (self.number(step), self.steps().len());
         let (before, after) = (self.before(step), self.after(step));
         let others = !self.looks.is_empty();
@@ -2158,7 +2229,11 @@ impl Render for WelcomeView {
                                 || "welcome-close".to_string(),
                             )),
                     )
-                    .child(widgets::scrolling(body, &self.scroll))
+                    .child(
+                        widgets::scrolling(body, &self.scroll)
+                            .children(more_above.then(|| edge_fade(&theme, true)))
+                            .children(more_below.then(|| edge_fade(&theme, false))),
+                    )
                     .child(
                         div()
                             .h(px(56.0))
@@ -2173,7 +2248,7 @@ impl Render for WelcomeView {
                                     .min_w_0()
                                     .text_size(px(11.5))
                                     .text_color(theme.text_dim)
-                                    .child("Later: palette, Set Up Agents"),
+                                    .child(CHANGE_IN_SETTINGS),
                             )
                             .when(step == Step::Hints, |footer| {
                                 footer.child(named(
@@ -2246,6 +2321,25 @@ mod tests {
                 let (line, _) = row_detail(&row_of(agent, true, hooks.clone(), Some(true))).expect("a line");
                 assert!(!line.contains("Set up status") && !line.contains("Status is set up"), "{agent:?} {hooks:?}: {line}");
             }
+        }
+    }
+
+    #[test]
+    fn a_body_says_there_is_more_above_and_below_from_where_it_stands_and_how_far_it_can_go() {
+        // (how far it was taken up, how far it can go) -> (more above, more below)
+        let table: [(f32, f32, (bool, bool)); 7] = [
+            (0.0, 0.0, (false, false)),
+            // Nothing to scroll: it fits.
+            (0.0, 0.4, (false, false)),
+            (0.0, 300.0, (false, true)),
+            (-120.0, 300.0, (true, true)),
+            (-300.0, 300.0, (true, false)),
+            // A scroll that has not quite got to an end is at it.
+            (-0.5, 300.0, (false, true)),
+            (-299.5, 300.0, (true, false)),
+        ];
+        for (offset, most, edges) in table {
+            assert_eq!(edges_of(offset, most), edges, "{offset} of {most}");
         }
     }
 

@@ -377,6 +377,55 @@ fn an_install_command_is_run_in_a_tab_only_by_the_button_under_it(cx: &mut TestA
     assert_eq!(heard.borrow().others, ["start curl https://cursor.com/install -fsS | bash"]);
 }
 
+#[gpui_kit::test]
+fn step_two_has_how_agents_start_first_in_sight_and_following_the_system_is_a_card_like_the_looks_and_the_first_of_them(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts());
+    go(cx, handle, &view, Step::Look);
+    let spots = spots(cx, handle);
+    let body = cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.scroll.bounds())).expect("the window is open");
+    let (top, foot) = (f32::from(body.origin.y), f32::from(body.origin.y) + f32::from(body.size.height));
+    // What Thread and Terminal are is the choice that matters here: it is above the rest, and whole in the first view of the step.
+    for name in ["welcome-mode-chat", "welcome-mode-tui"] {
+        let [_, y, _, height] = spots[name];
+        assert!(y >= top && y + height <= foot, "{name} is at {y}..{} and the body shows {top}..{foot}", y + height);
+        for later in ["welcome-theme-nord", "welcome-tabs-horizontal", "welcome-cockpit-tools"] {
+            assert!(y < spots[later][1], "{name} is above {later}: {y} and {}", spots[later][1]);
+        }
+    }
+    // The choice that follows the system is a card as tall as a look, and stands first among them, and not a chip like a caption.
+    let (auto, nord) = (spots["welcome-theme-auto"], spots["welcome-theme-nord"]);
+    assert_eq!(auto[3], nord[3], "as tall as a look: {auto:?} {nord:?}");
+    assert!(auto[1] <= nord[1] + 0.5 && auto[0] < nord[0], "first in the track: {auto:?} {nord:?}");
+}
+
+#[gpui_kit::test]
+fn a_body_that_goes_on_says_so_with_a_fade_at_the_edge_where_it_goes_on(cx: &mut TestAppContext) {
+    // Every agent of the list: the first step is longer than the card.
+    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts_of_all());
+    spots(cx, handle);
+    assert!(describe(cx, &view).contains("  scroll: more below\n"), "{}", describe(cx, &view));
+    // Taken to the end, it goes on above only; in the middle, both ways.
+    let take = |cx: &mut TestAppContext, fraction: f32| {
+        cx.update_window(handle, |_, _, cx| {
+            view.update(cx, |view, cx| {
+                let most = f32::from(view.scroll.max_offset().y);
+                view.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-most * fraction)));
+                cx.notify();
+            })
+        })
+        .expect("the window is open");
+        spots(cx, handle);
+    };
+    take(cx, 0.5);
+    assert!(describe(cx, &view).contains("  scroll: more above and below\n"), "{}", describe(cx, &view));
+    take(cx, 1.0);
+    assert!(describe(cx, &view).contains("  scroll: more above\n"), "{}", describe(cx, &view));
+    // A step that fits says nothing of it.
+    go(cx, handle, &view, Step::FirstTab);
+    spots(cx, handle);
+    assert!(!describe(cx, &view).contains("  scroll:"), "{}", describe(cx, &view));
+}
+
 /// A Mac with no agent on it: the three the stand-in facts know are all away.
 fn facts_of_none() -> Facts {
     let mut facts = facts();
@@ -509,7 +558,7 @@ fn every_key_is_a_button_with_a_cross_and_dictation_and_the_screen_can_be_tried(
         key("ctrl-alt-r")
     );
     assert!(said.contains(&keys), "{keys}{said}");
-    assert!(said.contains("  dictation: allowed\n") && said.contains("[Test Voice]") && said.contains("[Try Region Capture]"), "{said}");
+    assert!(said.contains("  dictation: allowed\n") && said.contains("  dictation can be tried [Try it]\n") && said.contains("  the screen can be tried [Try it]\n"), "{said}");
     assert!(!said.contains("recording:") && !said.contains("heard:"), "{said}");
     drop(view);
 
@@ -619,7 +668,7 @@ fn the_button_for_dictation_is_the_dictation_key_held_and_what_is_said_is_shown_
     let (heard, _listening) = listen(cx, &view);
     go(cx, handle, &view, Step::Hints);
     pointer(cx, handle, &view, "welcome-voice-test", true);
-    assert!(describe(cx, &view).contains("[Test Voice] (listening)"), "{}", describe(cx, &view));
+    assert!(describe(cx, &view).contains("[Try it] (listening)"), "{}", describe(cx, &view));
     pointer(cx, handle, &view, "welcome-voice-test", false);
     assert_eq!(heard.borrow().others, ["voice key down", "voice key up"]);
     // A release that comes without a press (a click that was not on the button, anywhere in the card) is not the key.
