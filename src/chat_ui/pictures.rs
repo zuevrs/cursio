@@ -397,13 +397,14 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme) -> AnyElement {
         },
         Held::Data(image) => Some((ImageSource::Image(image.clone()), pixels_of(&image.bytes))),
     });
+    // The name that a script knows it by comes from the words of the picture: where it stands in the Thread's text is where it stands in a
+    // row of its own once a long message is cut into rows (`row_blocks`), the same for every picture of the message.
     let at = node.source_range().map_or(0, |range| range.start);
+    let name = crate::probe::slug(node.as_text(), || at.to_string());
+    let (picture_name, words_name) = (format!("chat-said-picture-{name}"), format!("chat-said-picture-{name}-unavailable"));
     let words = move || {
-        named(
-            div().text_size(px(META)).text_color(dim(theme)).child("Picture unavailable"),
-            move || format!("chat-said-picture-{at}-unavailable"),
-        )
-        .into_any_element()
+        let words_name = words_name.clone();
+        named(div().text_size(px(META)).text_color(dim(theme)).child("Picture unavailable"), move || words_name).into_any_element()
     };
     match drawn {
         // Its size is known: a box of its proportions, as wide as it is and no wider than the column, with the picture laid over it. Only
@@ -412,7 +413,7 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme) -> AnyElement {
             let (width, ratio) = prose_box(pixels);
             named(
                 div().w(px(width)).max_w(relative(1.0)).aspect_ratio(ratio).child(laid_over(source, words)),
-                move || format!("chat-said-picture-{at}"),
+                move || picture_name,
             )
             .into_any_element()
         }
@@ -422,7 +423,7 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme) -> AnyElement {
             div().w_full().flex().child(
                 img(source).max_h(px(PROSE_HEIGHT)).max_w(relative(1.0)).rounded(px(R_SMALL)).object_fit(ObjectFit::Contain).with_fallback(words),
             ),
-            move || format!("chat-said-picture-{at}"),
+            move || picture_name,
         )
         .into_any_element(),
         None => words(),
@@ -842,7 +843,7 @@ mod in_a_window {
         cx.run_until_parked();
         let boxes = look(cx);
         let names: Vec<&String> = boxes.keys().filter(|name| name.starts_with("chat-said-picture-")).collect();
-        let page = boxes.get(&format!("chat-said-picture-{}", "The page:\n\n".len())).unwrap_or_else(|| panic!("the picture is drawn: {names:?}"));
+        let page = boxes.get("chat-said-picture-the-page").unwrap_or_else(|| panic!("the picture is drawn, by the words it has: {names:?}"));
         assert!(page[3] > 300.0 && page[3] <= 360.5, "a picture of 1200 points is cut to 360: {page:?}");
         assert!(page[2] > 0.0, "and it has a width: {page:?}");
         assert_eq!(names.iter().filter(|name| name.ends_with("-unavailable")).count(), 1, "the file that is gone says so, once: {names:?}");
