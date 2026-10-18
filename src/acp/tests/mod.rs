@@ -1,0 +1,547 @@
+pub(super) use super::*;
+pub(super) use crate::menu;
+
+mod asks;
+mod auth;
+mod dialects;
+mod options;
+mod plans;
+mod sessions;
+mod tools;
+mod turns;
+
+pub(super) fn options(interactive: bool) -> Options {
+    Options {
+        command: vec!["/opt/fake/agent".into(), "--acp".into()],
+        cwd: PathBuf::from("/work/project"),
+        approve: Approve::Ask,
+        prompt: None,
+        once: false,
+        auth: None,
+        name: None,
+        thoughts: false,
+        interactive,
+        color: false,
+        width: 80,
+        chat: false,
+        resume: None,
+        fork: None,
+        list: false,
+        tools: crate::config::ChatTools::None,
+        mcp_servers: Vec::new(),
+        checkpoints: None,
+        omp_rpc: false,
+    }
+}
+
+/// What a sign-in that is run at the terminal adds to the agent's program: arguments, and variables that are set.
+pub(super) type Added = (Vec<String>, Vec<(String, String)>);
+
+/// A conversation, as the one who has it sees it.
+pub(super) struct Talk {
+    pub(super) engine: Engine,
+    pub(super) now: Duration,
+    pub(super) screen: String,
+    pub(super) sent: Vec<Value>,
+    pub(super) told: Vec<Told>,
+    pub(super) chat: Vec<chat::Event>,
+    pub(super) exit: Option<i32>,
+    /// The sign-ins it asked to have run at the terminal, with what each adds.
+    pub(super) logins: Vec<Added>,
+}
+
+impl Talk {
+    pub(super) fn new(options: Options) -> Talk {
+        Talk {
+            engine: Engine::new(options),
+            now: Duration::ZERO,
+            screen: String::new(),
+            sent: Vec::new(),
+            told: Vec::new(),
+            chat: Vec::new(),
+            exit: None,
+            logins: Vec::new(),
+        }
+    }
+
+    pub(super) fn ev(&mut self, ev: Ev) {
+        self.now += Duration::from_millis(50);
+        for out in self.engine.on(ev, self.now) {
+            match out {
+                Out::Screen(text) => self.screen.push_str(&text),
+                Out::Agent(line) => self.sent.push(serde_json::from_str(&line).expect("a line of JSON")),
+                Out::Told(told) => self.told.push(told),
+                Out::Chat(event) => self.chat.push(event),
+                Out::Exit(code) => self.exit = Some(code),
+                Out::Login { args, env } => self.logins.push((args, env)),
+            }
+        }
+    }
+
+    pub(super) fn later(&mut self, by: Duration) {
+        self.now += by;
+    }
+
+    pub(super) fn hears(&mut self, value: Value) {
+        let message = parse(&value.to_string()).expect("a message");
+        self.ev(Ev::Agent(message));
+    }
+
+    pub(super) fn update(&mut self, update: Value) {
+        self.hears(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1", "update": update}}));
+    }
+
+    pub(super) fn types(&mut self, bytes: &[u8]) {
+        for key in Decoder::default().feed(bytes) {
+            self.ev(Ev::Key(key));
+        }
+    }
+
+    pub(super) fn sent_methods(&self) -> Vec<String> {
+        self.sent
+            .iter()
+            .map(|value| text(value, "method").unwrap_or("(answer)").to_string())
+            .collect()
+    }
+
+    /// Up to the point where it can be asked something.
+    pub(super) fn up(&mut self) {
+        self.ev(Ev::Start);
+        assert_eq!(self.sent[0]["method"], "initialize");
+        self.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {
+            "protocolVersion": 1,
+            "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
+            "agentCapabilities": {},
+            "authMethods": [],
+        }}));
+        assert_eq!(self.sent[1]["method"], "session/new");
+        self.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    }
+
+    /// The screen as a person would read it.
+    pub(super) fn plain(&self) -> String {
+        strip(&self.screen)
+    }
+
+    /// Whether nothing waits for the user.
+    pub(super) fn asks_is_empty(&self) -> bool {
+        self.engine.asks.is_empty()
+    }
+}
+
+/// Text without what colours and moves it.
+pub(super) fn strip(text: &str) -> String {
+    let mut plain = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for next in chars.by_ref() {
+                    if next.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else if ch != '\r' {
+            plain.push(ch);
+        }
+    }
+    plain
+}
+
+pub(super) fn call(id: &str, title: &str, kind: &str, status: &str) -> Value {
+    json!({"sessionUpdate": "tool_call", "toolCallId": id, "title": title, "kind": kind, "status": status})
+}
+
+pub(super) fn said(text: &str) -> Value {
+    json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+}
+
+pub(super) fn permission_request(id: u64, call: &str, options: &[(&str, &str, &str)]) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission", "params": {
+        "sessionId": "s1",
+        "toolCall": {"toolCallId": call},
+        "options": options.iter().map(|(id, name, kind)| json!({"optionId": id, "name": name, "kind": kind})).collect::<Vec<_>>(),
+    }})
+}
+
+pub(super) const ALLOW_OR_NOT: [(&str, &str, &str); 3] = [
+    ("once", "Allow once", "allow_once"),
+    ("always", "Always allow", "allow_always"),
+    ("no", "Reject", "reject_once"),
+];
+pub(super) fn cursor_asks(id: u64, questions: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "cursor/ask_question", "params": {
+        "toolCallId": "q1", "title": "Need input", "questions": questions,
+    }})
+}
+
+pub(super) fn two_questions() -> Value {
+    json!([
+        {"id": "mode", "prompt": "Which mode?", "options": [{"id": "agent", "label": "Agent"}, {"id": "plan", "label": "Plan"}]},
+        {"id": "tests", "prompt": "Run the tests?", "allowMultiple": true,
+         "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}]},
+    ])
+}
+
+/// The screen as it is left: what was erased is not on it.
+pub(super) fn strip_after_erase(screen: &str) -> String {
+    match screen.rfind("\x1b[J") {
+        Some(at) => strip(&screen[at..]),
+        None => strip(screen),
+    }
+}
+// ---- signing in at a terminal
+
+/// What `initialize` says of an agent whose way to sign in is to run its own program, as pi's is, and of one it does itself.
+pub(super) fn pi_hello(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "result": {
+        "protocolVersion": 1,
+        "agentInfo": {"name": "pi", "title": "pi"},
+        "authMethods": [
+            {"id": "pi_terminal_login", "name": "Launch pi in the terminal", "description": "Start pi to configure API keys or login",
+             "type": "terminal", "args": ["--terminal-login"], "env": {"PI_X": "1"}},
+            {"id": "key", "name": "API key"},
+        ],
+    }})
+}
+
+/// What `session/new` says of an agent that is not signed in.
+pub(super) fn wants_signing_in(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Authentication required"}})
+}
+
+/// The id of the last thing that was sent: what its answer is told by.
+pub(super) fn last_id(talk: &Talk) -> u64 {
+    talk.sent.last().unwrap()["id"].as_u64().unwrap()
+}
+
+pub(super) const BY_HAND: &str = "sign in with --auth: pi_terminal_login (Launch pi in the terminal), key (API key); or by hand: `PI_X=1 /opt/fake/agent --acp --terminal-login`";
+
+// ---- what can be changed in the session
+
+impl Talk {
+    /// Up to the point where it can be asked something, with what the agent says of its session.
+    pub(super) fn up_saying(&mut self, session: Value) {
+        self.ev(Ev::Start);
+        self.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {
+            "protocolVersion": 1, "agentInfo": {"name": "fake"}, "agentCapabilities": {}, "authMethods": [],
+        }}));
+        let mut result = json!({"sessionId": "s1"});
+        for (key, value) in session.as_object().expect("an object") {
+            result[key] = value.clone();
+        }
+        self.hears(json!({"jsonrpc": "2.0", "id": 2, "result": result}));
+    }
+}
+
+pub(super) fn omps_options() -> Value {
+    json!({"configOptions": [
+        {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "default",
+         "options": [{"value": "default", "name": "Default", "description": "Standard"},
+                     {"value": "plan", "name": "Plan", "description": "Read-only planning"}]},
+        {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "m1",
+         "options": [{"group": "g", "name": "Group", "options": [{"value": "m1", "name": "Model One"}, {"value": "m2", "name": "Model Two"}]}]},
+        {"id": "verbose", "name": "Verbose", "type": "boolean", "currentValue": true},
+    ]})
+}
+
+pub(super) fn settings_told(told: &[chat::Event]) -> Vec<chat::Setting> {
+    told.iter()
+        .rev()
+        .find_map(|event| match event {
+            chat::Event::Settings { items } => Some(items.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("settings in {told:?}"))
+}
+
+pub(super) fn commands_told(told: &[chat::Event]) -> Option<Vec<chat::Command>> {
+    told.iter().rev().find_map(|event| match event {
+        chat::Event::Commands { items } => Some(items.clone()),
+        _ => None,
+    })
+}
+// ---- what a window is told
+
+pub(super) fn chatty() -> Options {
+    Options { chat: true, ..options(true) }
+}
+
+/// The key of a chat pane, as a server makes one: the frames that the tests measure are written with it, as `cursio acp` writes
+/// them in a pane, and the key is part of what a window takes.
+pub(super) fn key() -> chat::Token {
+    chat::Token::parse("00112233445566778899aabbccddeeff").expect("a key")
+}
+
+impl Talk {
+    /// What a window says, as it reaches the program.
+    pub(super) fn says(&mut self, input: chat::Input) {
+        let json = serde_json::to_string(&input).expect("JSON");
+        self.ev(Ev::Key(Key::Chat(json)));
+    }
+
+    /// What it was told since it last looked.
+    pub(super) fn heard(&mut self) -> Vec<chat::Event> {
+        std::mem::take(&mut self.chat)
+    }
+}
+
+pub(super) fn ask_of(told: &[chat::Event]) -> (u64, chat::AskKind, String, Vec<String>) {
+    told.iter()
+        .rev()
+        .find_map(|event| match event {
+            chat::Event::Ask { id, what, title, offers, .. } => Some((*id, *what, title.clone(), offers.clone())),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("a question in {told:?}"))
+}
+
+/// The words of each prompt that went to the agent, in the order they went.
+pub(super) fn prompts_sent(talk: &Talk) -> Vec<String> {
+    talk.sent
+        .iter()
+        .filter(|value| value["method"] == "session/prompt")
+        .map(|value| value["params"]["prompt"][0]["text"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+// ---- going back to a session, and files that go along
+
+/// An agent that has said what it can do, and is asked for nothing yet.
+pub(super) fn up_with(talk: &mut Talk, capabilities: Value) {
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {
+        "protocolVersion": 1,
+        "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
+        "agentCapabilities": capabilities,
+        "authMethods": [],
+    }}));
+}
+
+/// What an agent tells of a session it was asked to load.
+pub(super) fn in_session(talk: &mut Talk, session: &str, update: Value) {
+    talk.hears(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": update}}));
+}
+
+pub(super) fn user_said(id: &str, text: &str) -> Value {
+    json!({"sessionUpdate": "user_message_chunk", "messageId": id, "content": {"type": "text", "text": text}})
+}
+/// The titles that a screen was told, one after another (`ESC ] 2 ; title BEL` is how a program names its terminal).
+pub(super) fn titles_of(screen: &str) -> Vec<String> {
+    screen.split("\x1b]2;").skip(1).filter_map(|rest| rest.split_once('\x07').map(|(title, _)| title.to_string())).collect()
+}
+
+pub(super) fn titled(title: Value) -> Value {
+    json!({"sessionUpdate": "session_info_update", "title": title})
+}
+
+
+// ---- Cursio's tools, for the agent of a chat
+
+/// The tool server that a chat is given, as the tests have it: a program, and the pane it is in.
+pub(super) fn cursio_server(args: &[&str]) -> McpServerSpec {
+    McpServerSpec {
+        name: "cursio".into(),
+        command: "/opt/cursio/cursio".into(),
+        args: args.iter().map(|word| word.to_string()).collect(),
+        env: vec![("CURSIO_PANE".into(), "7".into())],
+    }
+}
+
+pub(super) fn with_tools(options: Options) -> Options {
+    Options { mcp_servers: vec![cursio_server(&["mcp", "--read-only"])], ..options }
+}
+
+/// What an agent that takes no tools answers to the request that begins its session (pi-acp does).
+pub(super) fn refuses_servers(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": "Invalid params",
+        "data": {"details": "mcpServers: this agent does not take tool servers"}}})
+}
+
+// ---- omp: what its ACP server says of a session, and what a person can change and see in the chat
+//
+// Written from the source of omp's ACP server (acp-agent.ts of omp 18.6.1: `#buildConfigOptions`, `newSession`, `loadSession`,
+// `setSessionConfigOption`) and of its event mapper (acp-event-mapper.ts: the `todo` tool's result and the flat plan), not recorded.
+
+/// What omp's ACP server answers to `session/new`, `session/load` and `session/resume`: the options (the mode, the model as `provider/id`
+/// with the same words as its description, the thinking levels that the model has after Off and Auto) and the older `modes` too.
+pub(super) fn omp_session(model: &str, thinking: &str, levels: &[&str], mode: &str) -> Value {
+    let modes = json!([
+        {"id": "default", "name": "Default", "description": "Standard ACP headless mode"},
+        {"id": "plan", "name": "Plan", "description": "Read-only planning mode that drafts a plan to a markdown file before any code changes"},
+    ]);
+    let mut thinking_options = vec![json!({"value": "off", "name": "Off"}), json!({"value": "auto", "name": "Auto", "description": "Auto-detect per prompt"})];
+    thinking_options.extend(levels.iter().map(|level| json!({"value": level, "name": level})));
+    json!({
+        "sessionId": "s1",
+        "configOptions": [
+            {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": mode,
+             "options": modes.as_array().unwrap().iter().map(|m| json!({"value": m["id"], "name": m["name"], "description": m["description"]})).collect::<Vec<_>>()},
+            {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": model, "options": [
+                {"value": "anthropic/claude-sonnet-4-5", "name": "Claude Sonnet 4.5", "description": "anthropic/claude-sonnet-4-5"},
+                {"value": "openrouter/anthropic/claude-sonnet-4.5", "name": "Claude Sonnet 4.5", "description": "openrouter/anthropic/claude-sonnet-4.5"},
+                {"value": "openai/gpt-5.2", "name": "GPT-5.2", "description": "openai/gpt-5.2"},
+            ]},
+            {"id": "thinking", "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": thinking, "options": thinking_options},
+        ],
+        "modes": {"availableModes": modes, "currentModeId": mode},
+    })
+}
+
+pub(super) fn omp_capabilities() -> Value {
+    json!({
+        "loadSession": true,
+        "mcpCapabilities": {"http": true, "sse": true},
+        "promptCapabilities": {"embeddedContext": true, "image": true},
+        "sessionCapabilities": {"list": {}, "fork": {}, "resume": {}, "close": {}},
+    })
+}
+
+/// The picked value of the setting with this id, in what was told (which has the settings in it).
+pub(super) fn picked(told: &[chat::Event], id: &str) -> String {
+    settings_told(told).into_iter().find(|setting| setting.id == id).map(|setting| setting.current).unwrap_or_default()
+}
+
+/// What a window that came now would be told the settings are: the agent says nothing again of what did not change, so what was told
+/// last is asked for by being told everything again.
+pub(super) fn settings_now(talk: &mut Talk) -> Vec<chat::Setting> {
+    talk.heard();
+    talk.says(chat::Input::Resend);
+    settings_told(&talk.heard())
+}
+
+pub(super) fn picked_now(talk: &mut Talk, id: &str) -> String {
+    settings_now(talk).into_iter().find(|setting| setting.id == id).map(|setting| setting.current).unwrap_or_default()
+}
+
+// ---- the checkpoints of a turn
+
+/// A git project in a folder of its own that is taken away when the test is done, for a chat to work in. None where there is no git.
+struct Repo {
+    dir: PathBuf,
+}
+
+impl Repo {
+    fn new(name: &str) -> Option<Repo> {
+        static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let git = crate::disk::git()?;
+        let n = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("cursio-acp-keep-{name}-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        for args in [&["init", "-q"][..], &["add", "-A"], &["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "first"]] {
+            let done = std::process::Command::new(&git).args(args).current_dir(&dir).output().unwrap();
+            assert!(done.status.success(), "{args:?}: {}", String::from_utf8_lossy(&done.stderr));
+        }
+        Some(Repo { dir })
+    }
+
+    fn write(&self, rel: &str, text: &str) {
+        std::fs::write(self.dir.join(rel), text).unwrap();
+    }
+}
+
+impl Drop for Repo {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// The result of the prompt that a chat sent, as the agent says it ends.
+pub(super) fn prompt_ends(talk: &mut Talk) {
+    let id = talk.sent.iter().rev().find(|sent| sent["method"] == "session/prompt").expect("a prompt was sent")["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+}
+
+pub(super) fn checkpoints_on() -> Option<fn() -> Option<crate::checkpoint::Limits>> {
+    Some(|| Some(crate::checkpoint::Limits::default()))
+}
+
+#[test]
+fn a_chat_that_is_asked_to_keeps_the_files_when_a_turn_begins_and_when_it_ends_and_tells_a_window_how_many_the_turn_changed() {
+    let Some(project) = Repo::new("turns") else { return println!("SKIPPED: git is not here") };
+    project.write("a.txt", "one\n");
+    let mut talk = Talk::new(Options { cwd: project.dir.clone(), checkpoints: checkpoints_on(), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk.says(chat::Input::Say { text: "change things".into(), files: vec![] });
+    // The start is kept before the agent is told: it is in the project's git by the time the prompt is written.
+    let scope = "chat-s1";
+    let turns = crate::checkpoint::turns(&project.dir, scope).unwrap();
+    assert_eq!((turns.len(), turns[0].n, turns[0].start.is_some(), turns[0].end.is_some()), (1, 1, true, false));
+    // The agent edits one file and makes another; the person has touched nothing.
+    project.write("a.txt", "two\n");
+    project.write("b.txt", "new\n");
+    prompt_ends(&mut talk);
+    let told = talk.heard();
+    let at = told.iter().position(|event| matches!(event, chat::Event::Done { .. })).expect("done");
+    assert_eq!(
+        told[at + 1],
+        chat::Event::Checkpoint { turn: 1, scope: scope.into(), root: project.dir.to_string_lossy().into_owned(), files: 2 },
+        "{told:?}"
+    );
+    // It is a row in the conversation, right under the footer, and a window that comes later is told it again.
+    let mut log = chat::ChatLog::default();
+    for event in told {
+        log.apply(event);
+    }
+    assert!(log.describe().iter().any(|line| line == "checkpoint 1: 2 files"), "{:?}", log.describe());
+    talk.says(chat::Input::Resend);
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Checkpoint { turn: 1, files: 2, .. })));
+    // The second turn is the next number in the same scope, and one that changed nothing says so.
+    talk.says(chat::Input::Say { text: "and again".into(), files: vec![] });
+    prompt_ends(&mut talk);
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Checkpoint { turn: 2, files: 0, .. })));
+    // The turns can be taken back: what the first did is what the plan says.
+    let turns = crate::checkpoint::turns(&project.dir, scope).unwrap();
+    let (start, end) = (turns[0].start.clone().unwrap(), turns[0].end.clone().unwrap());
+    let plan = crate::checkpoint::undo_plan(&project.dir, &start, &end, &[]).unwrap();
+    assert_eq!((plan.restored, plan.deleted), (vec!["a.txt".to_string()], vec!["b.txt".to_string()]));
+}
+
+#[test]
+fn a_chat_that_is_not_asked_to_keeps_nothing_and_says_nothing_of_it() {
+    let Some(project) = Repo::new("off") else { return println!("SKIPPED: git is not here") };
+    for checkpoints in [None, Some((|| None) as fn() -> Option<crate::checkpoint::Limits>)] {
+        let mut talk = Talk::new(Options { cwd: project.dir.clone(), checkpoints, ..chatty() });
+        talk.up();
+        talk.heard();
+        talk.says(chat::Input::Say { text: "go".into(), files: vec![] });
+        project.write("a.txt", "x\n");
+        prompt_ends(&mut talk);
+        let told = talk.heard();
+        assert!(!told.iter().any(|event| matches!(event, chat::Event::Checkpoint { .. } | chat::Event::Note { .. })), "{told:?}");
+        assert!(matches!(told.last(), Some(chat::Event::Done { .. })), "{told:?}");
+    }
+    assert!(crate::checkpoint::scopes(&project.dir).unwrap().is_empty());
+}
+
+#[test]
+fn a_chat_in_a_folder_that_cannot_keep_checkpoints_says_so_once_and_quietly_and_goes_on() {
+    static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("cursio-acp-keep-nogit-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // A folder that git knows nothing of, in a temp folder that is no repository either (unless the machine made it one).
+    let mut talk = Talk::new(Options { cwd: dir.clone(), checkpoints: checkpoints_on(), ..chatty() });
+    talk.up();
+    talk.heard();
+    let mut notes = 0;
+    for turn in ["first", "second"] {
+        talk.says(chat::Input::Say { text: turn.into(), files: vec![] });
+        // The prompt went to the agent all the same.
+        assert_eq!(talk.sent_methods().last().map(String::as_str), Some("session/prompt"));
+        prompt_ends(&mut talk);
+        let told = talk.heard();
+        notes += told.iter().filter(|event| matches!(event, chat::Event::Note { text, bad: false } if text.starts_with("Undo is not available here: "))).count();
+        assert!(!told.iter().any(|event| matches!(event, chat::Event::Checkpoint { .. } | chat::Event::Note { bad: true, .. })), "{told:?}");
+    }
+    // (Where the temp folder is inside a repository after all, the checkpoints were made and nothing was said.)
+    let in_a_repository = crate::disk::git()
+        .is_some_and(|git| std::process::Command::new(git).args(["rev-parse", "--is-inside-work-tree"]).current_dir(&dir).output().is_ok_and(|done| done.status.success()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(notes, if in_a_repository { 0 } else { 1 }, "said {notes} times");
+}
