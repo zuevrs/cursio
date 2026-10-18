@@ -25,16 +25,17 @@ use std::path::{Path, PathBuf};
 /// (file, the most lines that name `.accent`, the role in plain words). Written at the commit that took the accent off state words,
 /// ticks, Working marks, progress and chips; each commit after it only lowers a number.
 const ALLOWED: &[(&str, usize, &str)] = &[
-    (
-        "src/chat_ui.rs",
-        12,
-        "press: the jump-to-latest button (fill, hover, pressed, edge) and the word buttons of a thread \
-         (resume a goal, more of a code block, all the lines of a tool); transient: the find bar's edge while \
-         it is open, the hit that find is on, the edge a file dragged over the field makes",
-    ),
+    // The twelve lines of what was `src/chat_ui.rs` (the split of 2026-10-18): where each went, with its role.
+    ("src/chat_ui/code_blocks.rs", 1, "press: the word button that shows more of a code block"),
     ("src/chat_ui/cursor.rs", 2, "press: the Open word of a browser line and the edge round its chip"),
     ("src/chat_ui/family_bar.rs", 2, "press: the Open and Send word buttons of a family's bar"),
     ("src/chat_ui/feed_bar.rs", 1, "press: the Open word button of a row of the feed"),
+    (
+        "src/chat_ui/render.rs",
+        6,
+        "press: the jump-to-latest button (fill, hover, pressed, edge); transient: the edge a file dragged over \
+         the field makes",
+    ),
     (
         "src/chat_ui/rich.rs",
         5,
@@ -42,6 +43,14 @@ const ALLOWED: &[(&str, usize, &str)] = &[
          Steer button of a sub-agent and its hover edge; owed: the tint behind the tool that a sub-agent runs \
          now (B6)",
     ),
+    (
+        "src/chat_ui/rows.rs",
+        3,
+        "press: the word button that shows all the lines of a tool; transient: the hit that find is on and the \
+         edge of the other hits",
+    ),
+    ("src/chat_ui/view_find.rs", 1, "transient: the find bar's edge while it is open"),
+    ("src/chat_ui/view_strips.rs", 1, "press: the word button of a thread that resumes a goal"),
     (
         "src/chat_ui/visual.rs",
         3,

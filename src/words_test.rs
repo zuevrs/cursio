@@ -81,7 +81,7 @@ const UI: &[&str] = &[
 /// Files that are tests of the window or fixtures: what they say is what they check, not what a person reads.
 fn is_test_file(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
-    name == "tests.rs" || name.ends_with("_tests.rs") || path.contains("/tests/")
+    name == "tests.rs" || name.ends_with("_tests.rs") || path.contains("/tests/") || path.contains("/window_tests/")
 }
 
 /// A word a person does not read in the window, and what to say. `exact` is how it is found: a whole word, with the case of the
