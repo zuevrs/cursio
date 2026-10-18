@@ -630,10 +630,12 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
     // when it is turned off, and shows them at once when it is turned on.
     // And a window that draws the document of a program that speaks the Tern Surface Protocol wants it as a document, and not
     // only as the text that is written for it (`tsp_native`).
+    // And it knows what is said when a program asks for a tab to be looked at, which a server does not say to a window that does not.
     write_half.write_all(&wire::control(&Request::Hello {
         version: wire::VERSION,
         outside: true,
         native: cfg!(feature = "gui") && crate::config::Config::load().0.tsp_native,
+        tabs: true,
     }))?;
     let (server_id, panes, chat_tokens, parent_panes, plugins, manager, wake) = match wire::read_raw(&mut reader)?.into_outgoing()? {
         Outgoing::Reply(Reply::Welcome {
@@ -1618,7 +1620,7 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     tabs.push(item);
                 }
             }
-            Outgoing::Reply(Reply::TabShown { tab, panes }) => bring_news(shared, News::TabShown { tab, panes }),
+            Outgoing::Reply(Reply::TabShown { tab, panes, .. }) => bring_news(shared, News::TabShown { tab, panes }),
             // What was asked for on picking the conversation up again: the
             // panes that were started while it was down.
             // The answers to the question that only sees that the server is there (see `watch`) are not news.
@@ -1938,7 +1940,7 @@ mod tests {
         let server = fake(7);
         let session = server.session(Duration::from_secs(2));
         let mut news = session.news();
-        server.say(&Reply::TabShown { tab: 4, panes: vec![wire::LAUNCHED_FROM + 1, wire::LAUNCHED_FROM + 2] });
+        server.say(&Reply::TabShown { tab: 4, panes: vec![wire::LAUNCHED_FROM + 1, wire::LAUNCHED_FROM + 2], windows: 0 });
         assert_eq!(news_within(&mut news, 1), vec![News::TabShown { tab: 4, panes: vec![wire::LAUNCHED_FROM + 1, wire::LAUNCHED_FROM + 2] }]);
     }
 

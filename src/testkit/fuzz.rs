@@ -258,7 +258,7 @@ fn what_is_appended_to_a_text_for_ever_is_refused_at_a_size() {
 
 fn wire_corpus() -> Vec<Vec<u8>> {
     vec![
-        wire::control(&Request::Hello { version: wire::VERSION, outside: true, native: false }),
+        wire::control(&Request::Hello { version: wire::VERSION, outside: true, native: false, tabs: false }),
         wire::control(&Request::Say {
             pane: 3,
             text: "ls -la\n".into(),
