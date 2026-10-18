@@ -439,13 +439,15 @@ fn pill_in(since: Duration, moves: bool) -> f32 {
     tempo.curve.at(t)
 }
 
-/// What a lane of this state says in its chip beside the name, if anything: an agent with no run going on is idle, and one that asks is
-/// the one that needs the person.
+/// What a lane of this state says in its chip beside the name, if anything: an agent with no run going on is idle, one that asks is the
+/// one that needs the person, and one whose last run went wrong says `Failed`, the word every list of agents has for it, until it runs
+/// again.
 fn lane_chip(state: Pill) -> Option<&'static str> {
     match state {
         Pill::Idle => Some("Idle"),
         Pill::Needs => Some("Needs you"),
-        Pill::Running | Pill::Done | Pill::Failed => None,
+        Pill::Failed => Some(look_of(Pill::Failed).word()),
+        Pill::Running | Pill::Done => None,
     }
 }
 
@@ -732,6 +734,23 @@ impl Workspace {
         self.tabs.iter().any(|tab| tab.root.contains(id)).then_some(id)
     }
 
+    /// What a lane says under its name (`data::lane_second_line`): for a lane whose tab was never named, the line that the Board's card
+    /// tells of its agent (`pane_told`), else the folder it works in; for one that was named, what the agent is. A lane that is no pane of
+    /// this window (the story, an agent that is gone) has no card to tell it.
+    fn lane_second(
+        &self,
+        lane: &Lane,
+        agent: Option<&rail::Agent>,
+        pane: Option<PaneId>,
+        overview: &Overview,
+        agents: &[rail::Agent],
+        cx: &gpui_kit::App,
+    ) -> String {
+        let product = lane.model.clone().unwrap_or_else(|| agent.map_or_else(|| product_words(&lane.mark), |agent| agent.name.clone()));
+        let told = pane.and_then(|pane| self.pane_told(pane, agents, overview, cx));
+        data::lane_second_line(&lane.name, &product, told.as_deref(), lane.place.as_deref())
+    }
+
     /// What a lane is called: the name its tab was given (by the person, or by `agent start --name`), else what the agent is.
     fn lane_name(&self, agent: &rail::Agent) -> String {
         let pane = agent.key.1;
@@ -830,6 +849,7 @@ impl Workspace {
             .map(|(i, lane)| {
                 let agent = agents.iter().find(|agent| agent.key == lane.key);
                 let pane = lane_panes[i];
+                let second = self.lane_second(lane, agent, pane, overview, agents, cx);
                 let pills: Vec<gpui_kit::AnyElement> = placed
                     .iter()
                     .filter(|place| place.lane == i)
@@ -846,7 +866,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(GAP))
-                    .child(self.lane_label((i, lane), agent, pane, label_w, &frame, cx))
+                    .child(self.lane_label((i, lane), agent, pane, second, label_w, &frame, cx))
                     .child(track)
                     // The hairline between lanes, in the lane's own height.
                     .when(i + 1 < model.lanes.len(), |row| {
@@ -1116,13 +1136,15 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// What names a lane: the tile of the agent, and, where there is room for it, its name with a chip for how it stands, and what it is.
-    /// Under 640 points it is the tile alone, and the tile says the name when it is rested on.
+    /// What names a lane: the tile of the agent, and, where there is room for it, its name with a chip for how it stands, and under it
+    /// `second`: what it is, or for a lane that was never named what it is at (`lane_second_line`). Under 640 points it is the tile
+    /// alone, and the tile says the name and the second line when it is rested on.
     fn lane_label(
         &self,
         (i, lane): (usize, &Lane),
         agent: Option<&rail::Agent>,
         pane: Option<PaneId>,
+        second: String,
         label_w: f32,
         frame: &Frame,
         cx: &mut Context<Self>,
@@ -1137,10 +1159,9 @@ impl Workspace {
                 widgets::Tint { rgb: crate::mark::auto_rgb(&lane.mark), chosen: false },
             ),
         };
-        let product = lane.model.clone().unwrap_or_else(|| agent.map_or_else(|| product_words(&lane.mark), |agent| agent.name.clone()));
         let tile = widgets::brand_tile(TILE, design::R_SMALL, tint, face, None, theme);
         if compact {
-            let hint = if there { product } else { NOT_IN_PANE_TIP.to_string() };
+            let hint = if there { second } else { NOT_IN_PANE_TIP.to_string() };
             return div()
                 .id(("timeline-tile", i))
                 .flex_none()
@@ -1161,11 +1182,14 @@ impl Workspace {
         let chip_alpha = if going_out { chip_out(since, frame.moves) } else { chip_in(since, frame.moves) };
         let chip = chip_state.and_then(lane_chip).filter(|_| chip_alpha > 0.0).map(|word| {
             let raised = design::fill(&theme, Tone::Raised);
-            let is_needs = chip_state.unwrap_or(lane.state) == Pill::Needs;
-            let (fill, ink) = match (is_needs, there) {
-                (true, true) => (mix(raised, theme.waiting, 0.2), theme.warn),
-                (true, false) => (theme.chip, theme.text_faint),
-                (false, _) => (theme.chip, theme.text_dim),
+            let shown = chip_state.unwrap_or(lane.state);
+            let is_needs = shown == Pill::Needs;
+            let (fill, ink) = match (shown, there) {
+                (Pill::Needs, true) => (mix(raised, theme.waiting, 0.2), theme.warn),
+                (Pill::Needs, false) => (theme.chip, theme.text_faint),
+                // What went wrong is in the danger tone wherever the lane lies: it is no button that a pane away cannot answer.
+                (Pill::Failed, _) => pill_colours(Pill::Failed, &theme),
+                _ => (theme.chip, theme.text_dim),
             };
             let alpha = if is_needs && !there { chip_alpha * INERT_OPACITY } else { chip_alpha };
             let mut el = div()
@@ -1235,7 +1259,7 @@ impl Workspace {
                             )
                             .children(chip),
                     )
-                    .child(div().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(product))),
+                    .child(div().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(second))),
             )
             .into_any_element()
     }
@@ -1447,9 +1471,9 @@ impl Workspace {
         if !there {
             return (title, hover_lines(&[], Some(NOT_IN_PANE_TIP.to_string()), run.said.as_deref()));
         }
+        // How a run ended is said as the cards and the rows say it: `stopped` for one that failed, `finished` for the rest.
         let foot = ago.and_then(|secs| match run.state {
-            Pill::Done | Pill::Idle => steps::foot_words(Column::IdleDone, false, false, Some(secs)),
-            Pill::Failed => steps::foot_words(Column::NeedsInput, true, false, Some(secs)),
+            Pill::Done | Pill::Idle | Pill::Failed => steps::foot_words(Column::IdleDone, Some(look_of(run.state)), Some(secs)),
             Pill::Needs | Pill::Running => Some(format!("ended {} ago", steps::span_words(secs))),
         });
         let told = if run.ended.is_none() { self.timeline_steps(lane_at, lane, run_at, frame.story) } else { Vec::new() };
@@ -1504,15 +1528,27 @@ impl Workspace {
     }
 
     /// What a script reads of the Timeline.
-    pub(super) fn timeline_describe(&self, overview: &Overview, agents: &[rail::Agent], out: &mut String, _cx: &gpui_kit::App) {
+    pub(super) fn timeline_describe(&self, overview: &Overview, agents: &[rail::Agent], out: &mut String, cx: &gpui_kit::App) {
         let window = match overview.timeline.window.get() {
             0 => window_in(960.0),
             drawn => drawn,
         };
-        let (model, _) = self.timeline_model(agents, window);
+        let (model, story) = self.timeline_model(agents, window);
         for line in model.describe() {
             out.push_str(&line);
             out.push('\n');
+        }
+        // What the label of each lane says: its name, the word of its chip (`-` for none), and the line under the name.
+        for (i, lane) in model.lanes.iter().enumerate() {
+            let agent = agents.iter().find(|agent| agent.key == lane.key);
+            let pane = if story { None } else { self.timeline_pane(lane, agents, cx) };
+            out.push_str(&format!(
+                "timeline label {}: {} | {} | {}\n",
+                i + 1,
+                lane.name,
+                lane_chip(lane.state).unwrap_or("-"),
+                self.lane_second(lane, agent, pane, overview, agents, cx),
+            ));
         }
         out.push_str(&format!("timeline needs: {}\n", model.counts.asking));
         out.push_str(&format!("timeline window: {window} m\n"));
@@ -1569,10 +1605,20 @@ mod tests {
     }
 
     #[test]
-    fn a_lane_that_is_idle_or_that_asks_says_so_and_no_other_does() {
+    fn a_lane_that_is_idle_asks_or_failed_says_so_and_no_other_does() {
         assert_eq!(lane_chip(Pill::Idle), Some("Idle"));
         assert_eq!(lane_chip(Pill::Needs), Some("Needs you"));
-        assert_eq!([Pill::Running, Pill::Done, Pill::Failed].map(lane_chip), [None, None, None]);
+        assert_eq!([Pill::Running, Pill::Done].map(lane_chip), [None, None]);
+    }
+
+    #[test]
+    fn a_lane_that_failed_says_the_word_that_the_card_of_the_board_and_the_grid_say() {
+        assert_eq!(lane_chip(Pill::Failed), Some("Failed"));
+        assert_eq!(lane_chip(Pill::Failed), Some(rail::Look::Error.word()), "one word, from the one place that says how an agent stands");
+        let theme = Theme::new(Appearance::Dark);
+        let (fill, ink) = pill_colours(Pill::Failed, &theme);
+        assert_eq!(ink, theme.danger, "in the danger tone, as the pill of a run that failed");
+        assert_ne!(fill, theme.chip, "and not in the grey of a lane at rest");
     }
 
     #[test]

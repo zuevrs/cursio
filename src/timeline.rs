@@ -180,6 +180,20 @@ fn one_line(text: &str, max_chars: usize) -> String {
     out
 }
 
+/// What a lane says under its name. A lane whose name is its product (a tab that was never named: `Codex` over `Codex`) says nothing that
+/// tells it from the others of its product, so what comes under it is what it is at, the line that the card of the Board tells
+/// (`Needs you: Drop the legacy table?`), else the folder it works in, else, with nothing else to tell, what it is, as before. A lane
+/// that has a name keeps saying what it is: its name already tells it from the rest. Names are the same when only blanks and case differ.
+pub fn lane_second_line(name: &str, product: &str, task: Option<&str>, folder: Option<&str>) -> String {
+    fn said(text: Option<&str>) -> Option<&str> {
+        text.map(str::trim).filter(|text| !text.is_empty())
+    }
+    if name.trim().to_lowercase() != product.trim().to_lowercase() {
+        return product.to_string();
+    }
+    said(task).or(said(folder)).unwrap_or(product).to_string()
+}
+
 /// How many whole minutes (a multiple of 5, at least 10) fit at 18 pt a minute inside a panel of `width_pt` with `label_pt` reserved for labels.
 pub fn window_for(width_pt: f32, label_pt: f32) -> u32 {
     let track_pt = (width_pt - label_pt - TRACK_GUTTER_PT).max(0.0);
@@ -395,7 +409,11 @@ impl Timeline {
                     });
                     Pill::Needs
                 }
-                Pill::Done | Pill::Failed | Pill::Idle => {
+                // The last run ended badly and none has begun since: the lane says so, as the card of the Board does, until the agent
+                // runs again (then its seat is `Running` and the lane is a live one). It is not folded into `Idle`: a failure that
+                // looks like a rest is the one thing a cockpit must not show.
+                Pill::Failed => Pill::Failed,
+                Pill::Done | Pill::Idle => {
                     // A lane with no run going on now and a pane there is `Idle`.
                     Pill::Idle
                 }
@@ -624,7 +642,7 @@ impl Timeline {
                 mark: "opencode".into(),
                 seat: Some("opencode · ci".into()),
                 place: Some("cursio/ci".into()),
-                state: Pill::Idle,
+                state: Pill::Failed,
                 for_secs: 7 * 60,
                 task: None,
                 model: None,
@@ -1098,6 +1116,48 @@ mod tests {
         assert_eq!(tl.lanes[0].name, "Ops");
         assert_eq!(tl.lanes[0].state, Pill::Idle);
         assert!(tl.lanes[0].runs.is_empty());
+    }
+
+    #[test]
+    fn an_unnamed_lane_says_its_task_or_its_folder_under_its_name_and_a_named_lane_says_what_it_is() {
+        let table: [(&str, &str, &str, Option<&str>, Option<&str>, &str); 10] = [
+            ("unnamed, with a question", "Codex", "Codex", Some("Needs you: Drop the legacy table?"), Some("alpha"), "Needs you: Drop the legacy table?"),
+            ("unnamed, with what failed", "Codex", "Codex", Some("Failed: cargo test: 2 failed"), None, "Failed: cargo test: 2 failed"),
+            ("unnamed, with what it does", "Claude Code", "Claude Code", Some("Refactoring the parser"), Some("beta"), "Refactoring the parser"),
+            ("unnamed, blanks and case do not tell a name from its product", "  codex ", "Codex", Some("Run rm -rf build/ ?"), None, "Run rm -rf build/ ?"),
+            ("unnamed, no task: the folder", "Codex", "Codex", None, Some("alpha"), "alpha"),
+            ("unnamed, a task of blanks is none: the folder", "Codex", "Codex", Some("  "), Some("alpha"), "alpha"),
+            ("unnamed, no task and no folder: what it is", "Codex", "Codex", None, None, "Codex"),
+            ("unnamed, a folder of blanks is none: what it is", "Codex", "Codex", None, Some(" "), "Codex"),
+            ("named, with a task: still what it is", "Fix login", "Codex", Some("Needs you: Drop the legacy table?"), Some("alpha"), "Codex"),
+            ("named, nothing else: what it is", "Review", "Claude Code", None, None, "Claude Code"),
+        ];
+        for (what, name, product, task, folder, second) in table {
+            assert_eq!(lane_second_line(name, product, task, folder), second, "{what}");
+        }
+        // Two lanes that nobody named are told apart by what each is at, which is what S7 of the audit could not do.
+        let one = lane_second_line("Codex", "Codex", Some("Needs you: Drop the legacy table?"), Some("alpha"));
+        let two = lane_second_line("Codex", "Codex", Some("Needs you: Run rm -rf build/ ?"), Some("alpha"));
+        assert_ne!(one, two);
+    }
+
+    #[test]
+    fn a_lane_whose_last_run_failed_says_failed_and_not_idle_until_the_agent_runs_again() {
+        let now = base_time();
+        let lane_after = |state: Pill| Timeline::build(now, &[seat(4, "Ops", "opencode", state, 90, None)], &[], 30).lanes.remove(0).state;
+        // What went wrong is not folded into the grey word of a lane at rest, whether or not the person has looked: the seat's own state
+        // is how the agent ended and the window does not soften it.
+        assert_eq!(lane_after(Pill::Failed), Pill::Failed);
+        assert_eq!(lane_after(Pill::Done), Pill::Idle, "what ended well rests");
+        assert_eq!(lane_after(Pill::Idle), Pill::Idle);
+        // The next run starts: the lane is a live one again and the failure is no longer what it says.
+        assert_eq!(lane_after(Pill::Running), Pill::Running);
+        assert_eq!(lane_after(Pill::Needs), Pill::Needs);
+        // A failed lane has no run going on and is no worker: nothing is counted for the header of the Timeline.
+        let failed = Timeline::build(now, &[seat(4, "Ops", "opencode", Pill::Failed, 90, None)], &[], 30);
+        assert_eq!((failed.counts.working, failed.counts.asking), (0, 0));
+        assert!(failed.lanes[0].runs.is_empty());
+        assert_eq!(failed.describe()[1], "timeline lane 1 Ops: failed");
     }
 
     #[test]

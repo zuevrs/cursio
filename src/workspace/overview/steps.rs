@@ -2,6 +2,7 @@
 //! ring of four, fed from what the hooks and the conversations already tell), how long ago each was, and the words of the
 //! foot of a card (`waiting for 4 m`). The window only asks and lays out.
 
+use crate::rail;
 use std::collections::VecDeque;
 use std::time::Instant;
 
@@ -90,18 +91,19 @@ pub(in crate::workspace) fn span_words(secs: u64) -> String {
     }
 }
 
-/// What a card of a column says of how long its agent has been so, beside the glyph: what the column does not say already.
-/// None when nothing is known of how long (a shell in a tab has no agent to ask). The first column is also where an agent that ended
-/// while nobody looked stands, and that one is not waiting for anything: it says it finished.
-pub(in crate::workspace) fn foot_words(column: super::Column, failed: bool, asks: bool, secs: Option<u64>) -> Option<String> {
+/// What a card, a row or a hover says of how long an agent has been as it is, beside the glyph: the one place that decides it, for the
+/// Board, the List and the Timeline. `look` is how the run stands and is never softened for what the person has seen: a run that failed
+/// says `stopped 2 s ago` in every column, in the first before it is looked at and in Review or Done after, since `finished` is what a
+/// run that went well says. The first column is also where an agent that ended while nobody looked stands, and that one is not waiting
+/// for anything: it says it finished. None when nothing is known of how long (a shell in a tab has no agent to ask).
+pub(in crate::workspace) fn foot_words(column: super::Column, look: Option<rail::Look>, secs: Option<u64>) -> Option<String> {
     use super::Column;
     let secs = secs?;
-    Some(match (column, failed) {
-        (Column::NeedsInput, true) => format!("stopped {} ago", span_words(secs)),
-        (Column::NeedsInput, false) if asks => format!("waiting for {}", span_words(secs)),
-        (Column::NeedsInput, false) => format!("finished {} ago", span_words(secs)),
+    Some(match (column, look) {
+        (_, Some(rail::Look::Error)) => format!("stopped {} ago", span_words(secs)),
+        (Column::NeedsInput, Some(rail::Look::Waiting)) => format!("waiting for {}", span_words(secs)),
         (Column::Working, _) => format!("running {}", span_words(secs)),
-        (Column::ReviewReady | Column::IdleDone, _) => format!("finished {} ago", span_words(secs)),
+        (Column::NeedsInput | Column::ReviewReady | Column::IdleDone, _) => format!("finished {} ago", span_words(secs)),
     })
 }
 
@@ -180,15 +182,43 @@ mod tests {
 
     #[test]
     fn the_foot_says_what_the_column_does_not() {
-        assert_eq!(foot_words(Column::NeedsInput, false, true, Some(240)).as_deref(), Some("waiting for 4 m"));
-        assert_eq!(foot_words(Column::NeedsInput, true, false, Some(240)).as_deref(), Some("stopped 4 m ago"));
+        use rail::Look;
+        assert_eq!(foot_words(Column::NeedsInput, Some(Look::Waiting), Some(240)).as_deref(), Some("waiting for 4 m"));
+        assert_eq!(foot_words(Column::NeedsInput, Some(Look::Error), Some(240)).as_deref(), Some("stopped 4 m ago"));
         assert_eq!(
-            foot_words(Column::NeedsInput, false, false, Some(2)).as_deref(),
+            foot_words(Column::NeedsInput, None, Some(2)).as_deref(),
             Some("finished 2 s ago"),
             "an agent that ended while nobody looked stands in the first column, and it is not waiting for anything"
         );
-        assert_eq!(foot_words(Column::Working, false, false, Some(20)).as_deref(), Some("running 20 s"));
-        assert_eq!(foot_words(Column::ReviewReady, false, false, Some(7200)).as_deref(), Some("finished 2 h ago"));
-        assert_eq!(foot_words(Column::IdleDone, false, false, None), None);
+        assert_eq!(foot_words(Column::Working, Some(Look::Working), Some(20)).as_deref(), Some("running 20 s"));
+        assert_eq!(foot_words(Column::ReviewReady, None, Some(7200)).as_deref(), Some("finished 2 h ago"));
+        assert_eq!(foot_words(Column::IdleDone, None, None), None);
+    }
+
+    /// The inputs of the views that have a foot, each as that view hands them over: a card of the Board and a row of the List say it with
+    /// the column the tab lies in and the look its card stands in (`Stand::look`, which a failure keeps whether or not it was seen), and
+    /// the hover of a run on the Timeline has no column, only how the run ended. The grid has no foot: it says `Failed` in the chip of
+    /// its title, as the lane of the Timeline does (`lane_chip`).
+    #[test]
+    fn a_run_that_failed_says_stopped_in_every_column_before_and_after_it_was_seen() {
+        use rail::Look::{Done, Error, Waiting, Working};
+        let table: [(&str, Column, Option<rail::Look>, Option<u64>, Option<&str>); 13] = [
+            ("board, failed and not seen (first column)", Column::NeedsInput, Some(Error), Some(2), Some("stopped 2 s ago")),
+            ("board, failed and seen (changes to look over)", Column::ReviewReady, Some(Error), Some(2), Some("stopped 2 s ago")),
+            ("board, failed and seen (nothing left to look over)", Column::IdleDone, Some(Error), Some(125), Some("stopped 2 m ago")),
+            ("list, the same row at any age", Column::ReviewReady, Some(Error), Some(7200), Some("stopped 2 h ago")),
+            ("timeline hover of a failed run", Column::IdleDone, Some(Error), Some(420), Some("stopped 7 m ago")),
+            ("timeline hover of a run that ended well", Column::IdleDone, None, Some(420), Some("finished 7 m ago")),
+            ("board, asks", Column::NeedsInput, Some(Waiting), Some(2), Some("waiting for 2 s")),
+            ("board, ended well and not seen", Column::NeedsInput, Some(Done), Some(2), Some("finished 2 s ago")),
+            ("board, at work", Column::Working, Some(Working), Some(2), Some("running 2 s")),
+            ("board, ended well and seen", Column::ReviewReady, None, Some(2), Some("finished 2 s ago")),
+            ("board, done", Column::IdleDone, None, Some(2), Some("finished 2 s ago")),
+            ("board, a shell has no agent to ask", Column::IdleDone, None, None, None),
+            ("board, a failure that nobody can tell the age of", Column::NeedsInput, Some(Error), None, None),
+        ];
+        for (view, column, look, secs, words) in table {
+            assert_eq!(foot_words(column, look, secs).as_deref(), words, "{view}");
+        }
     }
 }
