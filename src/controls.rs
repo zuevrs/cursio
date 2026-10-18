@@ -1326,6 +1326,17 @@ impl StateBlock {
     }
 }
 
+/// What a block draws besides its title, whichever kind of place it is: the picture over the words, the line that says why, the hint
+/// under it, and up to two buttons.
+#[derive(Default)]
+struct Parts {
+    picture: Option<AnyElement>,
+    why: Option<Div>,
+    hint: Option<SharedString>,
+    first: Option<Way>,
+    second: Option<Way>,
+}
+
 impl RenderOnce for StateBlock {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let theme = self.theme;
@@ -1343,10 +1354,10 @@ impl RenderOnce for StateBlock {
             })
         };
         let line = |text: SharedString| div().text_size(px(hint_size)).line_height(px(16.0)).text_color(theme.text_faint).child(text);
-        let (picture, why, hint, first, second): (Option<AnyElement>, Option<Div>, Option<SharedString>, Option<Way>, Option<Way>) =
+        let Parts { picture, why, hint, first, second } =
             match self.body {
                 Body::Loading if widgets::moves() => {
-                    (Some(widgets::spinner(size, theme.text_faint, "state-block-wait")), None, None, None, None)
+                    Parts { picture: Some(widgets::spinner(size, theme.text_faint, "state-block-wait")), ..Parts::default() }
                 }
                 Body::Loading => {
                     let dots = div()
@@ -1358,11 +1369,14 @@ impl RenderOnce for StateBlock {
                         .text_color(theme.text_faint)
                         .child("...")
                         .into_any_element();
-                    (Some(dots), None, None, None, None)
+                    Parts { picture: Some(dots), ..Parts::default() }
                 }
-                Body::Empty { icon, hint, action } => {
-                    (icon.map(|icon| glyph(icon, size, theme.text_faint).into_any_element()), None, hint, action, None)
-                }
+                Body::Empty { icon, hint, action } => Parts {
+                    picture: icon.map(|icon| glyph(icon, size, theme.text_faint).into_any_element()),
+                    hint,
+                    first: action,
+                    ..Parts::default()
+                },
                 Body::Failed { why, hint, way, also } => {
                     let Why { line: text, mono } = why;
                     let why = match mono {
@@ -1380,7 +1394,13 @@ impl RenderOnce for StateBlock {
                         // The window's own words may take the room they need.
                         None => line(text),
                     };
-                    (Some(glyph(crate::assets::ALERT, size, theme.danger).into_any_element()), Some(why), hint, Some(way), also)
+                    Parts {
+                        picture: Some(glyph(crate::assets::ALERT, size, theme.danger).into_any_element()),
+                        why: Some(why),
+                        hint,
+                        first: Some(way),
+                        second: also,
+                    }
                 }
             };
         // A button is as wide as its words, whatever the room: a column that does not say where its children stand makes each
