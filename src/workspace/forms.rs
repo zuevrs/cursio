@@ -84,6 +84,7 @@ impl Workspace {
             }
             // The keyboard goes where it will be wanted: to say something to the agent.
             if here {
+                self.close_peek(window, cx);
                 self.focus_current(window, cx);
             }
         } else if !has && had {
@@ -156,7 +157,11 @@ impl Workspace {
 
     /// What the agent of a pane is turned to by the two words at the top of it, when it has them.
     pub(super) fn form_to_switch_to(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Form> {
-        self.switch_of(id, cx).map(|switch| switch.from.other())
+        form_switch_request(
+            self.switching_in_flight(id, cx),
+            self.switch_of(id, cx).map(|switch| switch.from.other()),
+            None,
+        )
     }
 
     /// Puts the agent of a pane in its other form: its own screen, or a conversation. It goes back to the session
@@ -182,9 +187,13 @@ impl Workspace {
 
     /// The same, for a click that knows whether it is the second of a double click (`repeated`): that one is not the answer.
     pub(super) fn switch_form_with(&mut self, id: PaneId, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let in_flight = self.switching_in_flight(id, cx);
         let Some(switch) = self.switch_of(id, cx) else {
             return;
         };
+        if form_switch_request(in_flight, Some(switch.from.other()), None).is_none() {
+            return;
+        }
         if switch.working && !self.switching.press(id, Instant::now(), repeated) {
             self.say_for(
                 id,
@@ -329,6 +338,7 @@ impl Workspace {
             tab.focused = new;
         }
         self.card_moved(id, new);
+        self.close_peek(window, cx);
         self.focus_current(window, cx);
         self.touch(cx);
         cx.notify();
@@ -371,6 +381,23 @@ pub(super) fn switchable_form(
 /// Whether the pane header (and its overflow menu) should show the `Thread | Terminal` form choice.
 pub(super) fn shows_form_switch(switch_to: Option<Form>) -> bool {
     switch_to.is_some()
+}
+
+/// Which form a click (or `SwitchForm`, when `requested` is `None`) switches the pane to: `None` while an
+/// in-flight form switch has not yet cleared (`switching_in_flight`), or when no target form is available, or
+/// when the click asked for the form the pane is already in.
+pub(super) fn form_switch_request(
+    switching_in_flight: bool,
+    available: Option<Form>,
+    requested: Option<Form>,
+) -> Option<Form> {
+    if switching_in_flight {
+        return None;
+    }
+    match requested {
+        Some(want) => available.filter(|&target| target == want),
+        None => available,
+    }
 }
 
 /// What is typed in a shell to start or resume a conversation of `product`: the pane's own recorded chat command first, then the
@@ -659,6 +686,139 @@ mod tests {
                     "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-switch -- /tmp/standin-claude-acp\r"
                 );
                 assert!(!switched_cmd.contains("npx"), "{switched_cmd}");
+            });
+        });
+    }
+
+    #[test]
+    fn form_switch_request_blocks_when_switching_is_in_flight() {
+        // When no switch is in flight, a request for the available target form (or `None` from `SwitchForm`) succeeds.
+        assert_eq!(form_switch_request(false, Some(Form::Terminal), None), Some(Form::Terminal));
+        assert_eq!(form_switch_request(false, Some(Form::Terminal), Some(Form::Terminal)), Some(Form::Terminal));
+        assert_eq!(form_switch_request(false, Some(Form::Terminal), Some(Form::Chat)), None);
+        assert_eq!(form_switch_request(false, Some(Form::Chat), None), Some(Form::Chat));
+        assert_eq!(form_switch_request(false, Some(Form::Chat), Some(Form::Chat)), Some(Form::Chat));
+        assert_eq!(form_switch_request(false, Some(Form::Chat), Some(Form::Terminal)), None);
+        assert_eq!(form_switch_request(false, None, None), None);
+        assert_eq!(form_switch_request(false, None, Some(Form::Chat)), None);
+
+        // While a switch is already in flight (`switching_in_flight == true`), every second form-switch request is ignored.
+        for available in [None, Some(Form::Chat), Some(Form::Terminal)] {
+            for requested in [None, Some(Form::Chat), Some(Form::Terminal)] {
+                assert_eq!(
+                    form_switch_request(true, available, requested),
+                    None,
+                    "in_flight with available={available:?}, requested={requested:?}"
+                );
+            }
+        }
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn rapid_form_switches_ignore_in_flight_pane_and_starting_thread_closes_peek(cx: &mut gpui_kit::TestAppContext) {
+        use crate::chat;
+        use crate::workspace::popover_kit;
+        use crate::wire::PaneInfo;
+
+        let (_guard, handle, workspace) = popover_kit::window(cx, |window, cx| {
+            let session = Session::connect(false).expect("test session");
+            session.close();
+            let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
+            let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+            let config = Config::default();
+            let mut ws = Workspace::new(scheme, config, session, State::default(), None, machines, window, cx);
+            ws._scan = None;
+            ws._quiet = None;
+            ws._news = None;
+            ws.files.watch = None;
+            ws.projects.watch = None;
+            ws.tabs.clear();
+            ws.panes.clear();
+            ws.persist = false;
+
+            let info = PaneInfo {
+                id: 20,
+                pid: 200,
+                cols: 80,
+                rows: 24,
+                scrollback: 100,
+                process: "cursio".to_string(),
+                cwd: Some("/tmp".to_string()),
+                title: None,
+                exited: None,
+                status: None,
+                name: None,
+                ports: Vec::new(),
+                parent: None,
+                children: Vec::new(),
+                manager: false,
+                tab: None,
+            };
+            let p0 = ws.attach_pane(&info, window, cx);
+            ws.session.unregister(p0);
+            ws.panes[&p0].terminal.update(cx, |terminal, cx| {
+                terminal.hears(
+                    &[chat::Event::Hello {
+                        who: "Claude Code".to_string(),
+                        session: Some("sess-race".to_string()),
+                        cwd: "/tmp".to_string(),
+                        ready: true,
+                    }],
+                    cx,
+                );
+            });
+            let t0 = ws.next_tab;
+            ws.next_tab += 1;
+            ws.tabs.push(Tab {
+                id: t0,
+                root: Node::Leaf(p0),
+                focused: p0,
+                name: None,
+                kept_with: None,
+                pinned: false,
+                zoomed: None,
+            });
+            ws.active = 0;
+            ws.files.tree = Some(files::Tree::new(PathBuf::from("/tmp")));
+            ws
+        });
+
+        let _ = handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                // Open a changed-file `peek` (folder path avoids spawning a background diff reader):
+                let change = crate::disk::Change {
+                    path: "sub/".to_string(),
+                    mark: crate::disk::Mark::Modified,
+                };
+                ws.card_peek(change.clone(), None, window, cx);
+                assert!(ws.files.card.peek.is_some(), "peek should be open before switching form");
+
+                // First form switch (`Thread -> Terminal`) closes the peek, spawns a single replacement pane, and enters `switching_in_flight`.
+                ws.switch_form_with(20, false, window, cx);
+                assert!(ws.files.card.peek.is_none(), "switching a pane's form must close an open peek");
+                let first_switched = ws.tabs[0].focused;
+                assert_ne!(first_switched, 20);
+                assert!(ws.switching_in_flight(first_switched, cx), "replacement pane is switching in flight");
+                assert_eq!(ws.form_to_switch_to(first_switched, cx), None, "in-flight pane offers no second switch target");
+
+                // Simulate the process name already changing to `claude` before the screen has drawn:
+                ws.panes[&first_switched].terminal.update(cx, |terminal, _| {
+                    terminal.process = Some("claude".to_string());
+                });
+                assert!(ws.switching_in_flight(first_switched, cx));
+
+                // Rapid subsequent form-switch clicks while `switching_in_flight` is true must be ignored (same pane id, no second launch).
+                ws.switch_form_with(first_switched, false, window, cx);
+                ws.switch_form_with(first_switched, false, window, cx);
+                ws.switch_form_with(first_switched, false, window, cx);
+                assert_eq!(ws.tabs[0].focused, first_switched, "in-flight pane must not be replaced by rapid clicks");
+
+                // Opening a new tab or starting a Thread also closes an open peek.
+                ws.card_peek(change, None, window, cx);
+                assert!(ws.files.card.peek.is_some());
+                ws.open_tab(Some(PathBuf::from("/tmp")), None, window, cx);
+                assert!(ws.files.card.peek.is_none(), "opening a tab must close an open peek");
             });
         });
     }

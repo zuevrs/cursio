@@ -798,7 +798,8 @@ mod tests {
 
     #[test]
     fn closing_asks_table_for_pinned_and_busy_panes() {
-        let cases: &[(bool, usize, &[(Busy, &str)], Option<&str>)] = &[
+        type Case<'a> = (bool, usize, &'a [(Busy, &'a str)], Option<&'a str>);
+        let cases: &[Case<'_>] = &[
             (true, 1, &[], Some("Close pinned tab? Close it again to confirm")),
             (true, 2, &[], None),
             (false, 1, &[], None),

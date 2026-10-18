@@ -3750,6 +3750,12 @@ fn missing_folders(folders: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
     folders.iter().filter(|folder| !folder.is_dir()).cloned().collect()
 }
 
+/// Whether pressing Escape in Settings should first release keyboard focus from a value field (`history_file` or `fallback`)
+/// while keeping its text, before a second Escape closes the Settings window.
+fn escape_defocuses_field(in_history: bool, in_fallback: bool) -> bool {
+    in_history || in_fallback
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3943,6 +3949,7 @@ mod tests {
     fn escape_in_history_file_and_fallback_keeps_text_and_defocuses_then_second_escape_closes(
         cx: &mut gpui_kit::TestAppContext,
     ) {
+        use crate::theme::Appearance;
         use gpui_kit::WindowOptions;
         use std::cell::Cell;
         use std::rc::Rc;
@@ -4002,10 +4009,4 @@ mod tests {
         })
         .unwrap();
     }
-}
-
-/// Whether pressing Escape in Settings should first release keyboard focus from a value field (`history_file` or `fallback`)
-/// while keeping its text, before a second Escape closes the Settings window.
-fn escape_defocuses_field(in_history: bool, in_fallback: bool) -> bool {
-    in_history || in_fallback
 }
