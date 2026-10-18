@@ -503,6 +503,9 @@ pub enum ChatEvent {
     FamilyAnswer(u32, String),
     /// A button that a plugin put in the footer was pressed (see `ComposerAction`): the window runs the plugin's command for this pane.
     PluginAction { plugin: String, action: String },
+    /// `Resume thread` in the band of a conversation whose program ended (see `chat_states::ended`): the same agent is started again in
+    /// this pane, going back to the session given (none: a new conversation begins in the same place).
+    ResumeThread(Option<String>),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -940,6 +943,7 @@ impl ChatView {
                 cx.emit(match way {
                     Way::Terminal => ChatEvent::OpenTerminal,
                     Way::NewChat => ChatEvent::NewChat,
+                    Way::Resume(session) => ChatEvent::ResumeThread(session.clone()),
                 })
             }),
             // What is typed in the bar of Command-F is looked for as it is typed.
@@ -4342,8 +4346,9 @@ impl ChatView {
             .bg(field_ground(theme))
             .text_size(px(META))
             .text_color(dim(theme));
+        // A conversation that is over has no field: a band stands in its place and says it (see `chat_states::ended`), and no pill says it twice.
         if log.over {
-            return Some(pill.child(widgets::dot(theme.text_faint, 6.0)).child("The thread has ended").into_any_element());
+            return None;
         }
         let term = self.terminal.read(cx);
         if term.reconnecting || term.lost {
@@ -4929,6 +4934,12 @@ impl Render for ChatView {
         .flex_none()
         .px(px(S4))
         .pb(px(S2));
+        // A conversation whose program ended has no field: a band stands where it was, with the line that says how it ended and the way
+        // on (see `chat_states::ended`). It is as wide as the card was, and the list above it stays where it was.
+        let composer = match self.states.update(cx, |states, cx| states.band(cx)) {
+            Some(band) => in_column(div().child(band)).flex_none().px(px(S4)).pb(px(S2)),
+            None => composer,
+        };
 
         named(
             div()

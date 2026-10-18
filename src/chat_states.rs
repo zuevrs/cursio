@@ -26,6 +26,9 @@ use gpui_kit::{
     IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div,
 };
 
+mod ended;
+pub use ended::{Ended, Why, ended_line, end_thread, exit_code_in, who_of_command, NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN};
+
 // The scale that chat_ui sets the conversation on, so that these stand in its rhythm.
 const S1: f32 = 4.0;
 const S2: f32 = 8.0;
@@ -57,6 +60,9 @@ pub enum State {
     /// A conversation that was to go back to a session and began a new one, because the id of the old one was not known: nothing
     /// is covered, and one quiet line says why it is empty.
     Anew,
+    /// The program behind the conversation ended: what was said stays, read-only, and a band in the place of the field says how it
+    /// ended (see `ended`). Nothing is covered.
+    Ended(Ended),
 }
 
 /// Whether anything of the conversation itself is there: a note is not.
@@ -182,6 +188,7 @@ pub fn describe(state: &State, who: &str) -> String {
         State::Failed { words, details } => format!("failed: {} [{} lines]", failure_line(words), details.len()),
         State::Silent { .. } => format!("silent: {}", silent_line(who)),
         State::Anew => format!("new: {}", anew_line(who)),
+        State::Ended(ended) => format!("ended: {}", ended_line(who, ended.code, ended.why)),
     }
 }
 
@@ -260,12 +267,15 @@ pub struct Look {
 }
 
 /// What the person chose in a state that has a way out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Way {
     /// The same session, in the agent's own screen.
     Terminal,
     /// A conversation that is new, in the place of this one.
     NewChat,
+    /// The program that ended is started again in the pane, going back to the session the conversation was in (`None`: it had none yet,
+    /// and a new conversation begins in the same place). See `Terminal::restart_thread`.
+    Resume(Option<String>),
 }
 
 impl EventEmitter<Way> for States {}
@@ -287,6 +297,8 @@ pub struct States {
     /// What is said under the starters: why one was not sent.
     trouble: Option<&'static str>,
     _subscriptions: Vec<Subscription>,
+    /// Whether the line that installs a program that was not found is shown under the band (see `ended`).
+    how: bool,
 }
 
 /// The room of a wait, in the middle of whatever it is laid over: the tile of the agent, and under it a turning spinner and what is
@@ -423,6 +435,7 @@ impl States {
             sent: false,
             trouble: None,
             _subscriptions: subscriptions,
+            how: false,
         };
         states.find_out(cx);
         states
@@ -435,12 +448,18 @@ impl States {
 
     fn state(&self, cx: &App) -> State {
         let terminal = self.terminal.read(cx);
-        terminal.chat().map_or(State::Plain, |log| state_of(log, self.content, terminal.began_anew()))
+        let state = terminal.chat().map_or(State::Plain, |log| state_of(log, self.content, terminal.began_anew()));
+        // A conversation that is over and was up is plainly the conversation, with a band in the place of the field; one that could not
+        // come up has its own card, and the band under it.
+        match (state, terminal.ended()) {
+            (State::Plain, Some(ended)) => State::Ended(ended),
+            (state, _) => state,
+        }
     }
 
     /// Whether something is drawn here that is in the place of the greeting: a state, or the empty room that offers a start.
     pub fn covers(&self, cx: &App) -> bool {
-        !matches!(self.state(cx), State::Plain | State::Anew) || self.fresh(cx)
+        !matches!(self.state(cx), State::Plain | State::Anew | State::Ended(_)) || self.fresh(cx)
     }
 
     /// Whether the conversation is empty and nothing else is told of it (see `is_fresh`): the room that is drawn here then.
@@ -538,16 +557,15 @@ impl States {
         widgets::disc(size, crate::mark::auto_rgb(who), face, None, theme)
     }
 
-    /// A button with its name for the scripts, which says what the person chose.
-    fn button(&self, name: &'static str, label: &'static str, way: Way, cx: &mut Context<Self>) -> AnyElement {
+    /// A button as the states draw them, without what it does.
+    fn look_button(&self, name: &'static str, label: &'static str, cx: &mut Context<Self>) -> Button {
         let Look { theme, .. } = self.look;
-        let me = cx.entity().downgrade();
         let look = ButtonCustomVariant::new(cx)
             .color(design::fill(&theme, Tone::Raised))
             .foreground(theme.text)
             .hover(design::hover(&theme, Tone::Raised))
             .active(design::pressed(&theme, Tone::Raised));
-        let button = Button::new(name)
+        Button::new(name)
             .label(label)
             .custom(look)
             .with_size(Size::Small)
@@ -557,9 +575,14 @@ impl States {
             .text_size(px(ROW))
             .font_weight(FontWeight::MEDIUM)
             .tab_stop(false)
-            .on_click(move |_: &ClickEvent, _, cx| {
-                me.update(cx, |_, cx| cx.emit(way)).ok();
-            });
+    }
+
+    /// A button with its name for the scripts, which says what the person chose.
+    fn button(&self, name: &'static str, label: &'static str, way: Way, cx: &mut Context<Self>) -> AnyElement {
+        let me = cx.entity().downgrade();
+        let button = self.look_button(name, label, cx).on_click(move |_: &ClickEvent, _, cx| {
+            me.update(cx, |_, cx| cx.emit(way.clone())).ok();
+        });
         named(button, move || name.to_string()).into_any_element()
     }
 
@@ -1079,6 +1102,8 @@ impl Render for States {
             State::Loading { waiting } => self.loading(&who, &cwd, waiting, loaded, total),
             State::Failed { words, details } => self.failed(&who, &words, &details, cx),
             State::Silent { .. } => self.silent(&who, &cwd, cx),
+            // The conversation is what is shown; the band is in the place of the field (`States::band`).
+            State::Ended(_) => div().into_any_element(),
         }
     }
 }

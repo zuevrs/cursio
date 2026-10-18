@@ -218,6 +218,54 @@ pub(crate) fn missing_session_note(label: &str, session: &str) -> String {
     )
 }
 
+/// What is typed into the shell of a pane to start again the agent of a Thread whose program ended, in the same pane (`Resume thread`):
+/// the command the Thread was started with (its `--tools` and its `--name` stay), going back to `session` with `session/load`; a Thread
+/// that had no session yet (it ended before its first turn) starts a new one with the same command. A pane that was never given its
+/// command (one that was reattached after the window was closed) starts the agent as a carried-on pane does, by the name of the agent.
+/// None where the agent is not known, or the session is not an id that can be typed.
+pub(crate) fn resume_in_place_line(chat_command: Option<&str>, who: &str, session: Option<&str>) -> Option<String> {
+    let session = session.map(str::trim).filter(|id| !id.is_empty());
+    match (chat_command.map(str::trim).filter(|command| !command.is_empty()), session) {
+        (Some(command), None) => Some(command.to_string()),
+        (Some(command), Some(id)) => {
+            if !crate::sessions::valid_session_id(id) {
+                return None;
+            }
+            // Cursio's own words end at the first ` -- `, and what follows is the agent's.
+            let at = command.find(" -- ")?;
+            Some(format!("{} --resume {id}{}", &command[..at], &command[at..]))
+        }
+        (None, session) => Product::named(who)?.chat(session),
+    }
+}
+
+impl Workspace {
+    /// `Resume thread` in the band of a Thread whose program ended: the same agent is started again in the same pane, going back to the
+    /// session the Thread was in (`session`, as the band knew it; the pane's own where the band had none). The command is typed into the
+    /// pane's shell, and into no shell that is busy with something else: the Thread then says so in one line and keeps its band.
+    pub(super) fn resume_thread_here(&mut self, id: PaneId, session: Option<String>, cx: &mut Context<Self>) {
+        let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
+            return;
+        };
+        let (command, who, known) = {
+            let terminal = terminal.read(cx);
+            (
+                terminal.chat_command().map(str::to_string),
+                terminal.chat().map(|log| log.who.clone()).unwrap_or_default(),
+                terminal.session().map(str::to_string),
+            )
+        };
+        let session = session.or(known);
+        let outcome = match resume_in_place_line(command.as_deref(), &who, session.as_deref()) {
+            Some(line) => terminal.update(cx, |terminal, cx| terminal.restart_thread(&line, session, cx)),
+            None => Err(crate::chat_states::NOT_RESUMED_UNKNOWN),
+        };
+        if let Err(words) = outcome {
+            terminal.update(cx, |terminal, cx| terminal.note(words, cx));
+        }
+    }
+}
+
 /// Extracts `(binary, full_tail_after_dash_dash)` when `command` is a `cursio acp ... -- <custom>` command whose adapter after
 /// `--` is not one of the built-in `Product` adapters (`npx`, `omp`, `cursor-agent`, `opencode`).
 fn custom_acp_after_dash_dash(command: &str) -> Option<(&str, &str)> {
@@ -622,6 +670,32 @@ mod tests {
             chat,
             seen_at: 1_760_000_000,
         }
+    }
+
+    #[test]
+    fn resuming_a_thread_in_place_is_its_own_command_going_back_to_its_session_before_the_agents_words() {
+        let started = "\"$CURSIO_BIN\" acp --name \"Claude Code\" --tools panes -- npx -y @agentclientprotocol/claude-agent-acp";
+        // The command the Thread was started with keeps its words (`--name`, `--tools`) and gains the session: `session/load`.
+        assert_eq!(
+            resume_in_place_line(Some(started), "Claude Code", Some("sess-1")).as_deref(),
+            Some("\"$CURSIO_BIN\" acp --name \"Claude Code\" --tools panes --resume sess-1 -- npx -y @agentclientprotocol/claude-agent-acp"),
+        );
+        // No session yet (it ended before its first turn): a new, empty Thread of the same agent, with the same command.
+        assert_eq!(resume_in_place_line(Some(started), "Claude Code", None).as_deref(), Some(started));
+        assert_eq!(resume_in_place_line(Some(started), "Claude Code", Some("  ")).as_deref(), Some(started));
+        // An id that is not one that can be typed is not typed.
+        assert_eq!(resume_in_place_line(Some(started), "Claude Code", Some("a b; rm -rf ~")), None);
+        assert_eq!(resume_in_place_line(Some(started), "Claude Code", Some("--help")), None);
+        // A pane that has no command of its own (it was reattached) starts the agent as a carried-on pane does.
+        assert_eq!(
+            resume_in_place_line(None, "Claude Code", Some("sess-1")),
+            Product::Claude.chat(Some("sess-1")),
+        );
+        assert_eq!(resume_in_place_line(None, "omp", None), Product::Omp.chat(None));
+        // An agent that is not known, with no command of its own, cannot be started again.
+        assert_eq!(resume_in_place_line(None, "Mystery", Some("sess-1")), None);
+        // A command that is not a Thread's has no `--` to put the session before.
+        assert_eq!(resume_in_place_line(Some("claude"), "Claude Code", Some("sess-1")), None);
     }
 
     #[test]
