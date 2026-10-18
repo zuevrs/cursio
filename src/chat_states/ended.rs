@@ -166,12 +166,14 @@ impl States {
             buttons.push(self.button_of(Tone::Sunken, "chat-ended-terminal", "Open in Terminal", Way::Terminal, cx));
         }
         let how = install.filter(|_| self.how);
+        // Only S2 above and below: where the buttons wrap under the line (a narrow pane) the two rows still fit in the height of the
+        // field at rest, and the list above does not move at any width. The line for how to install is asked for and may make it taller.
         let card = div()
             .w_full()
             .min_w_0()
             .min_h(px(room))
             .px(px(S4))
-            .py(px(S3))
+            .py(px(S2))
             .flex()
             .flex_wrap()
             .items_center()
