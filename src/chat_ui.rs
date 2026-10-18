@@ -698,6 +698,10 @@ pub struct ChatView {
     revert_asks: u64,
     /// His message that is being edited where it stands, while there is one (see `edit_box`).
     editing: Option<Edit>,
+    /// Unsent edits of earlier user messages (`ix -> SavedEdit`), kept when an edit box is closed after a change.
+    edit_drafts: std::collections::BTreeMap<usize, crate::scrollsave::SavedEdit>,
+    /// Message index whose edit box should be reopened as soon as its row is loaded and editable.
+    pending_open_edit: Option<usize>,
     /// Context file paths suggested as small quiet chips above the composer before they are attached.
     pub suggested_files: Vec<String>,
     /// Recent failed command `(command, exit_code)` suggested as a small quiet chip above the composer.
@@ -1081,6 +1085,8 @@ impl ChatView {
             revert_ask: None,
             revert_asks: 0,
             editing: None,
+            edit_drafts: std::collections::BTreeMap::new(),
+            pending_open_edit: None,
             suggested_files: Vec::new(),
             suggested_error: None,
             dismissed_suggestions: HashSet::new(),
@@ -1204,6 +1210,8 @@ impl ChatView {
         {
             let text = text.to_string();
             field.update(cx, |input, cx| input.replace(text, window, cx));
+            self.sync_open_edit_draft(cx);
+            self.draft_save_now(cx);
             return;
         }
         // And where it is in the place to answer a pane that this chat started, the words are that answer.
@@ -1235,6 +1243,8 @@ impl ChatView {
                 input.insert(more, window, cx);
                 input.focus(window, cx);
             });
+            self.sync_open_edit_draft(cx);
+            self.draft_save_now(cx);
             self.remeasure_message(ix, cx);
             cx.notify();
             return;
@@ -1315,16 +1325,49 @@ impl ChatView {
         }
         let text = self.composer.read(cx).value().to_string();
         let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+        let mut edits_map = self.edit_drafts.clone();
+        let mut open_edit = None;
+        if let Some(edit) = &self.editing {
+            let ix = edit.ix;
+            let words = edit.field.read(cx).value().to_string();
+            let edit_files = edit.files.clone();
+            let orig = self.terminal.read(cx).chat().and_then(|log| log.said_at(ix));
+            let unchanged = orig.is_some_and(|(orig_text, orig_files)| words == orig_text && edit_files == orig_files);
+            if (words.trim().is_empty() && edit_files.is_empty()) || unchanged {
+                edits_map.remove(&ix);
+            } else {
+                edits_map.insert(ix, crate::scrollsave::SavedEdit { ix, text: words, files: edit_files });
+                open_edit = Some(ix);
+            }
+        }
         let draft = crate::scrollsave::ChatDraft {
             text,
             files,
-            edits: Vec::new(),
-            open_edit: None,
+            edits: edits_map.into_values().collect(),
+            open_edit,
         };
         let _ = crate::scrollsave::write_chat_draft_in(&crate::config::data_dir(), &keys, &draft);
     }
 
+    fn restore_pending_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.pending_open_edit else { return };
+        if self.editing.is_some() {
+            self.pending_open_edit = None;
+            return;
+        }
+        let can_open = self
+            .terminal
+            .read(cx)
+            .chat()
+            .is_some_and(|log| log.items.get(ix).is_some_and(|item| edit_box::editable(item, &chat_msgs::Now::of(log))));
+        if can_open {
+            self.pending_open_edit = None;
+            self.open_edit(ix, window, cx);
+        }
+    }
+
     fn draft_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.restore_pending_edit(window, cx);
         if self.draft_edited || !self.empty || !self.files.is_empty() {
             return;
         }
@@ -1356,6 +1399,13 @@ impl ChatView {
             let lines = count_lines(path, size);
             self.files.push(Attached { path: path_str, size, lines, pill: None });
         }
+        for edit in saved.edits {
+            self.edit_drafts.entry(edit.ix).or_insert(edit);
+        }
+        if saved.open_edit.is_some() && self.editing.is_none() {
+            self.pending_open_edit = saved.open_edit;
+        }
+        self.restore_pending_edit(window, cx);
     }
 
     /// What the list is told when the conversation changes: rows that came, and rows that are not as they
@@ -2005,10 +2055,12 @@ impl ChatView {
     /// `Truncate` that says so is sent by whoever calls this, which knows what to do when it cannot be: the arrow goes on, the box stops).
     fn cut_to(&mut self, keep: usize, cx: &mut Context<Self>) {
         self.kept_turns.retain(|&t, _| t < keep);
+        self.edit_drafts.retain(|&at, _| at < keep);
         self.cached_mcp_servers = (0, Vec::new());
         self.terminal.update(cx, |terminal, cx| {
             terminal.chat_spent(chat::ChatLog::TRUNCATE_TAG + keep, cx);
         });
+        self.draft_save_now(cx);
         self.sync(cx);
         cx.notify();
     }
@@ -2089,6 +2141,20 @@ impl ChatView {
 
     // ---- his message, edited where it stands (see `edit_box`) ----
 
+    fn sync_open_edit_draft(&mut self, cx: &App) {
+        let Some(edit) = &self.editing else { return };
+        let ix = edit.ix;
+        let words = edit.field.read(cx).value().to_string();
+        let files = edit.files.clone();
+        let orig = self.terminal.read(cx).chat().and_then(|log| log.said_at(ix));
+        let unchanged = orig.is_some_and(|(orig_text, orig_files)| words == orig_text && files == orig_files);
+        if (words.trim().is_empty() && files.is_empty()) || unchanged {
+            self.edit_drafts.remove(&ix);
+        } else {
+            self.edit_drafts.insert(ix, crate::scrollsave::SavedEdit { ix, text: words, files });
+        }
+    }
+
     /// A press on his message that can be edited: its box becomes the box that edits it, with its words and its files, the keyboard in it and
     /// the caret at the end of the words. One at a time: another that was open is let go of first. Whether a box was opened.
     pub(crate) fn open_edit(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -2101,8 +2167,12 @@ impl ChatView {
             .chat()
             .filter(|log| log.items.get(ix).is_some_and(|item| edit_box::editable(item, &chat_msgs::Now::of(log))))
             .and_then(|log| log.said_at(ix));
-        let Some((text, files)) = said else { return false };
+        let Some((orig_text, orig_files)) = said else { return false };
         self.close_edit(None, cx);
+        let (text, files) = match self.edit_drafts.get(&ix) {
+            Some(saved) => (saved.text.clone(), saved.files.clone()),
+            None => (orig_text, orig_files),
+        };
         // A question about taking some message back is not this box's: it goes.
         self.revert_ask = None;
         self.revert_confirm = None;
@@ -2121,15 +2191,21 @@ impl ChatView {
         });
         field.update(cx, |input, cx| input.focus(window, cx));
         self.editing = Some(Edit { ix, field, files, keyed: false, _listening: listening });
+        if self.edit_drafts.contains_key(&ix) {
+            self.draft_save_now(cx);
+        }
         self.remeasure_message(ix, cx);
         cx.notify();
         true
     }
 
-    /// The box lets go of its message, which is shown as it was said: what was written in it is gone, and so is the question about the files
-    /// that was asked for it. Where a window is at hand the keyboard goes back to the field under the conversation.
+    /// The box lets go of its message, which is shown as it was said; if its words were changed (and not emptied on purpose),
+    /// they stay as that message's edit draft for when it is edited again. Where a window is at hand the keyboard goes back to
+    /// the field under the conversation.
     fn close_edit(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.sync_open_edit_draft(cx);
         let Some(edit) = self.editing.take() else { return };
+        self.draft_save_now(cx);
         if self.revert_ask.as_ref().is_some_and(|ask| ask.ix == edit.ix && ask.then == Then::Send) {
             self.revert_ask = None;
         }
@@ -2152,6 +2228,8 @@ impl ChatView {
 
     /// The words in the box changed: it is as high as they are now, and Send is lit or muted by whether anything is left to say.
     fn edit_changed(&mut self, cx: &mut Context<Self>) {
+        self.sync_open_edit_draft(cx);
+        self.draft_touch(cx);
         if let Some(ix) = self.editing.as_ref().map(|edit| edit.ix) {
             self.remeasure_message(ix, cx);
         }
@@ -2163,6 +2241,8 @@ impl ChatView {
         let Some(edit) = self.editing.as_mut().filter(|edit| at < edit.files.len()) else { return };
         edit.files.remove(at);
         let ix = edit.ix;
+        self.sync_open_edit_draft(cx);
+        self.draft_save_now(cx);
         self.remeasure_message(ix, cx);
         cx.notify();
     }
@@ -2245,6 +2325,7 @@ impl ChatView {
             plan.keep
         };
         if self.local {
+            self.edit_drafts.remove(&ix);
             self.editing = None;
             self.cut_to(keep, cx);
             self.recall.push(&words);
@@ -2258,6 +2339,7 @@ impl ChatView {
         if !self.tell(&chat::Input::Truncate { keep }, cx) {
             return false;
         }
+        self.edit_drafts.remove(&ix);
         self.editing = None;
         self.cut_to(keep, cx);
         if !self.tell(&say, cx) {
