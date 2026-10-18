@@ -30,6 +30,13 @@ fn branch_chip(id: &'static str, branch: String, theme: Theme) -> Stateful<gpui_
     )
 }
 
+/// Whether the head of the sessions, in a panel `width` wide, names the branch beside the project: where the panel is as wide as it
+/// begins (`SESSIONS_WIDTH`) and wider. Narrower the room is the project's: the project is what the head says, and a branch cut down to
+/// its first letters ("m...") says nothing at all. The panes' own header names the branch of the pane in front as well.
+fn head_shows_branch(width: f32) -> bool {
+    width >= SESSIONS_WIDTH
+}
+
 /// How wide and where a side panel's box is drawn when `done` of its `design::motion::SIDEBAR` opening has gone by: it grows
 /// from the edge of the window it sits on, while the panes under it are resized once to their final place.
 pub(super) fn eased_dock_box(side: files_panel::Side, rect: Rect, done: f32) -> (f32, f32) {
@@ -112,7 +119,7 @@ impl Workspace {
                     }),
                 || "sessions-project".to_string(),
             ))
-            .children(branch.map(|branch| branch_chip("sessions-branch", branch, theme)))
+            .children(branch.filter(|_| head_shows_branch(rect.w)).map(|branch| branch_chip("sessions-branch", branch, theme)))
             .child(div().flex_1())
             // The way to a new session: it is the one fill of the panel.
             .child(probe::named(
@@ -620,6 +627,19 @@ mod tests {
         assert_eq!(found_said(3, 3, true), "3 files so far \u{b7} reading the rest\u{2026}");
         assert_eq!(found_said(1, 1, true), "1 file so far \u{b7} reading the rest\u{2026}");
         assert_eq!(found_said(200, 900, true), "The best 200 of 900 so far \u{b7} reading the rest\u{2026}");
+    }
+
+    #[test]
+    fn the_head_of_the_sessions_names_the_branch_only_where_the_panel_is_as_wide_as_it_begins() {
+        for (width, named) in [
+            (SESSIONS_WIDTH + 120.0, true),
+            (SESSIONS_WIDTH, true),
+            (SESSIONS_WIDTH - 0.5, false),
+            (208.0, false),
+            (FILES_LEAST, false),
+        ] {
+            assert_eq!(head_shows_branch(width), named, "a panel {width} wide");
+        }
     }
 
     #[test]
