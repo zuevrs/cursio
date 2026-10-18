@@ -126,9 +126,9 @@ pub(crate) fn omp_session_exists(home: &Path, session_id: &str) -> bool {
     !any_files
 }
 
-/// The name omp gives the folder that keeps the sessions of a folder: its path
+/// The name omp and pi give the folder that keeps the sessions of a folder: its path
 /// without the slash it begins with, the slashes (and colons) as dashes, and
-/// two dashes on each side. pi, which omp is a fork of, is taken to name it the same way.
+/// two dashes on each side (verified in a real Pi 0.73.1 run: `--private-tmp-pi-probe-work--`).
 pub fn project_folder(root: &Path) -> String {
     let path = root.to_string_lossy();
     let path: String =
@@ -136,10 +136,11 @@ pub fn project_folder(root: &Path) -> String {
     format!("--{path}--")
 }
 
-/// The sessions of omp, or of pi, of a project that are not being written to. omp keeps
-/// each one as `<time>_<id>.jsonl` in the folder of the place it was in, with
-/// the title it gave it on the first line and where it was on the second; pi (taken to do the same, in
-/// its own folder) has no title line, and begins with where it was.
+/// The sessions of omp, or of pi, of a project that are not being written to. Both keep
+/// each one as `<time>_<id>.jsonl` in `sessions/<project_folder>/` (verified in Pi 0.73.1:
+/// `2026-10-18T17-06-02-445Z_01a14ffa-3e4a-75ce-9d6b-8ee87c471914.jsonl`). omp writes its
+/// own `title` record on the first line and `session` on the second; pi begins with `session`
+/// (`version: 3`, `id`, `timestamp`, `cwd`) on the first line and has no `title` line.
 pub(crate) fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now: SystemTime, going: bool, reach: Reach<'_>) -> Vec<Past> {
     let Ok(folders) = std::fs::read_dir(home.join("sessions")) else {
         return Vec::new();
@@ -190,13 +191,14 @@ pub(crate) struct OmpHead {
     pub(crate) title: Option<String>,
 }
 
-/// What is assumed of pi here, from omp's files, which pi's are taken to be the layout of (none was seen): each line
-/// is a record with a `type`; the header is the one that says `session`, wherever it is (omp's is on the second line
-/// after its own `title` line, pi's is taken to be the first), with the `id` and the `cwd` that the session was in;
-/// pi has no `title` record, and is told by what was asked first (a `message` of the `user`); and a later pi may
-/// call a session by a `session_info` record that has a `name`, the last of them being what it is called, which is
-/// taken when there is one (this one is the least sure: it was not in any file seen). That is looked for in pi's
-/// files only, so that what is listed of omp is what it was before; and only as far as the first part of a file goes.
+/// What is verified of pi from a real Pi 0.73.1 session (`src/sessions/pi_0.73.1_real_session.jsonl`) and from
+/// `@mariozechner/pi-coding-agent`'s `docs/session.md`: each line is a JSON record with a `type`; the header is the
+/// `session` record on line 1 (`version: 3`, `id`, `timestamp`, `cwd`; omp's is on line 2 after its own `title` record);
+/// followed by `model_change`, `thinking_level_change`, and `message` records (`message.role` `"user"` or `"assistant"`
+/// with `content: [{"type": "text", "text": "..."}]`); pi has no `title` record, so its title comes from the first user
+/// `message` unless a `session_info` record (`{"type": "session_info", "id": ..., "name": "..."}`, documented in `session.md`)
+/// gives a display name, the last non-empty one winning. Still not seen in a real Pi session file: `thinking` blocks in
+/// assistant content, `compaction` / `branch_summary` records, and tree branches (`parentId` forks).
 pub(crate) fn omp_head(path: &Path, product: Product) -> Option<OmpHead> {
     omp_head_to(path, product, HEAD)
 }
@@ -242,7 +244,8 @@ pub(crate) fn omp_head_to(path: &Path, product: Product, limit: u64) -> Option<O
     Some(head)
 }
 
-/// omp says what each of its messages used.
+/// omp and pi say what each assistant message used in `message.usage` (`input`, `output`, `cacheRead`, `cacheWrite`;
+/// verified in a real Pi 0.73.1 session in `src/sessions/pi_0.73.1_real_session.jsonl`).
 #[derive(Default)]
 pub(crate) struct OmpFold {
     all: Usage,

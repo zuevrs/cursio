@@ -15,7 +15,9 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+#[cfg(any(test, feature = "gui"))]
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -185,9 +187,11 @@ pub enum Product {
     Claude,
     Codex,
     Omp,
-    /// pi, the agent that omp is a fork of. Its files were not seen when this was written (pi is not installed
-    /// where it was): they are taken to be omp's, as omp's own files show them to have been made, but for the
-    /// title line that omp adds before the header (see `omp_head` for what else is assumed).
+    /// pi (`@mariozechner/pi-coding-agent`), the agent that omp is a fork of. Verified against a real Pi 0.73.1
+    /// session (`src/sessions/pi_0.73.1_real_session.jsonl`) and `docs/session.md`: sessions live under
+    /// `$PI_CODING_AGENT_DIR/sessions/--<path-with-dashes>--/<timestamp>_<uuid>.jsonl`, starting with a
+    /// `{"type":"session","version":3,"id":...,"timestamp":...,"cwd":...}` header on line 1 (no omp `title` line;
+    /// see `omp_head` for what else is verified and what has not been seen in a real file).
     Pi,
     /// Cursor Agent. It keeps its sessions where only it can read them, so none is listed from a file: the ones it says it
     /// has (ACP `session/list`, see `asked`) are gone back to here, in its own screen (`cursor-agent --resume`) or as a chat.
@@ -282,7 +286,7 @@ impl Product {
             Product::Claude => format!("claude --resume {id}"),
             Product::Codex => format!("codex resume {id}"),
             Product::Omp => format!("omp --resume {id}"),
-            // pi's flag for going back to the session that has this id (not tried on a real pi).
+            // pi's `--session <id>` accepts a partial or full session UUID or file path (verified in Pi 0.73.1).
             Product::Pi => format!("pi --session {id}"),
             // Cursor Agent's `--resume` takes the id of the chat, which is the session its ACP server lists.
             Product::Cursor => format!("cursor-agent --resume {id}"),
@@ -1068,7 +1072,9 @@ fn digest_file(product: Product, path: &Path) -> Option<Digest> {
 struct Fold(Box<dyn crate::vendors::SessionFold>);
 
 impl Fold {
-    /// None for an agent that has no file to read (Cursor Agent, OpenCode).
+    /// None for an agent that has no file to read (Cursor Agent, OpenCode). Claude, Codex, omp, and pi
+    /// (verified on a real Pi 0.73.1 session in `src/sessions/pi_0.73.1_real_session.jsonl`) fold through
+    /// their `VendorSessionStore::new_fold`.
     fn of(product: Product) -> Option<Fold> {
         product.spec().sessions.map(|store| Fold(store.new_fold()))
     }
@@ -2112,6 +2118,60 @@ mod tests {
         // As many as were asked for; nowhere to look, nothing to list.
         assert_eq!(earlier(root, &homes, 2, now).len(), 2);
         assert!(earlier(Path::new("/w/none"), &homes, 20, now).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn real_pi_0_73_1_session_fixture_is_listed_and_session_info_name_wins() {
+        let dir = folder("pi_real_0_73_1");
+        let now = SystemTime::now();
+        let homes = homes_in(&dir);
+        let root = Path::new("/private/tmp/pi-probe-work");
+        let roots = vec![root.to_path_buf()];
+        let session_dir = homes.pi.join("sessions").join(omp_folder(root));
+        assert_eq!(omp_folder(root), "--private-tmp-pi-probe-work--");
+        std::fs::create_dir_all(&session_dir).unwrap();
+
+        let real_fixture = include_str!("sessions/pi_0.73.1_real_session.jsonl");
+        let file_name = "2026-10-18T17-06-02-445Z_01a14ffa-3e4a-75ce-9d6b-8ee87c471914.jsonl";
+        let path = session_dir.join(file_name);
+        std::fs::write(&path, real_fixture).unwrap();
+        let file_time = now - Duration::from_secs(120);
+        File::open(&path).unwrap().set_modified(file_time).unwrap();
+
+        let found = omp_sessions(Product::Pi, &roots, &homes.pi, now, false, Reach::ALL);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].product, Product::Pi);
+        assert_eq!(found[0].id, "01a14ffa-3e4a-75ce-9d6b-8ee87c471914");
+        assert_eq!(found[0].cwd, root);
+        assert_eq!(found[0].at, file_time);
+        assert_eq!(found[0].title, "say hello in two sentences");
+        assert_eq!(
+            Product::Pi.resume(&found[0].id).as_deref(),
+            Some("pi --session 01a14ffa-3e4a-75ce-9d6b-8ee87c471914")
+        );
+
+        // Folding the real Pi 0.73.1 session sums both assistant messages' usage and extracts the recap.
+        let digest = digest_file(Product::Pi, &path).expect("digest of real pi fixture");
+        assert_eq!(digest.usage, Some(Usage { fresh: 24, out: 18, cached: 0 }));
+        assert_eq!(
+            digest.models,
+            vec![ByModel { model: Some("fake".to_string()), usage: Usage { fresh: 24, out: 18, cached: 0 } }]
+        );
+        assert_eq!(digest.recap.as_deref(), Some("Hello from the stand-in model."));
+
+        // Appending a `session_info` record with a `name` overrides the first user message as the session title.
+        let named_fixture = format!(
+            "{real_fixture}{{\"type\":\"session_info\",\"id\":\"99aabbcc\",\"parentId\":\"7ccbb5a2\",\"timestamp\":\"2026-10-18T17:07:00.000Z\",\"name\":\"Named Pi Session\"}}\n"
+        );
+        std::fs::write(&path, named_fixture).unwrap();
+        File::open(&path).unwrap().set_modified(file_time).unwrap();
+
+        let found_named = omp_sessions(Product::Pi, &roots, &homes.pi, now, false, Reach::ALL);
+        assert_eq!(found_named.len(), 1);
+        assert_eq!(found_named[0].id, "01a14ffa-3e4a-75ce-9d6b-8ee87c471914");
+        assert_eq!(found_named[0].title, "Named Pi Session");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 

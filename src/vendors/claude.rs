@@ -13,7 +13,9 @@ use crate::wire::{AgentState, SubagentNote};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+#[cfg(feature = "offscreen")]
+use std::time::Duration;
+use std::time::SystemTime;
 
 pub struct ClaudeHooks;
 pub static HOOKS: ClaudeHooks = ClaudeHooks;

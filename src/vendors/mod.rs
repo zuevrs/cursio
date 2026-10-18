@@ -885,6 +885,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[test]
+    fn vendor_session_stores_match_keeps_local_session_files_and_homes() {
+        let homes = crate::sessions::Homes {
+            claude: std::path::PathBuf::from("/tmp/h-claude"),
+            codex: std::path::PathBuf::from("/tmp/h-codex"),
+            omp: std::path::PathBuf::from("/tmp/h-omp"),
+            pi: std::path::PathBuf::from("/tmp/h-pi"),
+        };
+        for vendor in VendorId::ALL {
+            let spec = vendor.spec();
+            assert_eq!(
+                spec.sessions.is_some(),
+                spec.keeps_local_session_files,
+                "{vendor:?} sessions store presence must match keeps_local_session_files"
+            );
+            if let Some(store) = spec.sessions {
+                let home = store.home_in(&homes);
+                let expected_sub = match vendor {
+                    VendorId::Claude => home.join("projects"),
+                    VendorId::Codex | VendorId::Omp | VendorId::Pi => home.join("sessions"),
+                    _ => unreachable!(),
+                };
+                assert_eq!(store.profile_sessions_dir(home), expected_sub, "{vendor:?}");
+                let (usage, models, recap) = store.new_fold().done();
+                assert!(usage.is_none() || usage.unwrap().total() == 0, "{vendor:?}");
+                assert!(models.is_empty(), "{vendor:?}");
+                assert!(recap.is_none(), "{vendor:?}");
+            }
+        }
+    }
+
     #[cfg(feature = "gui")]
     #[test]
     fn product_adapter_and_custom_acp_after_dash_dash_agree() {
