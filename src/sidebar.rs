@@ -107,9 +107,10 @@ pub fn split(total: f32, want: Want, open: bool, folded: bool) -> (f32, f32) {
             let rows = rows.max(0.0);
             (rows, rows.min(total * TABS_SHARE))
         }
-        // `max` then `min` and not `clamp`: a share that is not a number comes out as none of the column, not as itself.
+        // A share that is not a number comes out as none of the column, not as itself (`clamp` would hand the NaN on).
         Want::Share(share) => {
-            let tabs = (share.max(0.0).min(1.0) * total).max(TABS_LEAST);
+            let share = if share.is_nan() { 0.0 } else { share.clamp(0.0, 1.0) };
+            let tabs = (share * total).max(TABS_LEAST);
             (tabs, tabs)
         }
     };
@@ -166,7 +167,7 @@ pub fn esc_does(typed: bool) -> Esc {
 /// points: a share and not a height, so that a window that is made taller or shorter does not break what was chosen. It is held
 /// to what `split` would give, so that the divider is never drawn where the pointer is and the list is somewhere else.
 pub fn share_at(column: f32, tabs: f32) -> f32 {
-    if !(column > 0.0) {
+    if column.is_nan() || column <= 0.0 {
         return 0.5;
     }
     // A column that cannot hold both parts at their least has no least to hold: all that is left is the share.
