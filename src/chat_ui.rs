@@ -9503,12 +9503,18 @@ fn split_thought_tail(words: &str) -> (&str, bool, &str, usize) {
     }
 }
 
+/// Whether a thought has words to open to when its header is pressed.
+fn thought_has_words(text: &str) -> bool {
+    !capped_lines(text).trim().is_empty() || turn::thought_title(text).is_some()
+}
+
 /// A line that stands for what an agent thought: open while the thought is the active last item of a turn at work (`Thinking`). When the
 /// thought ends the line says how long it took (`Thought 10s`) in the same frame, and the body folds as Cursor's does: to its first line in
 /// 100 ms, which is held for 430 ms as a preview, and then away in 40 ms (`motion::Fold`), with nothing faded. A press opens it again, from
 /// wherever the body is; the press of the reader on a body that is at rest is the disclosure's own move (`motion::reveal`).
 fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
+    let more = thought_has_words(text);
     let key = format!("thought-{ix}");
     let (open, moving, stage, thinking, took) = view
         .read_with(cx, |this, cx| {
@@ -9518,6 +9524,9 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
                 .chat()
                 .is_some_and(|log| log.working.is_some() && ix + 1 == log.items.len());
             let took = this.took.get(&ix).map(|took| took.how_long());
+            if !more {
+                return (false, None, motion::Stage::Gone, active, took);
+            }
             // A thought is open while it is thought and shuts of itself when it ends: that is a move like any other.
             let (open, moving) = this.disclosure(&key, active, widgets::Tempo::OPEN);
             (open, moving, this.folding(&key, open), active, took)
@@ -9530,6 +9539,14 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
     } else {
         SharedString::from(words).into_any_element()
     };
+    let show_body = more && (open || moving.is_some() || stage != motion::Stage::Gone);
+    if !more {
+        forget_named(&format!("chat-thought-chevron-{ix}"));
+    }
+    if !show_body {
+        forget_named(&format!("chat-thought-body-{ix}"));
+        forget_named(&format!("chat-thought-line-{ix}"));
+    }
     // Hangs out to the left by the room that it has round its words, as the line of a run and a tool do (see `fold_row`). No fill at rest:
     // the tone of the pane taken a step towards the text when it is pointed at.
     let header = div()
@@ -9542,16 +9559,21 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
         .px(px(S2))
         .ml(px(-S2))
         .rounded(px(design::R_SMALL))
-        .cursor_pointer()
         .text_size(px(ROW))
         .text_color(dim)
-        .hover_tone(&theme, Tone::Raised)
         .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::THINK, 14.0, dim)))
         .child(div().min_w_0().truncate().child(label))
-        .child(rich::chevron(open, moving, ("thought-chevron", ix), theme))
-        .on_click(move |_: &ClickEvent, _, cx| {
-            let key = key.clone();
-            toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+        .when(more, |this| {
+            this.cursor_pointer()
+                .hover_tone(&theme, Tone::Raised)
+                .child(named(
+                    div().flex_none().child(rich::chevron(open, moving, ("thought-chevron", ix), theme)),
+                    move || format!("chat-thought-chevron-{ix}"),
+                ))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    let key = key.clone();
+                    toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+                })
         });
     let header = named(header, move || format!("chat-thought-{ix}"));
     // The gap between the line and its body is the top of the body, so that it goes with the body when the body folds.
@@ -9560,7 +9582,7 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
         .flex()
         .flex_col()
         .child(div().flex().child(header))
-        .when(open || moving.is_some() || stage != motion::Stage::Gone, |this| {
+        .when(show_body, |this| {
             let build_view = move |id: gpui_kit::ElementId, words: String| {
                 TextView::markdown(id, words)
                     .style(prose_style(theme))
@@ -10120,6 +10142,15 @@ mod tests {
         for (name, shown, whole, cut, expected) in cases {
             assert_eq!(opens_to_more(shown, whole, *cut), *expected, "{name}");
         }
+    }
+
+    #[test]
+    fn a_thought_with_no_words_does_not_open_while_a_thought_with_words_does() {
+        assert!(!thought_has_words(""));
+        assert!(!thought_has_words("   \n\t\n  "));
+        assert!(thought_has_words("Checking the call sites of opens_to_more."));
+        assert!(thought_has_words("**Planning**\nChecking the call sites."));
+        assert!(thought_has_words("# Heading\n"));
     }
 
     #[test]
