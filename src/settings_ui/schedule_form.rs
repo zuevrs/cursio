@@ -18,6 +18,8 @@ use crate::schedule_words::{unix_now, when_words};
 use crate::scheduler::span;
 use crate::zone::Zone;
 use gpui_kit::App;
+use gpui_kit::component::Selectable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 
 /// How many of the next times of a `when` the form lists.
 const NEXT_TIMES: usize = 5;
@@ -27,6 +29,13 @@ const FORM_NAME: f32 = 190.0;
 
 /// The line under the buttons keeps its height when it has nothing to say, so that the card does not jump as one types.
 const NOTE_HEIGHT: f32 = 17.0;
+
+/// The one line of examples under the time while nothing is typed in it: some times, and what `file_changed` is for, in its own
+/// words and not in the code's alone.
+const EXAMPLES: &str = "Examples: every 30m, weekdays 09:00, or on file_changed \"src/**\" (when files change)";
+
+/// What the choice between Skip and Wait is asked as: it is about a run that comes due while the one before it is still going.
+const OVERLAP_ASK: &str = "If the last run is not done:";
 
 /// What a schedule starts, as the form has it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +77,12 @@ impl Aim {
             Aim::Agent(agent) => format!("Starts {agent}"),
             Aim::Command(command) => format!("Runs {command}"),
         }
+    }
+
+    /// Whether the form offers it as a pick for what it starts: agents under the field of an agent, commands under the field of a
+    /// command, and nothing for a rig (which is chosen in the file).
+    fn is_for(self, starts: &Starts) -> bool {
+        matches!((self, starts), (Aim::Agent(_), Starts::Agent) | (Aim::Command(_), Starts::Command))
     }
 }
 
@@ -339,12 +354,13 @@ fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context
 
 impl ScheduleForm {
     pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> ScheduleForm {
-        let name = field("Name, like nightly-review", theme, window, cx);
-        let when = field("When: every 30m, weekdays 09:00, on file_changed \"src/**\"", theme, window, cx);
-        let project = field("Project folder, like ~/app", theme, window, cx);
-        let agent = field("Agent, like claude", theme, window, cx);
-        let prompt = field("What it is asked first, if anything", theme, window, cx);
-        let command = field("Command, like make test", theme, window, cx);
+        // The label over a field says what it is for and stays while it is filled; the hint inside is only an example of what goes in.
+        let name = field("nightly-review", theme, window, cx);
+        let when = field("every 30m", theme, window, cx);
+        let project = field("Optional, like ~/app", theme, window, cx);
+        let agent = field("claude", theme, window, cx);
+        let prompt = field("Optional", theme, window, cx);
+        let command = field("make test", theme, window, cx);
         let watch = [&name, &when, &project, &agent, &prompt, &command]
             .into_iter()
             .map(|one| {
@@ -448,7 +464,7 @@ impl ScheduleForm {
             if draft.queue { "queue" } else { "skip" },
         );
         match check_when(&draft.when, &self.zone, unix_now()) {
-            WhenCheck::Empty => out.push_str("    when says: nothing yet\n"),
+            WhenCheck::Empty => out.push_str(&format!("    when says: nothing yet\n    example: {EXAMPLES}\n")),
             WhenCheck::Wrong(why) => out.push_str(&format!("    when is wrong: {why}\n")),
             WhenCheck::Event(words) => out.push_str(&format!("    when is an event: {words}\n")),
             WhenCheck::Times(times) => {
@@ -458,6 +474,7 @@ impl ScheduleForm {
                 }
             }
         }
+        out.push_str(&format!("    overlap asks: {OVERLAP_ASK} Skip | Wait\n"));
         if let Some(note) = &self.note {
             out.push_str(&format!("    note: {note}\n"));
         }
@@ -576,39 +593,36 @@ impl SettingsView {
         window.focus(&focus, cx);
     }
 
-    /// The top of the page: the button that makes a schedule, and the form when it is open.
+    /// The top of the page: the button that makes a schedule, or the form once it is open. The form has a title of its own (New
+    /// automation, or Change and the name), so the button that opened it is not drawn over it: that was the same words twice.
     pub(super) fn schedule_top(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        let form = &self.schedules.form;
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(12.0))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.0))
-                    // On the column of the rows' words and controls; the form under it is wells, which bleed as a card does.
-                    .px(px(controls::MD))
-                    .child(named(
-                        widgets::button("schedule-new", "New automation", if form.open { Kind::Secondary } else { Kind::Primary }, theme)
-                            .disabled(form.open && form.editing.is_none())
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_new(window, cx))),
-                        || "schedule-new".to_string(),
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(12.0))
-                            .line_height(px(17.0))
-                            .text_color(theme.text_dim)
-                            .child("Starts an agent or a command at a time you say"),
-                    ),
-            )
-            .when(form.open, |column| column.child(self.schedule_form(window, cx)))
+        let top = div().flex_none().flex().flex_col().gap(px(12.0));
+        if self.schedules.form.open {
+            return top.child(self.schedule_form(window, cx));
+        }
+        top.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                // On the column of the rows' words and controls.
+                .px(px(controls::MD))
+                .child(named(
+                    widgets::button("schedule-new", "New automation", Kind::Primary, theme)
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_new(window, cx))),
+                    || "schedule-new".to_string(),
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(12.0))
+                        .line_height(px(17.0))
+                        .text_color(theme.text_dim)
+                        .child("Starts an agent or a command at a time you say"),
+                ),
+        )
     }
 
     /// A choice of the form that is a row of chips, one of them picked.
@@ -624,7 +638,8 @@ impl SettingsView {
         .into_any_element()
     }
 
-    /// A pill under a field of the form. A click changes what is typed, by `change`, and puts the result in the fields.
+    /// A pill under a field of the form, drawn as a button (a tone behind its words, which a chip does not have at rest). A click
+    /// changes what is typed, by `change`, and puts the result in the fields; the pill of what is typed already is drawn as picked.
     fn schedule_pill(
         &self,
         id: (&'static str, usize),
@@ -635,15 +650,33 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         named(
-            widgets::chip(id, label, chosen, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                let draft = change(this.schedules.form.draft(cx));
-                this.schedules.form.note = None;
-                this.schedules.form.fill(&draft, window, cx);
-                cx.notify();
-            })),
+            Button::new(id)
+                .label(label)
+                .with_size(Size::Small)
+                .h(px(26.0))
+                .px(px(10.0))
+                .flex_none()
+                .text_size(px(12.5))
+                .secondary()
+                .selected(chosen)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    let draft = change(this.schedules.form.draft(cx));
+                    this.schedules.form.note = None;
+                    this.schedules.form.fill(&draft, window, cx);
+                    cx.notify();
+                })),
             move || name,
         )
         .into_any_element()
+    }
+
+    /// A field of the form with what it is called over it. The label stays when the field is filled, which the hint inside a field
+    /// cannot do. The label is lined up with the words in the field, and scripts know it as `schedule-form-label-{key}`.
+    fn schedule_labelled(&self, key: &'static str, label: &'static str, field: Stateful<Div>) -> Div {
+        div().flex().flex_col().gap(px(4.0)).min_w_0().child(named(
+            div().flex_none().px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(label),
+            move || format!("schedule-form-label-{key}"),
+        )).child(field)
     }
 
     /// The card of the form.
@@ -659,7 +692,8 @@ impl SettingsView {
             let (name, chosen) = (format!("schedule-form-time-{id}"), draft.when.trim() == when);
             self.schedule_pill(("schedule-form-time", ix), name, label, chosen, move |draft| draft.at(when), cx)
         }));
-        let aims = pills().children(QUICK_AIMS.iter().enumerate().map(|(ix, &(id, aim))| {
+        // Only the picks of the kind that is chosen: agents under an agent's field, commands under a command's.
+        let aims = pills().children(QUICK_AIMS.iter().enumerate().filter(|(_, (_, aim))| aim.is_for(&form.starts)).map(|(ix, &(id, aim))| {
             let (name, chosen) = (format!("schedule-form-aim-{id}"), draft.aims_at(aim));
             self.schedule_pill(("schedule-form-aim", ix), name, aim.words(), chosen, move |draft| draft.aiming(aim), cx)
         }));
@@ -669,15 +703,14 @@ impl SettingsView {
             None => "New automation".to_string(),
         };
 
-        let name = self.text_box("schedule-form-name", &form.name, false, window, cx).flex_none().w(px(FORM_NAME));
-        let when = self.text_box("schedule-form-when", &form.when, matches!(check, WhenCheck::Wrong(_)), window, cx).flex_1();
-        // Under the time: when it comes, or what is wrong with it.
+        let name = self.schedule_labelled("name", "Name", self.text_box("schedule-form-name", &form.name, false, window, cx)).flex_none().w(px(FORM_NAME));
+        let when = self
+            .schedule_labelled("when", "When", self.text_box("schedule-form-when", &form.when, matches!(check, WhenCheck::Wrong(_)), window, cx))
+            .flex_1();
+        // Under the time: one line of examples (that says what `file_changed` is for) until something is typed, then when it comes, or
+        // what is wrong with it.
         let lines: Vec<(String, Hsla, bool)> = match &check {
-            WhenCheck::Empty => vec![(
-                "every 30m, daily 09:00, weekdays 18:30, weekly mon 10:00, a cron line, or on file_changed \"src/**\"".to_string(),
-                theme.text_faint,
-                false,
-            )],
+            WhenCheck::Empty => vec![(EXAMPLES.to_string(), theme.text_faint, false)],
             WhenCheck::Wrong(why) => vec![(why.clone(), theme.danger, false)],
             WhenCheck::Event(words) => vec![(words.clone(), theme.ok, false)],
             WhenCheck::Times(times) => std::iter::once((format!("Next runs, on the clock of {}:", form.zone.name()), theme.text_dim, false))
@@ -713,18 +746,24 @@ impl SettingsView {
                 .child(self.schedule_chip("schedule-form-starts-agent", "An agent", form.starts == Starts::Agent, |this| this.schedules.form.starts = Starts::Agent, cx))
                 .child(self.schedule_chip("schedule-form-starts-command", "A command", form.starts == Starts::Command, |this| this.schedules.form.starts = Starts::Command, cx)),
         };
-        let prompt = self.text_box("schedule-form-prompt", &form.prompt, false, window, cx).flex_1();
+        let prompt = self.schedule_labelled("prompt", "First message", self.text_box("schedule-form-prompt", &form.prompt, false, window, cx)).flex_1();
         let what = match form.starts {
             Starts::Agent => div()
                 .flex()
-                .items_center()
+                .items_start()
                 .gap(px(8.0))
-                .child(self.text_box("schedule-form-agent", &form.agent, false, window, cx).flex_none().w(px(FORM_NAME)))
+                .child(self.schedule_labelled("agent", "Agent", self.text_box("schedule-form-agent", &form.agent, false, window, cx)).flex_none().w(px(FORM_NAME)))
                 .child(prompt),
-            Starts::Command => div().flex().items_center().gap(px(8.0)).child(self.text_box("schedule-form-command", &form.command, false, window, cx).flex_1()),
-            Starts::Rig(_) => div().flex().items_center().gap(px(8.0)).child(prompt),
+            Starts::Command => div()
+                .flex()
+                .items_start()
+                .gap(px(8.0))
+                .child(self.schedule_labelled("command", "Command", self.text_box("schedule-form-command", &form.command, false, window, cx)).flex_1()),
+            Starts::Rig(_) => div().flex().items_start().gap(px(8.0)).child(prompt),
         };
-        let project = self.text_box("schedule-form-project", &form.project, false, window, cx).flex_1();
+        let project = self
+            .schedule_labelled("project", "Project folder", self.text_box("schedule-form-project", &form.project, false, window, cx))
+            .flex_1();
 
         let overlap = named(
             div()
@@ -732,9 +771,9 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .gap(px(6.0))
-                .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("When a run is due while the one before it goes on"))
-                .child(self.schedule_chip("schedule-form-overlap-skip", "Skip it", !form.queue, |this| this.schedules.form.queue = false, cx))
-                .child(self.schedule_chip("schedule-form-overlap-queue", "Wait for it", form.queue, |this| this.schedules.form.queue = true, cx)),
+                .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(OVERLAP_ASK))
+                .child(self.schedule_chip("schedule-form-overlap-skip", "Skip", !form.queue, |this| this.schedules.form.queue = false, cx))
+                .child(self.schedule_chip("schedule-form-overlap-queue", "Wait", form.queue, |this| this.schedules.form.queue = true, cx)),
             || "schedule-form-overlap".to_string(),
         );
 
@@ -751,14 +790,14 @@ impl SettingsView {
                 .flex_col()
                 .gap(px(controls::SM))
                 .child(self.caption(title))
-                .child(div().flex().items_center().gap(px(8.0)).child(name).child(when))
+                .child(div().flex().items_start().gap(px(8.0)).child(name).child(when))
                 .child(times)
                 .child(checked)
                 .child(starts)
                 .child(what)
                 // A rig is chosen in the file, so what a rig is started by is not asked for here: a pill would take it out without a word.
                 .when(!matches!(form.starts, Starts::Rig(_)), |card| {
-                    card.child(aims).child(div().flex().items_center().gap(px(8.0)).child(project))
+                    card.child(aims).child(div().flex().items_start().gap(px(8.0)).child(project))
                 })
                 .child(overlap)
                 .child(
@@ -857,6 +896,25 @@ mod tests {
             check_when("on agent_done \"duo/builder\"", &msk(), NOW),
             WhenCheck::Event("When builder of the rig duo is done".to_string())
         );
+    }
+
+    /// An agent's field was offered `cargo test` and `git status -sb` among `claude`, `codex` and `omp`: a pill is of the kind chosen.
+    #[test]
+    fn the_picks_of_what_to_start_are_those_of_the_kind_that_is_asked_for_and_each_kind_has_some() {
+        for starts in [Starts::Agent, Starts::Command] {
+            let picks: Vec<Aim> = QUICK_AIMS.iter().map(|&(_, aim)| aim).filter(|aim| aim.is_for(&starts)).collect();
+            assert!(picks.len() >= 2, "{starts:?} is offered some: {picks:?}");
+            assert!(
+                picks.iter().all(|aim| matches!((aim, &starts), (Aim::Agent(_), Starts::Agent) | (Aim::Command(_), Starts::Command))),
+                "{starts:?} is offered what is not its own: {picks:?}"
+            );
+        }
+        let rig = Starts::Rig("duo".into());
+        assert!(QUICK_AIMS.iter().all(|&(_, aim)| !aim.is_for(&rig)), "a rig is chosen in the file, and a pick would take it out");
+        // A pick of a kind makes a draft of that kind, so the pills that are shown after a click are the ones of what it chose.
+        for (_, aim) in QUICK_AIMS {
+            assert!(aim.is_for(&Draft::blank().aiming(aim).starts), "{aim:?}");
+        }
     }
 
     /// What the reader says of a time it cannot read, and what a person is told in its place: the time as it was typed, and what to try.
