@@ -1187,12 +1187,9 @@ impl Workspace {
         let mut badges = self.badges(&tab.root.leaves(), agents);
         badges.sort_by_key(|badge| badge.pane != tab.focused);
         // What it asks, then what failed, then what is at work, as every list of agents puts them (`activity::rank`); of two alike the
-        // pane in front, which the badges begin with.
-        let stands = badges
-            .iter()
-            .filter(|badge| matches!(badge.look, rail::Look::Waiting | rail::Look::Error | rail::Look::Working))
-            .min_by_key(|badge| badge.look.urgency())
-            .map(|badge| (badge.look, badge.pane));
+        // pane in front, which the badges begin with. A failure that was seen is still what the card says (`trays::card_looks`).
+        let looks: Vec<(PaneId, rail::Look)> = badges.iter().map(|badge| (badge.pane, badge.look)).collect();
+        let stands = trays::card_looks(&looks, self.failed_pane(ix, agents));
         let look = stands.map(|(look, _)| look);
         let chip = look.map(|look| match look {
             rail::Look::Waiting => (look.word(), theme.warn, mix(design::fill(&theme, Tone::Raised), theme.waiting, 0.2)),
@@ -1455,13 +1452,9 @@ impl Workspace {
             let alerts = Alerts::of(laid);
             out.push_str(&format!("overview hint: {} (badge {})\n", alerts.words(), alerts.badge().unwrap_or_else(|| "none".to_string())));
         }
-        for (ix, tab) in self.tabs.iter().enumerate() {
-            let badges = self.badges(&tab.root.leaves(), &agents);
-            let word = [rail::Look::Waiting, rail::Look::Error, rail::Look::Working]
-                .into_iter()
-                .find(|look| badges.iter().any(|badge| badge.look == *look))
-                .map(|look| format!(" [{}]", look.word()))
-                .unwrap_or_default();
+        for ix in 0..self.tabs.len() {
+            // How the card stands, as its title and its foot say it: a failure that the person has seen is still `Failed`.
+            let word = self.card_stand(ix, &agents).look.map(|look| format!(" [{}]", look.word())).unwrap_or_default();
             let marks = overview
                 .marks
                 .borrow()
@@ -1479,6 +1472,8 @@ impl Workspace {
                 let column = self.tab_column(ix, &agents, cx);
                 let glance = self.board_glance(ix, column, &self.card_stand(ix, &agents), &agents, overview, cx);
                 out.push_str(&format!("      board: {}\n", glance.describe(column)));
+                // The line of the task that the row of the List and the lane of the Timeline say (`-` when the card has only its filler).
+                out.push_str(&format!("      told: {}\n", glance.told.as_deref().unwrap_or("-")));
                 if let Some(laid) = &laid {
                     out.push_str(&format!("      kin: {}, own tray {}\n", self.kin_words(ix, laid, &agents), laid.own[ix].label()));
                     out.push_str(&format!("      foot: {}\n", self.foot_words(ix, laid, &agents)));

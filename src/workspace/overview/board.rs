@@ -294,27 +294,46 @@ pub(super) struct Words<'a> {
     pub(super) trouble: Option<&'a str>,
 }
 
-/// What a card says under its facts, in one run of words that the card cuts to two lines. A question comes first on a card that
-/// asks; a pull request that is in trouble comes first on a card that is done, since that is what there is to do about it.
+/// Plain words on one line, and not more than a card shows; a text that has none in it says nothing.
+fn plain(text: Option<&str>) -> Option<String> {
+    text.map(|text| widgets::tip_words(text, SAID_CHARS)).filter(|text| !text.is_empty())
+}
+
+/// The words of a card that are the agent's own or are what is the matter: what it asks or what failed, what it does, what it said
+/// last, what is wrong with the pull request. None when there are none, and the card falls back to a few words of its own
+/// (`said_line`). What the rows of the List and the lanes of the Timeline say of a task is this, and never the filler, which would be
+/// the same on every one of them. A question comes first on a card that asks, and what failed comes first on a card of a run that
+/// failed in whichever tray it lies (it was seen, and a failure that was seen has not gone well); a pull request that is in trouble
+/// comes next on a card that is done, since that is what there is to do about it.
+pub(super) fn told_line(column: Column, words: &Words) -> Option<String> {
+    let (asked, doing, last, trouble) = (plain(words.asked), plain(words.doing), plain(words.last), plain(words.trouble));
+    match column {
+        Column::NeedsInput => asked.or(last),
+        Column::Working => doing.or(last),
+        Column::ReviewReady | Column::IdleDone => asked.or(trouble).or(last),
+    }
+}
+
+/// What a card says under its facts, in one run of words that the card cuts to two lines: what a button just found out for a few
+/// seconds, else what is told (`told_line`), else a few words for how the card lies.
 pub(super) fn said_line(column: Column, words: &Words) -> String {
-    // Plain words on one line, and not more than a card shows; a text that has none in it says nothing.
-    let plain = |text: Option<&str>| text.map(|text| widgets::tip_words(text, SAID_CHARS)).filter(|text| !text.is_empty());
     if let Some(note) = plain(words.note) {
         return note;
     }
-    let (asked, doing, last, trouble) = (plain(words.asked), plain(words.doing), plain(words.last), plain(words.trouble));
-    match column {
-        Column::NeedsInput => asked.or(last).unwrap_or_else(|| {
-            words.look.filter(|look| *look == rail::Look::Error).unwrap_or(rail::Look::Waiting).word().to_string()
-        }),
-        Column::Working => doing.or(last).unwrap_or_else(|| rail::Look::Working.word().to_string()),
-        Column::ReviewReady | Column::IdleDone => trouble.or(last).unwrap_or_else(|| match (column, words.files) {
+    told_line(column, words).unwrap_or_else(|| {
+        // A run that failed says so wherever its card lies, when it has said no more.
+        if words.look == Some(rail::Look::Error) {
+            return rail::Look::Error.word().to_string();
+        }
+        match (column, words.files) {
+            (Column::NeedsInput, _) => rail::Look::Waiting.word().to_string(),
+            (Column::Working, _) => rail::Look::Working.word().to_string(),
             (Column::IdleDone, _) => "Nothing waits for you".to_string(),
-            (_, 0) => "Ready to look over".to_string(),
-            (_, 1) => "1 file to look over".to_string(),
-            (_, files) => format!("{files} files to look over"),
-        }),
-    }
+            (Column::ReviewReady, 0) => "Ready to look over".to_string(),
+            (Column::ReviewReady, 1) => "1 file to look over".to_string(),
+            (Column::ReviewReady, files) => format!("{files} files to look over"),
+        }
+    })
 }
 
 /// What the facts and the words of a card are, worked out: the element code only lays this out.
@@ -323,6 +342,9 @@ pub(super) struct Glance {
     pub(super) delta: Delta,
     pub(super) pill: Option<PrPill>,
     pub(super) said: String,
+    /// What `said` is when it is the agent's own words or what is the matter and not the filler of a card that has none: the line
+    /// of a task, which the List and the Timeline say too (`told_line`).
+    pub(super) told: Option<String>,
     /// What is said is a note of a button and not the usual words.
     pub(super) noted: bool,
     pub(super) offer: Offer,
@@ -363,6 +385,7 @@ impl Glance {
             delta: delta_of(known, counted),
             pill: pr.map(|pr| pr.pill.clone()),
             said: said_line(column, &words),
+            told: told_line(column, &words),
             noted: input.note.is_some(),
             offer: offer(column, standing),
         }
@@ -1161,6 +1184,59 @@ mod tests {
     }
 
     #[test]
+    fn a_card_of_a_run_that_failed_keeps_its_failed_words_in_review_and_in_done_as_it_had_them_in_the_first_tray() {
+        let words = Words { note: None, asked: None, doing: None, last: None, look: None, files: 0, trouble: None };
+        // The person has looked: the card lies in Review (or Done), and what it said stays what it said and does not fall back on the
+        // agent's last words alone, which read as if it had gone well.
+        let failed = Words {
+            asked: Some("Failed: cargo test: 2 failed"),
+            last: Some("cargo test: 2 failed"),
+            look: Some(rail::Look::Error),
+            files: 3,
+            ..words
+        };
+        for column in [Column::NeedsInput, Column::ReviewReady, Column::IdleDone] {
+            assert_eq!(said_line(column, &failed), "Failed: cargo test: 2 failed", "{}", column.label());
+        }
+        // What failed comes before what is wrong with the pull request: a failure is the one thing that is not to be hidden.
+        let and_a_pull_request = Words { trouble: Some("Failing: ci / clippy"), ..failed };
+        assert_eq!(said_line(Column::ReviewReady, &and_a_pull_request), "Failed: cargo test: 2 failed");
+        // An agent that said nothing of it still says that it failed, wherever its card lies, and not that files wait to be looked over.
+        let mute = Words { asked: None, last: None, ..failed };
+        for column in [Column::NeedsInput, Column::ReviewReady, Column::IdleDone] {
+            assert_eq!(said_line(column, &mute), "Failed", "{}", column.label());
+        }
+        // A run that went well is as it was.
+        let well = Words { look: None, asked: None, ..failed };
+        assert_eq!(said_line(Column::ReviewReady, &well), "cargo test: 2 failed");
+    }
+
+    #[test]
+    fn what_a_row_and_a_lane_tell_of_a_task_is_the_agents_own_words_and_never_the_filler_of_a_card() {
+        let words = Words { note: None, asked: None, doing: None, last: None, look: None, files: 3, trouble: None };
+        // The filler of every column: nothing is told, so the row and the lane say nothing (and the card says its filler).
+        for column in [Column::NeedsInput, Column::Working, Column::ReviewReady, Column::IdleDone] {
+            assert_eq!(told_line(column, &words), None, "{}", column.label());
+            assert_eq!(told_line(column, &Words { look: Some(rail::Look::Error), ..words }), None, "{}: `Failed` alone is no task", column.label());
+        }
+        assert_eq!(said_line(Column::ReviewReady, &words), "3 files to look over");
+        // What the agent asks, does and said last is told, in the order the card says them.
+        let asking = Words { asked: Some("Needs you: Drop the legacy table?"), last: Some("Done."), ..words };
+        assert_eq!(told_line(Column::NeedsInput, &asking).as_deref(), Some("Needs you: Drop the legacy table?"));
+        assert_eq!(told_line(Column::NeedsInput, &Words { asked: None, ..asking }).as_deref(), Some("Done."));
+        let doing = Words { doing: Some("Refactoring the parser"), last: Some("Starting."), ..words };
+        assert_eq!(told_line(Column::Working, &doing).as_deref(), Some("Refactoring the parser"));
+        assert_eq!(told_line(Column::IdleDone, &Words { last: Some("Updated the docs"), ..words }).as_deref(), Some("Updated the docs"));
+        // What a button found out for a few seconds is not what the agent is at.
+        let noted = Words { note: Some("This branch has no pull request"), ..asking };
+        assert_eq!(told_line(Column::NeedsInput, &noted).as_deref(), Some("Needs you: Drop the legacy table?"));
+        // The same plain words as the card: one line, cut where a card cuts.
+        let long = "word ".repeat(80);
+        let told = told_line(Column::Working, &Words { doing: Some(&long), ..words }).unwrap();
+        assert!(told.chars().count() <= SAID_CHARS && !told.contains('\n'), "{told}");
+    }
+
+    #[test]
     fn what_is_said_is_one_line_of_plain_words_and_not_longer_than_a_card_shows() {
         let long = "word ".repeat(80);
         let words = Words { note: None, asked: Some(&long), doing: None, last: None, look: None, files: 0, trouble: None };
@@ -1175,7 +1251,7 @@ mod tests {
         // Only blanks said: as good as nothing, and the next thing there is to say is said.
         let blank = Words { asked: Some("   "), last: Some(""), ..words };
         assert_eq!(said_line(Column::NeedsInput, &blank), "Needs you");
-        assert_eq!(said_line(Column::ReviewReady, &Words { trouble: Some(" \n "), last: Some("Done."), ..words }), "Done.");
+        assert_eq!(said_line(Column::ReviewReady, &Words { asked: None, trouble: Some(" \n "), last: Some("Done."), ..words }), "Done.");
     }
 
     #[test]

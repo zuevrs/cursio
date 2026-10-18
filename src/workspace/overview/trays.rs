@@ -46,6 +46,8 @@ const KID_REST_H: f32 = KID_PAD + TITLE_H + design::XS + KID_SUMMARY_H + KID_PAD
 /// A row of the List.
 const LIST_ROW: f32 = 36.0;
 const LIST_HEAD: f32 = 32.0;
+/// The most room that the name of a row keeps for itself when the row has a task line to say after it.
+const LIST_NAME_MOST: f32 = 200.0;
 
 /// How much room a card needs under its foot to say what it says when it is grown: a rule, the model, the steps with the air before
 /// them, and the buttons with the air before them.
@@ -80,21 +82,35 @@ fn empty_line(column: Column) -> &'static str {
 }
 
 /// The picture at the foot of a card, which says where its agent stands without a colour of its own. The first column is also where an
-/// agent that ended while nobody looked stands: it is not in trouble, so it has the check of what is done and not the alert. A head of a
-/// family (a manager) has the alert when any pane under it asks or failed, whatever it does itself, for its foot says how they stand: the
-/// check is for a card of which nothing asks and nothing failed. `family` is how the panes under the card stand (nothing for a card that
-/// began none).
+/// agent that ended while nobody looked stands: it is not in trouble, so it has the check of what is done and not the alert. A run that
+/// failed has the alert in every column, as it says `stopped` in every column (`steps::foot_words`): the check is for what went well. A
+/// head of a family (a manager) has the alert when any pane under it asks or failed, whatever it does itself, for its foot says how they
+/// stand: the check is for a card of which nothing asks and nothing failed. `family` is how the panes under the card stand (nothing for
+/// a card that began none).
 fn foot_glyph(column: Column, asks: bool, failed: bool, family: Count) -> &'static str {
-    if family.asking > 0 || family.failed > 0 {
+    if family.asking > 0 || family.failed > 0 || failed {
         return assets::ALERT;
     }
     match column {
-        Column::NeedsInput if asks || failed => assets::ALERT,
+        Column::NeedsInput if asks => assets::ALERT,
         Column::NeedsInput => assets::CHECK,
         Column::Working => assets::PLAY,
         Column::ReviewReady => assets::EYE,
         Column::IdleDone => assets::CHECK,
     }
+}
+
+/// Which pane a card tells of and how it stands: what asks, else what failed, else what is at work, as every list of agents puts them
+/// (`activity::rank`); of two alike the first of `looks`, which is the pane in front. `looks` are the looks of the dots of the tab, and
+/// a failure that was seen is over for a dot (`badges_as` takes it for idle) but not for a card: a card that has nothing that asks, fails
+/// or works tells of `failed`, the pane whose agent's run failed, as `Failed`, until that agent runs again.
+pub(super) fn card_looks(looks: &[(PaneId, rail::Look)], failed: Option<PaneId>) -> Option<(rail::Look, PaneId)> {
+    looks
+        .iter()
+        .filter(|(_, look)| matches!(look, rail::Look::Waiting | rail::Look::Error | rail::Look::Working))
+        .min_by_key(|(_, look)| look.urgency())
+        .map(|&(pane, look)| (look, pane))
+        .or(failed.map(|pane| (rail::Look::Error, pane)))
 }
 
 /// The name of a picture at the foot of a card, for a script (`describe`).
@@ -312,6 +328,34 @@ impl Workspace {
         }
     }
 
+    /// The pane of the tab at `ix` whose agent's last run failed, whether or not the person has seen it (the pane in front first): the
+    /// agent says how it ended until it runs again, and the cards, the rows and the lanes say it as long.
+    pub(super) fn failed_pane(&self, ix: usize, agents: &[rail::Agent]) -> Option<PaneId> {
+        let tab = self.tabs.get(ix)?;
+        let leaves = tab.root.leaves();
+        std::iter::once(tab.focused).chain(leaves.into_iter().filter(|pane| *pane != tab.focused)).find(|pane| {
+            self.card_agent(*pane, agents)
+                .is_some_and(|agent| rail::look_by_queue(agent.look, self.queue_view.get(pane)) == rail::Look::Error)
+        })
+    }
+
+    /// The line of the task that the agent of `pane` is at, in the words that the card of the Board tells it with (`Needs you: <the
+    /// question>`, `Failed: <what failed>`, what it does, what it said last), made the way the card makes them: a lane of the Timeline
+    /// says this where the row of the List says `Face::told`, for the one agent. None when it has said nothing that is its own.
+    pub(super) fn pane_told(&self, pane: PaneId, agents: &[rail::Agent], overview: &Overview, cx: &gpui_kit::App) -> Option<String> {
+        let ix = self.tabs.iter().position(|tab| tab.root.contains(pane))?;
+        let look = rail::look_by_queue(self.card_agent(pane, agents)?.look, self.queue_view.get(&pane));
+        // The tray its look puts a card in (what asks or failed, what works, the rest): it only decides which of the words come first.
+        let column = match look {
+            rail::Look::Waiting | rail::Look::Error => Column::NeedsInput,
+            rail::Look::Working => Column::Working,
+            rail::Look::Done | rail::Look::Idle => Column::IdleDone,
+        };
+        let stands = matches!(look, rail::Look::Waiting | rail::Look::Error | rail::Look::Working);
+        let stand = Stand { disc: None, chip: None, look: stands.then_some(look), pane: Some(pane), asks: look == rail::Look::Waiting };
+        self.board_glance(ix, column, &stand, agents, overview, cx).told
+    }
+
     /// What the foot of the card of the tab at `ix` says beside its picture: how long its agent has been as it is, except for the head of
     /// a family, which counts the tabs it began where the others say how long they have been so.
     fn card_foot(&self, ix: usize, column: Column, kin: &Kin, stand: &Stand, agents: &[rail::Agent]) -> String {
@@ -319,8 +363,7 @@ impl Workspace {
             return count.words();
         }
         let agent = stand.pane.or(Some(self.tabs[ix].focused)).and_then(|pane| self.card_agent(pane, agents));
-        let failed = stand.look == Some(rail::Look::Error);
-        steps::foot_words(column, failed, stand.asks, agent.map(|agent| agent.for_secs)).unwrap_or_else(|| quiet_foot(column).to_string())
+        steps::foot_words(column, stand.look, agent.map(|agent| agent.for_secs)).unwrap_or_else(|| quiet_foot(column).to_string())
     }
 
     /// The foot of the card of the tab at `ix`, in words for a script (`describe`): the picture it has (`alert`, `check`, `play`, `eye`)
@@ -707,6 +750,7 @@ impl Workspace {
         let Face { ix, id, .. } = face;
         let picked = overview.cursor == ix;
         let kid = face.kin == Kin::Kid;
+        let told = face.glance.told.clone();
         let meta = if hot {
             self.inbox_buttons(&face, cx).into_any_element()
         } else {
@@ -737,8 +781,30 @@ impl Workspace {
             .when(picked && overview.inbox.keyed.get(), |row| row.selected_tone(&theme, Tone::Ground))
             .when(kid, |row| row.child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint)))
             .children(face.tile)
-            .child(
-                div()
+            .child(match told {
+                // A row that has a task line says it, dim, between the name and the time (the one line of the card of the Board, and the
+                // one the lanes of the Timeline say): the name keeps its width up to `LIST_NAME_MOST` and the line takes what is left and
+                // ends in an ellipsis.
+                Some(line) => div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(design::SM))
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .flex_none()
+                            .max_w(px(LIST_NAME_MOST))
+                            .truncate()
+                            .text_size(px(13.0))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(SharedString::from(face.title)),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(line))),
+                // A row with none is as it was: the name has all the room.
+                None => div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
@@ -746,7 +812,7 @@ impl Workspace {
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text)
                     .child(SharedString::from(face.title)),
-            )
+            })
             .when(face.manager, |row| row.child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_faint)))
             .when(face.asks, |row| row.child(widgets::dot(theme.accent, 6.0)))
             .child(meta);
@@ -791,6 +857,33 @@ mod tests {
         assert_eq!(foot_glyph(Column::Working, false, false, none), assets::PLAY);
         assert_eq!(foot_glyph(Column::ReviewReady, false, false, none), assets::EYE);
         assert_eq!(foot_glyph(Column::IdleDone, false, false, none), assets::CHECK);
+    }
+
+    #[test]
+    fn a_run_that_failed_has_the_alert_in_every_tray_and_never_the_check_of_what_went_well() {
+        let none = Count::default();
+        for column in [Column::NeedsInput, Column::ReviewReady, Column::IdleDone] {
+            assert_eq!(foot_glyph(column, false, true, none), assets::ALERT, "{}", column.label());
+        }
+        // What went well keeps its own picture in the trays where the failure was shown the alert.
+        assert_eq!(foot_glyph(Column::ReviewReady, false, false, none), assets::EYE);
+        assert_eq!(foot_glyph(Column::IdleDone, false, false, none), assets::CHECK);
+    }
+
+    #[test]
+    fn a_card_tells_of_the_pane_that_failed_after_the_person_has_seen_it_when_nothing_in_the_tab_asks_fails_or_works() {
+        use rail::Look::{Done, Error, Idle, Waiting, Working};
+        // The dots of the tab take a failure that was seen for idle: `looks` has no `Error` for it, and the pane that failed is named.
+        assert_eq!(card_looks(&[(7, Idle)], Some(7)), Some((Error, 7)), "seen: the card still says it failed");
+        assert_eq!(card_looks(&[(7, Idle), (8, Done)], Some(7)), Some((Error, 7)), "beside a pane that ended well");
+        assert_eq!(card_looks(&[(7, Error)], Some(7)), Some((Error, 7)), "not seen: as it was");
+        assert_eq!(card_looks(&[(7, Idle)], None), None, "an agent that said nothing stands in no way");
+        assert_eq!(card_looks(&[(7, Done)], None), None, "and one that ended well none either");
+        // What asks, then what failed, then what is at work still decide which pane a card tells of, and a seen failure does not outrank them.
+        assert_eq!(card_looks(&[(7, Idle), (8, Waiting)], Some(7)), Some((Waiting, 8)));
+        assert_eq!(card_looks(&[(7, Idle), (8, Working)], Some(7)), Some((Working, 8)), "what the tab does now is what its card says");
+        assert_eq!(card_looks(&[(7, Working), (8, Error)], None), Some((Error, 8)), "a failure that was not seen outranks work");
+        assert_eq!(card_looks(&[(9, Working), (8, Working)], None), Some((Working, 9)), "of two alike the first, which is the pane in front");
     }
 
     #[test]
