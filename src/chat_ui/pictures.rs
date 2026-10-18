@@ -6,7 +6,7 @@
 //! Thread's words may draw (`prose_of`). Nothing here fetches from the network: a picture is a file of this computer, or the bytes that
 //! came with it.
 
-use super::ask_card::{Act, Look, On, Spec};
+use super::ask_card::{self, Act, Look, On, Spec};
 use super::*;
 use crate::design::{self, R_CONTROL, R_SMALL, Tone};
 use gpui_kit::component::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
@@ -92,9 +92,47 @@ fn unavailable(name: String, dim: gpui_kit::Hsla) -> AnyElement {
     .into_any_element()
 }
 
-/// One picture of the strip: a box of the strip's height, as wide as its share, with the picture in it as large as it goes, and under it,
-/// quiet, what the agent called it. The whole box is one button when its file is here, and does nothing when it is not.
-fn tile(id: u64, at: usize, picture: &chat::AskPicture, max: f32, theme: Theme, on: &On) -> AnyElement {
+/// What a card keeps besides its pictures and its rows, in points: the room of the card, a head of one or two lines, the foot and the
+/// gaps between them. Worked out from a picture of the card (`golden_ask_pictures`), and a point or two on the side of too much.
+const CARD_KEEPS: f32 = 152.0;
+/// What the well of the pictures keeps of its own: the room round them, and a line for a caption when one of them has words.
+const WELL_ROOM: f32 = 16.0;
+const CAPTION_ROOM: f32 = 20.0;
+/// How many rows of the card a short window keeps in view beside the pictures; the rows are as tall as `ask_card` makes them, with two
+/// points between them. A line of a command, and the room of its block, as far as the card shows it.
+const ROWS_KEPT: usize = 4;
+const ROW_GAP: f32 = 2.0;
+const CODE_LINE: f32 = 18.0;
+const CODE_ROOM: f32 = 16.0;
+/// The least a picture is given of its height: a thumbnail that one page can still be told from another by.
+const LEAST_HEIGHT: f32 = 72.0;
+
+/// How tall the pictures of a card are, in points: as tall as `most` allows, and less where the card has so little room (`room`, what
+/// `room_of` says of the window) that its rows would be pushed out of view by them. What the card keeps in view is `kept` (`kept_of`); the
+/// pictures are given the rest, and never less than a thumbnail: a window that is shorter than that scrolls the card, and its buttons stay.
+pub(super) fn height_in(most: f32, room: f32, kept: f32, caption: bool) -> f32 {
+    let well = WELL_ROOM + if caption { CAPTION_ROOM } else { 0.0 };
+    (room - CARD_KEEPS - well - kept).clamp(LEAST_HEIGHT, most)
+}
+
+/// What the rest of a card needs in view next to its pictures, for this many rows and lines of a command: up to four of the rows, and the
+/// block of the command as far as the card shows it.
+pub(super) fn kept(rows: usize, code_lines: usize) -> f32 {
+    let rows = rows.min(ROWS_KEPT);
+    let rows = if rows == 0 { 0.0 } else { rows as f32 * ask_card::ROW_HEIGHT + (rows - 1) as f32 * ROW_GAP };
+    let code = if code_lines == 0 { 0.0 } else { code_lines.min(ask_card::CODE_LINES + 1) as f32 * CODE_LINE + CODE_ROOM };
+    rows + code
+}
+
+/// `kept` for a card: its rows, with the one for words of the user's own, and the lines of its command.
+fn kept_of(spec: &Spec) -> f32 {
+    kept(spec.rows.len() + usize::from(spec.other.is_some()), spec.code.len())
+}
+
+/// One picture of the strip: a box of `height` points, as wide as its share, with the picture in it as large as it goes (the box has a
+/// size of its own, and not the picture's: the picture is fitted into it), and under it, quiet, what the agent called it. The whole box is
+/// one button when its file is here, and does nothing when it is not.
+fn tile(id: u64, at: usize, picture: &chat::AskPicture, height: f32, theme: Theme, on: &On) -> AnyElement {
     let dim = dim(theme);
     let (name, words) = (format!("chat-ask-{id}-pic-{at}"), format!("chat-ask-{id}-pic-{at}-unavailable"));
     let drawn = match source_of(picture) {
@@ -105,8 +143,11 @@ fn tile(id: u64, at: usize, picture: &chat::AskPicture, max: f32, theme: Theme, 
     let content = match drawn {
         Some(source) => {
             let words = words.clone();
+            // Both sides are given in points. With `size_full` the first pictures of the scene showed the picture at the width of the
+            // box and in its own proportions, cut off at the bottom of the box, and not fitted into it.
             img(source)
-                .size_full()
+                .w_full()
+                .h(px(height))
                 .rounded(px(R_SMALL))
                 .object_fit(ObjectFit::Contain)
                 .with_fallback(move || unavailable(words.clone(), dim))
@@ -118,7 +159,7 @@ fn tile(id: u64, at: usize, picture: &chat::AskPicture, max: f32, theme: Theme, 
     let frame = div()
         .id(("ask-pic", id as usize * 8 + at))
         .w_full()
-        .h(px(max))
+        .h(px(height))
         .flex_none()
         .overflow_hidden()
         .rounded(px(R_SMALL))
@@ -148,12 +189,14 @@ fn tile(id: u64, at: usize, picture: &chat::AskPicture, max: f32, theme: Theme, 
 /// from one question to the next: a picture stays where it is while the rows come.
 pub(super) fn strip(spec: &Spec, look: &Look<'_>) -> Option<AnyElement> {
     let layout = strip_of(spec.pictures.len())?;
-    let (count, max) = match layout {
+    let (count, most) = match layout {
         Strip::One { max } => (1, max),
         Strip::Tiles { count, max } => (count, max),
     };
     let (theme, id) = (look.theme, spec.id);
-    let tiles = spec.pictures.iter().take(count).enumerate().map(|(at, picture)| tile(id, at, picture, max, theme, &look.on));
+    let caption = spec.pictures.iter().take(count).any(|picture| caption_of(picture).is_some());
+    let height = height_in(most, look.room, kept_of(spec), caption);
+    let tiles = spec.pictures.iter().take(count).enumerate().map(|(at, picture)| tile(id, at, picture, height, theme, &look.on));
     let well = div().w_full().flex().items_start().gap(px(design::SM)).p(px(design::SM)).rounded(px(R_CONTROL)).tone(&theme, Tone::Sunken).children(tiles);
     Some(named(well, move || format!("chat-ask-{id}-pictures")).into_any_element())
 }
@@ -336,6 +379,36 @@ mod tests {
         // The engine keeps four; a fifth that would come is not drawn.
         assert_eq!(strip_of(5), Some(Strip::Tiles { count: 4, max: 140.0 }));
         assert_eq!(strip_of(40), Some(Strip::Tiles { count: 4, max: 140.0 }));
+    }
+
+    #[test]
+    fn the_pictures_are_as_tall_as_their_strip_allows_and_less_where_a_short_window_would_push_the_rows_out_of_the_card() {
+        // What is kept in view: none for a card of nothing, three rows with the points between them, never more than four rows, and a
+        // block of a command as far as the card shows it.
+        assert_eq!(kept(0, 0), 0.0);
+        assert_eq!(kept(3, 0), 3.0 * ask_card::ROW_HEIGHT + 4.0);
+        assert_eq!(kept(4, 0), kept(40, 0), "a card with more rows keeps four in view, and the rest scroll");
+        assert_eq!(kept(0, 2), 2.0 * CODE_LINE + CODE_ROOM);
+        assert_eq!(kept(0, 500), kept(0, ask_card::CODE_LINES + 1), "the block is cut where the card cuts it");
+        // A tall window gives a lone picture its 180 points and a tile its 140, whatever the rows are.
+        assert_eq!(height_in(180.0, 560.0, kept(3, 0), true), 180.0);
+        assert_eq!(height_in(140.0, 560.0, kept(6, 0), true), 140.0);
+        // A window of 700 points (a card of 450) keeps three rows whole and gives the picture what is left of the card.
+        let at_700 = height_in(180.0, 450.0, kept(3, 0), true);
+        assert!(at_700 > 150.0 && at_700 < 180.0, "most of it, and not all: {at_700}");
+        assert_eq!(
+            height_in(400.0, 450.0, kept(3, 0), false) - height_in(400.0, 450.0, kept(3, 0), true),
+            CAPTION_ROOM,
+            "a caption takes its line from the picture"
+        );
+        // The more rows there are, the less is left for the picture, down to four rows.
+        assert!(height_in(180.0, 450.0, kept(4, 0), true) < at_700);
+        assert_eq!(height_in(180.0, 450.0, kept(5, 0), true), height_in(180.0, 450.0, kept(9, 0), true));
+        // A window of 600 (a card of 350) with a full list: a thumbnail, and the card scrolls, with its buttons where they are.
+        assert_eq!(height_in(180.0, 350.0, kept(6, 0), true), LEAST_HEIGHT);
+        assert_eq!(height_in(140.0, 0.0, kept(6, 0), true), LEAST_HEIGHT, "a window with no room at all still gives a thumbnail");
+        // And a command takes its place before the picture does.
+        assert!(height_in(180.0, 450.0, kept(0, 6), true) < 140.0);
     }
 
     #[test]

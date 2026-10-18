@@ -1288,6 +1288,7 @@ mod in_a_window {
             shape: chat::Shape { pictures: vec![picture_of("wide", 320, 180)], free: Some("Other (type your own)".into()), ..chat::Shape::default() },
         };
         let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), event]);
+        let mut heights = Vec::new();
         for (width, height) in [(1100.0f32, 700.0f32), (900.0, 600.0)] {
             cx.update_window(handle, |_, window, cx| {
                 window.resize(gpui_kit::size(px(width), px(height)));
@@ -1301,8 +1302,19 @@ mod in_a_window {
                     let b = boxed(&boxes, name);
                     assert!(b[1] >= 0.0 && b[1] + b[3] <= height + 0.5, "{name} is in the window at {width}x{height}: {b:?}");
                 }
+                // The card is no taller than the window has room for, and the picture gave way to the rows: the first two are in the
+                // card's view, above its buttons, and the rest scroll.
+                let (card, picture, send) = (boxed(&boxes, "chat-ask-14"), boxed(&boxes, "chat-ask-14-pic-0"), boxed(&boxes, "chat-ask-14-send"));
+                assert!(card[3] <= ask_card::room_of(height) + 0.5, "the card keeps to its room at {width}x{height}: {card:?}");
+                assert!(picture[3] >= 72.0 && picture[3] <= 180.5, "a picture between a thumbnail and its box at {width}x{height}: {picture:?}");
+                for at in 0..2 {
+                    let row = boxed(&boxes, &format!("chat-ask-14-{at}"));
+                    assert!(row[1] >= picture[1] + picture[3] && row[1] + row[3] <= send[1], "row {at} is in view under the picture and over the buttons at {width}x{height}: {row:?}");
+                }
+                heights.push(picture[3]);
             })
             .unwrap();
         }
+        assert!(heights[0] > heights[1], "the picture is smaller in the shorter window: {heights:?}");
     }
 }
