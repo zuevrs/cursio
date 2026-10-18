@@ -1347,7 +1347,7 @@ impl SettingsView {
             return;
         }
         if !remote::is_place(&host) {
-            self.machine_note = Some("That is not a place ssh can go to: no spaces, and not starting with -".to_string());
+            self.machine_note = Some("That address is not valid: write me@host, with no spaces.".to_string());
             cx.notify();
             return;
         }
