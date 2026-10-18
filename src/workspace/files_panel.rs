@@ -180,7 +180,7 @@ impl Workspace {
         } else {
             say(self.files.sessions.open, sessions)
         };
-        format!("panels: sessions {sessions} | files {}\n", say(self.files.open, files))
+        format!("panels: sessions {sessions} | files {}\n{}", say(self.files.open, files), self.describe_place())
     }
 
     /// Whether either panel is open: the project of the pane in front is followed while one is.
