@@ -3,35 +3,65 @@ use super::*;
 impl ChatView {
     // ---- the line under the messages
 
-    /// The plan of the turn, pinned over the field while the agent is at it and it has steps to take (`chat_tools::strip`), and only while the
-    /// card of the plan in the conversation is out of sight (`strip_wants`): how far it has come and which step is at work, in a line, that
-    /// opens to all of it (`rich::plan_strip`). It is gone when the plan is done, the card says how it came out.
-    pub(super) fn plan_strip(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let found = self.terminal.read(cx).chat().and_then(|log| {
-            let strip = chat_tools::strip(&log.items, log.working.is_some())?;
-            match log.items.get(strip.item) {
-                Some(Item::Plan(steps)) => Some((strip, steps.clone())),
-                _ => None,
-            }
-        });
-        let wanted = found.as_ref().is_some_and(|(strip, _)| {
-            let card_in_view = self.spans.borrow_mut().watch(strip.item);
-            strip::strip_wants(card_in_view, true, false).plan
-        });
-        let Some((strip, steps)) = found.filter(|_| wanted) else {
-            forget_named("plan-strip");
-            forget_named("plan-toggle");
-            return None;
+    /// Where the agent's list of to-dos is drawn: once (`strip::todos_at`). It is the plan's steps said again, or it says more; and the plan is
+    /// pinned over the field or not. What is read is the log's, not what is on screen, so the decision does not move as the thread scrolls.
+    pub(super) fn todos_at(&self, cx: &App) -> strip::TodosAt {
+        let Some(log) = self.terminal.read(cx).chat().filter(|log| !log.todos.is_empty()) else {
+            return strip::TodosAt::Nowhere;
         };
-        Some(rich::plan_strip(&strip, &steps, self.strip_open, self.theme, &cx.entity().downgrade()))
+        let steps = log.items.iter().rev().find_map(|item| match item {
+            Item::Plan(steps) => Some(steps.as_slice()),
+            _ => None,
+        });
+        strip::todos_at(steps, &log.todos, chat_tools::strip(&log.items, log.working.is_some()).is_some())
     }
 
-    /// Opens the plan over the field to all its steps, or shuts it to a line. What was chosen stays for this conversation.
+    /// Whether the agent takes the steering and the cancelling of its subagents that this window sends (`Event::Steerable`).
+    pub(super) fn can_steer_subagents(&self, cx: &App) -> bool {
+        self.terminal.read(cx).chat().is_some_and(|log| log.can_steer_subagents)
+    }
+
+    /// The strip over the field: the goal of the agent first, when it has one, and under it the plan of the turn, pinned there while the agent
+    /// is at it and it has steps to take (`chat_tools::strip`), and only while the card of the plan in the thread is out of sight
+    /// (`strip_wants`): how far it has come and which step is at work, in a line, that opens to all of it (`rich::plan_strip`). The plan is gone
+    /// when it is done, the card says how it came out; a goal stays for as long as the agent has one, so with no plan the strip is its line alone.
+    pub(super) fn plan_strip(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let at = self.todos_at(cx);
+        let (found, goal, phases) = self.terminal.read(cx).chat().map_or((None, None, Vec::new()), |log| {
+            let found = chat_tools::strip(&log.items, log.working.is_some()).and_then(|strip| match log.items.get(strip.item) {
+                Some(Item::Plan(steps)) => Some((strip, steps.clone())),
+                _ => None,
+            });
+            (found, log.goal.clone(), if at == strip::TodosAt::Strip { log.todos.clone() } else { Vec::new() })
+        });
+        // A list that says more than the plan's steps is the strip's to show while the plan is at work, and nothing else draws it: so the
+        // strip is up then, with the card of the plan in sight or not.
+        let wanted = found.as_ref().is_some_and(|(strip, _)| {
+            let card_in_view = self.spans.borrow_mut().watch(strip.item);
+            strip::strip_wants(card_in_view && at != strip::TodosAt::Strip, true, false).plan
+        });
+        let found = found.filter(|_| wanted);
+        let goal = goal.map(|goal| strip::GoalWords::of(&goal));
+        if found.is_none() {
+            forget_named("plan-toggle");
+            forget_named("plan-steps");
+            forget_named("plan-reveal");
+            forget_named("plan-divider");
+        }
+        if found.is_none() && goal.is_none() {
+            forget_named("plan-strip");
+            return None;
+        }
+        let view = cx.entity().downgrade();
+        let goal = goal.map(|words| rich::goal_row(&words, self.theme, &self.mono, &view));
+        let plan = found.as_ref().map(|(strip, steps)| rich::PlanParts { strip, steps, phases: (at == strip::TodosAt::Strip).then_some(phases.as_slice()), open: self.strip_open });
+        Some(rich::plan_strip(goal, plan, self.theme, &self.mono, &view))
+    }
+
+    /// Opens the plan over the field to all its steps, or shuts it to a line. What was chosen stays for this thread. Only the strip changes:
+    /// the drawer of to-dos has its own head, and where the two would say the same list only one of them is drawn at all (`todos_at`).
     pub(super) fn toggle_strip(&mut self, cx: &mut Context<Self>) {
         self.strip_open = !self.strip_open;
-        if self.terminal.read(cx).chat().is_some_and(|log| !log.todos.is_empty()) {
-            self.set_todos_open(!self.todos_open);
-        }
         cx.notify();
     }
 
@@ -54,181 +84,70 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Sends a steer prompt for a running subagent (`chat-subagent-steer-{id}`) or prefills the composer draft.
+    /// Steers a subagent from its row of the roster (`chat-subagent-steer-{id}`), for an agent that takes it (`Event::Steerable`). With nothing
+    /// written the field is given the start of the words (`Steer explore#a-1: `) and the caret goes to its end: nothing is sent, and no
+    /// note says that something was. With words written, they are sent to the subagent, once, as the steering of that subagent: they are
+    /// not also said to the agent, whose turn they are not.
     pub(crate) fn steer_subagent(&mut self, id: String, agent: String, window: &mut Window, cx: &mut Context<Self>) {
-        let draft = self.composer.read(cx).value().trim().to_string();
-        if draft.is_empty() {
-            let prompt = format!("Steer {agent}#{id}: ");
-            self.add_text(&prompt, window, cx);
-            let _ = self.terminal.read(cx).send_chat(&chat::Input::Say {
-                text: format!("Steer {agent}#{id}"),
-                files: Vec::new(),
-            });
-            self.terminal.update(cx, |terminal, cx| terminal.note(&format!("Steering subagent {agent}#{id}"), cx));
-        } else {
-            let _ = self.terminal.read(cx).send_chat(&chat::Input::SteerSubagent {
-                id: id.clone(),
-                message: draft.clone(),
-            });
-            let prompt = format!("[Steer {agent}#{id}] {draft}");
-            let _ = self.terminal.read(cx).send_chat(&chat::Input::Say {
-                text: prompt.clone(),
-                files: Vec::new(),
-            });
-            self.terminal.update(cx, |terminal, cx| terminal.note(&prompt, cx));
-            self.composer.update(cx, |input, cx| input.set_value("", window, cx));
-            self.empty = true;
+        if !self.can_steer_subagents(cx) {
+            return;
+        }
+        let draft = self.composer.read(cx).value().to_string();
+        match strip::steering(&draft, &agent, &id) {
+            strip::Steering::Ask(start) => {
+                self.composer.update(cx, |input, cx| {
+                    input.set_value(start.clone(), window, cx);
+                    input.set_cursor_position(end_of(&start), window, cx);
+                    input.focus(window, cx);
+                });
+                self.empty = false;
+                self.draft_edited = true;
+                self.draft_save_now(cx);
+            }
+            strip::Steering::Send(message) => {
+                if self.tell(&chat::Input::SteerSubagent { id, message }, cx) {
+                    self.clear_field(window, cx);
+                }
+            }
         }
         cx.notify();
     }
 
-    /// Cancels a running subagent (`chat-subagent-cancel-{id}`) and records a cancellation note.
+    /// Cancels a running subagent from its row (`chat-subagent-cancel-{id}`, or the Stop of its card in the thread), for an agent that takes
+    /// it (`Event::Steerable`). The row shows it stopped, and the note says so, once the cancel was sent: a link that is down sends nothing, and
+    /// then the chat says that, and the subagent is still at work.
     pub(crate) fn cancel_subagent(&mut self, id: String, agent: String, cx: &mut Context<Self>) {
-        self.cancelled_subagents.insert(id.clone());
-        let _ = self.terminal.read(cx).send_chat(&chat::Input::CancelSubagent { id: id.clone() });
-        self.terminal.update(cx, |terminal, cx| {
-            terminal.note(&format!("Stopped subagent {agent}#{id}"), cx);
-        });
+        if !self.can_steer_subagents(cx) {
+            return;
+        }
+        if self.tell(&chat::Input::CancelSubagent { id: id.clone() }, cx) {
+            self.cancelled_subagents.insert(id.clone());
+            self.terminal.update(cx, |terminal, cx| terminal.note(&format!("Stopped subagent {agent}#{id}"), cx));
+        }
         cx.notify();
     }
 
     /// Sends a goal lifecycle command (`pause`, `resume`, `drop`, `create`) to the agent (`chat-goal-pause`, `chat-goal-resume`, `chat-goal-clear`).
     pub(crate) fn goal_op(&mut self, op: &str, objective: Option<String>, cx: &mut Context<Self>) {
-        let _ = self.terminal.read(cx).send_chat(&chat::Input::Goal {
-            op: op.to_string(),
-            objective,
-        });
+        // A command that did not go says so, as anything said to the agent does (`tell`): the line of the goal does not look as if it had.
+        self.tell(&chat::Input::Goal { op: op.to_string(), objective }, cx);
         cx.notify();
     }
 
-    /// One quiet line above the composer (`chat-goal-line`) when `ChatLog.goal` is `Some`: objective, state, spent tokens/budget/time,
-    /// and pause / resume / clear controls.
-    pub(super) fn goal_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let goal = self.terminal.read(cx).chat().and_then(|log| log.goal.clone())?;
-        let theme = self.theme;
-        let dim_col = dim(theme);
-        let view = cx.entity().downgrade();
-        let state_str = if goal.status.is_empty() { "active" } else { goal.status.as_str() };
-        let tone = if goal.is_paused() {
-            theme.waiting
-        } else if goal.is_done() {
-            theme.done
-        } else {
-            theme.text_dim
-        };
-        let toggle_btn = if goal.is_paused() {
-            let v = view.clone();
-            Some(named(
-                div()
-                    .id("chat-goal-resume-btn")
-                    .px(px(S1))
-                    .py(px(1.0))
-                    .rounded(px(crate::design::R_SMALL))
-                    .cursor_pointer()
-                    .text_color(legible(theme.accent, theme))
-                    .hover(|s| s.bg(theme.pill_hover))
-                    .on_click(move |_: &ClickEvent, _, cx| {
-                        v.update(cx, |this, cx| this.goal_op("resume", None, cx)).ok();
-                    })
-                    .child("Resume"),
-                || "chat-goal-resume".to_string(),
-            ))
-        } else if !goal.is_done() {
-            let v = view.clone();
-            Some(named(
-                div()
-                    .id("chat-goal-pause-btn")
-                    .px(px(S1))
-                    .py(px(1.0))
-                    .rounded(px(crate::design::R_SMALL))
-                    .cursor_pointer()
-                    .text_color(dim_col)
-                    .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))
-                    .on_click(move |_: &ClickEvent, _, cx| {
-                        v.update(cx, |this, cx| this.goal_op("pause", None, cx)).ok();
-                    })
-                    .child("Pause"),
-                || "chat-goal-pause".to_string(),
-            ))
-        } else {
-            None
-        };
-        let clear_v = view;
-        let clear_btn = named(
-            div()
-                .id("chat-goal-clear-btn")
-                .px(px(S1))
-                .py(px(1.0))
-                .rounded(px(crate::design::R_SMALL))
-                .cursor_pointer()
-                .text_color(theme.text_faint)
-                .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    clear_v.update(cx, |this, cx| this.goal_op("drop", None, cx)).ok();
-                })
-                .child("Clear"),
-            || "chat-goal-clear".to_string(),
-        );
-        Some(
-            named(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .mb(px(S1))
-                    .px(px(S3))
-                    .py(px(4.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(S2))
-                    .rounded(px(crate::design::R_SMALL))
-                    .bg(theme.chip)
-                    .text_size(px(META))
-                    .child(glyph(assets::ZAP, 12.0, tone))
-                    .child(
-                        div()
-                            .flex_none()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(SharedString::from(format!("Goal \u{b7} {state_str}"))),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(dim_col)
-                            .child(SharedString::from(goal.objective.clone())),
-                    )
-                    .when_some(goal.budget_words(), |this, bw| {
-                        this.child(
-                            div()
-                                .flex_none()
-                                .font_family(self.mono.clone())
-                                .text_color(theme.text_faint)
-                                .child(SharedString::from(bw)),
-                        )
-                    })
-                    .children(toggle_btn)
-                    .child(clear_btn),
-                || "chat-goal-line".to_string(),
-            )
-            .into_any_element(),
-        )
-    }
-
-    /// Collapsible Phases & Todos drawer above the composer (`chat-todos-drawer`) when `ChatLog.todos` is non-empty.
+    /// Collapsible Phases & Todos drawer at the top of the thread (`chat-todos-drawer`), where `ChatLog.todos` is not said by the plan or by
+    /// the strip over the field (`todos_at`): the list is drawn once.
     pub(super) fn todos_drawer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.todos_at(cx) != strip::TodosAt::Drawer {
+            forget_named("chat-todos-");
+            forget_named("chat-todo-");
+            return None;
+        }
         let phases = self
             .terminal
             .read(cx)
             .chat()
             .map(|log| log.todos.clone())
             .unwrap_or_default();
-        if phases.is_empty() {
-            forget_named("chat-todos-");
-            forget_named("chat-todo-");
-            return None;
-        }
         let moving = self.looked("todos", self.todos_open, widgets::Tempo::DRAWER);
         if !self.todos_open && moving.is_none() {
             forget_named("chat-todo-");
@@ -261,7 +180,7 @@ impl ChatView {
             forget_named("chat-subagents-roster");
             forget_named("chat-subagent-");
         }
-        Some(rich::subagents_roster(&agents, self.subagents_open, self.theme, &self.mono, &cx.entity().downgrade()))
+        Some(rich::subagents_roster(&agents, self.subagents_open, self.can_steer_subagents(cx), self.theme, &self.mono, &cx.entity().downgrade()))
     }
 
     /// Follow-up messages that wait for their turn while the agent works, docked as a top cap of the composer card.

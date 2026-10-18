@@ -124,6 +124,7 @@ mod timeline_and_rows;
 mod mentions_and_drafts;
 mod edit_and_revert;
 mod menus_and_slash;
+mod bars;
 use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;

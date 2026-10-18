@@ -9,6 +9,13 @@
 //!
 //! The lines OVER the field (the plan that is pinned there while the agent is at it, the offer to commit what it changed) are decided here
 //! too, by `strip_wants`: each stands in for a card of the conversation, and is there only while that card cannot be seen.
+//!
+//! The strip over the field is one card with the goal first, when the agent has one (`GoalWords`), and the plan under it, when there is one
+//! at work. The list of to-dos is drawn once (`todos_at`): where it is the plan's steps said again, the plan says it; where it says more
+//! (phases, blockers), the strip's open state does while the plan is at work, and the drawer at the top of the thread when none is.
+
+use crate::acp::plan::{Phase, TodoStatus};
+use crate::chat::{Goal, Step, StepStatus};
 
 /// How the link to the session stands, read from the terminal (`lost`, `reconnecting`) and the chat log (`over`, `working`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,9 +122,170 @@ pub(super) fn strip_wants(card_in_view: bool, plan: bool, changes: bool) -> Want
     Wants { plan: plan && !card_in_view, commit: changes && !card_in_view }
 }
 
+// ---- the to-dos, drawn once ---------------------------------------------------------------------------------------------
+
+/// Where the agent's list of to-dos is drawn, so that it is drawn once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TodosAt {
+    /// The agent keeps no list.
+    Nowhere,
+    /// The plan has the same list (its card in the thread, and the strip over the field while the card is away), and nothing more is drawn.
+    Plan,
+    /// The strip over the field: the plan is at work and the list says more than its steps, so the open strip lists the phases.
+    Strip,
+    /// Nothing else says it: the drawer at the top of the thread does.
+    Drawer,
+}
+
+/// Whether two texts are one: the same words, or one of them cut short with an ellipsis (a step is cut where a to-do is not).
+fn same_words(step: &str, todo: &str) -> bool {
+    let (step, todo) = (step.trim(), todo.trim());
+    let (short, long) = if step.chars().count() <= todo.chars().count() { (step, todo) } else { (todo, step) };
+    short == long || short.strip_suffix('\u{2026}').is_some_and(|start| !start.is_empty() && long.starts_with(start))
+}
+
+/// Whether the list of to-dos is the plan's steps said again: the same steps in the same order, each done, at work or still to take as the
+/// plan has it, in one phase that has no name of its own (agents that keep a flat list give it none, or `Todos`). A list that has a phase's
+/// name, a second phase, a blocker, a note, a detail, a blocked task or an abandoned one says more than the steps can.
+pub(super) fn same_list(steps: &[Step], phases: &[Phase]) -> bool {
+    let named = |phase: &Phase| !phase.name.trim().is_empty() && !phase.name.trim().eq_ignore_ascii_case("todos");
+    if phases.len() > 1 || phases.first().is_some_and(named) {
+        return false;
+    }
+    let todos: Vec<_> = phases.iter().flat_map(|phase| &phase.tasks).collect();
+    todos.len() == steps.len()
+        && todos.iter().zip(steps).all(|(todo, step)| {
+            let plain = todo.blocker.is_none() && todo.notes.is_empty() && todo.details.as_deref().is_none_or(|details| details.trim().is_empty());
+            let status = match todo.status {
+                TodoStatus::Completed => Some(StepStatus::Done),
+                TodoStatus::InProgress => Some(StepStatus::Doing),
+                TodoStatus::Pending => Some(StepStatus::Pending),
+                // Blocked and abandoned are marks that a step has no way to show.
+                TodoStatus::Blocked | TodoStatus::Abandoned => None,
+            };
+            plain && status == Some(step.status) && same_words(&step.what, &todo.content)
+        })
+}
+
+/// Where the list of to-dos is drawn. `steps` are the steps of the latest plan of the thread, when it has one; `plan_at_work` is whether
+/// that plan is pinned over the field (`chat_tools::strip`: the agent is at it and has steps to take), whether or not its card is on
+/// screen: the decision does not move as the thread is scrolled.
+pub(super) fn todos_at(steps: Option<&[Step]>, phases: &[Phase], plan_at_work: bool) -> TodosAt {
+    if phases.is_empty() {
+        TodosAt::Nowhere
+    } else if steps.is_some_and(|steps| same_list(steps, phases)) {
+        TodosAt::Plan
+    } else if plan_at_work {
+        TodosAt::Strip
+    } else {
+        TodosAt::Drawer
+    }
+}
+
+// ---- the goal, the first line of the strip ----------------------------------------------------------------------------------
+
+/// How the goal is toned: the words and the glyph of its line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum GoalTone {
+    /// At work: as quiet as the rest of the strip.
+    Active,
+    /// Put aside by the person: the colour of what waits (`theme.waiting`), no accent of its own.
+    Paused,
+    /// Over: the colour of what is done.
+    Done,
+}
+
+/// What a goal can be asked to do from its line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum GoalWay {
+    Pause,
+    Resume,
+    /// Take the goal away: also what a goal that is done is given, so that its line does not stay for ever.
+    Clear,
+}
+
+/// What the line of the goal says and offers, from the goal the agent told of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct GoalWords {
+    /// `Goal · active`.
+    pub(super) head: String,
+    pub(super) objective: String,
+    /// What was spent of what was given, when the agent says (`12.4k / 50k · 1m 20s`).
+    pub(super) budget: Option<String>,
+    pub(super) tone: GoalTone,
+    /// The buttons, in the order they stand.
+    pub(super) ways: Vec<GoalWay>,
+}
+
+/// The state of a goal in one word of its own: what the agent said, `done` for a goal that came to its end, `active` where it said nothing.
+fn goal_state(goal: &Goal) -> String {
+    let said = goal.status.trim().to_ascii_lowercase();
+    match said.as_str() {
+        "" => "active".to_string(),
+        "completed" | "complete" | "done" => "done".to_string(),
+        _ => said,
+    }
+}
+
+impl GoalWords {
+    /// A goal that is at work can be paused, one that is paused resumed, and any can be cleared.
+    pub(super) fn of(goal: &Goal) -> GoalWords {
+        let (tone, mut ways) = if goal.is_paused() {
+            (GoalTone::Paused, vec![GoalWay::Resume])
+        } else if goal.is_done() {
+            (GoalTone::Done, Vec::new())
+        } else {
+            (GoalTone::Active, vec![GoalWay::Pause])
+        };
+        ways.push(GoalWay::Clear);
+        // One line: an objective that the agent wrote over several lines is read as one.
+        let objective = goal.objective.split_whitespace().collect::<Vec<_>>().join(" ");
+        GoalWords { head: format!("Goal \u{b7} {}", goal_state(goal)), objective, budget: goal.budget_words(), tone, ways }
+    }
+}
+
+// ---- steering a subagent ----------------------------------------------------------------------------------------------------
+
+/// What a click on `Steer` of a subagent's row does with the field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Steering {
+    /// The person has not said what yet: the field is given the start of it (`Steer explore#a-1: `) with the caret after it, and nothing is
+    /// sent, not to the subagent and not to the agent.
+    Ask(String),
+    /// What the person wrote, to be sent to the subagent as it is, without the start that a click put in the field.
+    Send(String),
+}
+
+/// What `Steer` of the subagent `id` (of the kind `agent`) does with `draft`, the words in the field. The start that an earlier click put
+/// there (`Steer NAME#ID:`, for this subagent or for another) is ours and is not part of what the person says.
+pub(super) fn steering(draft: &str, agent: &str, id: &str) -> Steering {
+    let draft = draft.trim();
+    let said = draft
+        .strip_prefix("Steer ")
+        .and_then(|rest| {
+            let (handle, words) = rest.split_once(':')?;
+            (handle.contains('#') && !handle.contains(char::is_whitespace)).then_some(words.trim())
+        })
+        .unwrap_or(draft);
+    if said.is_empty() { Steering::Ask(format!("Steer {agent}#{id}: ")) } else { Steering::Send(said.to_string()) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::acp::plan::Todo;
+
+    fn step(what: &str, status: StepStatus) -> Step {
+        Step { what: what.into(), status }
+    }
+
+    fn todo(content: &str, status: TodoStatus) -> Todo {
+        Todo { content: content.into(), status, blocker: None, notes: Vec::new(), details: None }
+    }
+
+    fn phase(name: &str, tasks: Vec<Todo>) -> Phase {
+        Phase { name: name.into(), tasks }
+    }
 
     fn local_facts() -> StripFacts {
         StripFacts {
@@ -382,5 +550,107 @@ mod tests {
                 "card in view {card_in_view}, plan at work {plan}, changes to commit {changes}"
             );
         }
+    }
+    #[test]
+    fn a_list_of_to_dos_is_drawn_once_by_the_plan_where_it_is_the_steps_said_again_and_where_it_says_more_by_the_strip_or_the_drawer() {
+        use StepStatus::{Doing, Done, Pending};
+        let steps = vec![step("Look at the code", Done), step("Change it", Doing), step("Run the tests", Pending)];
+        let flat = |name: &str| {
+            vec![phase(
+                name,
+                vec![todo("Look at the code", TodoStatus::Completed), todo("Change it", TodoStatus::InProgress), todo("Run the tests", TodoStatus::Pending)],
+            )]
+        };
+        let with = |edit: &dyn Fn(&mut Vec<Phase>)| {
+            let mut list = flat("");
+            edit(&mut list);
+            list
+        };
+        // (what the list is, the plan at work or not) -> where it is drawn
+        let table: Vec<(&str, Vec<Phase>, TodosAt, TodosAt)> = vec![
+            // The agent keeps no list: there is nothing to draw, whatever the plan does.
+            ("no list", Vec::new(), TodosAt::Nowhere, TodosAt::Nowhere),
+            // Claude, Codex, Cursor and Pi keep a flat list that is the plan's steps: the plan has it and nothing is drawn twice.
+            ("flat, no name", flat(""), TodosAt::Plan, TodosAt::Plan),
+            ("flat, named Todos", flat("Todos"), TodosAt::Plan, TodosAt::Plan),
+            // omp names its phases: that is what the plan has no place for.
+            ("one phase with a name", flat("Phase 1: Setup"), TodosAt::Strip, TodosAt::Drawer),
+            (
+                "two phases",
+                vec![
+                    phase("Setup", vec![todo("Look at the code", TodoStatus::Completed), todo("Change it", TodoStatus::InProgress)]),
+                    phase("Check", vec![todo("Run the tests", TodoStatus::Pending)]),
+                ],
+                TodosAt::Strip,
+                TodosAt::Drawer,
+            ),
+            // Marks and words that a step cannot carry.
+            ("a blocked task", with(&|list| list[0].tasks[2].status = TodoStatus::Blocked), TodosAt::Strip, TodosAt::Drawer),
+            ("an abandoned task", with(&|list| list[0].tasks[2].status = TodoStatus::Abandoned), TodosAt::Strip, TodosAt::Drawer),
+            ("a blocker", with(&|list| list[0].tasks[2].blocker = Some("the build".into())), TodosAt::Strip, TodosAt::Drawer),
+            ("a note", with(&|list| list[0].tasks[1].notes.push("tried tabs".into())), TodosAt::Strip, TodosAt::Drawer),
+            ("a detail", with(&|list| list[0].tasks[1].details = Some("in the parser".into())), TodosAt::Strip, TodosAt::Drawer),
+            ("an empty detail says nothing", with(&|list| list[0].tasks[1].details = Some("  ".into())), TodosAt::Plan, TodosAt::Plan),
+            // The plan and the list have gone different ways: the list is not what the plan says.
+            ("a task that is done in the list and not in the plan", with(&|list| list[0].tasks[2].status = TodoStatus::Completed), TodosAt::Strip, TodosAt::Drawer),
+            ("another task", with(&|list| list[0].tasks[1].content = "Change something else".into()), TodosAt::Strip, TodosAt::Drawer),
+            ("one more task", with(&|list| list[0].tasks.push(todo("Ship it", TodoStatus::Pending))), TodosAt::Strip, TodosAt::Drawer),
+            ("one task less", with(&|list| drop(list[0].tasks.pop())), TodosAt::Strip, TodosAt::Drawer),
+        ];
+        for (what, phases, at_work, at_rest) in table {
+            // `at_work` is where it goes while the plan is pinned over the field, `at_rest` where it goes when no plan is.
+            assert_eq!(todos_at(Some(&steps), &phases, true), at_work, "{what}, with the plan at work");
+            assert_eq!(todos_at(Some(&steps), &phases, false), at_rest, "{what}, with no plan at work");
+        }
+        // A step is cut with an ellipsis where a to-do is not, and is still the same step.
+        let cut = vec![step("Look at the code and the tests of the cards in the \u{2026}", Done), step("Change it", Doing)];
+        let long = vec![phase("", vec![todo("Look at the code and the tests of the cards in the thread", TodoStatus::Completed), todo("Change it", TodoStatus::InProgress)])];
+        assert_eq!(todos_at(Some(&cut), &long, true), TodosAt::Plan, "a cut step is the same step");
+        // No plan at all (Pi keeps a list and no plan): the drawer is the one place for it.
+        assert_eq!(todos_at(None, &flat(""), false), TodosAt::Drawer);
+        assert_eq!(todos_at(None, &flat("Phase 1"), false), TodosAt::Drawer);
+    }
+
+    #[test]
+    fn a_goal_says_its_state_in_one_word_and_offers_pause_resume_and_clear_as_its_state_allows() {
+        let goal = |status: &str| Goal { objective: "Make the build\n  green\n".into(), status: status.into(), ..Goal::default() };
+        // (what the agent said, what the line says, how it is toned, what it offers)
+        let table = [
+            ("", "Goal \u{b7} active", GoalTone::Active, vec![GoalWay::Pause, GoalWay::Clear]),
+            ("active", "Goal \u{b7} active", GoalTone::Active, vec![GoalWay::Pause, GoalWay::Clear]),
+            ("Paused", "Goal \u{b7} paused", GoalTone::Paused, vec![GoalWay::Resume, GoalWay::Clear]),
+            ("completed", "Goal \u{b7} done", GoalTone::Done, vec![GoalWay::Clear]),
+            ("done", "Goal \u{b7} done", GoalTone::Done, vec![GoalWay::Clear]),
+            ("aborted", "Goal \u{b7} aborted", GoalTone::Done, vec![GoalWay::Clear]),
+            ("failed", "Goal \u{b7} failed", GoalTone::Done, vec![GoalWay::Clear]),
+        ];
+        for (said, head, tone, ways) in table {
+            let words = GoalWords::of(&goal(said));
+            assert_eq!((words.head.as_str(), words.tone, words.ways.clone()), (head, tone, ways), "a goal that the agent calls {said:?}");
+            assert_eq!(words.objective, "Make the build green", "the objective is one line, whatever lines the agent wrote");
+            assert_eq!(words.budget, None, "an agent that says nothing of what it spent has no budget on the line");
+        }
+        // What was spent is the agent's own sum, in the words of the rail.
+        let spent = Goal { tokens_used: Some(12_400), token_budget: Some(50_000), time_used_seconds: Some(80), ..goal("active") };
+        assert_eq!(GoalWords::of(&spent).budget.as_deref(), Some("12.4k / 50k \u{b7} 1m 20s"));
+    }
+
+    #[test]
+    fn steer_asks_for_the_words_when_the_field_has_none_and_sends_the_words_without_the_start_that_a_click_put_there() {
+        let ask = |lead: &str| Steering::Ask(lead.to_string());
+        let send = |words: &str| Steering::Send(words.to_string());
+        // The field is empty, or has only the start of a steer (this subagent's or another's, or twice): the person is asked for the words.
+        assert_eq!(steering("", "explore", "a-1"), ask("Steer explore#a-1: "));
+        assert_eq!(steering("   \n", "explore", "a-1"), ask("Steer explore#a-1: "));
+        assert_eq!(steering("Steer explore#a-1: ", "explore", "a-1"), ask("Steer explore#a-1: "));
+        assert_eq!(steering("Steer task#a-2:", "explore", "a-1"), ask("Steer explore#a-1: "), "the start of another subagent's steer is replaced");
+        // Words are sent as they are, and a start of ours is not what the subagent is told.
+        assert_eq!(steering("use tabs", "explore", "a-1"), send("use tabs"));
+        assert_eq!(steering("  use tabs \n", "explore", "a-1"), send("use tabs"));
+        assert_eq!(steering("Steer explore#a-1: use tabs", "explore", "a-1"), send("use tabs"));
+        assert_eq!(steering("Steer task#a-2: use tabs", "explore", "a-1"), send("use tabs"), "the click decides who is steered");
+        // A sentence that only starts with the word is not a start of ours: it has no name of a subagent.
+        assert_eq!(steering("Steer clear of the parser: it is old", "explore", "a-1"), send("Steer clear of the parser: it is old"));
+        assert_eq!(steering("Steer: use tabs", "explore", "a-1"), send("Steer: use tabs"));
     }
 }

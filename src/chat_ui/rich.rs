@@ -796,14 +796,19 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     let (tool, ix, theme) = (look.tool, look.ix, look.theme);
     let dim = dim(theme);
     let sub_id = tool.id.rsplit_once(':').map(|(_, sub)| sub).unwrap_or(tool.id.as_str()).to_string();
-    let (family, steps, locally_cancelled) = look
+    let (family, steps, locally_cancelled, can_stop) = look
         .view
         .read_with(cx, |this, cx| {
             let cancelled = this.cancelled_subagents.contains(&sub_id);
             let Some(log) = this.terminal.read(cx).chat() else {
-                return (tools::Family::default(), Vec::new(), cancelled);
+                return (tools::Family::default(), Vec::new(), cancelled, false);
             };
-            (this.tree.family(&log.items, ix), this.tree.steps(ix).iter().take(MOST_STEPS).copied().collect::<Vec<_>>(), cancelled)
+            (
+                this.tree.family(&log.items, ix),
+                this.tree.steps(ix).iter().take(MOST_STEPS).copied().collect::<Vec<_>>(),
+                cancelled,
+                log.can_steer_subagents,
+            )
         })
         .unwrap_or_default();
     let eff_state = if locally_cancelled && look.state == ToolState::Running { ToolState::Stopped } else { look.state };
@@ -824,9 +829,10 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
         let chip = div().flex_none().px(px(S1)).py(px(1.0)).rounded(px(crate::design::R_SMALL)).bg(design::hover(&theme, Tone::Raised)).text_size(px(META)).text_color(dim).child(SharedString::from(kind));
         chips.push(named(chip, move || format!("chat-subagent-kind-{ix}")).into_any_element());
     }
-    // The one thing of the row that is done and not said: a child that runs can be stopped from here. It stands in the header, where the
-    // time is, and not among the words of the quiet line under it.
-    if eff_state == ToolState::Running && (tool.parent.is_some() || tool.id.contains(':')) {
+    // The one thing of the row that is done and not said: a child that runs can be stopped from here, where the agent takes the stop
+    // (`Event::Steerable`: the same one as the Cancel of the roster). It stands in the header, where the time is, and not among the words of
+    // the quiet line under it.
+    if can_stop && eff_state == ToolState::Running && (tool.parent.is_some() || tool.id.contains(':')) {
         let stop_id = sub_id.clone();
         let stop_probe = sub_id;
         let stop_agent = tool.agent.clone().unwrap_or_else(|| "subagent".to_string());
@@ -1000,17 +1006,86 @@ fn why_of(details: &[Detail]) -> Option<String> {
     Some(if first.chars().count() > MOST { format!("{}\u{2026}", first.chars().take(MOST).collect::<String>()) } else { first })
 }
 
-// ---- the plan over the field ----------------------------------------------------------------------------------------------------
+// ---- the strip over the field ----------------------------------------------------------------------------------------------------
 
-/// The plan, pinned over the field while its card in the conversation is out of sight: how far it has come and which step is at work, in
-/// a line, with a thin line of how far; it opens to the steps (done, at work, still to take). The card is where the plan is looked at;
-/// this is only so that the plan is not lost when the card is scrolled away.
-pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+/// The goal of the agent, the first line of the strip over the field (`chat-goal-line`): its state, what it is, what it has cost so far,
+/// and the ways to pause or resume it and to clear it. It is a line of the strip and has no card of its own.
+pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>) -> AnyElement {
+    use strip::{GoalTone, GoalWay};
+
+    let dim = dim(theme);
+    // A goal that is put aside is of the colour of what waits, as a pane that waits for the person is: no colour of its own, and no accent.
+    let (mark, head) = match words.tone {
+        GoalTone::Active => (theme.text_dim, theme.text),
+        GoalTone::Paused => (theme.waiting, legible(theme.waiting, theme)),
+        GoalTone::Done => (theme.done, theme.text),
+    };
+    let button = |way: GoalWay| -> AnyElement {
+        let (id, probe, label, op) = match way {
+            GoalWay::Pause => ("chat-goal-pause-btn", "chat-goal-pause", "Pause", "pause"),
+            GoalWay::Resume => ("chat-goal-resume-btn", "chat-goal-resume", "Resume", "resume"),
+            GoalWay::Clear => ("chat-goal-clear-btn", "chat-goal-clear", "Clear", "drop"),
+        };
+        let view = view.clone();
+        let button = div()
+            .id(id)
+            .flex_none()
+            .px(px(S1))
+            .py(px(1.0))
+            .rounded(px(crate::design::R_SMALL))
+            .cursor_pointer()
+            .text_color(match way {
+                GoalWay::Resume => theme.text,
+                GoalWay::Pause => dim,
+                GoalWay::Clear => theme.text_faint,
+            })
+            .when(way == GoalWay::Resume, |this| this.font_weight(FontWeight::MEDIUM))
+            .hover(|style| style.bg(theme.pill_hover).text_color(theme.text))
+            .on_click(move |_: &ClickEvent, _, cx| {
+                view.update(cx, |this, cx| this.goal_op(op, None, cx)).ok();
+            })
+            .child(label);
+        named(button, move || probe.to_string()).into_any_element()
+    };
+    let line = div()
+        .w_full()
+        .min_w_0()
+        .px(px(S3))
+        .py(px(S1 + 2.0))
+        .flex()
+        .items_center()
+        .gap(px(S2))
+        .text_size(px(META))
+        .child(glyph(assets::ZAP, 12.0, mark))
+        .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(head).child(SharedString::from(words.head.clone())))
+        .child(div().flex_1().min_w_0().truncate().text_color(dim).child(SharedString::from(words.objective.clone())))
+        .when_some(words.budget.clone(), |this, budget| {
+            this.child(div().flex_none().font_family(mono.clone()).text_color(theme.text_faint).child(SharedString::from(budget)))
+        })
+        .children(words.ways.iter().map(|way| button(*way)));
+    named(line, || "chat-goal-line".to_string()).into_any_element()
+}
+
+/// What the strip holds of the plan that is at work.
+pub(super) struct PlanParts<'a> {
+    pub(super) strip: &'a tools::Strip,
+    pub(super) steps: &'a [Step],
+    /// The agent's list of to-dos where it says more than the steps (`strip::todos_at`): the open strip lists its phases and not the steps.
+    pub(super) phases: Option<&'a [crate::acp::plan::Phase]>,
+    pub(super) open: bool,
+}
+
+/// The plan at work as the lines of the strip: how far it has come and which step is at work, in a line, with a thin line of how far; the
+/// steps (done, at work, still to take) or, where the list says more than the steps, its phases, when it is open.
+fn plan_lines(plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>) -> Vec<AnyElement> {
+    let PlanParts { strip, steps, phases, open } = plan;
     let dim = dim(theme);
     let percent = (strip.done * 100 / strip.of.max(1)) as u32;
     let item = strip.item;
     let toggle = view.clone();
     let reveal = view.clone();
+    // What is blocked is said in the head as well as in the list, as the drawer says it: a list that is shut must not hide it.
+    let blocked = phases.map_or(0, |phases| crate::acp::plan::tally(phases).blocked);
     let head = div()
         .id("plan-toggle")
         .w_full()
@@ -1025,8 +1100,9 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_strip(cx)).ok();
         })
-        .child(widgets::ring(percent, 14.0, theme.text_dim))
+        .child(widgets::ring(percent, 14.0, if blocked > 0 { theme.warn } else { theme.text_dim }))
         .child(div().flex_none().text_size(px(META)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(strip.words())))
+        .children((blocked > 0).then(|| blocked_chip(blocked, theme)))
         .when_some(strip.doing.clone(), |this, doing| {
             this.child(div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(format!("\u{b7} {doing}"))))
         })
@@ -1038,6 +1114,10 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .h(px(2.0))
         .bg(theme.card_border)
         .child(div().h_full().w(relative(strip.done as f32 / strip.of.max(1) as f32)).bg(theme.text_dim));
+    let mut lines = vec![head.into_any_element(), line.into_any_element()];
+    if !open {
+        return lines;
+    }
     let list = div()
         .id("plan-steps")
         .w_full()
@@ -1045,10 +1125,14 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .overflow_y_scroll()
         .flex()
         .flex_col()
-        .gap(px(S1))
+        .gap(px(if phases.is_some() { S2 } else { S1 }))
         .px(px(S3))
-        .py(px(S2))
-        .children(steps.iter().map(|step| {
+        .py(px(S2));
+    // Known by name, so that a script reads what the open strip lists.
+    let list = named(list, || "plan-steps".to_string());
+    let list = match phases {
+        Some(phases) => list.children(phase_rows(phases, theme, mono)),
+        None => list.children(steps.iter().map(|step| {
             let (mark, color): (AnyElement, _) = match step.status {
                 StepStatus::Done => (glyph(assets::CHECK, 12.0, theme.ok).into_any_element(), dim),
                 StepStatus::Doing if widgets::moves() => (widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "plan-doing"), theme.text),
@@ -1064,7 +1148,8 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
                 .when(step.status == StepStatus::Doing, |this| this.font_weight(FontWeight::MEDIUM))
                 .child(div().w(px(16.0)).h(px(20.0)).flex_none().flex().items_center().justify_center().child(mark))
                 .child(div().flex_1().min_w_0().child(SharedString::from(step.what.clone())))
-        }));
+        })),
+    };
     let to_plan = div()
         .id("plan-reveal")
         .px(px(S3))
@@ -1076,20 +1161,162 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .on_click(move |_: &ClickEvent, _, cx| {
             reveal.update(cx, |this, cx| this.reveal(item, cx)).ok();
         });
-    let card = div()
-        .w_full()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .overflow_hidden()
-        .rounded_t(px(design::R_PANEL))
-        .bg(card_ground(theme))
-        .child(head)
-        .child(line)
-        // Shut, it ends in the line of how far it has come; open, in the line that parts it from the card or the queued lines under it, which
-        // are of a tone that a dark scheme does not tell from its own.
-        .when(open, |this| this.child(list).child(to_plan).child(named(dock_divider(theme), || "plan-divider".to_string())));
+    // Open, it ends in the line that parts it from the card or the queued lines under it, which are of a tone that a dark scheme does not
+    // tell from its own (shut, it ends in the line of how far it has come).
+    lines.extend([list.into_any_element(), to_plan.into_any_element(), named(dock_divider(theme), || "plan-divider".to_string()).into_any_element()]);
+    lines
+}
+
+/// The strip over the field: one card, as wide as the card of the field and docked to it, with the goal of the agent first, when it has
+/// one, and the plan under it, when one is at work. Each is the strip alone when the other is not there: a goal outlasts the plan of a turn,
+/// and a plan needs no goal. The card is where the plan is looked at; this is only so that the plan is not lost when the card is scrolled
+/// away.
+pub(super) fn plan_strip(goal: Option<AnyElement>, plan: Option<PlanParts<'_>>, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>) -> AnyElement {
+    let both = goal.is_some() && plan.is_some();
+    let card = div().w_full().min_w_0().flex().flex_col().overflow_hidden().rounded_t(px(design::R_PANEL)).bg(card_ground(theme)).children(goal);
+    // The goal and the plan are two lines of one card, set apart by the line that the card has between its parts.
+    let card = card.when(both, |this| this.child(div().flex_none().w_full().h(px(1.0)).bg(theme.card_border)));
+    let card = match plan {
+        Some(plan) => card.children(plan_lines(plan, theme, mono, view)),
+        // A goal alone ends in the line that parts it from the card or the queued lines under it, as an open plan does.
+        None => card.child(named(dock_divider(theme), || "chat-goal-divider".to_string())),
+    };
     named(card, || "plan-strip".to_string()).into_any_element()
+}
+
+/// The phases of a list of to-dos as rows: a head for each phase (its name and how many of its tasks are over) and a row for each task, with its
+/// mark, a badge for what blocks it, its notes and its details. The drawer at the top of the thread and the open strip over the field draw
+/// the same rows, and `strip::todos_at` says which of the two has the list: it is drawn once.
+fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedString) -> Vec<AnyElement> {
+    use crate::acp::plan::TodoStatus;
+
+    let dim = dim(theme);
+    let mono_font = mono.clone();
+    phases
+        .iter()
+        .enumerate()
+        .map(|(p_ix, phase)| {
+            let p_done = phase
+                .tasks
+                .iter()
+                .filter(|t| matches!(t.status, TodoStatus::Completed | TodoStatus::Abandoned))
+                .count();
+            let p_total = phase.tasks.len();
+            let mono_phase = mono_font.clone();
+            let mono_tasks = mono_font.clone();
+            let phase_head = named(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(S2))
+                    .text_size(px(META))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.text)
+                    .child(div().min_w_0().truncate().child(SharedString::from(format!("{} {p_done}/{p_total}", phase.name))))
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_family(mono_phase)
+                            .text_color(dim)
+                            .child(SharedString::from(format!("{p_done}/{p_total}"))),
+                    ),
+                move || format!("chat-todo-phase-{p_ix}"),
+            );
+            let tasks = phase.tasks.iter().enumerate().map(move |(t_ix, task)| {
+                let (glyph_str, glyph_color, text_color) = match task.status {
+                    TodoStatus::Completed => ("[x]", legible(theme.ok, theme), dim),
+                    TodoStatus::InProgress => ("[>]", theme.working(), theme.text),
+                    TodoStatus::Blocked => ("[!]", legible(theme.warn, theme), theme.text),
+                    TodoStatus::Abandoned => ("[-]", theme.text_faint, theme.text_faint),
+                    TodoStatus::Pending => ("[ ]", dim, dim),
+                };
+                let is_blocked = task.status == TodoStatus::Blocked || task.blocker.is_some();
+                let blocker_badge = is_blocked.then(|| {
+                    let warn_fg = legible(theme.warn, theme);
+                    let label = match task.blocker.as_deref().filter(|s| !s.trim().is_empty()) {
+                        Some(b) => format!("blocked: {b}"),
+                        None => "blocked".to_string(),
+                    };
+                    div()
+                        .flex_none()
+                        .px(px(S1 + 2.0))
+                        .py(px(1.0))
+                        .rounded(px(crate::design::R_SMALL))
+                        .bg(mix(card_ground(theme), theme.danger, 0.16))
+                        .text_size(px(META))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(warn_fg)
+                        .child(SharedString::from(label))
+                });
+                let notes = task.notes.iter().map(|note| {
+                    div()
+                        .pl(px(26.0))
+                        .text_size(px(META))
+                        .text_color(dim)
+                        .child(SharedString::from(format!("note: {note}")))
+                });
+                let detail = task.details.as_ref().filter(|d| !d.trim().is_empty()).map(|d| {
+                    div()
+                        .pl(px(26.0))
+                        .text_size(px(META))
+                        .text_color(theme.text_faint)
+                        .child(SharedString::from(d.clone()))
+                });
+                let row = div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(S2))
+                            .text_size(px(ROW))
+                            .text_color(text_color)
+                            .when(matches!(task.status, TodoStatus::InProgress | TodoStatus::Blocked), |s| s.font_weight(FontWeight::MEDIUM))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .font_family(mono_tasks.clone())
+                                    .text_size(px(META))
+                                    .text_color(glyph_color)
+                                    .child(glyph_str),
+                            )
+                            .child(div().flex_1().min_w_0().truncate().child(SharedString::from(task.content.clone())))
+                            .children(blocker_badge),
+                    )
+                    .children(notes)
+                    .children(detail);
+                named(row, move || format!("chat-todo-task-{p_ix}-{t_ix}"))
+            });
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(S1))
+                .child(phase_head)
+                .children(tasks)
+                .into_any_element()
+        })
+        .collect()
+}
+
+/// `[!] 2 blocked`: how many tasks of a list wait for something, said where the list is shut as well as where it is open.
+fn blocked_chip(blocked: usize, theme: Theme) -> Div {
+    div()
+        .flex_none()
+        .px(px(S1 + 2.0))
+        .py(px(1.0))
+        .rounded(px(crate::design::R_SMALL))
+        .bg(mix(card_ground(theme), theme.danger, 0.14))
+        .text_size(px(META))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(legible(theme.warn, theme))
+        .child(SharedString::from(format!("[!] {blocked} blocked")))
 }
 
 /// Collapsible Phases & Todos drawer (`chat-todos-drawer`) for `ChatLog.todos`, docked under the card that sticks to the top of the
@@ -1103,7 +1330,7 @@ pub(super) fn todos_drawer(
     mono: &SharedString,
     view: &WeakEntity<ChatView>,
 ) -> AnyElement {
-    use crate::acp::plan::{TodoStatus, current, tally};
+    use crate::acp::plan::{current, tally};
 
     let dim = dim(theme);
     let counts = tally(phases);
@@ -1119,19 +1346,7 @@ pub(super) fn todos_drawer(
     let toggle = view.clone();
     // The chevron says where the drawer is going, not where it has been while it gets there.
     let opening = moving.map_or(open, |moving| moving.open);
-    let blocked_badge = (counts.blocked > 0).then(|| {
-        let warn_fg = legible(theme.warn, theme);
-        div()
-            .flex_none()
-            .px(px(S1 + 2.0))
-            .py(px(1.0))
-            .rounded(px(crate::design::R_SMALL))
-            .bg(mix(card_ground(theme), theme.danger, 0.14))
-            .text_size(px(META))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(warn_fg)
-            .child(SharedString::from(format!("[!] {} blocked", counts.blocked)))
-    });
+    let blocked_badge = (counts.blocked > 0).then(|| blocked_chip(counts.blocked, theme));
     let active_task = current(phases).map(|todo| todo.content.clone());
     let head = div()
         .id("chat-todos-toggle")
@@ -1182,7 +1397,6 @@ pub(super) fn todos_drawer(
         .child(div().h_full().w(relative(counts.done as f32 / counts.total.max(1) as f32)).bg(ring_color));
 
     let body = (open || moving.is_some()).then(|| {
-        let mono_font = mono.clone();
         div()
             .id("chat-todos-body")
             .w_full()
@@ -1193,112 +1407,7 @@ pub(super) fn todos_drawer(
             .gap(px(S2))
             .px(px(S3))
             .py(px(S2))
-            .children(phases.iter().enumerate().map(|(p_ix, phase)| {
-                let p_done = phase
-                    .tasks
-                    .iter()
-                    .filter(|t| matches!(t.status, TodoStatus::Completed | TodoStatus::Abandoned))
-                    .count();
-                let p_total = phase.tasks.len();
-                let mono_phase = mono_font.clone();
-                let mono_tasks = mono_font.clone();
-                let phase_head = named(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(S2))
-                        .text_size(px(META))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.text)
-                        .child(div().min_w_0().truncate().child(SharedString::from(format!("{} {p_done}/{p_total}", phase.name))))
-                        .child(
-                            div()
-                                .flex_none()
-                                .font_family(mono_phase)
-                                .text_color(dim)
-                                .child(SharedString::from(format!("{p_done}/{p_total}"))),
-                        ),
-                    move || format!("chat-todo-phase-{p_ix}"),
-                );
-                let tasks = phase.tasks.iter().enumerate().map(move |(t_ix, task)| {
-                    let (glyph_str, glyph_color, text_color) = match task.status {
-                        TodoStatus::Completed => ("[x]", legible(theme.ok, theme), dim),
-                        TodoStatus::InProgress => ("[>]", theme.working(), theme.text),
-                        TodoStatus::Blocked => ("[!]", legible(theme.warn, theme), theme.text),
-                        TodoStatus::Abandoned => ("[-]", theme.text_faint, theme.text_faint),
-                        TodoStatus::Pending => ("[ ]", dim, dim),
-                    };
-                    let is_blocked = task.status == TodoStatus::Blocked || task.blocker.is_some();
-                    let blocker_badge = is_blocked.then(|| {
-                        let warn_fg = legible(theme.warn, theme);
-                        let label = match task.blocker.as_deref().filter(|s| !s.trim().is_empty()) {
-                            Some(b) => format!("blocked: {b}"),
-                            None => "blocked".to_string(),
-                        };
-                        div()
-                            .flex_none()
-                            .px(px(S1 + 2.0))
-                            .py(px(1.0))
-                            .rounded(px(crate::design::R_SMALL))
-                            .bg(mix(card_ground(theme), theme.danger, 0.16))
-                            .text_size(px(META))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(warn_fg)
-                            .child(SharedString::from(label))
-                    });
-                    let notes = task.notes.iter().map(|note| {
-                        div()
-                            .pl(px(26.0))
-                            .text_size(px(META))
-                            .text_color(dim)
-                            .child(SharedString::from(format!("note: {note}")))
-                    });
-                    let detail = task.details.as_ref().filter(|d| !d.trim().is_empty()).map(|d| {
-                        div()
-                            .pl(px(26.0))
-                            .text_size(px(META))
-                            .text_color(theme.text_faint)
-                            .child(SharedString::from(d.clone()))
-                    });
-                    let row = div()
-                        .w_full()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(
-                            div()
-                                .w_full()
-                                .flex()
-                                .items_center()
-                                .gap(px(S2))
-                                .text_size(px(ROW))
-                                .text_color(text_color)
-                                .when(matches!(task.status, TodoStatus::InProgress | TodoStatus::Blocked), |s| s.font_weight(FontWeight::MEDIUM))
-                                .child(
-                                    div()
-                                        .flex_none()
-                                        .font_family(mono_tasks.clone())
-                                        .text_size(px(META))
-                                        .text_color(glyph_color)
-                                        .child(glyph_str),
-                                )
-                                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(task.content.clone())))
-                                .children(blocker_badge),
-                        )
-                        .children(notes)
-                        .children(detail);
-                    named(row, move || format!("chat-todo-task-{p_ix}-{t_ix}"))
-                });
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap(px(S1))
-                    .child(phase_head)
-                    .children(tasks)
-            }))
+            .children(phase_rows(phases, theme, mono))
     });
 
     // The body grows from the head and comes clear as it does, over the whole of its height, and goes back the same way.
@@ -1321,6 +1430,7 @@ pub(super) fn todos_drawer(
 pub(super) fn subagents_roster(
     agents: &[crate::acp::plan::Subagent],
     open: bool,
+    can_steer: bool,
     theme: Theme,
     mono: &SharedString,
     view: &WeakEntity<ChatView>,
@@ -1422,7 +1532,9 @@ pub(super) fn subagents_roster(
                         .text_color(accent)
                         .child(SharedString::from(format!("at {now}")))
                 });
-                let actions = is_running.then(|| {
+                // Steer and Cancel are offered only by an agent that takes them (`Event::Steerable`): for any other the row says how its
+                // subagent is, and a button that did nothing would say that it had done something.
+                let actions = (is_running && can_steer).then(|| {
                     let v_steer = view.clone();
                     let v_cancel = view.clone();
                     let id_steer = sub.id.clone();
