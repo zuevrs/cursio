@@ -713,12 +713,14 @@ impl Terminal {
     /// that say why (`chat_states::NOT_RESUMED_*`). The pane is replaced by a new one, and the old shell with it, so a shell that has
     /// something else in front (a program that the person started after the agent ended) is not ended for it, and a pane that cannot be
     /// reached for the moment is no place to begin from (the same two that the Thread | Terminal switch does not work for). A pane
-    /// whose shell has exited has nothing left to lose.
+    /// whose shell has exited has nothing left to lose. A Thread that never opened is the exception to the first: its own program stays in
+    /// front after it said so (`chat_states::did_not_open`), it is what `Try again` replaces, and nothing of the person's is in it.
     pub fn resume_refusal(&self) -> Option<&'static str> {
         if self.lost || self.reconnecting {
             return Some(crate::chat_states::NOT_RESUMED_RECONNECTING);
         }
-        let busy = self.exited.is_none() && self.process.as_deref().is_some_and(|process| !is_shell(process));
+        let never_opened = self.chat.as_ref().is_some_and(crate::chat_states::did_not_open);
+        let busy = !never_opened && self.exited.is_none() && self.process.as_deref().is_some_and(|process| !is_shell(process));
         busy.then_some(crate::chat_states::NOT_RESUMED_BUSY)
     }
 

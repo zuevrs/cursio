@@ -384,6 +384,104 @@ fn a_failure_to_go_back_keeps_its_words_and_its_way_out_and_has_no_skeleton_befo
     assert!(!after.contains_key("chat-state-skeleton"), "{after:?}");
 }
 
+/// What the program tells when the session that was asked for is held in a file that is locked: the reason as the engine words it, and a
+/// line of what it printed with it. It stays up, and says it is over.
+fn locked() -> Vec<Event> {
+    vec![
+        asked_for("old-1"),
+        Event::Note { text: "no session: Internal error (Error: the session file is locked)".into(), bad: true },
+        Event::Note { text: "at open (adapter.js:12:3)".into(), bad: false },
+        Event::Over,
+    ]
+}
+
+#[gpui_kit::test]
+fn a_thread_that_did_not_open_is_one_card_with_the_reason_and_two_buttons_and_no_band_over_the_field(cx: &mut TestAppContext) {
+    let room = room(cx, true, "/w", locked());
+    let seen = spots(cx, room.handle);
+    for name in ["chat-state-failed", "chat-state-card", "chat-state-reason", "chat-state-retry", "chat-state-terminal", "chat-state-details"] {
+        assert!(seen.contains_key(name), "{name} is not drawn: {seen:?}");
+    }
+    // One thing for the person: the band that says a Thread ended is not drawn over the field as well.
+    assert!(ENDED.iter().all(|name| !seen.contains_key(*name)), "{seen:?}");
+    // The reason is in the card above the two buttons, which stand side by side, Try again first.
+    let card = seen["chat-state-card"];
+    for name in ["chat-state-reason", "chat-state-retry", "chat-state-terminal", "chat-state-details"] {
+        let [x, y, w, h] = seen[name];
+        assert!(x >= card[0] - 0.5 && y >= card[1] - 0.5 && x + w <= card[0] + card[2] + 0.5 && y + h <= card[1] + card[3] + 0.5, "{name} {:?} in {card:?}", seen[name]);
+    }
+    assert!(seen["chat-state-reason"][1] < seen["chat-state-retry"][1], "{seen:?}");
+    assert!((seen["chat-state-retry"][1] - seen["chat-state-terminal"][1]).abs() < 1.0, "the two buttons are in a row: {seen:?}");
+    assert!(seen["chat-state-retry"][0] < seen["chat-state-terminal"][0], "{seen:?}");
+    cx.update(|cx| {
+        let states = room.states.read(cx);
+        assert_eq!(states.line(cx), "failed: This thread did not open: The session file is locked [2 lines]");
+        assert!(states.covers(cx) && states.hides_the_list(cx));
+    });
+    // What the program said and printed is behind Details, and not shown before it is pressed.
+    assert!(!seen.contains_key("chat-state-detail-lines"), "{seen:?}");
+    click(cx, room.handle, "chat-state-details");
+    let open = spots(cx, room.handle);
+    assert!(open.contains_key("chat-state-detail-lines"), "{open:?}");
+}
+
+#[gpui_kit::test]
+fn try_again_asks_for_the_same_session_again_and_open_in_terminal_for_the_agents_own_screen(cx: &mut TestAppContext) {
+    let room = room(cx, true, "/w", locked());
+    let asked: Rc<RefCell<Vec<Way>>> = Rc::default();
+    cx.update(|cx| {
+        let asked = asked.clone();
+        cx.subscribe(&room.states, move |_, way: &Way, _| asked.borrow_mut().push(way.clone())).detach();
+    });
+    click(cx, room.handle, "chat-state-retry");
+    click(cx, room.handle, "chat-state-terminal");
+    assert_eq!(*asked.borrow(), vec![Way::Resume(Some("old-1".to_string())), Way::Terminal]);
+}
+
+#[gpui_kit::test]
+fn a_program_that_is_not_known_has_no_screen_of_its_own_and_is_offered_a_new_thread_beside_try_again(cx: &mut TestAppContext) {
+    let events = vec![
+        Event::Reset,
+        Event::Hello { who: "Acme".into(), cwd: "/w".into(), ready: false, session: Some("old-1".into()) },
+        Event::Note { text: "no session: nope".into(), bad: true },
+        Event::Over,
+    ];
+    let room = room_of(cx, true, events);
+    let seen = spots(cx, room.handle);
+    for name in ["chat-state-card", "chat-state-retry", "chat-state-new"] {
+        assert!(seen.contains_key(name), "{name} is not drawn: {seen:?}");
+    }
+    assert!(!seen.contains_key("chat-state-terminal"), "{seen:?}");
+}
+
+#[gpui_kit::test]
+fn a_try_again_that_is_refused_says_why_under_the_buttons_and_the_program_that_said_it_did_not_open_is_not_a_reason_to_refuse(cx: &mut TestAppContext) {
+    let room = room(cx, true, "/w", locked());
+    cx.update(|cx| {
+        room.terminal.update(cx, |terminal, cx| {
+            // The program that said it did not open stays in front of the pane: a press replaces it, and nothing of the person's is in it.
+            assert_eq!(terminal.process.as_deref(), Some("cursio"));
+            assert_eq!(terminal.resume_refusal(), None, "its own program is not something else that is running");
+            terminal.reconnecting = true;
+            assert_eq!(terminal.resume_refusal(), Some(NOT_RESUMED_RECONNECTING));
+            terminal.note(NOT_RESUMED_RECONNECTING, cx);
+            terminal.note(NOT_RESUMED_RECONNECTING, cx);
+            terminal.reconnecting = false;
+        })
+    });
+    let seen = spots(cx, room.handle);
+    assert!(seen.contains_key("chat-state-refusal"), "{seen:?}");
+    assert!(seen["chat-state-refusal"][1] > seen["chat-state-retry"][1], "the answer to a press is under the buttons: {seen:?}");
+    assert!(ENDED.iter().all(|name| !seen.contains_key(*name)), "{seen:?}");
+    cx.update(|cx| {
+        // The reason above is still the program's, and the note of the window is not one of the lines behind Details.
+        assert_eq!(room.states.read(cx).line(cx), "failed: This thread did not open: The session file is locked [2 lines]");
+        let log = room.terminal.read(cx).chat().unwrap();
+        let said: Vec<_> = log.items.iter().filter(|item| matches!(item, Item::Note { text, bad: true } if text == NOT_RESUMED_RECONNECTING)).collect();
+        assert_eq!(said.len(), 1, "one line, said once: {said:?}");
+    });
+}
+
 // ---- a conversation whose program ended -----------------------------------------------------------------------------------------
 
 /// What a pane is told when the agent behind it crashes: the engine says it, with the exit code, and what the program printed with it.

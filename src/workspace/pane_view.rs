@@ -509,8 +509,8 @@ impl Workspace {
                 terminal.reconnecting,
                 terminal.status.clone(),
                 terminal.process.clone(),
-                // The head leaves what a card asks to the card (see `render_pane`).
-                shows_chat && terminal.chat().is_some_and(|log| log.asked().is_some()),
+                // The head leaves what a card asks to the card (see `render_pane`), and what the card of a Thread that did not open says.
+                shows_chat && terminal.chat().is_some_and(|log| log.asked().is_some() || crate::chat_states::did_not_open(log)),
             )
         };
         let silence = self
@@ -818,8 +818,9 @@ impl Workspace {
                 terminal.status.clone(),
                 terminal.process.clone(),
                 // A card that asks, over the field of the chat, is the one place that says the agent waits for the person: the chip and
-                // the line of the header leave it to the card (the tab and the rail still say it with their dots).
-                shows_chat && terminal.chat().is_some_and(|log| log.asked().is_some()),
+                // the line of the header leave it to the card (the tab and the rail still say it with their dots). So they do for the card of a
+                // Thread that did not open, which is the one thing that says it.
+                shows_chat && terminal.chat().is_some_and(|log| log.asked().is_some() || crate::chat_states::did_not_open(log)),
             )
         };
         // The tile that the tab has for this pane (an agent's own, as the tab draws it, and a program's picture for a pane that has no
