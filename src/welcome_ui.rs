@@ -593,7 +593,10 @@ impl WelcomeView {
                 agents_count(count)
             )),
         }
-        if !self.teach_dismissed {
+        if firstrun::none_found(&self.rows, self.asking) {
+            out.push_str(&format!("  none: {}\n", firstrun::NONE_FOUND_LIST));
+        }
+        if firstrun::teach_is_asked(&self.rows, self.teach_dismissed) {
             if self.teach_done || self.config.tell_agents {
                 out.push_str("  teach: Your agents know they are in Cursio\n");
             } else {
@@ -613,7 +616,7 @@ impl WelcomeView {
             };
             let shown = self.shown.iter().any(|(agent, _)| *agent == row.agent);
             let button = match row.next() {
-                Next::Install => "Install",
+                Next::Install => firstrun::SHOW_COMMAND,
                 Next::SignIn => "Sign in",
                 Next::Hooks if shown => "Apply",
                 Next::Hooks => "Set up status",
@@ -1141,7 +1144,7 @@ impl WelcomeView {
             Next::Nothing => None,
             Next::Install => one(
                 named(
-                    widgets::button(("install", ix), "Install", Kind::Secondary, theme)
+                    widgets::button(("install", ix), firstrun::SHOW_COMMAND, Kind::Secondary, theme)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.install(agent, cx))),
                     move || format!("install-{slug}"),
                 )
@@ -1201,28 +1204,26 @@ impl WelcomeView {
             Phase::NeedsSignIn => (theme.warn, false),
             Phase::NotFound => (theme.text_faint, true),
         };
-        let (detail, color) = match (phase, &row.hooks) {
-            (Phase::NotFound, _) if firstrun::install_line(agent).is_some() => {
-                ("Not found on this Mac. Install shows the command.".to_string(), theme.text_dim)
-            }
-            (Phase::NotFound, _) => ("Not found on this Mac".to_string(), theme.text_dim),
-            (Phase::NeedsSignIn, _) => (
+        // A row that is not found says that once, beside the name: the list says what to do about it, and its button says what it does.
+        let detail: Option<(String, Hsla)> = match (phase, &row.hooks) {
+            (Phase::NotFound, _) => None,
+            (Phase::NeedsSignIn, _) => Some((
                 "Signed out. Sign in opens its own sign-in in a terminal tab; Cursio does not see it.".to_string(),
                 theme.text_dim,
-            ),
-            (_, Standing::Trouble(problem)) => (problem.clone(), theme.danger),
-            (_, Standing::Done) => (format!("Status is set up in {}", row.place), theme.ok),
+            )),
+            (_, Standing::Trouble(problem)) => Some((problem.clone(), theme.danger)),
+            (_, Standing::Done) => Some((format!("Status is set up in {}", row.place), theme.ok)),
             (_, Standing::Some(have, all)) => {
-                (format!("Partly set up ({have} of {all}); Set up status adds the rest"), theme.text_dim)
+                Some((format!("Partly set up ({have} of {all}); Set up status adds the rest"), theme.text_dim))
             }
-            (_, Standing::Untrusted) => (
+            (_, Standing::Untrusted) => Some((
                 "Set up, but Codex does not trust it yet; Set up status tells it to".to_string(),
                 theme.text_dim,
-            ),
+            )),
             (_, Standing::Old) => {
-                ("An older Cursio's extension is there; Set up status replaces it".to_string(), theme.text_dim)
+                Some(("An older Cursio's extension is there; Set up status replaces it".to_string(), theme.text_dim))
             }
-            (_, Standing::Open | Standing::Itself | Standing::Absent) => (agent.gives().to_string(), theme.text_dim),
+            (_, Standing::Open | Standing::Itself | Standing::Absent) => Some((agent.gives().to_string(), theme.text_dim)),
         };
         let version = match &row.probe {
             Probe::Answered { version: Some(version), .. } => {
@@ -1292,7 +1293,9 @@ impl WelcomeView {
                                 )
                             }),
                     )
-                    .child(div().text_size(px(12.0)).text_color(color).child(SharedString::from(detail)))
+                    .when_some(detail, |column, (detail, color)| {
+                        column.child(div().text_size(px(12.0)).text_color(color).child(SharedString::from(detail)))
+                    })
                     .when_some(install, |column, line| {
                         column
                             .child(
@@ -1532,7 +1535,7 @@ impl WelcomeView {
 
     /// One-click offer to teach the agents on this Mac about Cursio (or a quiet confirmation once accepted), hidden after "not now".
     fn teach_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
-        if self.teach_dismissed {
+        if !firstrun::teach_is_asked(&self.rows, self.teach_dismissed) {
             return None;
         }
         let theme = self.theme;
@@ -1583,18 +1586,20 @@ impl WelcomeView {
         for (ix, row) in rows.iter().enumerate() {
             agent_rows.push(self.agent_row(ix, row, cx));
         }
-        let none_here = rows.iter().all(|row| !row.here);
+        // Where no agent is found nothing can be set up and nobody is to be taught: the list says so once, and what is asked of the
+        // agents that are here (a banner, a question, a note on what the buttons write) is not asked.
+        let none_found = firstrun::none_found(&rows, self.asking);
         let banner = self.everyone_banner(cx);
         let teach = self.teach_banner(cx);
         self.body()
             .children(banner)
             .children(teach)
-            .child(self.note(
-                "Set up writes to each agent’s settings and keeps the old file; Take out puts it back.",
-            ))
-            .when(none_here, |body| {
-                body.child(self.note("No coding agent found on this Mac. Install shows how to get one."))
+            .when(!none_found, |body| {
+                body.child(self.note(
+                    "Set up writes to each agent’s settings and keeps the old file; Take out puts it back.",
+                ))
             })
+            .when(none_found, |body| body.child(self.note(firstrun::NONE_FOUND_LIST)))
             .children(agent_rows)
     }
 

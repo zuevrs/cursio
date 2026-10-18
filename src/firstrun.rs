@@ -494,6 +494,19 @@ pub const NONE_FOUND_START: &str = "No agent found. Start opens a shell";
 /// The word on the action that goes with `NONE_FOUND_START`: it shows how to get an agent, and runs nothing.
 pub const SHOW_HOW_TO_INSTALL: &str = "Show how to install";
 
+/// What the first step says once, over the whole list, when no agent was found: each row of the list then says only that it is not
+/// found, and its button is `SHOW_COMMAND`.
+pub const NONE_FOUND_LIST: &str = "No agent found. Show command tells how to get one";
+
+/// The button of a row whose agent was not found: it shows the command that installs it (and copies it), and runs nothing.
+pub const SHOW_COMMAND: &str = "Show command";
+
+/// Whether the offer to teach the agents about Cursio is made: once, never when none is here (there is nobody to teach), and not
+/// after the person said not now.
+pub fn teach_is_asked(rows: &[Row], dismissed: bool) -> bool {
+    !dismissed && rows.iter().any(|row| row.here)
+}
+
 /// What the step that starts the first tab says Start opens: the line that says no agent was found, or the tab with the agent
 /// that is chosen (by its name), or with a shell.
 pub fn start_sentence(none_found: bool, chosen: Option<&str>) -> String {
@@ -940,6 +953,18 @@ mod tests {
         assert!(!none_found(&none, true));
         assert!(!none_found(&one, false));
         assert!(!none_found(&one, true));
+    }
+
+    #[test]
+    fn the_offer_to_teach_the_agents_is_made_once_and_only_where_an_agent_is_found() {
+        let none = [row_of(Agent::Claude, false, Standing::Absent, Probe::Pending), row_of(Agent::Codex, false, Standing::Absent, Probe::Pending)];
+        let one = [row_of(Agent::Claude, false, Standing::Absent, Probe::Pending), row_of(Agent::Pi, true, Standing::Open, Probe::Pending)];
+        // (the rows, whether the person said not now) -> whether it is asked.
+        assert!(!teach_is_asked(&none, false), "nobody is here to be taught");
+        assert!(!teach_is_asked(&[], false));
+        assert!(teach_is_asked(&one, false));
+        assert!(!teach_is_asked(&one, true), "not now is the answer, and it is not asked again");
+        assert!(!teach_is_asked(&none, true));
     }
 
     #[test]
