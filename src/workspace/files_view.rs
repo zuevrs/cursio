@@ -313,7 +313,11 @@ impl Workspace {
                 }
                 (Some(machine), None) => card::computer_gone(machine, "files", "files-open-computers", theme, cx).into_any_element(),
                 (Some(_), Some(_)) => div().flex_1().min_h_0().children(trouble).into_any_element(),
-                (None, _) => block(Phase::Empty, "Open a folder to see its files".to_string()).icon(assets::FOLDER).into_any_element(),
+                (None, _) => block(Phase::Empty, "Open a folder to see its files".to_string())
+                    .icon(assets::FOLDER)
+                    .action("files-go-to-project", card::GO_TO_PROJECT, cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
+                    .named("state-files-nofolder")
+                    .into_any_element(),
             },
             Some(tree) if searching => {
                 // The files of the project are read out of the way of the window, and what is found while they are is of what has
@@ -416,13 +420,20 @@ impl Workspace {
                         .child(self.foot_with_new("Click a file to read it", rect.w, &footer, cx))
                         .into_any_element()
                 }
-                // An empty folder is where a new file is most wanted.
+                // An empty folder is where a new file is most wanted: the one button is the foot's own "New file" (a folder on another
+                // computer is not made in from here, so there it is a line only).
                 _ => div()
                     .flex_1()
                     .min_h_0()
                     .flex()
                     .flex_col()
-                    .child(div().flex_1().min_h_0().flex().flex_col().child(block(Phase::Empty, "Nothing in this folder".to_string()).icon(assets::FOLDER)))
+                    .child(div().flex_1().min_h_0().flex().flex_col().child({
+                        let empty = block(Phase::Empty, "Nothing in this folder".to_string()).icon(assets::FOLDER).hint("A file you make shows up here");
+                        let local = self.machine.is_none();
+                        let new_file = |this: &mut Self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>| this.new_open(super::files_choice::Make::File, window, cx);
+                        let empty = if local { empty.action("files-empty-new-file", "New file", cx.listener(new_file)) } else { empty };
+                        empty.named("state-files-empty")
+                    }))
                     .children(self.new_row(window, cx))
                     .child(self.foot_with_new("Make a file to start", rect.w, &footer, cx))
                     .into_any_element(),

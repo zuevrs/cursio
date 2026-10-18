@@ -723,6 +723,19 @@ fn nothing_changed(in_repository: bool) -> &'static str {
     if in_repository { "Nothing has changed since the last commit" } else { "This folder is not in a git repository" }
 }
 
+/// The line under that: what the Changes list is for, and, in a folder that is in no git repository, the words that start one. They
+/// are only said: nothing here runs `git init`.
+fn nothing_changed_hint(in_repository: bool) -> &'static str {
+    if in_repository { "What you change shows here, to review and commit" } else { "Run git init in this folder to start one" }
+}
+
+/// The button of a panel that has no folder to show: the list of projects, where the folder is chosen (the chip in the head of the
+/// panels opens the same one).
+pub(super) const GO_TO_PROJECT: &str = "Go to a Project";
+
+/// What the Sessions list says of itself when it is empty: what it is for (the one button under it starts a thread).
+const SESSIONS_ARE_FOR: &str = "Your agents' sessions show here, to open again";
+
 /// A row that stands for the ones that are not listed: the three dots where a mark would be, and how many there are.
 fn fold_row(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
     div()
@@ -1920,6 +1933,7 @@ impl Workspace {
         let Some(root) = self.sessions_root() else {
             return state_block(Phase::Empty, Room::Panel, "Open a folder to see its sessions", &theme)
                 .icon(assets::FOLDER)
+                .action("sessions-go-to-project", GO_TO_PROJECT, cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
                 .named("state-sessions-nofolder")
                 .into_any_element();
         };
@@ -3036,6 +3050,16 @@ mod tests {
         let title = nothing_changed(false);
         assert_eq!(title, "This folder is not in a git repository");
         assert!(!title.ends_with('.') && !title.contains('!') && !title.contains('\n'));
+    }
+
+    #[test]
+    fn an_empty_changes_list_says_what_it_is_for_and_a_folder_with_no_git_is_told_the_words_that_start_one() {
+        assert_eq!(nothing_changed_hint(true), "What you change shows here, to review and commit");
+        assert_eq!(nothing_changed_hint(false), "Run git init in this folder to start one");
+        for in_repository in [true, false] {
+            let line = nothing_changed_hint(in_repository);
+            assert!(!line.ends_with('.') && !line.contains('\n'), "{line}");
+        }
     }
 
     #[test]

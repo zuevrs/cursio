@@ -697,7 +697,7 @@ impl Workspace {
                 .child(StateBlock::failed(Room::Panel, "Could not read the earlier sessions", why, again, &theme).named("state-sessions-failed"));
         } else if rows.is_empty() && !card.asking.iter().any(|asking| asking.root == root) {
             let others = !self.card_askers().is_empty();
-            list = list.child(heading("Earlier", theme)).child(quiet(
+            let empty = quiet(
                 assets::CHAT,
                 match (self.session_all(), others) {
                     (true, _) => "No sessions in any folder",
@@ -705,7 +705,12 @@ impl Workspace {
                     (false, false) => "No sessions here",
                 },
                 theme,
-            ));
+            );
+            // What the list is for, and the one thing to do from an empty one: the plus of the head does the same.
+            let new_thread = |this: &mut Self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>| this.toggle_palette(window, cx);
+            list = list.child(heading("Earlier", theme)).child(
+                empty.hint(SESSIONS_ARE_FOR).action("sessions-new-thread", "New thread", cx.listener(new_thread)).named("state-sessions-empty"),
+            );
         } else if arranged.pinned.is_empty() && arranged.rest.is_empty() && !items.is_empty() {
             list = list.child(heading("Earlier", theme)).child(quiet(
                 assets::SEARCH,

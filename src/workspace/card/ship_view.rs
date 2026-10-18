@@ -43,7 +43,10 @@ fn tick_box(id: impl Into<ElementId>, on: bool, locked: bool, theme: Theme) -> S
 /// What the Changes view says when there is nothing to list: that nothing has changed, or that the folder is not in a git
 /// repository and what to do about it (a quiet picture and a line, `controls::state_block`).
 fn empty_changes(in_repository: bool, theme: Theme) -> StateBlock {
-    state_block(Phase::Empty, Room::Panel, nothing_changed(in_repository), &theme).icon(assets::GIT_BRANCH).named("state-changes-empty")
+    state_block(Phase::Empty, Room::Panel, nothing_changed(in_repository), &theme)
+        .icon(assets::GIT_BRANCH)
+        .hint(nothing_changed_hint(in_repository))
+        .named("state-changes-empty")
 }
 
 /// What the Changes view says when git is not there to ask: the sentence names the computer that lacks it (this Mac, or the name that
@@ -108,6 +111,7 @@ impl Workspace {
         let Some(tree) = self.files.tree.as_ref() else {
             return state_block(Phase::Empty, Room::Panel, "Open a folder to see what has changed", &theme)
                 .icon(assets::FOLDER)
+                .action("changes-go-to-project", GO_TO_PROJECT, cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
                 .named("state-changes-nofolder")
                 .into_any_element();
         };
