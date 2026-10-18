@@ -280,8 +280,9 @@ impl TerminalView {
             focus,
             theme,
             font_size,
+            // What a pane is drawn in until its window gives it the config's family: the same answer the config would give.
             font_family: SharedString::from(
-                std::env::var("CURSIO_FONT").unwrap_or_else(|_| "Menlo".to_string()),
+                std::env::var("CURSIO_FONT").unwrap_or_else(|_| crate::config::pane_family(None, crate::termfont::installed(cx))),
             ),
             look: crate::termfont::Look::default(),
             option_as_meta: std::env::var("CURSIO_OPTION_AS_META").as_deref() != Ok("0"),

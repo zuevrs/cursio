@@ -222,10 +222,38 @@ pub const LINE_HEIGHTS: (f32, f32) = (0.9, 1.6);
 /// The most families `font.fallback` may name.
 pub const MOST_FALLBACKS: usize = 16;
 
+/// The family of the system's own Terminal, which a Mac that has it is best drawn in.
+pub const SF_MONO: &str = "SF Mono";
+/// The family that every Mac has: what the panes were always drawn in, and what they are where there is no SF Mono.
+pub const MENLO: &str = "Menlo";
+
+/// The family the panes are drawn in. The one that the file names stays as it is (Menlo, Monaco, Courier New or any other: it is a
+/// choice, also when it is the old default); when it names none, it is SF Mono where `installed` (the families this Mac has, as its
+/// text system lists them) has it, and Menlo where it has not. A name that this Mac lacks is not asked about here: what a pane does
+/// with a family that is missing is `termfont`'s.
+pub fn pane_family(named: Option<&str>, installed: &[String]) -> String {
+    if let Some(family) = named.map(str::trim).filter(|family| !family.is_empty()) {
+        return family.to_string();
+    }
+    installed.iter().find(|font| font.eq_ignore_ascii_case(SF_MONO)).cloned().unwrap_or_else(|| MENLO.to_string())
+}
+
+/// Whether the file names a family under `[font]`: only then is the family somebody's own choice.
+fn names_a_family(text: &str) -> bool {
+    toml::from_str::<toml::Table>(text)
+        .ok()
+        .and_then(|table| table.get("font")?.get("family")?.as_str().map(|family| !family.trim().is_empty()))
+        .unwrap_or(false)
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct FontConfig {
     pub family: String,
+    /// Whether the file (or `CURSIO_FONT`) names the family. When it does not, `family` is the default (Menlo) until the window has
+    /// asked this Mac what it has (`settle_for`), and it stays what the Mac is best at: it is not written to the file.
+    #[serde(skip)]
+    pub family_named: bool,
     pub size: f32,
     /// The families a glyph that the main font lacks is drawn from, in order (symbols of Nerd Fonts, say). Left out, it
     /// is the Nerd Font symbols that are installed; `[]` is none. Names that are not installed are skipped. Emoji and
@@ -243,7 +271,8 @@ pub struct FontConfig {
 impl Default for FontConfig {
     fn default() -> Self {
         FontConfig {
-            family: "Menlo".to_string(),
+            family: MENLO.to_string(),
+            family_named: false,
             size: 13.0,
             fallback: None,
             ligatures: None,
@@ -254,6 +283,14 @@ impl Default for FontConfig {
 }
 
 impl FontConfig {
+    /// A family that nobody named is the one this Mac is best at (`pane_family`). The window calls it, since only a window can
+    /// ask the text system what the Mac has; a config that names its family is left as it is.
+    pub fn settle_for(&mut self, installed: &[String]) {
+        if !self.family_named {
+            self.family = pane_family(None, installed);
+        }
+    }
+
     /// What is wrong with the file's words is put right here, and said once in the log: a number that is not a number
     /// or is out of its range, a list that is too long or has a name twice.
     fn settle(&mut self) {
@@ -1670,6 +1707,7 @@ impl Config {
     pub fn parse(text: &str) -> Result<Config, toml::de::Error> {
         let mut config: Config = toml::from_str(text)?;
         config.font.settle();
+        config.font.family_named = names_a_family(text);
         config.ui_scale = UiScale::snapped(i64::from(config.ui_scale.0));
         config.terminal.scrollback = config.terminal.scrollback.min(100_000);
         config.terminal.scrollback_saved = config.terminal.scrollback_saved.min(crate::scrollsave::MOST_LINES);
@@ -3046,6 +3084,44 @@ mod tests {
         assert_eq!(font, FontConfig::default());
         assert_eq!((font.family.as_str(), font.size, font.line_height), ("Menlo", 13.0, 1.0));
         assert_eq!((font.fallback, font.ligatures, font.weight), (None, None, FontWeight::Regular));
+    }
+
+    #[test]
+    fn a_mac_with_sf_mono_and_no_saved_font_gets_sf_mono_one_without_gets_menlo_and_a_saved_font_is_kept() {
+        let with: Vec<String> = ["Courier New", "Menlo", "Monaco", "SF Mono"].map(String::from).to_vec();
+        let without: Vec<String> = ["Courier New", "Menlo", "Monaco"].map(String::from).to_vec();
+        // The choice, as a function of what the file names and what the Mac has.
+        assert_eq!(pane_family(None, &with), "SF Mono");
+        assert_eq!(pane_family(None, &without), "Menlo");
+        assert_eq!(pane_family(None, &[]), "Menlo", "a Mac whose fonts are not known is given the one every Mac has");
+        assert_eq!(pane_family(Some("  "), &with), "SF Mono", "a name that is only blanks is no name");
+        assert_eq!(pane_family(None, &["sf mono".to_string()]), "sf mono", "the family as the system writes it");
+        for saved in ["Menlo", "Monaco", "Courier New", "JetBrains Mono"] {
+            assert_eq!(pane_family(Some(saved), &with), saved, "{saved} is kept on a Mac that has SF Mono");
+            assert_eq!(pane_family(Some(saved), &without), saved, "{saved} is kept on a Mac that has not");
+        }
+        // And as the window asks it, of a config that was read from text.
+        let settled = |text: &str, installed: &[String]| {
+            let mut config = Config::parse(text).unwrap();
+            config.font.settle_for(installed);
+            (config.font.family.clone(), config.font.family_named)
+        };
+        for (text, family, named) in [
+            ("", "SF Mono", false),
+            ("[font]\nsize = 14\n", "SF Mono", false),
+            ("[font]\nfamily = \"\"\n", "SF Mono", false),
+            ("[font]\nfamily = \"Menlo\"\n", "Menlo", true),
+            ("[font]\nfamily = \"Monaco\"\n", "Monaco", true),
+            ("[font]\nfamily = \"Courier New\"\n", "Courier New", true),
+        ] {
+            assert_eq!(settled(text, &with), (family.to_string(), named), "with SF Mono, {text:?}");
+        }
+        for (text, family) in [("", "Menlo"), ("[font]\nsize = 14\n", "Menlo"), ("[font]\nfamily = \"Menlo\"\n", "Menlo"), ("[font]\nfamily = \"Monaco\"\n", "Monaco")] {
+            assert_eq!(settled(text, &without).0, family, "without SF Mono, {text:?}");
+        }
+        // Nobody asked: the config is what it always was, and the window is the one that settles it.
+        assert_eq!(Config::default().font.family, "Menlo");
+        assert!(!Config::default().font.family_named);
     }
 
     #[test]

@@ -261,6 +261,9 @@ impl Shell {
         #[cfg(not(target_os = "macos"))]
         let window_number = None;
 
+        // A family that the file does not name is the one this Mac is best at: its text system is asked, once.
+        let mut config = config;
+        config.font.settle_for(crate::termfont::installed(cx));
         let config_over_fullscreen = config.hotkey.over_fullscreen;
         // The rail's windows are given their Spaces as they open: they are to know what the file says by then.
         #[cfg(target_os = "macos")]
@@ -1230,6 +1233,8 @@ impl Shell {
     /// The file was changed: what can be taken up while the window is open
     /// is, on every machine, in the rail and in the settings.
     fn apply_config(&mut self, new: Config, window: &mut Window, cx: &mut Context<Self>) {
+        let mut new = new;
+        new.font.settle_for(crate::termfont::installed(cx));
         let old = std::mem::replace(&mut self.config, new.clone());
         // Every mark that is drawn from now on, in any window, follows it.
         widgets::set_agent_icons(new.agent_icons);
@@ -1395,6 +1400,7 @@ impl Shell {
             }
         };
         crate::app::apply_environment(&mut fresh);
+        fresh.font.settle_for(crate::termfont::installed(cx));
         if fresh == self.config {
             return;
         }
