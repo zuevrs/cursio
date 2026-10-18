@@ -457,7 +457,7 @@ impl SettingsView {
     }
 
     /// "Edit" on a row: the form opens with what the schedule says.
-    fn schedule_edit(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn schedule_edit(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(schedule) = self.config.schedules.list.iter().find(|one| one.name == name) else { return };
         let (draft, zone) = (Draft::of(schedule), schedule.zone().unwrap_or_else(|_| Zone::local()));
         self.schedule_open_form(Some(name.to_string()), draft, zone, window, cx);
@@ -515,14 +515,20 @@ impl SettingsView {
         self.pick(pick, cx);
     }
 
-    /// Delete takes two presses: the first says what it will do.
-    fn schedule_delete(&mut self, name: &str, cx: &mut Context<Self>) {
+    /// Delete takes two presses: the first (the list of the row) asks, and the row says what the second (its Delete) will do.
+    pub(super) fn schedule_delete(&mut self, name: &str, cx: &mut Context<Self>) {
         if self.schedules.form.sure.as_deref() == Some(name) {
             self.schedules.form.sure = None;
             self.pick(Pick::ForgetSchedule(name.to_string()), cx);
         } else {
             self.schedules.form.sure = Some(name.to_string());
         }
+        cx.notify();
+    }
+
+    /// Keep: the question of a Delete is put away, and the automation stays.
+    pub(super) fn schedule_keep(&mut self, cx: &mut Context<Self>) {
+        self.schedules.form.sure = None;
         cx.notify();
     }
 
@@ -764,24 +770,6 @@ impl SettingsView {
         )
     }
 
-    /// The Edit and Delete of a row of the list.
-    pub(super) fn schedule_row_buttons(&self, ix: usize, name: &str, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
-        let theme = self.theme;
-        let (edit_name, delete_name) = (name.to_string(), name.to_string());
-        let (edit_id, delete_id) = (format!("schedule-edit-{name}"), format!("schedule-delete-{name}"));
-        let sure = self.schedules.form.sure.as_deref() == Some(name);
-        let edit = named(
-            widgets::button(("schedule-edit", ix), "Edit", Kind::Quiet, theme)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.schedule_edit(&edit_name, window, cx))),
-            move || edit_id,
-        );
-        let delete = named(
-            controls::destructive_button(("schedule-delete", ix), if sure { "Sure? Deletes it" } else { "Delete" }, sure, theme)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.schedule_delete(&delete_name, cx))),
-            move || delete_id,
-        );
-        (edit.into_any_element(), delete.into_any_element())
-    }
 }
 
 #[cfg(all(test, feature = "offscreen"))]
