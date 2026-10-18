@@ -27,6 +27,9 @@ const TRAY_GAP: f32 = design::MD;
 const CARD_GAP_Y: f32 = design::SM;
 /// The room round what is in a tray, and the line with its heading.
 const TRAY_PAD: f32 = design::MD;
+/// The corner of a tray, its head and its body alike. The card in it has `CARD_CORNER`, one step inside on the ladder of corners (14 round
+/// 10), so that the two corners run side by side round the room between them and are not the same curve at two sizes.
+const TRAY_CORNER: f32 = design::R_PANEL;
 const HEAD_H: f32 = 28.0;
 /// The pill beside a heading that says how many cards the tray has: this high, and no narrower than it is high, so that one digit is a
 /// round dot and two are a short pill.
@@ -692,7 +695,7 @@ impl Workspace {
             .flex_col()
             .p(px(if kid { KID_PAD } else { CARD_PAD }))
             .overflow_hidden()
-            .rounded(px(design::R_PANEL))
+            .rounded(px(CARD_CORNER))
             .tone(&theme, Tone::Raised)
             .hover_tone(&theme, Tone::Raised)
             .when(picked && overview.inbox.keyed.get(), |card| card.selected_tone(&theme, Tone::Raised))
@@ -781,7 +784,7 @@ impl Workspace {
                     .px(px(TRAY_PAD))
                     .pt(px(CARD_GAP_Y))
                     .pb(px(TRAY_PAD))
-                    .rounded_b(px(design::R_PANEL))
+                    .rounded_b(px(TRAY_CORNER))
                     .tone(&self.theme, Tone::Sunken)
                     // A tray with no card is blank: its head says how many it has (0), and the line over the trays says that nothing waits.
                     .children(cards);
@@ -810,7 +813,7 @@ impl Workspace {
                     .flex_none()
                     .px(px(TRAY_PAD))
                     .pt(px(TRAY_PAD))
-                    .rounded_t(px(design::R_PANEL))
+                    .rounded_t(px(TRAY_CORNER))
                     .tone(&theme, Tone::Sunken)
                     .child(self.tray_heading(column, laid.head(slot)));
                 probe::named(head, move || column.head_name().to_string()).into_any_element()
@@ -1079,6 +1082,17 @@ mod tests {
             ["alert", "check", "play", "eye"],
             "a script is told which one"
         );
+    }
+
+    #[test]
+    fn the_corner_of_a_card_on_the_board_is_one_step_inside_the_corner_of_its_tray_on_the_ladder_of_corners() {
+        let ladder = [design::R_SMALL, design::R_CONTROL, design::R_PANEL];
+        let rung = |corner: f32| ladder.iter().position(|rung| *rung == corner).unwrap_or_else(|| panic!("{corner} is not a rung of the ladder {ladder:?}"));
+        assert_eq!(rung(TRAY_CORNER), rung(CARD_CORNER) + 1, "the card's corner {CARD_CORNER} is one step inside the tray's {TRAY_CORNER}");
+        assert_eq!((TRAY_CORNER, CARD_CORNER), (design::R_PANEL, design::R_CONTROL));
+        // A row of the List, which stands on the window and in no tray, is the same corner as a card of the Board and a card of the Grid:
+        // the one card of the overview is the same card in every way of telling the tabs.
+        assert_eq!(CARD_CORNER, design::R_CONTROL, "a row of the List has the corner of a control");
     }
 
     /// Every scheme that the app has, as a theme.
