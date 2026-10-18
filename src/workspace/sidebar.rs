@@ -1569,7 +1569,8 @@ impl Workspace {
         // How far the list is scrolled and how far it can be, as the last frame left it: whether the open row was brought into view.
         out.push_str(&format!(
             "  list: scrolled {:.0} of {:.0}\n",
-            -crate::scale::design(f32::from(self.sidebar.scroll.offset().y)),
+            // From zero, so that a list at its top says 0 and not the -0 of a negated zero.
+            0.0 - crate::scale::design(f32::from(self.sidebar.scroll.offset().y)),
             crate::scale::design(f32::from(self.sidebar.scroll.max_offset().y)),
         ));
         // How the last frame shared the column, while the sessions were a section of it.
