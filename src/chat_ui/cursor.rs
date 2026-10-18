@@ -649,6 +649,12 @@ pub(super) fn session_changes(items: &[Item]) -> (usize, usize, usize) {
     (files.len(), added, removed)
 }
 
+/// Whether a turn of the conversation was kept (a checkpoint was made at its end) and changed files: what the Checkpoints chip under the
+/// field is for, since there is something that it can put back.
+pub(super) fn has_kept_changes(items: &[Item]) -> bool {
+    items.iter().any(|item| matches!(item, Item::Checkpoint { files, .. } if *files > 0))
+}
+
 /// What the pills over the field know: the changes of the conversation as they were when it had this many items (the changes of a turn
 /// are final once its footer is there, and a conversation that is cut back has fewer items, so the number of them says when to look
 /// again), and the changes that a commit was asked for, which the pills do not offer again.
@@ -657,9 +663,24 @@ pub(super) struct Pills {
     seen: Option<usize>,
     changes: (usize, usize, usize),
     asked: Option<(usize, usize, usize)>,
+    /// `has_kept_changes` as it was when the conversation had this many items.
+    kept: Option<(usize, bool)>,
 }
 
 impl Pills {
+    /// Whether a turn of the conversation was kept and changed files (`has_kept_changes`), looked at again only when the items are
+    /// not as many as they were.
+    pub(super) fn kept_changes(&mut self, items: &[Item]) -> bool {
+        match self.kept {
+            Some((len, kept)) if len == items.len() => kept,
+            _ => {
+                let kept = has_kept_changes(items);
+                self.kept = Some((items.len(), kept));
+                kept
+            }
+        }
+    }
+
     /// The changes to offer to commit: none where there are none, or where they are those that a commit was asked for.
     pub(super) fn due(&mut self, items: &[Item]) -> Option<(usize, usize, usize)> {
         if self.seen != Some(items.len()) {
@@ -1222,7 +1243,9 @@ impl ChatView {
         let Surroundings { branch, mcp_servers, link, .. } = self.surroundings(cx)?;
         let dim = dim(theme);
         let view = cx.entity().downgrade();
-        // A folder on a branch is a repository this Mac can read, which is where the checkpoints of its turns are kept.
+        // A folder on a branch is a repository this Mac can read, which is where the checkpoints of its turns are kept. They are a chip
+        // under the field when they were asked for or when a turn changed files that can be put back: not for a thread that has nothing yet.
+        let changed_files = self.terminal.read(cx).chat().is_some_and(|log| self.pills.kept_changes(&log.items));
         let facts = super::strip::StripFacts {
             local: self.local,
             machine: self.machine.clone(),
@@ -1230,6 +1253,8 @@ impl ChatView {
             tools: self.tools.clone(),
             allowed: self.session_allowed_tools.len(),
             on_branch: branch.is_some(),
+            checkpoints_on: self.checkpoints,
+            changed_files,
         };
         let items = super::strip::strip_items(&facts);
         if self.local {
@@ -1238,7 +1263,7 @@ impl ChatView {
         if self.tools.is_none() {
             forget_named("chat-footer-tools");
         }
-        if branch.is_none() {
+        if !items.contains(&super::strip::StripItem::Checkpoints) {
             forget_named("chat-footer-checkpoints");
         }
         let mut chips: Vec<AnyElement> = Vec::with_capacity(items.len() + 1);

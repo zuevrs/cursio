@@ -766,6 +766,9 @@ pub struct ChatView {
     /// The room under the end of the list while a turn is at work (see `rest`).
     rest: rest::State,
     dropped_queue_seq: u64,
+    /// Whether the config said yes to checkpoints (`checkpoints = true`) when the thread was made. Not said is not yes here: a thread keeps
+    /// them unless the config says no, and the strip under the field has its Checkpoints chip, before any turn changed a file, only for a yes.
+    checkpoints: bool,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1026,6 +1029,7 @@ impl ChatView {
             }
         })
         .detach();
+        let config = crate::config::Config::load().0;
         let mut view = ChatView {
             terminal,
             theme,
@@ -1098,7 +1102,7 @@ impl ChatView {
             feed: feed_bar::Strip::default(),
             cached_branch: None,
             cached_mcp_servers: (0, Vec::new()),
-            tools: cursor::tools_words(crate::config::Config::load().0.chat_tools),
+            tools: cursor::tools_words(config.chat_tools),
             pills: cursor::Pills::default(),
             spans: cursor::Seen::default(),
             picked: None,
@@ -1123,6 +1127,7 @@ impl ChatView {
             glide: glide::State::default(),
             rest: rest::State::default(),
             dropped_queue_seq: 0,
+            checkpoints: config.checkpoints == Some(true),
         };
         if let Some(log) = view.terminal.read(cx).chat() {
             let texts: Vec<String> = log

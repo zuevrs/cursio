@@ -469,6 +469,9 @@ impl CheckpointsView {
             Listing::Failed(why) => said.push_str(&format!("list: failed ({why})\n")),
             Listing::Read(turns) => {
                 said.push_str(&format!("list: {} turns, {} that changed no files, off: {:?}\n", turns.rows.len(), turns.quiet, turns.off));
+                if turns.rows.is_empty() && self.keeps {
+                    said.push_str(&format!("empty: {}\n", empty_words(turns.quiet)));
+                }
                 for row in &turns.rows {
                     let files = row.files.as_ref().map_or("?".to_string(), |files| files.len().to_string());
                     said.push_str(&format!("  {}#{} {files} files{}\n", row.scope, row.n, if self.open.as_ref() == Some(&key_of(row)) { " (open)" } else { "" }));
@@ -529,6 +532,20 @@ impl CheckpointsView {
             .into_any_element()
     }
 
+    /// What is drawn when there is nothing to list and nothing to do about it: one line, with no second line under it.
+    fn one_line(&self, text: String) -> AnyElement {
+        let line = div()
+            .w_full()
+            .px(px(16.0))
+            .py(px(22.0))
+            .flex()
+            .justify_center()
+            .text_size(px(13.0))
+            .text_color(self.theme.text_dim)
+            .child(SharedString::from(text));
+        probe::named(line, || "checkpoints-empty".to_string()).into_any_element()
+    }
+
     fn settings_button(&self, cx: &mut Context<Self>) -> AnyElement {
         probe::named(
             widgets::button("checkpoints-settings", "Open Settings", widgets::Kind::Secondary, self.theme)
@@ -567,14 +584,7 @@ impl CheckpointsView {
                 "Turn on Keep checkpoints to save each turn, so its files can be put back.".to_string(),
                 Some(self.settings_button(cx)),
             )],
-            Listing::Read(turns) if turns.rows.is_empty() => vec![self.message(
-                "No turns yet",
-                match turns.quiet {
-                    0 => "A turn that an agent takes in this project and that changes files is listed here.".to_string(),
-                    quiet => format!("{} of this project changed no files, so there is nothing to put back.", count_turns(quiet)),
-                },
-                None,
-            )],
+            Listing::Read(turns) if turns.rows.is_empty() => vec![self.one_line(empty_words(turns.quiet))],
             Listing::Read(turns) => self.turn_rows(turns, now, cx),
         };
         let area = div()
@@ -885,6 +895,15 @@ fn count_turns(count: usize) -> String {
     format!("{count} {}", if count == 1 { "turn" } else { "turns" })
 }
 
+/// The one line of a list with no turn in it. A project whose turns changed no files says so in the same line, and not in a second one
+/// that takes back the first ("No turns yet" over "1 turn changed no files" said that there were none and that there was one).
+fn empty_words(quiet: usize) -> String {
+    match quiet {
+        0 => "Nothing to put back yet".to_string(),
+        quiet => format!("Nothing to put back yet \u{b7} {} changed no files", count_turns(quiet)),
+    }
+}
+
 impl Render for CheckpointsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
@@ -1026,6 +1045,17 @@ mod tests {
         assert_eq!(count_words(1), "1 file");
         assert_eq!(count_words(3), "3 files");
         assert_eq!(count_turns(1), "1 turn");
+    }
+
+    #[test]
+    fn a_list_with_nothing_in_it_is_one_line_that_also_says_how_many_turns_changed_no_files() {
+        assert_eq!(empty_words(0), "Nothing to put back yet");
+        assert_eq!(empty_words(1), "Nothing to put back yet \u{b7} 1 turn changed no files");
+        assert_eq!(empty_words(4), "Nothing to put back yet \u{b7} 4 turns changed no files");
+        for quiet in 0..3 {
+            assert!(!empty_words(quiet).contains('\n'), "one line, whatever the count");
+            assert!(!empty_words(quiet).starts_with("No turns"), "it does not say that there are no turns when there is one that changed no files");
+        }
     }
 
     #[test]
@@ -1256,6 +1286,11 @@ mod tests {
             Ok(Turns { rows: Vec::new(), quiet: 0, off: None })
         }
 
+        fn stand_quiet(_: &Path) -> Result<Turns, String> {
+            note("list".to_string());
+            Ok(Turns { rows: Vec::new(), quiet: 1, off: None })
+        }
+
         fn stand_failed(_: &Path) -> Result<Turns, String> {
             Err("git said no".to_string())
         }
@@ -1430,9 +1465,23 @@ mod tests {
             drop(view);
 
             // Where they are on, there is nothing to switch on: it is only that no turn has changed files.
-            let (_guard, handle, _view) = popover(cx, true, 0, empty);
+            let (_guard, handle, view) = popover(cx, true, 0, empty);
             drawn_all(cx, handle, &["checkpoints-close"]);
             assert!(!names(cx, handle).contains(&"checkpoints-settings".to_string()), "{:?}", names(cx, handle));
+            // And it says that in ONE line, with nothing under it that takes it back.
+            drawn_all(cx, handle, &["checkpoints-empty"]);
+            let said = cx.update(|cx| view.read(cx).describe());
+            assert!(said.contains("empty: Nothing to put back yet\n"), "{said}");
+        }
+
+        #[gpui_kit::test]
+        fn a_project_whose_turns_changed_no_files_says_so_in_the_same_one_line(cx: &mut TestAppContext) {
+            let quiet = Asks { list: stand_quiet, ..stand_in() };
+            let (_guard, handle, view) = popover(cx, true, 0, quiet);
+            drawn_all(cx, handle, &["checkpoints-close", "checkpoints-empty"]);
+            let said = cx.update(|cx| view.read(cx).describe());
+            assert!(said.contains("empty: Nothing to put back yet \u{b7} 1 turn changed no files\n"), "{said}");
+            assert!(!said.contains("No turns yet"), "the card does not say that there are none and that there is one: {said}");
         }
 
         #[gpui_kit::test]
