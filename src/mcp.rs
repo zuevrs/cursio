@@ -1077,7 +1077,10 @@ pub fn pane_tools() -> Vec<Tool> {
             "tab_open",
             "Open a tab of panes",
             "Open one new tab behind the current tab with a pane for each command in `commands` (or one shell when left \
-             out), arranged by `layout` (`top`, `row`, `col`, or `grid`). Says the tab number and its pane numbers.",
+             out), arranged by `layout` (`top`, `row`, `col`, or `grid`). Says the tab number and its pane numbers. The person is \
+             told with a note that has a Go button. With `focus` you ask for the tab to come to the front, which the window does only \
+             when the person turned on `agents_may_focus` (off by default); otherwise the tab stays behind and the answer says `the \
+             person was asked`, which is an answer and not a failure.",
             Group::Panes,
             Effect::Acts,
             vec![
@@ -1087,6 +1090,7 @@ pub fn pane_tools() -> Vec<Tool> {
                 pick("layout", "How the panes are arranged: top (one wide pane over the rest), row, col, or grid.", &["top", "row", "col", "grid"]),
                 number("ratio", "Split percentage (10..90 or 0.1..0.9) for the first split."),
                 text("idem", "An idempotence key: repeating the same key and commands returns the same tab."),
+                yes("focus", "Ask for the tab to come to the front: it does only when the person allowed agents to (`agents_may_focus`, off by default)."),
                 machine(),
             ],
             |params| {
@@ -1097,7 +1101,8 @@ pub fn pane_tools() -> Vec<Tool> {
                     .option("--cwd", params.some("cwd"))
                     .option("--layout", params.some("layout"))
                     .option("--ratio", ratio)
-                    .option("--idem", params.some("idem"));
+                    .option("--idem", params.some("idem"))
+                    .flag("--focus", params.yes("focus"));
                 let commands = params.list("commands");
                 if !commands.is_empty() {
                     for cmd in commands {
@@ -1139,6 +1144,24 @@ pub fn pane_tools() -> Vec<Tool> {
                     .word("--")
                     .word(tab)
                     .done(30))
+            },
+        ),
+        Tool::new(
+            "tab_go",
+            "Ask for a tab to come to the front",
+            "Ask for the tab of a tab group (its number or name) to come to the front. It does only when the person turned on \
+             `agents_may_focus` (off by default). Otherwise nothing moves, the person gets a note with a Go button, and the answer \
+             says `the person was asked`: that is an answer and not a failure, and asking again does not get past it. Fails when \
+             there is no such tab, or no window is open to tell.",
+            Group::Panes,
+            Effect::Does,
+            vec![
+                text("tab", "The tab number from tab_list or pane_list, or the tab's name.").must(),
+                machine(),
+            ],
+            |params| {
+                let tab = params.some("tab").ok_or("tab is needed: its number from tab_list, or its name")?;
+                Ok(Argv::of(&["tab", "go"]).machine(params).word("--").word(tab).done(30))
             },
         ),
     ]
@@ -3133,6 +3156,7 @@ mod tests {
             "pane_keys",
             "pane_close",
             "tab_close",
+            "tab_go",
             "agent_start",
             "agent_prompt",
             "agent_answer",
@@ -3300,11 +3324,15 @@ mod tests {
             ("tab_open", json!({ "ratio": 55 }), vec!["tab", "new", "--json", "--ratio", "55"]),
             ("tab_open", json!({ "idem": "fleet-1" }), vec!["tab", "new", "--json", "--idem", "fleet-1"]),
             ("tab_open", json!({ "machine": "devbox" }), vec!["tab", "new", "--json", "--machine", "devbox"]),
+            ("tab_open", json!({ "focus": true }), vec!["tab", "new", "--json", "--focus"]),
+            ("tab_open", json!({ "focus": false, "name": "fleet" }), vec!["tab", "new", "--json", "--name", "fleet"]),
             ("tab_list", json!({}), vec!["tab", "ls", "--json"]),
             ("tab_list", json!({ "machine": "devbox" }), vec!["tab", "ls", "--json", "--machine", "devbox"]),
             ("tab_close", json!({ "tab": 4 }), vec!["tab", "close", "--", "4"]),
             ("tab_close", json!({ "tab": "fleet", "subtree": true }), vec!["tab", "close", "--subtree", "--", "fleet"]),
             ("tab_close", json!({ "tab": "fleet", "machine": "devbox" }), vec!["tab", "close", "--machine", "devbox", "--", "fleet"]),
+            ("tab_go", json!({ "tab": 4 }), vec!["tab", "go", "--", "4"]),
+            ("tab_go", json!({ "tab": "fleet", "machine": "devbox" }), vec!["tab", "go", "--machine", "devbox", "--", "fleet"]),
         ];
         for (tool, given, expected) in table {
             assert_eq!(argv(tool, given.clone()), words(&expected), "{tool} {given}");
