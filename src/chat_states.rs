@@ -556,7 +556,7 @@ impl States {
     }
 
     /// Whether the conversation is empty and nothing else is told of it (see `is_fresh`): the room that is drawn here then.
-    fn fresh(&self, cx: &App) -> bool {
+    pub fn fresh(&self, cx: &App) -> bool {
         self.terminal.read(cx).chat().is_some_and(|log| is_fresh(log, &self.state(cx)))
     }
 

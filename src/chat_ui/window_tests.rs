@@ -6492,3 +6492,30 @@ fn stop_returns_waiting_messages_to_composer_after_existing_text(cx: &mut TestAp
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn the_empty_room_is_left_out_while_the_list_of_offers_is_over_it_and_is_back_when_the_list_is_gone(cx: &mut TestAppContext) {
+    let commands = vec![chat::Command { name: "review".into(), about: "Review a change".into(), hint: None }];
+    // A conversation that nothing was said in: the room has its mark, its name and its starters, and a list of offers would cut the mark.
+    let (_guard, handle, _terminal, view) = slash_window(cx, vec![claude_settings("default"), Event::Commands { items: commands }]);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(1000.0), px(760.0)));
+        window.bounds_changed(cx);
+        let before = frames_of(window, cx);
+        assert!(before.contains_key("chat-state-room"), "the room is drawn before anything is typed: {:?}", names_with(&before, "chat-"));
+        assert!(!before.contains_key("chat-offers"), "and no list is");
+        view.update(cx, |view, cx| view.add_text("/", window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        let open = frames_of(window, cx);
+        assert!(open.contains_key("chat-offers"), "the list is drawn: {:?}", names_with(&open, "chat-"));
+        assert!(!open.contains_key("chat-state-room"), "the room is not drawn behind it, to be cut: {:?}", names_with(&open, "chat-state"));
+        view.update(cx, |view, cx| view.offer_close(cx));
+        let gone = frames_of(window, cx);
+        assert!(!gone.contains_key("chat-offers"), "the list is gone");
+        assert!(gone.contains_key("chat-state-room"), "and the room is back: {:?}", names_with(&gone, "chat-"));
+    })
+    .unwrap();
+}
