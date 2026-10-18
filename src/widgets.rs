@@ -579,8 +579,8 @@ pub fn card(theme: Theme) -> Div {
     div().flex().flex_col().overflow_hidden().rounded(px(CARD_RADIUS)).tone(&theme, Tone::Floating)
 }
 
-/// How tall a row of a menu is.
-pub const MENU_ROW: f32 = 28.0;
+/// How tall a row of a menu of rows of our own is: the pitch of every menu (`controls::MENU_PITCH`), as there is no gap between them.
+pub const MENU_ROW: f32 = crate::controls::MENU_PITCH;
 
 /// A row of a menu: the words, a picture before them when there is one, and
 /// at the end what else says it (the keys). What the row does is for the

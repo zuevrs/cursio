@@ -924,7 +924,7 @@ impl Workspace {
                         .group(group.clone())
                         .relative()
                         .w_full()
-                        .h(px(controls::MENU_ROW))
+                        .h(px(controls::MENU_PITCH))
                         .px(px(design::SM))
                         .rounded(px(controls::RADIUS))
                         .flex()
@@ -1003,7 +1003,7 @@ impl Workspace {
                 div()
                     .id(("pane-proc-row", key))
                     .w_full()
-                    .h(px(controls::MENU_ROW))
+                    .h(px(controls::MENU_PITCH))
                     .px(px(design::SM))
                     .rounded(px(controls::RADIUS))
                     .flex()
@@ -1551,7 +1551,7 @@ pub(crate) fn pane_proc_sample(id: PaneId) -> ProcSample {
 }
 
 /// The card that a list of the header opens, at the top right of the pane's body: floating, with no line around it, and room for
-/// rows of 28 points (they are set by the caller).
+/// rows of a menu's pitch (they are set by the caller).
 fn hud_card(kind: &'static str, pane: PaneId, width: f32, theme: &Theme) -> Stateful<gpui_kit::Div> {
     div()
         .id((kind, pane))
@@ -1559,7 +1559,7 @@ fn hud_card(kind: &'static str, pane: PaneId, width: f32, theme: &Theme) -> Stat
         .top(px(design::XS))
         .right(px(design::MD))
         .w(px(width))
-        .max_h(px(controls::MENU_ROW * 8.0 + design::SM))
+        .max_h(px(controls::MENU_PITCH * 8.0 + design::SM))
         .overflow_y_scroll()
         .p(px(design::XS))
         .rounded(px(controls::RADIUS_CARD))

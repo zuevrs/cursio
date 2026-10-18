@@ -45,7 +45,7 @@ const FIELD_WIDTH: f32 = 168.0;
 /// An enum of this many choices or fewer is a row of segments; one of more is a menu.
 const MOST_SEGMENTS: usize = 4;
 /// How tall a choice of the menu is, and what the menu has besides its choices, and the most of it that is shown before it scrolls.
-const MENU_ITEM: f32 = 30.0;
+const MENU_ITEM: f32 = controls::MENU_PITCH;
 const MENU_PAD: f32 = 8.0;
 const MENU_MOST: f32 = 320.0;
 /// The page, in design points, below which a wide control (a field, a row of choices, a menu button) goes under the words of its row:

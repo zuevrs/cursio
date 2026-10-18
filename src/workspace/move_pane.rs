@@ -21,6 +21,9 @@ const MENU_TABS: usize = 12;
 /// How long a tab's name may be in the menu of a pane.
 const MENU_NAME: usize = 30;
 
+/// What the line of a tab says at its end when the pane is all that tab has: the move takes the tab with it.
+pub(super) const CLOSES_TAB: &str = "closes tab";
+
 /// The word a side of a pane goes by in the names the scripts know its drop zone by.
 pub(super) fn side_word(side: Side) -> &'static str {
     match side {
@@ -113,9 +116,10 @@ impl Workspace {
             .collect();
         let names: Vec<String> = others.iter().map(|(ix, _)| menu_name(&self.tab_label(*ix, cx).0)).collect();
         for ((ix, tab), name) in others.into_iter().zip(numbered(&names)) {
-            // The only pane of a tab takes the tab with it: the line says so, and choosing it is the asking for it.
-            let label = if alone { format!("{name} (closes this tab)") } else { name };
-            moves.tabs.push(MenuLine::new(label, format!("move-{ix}"), "", menus::LineDo::Pane(PaneDo::MoveTo(tab))));
+            // The only pane of a tab takes the tab with it: the line says so, in plain faint words at its end, and choosing it is the
+            // asking for it.
+            let note = if alone { CLOSES_TAB } else { "" };
+            moves.tabs.push(MenuLine { note, ..MenuLine::new(name, format!("move-{ix}"), "", menus::LineDo::Pane(PaneDo::MoveTo(tab))) });
         }
         if !alone {
             moves.break_out = Some(MenuLine::new("Break Pane Out to a Tab", "break-out", "", menus::LineDo::Pane(PaneDo::BreakOut)));

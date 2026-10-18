@@ -106,7 +106,7 @@ impl Workspace {
                 let this = this.clone();
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        let look = controls::MenuLook { icon: Some(line.icon), keys: line.keys.clone().map(Into::into), destructive: false };
+                        let look = controls::MenuLook { icon: Some(line.icon), keys: line.keys.clone().map(Into::into), ..Default::default() };
                         let row = controls::menu_line(line.label, look, enabled, theme).children(line.detail.clone().map(|detail| {
                             div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(detail))
                         }));

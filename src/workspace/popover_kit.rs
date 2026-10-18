@@ -28,13 +28,14 @@ pub(in crate::workspace) use crate::controls::popup_layer as layer;
 /// A menu of rows of our own over the whole window, kept inside it, that takes the keyboard and lets it go when it is dismissed.
 pub(in crate::workspace) use crate::widgets::menu_overlay as overlay;
 
-/// A row of a popover that can be chosen: a menu row tall, lit when pointed at, and one step more when it is the one the keys are on.
+/// A row of a popover that can be chosen: the pitch of a menu tall (rows of our own have no gap between them), lit when pointed at, and
+/// one step more when it is the one the keys are on.
 pub(in crate::workspace) fn choice(id: impl Into<ElementId>, on: bool, theme: Theme) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()
         .w_full()
-        .h(px(controls::MENU_ROW))
+        .h(px(controls::MENU_PITCH))
         .px(px(design::SM))
         .flex()
         .items_center()

@@ -138,9 +138,10 @@ const COMPUTER_MAX: f32 = 140.0;
 /// How many characters of the note under a value the menu of a setting shows: it is one line in a menu that is 320 points wide at most.
 /// (The menus of the model and of the mode do not cut a note: they wrap it or have it as a tooltip.)
 const MENU_NOTE_WORDS: usize = 42;
-/// How high a row of one line is in a menu: what the kit gives every row. A row of a menu that Cursio draws is at least this high, so that
-/// a line is a line whatever is said of it, and a script or a test reads the height of a row as the number of lines it has.
-const MENU_ROW: f32 = 26.0;
+/// How high a row of one line is in a menu of the kit: the row of every menu (`controls::MENU_ROW`, which with the gap the kit puts between
+/// rows is the pitch of all of them). A row of a menu that Cursio draws is at least this high, so that a line is a line whatever is said
+/// of it, and a script or a test reads the height of a row as the number of lines it has.
+const MENU_ROW: f32 = crate::controls::MENU_ROW;
 /// How big the name of a value is in a menu (a model, a level, a mode), and the line it is set on where a second line stands under it.
 const MENU_WORDS: f32 = 12.5;
 const MENU_WORDS_LINE: f32 = 18.0;
