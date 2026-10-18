@@ -646,7 +646,7 @@ impl Workspace {
             .text_size(px(11.5))
             // The project and the counts are quiet beside the picture and the words, which are the card's state and take its ink.
             .text_color(theme.text_faint)
-            .child(glyph(foot_glyph(column, face.asks, face.failed, face.family), controls::ICON_SMALL + 2.0, ink))
+            .child(glyph(foot_glyph(column, face.asks, face.failed, face.family), controls::ICON_SMALL, ink))
             .child(div().min_w_0().truncate().text_color(ink).child(SharedString::from(face.foot.clone())))
             .child(div().flex_1())
             .children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))

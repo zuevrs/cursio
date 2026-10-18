@@ -173,7 +173,7 @@ pub(super) fn suggestion_chip(
             .cursor_pointer()
             .hover_tone(&theme, Tone::Raised)
             .on_click(dismiss)
-            .child(glyph(assets::CLOSE, 10.0, theme.text_faint)),
+            .child(glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.text_faint)),
         {
             let name = name.clone();
             move || format!("{name}-dismiss")
@@ -756,7 +756,7 @@ pub(super) fn choice_item(
             let stem = stem.clone();
             move || format!("{stem}-title")
         });
-        let brain = named(div().flex_none().size(px(BRAIN_SIZE)).child(glyph(BRAIN, BRAIN_SIZE, theme.text_faint)), {
+        let brain = named(div().flex_none().size(px(BRAIN_SIZE)).child(glyph(BRAIN, crate::controls::ICON_SMALL, theme.text_faint)), {
             let stem = stem.clone();
             move || format!("{stem}-brain")
         });
@@ -1512,7 +1512,7 @@ pub(super) const REVERT_FILES_SHOWN: usize = 5;
 /// The small round button that opens a menu: three dots, no outline, a tone under it while the pointer is on it.
 pub(super) fn more_button(id: (&'static str, usize), theme: Theme, cx: &App) -> Button {
     let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(theme.text_faint).hover(theme.pill_hover).active(theme.pill_active);
-    Button::new(id).custom(look).compact().with_size(Size::XSmall).h(px(PILL)).w(px(PILL)).px(px(0.0)).rounded(px(PILL / 2.0)).tab_stop(false).child(glyph(assets::MORE, 14.0, theme.text_faint))
+    Button::new(id).custom(look).compact().with_size(Size::XSmall).h(px(PILL)).w(px(PILL)).px(px(0.0)).rounded(px(PILL / 2.0)).tab_stop(false).child(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint))
 }
 
 /// The one thing that a message that waits offers: to be said now. The agent is asked to stop what it is doing, and this goes first;
@@ -1693,7 +1693,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
                 Some(kind) => cursor::file_badge(kind, theme, card).into_any_element(),
                 None => {
                     let icon = if highlight::Lang::from_path(std::path::Path::new(&file.path)).is_some() { assets::FILE_CODE } else { assets::FILE };
-                    glyph(icon, 13.0, dim).into_any_element()
+                    glyph(icon, crate::controls::ICON_SMALL, dim).into_any_element()
                 }
             };
             let toggle = view.clone();
@@ -1765,7 +1765,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
                     let key = key.clone();
                     toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
                 })
-                .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::MORE, 13.0, theme.text_faint)))
+                .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint)))
                 .child(div().flex_1().min_w_0().truncate().child(SharedString::from(turn::show_more_words(more))));
             named(line, move || format!("chat-edits-more-{ix}")).into_any_element()
         });
@@ -1801,7 +1801,7 @@ pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lin
     let media = if image {
         AttachmentMedia::new().src(PathBuf::from(path))
     } else {
-        AttachmentMedia::new().child(glyph(assets::FILE, 14.0, theme.text_dim))
+        AttachmentMedia::new().child(glyph(assets::FILE, crate::controls::ICON, theme.text_dim))
     };
     let kind = if extension.is_empty() { "File".to_string() } else { extension.to_ascii_uppercase() };
     // A picture shows itself where it is rested on (see `with_preview`), instead of saying where it is.
@@ -1811,7 +1811,7 @@ pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lin
 /// What an `@` mention read for the message (the changes, the terminal, a folder, a page, a symbol), as a card like a file's: the
 /// picture of its kind, its name, and what it weighs. It is the file that was written for it that goes along.
 pub(super) fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
-    let media = AttachmentMedia::new().child(glyph(pill.kind.icon(), 14.0, theme.text_dim));
+    let media = AttachmentMedia::new().child(glyph(pill.kind.icon(), crate::controls::ICON, theme.text_dim));
     attachment_card(pill.label.clone(), format!("{} \u{b7} {path}", pill.kind.title()), media, pill.kind.title().to_string(), size, lines, id, theme)
 }
 

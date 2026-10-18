@@ -758,7 +758,7 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                 .when(active, |this| this.selected_tone(&theme, Tone::Ground))
                 .child(glyph(
                     if remote { assets::SERVER } else { assets::LAPTOP },
-                    14.0,
+                    crate::controls::ICON,
                     theme.text_dim,
                 ))
                 .child(

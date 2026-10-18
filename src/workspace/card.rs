@@ -747,7 +747,7 @@ fn fold_row(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
         .flex()
         .items_center()
         .gap(px(10.0))
-        .child(div().size(px(22.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::MORE, 14.0, theme.text_faint)))
+        .child(div().size(px(22.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint)))
         .child(div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(text.into()))
 }
 

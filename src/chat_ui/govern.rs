@@ -499,9 +499,9 @@ impl ChatView {
                 .on_click(move |_: &ClickEvent, _, cx| {
                     view.update(cx, |this, cx| this.reset_allowed(cx)).ok();
                 })
-                .child(glyph(assets::ZAP, 11.0, dim))
+                .child(glyph(assets::ZAP, crate::controls::ICON_SMALL, dim))
                 .child(SharedString::from(format!("Allowing {}", self.session_allowed_tools.len())))
-                .child(glyph(assets::CLOSE, 10.0, theme.text_faint)),
+                .child(glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.text_faint)),
             || "chat-footer-allow-reset".to_string(),
         )
         .into_any_element())
@@ -553,7 +553,7 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
                 .bg(tone.opacity(CARD_TINT))
                 .border_1()
                 .border_color(theme.card_border)
-                .child(glyph(assets::ALERT, 14.0, legible(tone, theme)))
+                .child(glyph(assets::ALERT, crate::controls::ICON, legible(tone, theme)))
                 .child(
                     div()
                         .flex_1()

@@ -180,7 +180,7 @@ const SWITCH_INSET: f32 = 2.0;
 const OTHER_MENU_MAX: f32 = 320.0;
 /// The brain that follows the name of a model that thinks (one of the pictures a mark can have, as the shield is), and how big it is.
 const BRAIN: &str = "cursio/mark-brain.svg";
-const BRAIN_SIZE: f32 = 13.0;
+const BRAIN_SIZE: f32 = crate::controls::ICON_SMALL;
 /// The height of the bar of the find (Command-F) that is set over the conversation.
 const FIND_BAR: f32 = 34.0;
 /// The shield that says how freely the agent acts (one of the pictures a mark can have).

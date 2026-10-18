@@ -351,14 +351,14 @@ impl Workspace {
             .items_center()
             .justify_center()
             .tooltip(widgets::tip_for_icon("Manager", None, theme))
-            .child(glyph(assets::CROWN, ROW_CROWN, theme.text_faint));
+            .child(glyph(assets::CROWN, crate::controls::ICON_SMALL, theme.text_faint));
         let crown = probe::named(crown, move || format!("session-manager-crown-{ix}"));
         probe::named(crown, || "session-manager-crown".to_string()).into_any_element()
     }
 }
 
 /// The crown of a manager's row in the Sessions panel is as big as the glyph that stands before the tile of a pane that another one began.
-const ROW_CROWN: f32 = 11.0;
+const ROW_CROWN: f32 = crate::controls::ICON_SMALL;
 
 #[cfg(test)]
 mod tests {

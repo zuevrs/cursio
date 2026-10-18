@@ -46,7 +46,7 @@ impl Workspace {
             .gap(px(4.0))
             .text_size(px(10.5))
             .text_color(ink)
-            .child(glyph(assets::CROWN, 10.0, ink))
+            .child(glyph(assets::CROWN, crate::controls::ICON_SMALL, ink))
             .child(div().min_w_0().truncate().child(SharedString::from(feed.count.words())));
         let more = feed.lines.len().saturating_sub(SHOWN);
         let section = div()

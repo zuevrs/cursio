@@ -3081,7 +3081,7 @@ impl Render for Palette {
                             .child(
                                 svg()
                                     .path(assets::SEARCH)
-                                    .size(px(controls::LG))
+                                    .size(px(controls::ICON))
                                     .flex_none()
                                     .text_color(theme.text_faint),
                             )

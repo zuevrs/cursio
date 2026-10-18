@@ -280,7 +280,7 @@ impl ChatView {
                 }
                 cx.stop_propagation();
             }))
-            .child(glyph(assets::SEARCH, 14.0, theme.text_faint))
+            .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))
             .child(named(div().flex_1().min_w_0().child(self.find_field.clone()), || "chat-find-input".to_string()))
             .child(named(count, || "chat-find-count".to_string()))
             .child(button(

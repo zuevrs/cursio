@@ -1063,7 +1063,7 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
         .rounded(px(design::R_SMALL))
         .text_size(px(ROW))
         .text_color(dim)
-        .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::THINK, 14.0, dim)))
+        .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::THINK, crate::controls::ICON_SMALL, dim)))
         .child(div().min_w_0().truncate().child(label))
         .when(more, |this| {
             this.cursor_pointer()
@@ -1220,8 +1220,8 @@ pub(super) fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: 
     let took = view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
     // The picture of its kind, at work as well (what says that it is at work is its verb, see `rich::verb_el`).
     let mark: AnyElement = match tool.state {
-        ToolState::Running | ToolState::Done => glyph(kind_icon(&tool.kind), 14.0, dim).into_any_element(),
-        ToolState::Failed => glyph(assets::CLOSE, 14.0, theme.danger).into_any_element(),
+        ToolState::Running | ToolState::Done => glyph(kind_icon(&tool.kind), crate::controls::ICON_SMALL, dim).into_any_element(),
+        ToolState::Failed => glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.danger).into_any_element(),
         ToolState::Stopped => glyph(assets::STOP, 12.0, dim).into_any_element(),
     };
     let time = rich::time_words(tool.state, took.map(|took| took.how_long()));

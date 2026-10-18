@@ -88,8 +88,8 @@ pub struct RoundButton {
 pub fn round_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme, size: f32) -> RoundButton {
     let button = Button::new(id)
         .icon(Icon::empty().path(icon))
-        // The library draws the picture at three quarters of the size it is given: this makes it half of the button.
-        .with_size(Size::Size(px(size * 2.0 / 3.0)))
+        // The library draws the picture at three quarters of the size it is given: this makes it one of the three sizes of a picture.
+        .with_size(Size::Size(px(crate::controls::round_picture(size) * 4.0 / 3.0)))
         .rounded(px(size / 2.0))
         .size(px(size))
         .p_0()
@@ -1200,8 +1200,7 @@ pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, rin
                 .text_color(on)
                 .child(SharedString::from(letters))
                 .into_any_element(),
-            Face::Glyph(path) => crate::workspace::glyph(path, size * 0.56, on).into_any_element(),
-            Face::Logo(path) => crate::workspace::glyph(path, size * 0.6, on).into_any_element(),
+            Face::Glyph(path) | Face::Logo(path) => crate::workspace::glyph(path, crate::controls::in_tile(size), on).into_any_element(),
         })
         .children(ring.map(|colour| status_dot(size, colour)))
 }
@@ -1242,9 +1241,7 @@ fn disc_as(look: AgentIcons, size: f32, rgb: u32, face: Face, ring: Option<gpui_
                 .text_color(on)
                 .child(SharedString::from(letters))
                 .into_any_element(),
-            Face::Glyph(path) => crate::workspace::glyph(path, size * 0.56, on).into_any_element(),
-            // A logo fills more of its square than a picture does.
-            Face::Logo(path) => crate::workspace::glyph(path, size * 0.6, on).into_any_element(),
+            Face::Glyph(path) | Face::Logo(path) => crate::workspace::glyph(path, crate::controls::in_tile(size), on).into_any_element(),
         })
         .children(ring.map(|colour| status_dot(size, colour)))
 }

@@ -552,7 +552,7 @@ impl QuickEntryView {
             .rounded_full()
             .bg(rest)
             .when(lit, |this| this.cursor_pointer().hover(move |style| style.bg(fills.hover)))
-            .child(glyph(assets::SEND, 14.0, ink))
+            .child(glyph(assets::SEND, crate::controls::ICON, ink))
             .on_click(cx.listener(|this, _, _, cx| this.send(false, cx)));
         probe::named(button, || "quick-entry-send".to_string()).into_any_element()
     }
@@ -617,7 +617,7 @@ impl QuickEntryView {
         let lead = if chip.picture {
             img(chip.path.clone()).flex_none().size(px(18.0)).rounded(px(4.0)).object_fit(ObjectFit::Cover).into_any_element()
         } else {
-            glyph(assets::FILE, 14.0, theme.text_dim).into_any_element()
+            glyph(assets::FILE, crate::controls::ICON, theme.text_dim).into_any_element()
         };
         let cross = probe::named(
             div()
@@ -630,7 +630,7 @@ impl QuickEntryView {
                 .rounded_full()
                 .cursor_pointer()
                 .hover_tone(&theme, Tone::Floating)
-                .child(glyph(assets::CLOSE, 10.0, theme.text_dim))
+                .child(glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.text_dim))
                 .on_click(cx.listener(move |this, _, _, cx| this.remove_chip(ix, cx))),
             move || format!("quick-entry-chip-remove-{}", ix + 1),
         );
@@ -707,7 +707,7 @@ impl QuickEntryView {
                         .child(aside.unwrap_or_default()),
                 );
                 if current {
-                    line = line.child(glyph(assets::CHECK, 14.0, theme.text_dim));
+                    line = line.child(glyph(assets::CHECK, crate::controls::ICON, theme.text_dim));
                 }
                 let pick = row.clone();
                 let line = line.on_click(cx.listener(move |this, _, window, cx| this.pick(pick.clone(), window, cx)));
@@ -738,7 +738,7 @@ fn quiet_tile(path: &'static str, size: f32, theme: Theme) -> AnyElement {
         .justify_center()
         .rounded(px(if size <= 24.0 { design::R_SMALL } else { design::R_CONTROL }))
         .bg(widgets::quiet_tile(theme))
-        .child(glyph(path, size * 0.58, theme.text_dim))
+        .child(glyph(path, crate::controls::in_tile(size), theme.text_dim))
         .into_any_element()
 }
 

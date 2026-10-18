@@ -73,8 +73,8 @@ pub(super) fn row(tool: &Tool, (ix, root, depth): (usize, usize, usize), theme: 
 fn mark(look: &Look) -> AnyElement {
     let (theme, dim) = (look.theme, dim(look.theme));
     match look.state {
-        ToolState::Running | ToolState::Done => glyph(kind_icon(&look.tool.kind), 14.0, dim).into_any_element(),
-        ToolState::Failed => glyph(assets::CLOSE, 14.0, theme.danger).into_any_element(),
+        ToolState::Running | ToolState::Done => glyph(kind_icon(&look.tool.kind), crate::controls::ICON_SMALL, dim).into_any_element(),
+        ToolState::Failed => glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.danger).into_any_element(),
         ToolState::Stopped => glyph(assets::STOP, 12.0, dim).into_any_element(),
     }
 }
@@ -1051,7 +1051,7 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .children(steps.iter().map(|step| {
             let (mark, color): (AnyElement, _) = match step.status {
                 StepStatus::Done => (glyph(assets::CHECK, 12.0, theme.ok).into_any_element(), dim),
-                StepStatus::Doing if widgets::moves() => (widgets::spinner(10.0, theme.working(), "plan-doing"), theme.text),
+                StepStatus::Doing if widgets::moves() => (widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "plan-doing"), theme.text),
                 StepStatus::Doing => (widgets::dot(theme.working(), 7.0).into_any_element(), theme.text),
                 StepStatus::Pending => (div().size(px(7.0)).rounded_full().border_1().border_color(theme.text_faint).into_any_element(), dim),
             };
@@ -1392,7 +1392,7 @@ pub(super) fn subagents_roster(
                 let is_running = !sub.status.is_over();
                 let status_dot: AnyElement = match sub.status {
                     AgentStatus::Pending | AgentStatus::Running => widgets::dot(theme.working(), 6.0).into_any_element(),
-                    AgentStatus::Completed => glyph(assets::CHECK, 11.0, theme.ok).into_any_element(),
+                    AgentStatus::Completed => glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.ok).into_any_element(),
                     AgentStatus::Failed => widgets::dot(theme.danger, 6.0).into_any_element(),
                     AgentStatus::Aborted => widgets::dot(theme.text_faint, 6.0).into_any_element(),
                 };

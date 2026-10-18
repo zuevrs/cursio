@@ -5,7 +5,7 @@
 //! the frame is spaced by another number; the one exception is `HAIR`, the 2 points a raised choice is inset in its track.
 //! Corners are 6 for what is small (`RADIUS`: an icon button, a chip, a key), 10 for what is clicked or typed in or lit in a
 //! list (`RADIUS_CARD`: a button, a row, a field, a menu), 14 for a panel or the sheet that comes down over the window
-//! (`RADIUS_SHEET`, `RADIUS_BIG`), and full for a pill. An icon button is 24 points with its picture 14; a control in a form is
+//! (`RADIUS_SHEET`, `RADIUS_BIG`), and full for a pill. An icon button is 24 points with its picture 16; a control in a form is
 //! 28; a row of a list is 32 and a row of a menu is 32 from the next (`MENU_PITCH`).
 //!
 //! The states. One fill for what is pointed at (`hover_fill`), one for what is pressed (`pressed_fill`), one for what is picked
@@ -58,16 +58,32 @@ pub const ICON_BUTTON: f32 = 24.0;
 /// The least that a control is hit in, each way, in points: a thumb or a trackpad finds a box of this size, and no smaller one (`hit_box`).
 /// What is drawn may be smaller than that; what the pointer finds may not.
 pub const HIT: f32 = ICON_BUTTON;
-/// The pictures are one family in one weight (`assets.rs`: Lucide, stroke 2, round ends) on a grid of three sizes: 14 in a chip,
-/// a button or a field (this), 16 over a title, in a row or in a tab (`ICON_LARGE`), 10 for a mark that sits inside something
-/// else (`ICON_SMALL`: the chevron of a chip, the badge of a computer); the rail's own are 20. A new size is a new constant here,
-/// not a literal at the place.
-pub const ICON: f32 = 14.0;
-/// The other size of a picture that stands alone: in a page of its own, over a title.
-pub const ICON_LARGE: f32 = 16.0;
-/// The small one, for a button that sits inside something else (the close of a tab, the clear of a field), and its picture.
+/// The pictures are one family in one weight (`assets.rs`: Lucide, stroke 2, round ends on a grid of 24) and come in THREE sizes, so
+/// the line weighs one of three things however a picture is used (1.0, 1.33 and 1.67 points): 12 beside words (`ICON_SMALL`: a
+/// chevron, a tick, the close of a chip, the picture of a chip or of a tool's line), 16 for the picture of a row, of a field and of a
+/// button of a head or a bar (this), and 20 for a picture that stands alone over its words (`ICON_LARGE`: an empty page) and for the
+/// rail (`in_tile`). A new size is a decision of the design, made here and nowhere else: `look_rules` fails on a size written at a
+/// place that is not one of these three.
+pub const ICON: f32 = 16.0;
+/// The third size: a picture that stands alone, in a page of its own, over its words.
+pub const ICON_LARGE: f32 = 20.0;
+/// The small one, for a button that sits inside something else (the close of a tab, the clear of a field); its picture is `ICON_SMALL`.
 pub const ICON_BUTTON_SMALL: f32 = 16.0;
-pub const ICON_SMALL: f32 = 10.0;
+pub const ICON_SMALL: f32 = 12.0;
+
+/// How big the picture is that is drawn on a coloured tile `tile` points across (the glyph of an agent on its tile): a little over half
+/// of it, put on the nearest of the three sizes so that a tile does not make a fourth. A tile of 20 has 12, of 28 has 16, of 36 has 20.
+pub fn in_tile(tile: f32) -> f32 {
+    let wanted = tile * 0.56;
+    [ICON_SMALL, ICON, ICON_LARGE].into_iter().min_by(|a, b| (a - wanted).abs().total_cmp(&(b - wanted).abs())).unwrap_or(ICON)
+}
+
+/// What a round button of this width puts on it, and what the library is told so that it draws exactly that: it draws the picture at
+/// three quarters of the size it is given, so the size to give is a third more than the picture. A button up to 22 points wide takes
+/// a small picture, a wider one the picture of a button.
+pub fn round_picture(button: f32) -> f32 {
+    if button <= 22.0 { ICON_SMALL } else { ICON }
+}
 /// How tall a control in a form is: a choice of a few, a stepper, a button, a field.
 pub const CONTROL: f32 = 28.0;
 /// How tall a row of the palette is. It is the lower of what a 24 point tile and a line of words fit in with a point of air above and
@@ -348,7 +364,7 @@ fn face(pad: f32, radius: f32) -> Div {
 
 // ---- the icon button ---------------------------------------------------------------------------------------------------
 
-/// A button with a picture on it: 24 points, the picture 14, a fill when it is pointed at, a stronger one when it is pressed
+/// A button with a picture on it: 24 points, the picture 16, a fill when it is pointed at, a stronger one when it is pressed
 /// and the picked look while what it opens is open. It is not reached with the Tab key: Tab belongs to the terminal. What it
 /// does is for the caller to add (`on_click`), and so is what it says when it is rested on (`tooltip`).
 #[derive(IntoElement)]
@@ -406,7 +422,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
     }
 }
 
-/// The small icon button: drawn 16 points, the picture 10, the corners of a key cap, and found in `HIT` points: its box is the icon
+/// The small icon button: drawn 16 points, the picture 12, the corners of a key cap, and found in `HIT` points: its box is the icon
 /// button's and its margins take the extra back, so that it takes the room of 16 and its neighbours stay where they were, while the
 /// fills of its states are painted on a face of 16 (`lit_face`). For what sits inside something else.
 pub fn small_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -> IconButton {
@@ -438,7 +454,7 @@ impl IconButton {
         self
     }
 
-    /// A picture of another size than the usual 14 (a button that is not of the bar's size).
+    /// A picture of another size than the usual 16 (a button that is not of the bar's size).
     pub fn icon_size(mut self, size: f32) -> Self {
         self.size = size;
         self
@@ -730,7 +746,7 @@ impl RenderOnce for Chip {
         let el = lit_on(self.el, self.id, self.selected, RADIUS, self.on, &theme, window, cx);
         el.when_some(gate, pressed_gate)
             .when(self.selected, |el| el.selected_tone(&theme, self.on))
-            .children(self.icon.map(|icon| glyph(icon, ICON, colour)))
+            .children(self.icon.map(|icon| glyph(icon, ICON_SMALL, colour)))
             .child(
                 div()
                     .min_w_0()
@@ -1124,12 +1140,12 @@ mod tests {
     }
 
     #[test]
-    fn a_button_is_24_points_with_a_picture_of_14_that_sits_on_the_grid() {
-        assert_eq!((ICON_BUTTON, ICON), (24.0, 14.0));
-        assert_eq!((ICON_BUTTON - ICON) / 2.0, 5.0);
+    fn a_button_is_24_points_with_a_picture_of_16_that_sits_on_the_grid() {
+        assert_eq!((ICON_BUTTON, ICON), (24.0, 16.0));
+        assert_eq!((ICON_BUTTON - ICON) / 2.0, 4.0);
         // The small one sits on the grid too, and is smaller than the one it is inside of.
-        assert_eq!((ICON_BUTTON_SMALL, ICON_SMALL), (16.0, 10.0));
-        assert_eq!((ICON_BUTTON_SMALL - ICON_SMALL) / 2.0, 3.0);
+        assert_eq!((ICON_BUTTON_SMALL, ICON_SMALL), (16.0, 12.0));
+        assert_eq!((ICON_BUTTON_SMALL - ICON_SMALL) / 2.0, 2.0);
         const { assert!(ICON_BUTTON_SMALL < ICON_BUTTON) };
         // A button in the bar sits four points in from the top and bottom of a tab (a tab is a pill of 32), and a form's control is
         // a button and its track.
@@ -1811,8 +1827,8 @@ mod state_block_tests {
     }
 
     #[test]
-    fn the_pictures_are_the_two_sizes_and_the_button_of_a_failure_says_what_it_does() {
-        assert_eq!((ICON, ICON_LARGE), (14.0, 16.0));
+    fn the_pictures_are_the_three_sizes_and_the_button_of_a_failure_says_what_it_does() {
+        assert_eq!((ICON_SMALL, ICON, ICON_LARGE), (12.0, 16.0, 20.0));
         assert_eq!(RETRY, "Try again");
     }
 
