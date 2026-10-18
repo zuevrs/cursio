@@ -133,6 +133,15 @@ impl ChatView {
                 names(kin.pane).iter().for_each(|name| forget_named(name));
             }
         }
+        // A chip that a row no longer has (Stop of a pane that is no longer at work, the place to answer of a pane that no longer asks) is
+        // forgotten at once: a script's `ctl` clicks the middle of a control's last drawn box, and that box would be where nothing is.
+        for kin in bar.kids.iter().filter(|kin| open && !matches!(kin.look, Look::Working | Look::Waiting)) {
+            forget_named(&format!("chat-family-stop-{}", kin.pane));
+        }
+        for kin in bar.kids.iter().filter(|kin| open && kin.look != Look::Waiting) {
+            forget_named(&format!("chat-family-answer-{}", kin.pane));
+            forget_named(&format!("chat-family-field-{}", kin.pane));
+        }
         let view = cx.entity().downgrade();
         let rows = open.then(|| {
             let answers: Vec<(u32, Entity<Field>, bool)> = self
