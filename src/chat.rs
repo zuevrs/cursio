@@ -441,6 +441,12 @@ pub enum Event {
     Rewindable {
         can: bool,
     },
+    /// Waiting messages that were dropped when the user stopped the turn, in the order they were sent, so the window can
+    /// return their words to the composer.
+    QueueDropped {
+        #[serde(default)]
+        texts: Vec<String>,
+    },
 }
 
 /// A goal that the agent works towards across turns (`omp --mode rpc`: `goal` command, `goal_updated`, `get_state.goal`).
@@ -964,6 +970,8 @@ pub struct ChatLog {
     pub put_notes: Vec<String>,
     /// The session title reported by the agent (`Event::Titled`), kept distinct from the agent's product identity (`who`).
     pub title: Option<String>,
+    /// Waiting messages dropped by Stop (`(seq, texts)` from `Event::QueueDropped`) to be returned to the composer.
+    pub dropped_queue: Option<(u64, Vec<String>)>,
 }
 
 impl ChatLog {
@@ -1059,6 +1067,7 @@ impl ChatLog {
                 self.items.push(Item::User { text, queued: true, files });
             }
             Event::User { text, queued: false, files } => {
+                self.dropped_queue = None;
                 let text = crate::chat_restart::displayed_user_text(&text).to_string();
                 self.add(Item::User { text, queued: false, files });
             }
@@ -1224,6 +1233,16 @@ impl ChatLog {
             Event::Loading { total } => self.loading_total = (total > 0).then_some(total),
             Event::Titled { title } => self.title = title,
             Event::OpenUrl { url } => self.open_url = Some((self.told, url)),
+            Event::QueueDropped { texts } => {
+                let texts: Vec<String> = texts
+                    .into_iter()
+                    .map(|t| crate::chat_restart::displayed_user_text(&t).to_string())
+                    .filter(|t| !t.is_empty())
+                    .collect();
+                if !texts.is_empty() {
+                    self.dropped_queue = Some((self.told, texts));
+                }
+            }
         }
     }
 

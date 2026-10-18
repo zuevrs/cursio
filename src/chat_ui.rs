@@ -765,6 +765,7 @@ pub struct ChatView {
     glide: glide::State,
     /// The room under the end of the list while a turn is at work (see `rest`).
     rest: rest::State,
+    dropped_queue_seq: u64,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1121,8 +1122,8 @@ impl ChatView {
             plugin_actions: Vec::new(),
             glide: glide::State::default(),
             rest: rest::State::default(),
+            dropped_queue_seq: 0,
         };
-        view.address(window, cx);
         if let Some(log) = view.terminal.read(cx).chat() {
             let texts: Vec<String> = log
                 .items
@@ -1137,14 +1138,15 @@ impl ChatView {
             }
         }
         view.draft_restore(window, cx);
+        view.address(window, cx);
         view
     }
 
     /// What the empty field says: whom it is that is written to. A question that can be answered in words has a field of its own in its
     /// card (see `ask_dock`): the field here is for what the user says to the agent, whatever is asked.
     fn address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (has_commands, prefill) = match self.terminal.read(cx).chat() {
-            Some(log) => (!log.commands.is_empty(), log.editor_prefill.clone()),
+        let (has_commands, prefill, dropped) = match self.terminal.read(cx).chat() {
+            Some(log) => (!log.commands.is_empty(), log.editor_prefill.clone(), log.dropped_queue.clone()),
             None => Default::default(),
         };
         if let Some((seq, text)) = prefill
@@ -1153,6 +1155,25 @@ impl ChatView {
             self.prefill_seq = seq;
             self.empty = text.trim().is_empty();
             self.composer.update(cx, |input, cx| input.set_value(text, window, cx));
+        }
+        if let Some((seq, texts)) = dropped
+            && seq > self.dropped_queue_seq
+        {
+            self.dropped_queue_seq = seq;
+            let mut draft = self.composer.read(cx).value().to_string();
+            for text in &texts {
+                if !text.is_empty() {
+                    let more = added(&draft, text);
+                    draft.push_str(&more);
+                }
+            }
+            self.composer.update(cx, |input, cx| {
+                input.set_value(draft.clone(), window, cx);
+                input.set_cursor_position(end_of(&draft), window, cx);
+            });
+            self.empty = draft.trim().is_empty();
+            self.draft_edited = true;
+            self.draft_save_now(cx);
         }
         // What can be asked for while writing is said where it is written, as long as the field is empty.
         let placeholder = hint_words(has_commands, self.local);
