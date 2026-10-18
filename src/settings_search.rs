@@ -283,8 +283,9 @@ mod tests {
         }
         // The first letter is never the wrong one: it is the letter that a person looks at first.
         assert_eq!(order("xerminal", &entries), Vec::<usize>::new(), "a first letter wrong");
-        assert_eq!(order("erminal", &entries), Vec::<usize>::new(), "a first letter missing");
         assert_eq!(order("etrminal", &entries), Vec::<usize>::new(), "a first letter swapped");
+        // A first letter missing is no typo: the rest is inside the word, and what is inside a word is found as it always was.
+        assert_eq!(order("erminal", &entries), [1]);
         // A typo does not outrank a word that is right.
         let both = [entry("Terminl"), entry("Terminal")];
         assert_eq!(order("terminal", &both), [1, 0]);
