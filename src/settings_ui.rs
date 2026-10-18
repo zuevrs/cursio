@@ -290,6 +290,9 @@ enum Item {
     Advanced(Advanced),
     /// The rows after this are a card of their own, with no word over it: a thing that is on its own (an action, not a setting).
     Break,
+    /// A row that points to a setting on another page, in the place the setting was (`SettingsView::pointer`). It is laid out as a row
+    /// and not looked through by a search: the setting is found where it is.
+    Pointer(Row),
 }
 
 struct Row {
@@ -326,7 +329,7 @@ fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'sta
             }
             Item::Block { label, words, .. } => into.push((*label, String::new(), *words, group)),
             Item::Advanced(inner) => searchable(&inner.items, Some(inner.id), into),
-            Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break => {}
+            Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break | Item::Pointer(_) => {}
         }
     }
 }
@@ -1237,21 +1240,21 @@ impl SettingsView {
         }
     }
 
-    /// What another shortcut that is set already is, when it is this one.
+    /// What another shortcut that is set already is, when it is this one: by the name its row has.
     fn used_by(&self, which: Shortcut, spec: &str) -> Option<&'static str> {
         let asked = hotkey::parse(spec).ok()?;
         let config = &self.config;
         [
-            (Shortcut::Window, "Show Cursio", config.hotkey.enabled, &config.hotkey.key),
-            (Shortcut::Dictation, "Dictation", config.voice.enabled, &config.voice.key),
-            (Shortcut::Agents, "Answering agents", !config.rail.key.trim().is_empty(), &config.rail.key),
-            (Shortcut::Region, "Pointing at the screen", config.region.enabled, &config.region.key),
-            (Shortcut::NextWaiting, "Next agent that waits", !config.next_waiting.trim().is_empty(), &config.next_waiting),
-            (Shortcut::QuickEntry, "Quick Entry", !config.quick_entry.key.trim().is_empty(), &config.quick_entry.key),
+            (Shortcut::Window, config.hotkey.enabled, &config.hotkey.key),
+            (Shortcut::Dictation, config.voice.enabled, &config.voice.key),
+            (Shortcut::Agents, !config.rail.key.trim().is_empty(), &config.rail.key),
+            (Shortcut::Region, config.region.enabled, &config.region.key),
+            (Shortcut::NextWaiting, !config.next_waiting.trim().is_empty(), &config.next_waiting),
+            (Shortcut::QuickEntry, !config.quick_entry.key.trim().is_empty(), &config.quick_entry.key),
         ]
         .into_iter()
-        .find(|(other, _, on, key)| *other != which && *on && hotkey::parse(key).ok() == Some(asked))
-        .map(|(_, name, ..)| name)
+        .find(|(other, on, key)| *other != which && *on && hotkey::parse(key).ok() == Some(asked))
+        .map(|(other, ..)| shortcut_name(other))
     }
 
     /// A key was pressed while a shortcut is being recorded.
@@ -2079,6 +2082,7 @@ impl SettingsView {
                     let lit = self.lit_at(row.title, lit_in);
                     self.row_line(row, lit).into_any_element()
                 }
+                Item::Pointer(row) => self.row_line(row, false).into_any_element(),
                 // A form or a list inside a group has the room of a row over it and under it. Its wells and its words are laid
                 // out as the rows' are: a well's edge is where a lit row's is, and the words in it are where a row's words are.
                 Item::Block { label, body, .. } => {
@@ -2112,7 +2116,7 @@ impl SettingsView {
         loop {
             let next = items.next();
             // A group is closed by whatever is not a row: it is laid out when it is known to be whole.
-            if !matches!(next, Some(Item::Row(_))) && !rows.is_empty() {
+            if !matches!(next, Some(Item::Row(_) | Item::Pointer(_))) && !rows.is_empty() {
                 let at = laid.len();
                 let card = controls::settings_group().mt(px(room_over(last, Laid::Card)));
                 laid.push(self.fill_card(card, std::mem::take(&mut rows), at).into_any_element());
@@ -2120,7 +2124,7 @@ impl SettingsView {
             }
             let Some(item) = next else { break };
             match item {
-                Item::Row(_) => rows.push(item),
+                Item::Row(_) | Item::Pointer(_) => rows.push(item),
                 // The card that was being filled is closed already, and the next row opens one.
                 Item::Break => {}
                 Item::Heading(title) => {
@@ -2593,14 +2597,40 @@ impl SettingsView {
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.record(which, window, cx))),
                 move || format!("shortcut-{id}"),
             ))
-            .when(on && !recording && which != Shortcut::Dictation, |row| {
-                row.child(named(
+            .child(if on && !recording && which != Shortcut::Dictation {
+                named(
                     controls::icon_button(("shortcut-off", id), assets::CLOSE, theme).on_click(cx.listener(
                         move |this, _: &ClickEvent, _, cx| this.pick(Pick::Shortcut(which, None), cx),
                     )),
                     move || format!("shortcut-off-{id}"),
-                ))
+                )
+                .into_any_element()
+            } else {
+                // The room of the button is kept where there is none, so that every key well ends at one edge.
+                div().w(px(controls::ICON_BUTTON)).h(px(controls::ICON_BUTTON)).flex_none().into_any_element()
             })
+    }
+
+    /// A line that says a setting is set on another page, and takes you there: the title the setting has, where it is, and a
+    /// quiet button. A search does not list it: the setting is found where it is.
+    fn pointer(
+        &self,
+        title: &'static str,
+        about: &'static str,
+        id: &'static str,
+        label: &'static str,
+        page: Page,
+        cx: &mut Context<Self>,
+    ) -> Item {
+        let link = named(
+            widgets::button(id, label, Kind::Quiet, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.go(page, window, cx);
+                window.focus(&this.focus, cx);
+            })),
+            move || id.to_string(),
+        );
+        let Item::Row(row) = self.row(title, about, "", link) else { unreachable!("a row is a row") };
+        Item::Pointer(row)
     }
 
     /// The row about what macOS lets Cursio listen to, when it does not yet:
@@ -2906,7 +2936,7 @@ impl SettingsView {
     /// The rows of pointing at the screen: the key, and talking after it.
     fn region_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = vec![self.row_told(
-            "Point at the screen",
+            shortcut_name(Shortcut::Region),
             self.shortcut_detail(Shortcut::Region, "Draw a frame; the picture goes to the agent"),
             "hotkey global region screenshot picture capture frame",
             self.shortcut(Shortcut::Region, cx),
@@ -2939,7 +2969,15 @@ impl SettingsView {
         );
         let theme = self.theme;
         let mut items = vec![Item::Heading("Show an agent something")];
-        items.extend(self.region_items(cx));
+        // The key for pointing at the screen, and talking after the frame, are set where the shortcuts are.
+        items.push(self.pointer(
+            shortcut_name(Shortcut::Region),
+            "Its key, and talking after the frame, are set on the Shortcuts page",
+            "link-point-at-the-screen",
+            "Open Shortcuts",
+            Page::Shortcuts,
+            cx,
+        ));
         items.push(self.row(
             "Try it now",
             "",
@@ -3018,13 +3056,13 @@ impl SettingsView {
     fn shortcut_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = vec![
             self.row_told(
-                "Show Cursio",
+                shortcut_name(Shortcut::Window),
                 self.shortcut_detail(Shortcut::Window, "From anywhere; again, to send it away"),
                 "hotkey global summon window",
                 self.shortcut(Shortcut::Window, cx),
             ),
             self.row_told(
-                "Quick Entry",
+                shortcut_name(Shortcut::QuickEntry),
                 self.shortcut_detail(Shortcut::QuickEntry, "A field over every window: words, a file or a picture to an agent"),
                 "hotkey global quick entry bar prompt field send agent",
                 self.shortcut(Shortcut::QuickEntry, cx),
@@ -3042,21 +3080,24 @@ impl SettingsView {
                 ),
             ),
             self.row_told(
-                "Answer agents",
+                shortcut_name(Shortcut::Agents),
                 self.shortcut_detail(Shortcut::Agents, "Opens the agent that waits most"),
                 "hotkey global rail inbox card waiting",
                 self.shortcut(Shortcut::Agents, cx),
             ),
         ];
         items.extend(self.region_items(cx));
-        items.push(self.row_told(
-            "Dictation key",
-            self.shortcut_detail(Shortcut::Dictation, ""),
-            "hotkey global voice talk microphone speech",
-            self.shortcut(Shortcut::Dictation, cx),
+        // The key of dictation is set where dictation is (it is one setting, on one page): here is the way to it.
+        items.push(self.pointer(
+            shortcut_name(Shortcut::Dictation),
+            "Set on the Dictation page",
+            "link-dictation-key",
+            "Open Dictation",
+            Page::Dictation,
+            cx,
         ));
         items.push(self.row_told(
-            "Next agent that waits",
+            shortcut_name(Shortcut::NextWaiting),
             self.shortcut_detail(Shortcut::NextWaiting, "Press again for the next"),
             "hotkey global rail jump next waiting agent asks finished failed longest cycle",
             self.shortcut(Shortcut::NextWaiting, cx),
@@ -3094,7 +3135,7 @@ impl SettingsView {
                 self.choices("voice-language", options, voice.language.clone(), Pick::DictationLanguage, cx)
             };
             items.push(self.row_told(
-                "Dictation key",
+                shortcut_name(Shortcut::Dictation),
                 self.shortcut_detail(Shortcut::Dictation, ""),
                 "hotkey global voice talk microphone speech",
                 self.shortcut(Shortcut::Dictation, cx),
@@ -3636,6 +3677,19 @@ impl SettingsView {
     }
 }
 
+
+/// What a shortcut is called: the title of its row, and what the message says when another shortcut has its keys. One list, so
+/// that the two never differ.
+fn shortcut_name(which: Shortcut) -> &'static str {
+    match which {
+        Shortcut::Window => "Show Cursio",
+        Shortcut::Dictation => "Dictation key",
+        Shortcut::Agents => "Answer agents",
+        Shortcut::Region => "Point at the screen",
+        Shortcut::NextWaiting => "Next agent that waits",
+        Shortcut::QuickEntry => "Quick Entry",
+    }
+}
 
 /// A number of seconds, or that it is off.
 fn seconds_shown(seconds: u64) -> String {

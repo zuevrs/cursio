@@ -1168,3 +1168,87 @@ fn the_arrows_open_the_pages_while_the_list_has_the_keyboard_and_leave_a_row_of_
     let now = Config::default().font.size;
     assert_eq!(sizes, [now + 1.0, now - 1.0]);
 }
+
+/// Every title the search can find, page by page, as the rows are built now.
+fn titles(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<(Page, &'static str)> {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let mut all = Vec::new();
+            for page in Page::ALL {
+                let items = view.items(page, window, cx);
+                let mut seen = Vec::new();
+                searchable(&items, None, &mut seen);
+                all.extend(seen.into_iter().map(|(title, ..)| (page, title)));
+            }
+            all
+        })
+    })
+    .expect("the window is open")
+}
+
+#[gpui_kit::test]
+fn the_key_of_dictation_and_pointing_at_the_screen_are_each_set_on_one_page_with_a_link_from_the_other_and_every_key_well_ends_at_one_edge(
+    cx: &mut TestAppContext,
+) {
+    let mut config = Config::default();
+    config.region.enabled = true;
+    config.voice.enabled = true;
+    let (_guard, handle, view) = settings_window(cx, Page::Shortcuts, &config);
+    let boxes = drawn(cx, handle);
+    // On Shortcuts the key for pointing at the screen and the switch for talking after the frame are set; the key of dictation
+    // is not, and a link goes to the page that has it.
+    assert!(boxes.has("shortcut-3") && boxes.has("region-talk"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("shortcut-1") && boxes.has("link-dictation-key"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    // Every well that is drawn has one width and ends at one edge, with the button that turns it off or the room it keeps.
+    let wells: Vec<Spot> = (0..6).filter_map(|id| boxes.0.get(&format!("shortcut-{id}")).copied()).collect();
+    assert!(wells.len() >= 4, "{wells:?}");
+    assert!(wells.iter().all(|well| same(well.x, wells[0].x) && same(well.right(), wells[0].right())), "{wells:?}");
+    // The link goes to the page and the key is there.
+    click(cx, handle, "link-dictation-key");
+    assert_eq!(cx.update(|cx| view.read(cx).page), Page::Dictation);
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("shortcut-1") && !boxes.has("link-dictation-key"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    // On Tools the key for pointing at the screen and its talk are not set: a link goes to Shortcuts, and the button that tries
+    // pointing out stays.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Tools, window, cx))).expect("the window is open");
+    let boxes = drawn(cx, handle);
+    assert!(!boxes.has("shortcut-3") && !boxes.has("region-talk"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("link-point-at-the-screen") && boxes.has("region-now"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    click(cx, handle, "link-point-at-the-screen");
+    assert_eq!(cx.update(|cx| view.read(cx).page), Page::Shortcuts);
+}
+
+#[gpui_kit::test]
+fn a_shortcut_has_one_title_in_its_row_and_in_the_message_that_another_has_its_keys(cx: &mut TestAppContext) {
+    let mut config = Config::default();
+    config.voice.enabled = true;
+    config.region.enabled = true;
+    let (_guard, handle, view) = settings_window(cx, Page::Shortcuts, &config);
+    let all = titles(cx, handle, &view);
+    let (hotkey, voice, rail, region, waiting, quick) =
+        (config.hotkey.key.clone(), config.voice.key.clone(), config.rail.key.clone(), config.region.key.clone(), config.next_waiting.clone(), config.quick_entry.key.clone());
+    let keys = [
+        (Shortcut::Window, hotkey),
+        (Shortcut::Dictation, voice),
+        (Shortcut::Agents, rail),
+        (Shortcut::Region, region),
+        (Shortcut::NextWaiting, waiting),
+        (Shortcut::QuickEntry, quick),
+    ];
+    for (which, _) in &keys {
+        // The title of its row is found once in the settings, and it is the one the message says.
+        let name = shortcut_name(*which);
+        assert_eq!(all.iter().filter(|(_, title)| *title == name).count(), 1, "{name} is not the title of one row: {all:?}");
+    }
+    // Another shortcut that is asked for the keys of one that is on is told by that name.
+    cx.update(|cx| {
+        let view = view.read(cx);
+        for (which, spec) in &keys {
+            if spec.trim().is_empty() || hotkey::parse(spec).is_err() {
+                continue;
+            }
+            let other = keys.iter().map(|(other, _)| *other).find(|other| other != which).expect("another shortcut");
+            assert_eq!(view.used_by(other, spec), Some(shortcut_name(*which)), "{which:?}");
+        }
+    });
+}
