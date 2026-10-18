@@ -1025,6 +1025,7 @@ impl SettingsView {
             + &self.describe_browser()
             + &self.catalogue_describe(cx)
             + &self.teach_describe()
+            + &self.editor_describe()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -2589,14 +2590,15 @@ impl SettingsView {
             Page::Appearance => self.appearance_items(cx),
             Page::Terminal => self.terminal_items(window, cx),
             // The editor is below the folders: what a script clicks among them has not moved.
-            Page::Projects => vec![
-                Item::Block {
+            Page::Projects => {
+                let mut items = vec![Item::Block {
                     label: "Project folders",
                     words: "projects folders roots where code repos repositories git look find known directory list palette",
                     body: self.roots_block(window, cx).into_any_element(),
-                },
-                self.editor_item(cx),
-            ],
+                }];
+                items.extend(self.editor_items(cx));
+                items
+            }
             Page::Shortcuts => self.shortcut_items(cx),
             Page::Dictation => self.dictation_items(cx),
             Page::Notifications => self.notification_items(cx),

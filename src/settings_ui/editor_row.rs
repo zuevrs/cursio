@@ -1,15 +1,42 @@
 //! The "Editor" row of the Projects page: which of Cursor, Zed and VS Code "Open in Editor" means, in the palette, in the menu of
-//! the Files panel and in the head of a file. The ones that are not installed are there, greyed, and say so.
+//! the Files panel and in the head of a file. The ones that are not installed are there, greyed, and say so; when none is
+//! installed there is nothing to pick, so the row has no control and says what to install.
 
 use super::*;
 use crate::editor::{self, Editor};
 
+/// What the Editor row says when none of the three is installed: it has nothing to pick from, so this line stands where a control
+/// would, and tells what to do.
+pub(super) const NO_EDITOR: &str = "No editor found. Install VS Code, Cursor or Zed.";
+
+/// The words that find the row, which it does not say itself.
+const EDITOR_WORDS: &str = "editor open in cursor zed vs code vscode ide folder file project ssh remote computer";
+
+/// What the row has where its control is: the three to pick from, or, with none installed, only the line that says what to do.
+#[derive(Debug, PartialEq, Eq)]
+enum Stands {
+    Pick,
+    Line(&'static str),
+}
+
+/// What the Editor row stands at, given the editors that are installed: a control that picks is only for a row that has something to pick.
+fn stands(found: &[editor::Found]) -> Stands {
+    if found.is_empty() { Stands::Line(NO_EDITOR) } else { Stands::Pick }
+}
+
 impl SettingsView {
-    /// The three, as words in a pill. The one that is lit is the one that is chosen, or, when none is named, the one that is
-    /// taken (the first that is installed); what the config names that is none of the three (an app or a program of a terminal,
-    /// as the head of a file still takes) lights none. An editor that is not installed cannot be picked.
-    pub(super) fn editor_item(&self, cx: &mut Context<Self>) -> Item {
+    /// The row, and under it, at the width of the page and not in the column of the row's words, what a project on another computer
+    /// needs. The row is the three, as words in a pill. The one that is lit is the one that is chosen, or, when none is named, the one
+    /// that is taken (the first that is installed); what the config names that is none of the three (an app or a program of a terminal,
+    /// as the head of a file still takes) lights none. An editor that is not installed cannot be picked. With none installed the row
+    /// has no control at all (`NO_EDITOR`).
+    pub(super) fn editor_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let found = editor::found();
+        if let Stands::Line(said) = stands(&found) {
+            let line = Some((SharedString::from(said), self.theme.text_dim));
+            let nothing = named(div().flex_none(), || "editor-none".to_string());
+            return vec![self.row_told("Editor", line, EDITOR_WORDS, nothing), Item::About(editor::REMOTE_LINE)];
+        }
         let installed: Vec<bool> = Editor::ALL.iter().map(|editor| found.iter().any(|have| have.editor == *editor)).collect();
         let lit = match self.config.editor.as_deref() {
             Some(word) => Editor::from_word(word),
@@ -35,6 +62,37 @@ impl SettingsView {
                 }))
                 .children(tabs),
         );
-        self.row("Editor", editor::REMOTE_LINE, "editor open in cursor zed vs code vscode ide folder file project ssh remote computer", control)
+        vec![self.row("Editor", "", EDITOR_WORDS, control), Item::About(editor::REMOTE_LINE)]
+    }
+
+    /// What the Editor row stands at, for a script: that none is installed, or which are and which is lit.
+    pub(super) fn editor_describe(&self) -> String {
+        let found = editor::found();
+        if found.is_empty() {
+            return "  editor: none found\n".to_string();
+        }
+        let names: Vec<&str> = found.iter().map(|have| have.editor.name()).collect();
+        let lit = match self.config.editor.as_deref() {
+            Some(word) => Editor::from_word(word),
+            None => found.first().map(|have| have.editor),
+        };
+        format!("  editor: found {}; lit {}\n", names.join(", "), lit.map_or("none", |editor| editor.name()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_editor_row_with_none_installed_has_no_control_and_says_what_to_install_in_one_line() {
+        assert_eq!(stands(&[]), Stands::Line("No editor found. Install VS Code, Cursor or Zed."));
+        let one = [editor::Found { editor: Editor::Zed, launcher: "/usr/local/bin/zed".into() }];
+        assert_eq!(stands(&one), Stands::Pick, "one that is installed is something to pick");
+        // The line names the three that the control would have offered, and nothing else is on it.
+        for editor in Editor::ALL {
+            assert!(NO_EDITOR.contains(editor.name()), "{NO_EDITOR} does not name {}", editor.name());
+        }
+        assert!(!NO_EDITOR.contains('\n') && !NO_EDITOR.contains("ssh"), "the ssh help is a line of its own, under the row");
     }
 }
