@@ -647,6 +647,54 @@ impl Said {
     }
 }
 
+// ---- how much is left ---------------------------------------------------------------------
+
+/// The window that is nearer to being used up: the one with the greater figure on the card, and the 5 hours when the two say the same.
+/// It is the one that stops the work first, so it is the one that "how much is left" is said of.
+pub fn tightest(said: &Said) -> Option<&Part> {
+    [said.five.as_ref(), said.week.as_ref()]
+        .into_iter()
+        .flatten()
+        .reduce(|nearest, part| if part.percent > nearest.percent { part } else { nearest })
+}
+
+/// How much of a window is left, as a whole percent: a hundred less what the card says is used (`Part::percent` cuts a figure that has a
+/// fraction), so that `5h 44%` there and `56% left` here are the one window said twice. Rounding what is left by itself would make a plan with
+/// 44.6 used, which the card says is 44, say 55 left, and the two would not make a hundred.
+fn left_of(part: &Part) -> u32 {
+    100u32.saturating_sub(part.percent)
+}
+
+/// How much of the plan is left, for a list that picks an agent and for a chip beside the model: of the two windows the one that has less
+/// left, `55% left`, and when it was told a while ago, in the words that the card and the rail use for that, `55% left, as of 12 min ago`.
+/// Nothing when no window is told.
+pub fn left_words(said: &Said) -> Option<String> {
+    let left = left_of(tightest(said)?);
+    Some(match &said.old {
+        Some(old) => format!("{left}% left, {old}"),
+        None => format!("{left}% left"),
+    })
+}
+
+/// What resting the pointer on `left_words` says: each window with what is left of it and when it resets, in the words of `reset_in` and
+/// `reset_clock` (`5-hour: 92% left, resets in 31m (13:29). Weekly: 55% left, resets Tue 08:59`), and last that it is old when it is.
+/// Nothing when no window is told.
+pub fn left_tip(said: &Said) -> Option<String> {
+    let five = said.five.as_ref().map(|part| format!("5-hour: {}% left, resets in {} ({})", left_of(part), part.resets_in, part.at));
+    let week = said.week.as_ref().map(|part| format!("Weekly: {}% left, resets {}", left_of(part), part.at));
+    let windows: Vec<String> = [five, week].into_iter().flatten().collect();
+    if windows.is_empty() {
+        return None;
+    }
+    let mut tip = windows.join(". ");
+    if let Some(old) = &said.old {
+        let mut letters = old.chars();
+        let first = letters.next().map(|letter| letter.to_uppercase().collect::<String>()).unwrap_or_default();
+        tip.push_str(&format!(". {first}{}", letters.as_str()));
+    }
+    Some(tip)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1179,5 +1227,94 @@ mod tests {
         assert!(!due(false, false, Some(now), now + 10 * minute), "however long ago, not while away");
         // A clock that went back is not a wait without end.
         assert!(!due(true, false, Some(now + minute), now));
+    }
+
+    // ---- how much is left
+
+    /// What a line of limits says at `TEN` (a Monday, 10:00 UTC, on a clock with no offset) when the 5 hours have `five` used and reset in
+    /// so many seconds, the week the same, and it was told `ago` seconds before.
+    fn left_at_ten(five: Option<(f32, i64)>, week: Option<(f32, i64)>, ago: i64) -> Said {
+        let window = |(used, resets_in): (f32, i64)| Window { used, resets_at: TEN + resets_in };
+        let limits = Limits { five_hour: five.map(window), week: week.map(window), seen_at: TEN - ago, plan: None };
+        said(&limits, TEN, 0).expect("a window that has not reset")
+    }
+
+    #[test]
+    fn what_is_left_is_said_of_the_window_that_runs_out_first() {
+        // 40 used of the 5 hours is 60 left and 45 used of the week is 55 left: the week is the one that runs out first.
+        assert_eq!(left_words(&left_at_ten(Some((40.0, 3600)), Some((45.0, 86_400)), 0)).as_deref(), Some("55% left"));
+        // The other way round, and with one of them nearly gone.
+        assert_eq!(left_words(&left_at_ten(Some((92.0, 3600)), Some((10.0, 86_400)), 0)).as_deref(), Some("8% left"));
+        assert_eq!(left_words(&left_at_ten(Some((10.0, 3600)), Some((92.0, 86_400)), 0)).as_deref(), Some("8% left"));
+        // Both the same: one answer.
+        assert_eq!(left_words(&left_at_ten(Some((50.0, 3600)), Some((50.0, 86_400)), 0)).as_deref(), Some("50% left"));
+    }
+
+    #[test]
+    fn the_five_hours_speak_for_two_windows_that_are_used_alike() {
+        let tie = left_at_ten(Some((50.0, 3600)), Some((50.4, 86_400)), 0);
+        assert_eq!(tightest(&tie).map(|part| part.resets_in.as_str()), Some("1h 0m"), "50 and 50 on the card: the 5 hours");
+        let week = left_at_ten(Some((50.0, 3600)), Some((51.0, 86_400)), 0);
+        assert_eq!(tightest(&week).map(|part| part.resets_in.as_str()), Some("1d 0h"), "51 is more than 50: the week");
+        assert_eq!(tightest(&Said { five: None, week: None, resets: None, old: None }), None);
+    }
+
+    #[test]
+    fn one_window_alone_is_what_is_left_and_no_window_is_nothing() {
+        assert_eq!(left_words(&left_at_ten(None, Some((15.0, 86_400)), 0)).as_deref(), Some("85% left"));
+        assert_eq!(left_words(&left_at_ten(Some((42.9, 3600)), None, 0)).as_deref(), Some("58% left"), "the card says 42 of it is used");
+        let none = Said { five: None, week: None, resets: None, old: None };
+        assert_eq!((left_words(&none), left_tip(&none)), (None, None));
+        // Nothing is old where nothing was told.
+        let old = Said { old: Some("as of 12 min ago".to_string()), ..none };
+        assert_eq!((left_words(&old), left_tip(&old)), (None, None));
+    }
+
+    #[test]
+    fn a_window_that_has_reset_does_not_say_what_is_left() {
+        // The 5 hours were used to 99 and are over (a new window, of which nothing is known): the week is all there is, and it has 60 left.
+        let limits = Limits {
+            five_hour: Some(Window { used: 99.0, resets_at: TEN - 1 }),
+            week: Some(Window { used: 40.0, resets_at: TEN + 86_400 }),
+            seen_at: TEN,
+            plan: None,
+        };
+        let said = said(&limits, TEN, 0).unwrap();
+        assert_eq!(left_words(&said).as_deref(), Some("60% left"), "not the 1 that the window that is over had left");
+        assert_eq!(left_tip(&said).as_deref(), Some("Weekly: 60% left, resets Tue 10:00"));
+    }
+
+    #[test]
+    fn what_is_left_is_a_hundred_less_what_the_card_says_is_used_so_that_the_two_make_a_hundred() {
+        // The card cuts a figure that has a fraction (44.6 and 44.4 are both 44 there), so a plan with 55.4 left and one with 55.6 left both
+        // say 56 here: rounded by itself, what is left would be 55 and 56, and `5h 44%` would sit beside `55% left`.
+        for (used, left) in [(44.6, 56), (44.4, 56), (44.0, 56), (45.0, 55), (0.0, 100), (0.4, 100), (99.9, 1), (100.0, 0)] {
+            let said = left_at_ten(Some((used, 3600)), None, 0);
+            assert_eq!(left_words(&said), Some(format!("{left}% left")), "{used} used");
+            assert_eq!(said.five.as_ref().unwrap().percent + left, 100, "{used} used: what the card says and what is left");
+        }
+    }
+
+    #[test]
+    fn a_figure_that_was_told_a_while_ago_says_as_of_when_in_the_words_of_the_card() {
+        assert_eq!(left_words(&left_at_ten(Some((45.0, 3600)), None, 120)).as_deref(), Some("55% left"), "two minutes is not old");
+        assert_eq!(left_words(&left_at_ten(Some((45.0, 3600)), None, 12 * 60)).as_deref(), Some("55% left, as of 12 min ago"));
+        assert_eq!(left_words(&left_at_ten(Some((45.0, 3600)), None, 3 * 3600)).as_deref(), Some("55% left, as of 3 h ago"));
+    }
+
+    #[test]
+    fn the_tip_says_each_window_with_what_is_left_of_it_and_when_it_resets() {
+        // 92 left of the 5 hours, which reset in 31 minutes, and 55 of the week, which resets on Thursday.
+        let both = left_at_ten(Some((8.0, 31 * 60)), Some((45.0, 3 * 86_400)), 0);
+        assert_eq!(left_tip(&both).as_deref(), Some("5-hour: 92% left, resets in 31m (10:31). Weekly: 55% left, resets Thu 10:00"));
+        // One window: only it.
+        assert_eq!(left_tip(&left_at_ten(None, Some((45.0, 3 * 86_400)), 0)).as_deref(), Some("Weekly: 55% left, resets Thu 10:00"));
+        assert_eq!(left_tip(&left_at_ten(Some((8.0, 31 * 60)), None, 0)).as_deref(), Some("5-hour: 92% left, resets in 31m (10:31)"));
+        // When it was told a while ago it says so, last, as the card and the rail do.
+        let old = left_at_ten(Some((8.0, 31 * 60)), Some((45.0, 3 * 86_400)), 12 * 60);
+        assert_eq!(
+            left_tip(&old).as_deref(),
+            Some("5-hour: 92% left, resets in 31m (10:31). Weekly: 55% left, resets Thu 10:00. As of 12 min ago")
+        );
     }
 }
