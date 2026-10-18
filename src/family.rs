@@ -709,7 +709,7 @@ mod tests {
     fn a_row_of_the_roster_says_the_latest_event_of_its_child_in_words_for_each_state() {
         let began = Some(FeedKind::Started);
         let ended = Some(FeedKind::Ended);
-        let table: [(&str, Look, Option<&str>, Option<FeedKind>, &str); 14] = [
+        let table = [
             // asking: only that it does (the question stands under the row)
             ("asking", Look::Waiting, Some("Run the tests first?"), None, "Needs you"),
             ("asking, nothing said", Look::Waiting, None, began, "Needs you"),
