@@ -903,13 +903,11 @@ fn plain_inline(text: &str) -> String {
     for (at, part) in parts.iter().enumerate() {
         let Part::Run { ch, len, opens, closes } = part else { continue };
         let same = |earlier: &usize| matches!(&parts[*earlier], Part::Run { ch: c, len: l, .. } if c == ch && l == len);
-        if *closes {
-            if let Some(found) = open.iter().rposition(same) {
-                gone[open[found]] = true;
-                gone[at] = true;
-                open.truncate(found);
-                continue;
-            }
+        if *closes && let Some(found) = open.iter().rposition(same) {
+            gone[open[found]] = true;
+            gone[at] = true;
+            open.truncate(found);
+            continue;
         }
         if *opens {
             open.push(at);
