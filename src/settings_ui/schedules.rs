@@ -355,13 +355,10 @@ impl SettingsView {
             .child(self.open_file_button(cx))
     }
 
-    /// The way to the file is a second choice now: the page's first is "New schedule".
+    /// The way to the file is the same link the list of pages ends with (`config_link`), a second choice here: the page's first
+    /// is "New automation".
     fn open_file_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        named(
-            widgets::button("schedules-open-config", "Open the config file", Kind::Secondary, self.theme)
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenFile))),
-            || "schedules-open-config".to_string(),
-        )
+        self.config_link("schedules-open-config", crate::design::Tone::Raised, cx)
     }
 
     /// A row for each schedule the config has, and one for each that its reader refused.
