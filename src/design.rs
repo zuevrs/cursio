@@ -11,9 +11,10 @@
 //! 6 for what is small (a chip, a tile, a key), 10 for what is clicked or typed in (a row, a button, a field, a menu), 14 for a
 //! panel or a card, and full for a pill. Controls re-export these (`controls::XS`, `controls::RADIUS`).
 //!
-//! Strokes. Only three are allowed anywhere: the ring of the control that has the keyboard (`focus_ring`), a divider of one
-//! point between two groups of one surface when space cannot do it (`divider`), and the line round the focused pane
-//! (`Theme::pane_focus`). A shadow is the one colour that is see-through, being a shadow.
+//! Strokes. Only four are allowed anywhere: the ring of the control that has the keyboard (`focus_ring`), a divider of one
+//! point between two groups of one surface when space cannot do it (`divider`), the line round the focused pane
+//! (`Theme::pane_focus`), and, since the owner's word of 2026-10-18 (law 1, amended), the edge of one point round a card, a field
+//! and a floating thing, and round no other box (`edge`). A shadow is the one colour that is see-through, being a shadow.
 
 use crate::scale::px;
 use crate::theme::{
@@ -58,12 +59,21 @@ pub enum Tone {
     Sunken,
     /// What comes over everything: a menu, a popover, the palette.
     Floating,
+    /// A group on a page (a card of Settings or of the Library, the boxes of a Thread): the pane's own tone taken one `HOVER_STEP`
+    /// towards the text, so that it is a step the eye finds and no more (1.14 : 1 over its sheet on Cursio Dark, 1.13 on Cursio
+    /// Light). It is no rung of the ladder, it stands on a Raised sheet; what stands in it takes its states from it as from any tone,
+    /// and the edge (`edge`) tells it from its sheet as well.
+    Card,
 }
 
 impl Tone {
-    /// All four, from the one that is lowest.
+    /// The four of the ladder, from the one that is lowest.
     #[cfg(test)]
     pub const LADDER: [Tone; 4] = [Tone::Sunken, Tone::Ground, Tone::Raised, Tone::Floating];
+
+    /// Every tone there is: the ladder, and the card that stands on a sheet of it.
+    #[cfg(test)]
+    pub const ALL: [Tone; 5] = [Tone::Sunken, Tone::Ground, Tone::Raised, Tone::Floating, Tone::Card];
 }
 
 /// What a tone is filled with. Solid, except the ground of a glass window, which has the alpha the glass was given.
@@ -73,6 +83,7 @@ pub fn fill(theme: &Theme, tone: Tone) -> Hsla {
         Tone::Raised => theme.raised,
         Tone::Sunken => theme.sunken,
         Tone::Floating => theme.overlay,
+        Tone::Card => lit(theme, Tone::Raised, HOVER_STEP),
     }
 }
 
@@ -118,7 +129,7 @@ pub fn shadow(theme: &Theme, tone: Tone) -> Vec<BoxShadow> {
 /// The same for a place that knows only whether the window is dark (the library's menus).
 pub fn shadow_in(dark: bool, tone: Tone) -> Vec<BoxShadow> {
     match tone {
-        Tone::Ground | Tone::Sunken => Vec::new(),
+        Tone::Ground | Tone::Sunken | Tone::Card => Vec::new(),
         Tone::Raised if dark => Vec::new(),
         Tone::Raised => vec![cast(1.0, 1.0, 0.04), cast(2.0, 10.0, 0.04)],
         Tone::Floating if dark => vec![cast(1.0, 3.0, 0.30), cast(10.0, 28.0, 0.44)],
@@ -133,6 +144,26 @@ pub trait Surface: Styled + Sized {
         let shadow = shadow(theme, tone);
         let this = self.bg(fill(theme, tone));
         if shadow.is_empty() { this } else { this.shadow(shadow) }
+    }
+
+    /// The edge of a box that is filled with this tone (`edge`): one point just inside its outline, in one solid colour. A border is
+    /// painted after what is in the box, so nothing covers it, and it takes its point of room from the inside: a box that has a size
+    /// of its own keeps it, one that is as big as what it holds grows by two points, and what it holds is a point further in (the
+    /// padding of a box that must not move what it holds is `inside(pad)`). It stays under `tone`'s own shadow, which it does not touch.
+    fn edge(self, theme: &Theme, on: Tone) -> Self {
+        self.edged(edge(theme, on))
+    }
+
+    /// The edge in a colour that was worked out (`edge_on`, `edge_of`): for a box whose fill is no tone, or that is a tone taken a
+    /// step (a field, the composer's card).
+    fn edged(self, color: Hsla) -> Self {
+        self.border_1().border_color(color)
+    }
+
+    /// The room of the edge and no edge: a box that shows its line in some states and a ring in the others keeps the same size in
+    /// both, because a border that has no colour still takes its point.
+    fn edge_room(self) -> Self {
+        self.border_1()
     }
 
     /// Filled with the tone it takes when the pointer is on it (a thing that stands on `tone`).
@@ -251,6 +282,41 @@ pub fn line(theme: &Theme, on: Tone) -> Hsla {
 /// A divider between two groups of one surface when space cannot do it: one point of `line`.
 pub fn divider(theme: &Theme, on: Tone) -> Div {
     div().flex_none().w_full().h(px(1.0)).bg(line(theme, on))
+}
+
+/// How much of the text's colour the edge of a box is: 7 per cent, one point more than a divider, on purpose. A divider stands
+/// between two groups of ONE surface and is as quiet as a line can be; the edge tells a box from what it stands on, and the box is a
+/// tone the eye can hardly find (a card is 1.14 : 1 over its sheet), so its line is the least that the eye does find without taking
+/// it for a frame: about 1.13 to 1.18 : 1 over the box's own fill on the two schemes of Cursio, where Cursor's own line reads 1.17 to 1.19.
+pub const EDGE_STEP: f32 = 0.07;
+
+/// How wide the edge is, in points: one. It is a border, so it takes the room it is drawn in, inside the box (`Surface::edge`).
+pub const EDGE_WIDTH: f32 = 1.0;
+
+/// The padding that keeps what is inside an edged box where it was: `pad` less the width of the edge. A box with a size of its own
+/// (a field of the height of a control) then does not move what it holds when it gets the line.
+pub const fn inside(pad: f32) -> f32 {
+    pad - EDGE_WIDTH
+}
+
+/// The colour of an edge from the colours it is made of: 7 per cent of `text` mixed into `surface` taken SOLID, one opaque colour.
+/// For a place that has no `Theme` but the colours of the component library's (a menu of `PopupMenu`); everything else calls
+/// `edge` or `edge_on`.
+pub fn edge_of(surface: Hsla, text: Hsla) -> Hsla {
+    mix(Hsla { a: 1.0, ..surface }, Hsla { a: 1.0, ..text }, EDGE_STEP)
+}
+
+/// The colour of the edge of a box that is filled with `fill`. Law 1 (no stroke on a surface) is amended by the owner of 2026-10-18:
+/// a card, a field and a floating thing have ONE line of 7 per cent of the text, and it is mixed into the solid fill of the box and
+/// never laid with `.opacity()` (law 3), so that what is behind a box never shines through its line. It is measured against the box's
+/// own fill and not against what the box stands on: a card whose fill is one step from its sheet has a line that reads on its own side.
+pub fn edge_on(theme: &Theme, fill: Hsla) -> Hsla {
+    edge_of(fill, theme.text)
+}
+
+/// The colour of the edge of a box filled with this tone: what `line` is to a divider.
+pub fn edge(theme: &Theme, on: Tone) -> Hsla {
+    edge_on(theme, fill(theme, on))
 }
 
 // ---- the picked tab ---------------------------------------------------------------------------------------------------
@@ -516,7 +582,7 @@ mod tests {
     fn the_words_read_on_every_tone_and_in_every_state_of_it_in_every_scheme() {
         let mut misses = String::new();
         for (name, theme) in themes() {
-            for tone in Tone::LADDER {
+            for tone in Tone::ALL {
                 // A glass ground is held to the worst desktop by `glassy`: here the fill the alpha is of.
                 let rest = Hsla { a: 1.0, ..fill(&theme, tone) };
                 let mut check = |what: &str, on: Hsla, floors: [f32; 3]| {
@@ -541,7 +607,7 @@ mod tests {
     #[test]
     fn hover_and_selected_are_told_from_rest_and_from_each_other_in_every_scheme() {
         for (name, theme) in themes() {
-            for tone in Tone::LADDER {
+            for tone in Tone::ALL {
                 let rest = Hsla { a: 1.0, ..fill(&theme, tone) };
                 let steps = [rest, hover(&theme, tone), selected(&theme, tone), pressed(&theme, tone)];
                 for (at, pair) in steps.windows(2).enumerate() {
@@ -558,11 +624,11 @@ mod tests {
     #[test]
     fn only_the_ground_of_a_glass_window_lets_the_desktop_through() {
         for (name, theme) in themes() {
-            for tone in Tone::LADDER {
+            for tone in Tone::ALL {
                 assert_eq!(fill(&theme, tone).a, 1.0, "{name}: {tone:?} is solid without the glass");
             }
             let glass = theme.glassy();
-            for tone in Tone::LADDER {
+            for tone in Tone::ALL {
                 let alpha = fill(&glass, tone).a;
                 match tone {
                     Tone::Ground => assert!(alpha < 1.0 && alpha == glass.card.a, "{name}: the ground has the alpha of the glass"),
@@ -642,6 +708,82 @@ mod tests {
                 let got = contrast(line, Hsla { a: 1.0, ..fill(&theme, tone) });
                 assert!((1.02..=1.25).contains(&got), "{name}: a divider on {tone:?} is {got:.3}");
             }
+        }
+    }
+
+    /// The edge of a box, as a person sees it: how far from the box's own fill it is, the web's ratio, at the least and the most. Less than
+    /// 1.10 is a line nobody finds on a good screen; more than 1.30 is a frame. Cursor's own reads 1.17 to 1.19.
+    const EDGE_LEAST: f32 = 1.10;
+    const EDGE_MOST: f32 = 1.30;
+
+    /// The table the report of the slice quotes: the edge on every tone of every scheme (`cargo test ... the_edge -- --nocapture`).
+    #[test]
+    fn the_edge_is_one_solid_colour_of_seven_per_cent_text_and_reads_between_1_10_and_1_30_on_every_tone_of_every_scheme() {
+        let mut misses = String::new();
+        let mut table = String::new();
+        for (name, theme) in themes() {
+            table.push_str(&format!("{name:<18}"));
+            for tone in Tone::ALL {
+                let own = Hsla { a: 1.0, ..fill(&theme, tone) };
+                let edge = edge(&theme, tone);
+                assert_eq!(edge.a, 1.0, "{name}: the edge on {tone:?} is one solid colour, so that nothing shines through it");
+                assert_eq!(edge, mix(own, Hsla { a: 1.0, ..theme.text }, 0.07), "{name}: the edge on {tone:?} is 7 per cent of the text in the fill");
+                assert_eq!(edge, edge_on(&theme, fill(&theme, tone)), "{name}: `edge` is `edge_on` the fill of the tone");
+                let got = contrast(edge, own);
+                table.push_str(&format!(" {tone:?} {got:.3}"));
+                if !(EDGE_LEAST..=EDGE_MOST).contains(&got) {
+                    misses.push_str(&format!("{name:<18} the edge on {tone:?} reads {got:.3} on its own fill (wanted {EDGE_LEAST} to {EDGE_MOST})\n"));
+                }
+            }
+            table.push('\n');
+        }
+        println!("{table}");
+        assert!(misses.is_empty(), "edges that are not a line the eye finds and no frame:\n{misses}");
+    }
+
+    #[test]
+    fn the_edge_of_a_glass_ground_is_solid_and_is_worked_out_from_the_fill_without_the_glass() {
+        for (name, theme) in themes() {
+            let glass = theme.glassy();
+            let on_glass = edge(&glass, Tone::Ground);
+            assert_eq!(on_glass.a, 1.0, "{name}: the edge on the glass ground is solid");
+            let solid = Hsla { a: 1.0, ..fill(&glass, Tone::Ground) };
+            let got = contrast(on_glass, solid);
+            assert!((EDGE_LEAST..=EDGE_MOST).contains(&got), "{name}: the edge on the glass ground reads {got:.3}");
+        }
+    }
+
+    #[test]
+    fn an_edged_box_has_one_point_of_border_in_the_edge_colour_and_no_shadow_and_no_opacity() {
+        let theme = Theme::new(Appearance::Dark);
+        let point = px(EDGE_WIDTH);
+        let mut edged = div().edge(&theme, Tone::Raised);
+        let style = edged.style().clone();
+        assert_eq!(style.border_widths.top, Some(point.into()), "one point of border on top");
+        assert_eq!(style.border_widths.left, Some(point.into()), "one point of border on the left");
+        assert_eq!(style.border_widths.right, Some(point.into()), "one point of border on the right");
+        assert_eq!(style.border_widths.bottom, Some(point.into()), "one point of border below");
+        assert_eq!(style.border_color, Some(edge(&theme, Tone::Raised)), "the border is the edge of the tone");
+        assert!(style.box_shadow.is_none(), "the edge casts nothing and replaces nothing");
+        assert!(style.opacity.is_none(), "law 3: a line that is not whole is not allowed");
+
+        // The edge stays under the shadow a tone casts: they are asked for in either order and both are there.
+        let mut floating = div().tone(&theme, Tone::Floating).edge(&theme, Tone::Floating);
+        let both = floating.style().clone();
+        assert_eq!(both.box_shadow, Some(shadow(&theme, Tone::Floating)), "what floats keeps its shadow");
+        assert_eq!(both.border_color, Some(edge(&theme, Tone::Floating)));
+
+        // Room and no line: a box that shows the edge in some states keeps its size in the others.
+        let mut room = div().edge_room();
+        let held = room.style().clone();
+        assert_eq!(held.border_widths.top, Some(point.into()));
+        assert!(held.border_color.is_none(), "room is kept and nothing is drawn in it");
+    }
+
+    #[test]
+    fn the_padding_of_an_edged_box_is_the_padding_it_had_less_the_point_the_edge_takes() {
+        for pad in [XS, SM, MD, LG, XL] {
+            assert_eq!(inside(pad) + EDGE_WIDTH, pad, "{pad} of room, and the edge is the first of it");
         }
     }
 
