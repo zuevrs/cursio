@@ -209,7 +209,7 @@ fn the_look_is_the_second_of_four_steps_whether_or_not_another_terminal_left_set
     let said = describe(cx, &view);
     assert!(said.contains("step: 2 of 4 (Look & workflow)"), "{said}");
     // What the config says now, in words.
-    for line in ["theme: follows the system", "tabs: horizontal", "agents start as: terminal (Claude Code, Codex)", "cockpit tools: off, checkpoints on"] {
+    for line in ["theme: follows the system", "tabs: horizontal", "agents start as: terminal (Claude Code, Codex)", "cockpit tools: on (panes), checkpoints on"] {
         assert!(said.contains(&format!("  {line}\n")), "{line}\n{said}");
     }
     // Nothing of another terminal's settings is said when none left any.
@@ -257,7 +257,7 @@ fn the_look_step_draws_a_card_for_every_choice_and_a_click_on_one_is_the_pick_it
             vec![Pick::Theme(ThemeChoice::Dark)],
             vec![Pick::Tabs(TabsLayout::Vertical)],
             vec![Pick::AcpAgent("Claude Code".into(), true), Pick::AcpAgent("Codex".into(), true)],
-            vec![Pick::ChatTools(ChatTools::Panes), Pick::Checkpoints(true)],
+            vec![Pick::ChatTools(ChatTools::None)],
         ],
         "one write for each click, and the chats of both agents in one"
     );
