@@ -744,7 +744,12 @@ fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
     colors.background = ours.raised;
     colors.foreground = ours.text;
     colors.muted = ours.sunken;
-    colors.muted_foreground = ours.text_dim;
+    // Where a field's placeholder is drawn (the library gives a field no colour of its own for it), and the keys at the end of a menu's row,
+    // the markers of a list and the bar of a quotation in the Thread's markdown: the faintest ink, which reads 4.5 : 1 on every surface
+    // (`FAINT_LEAST`). It was the quiet ink, so a placeholder was as loud as a label.
+    colors.muted_foreground = ours.text_faint;
+    // The head of a table in the Thread names the column over what is in it: the quiet ink (the library's own grey read 2.25 : 1 on Cursio Dark).
+    colors.table_head_foreground = ours.text_dim;
     colors.border = transparent_black();
     colors.input = ours.sunken;
     // Where the keyboard is, in every widget of the library that draws it: the text's own colour, not the accent (`Theme::focus`).
@@ -1320,6 +1325,36 @@ mod tests {
             };
             assert_eq!(moving.thumb_hover_entrance(), wanted_hover);
         }
+    }
+
+    // The kit's test application is in its test support, which the offscreen build brings in: the window-only build has none.
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn the_library_paints_a_placeholder_in_the_faintest_ink_and_the_head_of_a_table_in_the_quiet_one_in_every_scheme(cx: &mut gpui_kit::TestAppContext) {
+        use crate::design::{self, Tone};
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            for scheme in schemes::all() {
+                let theme = Theme::from_scheme(scheme);
+                apply_component_theme(&theme, cx);
+                let colors = &gpui_kit::component::Theme::global(cx).colors;
+                // A field's placeholder is the library's `muted_foreground`: nothing in a field sets another.
+                assert_eq!(colors.muted_foreground, theme.text_faint, "{}: the placeholder takes the faintest ink", scheme.name);
+                assert_eq!(colors.table_head_foreground, theme.text_dim, "{}: the head of a table takes the quiet ink", scheme.name);
+                // And each is read on what it is written on: the well of a field, the sheet of the palette, the field of a thread, the pane.
+                let on = [
+                    ("a well", design::fill(&theme, Tone::Sunken)),
+                    ("the sheet", design::fill(&theme, Tone::Floating)),
+                    ("the field of a thread", theme.field_ground()),
+                    ("the pane", to_hsla(scheme.term.bg)),
+                ];
+                for (what, surface) in on {
+                    let (placeholder, head) = (reads(colors.muted_foreground, surface), reads(colors.table_head_foreground, surface));
+                    assert!(placeholder >= FAINT_LEAST, "{}: a placeholder on {what} reads {placeholder:.2}", scheme.name);
+                    assert!(head >= 4.5, "{}: the head of a table on {what} reads {head:.2}", scheme.name);
+                }
+            }
+        });
     }
 
     // The kit's test application is in its test support, which the offscreen build brings in: the window-only build has none.
