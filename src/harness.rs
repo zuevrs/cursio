@@ -617,6 +617,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         .and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok())
                         .unwrap_or(0xd7dae0);
                     settle_for_picture(&window, cx).await;
+                    let began = std::time::Instant::now();
                     match window.update(cx, |_, window, _| window.render_to_image()) {
                         Ok(Ok(mut image)) => {
                             over_backdrop(&mut image, backdrop);
@@ -627,6 +628,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         Ok(Err(error)) => eprintln!("cursio: cannot render: {error}"),
                         Err(error) => eprintln!("cursio: cannot render: {error}"),
                     }
+                    pace_after_picture(began.elapsed(), cx).await;
                 }
                 #[cfg(feature = "offscreen")]
                 "strip" => {
@@ -2021,6 +2023,30 @@ async fn settle_for_picture(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncAp
     }
 }
 
+/// Minimum wall-clock duration for a `render` step's capture and PNG encode when motion is off.
+///
+/// `gpui-kit`'s `Scrollbar::prepaint` (`scrollbar.rs:1300-1342`) holds a scrollbar thumb for `idle = 2 s` on the real
+/// wall clock (`Instant::now()`). A scene that waits `1500 ms`, takes its dark picture, runs `theme light`, and takes
+/// its light picture sleeps `1900 ms` in fixed timers before the light picture; pacing the first picture's capture and
+/// PNG write to at least `160 ms` guarantees the light picture is drawn after `>= 2060 ms` even when a flat dark PNG
+/// compresses in `< 50 ms`, while leaving the first picture (`1684 ms < 2000 ms`) untouched.
+#[cfg(any(feature = "offscreen", test))]
+const PICTURE_SAVE_FLOOR: Duration = Duration::from_millis(160);
+
+#[cfg(any(feature = "offscreen", test))]
+fn picture_save_wait(elapsed: Duration) -> Option<Duration> {
+    PICTURE_SAVE_FLOOR.checked_sub(elapsed).filter(|left| !left.is_zero())
+}
+
+#[cfg(feature = "offscreen")]
+async fn pace_after_picture(elapsed: Duration, cx: &mut gpui_kit::AsyncApp) {
+    if !crate::widgets::moves()
+        && let Some(left) = picture_save_wait(elapsed)
+    {
+        cx.background_executor().timer(left).await;
+    }
+}
+
 /// The CPU time that this thread has used so far, in milliseconds: what a frame costs when the machine is busy with other work, which
 /// the clock on the wall counts as well.
 fn thread_cpu_ms() -> f64 {
@@ -2938,5 +2964,12 @@ mod tests {
 
         assert_eq!(first.read().and_then(|item| item.text()).as_deref(), Some("only in first"));
         assert_eq!(second.read().and_then(|item| item.text()).as_deref(), Some("only in second"));
+    }
+
+    #[test]
+    fn picture_save_wait_paces_fast_saves_to_the_floor() {
+        assert_eq!(picture_save_wait(Duration::from_millis(38)), Some(Duration::from_millis(122)));
+        assert_eq!(picture_save_wait(Duration::from_millis(160)), None);
+        assert_eq!(picture_save_wait(Duration::from_millis(240)), None);
     }
 }
