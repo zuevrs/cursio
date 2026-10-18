@@ -611,7 +611,7 @@ pub fn menu_row(
         .pressed_tone(&theme, Tone::Floating)
         .children(lead)
         .child(div().flex_1().min_w_0().truncate().child(label.into()))
-        .children(hint.map(|hint| div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(hint)))
+        .children(hint.map(|hint| crate::controls::menu_aside(hint, &theme)))
 }
 
 /// How tall a menu is with this many rows and rules between them.
