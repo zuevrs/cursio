@@ -58,7 +58,7 @@ impl MenuLine {
 }
 
 /// What a menu of a pane is made from, as plain data: the lines are made from this and from nothing else (`pane_menu_lines`).
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct PaneFacts {
     /// Something is selected on the pane's screen.
     pub selected: bool,
@@ -78,10 +78,9 @@ pub(super) struct PaneFacts {
     pub managers: Vec<MenuLine>,
 }
 
-/// The lines of the menu of a pane: groups, with a line drawn between one and the next, and the lines of the list that "Move to…" opens.
+/// The lines of the menu of a pane: groups, with a line drawn between one and the next.
 pub(super) struct PaneMenuLines {
     pub groups: Vec<Vec<MenuLine>>,
-    pub tabs: Vec<MenuLine>,
 }
 
 impl PaneMenuLines {
@@ -148,7 +147,7 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
             groups
         }
     };
-    PaneMenuLines { groups: groups.into_iter().filter(|group| !group.is_empty()).collect(), tabs }
+    PaneMenuLines { groups: groups.into_iter().filter(|group| !group.is_empty()).collect() }
 }
 
 /// A line of a menu of a pane, as the library draws it: the words, the keys that do the same, and for the line that opens a list a mark
@@ -689,8 +688,6 @@ mod tests {
         for left_out in ["zoom", "break-out", "services", "processes", "manager-make"] {
             assert!(!all.contains(&left_out), "{left_out}");
         }
-        // And the tabs are in the list that the one line opens, not in the menu.
-        assert_eq!(menu.tabs.iter().map(|tab| tab.key.as_str()).collect::<Vec<_>>(), ["move-1", "move-2"]);
         // A window with one tab has nowhere to move a pane to: no Move to line.
         let alone = PaneFacts { tabs: Vec::new(), ..terminal_pane(false, seen) };
         assert_eq!(pane_menu_lines(PaneMenuKind::Screen, alone).keys(), [vec!["paste", "select-all", "clear"]]);
@@ -751,30 +748,18 @@ mod tests {
     fn nothing_the_screens_menu_has_is_missing_from_the_head_and_nothing_of_the_old_long_menu_is_out_of_reach() {
         for facts in [terminal_pane(true, Taker::Nobody), thread_pane(), lone_pane()] {
             let keys = |kind: PaneMenuKind, facts: &PaneFacts| -> Vec<String> {
-                let clone = PaneFacts {
-                    selected: facts.selected,
-                    taker: facts.taker,
-                    zoom: facts.zoom.clone(),
-                    tabs: facts.tabs.clone(),
-                    break_out: facts.break_out.clone(),
-                    head: facts.head.clone(),
-                    carry: facts.carry.clone(),
-                    managers: facts.managers.clone(),
-                };
-                pane_menu_lines(kind, clone).keys().into_iter().flatten().map(str::to_string).collect()
+                pane_menu_lines(kind, facts.clone()).keys().into_iter().flatten().map(str::to_string).collect()
             };
             let (screen, head) = (keys(PaneMenuKind::Screen, &facts), keys(PaneMenuKind::Head, &facts));
             for key in &screen {
                 assert!(head.contains(key), "{key} is in the screen's menu and not in the head's");
             }
-            // Every line the pane has is in the head's menu once, and the tabs are in the list.
+            // Every line the pane has is in the head's menu once.
             let own = ["zoom", "break-out"].into_iter().filter(|key| head.contains(&key.to_string()));
             assert_eq!(own.count(), usize::from(facts.zoom.is_some()) + usize::from(facts.break_out.is_some()));
             for line in facts.head.iter().chain(&facts.carry).chain(&facts.managers) {
                 assert_eq!(head.iter().filter(|key| **key == line.key).count(), 1, "{}", line.key);
             }
-            let menu = pane_menu_lines(PaneMenuKind::Head, PaneFacts { tabs: facts.tabs.clone(), ..PaneFacts::default() });
-            assert_eq!(menu.tabs.len(), facts.tabs.len());
         }
     }
 
