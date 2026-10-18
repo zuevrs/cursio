@@ -2466,6 +2466,40 @@ mod tests {
     }
 
     #[test]
+    fn the_switch_and_the_welcome_card_agree() {
+        use crate::config::ToolsSet;
+        let agree = |config: &Config| {
+            let settings_on = config.chat_tools() != ChatTools::None;
+            let welcome_on = config.chat_tools() != ChatTools::None;
+            assert_eq!(settings_on, welcome_on);
+            settings_on
+        };
+        // Fresh config: both stand on, at `panes`, with checkpoints on.
+        let fresh = Config::default();
+        assert!(agree(&fresh));
+        assert_eq!(fresh.chat_tools(), ChatTools::Panes);
+        assert!(cockpit_words(&fresh).0.contains("panes") && cockpit_words(&fresh).0.contains("browser"));
+        // Turning the welcome switch off writes `Pick::ChatTools(ChatTools::None)` and leaves checkpoints as they were.
+        let off_picks = cockpit_picks(&fresh, false);
+        assert_eq!(off_picks, [Pick::ChatTools(ChatTools::None)]);
+        let off_changes: Vec<crate::config_edit::Change> = off_picks.iter().flat_map(Pick::changes).collect();
+        let off_text = crate::config_edit::apply(crate::config::TEMPLATE, &off_changes).unwrap();
+        let turned_off = Config::parse(&off_text).unwrap();
+        assert!(!agree(&turned_off));
+        assert_eq!((turned_off.chat_tools, turned_off.chat_tools(), turned_off.checkpoints), (Some(ChatTools::None), ChatTools::None, None));
+        // Turning it on again writes the Tools page's level (and checkpoints).
+        let mut with_look = turned_off.clone();
+        with_look.tools.set = ToolsSet::Look;
+        let on_picks = cockpit_picks(&with_look, true);
+        assert_eq!(on_picks, [Pick::ChatTools(ChatTools::Read), Pick::Checkpoints(true)]);
+        let on_changes: Vec<crate::config_edit::Change> = on_picks.iter().flat_map(Pick::changes).collect();
+        let on_text = crate::config_edit::apply(&off_text, &on_changes).unwrap();
+        let turned_on = Config::parse(&on_text).unwrap();
+        assert!(agree(&turned_on));
+        assert_eq!((turned_on.chat_tools, turned_on.chat_tools()), (Some(ChatTools::Read), ChatTools::Read));
+    }
+
+    #[test]
     fn a_key_is_refused_when_another_shortcut_that_is_on_has_it_and_free_when_that_one_is_off() {
         let mut config = Config::default();
         config.hotkey.enabled = true;
