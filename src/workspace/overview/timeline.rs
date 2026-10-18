@@ -876,7 +876,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(GAP))
-                    .child(self.lane_label((i, lane), agent, pane, second, label_w, &frame, cx))
+                    .child(self.lane_label((i, lane, second), agent, pane, label_w, &frame, cx))
                     .child(track)
                     // The hairline between lanes, in the lane's own height.
                     .when(i + 1 < model.lanes.len(), |row| {
@@ -1151,10 +1151,9 @@ impl Workspace {
     /// alone, and the tile says the name and the second line when it is rested on.
     fn lane_label(
         &self,
-        (i, lane): (usize, &Lane),
+        (i, lane, second): (usize, &Lane, String),
         agent: Option<&rail::Agent>,
         pane: Option<PaneId>,
-        second: String,
         label_w: f32,
         frame: &Frame,
         cx: &mut Context<Self>,

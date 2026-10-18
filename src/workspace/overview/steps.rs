@@ -202,7 +202,7 @@ mod tests {
     #[test]
     fn a_run_that_failed_says_stopped_in_every_column_before_and_after_it_was_seen() {
         use rail::Look::{Done, Error, Waiting, Working};
-        let table: [(&str, Column, Option<rail::Look>, Option<u64>, Option<&str>); 13] = [
+        let table = [
             ("board, failed and not seen (first column)", Column::NeedsInput, Some(Error), Some(2), Some("stopped 2 s ago")),
             ("board, failed and seen (changes to look over)", Column::ReviewReady, Some(Error), Some(2), Some("stopped 2 s ago")),
             ("board, failed and seen (nothing left to look over)", Column::IdleDone, Some(Error), Some(125), Some("stopped 2 m ago")),

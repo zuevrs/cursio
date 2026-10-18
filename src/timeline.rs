@@ -1120,7 +1120,7 @@ mod tests {
 
     #[test]
     fn an_unnamed_lane_says_its_task_or_its_folder_under_its_name_and_a_named_lane_says_what_it_is() {
-        let table: [(&str, &str, &str, Option<&str>, Option<&str>, &str); 10] = [
+        let table = [
             ("unnamed, with a question", "Codex", "Codex", Some("Needs you: Drop the legacy table?"), Some("alpha"), "Needs you: Drop the legacy table?"),
             ("unnamed, with what failed", "Codex", "Codex", Some("Failed: cargo test: 2 failed"), None, "Failed: cargo test: 2 failed"),
             ("unnamed, with what it does", "Claude Code", "Claude Code", Some("Refactoring the parser"), Some("beta"), "Refactoring the parser"),
