@@ -146,24 +146,21 @@ pub trait Surface: Styled + Sized {
         if shadow.is_empty() { this } else { this.shadow(shadow) }
     }
 
-    /// The edge of a box that is filled with this tone (`edge`): one point just inside its outline, in one solid colour. A border is
-    /// painted after what is in the box, so nothing covers it, and it takes its point of room from the inside: a box that has a size
-    /// of its own keeps it, one that is as big as what it holds grows by two points, and what it holds is a point further in (the
-    /// padding of a box that must not move what it holds is `inside(pad)`). It stays under `tone`'s own shadow, which it does not touch.
+    /// The edge of a box that is filled with this tone (`edge`): one point just inside its outline, in one solid colour. It is a shadow
+    /// that lies inside the box (`edge_ring`) and takes no room, so nothing moves for it: the box keeps its size, what it holds stays
+    /// where it was, and the box a script reads in `controls` is the box that is seen (a border would be a point of room taken from the
+    /// padding, and the name of the box would mark only what is inside the border). Say it after `tone`: the tone's own shadow is kept
+    /// and the edge is added to it, but a shadow said later replaces both (the ring of the keyboard does, on purpose).
     fn edge(self, theme: &Theme, on: Tone) -> Self {
         self.edged(edge(theme, on))
     }
 
     /// The edge in a colour that was worked out (`edge_on`, `edge_of`): for a box whose fill is no tone, or that is a tone taken a
     /// step (a field, the composer's card).
-    fn edged(self, color: Hsla) -> Self {
-        self.border_1().border_color(color)
-    }
-
-    /// The room of the edge and no edge: a box that shows its line in some states and a ring in the others keeps the same size in
-    /// both, because a border that has no colour still takes its point.
-    fn edge_room(self) -> Self {
-        self.border_1()
+    fn edged(mut self, color: Hsla) -> Self {
+        let mut shadows = self.style().box_shadow.take().unwrap_or_default();
+        shadows.push(edge_ring(color));
+        self.shadow(shadows)
     }
 
     /// Filled with the tone it takes when the pointer is on it (a thing that stands on `tone`).
@@ -290,13 +287,13 @@ pub fn divider(theme: &Theme, on: Tone) -> Div {
 /// it for a frame: about 1.13 to 1.18 : 1 over the box's own fill on the two schemes of Cursio, where Cursor's own line reads 1.17 to 1.19.
 pub const EDGE_STEP: f32 = 0.07;
 
-/// How wide the edge is, in points: one. It is a border, so it takes the room it is drawn in, inside the box (`Surface::edge`).
+/// How wide the edge is, in points: one.
 pub const EDGE_WIDTH: f32 = 1.0;
 
-/// The padding that keeps what is inside an edged box where it was: `pad` less the width of the edge. A box with a size of its own
-/// (a field of the height of a control) then does not move what it holds when it gets the line.
-pub const fn inside(pad: f32) -> f32 {
-    pad - EDGE_WIDTH
+/// The edge as a shadow that lies inside the box, a point wide, sharp, in the one solid colour, and takes no room. It is painted over the
+/// box's own fill and under what is in the box, so what is in the box must leave the outer point of it alone (every card has padding).
+pub fn edge_ring(color: Hsla) -> BoxShadow {
+    BoxShadow { color, offset: point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(EDGE_WIDTH), inset: true }
 }
 
 /// The colour of an edge from the colours it is made of: 7 per cent of `text` mixed into `surface` taken SOLID, one opaque colour.
@@ -755,37 +752,31 @@ mod tests {
     }
 
     #[test]
-    fn an_edged_box_has_one_point_of_border_in_the_edge_colour_and_no_shadow_and_no_opacity() {
+    fn an_edged_box_has_one_sharp_inset_point_in_the_edge_colour_and_no_border_and_no_opacity() {
         let theme = Theme::new(Appearance::Dark);
-        let point = px(EDGE_WIDTH);
         let mut edged = div().edge(&theme, Tone::Raised);
         let style = edged.style().clone();
-        assert_eq!(style.border_widths.top, Some(point.into()), "one point of border on top");
-        assert_eq!(style.border_widths.left, Some(point.into()), "one point of border on the left");
-        assert_eq!(style.border_widths.right, Some(point.into()), "one point of border on the right");
-        assert_eq!(style.border_widths.bottom, Some(point.into()), "one point of border below");
-        assert_eq!(style.border_color, Some(edge(&theme, Tone::Raised)), "the border is the edge of the tone");
-        assert!(style.box_shadow.is_none(), "the edge casts nothing and replaces nothing");
-        assert!(style.opacity.is_none(), "law 3: a line that is not whole is not allowed");
-
-        // The edge stays under the shadow a tone casts: they are asked for in either order and both are there.
-        let mut floating = div().tone(&theme, Tone::Floating).edge(&theme, Tone::Floating);
-        let both = floating.style().clone();
-        assert_eq!(both.box_shadow, Some(shadow(&theme, Tone::Floating)), "what floats keeps its shadow");
-        assert_eq!(both.border_color, Some(edge(&theme, Tone::Floating)));
-
-        // Room and no line: a box that shows the edge in some states keeps its size in the others.
-        let mut room = div().edge_room();
-        let held = room.style().clone();
-        assert_eq!(held.border_widths.top, Some(point.into()));
-        assert!(held.border_color.is_none(), "room is kept and nothing is drawn in it");
+        let ring = edge_ring(edge(&theme, Tone::Raised));
+        assert_eq!(style.box_shadow, Some(vec![ring.clone()]), "the edge is one shadow and nothing else");
+        assert!(ring.inset, "it lies inside the box");
+        assert_eq!((ring.blur_radius, ring.spread_radius, ring.offset), (px(0.0), px(EDGE_WIDTH), point(px(0.0), px(0.0))), "one sharp point, in no direction");
+        assert_eq!(ring.color.a, 1.0, "law 3: a line that is not whole is not allowed, and the colour is solid");
+        assert!(style.border_widths.top.is_none() && style.border_widths.left.is_none(), "no border: it would take room, and the name of the box would mark only what is inside it");
+        assert!(style.opacity.is_none(), "no opacity");
     }
 
     #[test]
-    fn the_padding_of_an_edged_box_is_the_padding_it_had_less_the_point_the_edge_takes() {
-        for pad in [XS, SM, MD, LG, XL] {
-            assert_eq!(inside(pad) + EDGE_WIDTH, pad, "{pad} of room, and the edge is the first of it");
-        }
+    fn what_floats_keeps_its_shadow_and_gets_the_edge_beside_it_and_the_ring_of_the_keyboard_takes_both() {
+        let theme = Theme::new(Appearance::Dark);
+        let mut floating = div().tone(&theme, Tone::Floating).edge(&theme, Tone::Floating);
+        let mut wanted = shadow(&theme, Tone::Floating);
+        wanted.push(edge_ring(edge(&theme, Tone::Floating)));
+        assert_eq!(floating.style().box_shadow, Some(wanted), "the shadow of what floats, then the edge");
+
+        // The ring of the keyboard takes the edge's place (a shadow said later replaces the list), so a field at rest and a field with the
+        // keyboard are the same size and show one stroke each.
+        let mut focused = div().tone(&theme, Tone::Sunken).edge(&theme, Tone::Sunken).shadow(focus_ring(&theme));
+        assert_eq!(focused.style().box_shadow, Some(focus_ring(&theme)));
     }
 
     /// The pill of the picked tab, on every scheme and on each of its two looks (a window that is not `glass`, and the glass):
