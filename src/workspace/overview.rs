@@ -21,6 +21,8 @@ mod motion;
 pub(super) mod steps;
 /// The Board and the List drawn: trays, cards, rows, and the header over them.
 mod trays;
+/// The Timeline drawn: a lane for each agent and a pill for each run along the last half hour (`crate::timeline` works out where).
+mod timeline;
 
 /// How wide a card is let be: the grid has as many columns as fit at the least, and the cards fill the width up to the
 /// most.
@@ -189,6 +191,39 @@ pub(super) fn step_list(by_col: &[Vec<usize>; 4], at: usize, way: Way) -> usize 
     rows[next]
 }
 
+/// Where an arrow takes the keyboard on the Timeline. `lanes` has, for each lane in the order it is drawn, where the middle of each of its
+/// pills is along the track (left to right); `at` is the lane and the pill the keys are on, or none while the keys have not been on it yet.
+/// Left and right go pill by pill along the lane and wrap round it; up and down go lane by lane, over the lanes that have no pill, round
+/// the whole of it, to the pill of the lane that is nearest in time to the one left (of two as near, the later). Where the keys are not
+/// on a pill that is there, or are nowhere yet, an arrow lands on the pill of the first lane that is the latest of it (what is going on
+/// now is what a person came to see), and a Timeline with no pill has nowhere to go.
+pub(super) fn step_timeline(lanes: &[Vec<f32>], at: Option<(usize, usize)>, way: Way) -> (usize, usize) {
+    let with_pills: Vec<usize> = (0..lanes.len()).filter(|&lane| !lanes[lane].is_empty()).collect();
+    let Some(&first) = with_pills.first() else {
+        return (0, 0);
+    };
+    let Some((lane, pill)) = at.filter(|&(lane, pill)| lanes.get(lane).is_some_and(|centres| pill < centres.len())) else {
+        return (first, lanes[first].len() - 1);
+    };
+    let along = lanes[lane].len();
+    match way {
+        Way::Left => (lane, (pill + along - 1) % along),
+        Way::Right => (lane, (pill + 1) % along),
+        Way::Up | Way::Down => {
+            let here = with_pills.iter().position(|&one| one == lane).unwrap_or(0);
+            let next = if way == Way::Up { (here + with_pills.len() - 1) % with_pills.len() } else { (here + 1) % with_pills.len() };
+            let target = with_pills[next];
+            let from = lanes[lane][pill];
+            let nearest = lanes[target]
+                .iter()
+                .enumerate()
+                .min_by(|(a, x), (b, y)| (*x - from).abs().total_cmp(&(*y - from).abs()).then(b.cmp(a)))
+                .map_or(0, |(ix, _)| ix);
+            (target, nearest)
+        }
+    }
+}
+
 /// How a tab stands on the Board for the place of its card: the tray it is in on its own, how it stands in the one order of agents, and
 /// the tab that holds a pane which began a pane of this tab (the head of its family), when that is another tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -353,10 +388,13 @@ pub(super) enum ViewMode {
     Board,
     /// The same cards as the Board, as dense rows under the same headings.
     List,
+    /// How the last half hour went: a lane for each agent and a pill for each run along the time (`timeline`).
+    Timeline,
 }
 
 impl ViewMode {
-    /// Whether the tabs are told as an inbox (the Board, the List) and not as miniatures: what the inbox needs read for it.
+    /// Whether the tabs are told as an inbox (the Board, the List, the Timeline) and not as miniatures: what the inbox needs read
+    /// for it, and the header over it (the button for a new task, what waits for the person, the choice of view).
     pub(super) fn inbox(self) -> bool {
         self != ViewMode::Grid
     }
@@ -367,6 +405,7 @@ impl ViewMode {
             ViewMode::Grid => "grid",
             ViewMode::Board => "board",
             ViewMode::List => "list",
+            ViewMode::Timeline => "timeline",
         }
     }
 }
@@ -582,6 +621,8 @@ pub(super) struct Overview {
     board: board::Board,
     /// How the trays of the Board and the rows of the List stand: which card the pointer is on, how far each is open, where each lay.
     inbox: trays::Inbox,
+    /// What the Timeline remembers of its last frame: where the keys are on it, and what was drawn, for the keys and for a script.
+    timeline: timeline::State,
 }
 
 impl Overview {
@@ -698,6 +739,7 @@ impl Workspace {
             closing: None,
             board: Default::default(),
             inbox: Default::default(),
+            timeline: Default::default(),
         });
         cx.notify();
     }
@@ -778,7 +820,7 @@ impl Workspace {
         }
         let max_cursor = match overview.mode {
             ViewMode::Grid => count,
-            ViewMode::Board | ViewMode::List => count.saturating_sub(1),
+            ViewMode::Board | ViewMode::List | ViewMode::Timeline => count.saturating_sub(1),
         };
         overview.cursor = overview.cursor.min(max_cursor);
         overview.reveal(count + 1);
@@ -805,9 +847,13 @@ impl Workspace {
             }
             "enter" => {
                 cx.stop_propagation();
+                // The Timeline opens the pill the keys are on; where they are on none, it is what the others do.
+                if mode == ViewMode::Timeline && self.timeline_enter(window, cx) {
+                    return;
+                }
                 let at = match mode {
                     ViewMode::Grid => cursor,
-                    ViewMode::Board | ViewMode::List => cursor.min(self.tabs.len().saturating_sub(1)),
+                    ViewMode::Board | ViewMode::List | ViewMode::Timeline => cursor.min(self.tabs.len().saturating_sub(1)),
                 };
                 self.pick_card(at, window, cx);
                 return;
@@ -835,6 +881,12 @@ impl Workspace {
                     overview.cursor = next;
                     // The keys have moved it: that card is the one that is open, where the pointer is on none.
                     overview.inbox.keyed.set(true);
+                }
+            }
+            ViewMode::Timeline => {
+                if let Some(overview) = self.overview.as_ref() {
+                    let next = step_timeline(&overview.timeline.centres(), overview.timeline.at.get(), way);
+                    overview.timeline.at.set(Some(next));
                 }
             }
         }
@@ -879,7 +931,7 @@ impl Workspace {
         }
         let max_cursor = match overview.mode {
             ViewMode::Grid => self.tabs.len(),
-            ViewMode::Board | ViewMode::List => self.tabs.len().saturating_sub(1),
+            ViewMode::Board | ViewMode::List | ViewMode::Timeline => self.tabs.len().saturating_sub(1),
         };
         overview.cursor = overview.cursor.min(max_cursor);
         // The first frame, and a window that was made another size: the card the keys are on stays in view.
@@ -1028,6 +1080,7 @@ impl Workspace {
                 div().w_full().flex().justify_center().pt(px(GRID_TOP)).pb(px(FOOT_ROOM)).child(grid).into_any_element()
             }
             ViewMode::Board | ViewMode::List => self.render_inbox(viewport, overview, &agents, cx),
+            ViewMode::Timeline => self.render_timeline(viewport, overview, &agents, cx),
         };
         // A card that has just begun to grow or to fly was given its time in the pass above, and the settling before the frame could not
         // know it: the next frame is asked for here, until nothing is on its way.
@@ -1110,6 +1163,7 @@ impl Workspace {
             .child(choice(ViewMode::Board, "Board", "overview-board", cx))
             .child(choice(ViewMode::List, "List", "overview-list", cx))
             .child(choice(ViewMode::Grid, "Grid", "overview-grid", cx))
+            .child(choice(ViewMode::Timeline, "Timeline", "overview-timeline", cx))
     }
 
     /// What marks the card the keys are on: the ring of the keyboard, over the card, taking no room. A card that asks is told by the word
@@ -1432,6 +1486,9 @@ impl Workspace {
             }
         }
         out.push_str(&format!("  {} card +\n", if overview.cursor >= self.tabs.len() { ">" } else { " " }));
+        if overview.mode == ViewMode::Timeline {
+            self.timeline_describe(overview, &agents, out, cx);
+        }
     }
 }
 
@@ -1933,6 +1990,9 @@ mod tests {
         assert_eq!(Door::AllTabs.pressed(Some(ViewMode::List)), Pressed::Switch(ViewMode::Grid));
         assert_eq!(Door::Board.pressed(Some(ViewMode::Grid)), Pressed::Switch(ViewMode::Board));
         assert_eq!(Door::Board.pressed(Some(ViewMode::List)), Pressed::Switch(ViewMode::Board));
+        // The Timeline has no door of its own: both doors go over from it to their own view.
+        assert_eq!(Door::AllTabs.pressed(Some(ViewMode::Timeline)), Pressed::Switch(ViewMode::Grid));
+        assert_eq!(Door::Board.pressed(Some(ViewMode::Timeline)), Pressed::Switch(ViewMode::Board));
     }
 
     #[test]
@@ -1955,6 +2015,7 @@ mod tests {
             (Some(ViewMode::Grid), true, false),
             (Some(ViewMode::Board), false, true),
             (Some(ViewMode::List), false, false),
+            (Some(ViewMode::Timeline), false, false),
         ] {
             assert_eq!((Door::AllTabs.lit(open), Door::Board.lit(open)), (all_tabs, board), "{open:?}");
             for door in [Door::AllTabs, Door::Board] {
@@ -1984,9 +2045,43 @@ mod tests {
     }
 
     #[test]
-    fn the_views_say_what_they_are_to_a_script_and_the_board_and_the_list_are_the_inbox() {
-        assert_eq!([ViewMode::Grid, ViewMode::Board, ViewMode::List].map(ViewMode::word), ["grid", "board", "list"]);
-        assert!(ViewMode::Board.inbox() && ViewMode::List.inbox() && !ViewMode::Grid.inbox());
+    fn the_views_say_what_they_are_to_a_script_and_the_board_the_list_and_the_timeline_are_the_inbox() {
+        assert_eq!(
+            [ViewMode::Grid, ViewMode::Board, ViewMode::List, ViewMode::Timeline].map(ViewMode::word),
+            ["grid", "board", "list", "timeline"]
+        );
+        assert!(ViewMode::Board.inbox() && ViewMode::List.inbox() && ViewMode::Timeline.inbox() && !ViewMode::Grid.inbox());
+    }
+
+    #[test]
+    fn the_arrows_of_the_timeline_go_pill_by_pill_along_a_lane_and_lane_by_lane_to_the_nearest_pill() {
+        // Lane 0 has three pills, lane 1 none, lane 2 two, lane 3 one: where the middle of each is along the track.
+        let lanes: Vec<Vec<f32>> = vec![vec![40.0, 200.0, 420.0], vec![], vec![100.0, 400.0], vec![300.0]];
+        assert_eq!(step_timeline(&lanes, Some((0, 0)), Way::Right), (0, 1));
+        assert_eq!(step_timeline(&lanes, Some((0, 2)), Way::Right), (0, 0), "past the last pill of a lane it is the first of that lane");
+        assert_eq!(step_timeline(&lanes, Some((0, 0)), Way::Left), (0, 2), "before the first it is the last of that lane");
+        // Down skips the lane with no pill, and takes the pill of the next that is nearest to where the keys were.
+        assert_eq!(step_timeline(&lanes, Some((0, 1)), Way::Down), (2, 0), "200 is nearer to 100 than to 400");
+        assert_eq!(step_timeline(&lanes, Some((0, 2)), Way::Down), (2, 1), "420 is nearer to 400");
+        assert_eq!(step_timeline(&lanes, Some((2, 1)), Way::Down), (3, 0));
+        assert_eq!(step_timeline(&lanes, Some((3, 0)), Way::Down), (0, 1), "round the whole of it: 300 is nearer to 200 than to 420");
+        assert_eq!(step_timeline(&lanes, Some((0, 2)), Way::Up), (3, 0), "up from the first lane is the last one");
+        assert_eq!(step_timeline(&lanes, Some((2, 0)), Way::Up), (0, 0), "lane 1 has nothing to stop at");
+        // Of two pills as near, the later.
+        assert_eq!(step_timeline(&[vec![100.0], vec![50.0, 150.0]], Some((0, 0)), Way::Down), (1, 1));
+        // Keys that are nowhere yet, or on a pill that is not there any more, land on the latest pill of the first lane that has one.
+        assert_eq!(step_timeline(&lanes, None, Way::Down), (0, 2));
+        assert_eq!(step_timeline(&lanes, Some((1, 0)), Way::Right), (0, 2), "lane 1 has no pill");
+        assert_eq!(step_timeline(&lanes, Some((3, 4)), Way::Left), (0, 2), "lane 3 has one pill, not five");
+        assert_eq!(step_timeline(&lanes, Some((9, 0)), Way::Up), (0, 2), "there is no lane 9");
+        assert_eq!(step_timeline(&[vec![], vec![50.0]], None, Way::Left), (1, 0), "the first lane that has a pill, and not the first lane");
+        // Nothing to step to.
+        assert_eq!(step_timeline(&[], None, Way::Down), (0, 0));
+        assert_eq!(step_timeline(&[vec![], vec![]], Some((0, 0)), Way::Right), (0, 0));
+        // One pill: every arrow stays on it.
+        for way in [Way::Left, Way::Right, Way::Up, Way::Down] {
+            assert_eq!(step_timeline(&[vec![10.0]], Some((0, 0)), way), (0, 0), "{way:?}");
+        }
     }
 
     #[test]

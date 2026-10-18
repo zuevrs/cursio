@@ -1,0 +1,1062 @@
+//! The Timeline, the fourth way the overview tells the tabs: a card with a lane for each agent and, along the last half hour or so, a pill
+//! for each run it made. What each lane holds and where each pill lies is `crate::timeline`'s (pure, and tested without a window); this
+//! file makes the seats of it from the agents and the managers' feeds, and draws what it says.
+//!
+//! Nothing here moves: a run that is going on is a grey pill with a dot that stands still and a thin edge at "now", and the only clock is
+//! the overview's own repaint every half second, which moves the pills a little to the left. What was never kept is not drawn (the
+//! window shows what it remembers), and the "Needs you" button of the clip is not here at all: the way to answer is the thread.
+
+use super::*;
+use crate::activity::Verb;
+use crate::design::{self, Tone};
+use crate::family;
+use crate::timeline::{self as data, Lane, Pill, Placed, Run, Seat, Timeline};
+use std::cell::{Cell, RefCell};
+use std::time::Instant;
+
+// ---- the sizes ----------------------------------------------------------------------------------------------------------
+
+/// The card is let be this wide at the most, and is centred; under `WIDE_FROM` the label of a lane is its tile alone.
+const CARD_MOST: f32 = 960.0;
+const CARD_LEAST: f32 = 240.0;
+const WIDE_FROM: f32 = 640.0;
+/// The line over the card's lanes, the line of the minutes, a lane, a pill in it, and the tile of the agent in the lane.
+const CARD_HEAD: f32 = 48.0;
+const AXIS_H: f32 = 26.0;
+const LANE_H: f32 = 48.0;
+const PILL_H: f32 = 28.0;
+const TILE: f32 = 24.0;
+/// The room at the left of the card and between its label column and its track (together with the room at the right, 32, they are
+/// `TRACK_GUTTER_PT` of the data).
+const PAD: f32 = design::MD;
+const GAP: f32 = design::MD;
+/// The least a track is let be, whatever the window.
+const MIN_TRACK: f32 = 90.0;
+/// How wide the edge at "now" of a run that is going on is, and how far it stands in from the pill's top and bottom.
+const EDGE_W: f32 = 2.2;
+const EDGE_IN: f32 = 3.0;
+/// How far an open left edge of a run (its start is not known) fades out, and the dashes of a hand-off: a point thick, as long as the gap.
+const OPEN_FADE: f32 = 24.0;
+const DASH: f32 = 3.0;
+/// What a pill shows: the room at each end, between its parts, a glyph, and how much a word needs to be drawn at all.
+const PILL_PAD: f32 = 8.0;
+const PILL_GAP: f32 = 6.0;
+const GLYPH: f32 = 12.0;
+const DOT: f32 = 7.0;
+const TEXT_ROOM: f32 = 14.0;
+
+// ---- what the Timeline keeps of its last frame -------------------------------------------------------------------------
+
+/// What the Timeline remembers of its last frame.
+#[derive(Default)]
+pub(super) struct State {
+    /// The lane and the pill the keys are on, none until an arrow has moved them.
+    pub(super) at: Cell<Option<(usize, usize)>>,
+    /// For each lane as it was drawn, the pane of each pill (none for a pane that is not in this window) and where its middle lay along the
+    /// track: the arrows and Return go by this, and so does a script.
+    drawn: RefCell<Vec<Vec<(Option<PaneId>, f32)>>>,
+    /// How many minutes the last frame's track held.
+    window: Cell<u32>,
+}
+
+impl State {
+    /// Where the middle of each pill lay, lane by lane, as `step_timeline` wants it.
+    pub(super) fn centres(&self) -> Vec<Vec<f32>> {
+        self.drawn.borrow().iter().map(|lane| lane.iter().map(|&(_, centre)| centre).collect()).collect()
+    }
+
+    /// The pane of the pill at `at`: none when there is no such pill, and some none when the pill is of a pane that is not here.
+    fn pane_at(&self, (lane, pill): (usize, usize)) -> Option<Option<PaneId>> {
+        self.drawn.borrow().get(lane)?.get(pill).map(|&(pane, _)| pane)
+    }
+}
+
+/// What a frame tells each pill that it draws.
+struct Frame {
+    /// The moment the frame was made for: every length and every "ago" is taken from it, never from the clock again.
+    now: Instant,
+    /// The lanes are a picture's story and not the agents of the window.
+    story: bool,
+    /// The pill the keys are on.
+    keyed: Option<(usize, usize)>,
+}
+
+// ---- the plain functions ------------------------------------------------------------------------------------------------
+
+/// How wide the card is in a window `window` points wide: the room that is left of the panel's edges, and no more than `CARD_MOST`.
+fn card_width(window: f32) -> f32 {
+    (window - 2.0 * PANEL_PAD).clamp(CARD_LEAST, CARD_MOST)
+}
+
+/// How many minutes lie between two words of the axis: five, and ten where five would be under 44 points apart.
+fn tick_step(per_min: f32) -> u32 {
+    if 5.0 * per_min < 44.0 { 10 } else { 5 }
+}
+
+/// The minutes before now that the axis says, each as far from the next as `step`: `[5, 10, 15, 20]` for `step` 5 and a window of 20.
+fn ticks(window: u32, step: u32) -> Vec<u32> {
+    (1..).map(|n| n * step.max(1)).take_while(|&mins| mins <= window).collect()
+}
+
+/// The look that a run's state has in every other list of agents (`rail_ui::tone` and `activity::state_word` are about this).
+fn look_of(pill: Pill) -> rail::Look {
+    match pill {
+        Pill::Running => rail::Look::Working,
+        Pill::Needs => rail::Look::Waiting,
+        Pill::Done => rail::Look::Done,
+        Pill::Failed => rail::Look::Error,
+        Pill::Idle => rail::Look::Idle,
+    }
+}
+
+/// What a lane of this state says in its chip beside the name, if anything: an agent with no run going on is idle, and one that asks is
+/// the one that needs the person.
+fn lane_chip(state: Pill) -> Option<&'static str> {
+    match state {
+        Pill::Idle => Some("Idle"),
+        Pill::Needs => Some("Needs you"),
+        Pill::Running | Pill::Done | Pill::Failed => None,
+    }
+}
+
+/// The glyph of what a call is.
+fn verb_icon(verb: Verb) -> &'static str {
+    match verb {
+        Verb::Think => assets::THINK,
+        Verb::Read => assets::FILE_TEXT,
+        Verb::Search => assets::SEARCH,
+        Verb::Fetch => assets::GLOBE,
+        Verb::Run => assets::PROMPT,
+        Verb::Edit => assets::PENCIL,
+        Verb::Agent => assets::BOT,
+        Verb::Other => assets::WRENCH,
+    }
+}
+
+/// The two things an agent did most in its turn, most first (thinking is no call, and is not told): of two done as often, editing before
+/// running before reading before searching before fetching before starting an agent before the rest.
+fn verbs_of(tally: &crate::activity::Tally) -> Vec<Verb> {
+    let mut counted = [
+        (Verb::Edit, tally.edited),
+        (Verb::Run, tally.ran),
+        (Verb::Read, tally.read),
+        (Verb::Search, tally.searched),
+        (Verb::Fetch, tally.fetched),
+        (Verb::Agent, tally.agents),
+        (Verb::Other, tally.other),
+    ];
+    counted.sort_by_key(|&(_, count)| std::cmp::Reverse(count));
+    counted.into_iter().filter(|&(_, count)| count > 0).take(2).map(|(verb, _)| verb).collect()
+}
+
+/// What of a pill that is `width` points wide is drawn: how many of its `verbs` (at most two), whether the dot of a run that is going on
+/// stands in it, whether a glyph of how it ended does where there is no verb to say what it did, and whether the words of its title do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Parts {
+    verbs: usize,
+    dot: bool,
+    glyph: bool,
+    text: bool,
+}
+
+fn parts_of(width: f32, text_fits: bool, running: bool, verbs: usize) -> Parts {
+    let inner = (width - 2.0 * PILL_PAD).max(0.0);
+    let dot = running;
+    let lead = if dot { DOT + PILL_GAP } else { 0.0 };
+    let mut shown = verbs.min(2);
+    while shown > 0 && lead + shown as f32 * (GLYPH + PILL_GAP) - PILL_GAP > inner {
+        shown -= 1;
+    }
+    let glyph = !dot && shown == 0;
+    let used = lead + shown as f32 * (GLYPH + PILL_GAP) + if glyph { GLYPH + PILL_GAP } else { 0.0 };
+    Parts { verbs: shown, dot, glyph, text: text_fits && inner - used >= TEXT_ROOM }
+}
+
+/// The masks over the left end of a pill that lies from `x0` to `x1` along the track, as `(from, width, alpha_at_from, alpha_at_to)` in
+/// the points of the pill: the card's colour taken over it, whole at the left edge of the track and gone `zone` points in, and whole at
+/// the open edge of a run whose start is not known and gone `OPEN_FADE` points in. A mask, not a clip: the pill has no edge there.
+fn fades(x0: f32, x1: f32, open_left: bool, zone: f32) -> Vec<(f32, f32, f32, f32)> {
+    let mut out = Vec::new();
+    if x0 < zone {
+        let to = x1.min(zone);
+        out.push((0.0, to - x0, 1.0 - x0 / zone, 1.0 - to / zone));
+    }
+    if open_left {
+        out.push((0.0, (x1 - x0).min(OPEN_FADE), 1.0, 0.0));
+    }
+    out
+}
+
+/// The way a hand-off goes from the end of one run to the start of another: a stub out of the first pill, a drop to the other lane, and
+/// a stub into the second pill. Where the second begins before the first ends the drop is right of the first's end and there is no stub.
+fn link_path(from: (f32, f32), to: (f32, f32)) -> Vec<(f32, f32)> {
+    let across = if to.0 >= from.0 { (from.0 + to.0) / 2.0 } else { from.0 + 4.0 };
+    let mut path = vec![from, (across, from.1), (across, to.1)];
+    if to.0 > across {
+        path.push(to);
+    }
+    path
+}
+
+/// The dashes of a line of horizontal and vertical stretches through `points`, as `(x, y, width, height)`: a point thick, `DASH` long,
+/// with a gap as long between them.
+fn dashes(points: &[(f32, f32)]) -> Vec<(f32, f32, f32, f32)> {
+    let mut out = Vec::new();
+    for pair in points.windows(2) {
+        let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
+        if (y0 - y1).abs() < f32::EPSILON {
+            let (from, to) = (x0.min(x1), x0.max(x1));
+            let mut x = from;
+            while x < to {
+                out.push((x, y0 - 0.5, DASH.min(to - x), 1.0));
+                x += 2.0 * DASH;
+            }
+        } else {
+            let (from, to) = (y0.min(y1), y0.max(y1));
+            let mut y = from;
+            while y < to {
+                out.push((x0 - 0.5, y, 1.0, DASH.min(to - y)));
+                y += 2.0 * DASH;
+            }
+        }
+    }
+    out
+}
+
+/// Where along the track the veil of what the window does not remember ends: the moment of the oldest line the feeds kept. None when
+/// nothing was cut, or when it is before the track begins.
+fn veil_edge(timeline: &Timeline, per_min: f32) -> Option<f32> {
+    let kept = timeline.memory_from?;
+    let ago = timeline.now.checked_duration_since(kept).unwrap_or_default().as_secs_f32() / 60.0;
+    let x = (timeline.window as f32 - ago) * per_min;
+    (x > 0.5).then_some(x)
+}
+
+/// The product as the second line of a lane says it: what an agent calls itself ("Claude Code") as it is, and the plain word of a seat
+/// ("claude") by the name of the product.
+fn product_words(mark: &str) -> String {
+    match mark.to_ascii_lowercase().as_str() {
+        "claude" => "Claude Code".to_string(),
+        "codex" => "Codex".to_string(),
+        "cursor" => "Cursor Agent".to_string(),
+        "opencode" => "OpenCode".to_string(),
+        "gemini" => "Gemini CLI".to_string(),
+        _ if mark.chars().any(|ch| ch.is_uppercase() || ch.is_whitespace()) => mark.to_string(),
+        _ => {
+            let mut letters = mark.chars();
+            letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+        }
+    }
+}
+
+// ---- the card of a pill -------------------------------------------------------------------------------------------------
+
+/// The most characters of a line of a pill's card, its bullet with them: a line is not wrapped, and a card is no wider than a tooltip.
+const HOVER_LINE: usize = 44;
+
+/// The title of a pill's card: "Writer · Working · 16 m": the name, how the run stood (in the words every list of agents uses) and how
+/// long it lasted. A run whose start was not told has no length to say and says how long ago it ended.
+fn hover_title(name: &str, pill: Pill, lasted: Option<u64>, ended_ago: Option<u64>) -> String {
+    let when = match (lasted, ended_ago) {
+        (Some(secs), _) => steps::span_words(secs),
+        (None, Some(secs)) => format!("{} ago", steps::span_words(secs)),
+        (None, None) => String::new(),
+    };
+    [name.to_string(), look_of(pill).word().to_string(), when].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
+}
+
+/// The lines under the title, two at most and each one line (`widgets::tip_words`: a newline is a space in a tooltip, so the two lines
+/// are the card's own): the last two steps of an agent that has told them, the older first; else how long ago the run ended (what the
+/// foot of a card of the Board says) and what it said last.
+fn hover_lines(steps: &[String], foot: Option<String>, said: Option<&str>) -> Vec<String> {
+    let told: Vec<String> = if steps.is_empty() {
+        foot.into_iter().chain(said.map(str::to_string)).collect()
+    } else {
+        steps[steps.len().saturating_sub(2)..].to_vec()
+    };
+    told.iter()
+        .map(|line| widgets::tip_words(line, HOVER_LINE - 2))
+        .filter(|line| !line.is_empty())
+        .take(2)
+        .map(|line| format!("\u{2022} {line}"))
+        .collect()
+}
+
+/// What shows beside a pill that is rested on: the box of a tooltip (`widgets::tip_box`, which is where it gets its look, its place
+/// and its width) with the title for its label and one line more than a tooltip has under it.
+struct HoverCard {
+    title: SharedString,
+    lines: Vec<SharedString>,
+    theme: Theme,
+}
+
+impl Render for HoverCard {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let most = widgets::tip_most(f32::from(crate::scale::viewport(window).width));
+        let ink = widgets::tip_hint(self.theme);
+        let mut lines = self.lines.iter();
+        let first = lines.next().cloned();
+        let card = widgets::tip_box(self.theme, self.title.clone(), first, None, false, most).children(lines.map(|line| {
+            div().min_w_0().truncate().text_size(px(11.5)).line_height(px(16.0)).text_color(ink).child(line.clone())
+        }));
+        div().p(px(widgets::TIP_GAP)).child(card)
+    }
+}
+
+// ---- the story that a picture of the Timeline tells --------------------------------------------------------------------
+
+/// Which story a run that takes pictures draws in place of the window's own agents, when it says so: the clip's four lanes
+/// (`CURSIO_TIMELINE_SAMPLE=1`), or the same with a part of the past that was not kept (`kept`). Read once, and only by a run that
+/// takes deterministic pictures (`widgets::deterministic_clock`): the app of a person never draws a story.
+#[cfg(feature = "offscreen")]
+fn story() -> Option<&'static str> {
+    static WORD: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    WORD.get_or_init(|| {
+        widgets::deterministic_clock()
+            .then(|| std::env::var("CURSIO_TIMELINE_SAMPLE").ok().filter(|word| !word.is_empty() && word != "0"))
+            .flatten()
+    })
+    .as_deref()
+}
+
+#[cfg(not(feature = "offscreen"))]
+fn story() -> Option<&'static str> {
+    None
+}
+
+/// What the runs of the story did (the data keeps no calls of a run that has ended), by lane and run.
+#[cfg(feature = "offscreen")]
+fn story_verbs(lane: usize, run: usize) -> Vec<Verb> {
+    match (lane, run) {
+        (0, 0) => vec![Verb::Search, Verb::Fetch],
+        (0, 1) => vec![Verb::Read, Verb::Search],
+        (1, 1) => vec![Verb::Edit, Verb::Read],
+        (3, 0) => vec![Verb::Run],
+        _ => Vec::new(),
+    }
+}
+
+/// What the agents of the story did last (a window keeps the steps of its own agents), by lane and run: the two runs that go on.
+#[cfg(feature = "offscreen")]
+fn story_steps(lane: usize, run: usize) -> Vec<String> {
+    match (lane, run) {
+        (0, 1) => vec!["Read 14 interview notes".to_string(), "Grouping quotes by theme".to_string()],
+        (2, 0) => vec!["Read the diff of the public API".to_string(), "Asked whether to approve the change".to_string()],
+        _ => Vec::new(),
+    }
+}
+
+impl Workspace {
+    /// The agents as seats, in the order of every list of agents (a family under its head, what asks first: `family::lines`), with the panes
+    /// that an agent began under it whether or not the person folded them away in the Sessions panel: a lane for each.
+    fn timeline_seats(&self, agents: &[rail::Agent]) -> Vec<Seat> {
+        let panes: Vec<family::Pane> = agents
+            .iter()
+            .map(|agent| family::Pane {
+                parent: rail::parent_of(&agent.key).and_then(|parent| agents.iter().position(|other| other.key == parent)),
+                look: agent.look,
+                here: true,
+                opened: Some(true),
+            })
+            .collect();
+        family::lines(&panes)
+            .into_iter()
+            .map(|line| {
+                let agent = &agents[line.at];
+                Seat {
+                    key: agent.key.clone(),
+                    name: self.lane_name(agent),
+                    mark: agent.name.clone(),
+                    seat: agent.seat.clone(),
+                    place: agent.place.clone(),
+                    state: Pill::from_agent_state(agent.look.state()),
+                    for_secs: agent.for_secs,
+                    task: agent.task.clone(),
+                    model: None,
+                    outside: agent.outside.is_some() || agent.gone.is_some(),
+                }
+            })
+            .collect()
+    }
+
+    /// What a lane is called: the name its tab was given (by the person, or by `agent start --name`), else what the agent is.
+    fn lane_name(&self, agent: &rail::Agent) -> String {
+        let pane = agent.key.1;
+        let named = self.tabs.iter().find(|tab| tab.root.contains(pane)).and_then(|tab| tabs::non_empty(tab.name.as_deref()));
+        named.unwrap_or(agent.title()).to_string()
+    }
+
+    /// What there is to draw: the lanes of the agents with the runs the feeds of the managers remember, or the story when a run that takes
+    /// pictures asks for it; and whether it is the story (a lane of it is no pane of this window, and is drawn as one).
+    fn timeline_model(&self, agents: &[rail::Agent], window: u32) -> (Timeline, bool) {
+        let now = Instant::now();
+        #[cfg(feature = "offscreen")]
+        if let Some(word) = story() {
+            let mut story = Timeline::sample(now);
+            story.window = window;
+            if word == "kept" {
+                story.memory_from = now.checked_sub(std::time::Duration::from_secs(31 * 60));
+            }
+            return (story, true);
+        }
+        let seats = self.timeline_seats(agents);
+        let feeds: Vec<(data::Key, Vec<crate::manager::Told>)> = agents
+            .iter()
+            .filter(|agent| agent.key.0 == self.machine && self.session.is_manager(agent.key.1))
+            .map(|agent| (agent.key.clone(), self.session.feed_of(agent.key.1)))
+            .collect();
+        let feeds: Vec<(data::Key, &[crate::manager::Told])> = feeds.iter().map(|(key, told)| (key.clone(), told.as_slice())).collect();
+        (Timeline::build(now, &seats, &feeds, window), false)
+    }
+
+    /// The Timeline, in the scroll area of the overview.
+    pub(super) fn render_timeline(&self, viewport: (f32, f32), overview: &Overview, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let card_w = card_width(viewport.0);
+        let compact = card_w < WIDE_FROM;
+        let label_w = if compact { data::COMPACT_LABEL_PT } else { data::LABEL_PT };
+        let window = data::window_for(card_w, label_w);
+        let (model, story) = self.timeline_model(agents, window);
+        let track_room = (card_w - label_w - data::TRACK_GUTTER_PT).max(MIN_TRACK);
+        let track_w = (window as f32 * data::PX_PER_MIN).min(track_room);
+        let per_min = track_w / window as f32;
+        let placed = model.layout(track_w, per_min);
+        let track_x = PAD + label_w + GAP;
+        let raised = design::fill(&theme, Tone::Raised);
+        let frame = Frame { now: model.now, story, keyed: overview.timeline.at.get() };
+
+        // Where each pill lies and which pane it takes the person to, for the keys.
+        let mut drawn: Vec<Vec<(Option<PaneId>, f32)>> = vec![Vec::new(); model.lanes.len()];
+        let there = |lane: &Lane| story || (lane.key.0 == self.machine && self.panes.contains_key(&lane.key.1));
+        for place in &placed {
+            let lane = &model.lanes[place.lane];
+            drawn[place.lane].push((there(lane).then_some(lane.key.1), (place.x0 + place.x1) / 2.0));
+        }
+        overview.timeline.window.set(window);
+        *overview.timeline.drawn.borrow_mut() = drawn;
+
+        let rows: Vec<gpui_kit::AnyElement> = model
+            .lanes
+            .iter()
+            .enumerate()
+            .map(|(i, lane)| {
+                let agent = agents.iter().find(|agent| agent.key == lane.key);
+                let pills: Vec<gpui_kit::AnyElement> = placed
+                    .iter()
+                    .filter(|place| place.lane == i)
+                    .map(|place| self.timeline_pill(i, lane, place, there(lane), &frame, cx))
+                    .collect();
+                let track = div().relative().flex_none().w(px(track_w)).h(px(LANE_H)).children(pills);
+                let row = div()
+                    .id(("timeline-lane", i))
+                    .relative()
+                    .flex_none()
+                    .w_full()
+                    .h(px(LANE_H))
+                    .px(px(PAD))
+                    .flex()
+                    .items_center()
+                    .gap(px(GAP))
+                    .child(self.lane_label(i, lane, agent, compact, label_w))
+                    .child(track)
+                    // The hairline between lanes, in the lane's own height.
+                    .when(i + 1 < model.lanes.len(), |row| {
+                        row.child(div().absolute().left(px(PAD)).right(px(PAD)).bottom_0().child(design::divider(&theme, Tone::Raised)))
+                    });
+                probe::named(row, move || format!("timeline-lane-{}", i + 1)).into_any_element()
+            })
+            .collect();
+
+        // The guides of the minutes run through all the lanes, under the pills; the veil of what was not kept lies under them too.
+        let step = tick_step(per_min);
+        let guide = mix(raised, theme.text, 0.035);
+        let guides = div().absolute().top_0().bottom_0().left(px(track_x)).w(px(track_w)).children(ticks(window, step).into_iter().map(|mins| {
+            div().absolute().top_0().bottom_0().left(px(track_w - mins as f32 * per_min)).w(px(1.0)).bg(guide)
+        }));
+        let veil = veil_edge(&model, per_min).map(|edge| {
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(px(track_x))
+                .w(px(edge.min(track_w)))
+                .bg(design::fill(&theme, Tone::Sunken))
+                .child(
+                    div()
+                        .h(px(LANE_H))
+                        .px(px(design::SM))
+                        .flex()
+                        .items_center()
+                        .truncate()
+                        .text_size(px(11.0))
+                        .text_color(theme.text_faint)
+                        .child("older runs are not kept"),
+                )
+        });
+        let links = model.links.iter().filter_map(|link| {
+            let from = placed.iter().find(|place| (place.lane, place.run) == link.from)?;
+            let to = placed.iter().find(|place| (place.lane, place.run) == link.to)?;
+            let (a, b) = (
+                (track_x + from.x1, link.from.0 as f32 * LANE_H + LANE_H / 2.0),
+                (track_x + to.x0, link.to.0 as f32 * LANE_H + LANE_H / 2.0),
+            );
+            Some(link_path(a, b))
+        });
+        let dash_colour = mix(raised, theme.text_faint, 0.7);
+        let hand_offs = div().absolute().top_0().left_0().size_full().children(
+            links
+                .flat_map(|path| dashes(&path))
+                .map(|(x, y, w, h)| div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).bg(dash_colour)),
+        );
+        let lanes = div()
+            .relative()
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(guides)
+            .children(veil)
+            .children(rows)
+            .child(hand_offs)
+            .when(model.lanes.is_empty(), |lanes| {
+                lanes.child(
+                    div().h(px(LANE_H)).px(px(PAD)).flex().items_center().text_size(px(12.0)).text_color(theme.text_faint).child("No agent has run here yet"),
+                )
+            });
+
+        let head = div()
+            .h(px(CARD_HEAD))
+            .flex_none()
+            .px(px(PAD))
+            .flex()
+            .items_center()
+            .gap(px(design::SM))
+            .child(glyph(assets::HISTORY, 16.0, theme.text_dim))
+            .child(div().flex_none().text_size(px(13.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child("Timeline"))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(model.counts.words())))
+            .child(probe::named(
+                div()
+                    .id("timeline-window")
+                    .flex_none()
+                    .h(px(20.0))
+                    .px(px(design::SM))
+                    .flex()
+                    .items_center()
+                    .rounded(px(design::R_SMALL))
+                    .bg(theme.chip)
+                    .text_size(px(12.0))
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(format!("Last {}", steps::span_words(u64::from(window) * 60)))),
+                || "timeline-window".to_string(),
+            ));
+
+        let axis = div().relative().flex_none().w_full().h(px(AXIS_H)).child(
+            div()
+                .absolute()
+                .top_0()
+                .left(px(track_x))
+                .w(px(track_w))
+                .h_full()
+                .children(ticks(window, step).into_iter().map(|mins| {
+                    div()
+                        .absolute()
+                        .top_0()
+                        .h_full()
+                        .left(px(track_w - mins as f32 * per_min - 22.0))
+                        .w(px(44.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(11.0))
+                        .text_color(theme.text_faint)
+                        .child(SharedString::from(format!("\u{2212}{mins} m")))
+                }))
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .h_full()
+                        .left(px(track_w - 16.0))
+                        .w(px(32.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .h(px(16.0))
+                                .px(px(6.0))
+                                .flex()
+                                .items_center()
+                                .rounded(px(design::R_SMALL))
+                                .bg(theme.chip)
+                                .text_size(px(10.5))
+                                .text_color(theme.text_dim)
+                                .child("now"),
+                        ),
+                ),
+        );
+
+        let card = div()
+            .w(px(card_w))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .rounded(px(design::R_PANEL))
+            .tone(&theme, Tone::Raised)
+            .child(head)
+            .child(div().px(px(PAD)).child(design::divider(&theme, Tone::Raised)))
+            .child(axis)
+            .child(lanes)
+            .child(div().h(px(PAD)).flex_none());
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .pt(px(design::XS))
+            .pb(px(PANEL_PAD))
+            .child(card)
+            .child(
+                div()
+                    .w(px(card_w))
+                    .px(px(design::XS))
+                    .pt(px(design::SM))
+                    .text_size(px(11.0))
+                    .text_color(theme.text_faint)
+                    .child("Each pill is a run, from when the turn began to now or to when it ended. Click one to go to its thread."),
+            )
+            .into_any_element()
+    }
+
+    /// What names a lane: the tile of the agent, and, where there is room for it, its name with a chip for how it stands, and what it is.
+    /// Under 640 points it is the tile alone, and the tile says the name when it is rested on.
+    fn lane_label(&self, i: usize, lane: &Lane, agent: Option<&rail::Agent>, compact: bool, label_w: f32) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let (face, tint) = match agent {
+            Some(agent) => (own_face(Some(agent), false), agent.tint()),
+            None => (
+                crate::mark::auto_logo(&lane.mark).map(widgets::Face::Logo).unwrap_or_else(|| widgets::Face::Initials(rail::monogram(&lane.name))),
+                widgets::Tint { rgb: crate::mark::auto_rgb(&lane.mark), chosen: false },
+            ),
+        };
+        let product = lane.model.clone().unwrap_or_else(|| agent.map_or_else(|| product_words(&lane.mark), |agent| agent.name.clone()));
+        let tile = widgets::brand_tile(TILE, design::R_SMALL, tint, face, None, theme);
+        if compact {
+            return div()
+                .id(("timeline-tile", i))
+                .flex_none()
+                .w(px(label_w))
+                .flex()
+                .items_center()
+                .child(tile)
+                .tooltip(widgets::tip_with(lane.name.clone(), product, theme))
+                .into_any_element();
+        }
+        let chip = lane_chip(lane.state).map(|word| {
+            let (fill, ink) = match lane.state {
+                Pill::Needs => (mix(design::fill(&theme, Tone::Raised), theme.waiting, 0.2), theme.warn),
+                _ => (theme.chip, theme.text_dim),
+            };
+            div()
+                .flex_none()
+                .px(px(6.0))
+                .py(px(1.0))
+                .rounded_full()
+                .bg(fill)
+                .text_size(px(11.0))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(ink)
+                .child(word)
+        });
+        div()
+            .flex_none()
+            .w(px(label_w))
+            .flex()
+            .items_center()
+            .gap(px(design::SM))
+            .child(tile)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(design::XS + 2.0))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(13.0))
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                    .text_color(theme.text)
+                                    .child(SharedString::from(lane.name.clone())),
+                            )
+                            .children(chip),
+                    )
+                    .child(div().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(product))),
+            )
+            .into_any_element()
+    }
+
+    /// One run as a pill: its look by the fill and the ink, what it did as up to two glyphs, its title, and, where its start is not
+    /// known, an edge that fades into the card. Lane `i` of the model, run `place.run` of it.
+    fn timeline_pill(&self, i: usize, lane: &Lane, place: &Placed, there: bool, frame: &Frame, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let run: &Run = &lane.runs[place.run];
+        let raised = design::fill(&theme, Tone::Raised);
+        let tone = crate::rail_ui::tone(look_of(Pill::Running), &theme);
+        let (fill, ink) = match run.state {
+            Pill::Running => (mix(raised, tone, 0.16), theme.text),
+            Pill::Needs => (mix(raised, theme.waiting, 0.2), theme.warn),
+            Pill::Failed => (mix(raised, theme.danger, 0.16), theme.danger),
+            Pill::Done | Pill::Idle => (crate::theme::over(theme.chip, raised), theme.text_dim),
+        };
+        // A pill of a pane that is not here is dim, and goes nowhere.
+        let ink = if there { ink } else { theme.text_faint };
+        let verbs = self.timeline_verbs(i, lane, place.run, run, frame.story);
+        let width = place.x1 - place.x0;
+        let shown = parts_of(width, place.text_fits, run.state == Pill::Running, verbs.len());
+        let hover = mix(fill, theme.text, crate::theme::HOVER_STEP);
+        let (lane_at, run_at) = (i, place.run);
+        let pane = lane.key.1;
+        let glyph_of = |path: &'static str, size: f32, colour: Hsla| glyph(path, size, colour);
+        let lead = match run.state {
+            Pill::Done | Pill::Idle => Some((assets::CHECK, ink)),
+            Pill::Failed => Some((assets::ALERT, if there { theme.danger } else { ink })),
+            Pill::Needs => Some((assets::ALERT, ink)),
+            Pill::Running => None,
+        };
+        let (title, lines) = self.timeline_hover(lane_at, lane, run_at, frame);
+        let (title, lines) = (SharedString::from(title), lines.into_iter().map(SharedString::from).collect::<Vec<_>>());
+        let mut pill = div()
+            .id(("timeline-pill", i * 1000 + place.run))
+            .tooltip(move |_, cx| {
+                let (title, lines) = (title.clone(), lines.clone());
+                cx.new(|_| HoverCard { title, lines, theme }).into()
+            })
+            .absolute()
+            .left(px(place.x0))
+            .top(px((LANE_H - PILL_H) / 2.0))
+            .w(px(width))
+            .h(px(PILL_H))
+            .px(px(PILL_PAD))
+            .flex()
+            .items_center()
+            .gap(px(PILL_GAP))
+            .rounded(px(design::R_SMALL))
+            .overflow_hidden()
+            .bg(fill)
+            .text_color(ink)
+            .when(frame.keyed == Some((lane_at, run_at)), |pill| pill.shadow(design::focus_ring(&theme)))
+            .when(there, |pill| {
+                pill.cursor_pointer()
+                    .hover(move |style| style.bg(hover))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.timeline_open(pane, window, cx);
+                    }))
+            })
+            .children(verbs.iter().take(shown.verbs).map(|&verb| glyph_of(verb_icon(verb), GLYPH, ink)))
+            .when(shown.dot, |pill| pill.child(div().size(px(DOT)).flex_none().rounded_full().bg(tone)))
+            .when(shown.glyph, |pill| pill.children(lead.map(|(path, colour)| glyph_of(path, GLYPH, colour))))
+            .when(shown.text, |pill| {
+                pill.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(12.0))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .child(SharedString::from(run.title.clone())),
+                )
+            });
+        // The live edge: where the run is now.
+        if run.state == Pill::Running && run.ended.is_none() {
+            pill = pill.child(div().absolute().right_0().top(px(EDGE_IN)).bottom(px(EDGE_IN)).w(px(EDGE_W)).rounded_full().bg(tone));
+        }
+        for (from, width, a, b) in fades(place.x0, place.x1, place.open_left, place.fade_pt) {
+            let (a, b) = (Hsla { a, ..raised }, Hsla { a: b, ..raised });
+            pill = pill.child(
+                div()
+                    .absolute()
+                    .left(px(from))
+                    .top_0()
+                    .bottom_0()
+                    .w(px(width))
+                    .bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(a, 0.0), gpui_kit::linear_color_stop(b, 1.0))),
+            );
+        }
+        probe::named(pill, move || format!("timeline-pill-{}-{}", lane_at + 1, run_at + 1)).into_any_element()
+    }
+
+    /// What a run did, as up to two verbs: a run that is going on has the tally of the turn so far; one that ended has none kept (the
+    /// feed holds no calls), and a picture's story has what its author gave it.
+    fn timeline_verbs(&self, _lane_at: usize, lane: &Lane, _run_at: usize, run: &Run, story: bool) -> Vec<Verb> {
+        #[cfg(feature = "offscreen")]
+        if story {
+            return story_verbs(_lane_at, _run_at);
+        }
+        let _ = story;
+        if run.ended.is_some() {
+            return Vec::new();
+        }
+        rail::doing_of(&lane.key).map(|(doing, _)| verbs_of(&doing.tally)).unwrap_or_default()
+    }
+
+    /// The last steps of the agent of a lane, the older first: what the card of its tab on the Board lists, or what a picture's story says.
+    fn timeline_steps(&self, _lane_at: usize, lane: &Lane, _run_at: usize, story: bool) -> Vec<String> {
+        #[cfg(feature = "offscreen")]
+        if story {
+            return story_steps(_lane_at, _run_at);
+        }
+        let _ = story;
+        if lane.key.0 != self.machine {
+            return Vec::new();
+        }
+        match self.tabs.iter().position(|tab| tab.root.contains(lane.key.1)) {
+            Some(ix) => self.tab_steps(ix).into_iter().map(|(_, text)| text).collect(),
+            None => Vec::new(),
+        }
+    }
+
+    /// What the card of a pill says: its title and its lines (`hover_title`, `hover_lines`). A run that goes on says what the agent did last;
+    /// one that ended says how long ago and what it said.
+    fn timeline_hover(&self, lane_at: usize, lane: &Lane, run_at: usize, frame: &Frame) -> (String, Vec<String>) {
+        let run = &lane.runs[run_at];
+        let between = |from: Instant, to: Instant| to.saturating_duration_since(from).as_secs();
+        let end = run.ended.unwrap_or(frame.now);
+        let ago = run.ended.map(|ended| between(ended, frame.now));
+        let title = hover_title(&lane.name, run.state, run.began.map(|began| between(began, end)), ago);
+        let foot = ago.and_then(|secs| match run.state {
+            Pill::Done | Pill::Idle => steps::foot_words(Column::IdleDone, false, false, Some(secs)),
+            Pill::Failed => steps::foot_words(Column::NeedsInput, true, false, Some(secs)),
+            Pill::Needs | Pill::Running => Some(format!("ended {} ago", steps::span_words(secs))),
+        });
+        let told = if run.ended.is_none() { self.timeline_steps(lane_at, lane, run_at, frame.story) } else { Vec::new() };
+        (title, hover_lines(&told, foot, run.said.as_deref()))
+    }
+
+    /// A pill is taken: the tab of its pane comes to the front with that pane in it, as the Open of a card of the Board does, and the
+    /// overview is over. A pane that is not in this window is gone to by nothing.
+    pub(super) fn timeline_open(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(pane)) else {
+            return;
+        };
+        self.tabs[ix].focused = pane;
+        self.pick_card(ix, window, cx);
+    }
+
+    /// Return on the Timeline: the pill the keys are on is opened. False when the keys are on no pill, and the card in front is taken
+    /// as on the Board; true when they are on one, also when it is of a pane that is not here (nothing happens then).
+    pub(super) fn timeline_enter(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(overview) = self.overview.as_ref() else {
+            return false;
+        };
+        let Some(at) = overview.timeline.at.get() else {
+            return false;
+        };
+        match overview.timeline.pane_at(at) {
+            Some(Some(pane)) => {
+                self.timeline_open(pane, window, cx);
+                true
+            }
+            Some(None) => true,
+            None => false,
+        }
+    }
+
+    /// What a script reads of the Timeline.
+    pub(super) fn timeline_describe(&self, overview: &Overview, agents: &[rail::Agent], out: &mut String, _cx: &gpui_kit::App) {
+        let window = match overview.timeline.window.get() {
+            0 => data::window_for(card_width(0.0), data::LABEL_PT),
+            drawn => drawn,
+        };
+        let (model, _) = self.timeline_model(agents, window);
+        for line in model.describe() {
+            out.push_str(&line);
+            out.push('\n');
+        }
+        out.push_str(&format!("timeline window: {window} m\n"));
+        match overview.timeline.at.get() {
+            Some((lane, pill)) => out.push_str(&format!("timeline keys: lane {} pill {}\n", lane + 1, pill + 1)),
+            None => out.push_str("timeline keys: none\n"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_card_is_as_wide_as_the_window_leaves_and_no_wider_than_960_points() {
+        assert_eq!(card_width(1400.0), CARD_MOST);
+        assert_eq!(card_width(960.0), 912.0);
+        assert_eq!(card_width(520.0), 472.0);
+        assert_eq!(card_width(100.0), CARD_LEAST, "a window too narrow for it still gets a card of the least");
+        assert!(card_width(520.0) < WIDE_FROM && card_width(960.0) >= WIDE_FROM);
+    }
+
+    #[test]
+    fn the_axis_says_every_five_minutes_and_every_ten_where_five_are_under_44_points() {
+        assert_eq!(tick_step(18.0), 5, "90 points apart");
+        assert_eq!(tick_step(8.8), 5, "44 points apart is room enough");
+        assert_eq!(tick_step(8.7), 10);
+        assert_eq!(ticks(20, 5), [5, 10, 15, 20]);
+        assert_eq!(ticks(40, 10), [10, 20, 30, 40]);
+        assert_eq!(ticks(12, 5), [5, 10], "a minute that is not a whole step is not said");
+        assert!(ticks(3, 5).is_empty());
+    }
+
+    #[test]
+    fn a_run_has_the_look_that_its_state_has_in_every_list_of_agents() {
+        for (pill, word) in [
+            (Pill::Running, "Working"),
+            (Pill::Needs, "Needs you"),
+            (Pill::Done, "Done"),
+            (Pill::Failed, "Failed"),
+            (Pill::Idle, "Idle"),
+        ] {
+            assert_eq!(look_of(pill).word(), word);
+            assert_eq!(Pill::from_agent_state(look_of(pill).state()), pill, "and back");
+        }
+    }
+
+    #[test]
+    fn a_lane_that_is_idle_or_that_asks_says_so_and_no_other_does() {
+        assert_eq!(lane_chip(Pill::Idle), Some("Idle"));
+        assert_eq!(lane_chip(Pill::Needs), Some("Needs you"));
+        assert_eq!([Pill::Running, Pill::Done, Pill::Failed].map(lane_chip), [None, None, None]);
+    }
+
+    #[test]
+    fn the_two_things_done_most_are_the_glyphs_of_a_run_and_thinking_is_not_one() {
+        // `Tally` has a field of its own that is private, so it is built by assigning.
+        let mut tally = crate::activity::Tally::default();
+        (tally.read, tally.edited, tally.ran, tally.thoughts, tally.searched) = (5, 2, 2, 40, 1);
+        assert_eq!(verbs_of(&tally), [Verb::Read, Verb::Edit], "five reads, then of two alike the edits before the runs");
+        let mut one = crate::activity::Tally::default();
+        one.fetched = 1;
+        assert_eq!(verbs_of(&one), [Verb::Fetch]);
+        let mut thinking = crate::activity::Tally::default();
+        thinking.thoughts = 9;
+        assert!(verbs_of(&thinking).is_empty());
+        let icons: std::collections::HashSet<&str> =
+            [Verb::Read, Verb::Search, Verb::Fetch, Verb::Run, Verb::Edit, Verb::Agent, Verb::Other, Verb::Think].into_iter().map(verb_icon).collect();
+        assert_eq!(icons.len(), 8, "each call has a glyph of its own");
+    }
+
+    #[test]
+    fn a_pill_draws_what_it_has_room_for_and_always_what_it_is() {
+        // 28 points is one glyph: the dot of a run that is going on; a run that ended says how, by a glyph, where there is no verb.
+        assert_eq!(parts_of(28.0, false, true, 2), Parts { verbs: 0, dot: true, glyph: false, text: false });
+        assert_eq!(parts_of(28.0, false, false, 0), Parts { verbs: 0, dot: false, glyph: true, text: false });
+        // Room for the verbs, the dot and the words.
+        assert_eq!(parts_of(200.0, true, true, 2), Parts { verbs: 2, dot: true, glyph: false, text: true });
+        // A verb takes the place of the glyph of how it ended.
+        assert_eq!(parts_of(120.0, true, false, 1), Parts { verbs: 1, dot: false, glyph: false, text: true });
+        // Words are drawn only where at least TEXT_ROOM points are left of them.
+        assert!(!parts_of(60.0, true, true, 2).text, "both verbs and the dot take what the words would have");
+        assert_eq!(parts_of(50.0, true, true, 2).verbs, 1, "one verb of the two is what fits beside the dot");
+        assert!(parts_of(48.0, true, false, 0).text, "a glyph and 14 points of words in 48, the least that the data draws words in");
+        assert!(!parts_of(47.0, true, false, 0).text);
+        // The title is never drawn where the data says it does not fit.
+        assert!(!parts_of(300.0, false, true, 0).text);
+    }
+
+    #[test]
+    fn the_left_end_of_a_pill_fades_into_the_card_where_the_track_begins_and_where_the_start_is_not_known() {
+        // From the track's own edge: whole there and gone 37 points in.
+        assert_eq!(fades(0.0, 100.0, false, 37.0), [(0.0, 37.0, 1.0, 0.0)]);
+        // A pill that begins 20 points in has what is left of the fade: 17 points of it, from 46 % to nothing.
+        let part = fades(20.0, 100.0, false, 37.0);
+        assert_eq!(part.len(), 1);
+        assert!((part[0].2 - (1.0 - 20.0 / 37.0)).abs() < 1e-6 && part[0].3 == 0.0 && part[0].1 == 17.0);
+        // One that ends inside the zone fades only as far as it goes.
+        let short = fades(5.0, 33.0, false, 37.0);
+        assert_eq!(short[0].1, 28.0);
+        assert!((short[0].3 - (1.0 - 33.0 / 37.0)).abs() < 1e-6);
+        // Past the zone, a run of a known start has none; one of an unknown start has its own 24 points of fade, or all it is wide.
+        assert!(fades(200.0, 300.0, false, 37.0).is_empty());
+        assert_eq!(fades(200.0, 300.0, true, 37.0), [(0.0, OPEN_FADE, 1.0, 0.0)]);
+        assert_eq!(fades(200.0, 212.0, true, 37.0), [(0.0, 12.0, 1.0, 0.0)]);
+    }
+
+    #[test]
+    fn a_hand_off_leaves_the_end_of_a_run_drops_to_the_other_lane_and_goes_into_the_start_of_the_next() {
+        let path = link_path((100.0, 24.0), (110.0, 72.0));
+        assert_eq!(path, [(100.0, 24.0), (105.0, 24.0), (105.0, 72.0), (110.0, 72.0)]);
+        // The next one began before this one ended: the drop is right of the end, and no stub goes back into it.
+        let back = link_path((100.0, 24.0), (90.0, 72.0));
+        assert_eq!(back, [(100.0, 24.0), (104.0, 24.0), (104.0, 72.0)]);
+        // Straight down where both are at the same place.
+        assert_eq!(link_path((50.0, 24.0), (50.0, 72.0)).len(), 3);
+    }
+
+    #[test]
+    fn a_dashed_line_is_a_point_thick_with_dashes_and_gaps_of_three() {
+        let across = dashes(&[(0.0, 10.0), (12.0, 10.0)]);
+        assert_eq!(across, [(0.0, 9.5, 3.0, 1.0), (6.0, 9.5, 3.0, 1.0)]);
+        let down = dashes(&[(5.0, 0.0), (5.0, 8.0)]);
+        assert_eq!(down, [(4.5, 0.0, 1.0, 3.0), (4.5, 6.0, 1.0, 2.0)], "the last dash is cut where the line ends");
+        let elbow = dashes(&link_path((0.0, 0.0), (10.0, 12.0)));
+        assert!(elbow.iter().all(|&(_, _, w, h)| (w == 1.0) != (h == 1.0) || w == h), "each dash is horizontal or vertical");
+        assert!(dashes(&[(1.0, 1.0)]).is_empty() && dashes(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_veil_of_what_was_not_kept_ends_where_the_oldest_line_is() {
+        let now = Instant::now();
+        let at = |mins: u64| now.checked_sub(std::time::Duration::from_secs(mins * 60));
+        let line = |kept: Option<Instant>| Timeline {
+            lanes: Vec::new(),
+            links: Vec::new(),
+            now,
+            window: 30,
+            memory_from: kept,
+            counts: Default::default(),
+        };
+        assert_eq!(veil_edge(&line(None), 18.0), None, "nothing was cut");
+        let edge = veil_edge(&line(at(24)), 18.0).unwrap();
+        assert!((edge - 6.0 * 18.0).abs() < 0.1, "24 minutes ago in a window of 30 is 6 minutes in: {edge}");
+        assert_eq!(veil_edge(&line(at(45)), 18.0), None, "older than the track is no veil");
+    }
+
+    #[test]
+    fn a_seat_word_is_a_product_and_what_an_agent_calls_itself_is_left_as_it_is() {
+        assert_eq!(product_words("claude"), "Claude Code");
+        assert_eq!(product_words("opencode"), "OpenCode");
+        assert_eq!(product_words("Claude Code"), "Claude Code");
+        assert_eq!(product_words("omp"), "Omp");
+        assert_eq!(product_words(""), "");
+    }
+
+    #[test]
+    fn the_card_of_a_pill_has_a_title_of_three_parts_and_two_lines_of_what_the_run_did() {
+        assert_eq!(hover_title("Writer", Pill::Running, Some(16 * 60), None), "Writer \u{b7} Working \u{b7} 16 m");
+        assert_eq!(hover_title("Writer", Pill::Needs, Some(20), Some(5)), "Writer \u{b7} Needs you \u{b7} 20 s", "a length is said before an age");
+        assert_eq!(hover_title("Ops", Pill::Failed, None, Some(7 * 60)), "Ops \u{b7} Failed \u{b7} 7 m ago");
+        assert_eq!(hover_title("Ops", Pill::Failed, None, None), "Ops \u{b7} Failed");
+        // An agent that has told its steps: the last two, the older first.
+        let told = ["Read the file", "Edited it", "Ran the tests"].map(String::from);
+        assert_eq!(hover_lines(&told, Some("finished 4 m ago".into()), Some("Done")), ["\u{2022} Edited it", "\u{2022} Ran the tests"]);
+        assert_eq!(hover_lines(&told[..1], None, None), ["\u{2022} Read the file"]);
+        // One that has not: how long ago it ended, and what it said, cut to a line.
+        let said = "Smoke gate exited\nwith code 1";
+        assert_eq!(hover_lines(&[], Some("stopped 7 m ago".into()), Some(said)), ["\u{2022} stopped 7 m ago", "\u{2022} Smoke gate exited with code 1"]);
+        assert_eq!(hover_lines(&[], None, Some("  ")), Vec::<String>::new(), "a blank is no line");
+        let long = "word ".repeat(40);
+        let cut = hover_lines(&[], None, Some(&long));
+        assert!(cut[0].chars().count() <= HOVER_LINE && cut[0].ends_with('\u{2026}'), "{cut:?}");
+    }
+
+    #[test]
+    fn a_newline_is_a_space_in_a_tooltip_so_the_card_of_a_pill_has_its_own_second_line() {
+        // `widgets::Tip` says its hint through `tip_words`: two lines cannot be given to it, which is why `HoverCard` is a view of its own.
+        assert_eq!(widgets::tip_words("one\ntwo", 40), "one two");
+    }
+}
