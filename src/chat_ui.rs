@@ -7027,8 +7027,18 @@ fn turn_error_line(
             .items_center()
             .gap(px(S2))
             .text_size(px(META))
-            .child(glyph(icon, 12.0, danger))
-            .child(div().min_w_0().text_color(if again { theme.text } else { dim(theme) }).child(SharedString::from(plain.line)))
+            // The mark and the sentence wrap as one: a sentence longer than the room goes on under its own first line, beside the mark, and
+            // the mark is never left alone on a line (a long first sentence in a narrow pane).
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .child(div().flex_none().child(glyph(icon, 12.0, danger)))
+                    .child(div().min_w_0().text_color(if again { theme.text } else { dim(theme) }).child(SharedString::from(plain.line))),
+            )
             .children(more)
             .children(action_els)
             .child(actions),
