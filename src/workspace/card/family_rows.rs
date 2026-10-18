@@ -79,7 +79,9 @@ impl Workspace {
     /// the parent was told of it (`asked`), else as it says it of itself. A pane stays listed while it is there, also when it is no agent
     /// (any more): a shell that was typed in has let go of what it said, and it is a pane that was started all the same.
     pub(in crate::workspace) fn chat_family(&self, chat: PaneId, cx: &gpui_kit::App) -> family::Bar {
-        let relations: Vec<(u32, Option<u32>)> = self.panes.keys().map(|id| (*id, self.session.parent_pane(*id))).collect();
+        let mut relations: Vec<(u32, Option<u32>)> = self.panes.keys().map(|id| (*id, self.session.parent_pane(*id))).collect();
+        // The panes are kept in a map that has no order: two rows that stand alike keep the order the panes were started in, not the map's.
+        relations.sort_unstable_by_key(|(id, _)| *id);
         let started: Vec<u32> = crate::wire::subtree_panes(chat, &relations).into_iter().skip(1).collect();
         // A start of this chat that the caps refused is said over the roster, also when it has started nothing yet.
         let refused = asked::refusal_of(chat).map(|message| family::refusal_note(&message));
