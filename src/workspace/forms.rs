@@ -1075,6 +1075,9 @@ mod tests {
                     "\"$CURSIO_BIN\" acp --name \"Cursor Agent\" -- {stand_in_for_ws} none"
                 )));
             });
+            // The level of the tools is given by hand: a test reads no real config, and a Thread that a switch opens is given the
+            // tools as any Thread is (`--tools panes` is the level of a config that says nothing).
+            ws.config.chat_tools = Some(crate::config::ChatTools::Panes);
             ws.active = 0;
             ws
         });
@@ -1095,7 +1098,7 @@ mod tests {
             assert!(!t_cursor.began_anew(), "Cursor Agent pane found a live session and must not say began_anew");
             assert_eq!(
                 t_cursor.initial_command(),
-                Some(format!("\"$CURSIO_BIN\" acp --name \"Cursor Agent\" --resume cursor-live-sess -- {stand_in_str} cursor\r").as_str())
+                Some(format!("\"$CURSIO_BIN\" acp --name \"Cursor Agent\" --tools panes --resume cursor-live-sess -- {stand_in_str} cursor\r").as_str())
             );
 
             let p_opencode = ws.tabs[1].focused;
@@ -1104,7 +1107,7 @@ mod tests {
             assert!(!t_opencode.began_anew(), "OpenCode pane found a live session and must not say began_anew");
             assert_eq!(
                 t_opencode.initial_command(),
-                Some(format!("\"$CURSIO_BIN\" acp --name \"OpenCode\" --resume opencode-live-sess -- {stand_in_str} opencode\r").as_str())
+                Some(format!("\"$CURSIO_BIN\" acp --name \"OpenCode\" --tools panes --resume opencode-live-sess -- {stand_in_str} opencode\r").as_str())
             );
 
             let p_empty = ws.tabs[2].focused;
