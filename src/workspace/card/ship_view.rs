@@ -1517,7 +1517,7 @@ fn ship_line(line: &ShipLine, theme: Theme) -> gpui_kit::Div {
                 .when(line.ticked, |tick| tick.child(glyph(assets::CHECK, controls::ICON, theme.text))),
         )
         .child(div().flex_1().min_w_0().truncate().child(SharedString::from(line.label.clone())))
-        .children(line.meta.clone().map(|meta| div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(meta))))
+        .children(line.meta.clone().map(|meta| controls::menu_aside(SharedString::from(meta), &theme)))
 }
 
 #[cfg(test)]

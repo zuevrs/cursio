@@ -804,9 +804,16 @@ pub fn key_cap_over(text: impl Into<SharedString>, ink: Hsla, fill: Hsla) -> Div
         .child(text.into())
 }
 
-/// The keys of a shortcut as key caps, side by side.
+/// The keys of a shortcut as key caps, side by side. Caps are for a tooltip and for the footer of the palette, where a key is the
+/// thing being told; a menu writes its keys as plain words (`menu_keys`).
 pub fn keys(shortcut: &str, theme: &Theme) -> Div {
     keys_over(shortcut, theme.text_faint, design::hover(theme, Tone::Floating))
+}
+
+/// A shortcut as a menu writes it: the way a Mac does, the modifiers and the key one after the other in one piece of text
+/// (`⇧⌘A`), not a cap for each. Nothing is nothing.
+pub fn menu_keys(shortcut: &str) -> String {
+    key_caps(shortcut).concat()
 }
 
 /// The keys of a shortcut as key caps in the colours they are given.
@@ -827,8 +834,17 @@ pub struct MenuLook {
     pub destructive: bool,
 }
 
-/// What a line of a menu of the library holds: a picture when there is one, the words, and the keys as key caps at the end.
-/// The menu lights the line when it is pointed at or reached by the keys, and takes the click.
+/// How big what a row of a menu says at its right is: a hair under its words.
+const ASIDE: f32 = 12.0;
+
+/// What a row of a menu says at its right besides its words: its keys (`⌘V`), a count, a note. Plain words in the faintest ink, no cap
+/// and no fill round them, the same size in every menu and popover, so that the eye finds the keys of any menu in one place.
+pub fn menu_aside(text: impl Into<SharedString>, theme: &Theme) -> Div {
+    div().flex_none().text_size(px(ASIDE)).text_color(theme.text_faint).child(text.into())
+}
+
+/// What a line of a menu of the library holds: a picture when there is one, the words, and the keys as plain faint words at the end
+/// (`menu_aside`). The menu lights the line when it is pointed at or reached by the keys, and takes the click.
 pub fn menu_line(label: impl Into<SharedString>, look: MenuLook, enabled: bool, theme: Theme) -> Div {
     let words = if !enabled {
         theme.text_faint
@@ -847,7 +863,7 @@ pub fn menu_line(label: impl Into<SharedString>, look: MenuLook, enabled: bool, 
         .text_color(words)
         .children(look.icon.map(|icon| glyph(icon, ICON, if look.destructive && enabled { theme.danger } else { theme.text_dim })))
         .child(div().flex_1().min_w_0().truncate().child(label.into()))
-        .children(look.keys.map(|shortcut| keys(&shortcut, &theme)))
+        .children(look.keys.map(|shortcut| menu_aside(menu_keys(&shortcut), &theme)))
 }
 
 /// How far into its way a sheet or a menu is, and how far below its place, when `done` of its arrival is done.
@@ -1112,6 +1128,45 @@ mod tests {
         assert!(key_caps("").is_empty() && key_caps("  ").is_empty());
         // Only modifiers: each is a cap.
         assert_eq!(key_caps("\u{2318}\u{21e7}"), ["\u{2318}", "\u{21e7}"]);
+    }
+
+    #[test]
+    fn a_menu_writes_a_shortcut_as_one_plain_piece_of_text_the_way_a_mac_does() {
+        assert_eq!(menu_keys("\u{2318}V"), "\u{2318}V");
+        assert_eq!(menu_keys("\u{21e7}\u{2318}A"), "\u{21e7}\u{2318}A");
+        assert_eq!(menu_keys("\u{2303}\u{2325}\u{21e7}\u{2318}K"), "\u{2303}\u{2325}\u{21e7}\u{2318}K");
+        // A key that is a name stays whole after its modifiers.
+        assert_eq!(menu_keys("\u{2318}Esc"), "\u{2318}Esc");
+        assert_eq!(menu_keys("\u{21e7}\u{2318}F12"), "\u{21e7}\u{2318}F12");
+        // The spaces of a hand-written shortcut do not reach the menu, and nothing is nothing.
+        assert_eq!(menu_keys("\u{2318} T"), "\u{2318}T");
+        assert_eq!(menu_keys(""), "");
+        // One piece of text where the caps were one box for each key: that is the change a menu has, and a tooltip does not.
+        assert_eq!(key_caps("\u{21e7}\u{2318}A").len(), 3);
+        assert_eq!(menu_keys("\u{21e7}\u{2318}A").chars().count(), 3);
+    }
+
+    #[test]
+    fn every_shortcut_the_palette_knows_reads_the_same_in_a_menu_as_it_does_in_a_tooltip() {
+        for command in crate::palette::Command::ALL {
+            let Some(shortcut) = command.shortcut() else { continue };
+            assert_eq!(menu_keys(shortcut), shortcut, "{command:?}");
+        }
+    }
+
+    #[test]
+    fn what_a_menu_says_at_the_right_is_the_faintest_ink_in_every_scheme_and_one_size_for_all_of_it() {
+        // The one rule is a constant and not a literal at each place; it is a little under the words of a row (12.5) and over the 11
+        // that the old key caps were set in, so that a shortcut is read as words of the menu and not as a label stuck to it.
+        assert_eq!(ASIDE, 12.0);
+        const { assert!(ASIDE < 12.5 && ASIDE > 11.0) };
+        for theme in themes() {
+            let mut aside = menu_aside("\u{2318}V", &theme);
+            let style = aside.style();
+            assert_eq!(style.text.color, Some(theme.text_faint), "{}: the faintest ink", theme.scheme);
+            assert_eq!(style.text.font_size, Some(px(ASIDE).into()), "{}: one size", theme.scheme);
+            assert!(style.background.is_none(), "{}: no fill round it, as a key cap had", theme.scheme);
+        }
     }
 
     #[test]
