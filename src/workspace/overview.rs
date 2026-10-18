@@ -788,6 +788,11 @@ impl Workspace {
         };
         overview.mode = mode;
         if mode.inbox() {
+        if overview.mode != mode {
+            // All four ways of telling the tabs share one scroll area, so the one that is picked would begin wherever the last was left (a
+            // Board of two cards under a Grid that was scrolled to its fifth row shows nothing at all): each begins at its top.
+            overview.scroll.set_offset(point(px(0.0), px(0.0)));
+        }
             // The board has no card after the tabs for a new one.
             overview.cursor = overview.cursor.min(tabs.saturating_sub(1));
         }
