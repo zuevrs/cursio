@@ -27,7 +27,7 @@ pub mod omp_rpc;
 mod options;
 pub mod plan;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod tools;
 mod transcript;
 mod wire;
