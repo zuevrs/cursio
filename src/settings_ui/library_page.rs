@@ -695,7 +695,7 @@ impl SettingsView {
                         .px(px(controls::MD))
                         .text_size(px(12.0))
                         .text_color(self.theme.text_dim)
-                        .child(SharedString::from(format!("Not found on this Mac: {}", absent.join(", ")))),
+                        .child(SharedString::from(format!("Not found on {}: {}", controls::Host::ThisMac.in_a_sentence(), absent.join(", ")))),
                 )
             })
             .child(self.library_list(store::Kind::Server, rows))
