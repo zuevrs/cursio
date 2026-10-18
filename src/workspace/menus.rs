@@ -4,6 +4,7 @@ use super::move_pane::Moves;
 use super::pane_view::HeaderMenuDo;
 use super::send::Taker;
 use super::*;
+use crate::design;
 use gpui_kit::WeakEntity;
 
 // ---- the menu of a pane ------------------------------------------------------------------------------------------------------
@@ -278,8 +279,13 @@ impl Workspace {
         let rows = tabs;
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(268.0));
+            // The caption starts where the words of the lines under it start (the menu pads every line already).
             menu = menu.item(
-                PopupMenuItem::element(move |_, _| probe::named(popover_kit::caption("Move to", theme), || "pane-menu-move-title".to_string())).disabled(true),
+                PopupMenuItem::element(move |_, _| {
+                    let words = div().flex_none().pt(px(design::XS)).text_size(px(11.0)).text_color(theme.text_faint).child("Move to");
+                    probe::named(words, || "pane-menu-move-title".to_string())
+                })
+                .disabled(true),
             );
             for line in rows {
                 menu = menu.item(line_item(line, id, at, this.clone(), theme));
