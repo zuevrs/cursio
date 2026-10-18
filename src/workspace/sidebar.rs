@@ -109,6 +109,9 @@ pub(super) struct SidebarState {
     pub(super) split: Cell<Option<(f32, f32)>>,
     /// The divider between the list of the tabs and the Sessions section is being dragged.
     splitting: bool,
+    /// The search glyph of the Sessions section's head opened the row under it that holds the filter and the scope. Not kept: the
+    /// section is as plain as the mock with each new window.
+    pub(super) searching: bool,
     /// The share of the column that the person gave the list of the tabs with that divider (`model::share_at`), until a double
     /// click on it puts it back to what the tabs need. Kept in the layout (`State::sidebar_split`).
     pub(super) chosen: Option<f32>,
@@ -156,6 +159,7 @@ impl SidebarState {
             end: None,
             split: Cell::new(None),
             splitting: false,
+            searching: false,
             chosen: None,
         }
     }
@@ -843,43 +847,71 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// What the head of the Sessions section names: the project of the pane in front, as the head of the panel at the left did;
-    /// the computer, on another computer that has no folder yet; and nothing while there is no folder to name.
-    fn sessions_project(&self) -> Option<String> {
-        match (&self.machine, self.files.tree.as_ref()) {
-            (None, Some(_)) => Some(
-                self.focused_pane()
-                    .and_then(|pane| pane.project.as_ref())
-                    .map(|found| found.project().name)
-                    .unwrap_or_else(|| crate::projects::NO_PROJECT.to_string()),
-            ),
-            (_, Some(tree)) => {
-                Some(tree.root().file_name().map_or_else(|| "/".to_string(), |name| name.to_string_lossy().into_owned()))
+    /// The Sessions section is folded to its head, or comes back: the rows are put away and the tabs have the room, or the other
+    /// way round. It is kept for the next window (`State::sessions_folded`).
+    fn fold_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.files.sessions.folded = !self.files.sessions.folded;
+        if self.files.sessions.folded {
+            // The row of the filter is put away with the rows, and the keyboard does not stay in it. What is typed in it stays, and
+            // shows the row again when the rows are back (`model::filter_row_shown`).
+            self.sidebar.searching = false;
+            if self.files.card.filter_field().is_some_and(|field| field.read(cx).focus.is_focused(window)) {
+                self.focus_current(window, cx);
             }
-            (Some(machine), None) => Some(machine.clone()),
-            (None, None) => None,
+        }
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// Whether something is typed in the well of the filter (what `session_query` says of it, which the card keeps to itself).
+    fn side_filter_typed(&self, cx: &gpui_kit::App) -> bool {
+        self.files.card.filter_field().is_some_and(|field| !field.read(cx).text().trim().is_empty())
+    }
+
+    /// The keyboard goes to the well of the filter. The row that holds it may be drawn only in the next frame, so it goes once the
+    /// frame that opens the row is made.
+    fn side_filter_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(field) = self.files.card.filter_field().cloned() {
+            let focus = field.read(cx).focus.clone();
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
     }
 
-    /// The Sessions section is folded to its head, or comes back: the rows are put away and the tabs have the room, or the other
-    /// way round. It is not kept for the next window.
-    fn fold_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.files.sessions.folded = !self.files.sessions.folded;
-        // The keyboard does not stay in a filter that is put away with the rows.
-        if self.files.sessions.folded && self.files.card.filter_field().is_some_and(|field| field.read(cx).focus.is_focused(window)) {
-            self.focus_current(window, cx);
+    /// The search glyph of the section's head: it opens the one row under the head that holds the well and the scope, and the
+    /// keyboard goes to the well; a folded section comes back first, as the row is among the rows. Pressed with the row open, it
+    /// puts the row away, unless something is typed in the well (`model::glyph_does`). It does not filter: that is for what is
+    /// typed.
+    fn side_sessions_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let was_folded = std::mem::take(&mut self.files.sessions.folded);
+        let typed = self.side_filter_typed(cx);
+        let shown = !was_folded && model::filter_row_shown(self.sidebar.searching, typed);
+        match model::glyph_does(shown, typed) {
+            model::Glyph::Open => {
+                self.sidebar.searching = true;
+                self.side_filter_focus(window, cx);
+            }
+            model::Glyph::Focus => self.side_filter_focus(window, cx),
+            model::Glyph::Close => {
+                self.sidebar.searching = false;
+                if self.files.card.filter_field().is_some_and(|field| field.read(cx).focus.is_focused(window)) {
+                    self.focus_current(window, cx);
+                }
+            }
+        }
+        if was_folded {
+            self.touch(cx);
         }
         cx.notify();
     }
 
-    /// The search glyph of the section's head: the keyboard goes to the filter that stands under the head, and a section that is
-    /// folded comes back first, as the filter is among the rows.
-    fn side_sessions_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.files.sessions.folded = false;
-        if let Some(field) = self.files.card.filter_field().cloned() {
-            let focus = field.read(cx).focus.clone();
-            window.focus(&focus, cx);
+    /// Esc in the well of the section: the keyboard goes back to the pane; clears nothing, and puts the row away only when the well
+    /// is empty (`model::esc_does`).
+    pub(super) fn side_filter_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.side_filter_typed(cx);
+        if model::esc_does(typed) == model::Esc::Close {
+            self.sidebar.searching = false;
         }
+        self.focus_current(window, cx);
         cx.notify();
     }
 
@@ -913,7 +945,7 @@ impl Workspace {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.fold_sessions(window, cx))),
             || "side-sessions-fold".to_string(),
         );
-        let project = self.sessions_project().map(|name| {
+        let project = Some(self.sessions_project_name("")).filter(|name| !name.is_empty()).map(|name| {
             probe::named(
                 div()
                     .id("sessions-project")

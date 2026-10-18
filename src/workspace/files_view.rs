@@ -55,6 +55,20 @@ impl Workspace {
         }
     }
 
+    /// What the head of the sessions calls the project: the project of the pane in front (not the folder its files are at, which can
+    /// be a folder inside it), the folder or the computer where that is not known (`project_name`), and `nothing` where there is no
+    /// folder to show. The panel at the left and the section under the tabs both say it, so it is made here once.
+    pub(super) fn sessions_project_name(&self, nothing: &str) -> String {
+        match (&self.machine, self.files.tree.as_ref()) {
+            (None, Some(_)) => self
+                .focused_pane()
+                .and_then(|pane| pane.project.as_ref())
+                .map(|found| found.project().name)
+                .unwrap_or_else(|| projects::NO_PROJECT.to_string()),
+            _ => self.project_name(nothing),
+        }
+    }
+
     /// The frame of a panel: a raised tone on the ground, where `rect` is, to be given its head and what it shows.
     fn dock_card(&self, id: &'static str, rect: Rect) -> Stateful<gpui_kit::Div> {
         let theme = self.theme;
@@ -77,14 +91,7 @@ impl Workspace {
     pub(super) fn render_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let branch = self.files.tree.as_ref().and_then(|tree| tree.branch()).map(str::to_string);
-        let name = match (&self.machine, self.files.tree.as_ref()) {
-            (None, Some(_)) => self
-                .focused_pane()
-                .and_then(|pane| pane.project.as_ref())
-                .map(|found| found.project().name)
-                .unwrap_or_else(|| projects::NO_PROJECT.to_string()),
-            _ => self.project_name("Sessions"),
-        };
+        let name = self.sessions_project_name("Sessions");
         let switchable = self.machine.is_none() || self.far.is_some();
         let header = div()
             .h(px(HEADER_HEIGHT))

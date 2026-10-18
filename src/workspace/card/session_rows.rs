@@ -449,7 +449,10 @@ impl Workspace {
 
     /// The head of the list: the place to filter, a well with no label, and under it the choice between this project and all
     /// folders, with the menu of the agents beside it when the list has more than one to choose from (`filter_visible`).
-    pub(super) fn sessions_head(&self, items: &[Item], window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// In the section under the tabs (`in_sidebar`) there is none of that until the search glyph of the section's head opens it: then
+    /// ONE row holds the well, and at its right end the scope as a chip of two states and the menu of the agents
+    /// (`sidebar::filter_row_shown`); closed, the list starts under the head.
+    pub(super) fn sessions_head(&self, items: &[Item], in_sidebar: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
         let field = card.filter.clone();
@@ -458,7 +461,8 @@ impl Workspace {
         let search = probe::named(
             controls::field_well(&theme, if focused { controls::FieldState::Focused } else { controls::FieldState::Rest })
                 .id("session-filter")
-                .flex_none()
+                .when(in_sidebar, |well| well.flex_1().min_w_0())
+                .when(!in_sidebar, |well| well.flex_none())
                 .cursor_text()
                 .on_mouse_down(
                     MouseButton::Left,
@@ -472,13 +476,15 @@ impl Workspace {
                     Some(field) => div()
                         .flex_1()
                         .min_w_0()
-                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                             if matches!(event.keystroke.key.as_str(), "escape" | "enter") {
                                 cx.stop_propagation();
-                                if event.keystroke.key == "escape" {
-                                    this.session_filter_clear(window, cx);
-                                } else {
+                                if event.keystroke.key != "escape" {
                                     this.focus_current(window, cx);
+                                } else if in_sidebar {
+                                    this.side_filter_escape(window, cx);
+                                } else {
+                                    this.session_filter_clear(window, cx);
                                 }
                             }
                         }))
@@ -501,6 +507,104 @@ impl Workspace {
                 }),
             || "session-filter".to_string(),
         );
+        // On another computer the list is of its project: it has no question for the other folders.
+        let scope = self.machine.is_none().then(|| {
+            let all = self.session_all();
+            if in_sidebar {
+                // One chip that says the scope it is in and switches to the other; it answers to both names of the two choices of the
+                // panel, so that what clicks one of them finds it.
+                let chip = controls::chip("session-scope", if all { "All folders" } else { "This project" }, theme)
+                    .on(Tone::Ground)
+                    .selected(all)
+                    .tooltip(widgets::tip(if all { "Back to this project" } else { "Look in every folder" }, None, None, theme))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_session_scope(!all, cx)));
+                let named = probe::named(chip, || "session-scope-project".to_string());
+                return probe::named(named, || "session-scope-all".to_string()).into_any_element();
+            }
+            controls::segmented(theme)
+                .flex_1()
+                .children([false, true].map(|every| {
+                    probe::named(
+                        controls::segment(
+                            ("session-scope", usize::from(every)),
+                            if every { "All folders" } else { "This project" },
+                            all == every,
+                            theme,
+                        )
+                        .flex_1()
+                        .justify_center()
+                        .px(px(design::SM))
+                        .text_size(px(11.5))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_session_scope(every, cx))),
+                        move || if every { "session-scope-all" } else { "session-scope-project" }.to_string(),
+                    )
+                }))
+                .into_any_element()
+        });
+        // One click on the agents' menu shows only the sessions of one agent (or of some). It is there when there is a choice to make,
+        // or one is made and is to be let go of; the menu's lines are the old chips (`shown_chips`) and keep their names.
+        let agents = filter_visible(items, &card.chips).then(|| {
+            probe::named(
+                controls::icon_button("sessions-filter", assets::FILTER, theme)
+                    .when(in_sidebar, |button| button.on(Tone::Ground))
+                    .selected(!card.chips.is_empty())
+                    .opens_list(false)
+                    .tooltip(widgets::tip_for_icon("Filter by agent", None, theme))
+                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_filter_menu(event.position(), window, cx))),
+                || "sessions-filter".to_string(),
+            )
+        });
+        let accounts = (self.machine.is_none() && crate::accounts::any_configured())
+            .then(|| {
+                let account_chips: Vec<_> = crate::accounts::PRODUCTS
+                    .into_iter()
+                    .filter_map(|product| {
+                        let profiles = crate::accounts::list(Some(product));
+                        if profiles.is_empty() {
+                            return None;
+                        }
+                        let current = profiles.iter().find(|p| p.active).unwrap_or(&profiles[0]);
+                        let slug = crate::accounts::product_slug(product);
+                        let label = format!("{slug}: {}", current.profile);
+                        let tone = match current.status {
+                            crate::accounts::QuotaStatus::Exhausted { .. } => theme.danger,
+                            crate::accounts::QuotaStatus::Warning => theme.warn,
+                            crate::accounts::QuotaStatus::Ok => theme.text_dim,
+                        };
+                        let probe_name = format!("account-switch-{slug}");
+                        Some(probe::named(
+                            controls::chip(SharedString::from(probe_name.clone()), SharedString::from(label), theme).tint(tone).on_click(
+                                cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    let _ = crate::accounts::cycle_profile(product);
+                                    this.files.card.earlier = None;
+                                    cx.notify();
+                                }),
+                            ),
+                            move || probe_name,
+                        ))
+                    })
+                    .collect();
+                account_chips
+            })
+            .filter(|chips| !chips.is_empty())
+            .map(|chips| div().flex().flex_wrap().gap(px(design::XS)).children(chips));
+        if in_sidebar {
+            let row = crate::sidebar::filter_row_shown(self.sidebar.searching, typed).then(|| {
+                div()
+                    .flex_none()
+                    .w_full()
+                    .px(px(design::SM))
+                    .pb(px(design::XS))
+                    .flex()
+                    .items_center()
+                    .gap(px(design::XS))
+                    .child(search)
+                    .children(scope)
+                    .children(agents)
+            });
+            let accounts = accounts.map(|chips| div().px(px(design::SM)).pb(px(design::XS)).child(chips));
+            return div().flex_none().w_full().flex().flex_col().children(row).children(accounts).into_any_element();
+        }
         let mut head = div()
             .flex_none()
             .w_full()
@@ -511,74 +615,10 @@ impl Workspace {
             .flex_col()
             .gap(px(design::SM))
             .child(search);
-        // On another computer the list is of its project: it has no question for the other folders.
-        let scope = self.machine.is_none().then(|| {
-            let all = self.session_all();
-            controls::segmented(theme).flex_1().children([false, true].map(|every| {
-                probe::named(
-                    controls::segment(
-                        ("session-scope", usize::from(every)),
-                        if every { "All folders" } else { "This project" },
-                        all == every,
-                        theme,
-                    )
-                    .flex_1()
-                    .justify_center()
-                    .px(px(design::SM))
-                    .text_size(px(11.5))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_session_scope(every, cx))),
-                    move || if every { "session-scope-all" } else { "session-scope-project" }.to_string(),
-                )
-            }))
-        });
-        // One click on the agents' menu shows only the sessions of one agent (or of some). It is there when there is a choice to make,
-        // or one is made and is to be let go of; the menu's lines are the old chips (`shown_chips`) and keep their names.
-        let agents = filter_visible(items, &card.chips).then(|| {
-            probe::named(
-                controls::icon_button("sessions-filter", assets::FILTER, theme)
-                    .selected(!card.chips.is_empty())
-                    .opens_list(false)
-                    .tooltip(widgets::tip_for_icon("Filter by agent", None, theme))
-                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_filter_menu(event.position(), window, cx))),
-                || "sessions-filter".to_string(),
-            )
-        });
         if scope.is_some() || agents.is_some() {
             head = head.child(div().flex().items_center().gap(px(design::XS)).children(scope).children(agents));
         }
-        if self.machine.is_none() && crate::accounts::any_configured() {
-            let account_chips: Vec<_> = crate::accounts::PRODUCTS
-                .into_iter()
-                .filter_map(|product| {
-                    let profiles = crate::accounts::list(Some(product));
-                    if profiles.is_empty() {
-                        return None;
-                    }
-                    let current = profiles.iter().find(|p| p.active).unwrap_or(&profiles[0]);
-                    let slug = crate::accounts::product_slug(product);
-                    let label = format!("{slug}: {}", current.profile);
-                    let tone = match current.status {
-                        crate::accounts::QuotaStatus::Exhausted { .. } => theme.danger,
-                        crate::accounts::QuotaStatus::Warning => theme.warn,
-                        crate::accounts::QuotaStatus::Ok => theme.text_dim,
-                    };
-                    let probe_name = format!("account-switch-{slug}");
-                    Some(probe::named(
-                        controls::chip(SharedString::from(probe_name.clone()), SharedString::from(label), theme).tint(tone).on_click(cx.listener(
-                            move |this, _: &ClickEvent, _, cx| {
-                                let _ = crate::accounts::cycle_profile(product);
-                                this.files.card.earlier = None;
-                                cx.notify();
-                            },
-                        )),
-                        move || probe_name,
-                    ))
-                })
-                .collect();
-            if !account_chips.is_empty() {
-                head = head.child(div().flex().flex_wrap().gap(px(design::XS)).children(account_chips));
-            }
-        }
+        head = head.children(accounts);
         head.into_any_element()
     }
 
