@@ -15,15 +15,17 @@ use crate::library_skills;
 
 /// The skill that is given: the one that is built into Cursio.
 const SKILL: &str = "cursio";
-/// What the block is called: the title of its row for a search, and the one that is lit when the page is opened at it.
-const TEACH: &str = "Teach my agents about Cursio";
+/// What teaching is called, here and in the welcome, which asks it once: the title of the block's row for a search, the one that is lit
+/// when the page is opened at it, and (in the palette's own capitals) the command that opens the page there.
+pub(crate) const TEACH: &str = "Teach my agents about Cursio";
 /// What the block says about the skill and the start-of-session hint.
 pub(super) const TEACH_WORDS: &str = concat!(
     "A thin skill in each agent's skills folder tells it how to start and ask other agents with Cursio. ",
     "It also adds a small hook to each agent's own settings that tells the agent, when a session starts inside Cursio, where it is and what it can do. Turn it off here at any time; Remove takes both away.",
 );
-/// Title of the switch that toggles `tell_agents` without touching the skill.
-const TELL_AGENTS: &str = "Tell agents they are in Cursio";
+/// Title of the switch that toggles `tell_agents` without touching the skill: the second half of what teaching does, named for what
+/// it is and not a second name for the whole.
+const TELL_AGENTS: &str = "Note at the start of a session";
 /// How far the steppers go: the levels down, and the agents each.
 const LEVELS: (u32, u32) = (1, 3);
 const EACH: (u32, u32) = (1, 12);
@@ -331,7 +333,7 @@ impl SettingsView {
             Row {
                 title: TELL_AGENTS,
                 detail: Some((
-                    SharedString::from("Tell each session where it is and what it can do when it starts"),
+                    SharedString::from("Tells the agent where it is and what it can do. The skill stays when this is off"),
                     theme.text_dim,
                 )),
                 words: "tell agents hint session start cursio",
@@ -468,6 +470,14 @@ impl SettingsView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn teaching_has_one_name_and_the_switch_beside_it_is_not_a_second_one() {
+        assert_eq!(TEACH, "Teach my agents about Cursio");
+        // The switch is the note at the start of a session, which is half of what teaching does: it names that, and not the whole.
+        assert_ne!(TELL_AGENTS, TEACH);
+        assert!(!TELL_AGENTS.contains("Cursio") && !TELL_AGENTS.to_lowercase().contains("teach"), "{TELL_AGENTS}");
+    }
 
     #[test]
     fn the_agents_that_are_here_are_ticked_unless_the_person_switched_them_off() {

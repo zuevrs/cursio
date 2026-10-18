@@ -3,7 +3,7 @@
 //! one for all of them; the look and the way of working (a colour scheme, where the tabs are, how agents start, what chats are given);
 //! a first tab, in a folder, with an agent; and the keys that work from anywhere, which can be tried and changed here.
 //!
-//! Nothing is changed before a click, and a click on "Set up status" (or on the one for every agent) shows what would change before
+//! Nothing is changed before a click, and a click on "Set up" (or on the one for every agent) shows what would change before
 //! it asks to go on. The choices of the look and the keys are settings: each is written when it is clicked, as the settings window
 //! writes it, and the settings have them all later. What the agents' programs say of themselves is asked in the background: the
 //! window never waits for one.
@@ -41,7 +41,7 @@ use std::time::{Duration, Instant};
 mod window_tests;
 
 /// When what would change was put under an agent's button, and what the buttons that answer it do with a click. The button of
-/// "Set up status" is replaced by "Cancel" and "Apply" in the same place, so the second click of a double click on it lands on
+/// "Set up" is replaced by "Cancel" and "Apply" in the same place, so the second click of a double click on it lands on
 /// "Apply", which writes the agent's settings file before a word of what was shown can have been read. The answer therefore
 /// takes no click for a moment after it is shown, and none that is a repeat of a click within one gesture (a double click's
 /// second).
@@ -124,6 +124,38 @@ pub enum WelcomeEvent {
 impl EventEmitter<WelcomeEvent> for WelcomeView {}
 
 const WIDTH: f32 = 560.0;
+
+/// What the welcome says once the agents were taught, and where it is taken away.
+const TAUGHT: &str = "Done. Remove takes it away, in Settings under Agents";
+
+/// How the line under an agent's name is tinted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tint {
+    Quiet,
+    Good,
+    Bad,
+}
+
+/// The one line under an agent's name, and how it is tinted: what its button writes, or how it stands. None for an agent that was
+/// not found, which says that once, beside its name (the list says what to do about it, and its button says what it does).
+fn row_detail(row: &Row) -> Option<(String, Tint)> {
+    let place = if row.place.is_empty() { "its own settings".to_string() } else { row.place.clone() };
+    let line = match (row.phase(), &row.hooks) {
+        (Phase::NotFound, _) => return None,
+        (Phase::NeedsSignIn, _) => {
+            ("Signed out. Sign in opens its own sign-in in a terminal tab; Cursio does not see it.".to_string(), Tint::Quiet)
+        }
+        (_, Standing::Trouble(problem)) => (problem.clone(), Tint::Bad),
+        (_, Standing::Done) => (format!("Set up in {place}. Take out puts it back"), Tint::Good),
+        (_, Standing::Some(have, all)) => (format!("Partly set up ({have} of {all}). Set up adds the rest"), Tint::Quiet),
+        (_, Standing::Untrusted) => ("Set up, but Codex does not trust it yet. Set up tells it to".to_string(), Tint::Quiet),
+        (_, Standing::Old) => ("An older Cursio's extension is there. Set up replaces it".to_string(), Tint::Quiet),
+        // What the button writes, and that what was there stays: the old note over the list, said where the button is.
+        (_, Standing::Open) => (format!("Writes to {place} and keeps the old file"), Tint::Quiet),
+        (_, Standing::Itself | Standing::Absent) => (row.agent.gives().to_string(), Tint::Quiet),
+    };
+    Some(line)
+}
 
 /// The command that installs an agent, in its box. It is shown, and never run from here.
 fn command_box(theme: &Theme, line: &'static str) -> Div {
@@ -352,9 +384,9 @@ pub struct WelcomeView {
     heard: Option<String>,
     /// Whether the pointer is down on the button that tries dictation.
     testing: bool,
-    /// Whether the user chose "not now" on the offer to let agents know they are in Cursio.
+    /// Whether the user chose "not now" on the offer to teach the agents about Cursio.
     teach_dismissed: bool,
-    /// Whether the user clicked yes on the offer to let agents know they are in Cursio in this session.
+    /// Whether the user clicked yes on the offer to teach the agents about Cursio in this session.
     teach_done: bool,
     /// Where skills, agent folders and the "not now" marker live when running against a folder (real Mac or test).
     teach_storage: Option<(crate::library::Library, crate::library::Folders, PathBuf)>,
@@ -586,7 +618,7 @@ impl WelcomeView {
         match self.everyone() {
             Everyone::Nothing => {}
             Everyone::Offer(agents) => {
-                out.push_str(&format!("  all found agents: {} can be set up [Set up all found agents]\n", agents_count(agents.len())))
+                out.push_str(&format!("  all found agents: {} can be set up [Set up all]\n", agents_count(agents.len())))
             }
             Everyone::Agree(count) => out.push_str(&format!(
                 "  all found agents: nothing written yet, {} would be set up [Cancel] [Apply to all]\n",
@@ -597,10 +629,11 @@ impl WelcomeView {
             out.push_str(&format!("  none: {}\n", firstrun::NONE_FOUND_LIST));
         }
         if firstrun::teach_is_asked(&self.rows, self.teach_dismissed) {
+            let name = crate::settings_ui::teach_page::TEACH;
             if self.teach_done || self.config.tell_agents {
-                out.push_str("  teach: Your agents know they are in Cursio\n");
+                out.push_str(&format!("  teach: {name}: {TAUGHT}\n"));
             } else {
-                out.push_str("  teach: Let your agents know they are in Cursio [Yes] [Not now]\n");
+                out.push_str(&format!("  teach: {name} [Not now] [Yes]\n    {}\n", self.teach_line()));
             }
         }
         for row in &self.rows {
@@ -619,7 +652,7 @@ impl WelcomeView {
                 Next::Install => firstrun::SHOW_COMMAND,
                 Next::SignIn => "Sign in",
                 Next::Hooks if shown => "Apply",
-                Next::Hooks => "Set up status",
+                Next::Hooks => "Set up",
                 Next::TakeOut => "Take out",
                 Next::Nothing => "",
             };
@@ -879,7 +912,7 @@ impl WelcomeView {
         cx.notify();
     }
 
-    /// A click on Yes on "Let your agents know they are in Cursio": links the cursio skill and installs the session hook for
+    /// A click on Yes on "Teach my agents about Cursio": links the cursio skill and installs the session hook for
     /// every agent on this Mac that reads skills, and turns `tell_agents` on.
     fn teach_yes(&mut self, cx: &mut Context<Self>) {
         if let Some((library, folders, _)) = &self.teach_storage {
@@ -920,7 +953,7 @@ impl WelcomeView {
         }
     }
 
-    /// A click on Not now on "Let your agents know they are in Cursio": remembers the choice so it is not asked again.
+    /// A click on Not now on "Teach my agents about Cursio": remembers the choice so it is not asked again.
     fn teach_not_now(&mut self, cx: &mut Context<Self>) {
         if let Some((_, _, data_dir)) = &self.teach_storage {
             welcome::dismiss_teach_in(data_dir);
@@ -1184,7 +1217,7 @@ impl WelcomeView {
             }
             Next::Hooks => one(
                 named(
-                    widgets::button(("set-up", ix), "Set up status", Kind::Secondary, theme)
+                    widgets::button(("set-up", ix), "Set up", Kind::Secondary, theme)
                         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| this.hooks(agent, event.click_count(), cx))),
                     move || format!("set-up-{slug}"),
                 )
@@ -1204,27 +1237,14 @@ impl WelcomeView {
             Phase::NeedsSignIn => (theme.warn, false),
             Phase::NotFound => (theme.text_faint, true),
         };
-        // A row that is not found says that once, beside the name: the list says what to do about it, and its button says what it does.
-        let detail: Option<(String, Hsla)> = match (phase, &row.hooks) {
-            (Phase::NotFound, _) => None,
-            (Phase::NeedsSignIn, _) => Some((
-                "Signed out. Sign in opens its own sign-in in a terminal tab; Cursio does not see it.".to_string(),
-                theme.text_dim,
-            )),
-            (_, Standing::Trouble(problem)) => Some((problem.clone(), theme.danger)),
-            (_, Standing::Done) => Some((format!("Status is set up in {}", row.place), theme.ok)),
-            (_, Standing::Some(have, all)) => {
-                Some((format!("Partly set up ({have} of {all}); Set up status adds the rest"), theme.text_dim))
-            }
-            (_, Standing::Untrusted) => Some((
-                "Set up, but Codex does not trust it yet; Set up status tells it to".to_string(),
-                theme.text_dim,
-            )),
-            (_, Standing::Old) => {
-                Some(("An older Cursio's extension is there; Set up status replaces it".to_string(), theme.text_dim))
-            }
-            (_, Standing::Open | Standing::Itself | Standing::Absent) => Some((agent.gives().to_string(), theme.text_dim)),
-        };
+        let detail = row_detail(row).map(|(line, tint)| {
+            let color = match tint {
+                Tint::Quiet => theme.text_dim,
+                Tint::Good => theme.ok,
+                Tint::Bad => theme.danger,
+            };
+            (line, color)
+        });
         let version = match &row.probe {
             Probe::Answered { version: Some(version), .. } => {
                 Some(version.chars().take(36).collect::<String>())
@@ -1483,7 +1503,7 @@ impl WelcomeView {
         let before = result.filter(|_| agreeing == Some(false)).map(|(words, _)| words);
         let buttons = agreeing.map(|agree| {
             let apply = named(
-                widgets::button("welcome-setup-all", if agree { "Apply to all" } else { "Set up all found agents" }, Kind::Primary, theme)
+                widgets::button("welcome-setup-all", if agree { "Apply to all" } else { "Set up all" }, Kind::Primary, theme)
                     .on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.set_up_all(event.click_count(), cx))),
                 || "welcome-setup-all".to_string(),
             );
@@ -1533,20 +1553,34 @@ impl WelcomeView {
         )
     }
 
-    /// One-click offer to teach the agents on this Mac about Cursio (or a quiet confirmation once accepted), hidden after "not now".
-    fn teach_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
+    /// What Yes writes, in a line, for the agents that are here and read skills.
+    fn teach_line(&self) -> String {
+        let names: Vec<&str> = self.rows.iter().filter(|row| row.here && row.agent.library_agent().is_some()).map(|row| row.agent.title()).collect();
+        firstrun::teach_writes(&names)
+    }
+
+    /// The offer to teach the agents on this Mac about Cursio, asked once and not where no agent is found: a section of its own
+    /// under the name that Settings has for it, a line on what it writes, and the two answers. Once taught, it says so, and where
+    /// it is taken away.
+    fn teach_section(&self, cx: &mut Context<Self>) -> Option<Div> {
         if !firstrun::teach_is_asked(&self.rows, self.teach_dismissed) {
             return None;
         }
         let theme = self.theme;
+        let title = div()
+            .flex_1()
+            .min_w_0()
+            .text_size(px(13.0))
+            .line_height(px(18.0))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(theme.text)
+            .child(crate::settings_ui::teach_page::TEACH);
+        let section = div().flex_none().pt(px(controls::LG)).flex().flex_col().gap(px(2.0));
         if self.teach_done || self.config.tell_agents {
             return Some(
-                div()
-                    .flex_none()
-                    .py(px(3.0))
-                    .text_size(px(12.0))
-                    .text_color(theme.ok)
-                    .child("Your agents know they are in Cursio."),
+                section
+                    .child(div().flex().child(title))
+                    .child(div().py(px(4.0)).text_size(px(12.0)).text_color(theme.ok).child(TAUGHT)),
             );
         }
         let not_now = named(
@@ -1560,22 +1594,16 @@ impl WelcomeView {
             || "welcome-teach-yes".to_string(),
         );
         Some(
-            div()
-                .flex_none()
-                .py(px(2.0))
-                .flex()
-                .items_center()
-                .gap(px(10.0))
+            section
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(12.5))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(theme.text)
-                        .child("Let your agents know they are in Cursio"),
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .child(title)
+                        .child(div().flex_none().flex().items_center().gap(px(6.0)).child(not_now).child(yes)),
                 )
-                .child(div().flex_none().flex().items_center().gap(px(6.0)).child(not_now).child(yes)),
+                .child(self.note(self.teach_line())),
         )
     }
 
@@ -1590,15 +1618,10 @@ impl WelcomeView {
         // agents that are here (a banner, a question, a note on what the buttons write) is not asked.
         let none_found = firstrun::none_found(&rows, self.asking);
         let banner = self.everyone_banner(cx);
-        let teach = self.teach_banner(cx);
+        let teach = self.teach_section(cx);
         self.body()
             .children(banner)
             .children(teach)
-            .when(!none_found, |body| {
-                body.child(self.note(
-                    "Set up writes to each agent’s settings and keeps the old file; Take out puts it back.",
-                ))
-            })
             .when(none_found, |body| body.child(self.note(firstrun::NONE_FOUND_LIST)))
             .children(agent_rows)
     }
@@ -2186,6 +2209,51 @@ impl Render for WelcomeView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn row_of(agent: Agent, here: bool, hooks: Standing, signed_in: Option<bool>) -> Row {
+        let program = here.then(|| PathBuf::from("/stand-in"));
+        Row { agent, here, program, probe: Probe::Answered { version: None, signed_in }, hooks, place: "~/.stand-in/settings.json".into() }
+    }
+
+    #[test]
+    fn the_line_under_an_agent_says_what_its_button_writes_how_it_stands_or_nothing_where_it_was_not_found() {
+        let here = |hooks| row_of(Agent::Claude, true, hooks, Some(true));
+        let quiet = |line: &str| Some((line.to_string(), Tint::Quiet));
+        // (the row, its line)
+        assert_eq!(row_detail(&row_of(Agent::Claude, false, Standing::Open, None)), None, "not found says that once, beside the name");
+        assert_eq!(row_detail(&row_of(Agent::Grok, false, Standing::Absent, None)), None);
+        assert_eq!(row_detail(&here(Standing::Open)), quiet("Writes to ~/.stand-in/settings.json and keeps the old file"));
+        assert_eq!(
+            row_detail(&here(Standing::Done)),
+            Some(("Set up in ~/.stand-in/settings.json. Take out puts it back".to_string(), Tint::Good))
+        );
+        assert_eq!(row_detail(&here(Standing::Some(2, 7))), quiet("Partly set up (2 of 7). Set up adds the rest"));
+        assert_eq!(row_detail(&here(Standing::Untrusted)), quiet("Set up, but Codex does not trust it yet. Set up tells it to"));
+        assert_eq!(row_detail(&here(Standing::Old)), quiet("An older Cursio's extension is there. Set up replaces it"));
+        assert_eq!(row_detail(&here(Standing::Trouble("not json".into()))), Some(("not json".to_string(), Tint::Bad)));
+        assert_eq!(row_detail(&row_of(Agent::Omp, true, Standing::Itself, None)), quiet(Agent::Omp.gives()));
+        assert!(row_detail(&row_of(Agent::Codex, true, Standing::Open, Some(false))).is_some_and(|(line, _)| line.starts_with("Signed out.")));
+        // Where the file is not known the line says so in words, and never leaves a gap.
+        let mut nowhere = here(Standing::Open);
+        nowhere.place.clear();
+        assert_eq!(row_detail(&nowhere), quiet("Writes to its own settings and keeps the old file"));
+    }
+
+    #[test]
+    fn no_line_under_an_agent_says_the_old_name_of_a_button_or_the_old_note_that_is_now_said_where_the_button_is() {
+        for hooks in [Standing::Open, Standing::Done, Standing::Some(1, 3), Standing::Untrusted, Standing::Old, Standing::Itself, Standing::Absent] {
+            for agent in Agent::ALL {
+                let (line, _) = row_detail(&row_of(agent, true, hooks.clone(), Some(true))).expect("a line");
+                assert!(!line.contains("Set up status") && !line.contains("Status is set up"), "{agent:?} {hooks:?}: {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_welcome_asks_the_teaching_question_under_the_name_that_settings_has_for_it() {
+        // One name, from one place: the block in Settings and the question here are called by the same string, and it is this.
+        assert_eq!(crate::settings_ui::teach_page::TEACH, "Teach my agents about Cursio");
+    }
 
     #[test]
     fn what_is_shown_takes_no_click_for_a_moment_and_never_the_second_click_of_a_double_click() {
