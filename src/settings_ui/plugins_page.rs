@@ -258,8 +258,9 @@ impl SettingsView {
 
     /// The line about plugins, and the two things that are done to all of them.
     fn plugins_head(&self, cx: &mut Context<Self>) -> Div {
+        // Quiet, as `Reload all` beside it is: the one primary of the page is `Install` (one accent, one thing to do first).
         let new = named(
-            widgets::button("plugins-new", "New plugin\u{2026}", Kind::Primary, self.theme)
+            widgets::button("plugins-new", "New plugin\u{2026}", Kind::Secondary, self.theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::New, cx))),
             || "plugins-new".to_string(),
         );

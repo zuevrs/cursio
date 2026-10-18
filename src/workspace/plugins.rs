@@ -46,6 +46,22 @@ pub(crate) fn cut(text: &str, most: usize) -> String {
     format!("{}\u{2026}", kept.trim_end())
 }
 
+/// `text` with no backticks in it: a word between a pair is put in curly quotes, as the window quotes a name everywhere else. The
+/// install writes its sentences plain at the source (`plugin_install`); this is for what none of ours said first: an error that a
+/// plugin's program, git or the command line's own words sent (`refused: file `x` is 2.0 MiB`), which a person reads as it comes.
+pub(crate) fn plain(text: &str) -> String {
+    let mut quoting = false;
+    text.chars()
+        .map(|letter| match letter {
+            '`' => {
+                quoting = !quoting;
+                if quoting { '\u{201c}' } else { '\u{201d}' }
+            }
+            other => other,
+        })
+        .collect()
+}
+
 /// The words of the pill of a plugin's card, and how it stands.
 pub(crate) fn standing(status: &PluginStatus) -> (String, Mood) {
     match status {
@@ -634,7 +650,7 @@ impl Workspace {
         } else {
             Some(PluginProgressState {
                 what,
-                text,
+                text: plain(&text),
                 done,
                 error,
             })
@@ -1115,6 +1131,22 @@ mod tests {
         assert!(words.starts_with("Failed \u{b7} a reason that goes on"));
         assert!(words.ends_with('\u{2026}') && !words.contains("second") && words.chars().count() <= 8 + REASON_SHOWN);
         assert_eq!(say(PluginStatus::Failed(String::new())).0, "Failed");
+    }
+
+    /// A message the install or a plugin's program sends with backticks in it reaches the page without them: a quoted word is in curly
+    /// quotes, a pair at a time, and a message with none is left as it was.
+    #[test]
+    fn a_message_with_backticks_is_shown_with_quotes_instead() {
+        let table = [
+            ("refused: file `big.bin` is 2.0 MiB", "refused: file \u{201c}big.bin\u{201d} is 2.0 MiB"),
+            ("`a` and `b`: both", "\u{201c}a\u{201d} and \u{201c}b\u{201d}: both"),
+            ("That folder does not exist", "That folder does not exist"),
+            ("", ""),
+        ];
+        for (said, shown) in table {
+            assert_eq!(plain(said), shown, "{said:?}");
+            assert!(!plain(said).contains('`'), "{said:?}");
+        }
     }
 
     #[test]
