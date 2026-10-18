@@ -4,10 +4,18 @@
 
 use super::*;
 use crate::far::{Far, Question};
+use crate::loadmeter::{self, MeterState, Reading, Ring, Sampler};
 use crate::{forward, remote_update, transfer};
 use futures::StreamExt as _;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+/// Key in `meters` for this computer's own readings.
+pub(super) const THIS_MAC_KEY: &str = "__this_mac__";
+
+/// How often reached computers and this Mac are asked for load readings while the Computers page is open.
+const METERS_INTERVAL: Duration = Duration::from_secs(5);
 
 /// How wide the words in front of a row of suggested computers are: the same in every row, so that the chips of one row start
 /// where the chips of the next do.
@@ -125,6 +133,18 @@ pub(super) struct Extras {
     listing: Option<Listing>,
     /// Redraws now and then while a block is open: the states of forwards change by themselves.
     watching: Option<Task<()>>,
+    /// In-memory ring of the last 10 load readings per computer (and `THIS_MAC_KEY`).
+    pub(super) meters: HashMap<String, Ring>,
+    /// Computers that have a load question in flight right now: a slow answer never queues a second question.
+    meters_in_flight: HashSet<String>,
+    /// Long-lived `Far` connections per computer so `cursio --far` keeps its previous CPU ticks across 5-second polls.
+    meter_fars: HashMap<String, Arc<Far>>,
+    /// In-process sampler for this Mac, asked off the window thread.
+    local_sampler: Arc<Mutex<Sampler>>,
+    /// Background 5-second polling task while `Page::Computers` is open; dropped when the page is left.
+    pub(super) meters_polling: Option<Task<()>>,
+    /// Optional clock override (Unix seconds) for window tests.
+    pub(super) meters_clock: Option<i64>,
     _changes: Vec<Subscription>,
 }
 
@@ -137,6 +157,17 @@ impl Extras {
         let path_here = field("On this Mac: a file to send, or the folder to fetch into (Downloads)", window, cx);
         let path_there = field("On that computer: where it goes, or the file to fetch", window, cx);
         let changes = vec![cx.subscribe(&path_there, |this, _, _: &FieldEvent, cx| this.look_far(cx))];
+        let mut local_sampler = Sampler::here();
+        let mut meters = HashMap::new();
+        #[cfg(feature = "offscreen")]
+        if crate::widgets::deterministic_clock() {
+            let mut ring = Ring::new();
+            let _ = local_sampler.sample_at(loadmeter::now_unix() - 5);
+            if let Some(reading) = local_sampler.sample_at(loadmeter::now_unix()) {
+                ring.push(reading);
+            }
+            meters.insert(THIS_MAC_KEY.to_string(), ring);
+        }
         Extras {
             updates: HashMap::new(),
             previous: HashMap::new(),
@@ -152,6 +183,12 @@ impl Extras {
             home: HashMap::new(),
             listing: None,
             watching: None,
+            meters,
+            meters_in_flight: HashSet::new(),
+            meter_fars: HashMap::new(),
+            local_sampler: Arc::new(Mutex::new(local_sampler)),
+            meters_polling: None,
+            meters_clock: None,
             _changes: changes,
         }
     }
@@ -192,6 +229,9 @@ impl Extras {
     pub(super) fn forget(&mut self, name: &str) {
         self.updates.remove(name);
         self.previous.remove(name);
+        self.meters.remove(name);
+        self.meters_in_flight.remove(name);
+        self.meter_fars.remove(name);
         if self.open.as_ref().is_some_and(|(open, _)| open == name) {
             self.open = None;
         }
@@ -209,6 +249,155 @@ fn local_path(typed: &str) -> std::path::PathBuf {
 }
 
 impl SettingsView {
+    // ---- load meters (this Mac and reached computers) ----------------------------------------------------------
+
+    /// Starts or stops the 5-second load polling loop according to whether `Page::Computers` is open.
+    pub(super) fn sync_meters_polling(&mut self, cx: &mut Context<Self>) {
+        if self.page != Page::Computers {
+            self.computers.meters_polling = None;
+            return;
+        }
+        #[cfg(feature = "offscreen")]
+        let interval = std::env::var("CURSIO_METERS_INTERVAL_MS")
+            .ok()
+            .and_then(|s| s.parse::<u64>().ok())
+            .filter(|ms| *ms >= 50)
+            .map(Duration::from_millis)
+            .unwrap_or(METERS_INTERVAL);
+        #[cfg(not(feature = "offscreen"))]
+        let interval = METERS_INTERVAL;
+
+        self.poll_meters_once(cx);
+        if self.computers.meters_polling.is_none() {
+            self.computers.meters_polling = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(interval).await;
+                    let keep_going = this.update(cx, |this, cx| {
+                        if this.page != Page::Computers {
+                            this.computers.meters_polling = None;
+                            return false;
+                        }
+                        this.poll_meters_once(cx);
+                        true
+                    });
+                    if !keep_going.unwrap_or(false) {
+                        break;
+                    }
+                }
+            }));
+        }
+    }
+
+    /// Polls this Mac in-process and each reached computer via `Question::Load` off the window thread.
+    /// Never asks when the page is closed or a computer is not reached, and never queues a second question while one is in flight.
+    pub(super) fn poll_meters_once(&mut self, cx: &mut Context<Self>) {
+        if self.page != Page::Computers {
+            return;
+        }
+        if !self.computers.meters_in_flight.contains(THIS_MAC_KEY) {
+            self.computers.meters_in_flight.insert(THIS_MAC_KEY.to_string());
+            let sampler = self.computers.local_sampler.clone();
+            cx.spawn(async move |this, cx| {
+                let reading = cx
+                    .background_executor()
+                    .spawn(async move {
+                        sampler
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .sample()
+                    })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    this.computers.meters_in_flight.remove(THIS_MAC_KEY);
+                    if let Some(reading) = reading {
+                        this.computers.meters.entry(THIS_MAC_KEY.to_string()).or_default().push(reading);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+
+        let machines: Vec<MachineConfig> = self.config.machines.clone();
+        for machine in machines {
+            let name = machine.name.trim().to_string();
+            let reached = matches!(self.standing.get(&name), Some(Standing::Reached(_)));
+            if !reached {
+                if matches!(self.standing.get(&name), Some(Standing::Failed(why)) if !remote::is_missing(why)) {
+                    self.computers.meters.entry(name).or_default().mark_offline();
+                }
+                continue;
+            }
+            if self.computers.meters_in_flight.contains(&name) {
+                continue;
+            }
+            self.computers.meters_in_flight.insert(name.clone());
+            let far = self
+                .computers
+                .meter_fars
+                .entry(name.clone())
+                .or_insert_with(|| Far::new(&machine))
+                .clone();
+            let asked_name = name.clone();
+            cx.spawn(async move |this, cx| {
+                let outcome = cx
+                    .background_executor()
+                    .spawn(async move { far.ask_within(Question::Load, Duration::from_secs(10)) })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    this.computers.meters_in_flight.remove(&asked_name);
+                    if this.machine_named(&asked_name).is_none() {
+                        return;
+                    }
+                    let ring = this.computers.meters.entry(asked_name.clone()).or_default();
+                    match outcome {
+                        Ok(told) => {
+                            if let Some(reading) = told.load {
+                                ring.push(reading);
+                            } else if let Some(err) = told.error.as_deref()
+                                && crate::far::is_older(err)
+                            {
+                                ring.mark_update();
+                            }
+                        }
+                        Err(why) => {
+                            if crate::far::is_older(&why) {
+                                ring.mark_update();
+                            } else {
+                                this.computers.meter_fars.remove(&asked_name);
+                                ring.mark_offline();
+                            }
+                        }
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
+    fn meters_now(&self) -> i64 {
+        self.computers.meters_clock.unwrap_or_else(loadmeter::now_unix)
+    }
+
+    fn meter_state_of(&self, key: &str) -> MeterState {
+        let now = self.meters_now();
+        if key != THIS_MAC_KEY {
+            match self.standing.get(key) {
+                Some(Standing::Failed(why)) if !remote::is_missing(why) => return MeterState::Offline,
+                Some(Standing::Reached(_)) if self.builds.get(key) == Some(&remote::Build::Older) => {
+                    return MeterState::Update;
+                }
+                _ => {}
+            }
+        }
+        self.computers
+            .meters
+            .get(key)
+            .map(|ring| ring.state_at(now))
+            .unwrap_or(MeterState::Waiting)
+    }
+
     // ---- put this Cursio there, or go back ---------------------------------------------------------------------
 
     /// Update there (and Roll back): the build that is run there is changed to this one (or to the one before), and the
@@ -1059,17 +1248,196 @@ impl SettingsView {
         if let Some(listing) = &self.computers.listing {
             out.push_str(&format!("  far listing: {} {:?}: {} items\n", listing.machine, listing.folder, listing.items.len()));
         }
+        out.push_str(&self.describe_meter_line(THIS_MAC_KEY, "This Mac"));
+        for machine in &self.config.machines {
+            let name = machine.name.trim();
+            out.push_str(&self.describe_meter_line(name, name));
+        }
         out
     }
 
+    fn describe_meter_line(&self, key: &str, display_name: &str) -> String {
+        let slug = probe::slug(display_name, || "computer".to_string());
+        let state = self.meter_state_of(key);
+        let ring = self.computers.meters.get(key);
+        let latest = ring.and_then(Ring::latest);
+        let show_values = matches!(state, MeterState::Live(_) | MeterState::Stale);
+        let fmt_pct = |val: Option<f32>| -> String {
+            match val.filter(|_| show_values) {
+                Some(pct) => format!("{}%", pct.round() as i64),
+                None => "\u{2014}".to_string(),
+            }
+        };
+        let cpu = fmt_pct(latest.and_then(|r| r.cpu));
+        let mem = fmt_pct(latest.map(|r| r.memory));
+        let disk = fmt_pct(latest.map(|r| r.disk));
+        let samples = ring.map_or(0, |r| r.readings().len());
+        format!(
+            "  meters {display_name} (computer-meters-{slug}): CPU {cpu}, Memory {mem}, Disk {disk} | {} ({samples} samples)\n",
+            state.words()
+        )
+    }
+
+    /// One computer's meter line: three meters (`CPU`, `Memory`, `Disk`), each with a percentage number and 10 small history
+    /// bars in the muted tone (`warn` tone from 90%), plus one state word.
+    fn meter_line(&self, key: &str, display_name: &str) -> Div {
+        let theme = self.theme;
+        let mono = SharedString::from(self.config.font.family.clone());
+        let slug = probe::slug(display_name, || "computer".to_string());
+        let probe_name = format!("computer-meters-{slug}");
+        let state = self.meter_state_of(key);
+        let ring = self.computers.meters.get(key);
+        let latest = ring.and_then(Ring::latest);
+        let show_values = matches!(state, MeterState::Live(_) | MeterState::Stale);
+
+        let readings: Vec<Reading> = ring.map(|r| r.readings().iter().copied().collect()).unwrap_or_default();
+        let pad = loadmeter::RING_LEN.saturating_sub(readings.len());
+        let cpu_bars: Vec<Option<f32>> = std::iter::repeat_n(None, pad)
+            .chain(readings.iter().map(|r| if show_values { r.cpu } else { None }))
+            .collect();
+        let mem_bars: Vec<Option<f32>> = std::iter::repeat_n(None, pad)
+            .chain(readings.iter().map(|r| show_values.then_some(r.memory)))
+            .collect();
+        let disk_bars: Vec<Option<f32>> = std::iter::repeat_n(None, pad)
+            .chain(readings.iter().map(|r| show_values.then_some(r.disk)))
+            .collect();
+
+        let one_meter = |label: &'static str, value: Option<f32>, bars: Vec<Option<f32>>| -> Div {
+            let shown = value.filter(|_| show_values);
+            let value_words = match shown {
+                Some(pct) => format!("{:>3}%", (pct.clamp(0.0, 100.0).round() as i64)),
+                None => "\u{2014}".to_string(),
+            };
+            let value_color = match shown {
+                Some(pct) if pct >= loadmeter::WARN_FROM_PERCENT => theme.warn,
+                Some(_) => theme.text_dim,
+                None => theme.text_faint,
+            };
+            let spark = div()
+                .flex_none()
+                .h(px(10.0))
+                .flex()
+                .items_end()
+                .gap(px(1.5))
+                .children(bars.into_iter().map(|sample| {
+                    let bar_h = match sample {
+                        Some(pct) => (pct.clamp(0.0, 100.0) / 100.0 * 10.0).max(2.0),
+                        None => 2.0,
+                    };
+                    let bar_color = match sample {
+                        Some(pct) if pct >= loadmeter::WARN_FROM_PERCENT => theme.warn,
+                        Some(_) => theme.text_dim,
+                        None => theme.card_border,
+                    };
+                    div()
+                        .w(px(2.5))
+                        .h(px(10.0))
+                        .rounded(px(1.0))
+                        .tone(&theme, Tone::Sunken)
+                        .flex()
+                        .items_end()
+                        .child(div().w_full().h(px(bar_h)).rounded(px(1.0)).bg(bar_color))
+                }));
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(5.0))
+                .child(div().text_size(px(11.5)).text_color(theme.text_dim).child(label))
+                .child(spark)
+                .child(
+                    div()
+                        .font_family(mono.clone())
+                        .text_size(px(11.5))
+                        .text_color(value_color)
+                        .child(SharedString::from(value_words)),
+                )
+        };
+
+        let state_color = match &state {
+            MeterState::Live(_) | MeterState::Waiting => theme.text_faint,
+            MeterState::Stale | MeterState::Update => theme.warn,
+            MeterState::Offline => theme.danger,
+        };
+
+        named(
+            div()
+                .pl(px(18.0))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(px(controls::MD))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(controls::MD))
+                        .child(one_meter("CPU", latest.and_then(|r| r.cpu), cpu_bars))
+                        .child(one_meter("Memory", latest.map(|r| r.memory), mem_bars))
+                        .child(one_meter("Disk", latest.map(|r| r.disk), disk_bars)),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(11.5))
+                        .text_color(state_color)
+                        .child(SharedString::from(state.words())),
+                ),
+            move || probe_name,
+        )
+    }
+
+    /// The row for this Mac in "Your computers".
+    fn this_mac_row(&self) -> Div {
+        let theme = self.theme;
+        div()
+            .flex_none()
+            .px(px(controls::MD))
+            .py(px(controls::MD))
+            .flex()
+            .flex_col()
+            .gap(px(controls::SM))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .min_h(px(28.0))
+                    .child(widgets::dot(theme.ok, 8.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .text_size(px(13.5))
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                    .text_color(theme.text)
+                                    .child("This Mac"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .text_color(theme.text_dim)
+                                    .child("Here"),
+                            ),
+                    )
+                    .child(Self::status_badge("Ready", theme.ok)),
+            )
+            .child(self.meter_line(THIS_MAC_KEY, "This Mac"))
+    }
+
     pub(super) fn computers_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
-        let words = "computers machines ssh remote server host install connect add mac mini";
-        let mut items = Vec::new();
-        if !self.config.machines.is_empty() {
-            items.push(Item::Block { label: "Your computers", words, body: self.machine_list(window, cx).into_any_element() });
-        }
-        items.push(Item::Block { label: "Add a computer", words, body: self.machine_form(window, cx).into_any_element() });
-        items
+        let words = "computers machines ssh remote server host install connect add mac mini cpu memory disk load meters";
+        vec![
+            Item::Block { label: "Your computers", words, body: self.machine_list(window, cx).into_any_element() },
+            Item::Block { label: "Add a computer", words, body: self.machine_form(window, cx).into_any_element() },
+        ]
     }
 
     /// How a computer of the list stands, in a word, and in what colour; and
@@ -1093,11 +1461,12 @@ impl SettingsView {
         div().flex_none().text_size(px(12.0)).text_color(color).child(word)
     }
 
-    /// The other computers, which Cursio reaches over ssh: the ones that are added.
+    /// The other computers, which Cursio reaches over ssh: the ones that are added, plus this Mac.
     fn machine_list(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
-        let rows: Vec<Div> = self
+        let mut rows: Vec<Div> = vec![self.this_mac_row()];
+        rows.extend(self
             .config
             .machines
             .iter()
@@ -1287,10 +1656,10 @@ impl SettingsView {
                                 })),
                         )
                     })
+                    .child(self.meter_line(&name, &name))
                     .child(self.computers_under(&name, ix, window, cx))
                     .when(agents_open, |column| column.child(self.agents_block(&name, cx)))
-            })
-            .collect();
+            }));
         div()
             .flex_none()
             .flex()

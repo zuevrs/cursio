@@ -258,6 +258,7 @@ mod macos;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod statusbar;
 mod timeline;
+mod loadmeter;
 
 use wire::Request;
 
