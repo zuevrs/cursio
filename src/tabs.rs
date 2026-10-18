@@ -133,8 +133,9 @@ pub fn grouped_order(projects: &[Option<&Path>]) -> Vec<usize> {
 }
 
 /// The least a tab is wide, while there are more of them than fit; and the
-/// gap between two.
-pub const MIN_WIDTH: f32 = 92.0;
+/// gap between two. At 120 a tab keeps about nine letters of a name beside its tile and the room of the close: at 92 it
+/// kept two or three, so that twelve tabs of a project read `cl...` and could not be told apart without resting on each.
+pub const MIN_WIDTH: f32 = 120.0;
 pub const GAP: f32 = 4.0;
 
 /// How high a tab is, and so is what else stands in the strip's row (the chip of folded tabs, the list of all
@@ -322,6 +323,46 @@ pub fn title_of(given: Option<&str>, running: (String, Option<String>)) -> (Stri
             (title, folder)
         }
     }
+}
+
+/// What the strip knows of one tab when it chooses the words for it.
+#[derive(Clone, Copy, Debug)]
+pub struct Wording<'a> {
+    /// The name `tab_label` gives the tab: the one it was given, or what runs in it.
+    pub title: &'a str,
+    /// A person named it (a Task's name, a rename): that name is the tab's own, and nothing is said in its place.
+    pub named: bool,
+    /// The folder it is in, when its name does not already say so.
+    pub folder: Option<&'a str>,
+    /// What its agent was asked to do, when it has an agent that has said.
+    pub task: Option<&'a str>,
+}
+
+/// The words the strip says for each tab: a title and, after it in a quiet colour, where the tab is.
+///
+/// A tab whose name no other tab has says that name alone: the folder is a line the strip has no room for. Tabs that are called
+/// alike have to be told apart with the little a tab is wide, so each says the one thing that does it:
+/// - a tab nobody named, whose agent has a task, says the task (twelve agents in one project are twelve `claude` in one
+///   folder, and what each is for is what sets them apart);
+/// - another says its folder, but only when the tabs called like it are not all in that one: a folder that every one of them
+///   has is width spent on nothing, and the name gets it.
+pub fn strip_words(tabs: &[Wording]) -> Vec<(String, Option<String>)> {
+    let titles: Vec<&str> = tabs.iter().map(|tab| tab.title).collect();
+    let twins = shared_names(&titles);
+    tabs.iter()
+        .enumerate()
+        .map(|(ix, tab)| {
+            if !twins[ix] {
+                return (tab.title.to_string(), None);
+            }
+            if let Some(task) = tab.task.filter(|_| !tab.named).and_then(clean_name) {
+                return (task, None);
+            }
+            let elsewhere =
+                tabs.iter().enumerate().any(|(at, other)| at != ix && other.title == tab.title && other.folder != tab.folder);
+            (tab.title.to_string(), tab.folder.filter(|_| elsewhere).map(str::to_string))
+        })
+        .collect()
 }
 
 // ---- pinned tabs ------------------------------------------------------------------------------------------
@@ -814,6 +855,97 @@ mod tests {
         assert!(shared_names(&[]).is_empty());
     }
 
+    /// A tab nobody named, as the strip is told of it.
+    fn tab<'a>(title: &'a str, folder: Option<&'a str>, task: Option<&'a str>) -> Wording<'a> {
+        Wording { title, named: false, folder, task }
+    }
+
+    #[test]
+    fn twelve_agents_of_one_folder_with_twelve_tasks_each_say_their_own_task_and_not_the_folder() {
+        let tasks = [
+            "Refactor the parser", "Add retry backoff to the HTTP client", "Migrate the config loader", "Fix the flaky login test",
+            "Drop the legacy table", "Write the release notes", "Speed up the indexer", "Port the docs to the new theme",
+            "Find the leak in the cache", "Rename the session type", "Cover the scheduler with tests", "Update the lockfile",
+        ];
+        let tabs: Vec<Wording> = tasks.iter().map(|task| tab("claude", Some("alpha"), Some(*task))).collect();
+        let words = strip_words(&tabs);
+        let titles: Vec<&str> = words.iter().map(|(title, _)| title.as_str()).collect();
+        assert_eq!(titles, tasks, "the width goes to what each tab is for");
+        assert!(words.iter().all(|(_, place)| place.is_none()), "the folder is the same on every one: it is not said");
+        // Without a task the twelve are one word twelve times, and it is the whole word, with no folder after it to cut it.
+        let bare: Vec<Wording> = (0..12).map(|_| tab("claude", Some("alpha"), None)).collect();
+        assert!(strip_words(&bare).iter().all(|(title, place)| title == "claude" && place.is_none()));
+    }
+
+    #[test]
+    fn twelve_tabs_of_one_folder_with_twelve_names_say_the_names_alone() {
+        let names: Vec<String> = (1..=12).map(|n| format!("task {n}")).collect();
+        let tabs: Vec<Wording> = names.iter().map(|name| Wording { title: name, named: true, folder: None, task: Some("whatever") }).collect();
+        let words = strip_words(&tabs);
+        assert_eq!(words.iter().map(|(title, _)| title.clone()).collect::<Vec<_>>(), names);
+        assert!(words.iter().all(|(_, place)| place.is_none()));
+    }
+
+    #[test]
+    fn tabs_called_alike_say_their_folder_only_when_they_are_not_all_in_one() {
+        // Two plain shells in two folders: the folder is what tells them apart, and each says its own.
+        let apart = [tab("shell", Some("alpha"), None), tab("shell", Some("beta"), None)];
+        assert_eq!(strip_words(&apart), [("shell".to_string(), Some("alpha".to_string())), ("shell".to_string(), Some("beta".to_string()))]);
+        // Two in one folder and a third in another: all three say theirs (the pair is told from the third by it).
+        let mixed = [tab("shell", Some("alpha"), None), tab("shell", Some("alpha"), None), tab("shell", Some("beta"), None)];
+        assert_eq!(
+            strip_words(&mixed).into_iter().map(|(_, place)| place).collect::<Vec<_>>(),
+            [Some("alpha".to_string()), Some("alpha".to_string()), Some("beta".to_string())]
+        );
+        // All in one folder: it is on every tab, and none says it.
+        let together = [tab("shell", Some("alpha"), None), tab("shell", Some("alpha"), None), tab("shell", Some("alpha"), None)];
+        assert!(strip_words(&together).iter().all(|(title, place)| title == "shell" && place.is_none()));
+        // A twin that is somewhere nobody knows is somewhere else, too.
+        let unknown = [tab("shell", Some("alpha"), None), tab("shell", None, None)];
+        assert_eq!(strip_words(&unknown), [("shell".to_string(), Some("alpha".to_string())), ("shell".to_string(), None)]);
+        // Plain shells are named after their folder: two folders, two names, and no twins at all.
+        let shells = [tab("alpha", None, None), tab("beta", None, None), tab("gamma", None, None)];
+        assert_eq!(strip_words(&shells), [("alpha".to_string(), None), ("beta".to_string(), None), ("gamma".to_string(), None)]);
+    }
+
+    #[test]
+    fn a_tab_alone_says_its_name_and_keeps_its_folder_for_its_card() {
+        let alone = [tab("claude", Some("alpha"), Some("Refactor the parser")), tab("zsh", Some("beta"), None)];
+        // Its name is its one title, task or not: the task is only for telling twins apart.
+        assert_eq!(strip_words(&alone), [("claude".to_string(), None), ("zsh".to_string(), None)]);
+        // The folder is not lost: the label of the tab still has it, for the card that is shown when the tab is rested on.
+        assert_eq!(title_of(None, ("claude".to_string(), Some("alpha".to_string()))), ("claude".to_string(), Some("alpha".to_string())));
+    }
+
+    #[test]
+    fn a_name_a_person_gave_is_not_put_aside_for_a_task() {
+        let named = Wording { title: "release", named: true, folder: Some("alpha"), task: Some("Write the notes") };
+        let other = tab("release", Some("alpha"), Some("Tag it"));
+        // The named one keeps its name; the other, which nobody named, says its task.
+        assert_eq!(strip_words(&[named, other]), [("release".to_string(), None), ("Tag it".to_string(), None)]);
+        // A task is tidied as a name is: one line, blanks made single, not longer than a name may be.
+        let long = format!("  Fix\n\tthe   build {}", "x".repeat(100));
+        let words = strip_words(&[tab("claude", Some("alpha"), Some(&long)), tab("claude", Some("alpha"), None)]);
+        assert!(words[0].0.starts_with("Fix the build xxx") && words[0].0.chars().count() == MAX_NAME);
+        // A task with nothing in it is none: the name is said.
+        assert_eq!(strip_words(&[tab("claude", None, Some("  \n ")), tab("claude", None, None)])[0].0, "claude");
+    }
+
+    #[test]
+    fn twelve_tabs_in_a_window_are_at_least_120_wide_before_the_strip_moves() {
+        // Room for eleven of them is not room for twelve: they stay as wide as a name needs and the strip scrolls.
+        assert!(MIN_WIDTH >= 120.0);
+        assert_eq!(cell_width(1100.0, 12), Some(134.0));
+        assert_eq!(cell_width(1480.0, 12), Some(130.0));
+        // Twelve at the least width, with their gaps, fit in 1484: no width is imposed, they stand as they are.
+        assert_eq!(cell_width(1484.0, 12), None);
+        // At the old least width the same room made the cells 96 wide: three letters of a name and an ellipsis.
+        for room in [700.0_f32, 900.0, 1100.0, 1300.0] {
+            assert!(cell_width(room, 12).is_some_and(|width| width >= 120.0), "{room}");
+        }
+    }
+
+
     /// Applies the new order that a function of this file gives to a row of letters.
     fn in_order(letters: &[char], order: &[usize]) -> String {
         order.iter().map(|ix| letters[*ix]).collect()
@@ -983,18 +1115,18 @@ mod tests {
 
     #[test]
     fn the_strip_folds_unpinned_tabs_last_first_and_pinned_tabs_last_of_all() {
-        // Four tabs, the last kept with a project (`pinned`), the third in front: at 100% all four fit in 412 pt,
-        // and at 140% only three fit, so the unpinned tab before the front folds away and the kept tab stays.
+        // Four tabs, the last kept with a project (`pinned`), the third in front: at 100% all four fit in 520 pt (a tab is at
+        // least 120 wide), and at 140% only three fit, so the unpinned tab before the front folds away and the kept tab stays.
         let pins = [false, false, false, true];
-        assert_eq!(shown_in_strip(&pins, 2, 412.0, 1.0), vec![0, 1, 2, 3]);
-        assert_eq!(shown_in_strip(&pins, 2, 412.0, 1.4), vec![0, 2, 3]);
+        assert_eq!(shown_in_strip(&pins, 2, 520.0, 1.0), vec![0, 1, 2, 3]);
+        assert_eq!(shown_in_strip(&pins, 2, 520.0, 1.4), vec![0, 2, 3]);
         // In an even narrower strip that fits two at 140%, the remaining unpinned tab (0) goes before the kept tab (3).
-        assert_eq!(shown_in_strip(&pins, 2, 290.0, 1.4), vec![2, 3]);
+        assert_eq!(shown_in_strip(&pins, 2, 400.0, 1.4), vec![2, 3]);
         // With only room for one, the pinned tab finally gives way to the current tab, which never folds away.
-        assert_eq!(shown_in_strip(&pins, 2, 160.0, 1.4), vec![2]);
+        assert_eq!(shown_in_strip(&pins, 2, 200.0, 1.4), vec![2]);
         // Among several unpinned tabs, the last ones fold away first; among several pinned tabs, the last ones too.
         let many = [true, false, true, false, false];
-        assert_eq!(shown_in_strip(&many, 1, 300.0, 1.0), vec![0, 1, 2]);
-        assert_eq!(shown_in_strip(&many, 1, 200.0, 1.0), vec![0, 1]);
+        assert_eq!(shown_in_strip(&many, 1, 400.0, 1.0), vec![0, 1, 2]);
+        assert_eq!(shown_in_strip(&many, 1, 250.0, 1.0), vec![0, 1]);
     }
 }

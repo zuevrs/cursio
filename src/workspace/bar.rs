@@ -163,9 +163,7 @@ impl Workspace {
         // the row does not run over for that moment.
         let going = self.leaving.iter().filter(|ghost| !ghost.row.pinned && tabs::is_closing(ghost.since.elapsed())).count();
         let cell = tabs::cell_width(room, items.len() - pinned_items + going);
-        // A tab says where it is (its folder) only to be told from a tab of the same name: without a twin its name is its one title.
-        let names: Vec<String> = (0..self.tabs.len()).map(|ix| self.tab_label(ix, cx).0).collect();
-        let twins = tabs::shared_names(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        let (labels, words) = self.strip_tab_words(&agents, cx);
 
         let built: Vec<gpui_kit::AnyElement> = items.iter().map(|item| {
             let ix = match item {
@@ -176,8 +174,9 @@ impl Workspace {
             };
             let tab = &self.tabs[ix];
             let active = ix == self.active;
-            let (name, folder) = self.tab_label(ix, cx);
-            let suffix = folder.clone().filter(|_| twins[ix]);
+            // The card and the tooltip tell the whole name and the folder; the chip says what `strip_words` chose, which may be less.
+            let (label, folder) = labels[ix].clone();
+            let (name, suffix) = words[ix].clone();
             let field = self
                 .renaming
                 .as_ref()
@@ -294,9 +293,9 @@ impl Workspace {
             // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame.
             let chip = controls::lit_on(chip, ElementId::from(("tab", tab.id)), active, design::R_FULL, Tone::Ground, &theme, window, cx);
             // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked.
-            let card = (!renaming).then(|| self.facts_card(ix, self.tab_label(ix, cx).0, folder.clone(), cx)).flatten();
+            let card = (!renaming).then(|| self.facts_card(ix, label.clone(), folder.clone(), cx)).flatten();
             // A compact chip has no name to read: it says it when it is rested on, unless it has a card that says more.
-            let says = compact.then(|| widgets::tip_with(name.clone(), folder.clone().unwrap_or_else(|| "Pinned tab".to_string()), theme));
+            let says = compact.then(|| widgets::tip_with(label.clone(), folder.clone().unwrap_or_else(|| "Pinned tab".to_string()), theme));
             let chip = chip
                 .when_some(says.filter(|_| card.is_none()), |this, tip| this.tooltip(tip))
                 .when_some(card, |this, card| this.hoverable_tooltip(card))
@@ -892,6 +891,55 @@ impl Workspace {
     /// the free space after it.
     pub(super) fn strip_room(&self) -> f32 {
         crate::scale::design(f32::from(self.tab_scroll.bounds().size.width) + self.spare.get())
+    }
+
+    /// What each tab is called (`tab_label`: its whole name and its folder) and what the strip says of it. A tab with no twin says
+    /// its name, and that is all. Tabs of one name are told apart by what each is for (the task its agent was asked), else by where
+    /// each is, and by that only when it is not the same for them all (`tabs::strip_words`).
+    fn strip_tab_words(
+        &self,
+        agents: &[rail::Agent],
+        cx: &gpui_kit::App,
+    ) -> (Vec<(String, Option<String>)>, Vec<(String, Option<String>)>) {
+        let labels: Vec<(String, Option<String>)> = (0..self.tabs.len()).map(|ix| self.tab_label(ix, cx)).collect();
+        let tasks: Vec<Option<String>> = (0..self.tabs.len()).map(|ix| self.tab_task(ix, agents)).collect();
+        let words = {
+            let wordings: Vec<tabs::Wording> = (0..self.tabs.len())
+                .map(|ix| tabs::Wording {
+                    title: &labels[ix].0,
+                    named: tabs::non_empty(self.tabs[ix].name.as_deref()).is_some(),
+                    folder: labels[ix].1.as_deref(),
+                    task: tasks[ix].as_deref(),
+                })
+                .collect();
+            tabs::strip_words(&wordings)
+        };
+        (labels, words)
+    }
+
+    /// For a script: what the strip says for the tabs that share a name, one line each (the others say their name, which `describe`
+    /// has already), and nothing when no two tabs are alike.
+    pub(super) fn describe_strip_words(&self, cx: &gpui_kit::App) -> String {
+        let (labels, words) = self.strip_tab_words(&self.agents(cx), cx);
+        let names: Vec<&str> = labels.iter().map(|(name, _)| name.as_str()).collect();
+        let twins = tabs::shared_names(&names);
+        words
+            .iter()
+            .enumerate()
+            .filter(|(ix, _)| twins[*ix])
+            .map(|(ix, (title, place))| format!("strip tab {ix}: {title}{}\n", place.as_ref().map(|place| format!(" | {place}")).unwrap_or_default()))
+            .collect()
+    }
+
+    /// What the agent of the tab at `ix` was asked to do, for the strip to tell tabs of one name apart: the agent in the pane in
+    /// front first, else the first pane of the tab whose agent has said.
+    fn tab_task(&self, ix: usize, agents: &[rail::Agent]) -> Option<String> {
+        let tab = self.tabs.get(ix)?;
+        let task_of = |id: PaneId| {
+            let agent = agents.iter().find(|agent| agent.key == (self.machine.clone(), id))?;
+            tabs::non_empty(agent.task.as_deref())
+        };
+        std::iter::once(tab.focused).chain(tab.root.leaves()).find_map(task_of).map(str::to_string)
     }
 
     /// The colour (an index into `mark::TINTS`) of the project each tab is in.
