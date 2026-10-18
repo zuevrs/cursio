@@ -297,9 +297,11 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     let mut card = div().relative().flex().flex_col().ml(px(-S2)).child(header);
     let all_open = all.as_ref().is_some_and(|(can, _)| *can) && look.view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
     if (open || moving.is_some()) && let Some(body) = body(all_open) {
-        let content = div().w_full().px(px(S2)).py(px(S1)).child(body);
+        let content = named(div().w_full().px(px(S2)).py(px(S1)).child(body), move || format!("chat-tool-body-{ix}"));
         // What opens grows from its header and comes clear as it grows, and goes back the same way.
         card = card.child(motion::reveal(content, ("tool-body", ix), moving, widgets::Tempo::OPEN));
+    } else {
+        forget_named(&format!("chat-tool-body-{ix}"));
     }
     let (can, words) = all.unwrap_or((false, String::new()));
     let words = if all_open { "Show less".to_string() } else { words };
@@ -353,16 +355,23 @@ fn command(look: &Look, cx: &App) -> AnyElement {
         parts,
         |all_open| {
             let source = if all_open && !whole.is_empty() { &whole } else { &details };
-            Some(scrolled(lit(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None), ix))
+            Some(scrolled(lit(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None), ix, all_open))
         },
         all,
         cx,
     )
 }
 
-/// What a well holds, in a box that is as tall as its lines and no taller than `SHELL_MOST`: what is more is scrolled.
-fn scrolled(well: AnyElement, ix: usize) -> AnyElement {
-    div().id(("tool-out", ix)).w_full().max_h(px(SHELL_MOST)).rounded(px(CARD)).overflow_y_scroll().child(well).into_any_element()
+/// What a well holds, in a box that is as tall as its lines and no taller than `SHELL_MOST` at rest: what is more is scrolled until
+/// the card is opened to all of its lines.
+fn scrolled(well: AnyElement, ix: usize, all_open: bool) -> AnyElement {
+    div()
+        .id(("tool-out", ix))
+        .w_full()
+        .when(!all_open, |this| this.max_h(px(SHELL_MOST)).overflow_y_scroll())
+        .rounded(px(CARD))
+        .child(well)
+        .into_any_element()
 }
 
 // ---- a file read --------------------------------------------------------------------------------------------------------------
