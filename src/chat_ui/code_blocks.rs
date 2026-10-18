@@ -1,0 +1,1203 @@
+use super::*;
+
+/// How much more light the lighter of two colours has than the darker, as the web counts contrast: 1 for none, 21 for black on
+/// white. What is written in `ink` is laid over `ground` first when it lets some through.
+pub(super) fn contrast(ink: gpui_kit::Hsla, ground: gpui_kit::Hsla) -> f32 {
+    let (ink, ground) = (ink.to_rgb(), ground.to_rgb());
+    let a = ink.a;
+    let (r, g, b) = (ink.r * a + ground.r * (1.0 - a), ink.g * a + ground.g * (1.0 - a), ink.b * a + ground.b * (1.0 - a));
+    let line = |part: f32| if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) };
+    let light = |r: f32, g: f32, b: f32| 0.2126 * line(r) + 0.7152 * line(g) + 0.0722 * line(b);
+    let (ink, ground) = (light(r, g, b), light(ground.r, ground.g, ground.b));
+    (ink.max(ground) + 0.05) / (ink.min(ground) + 0.05)
+}
+
+/// What the words of the conversation are read on, as one colour: the background of the pane that the chat lies in, which is the
+/// terminal's in every scheme (`Theme::derive` lays the card in it). Cursio's own two looks used to have a grey of their own here,
+/// and that grey was not the colour of the pane around it: what was filled with it (the field, a block, the foot of the list) showed
+/// as a band against the rest of the conversation.
+pub(super) fn pane(theme: Theme) -> gpui_kit::Hsla {
+    crate::theme::to_hsla(theme.term.bg)
+}
+
+/// What a block of code is filled with: a little of the text over the pane.
+pub(super) fn block_ground(theme: Theme) -> gpui_kit::Hsla {
+    mix(pane(theme), theme.text, 0.05)
+}
+
+/// What a card in the pane is filled with where it has to be told from the pane without a frame (what the user said): the pane is the
+/// `Raised` tone, so a card in it is one lit step above it. Solid.
+pub(super) fn card_ground(theme: Theme) -> gpui_kit::Hsla {
+    design::selected(&theme, Tone::Raised)
+}
+
+/// What a well in the pane is filled with: what a command printed, the lines of a diff, a file that was read. The `Sunken` tone: darker
+/// than the pane on a dark scheme and on a light one. Solid.
+pub(super) fn well_ground(theme: Theme) -> gpui_kit::Hsla {
+    design::fill(&theme, Tone::Sunken)
+}
+
+/// The colours of the code in a block, fitted to the ground that the block is filled with, in every scheme: that ground is the pane's,
+/// whose colour is the scheme's own, so no palette that was measured on a grey of its own can be right for it.
+pub(super) fn code_palette(theme: Theme) -> highlight::Palette {
+    highlight::palette_on(&theme, block_ground(theme))
+}
+
+/// The colours that what is drawn about going back to a session (`chat_states`) is set in.
+pub(super) fn look_of(theme: Theme) -> chat_states::Look {
+    chat_states::Look { theme, dim: dim(theme), red: red(theme) }
+}
+
+/// The least contrast that small words need to be read, as the web counts it.
+pub(super) const READABLE: f32 = 4.5;
+
+/// `ink` where it can be read on the pane, and the theme's text where it cannot.
+pub(super) fn legible(ink: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
+    if contrast(ink, pane(theme)) >= READABLE { ink } else { theme.text }
+}
+
+/// The colour of the quiet words (what is said under and beside the rows): the dim text of the theme where it can be read, and its
+/// plain text where it cannot. The faint text of the theme is for marks and rules, never for words.
+pub(super) fn dim(theme: Theme) -> gpui_kit::Hsla {
+    // They are also set on the chips, pills and user cards (the pane with a little of the text over it), which is the harder ground in some schemes
+    // (Solarized Dark reads 4.2 to 1 there): the dim text moves towards the plain text by as little as makes it readable on all of them.
+    let (pane, chip, pill) = (pane(theme), over(mix(theme.chip, theme.text, 0.07), pane(theme)), over(theme.pill_active, pane(theme)));
+    // The card of what the user said and the well of what a tool printed are grounds that words are quiet on as well.
+    let (card, well) = (card_ground(theme), well_ground(theme));
+    let reads = |ink: gpui_kit::Hsla| {
+        [pane, chip, pill, card, well].into_iter().all(|ground| contrast(ink, ground) >= READABLE)
+    };
+    (0..=10).map(|step| mix(theme.text_dim, theme.text, step as f32 / 10.0)).find(|ink| reads(*ink)).unwrap_or(theme.text)
+}
+
+/// What a fill that lets some of the ground through comes to over `ground`: the card that is tinted by `tone.opacity(0.07)` is
+/// `over(tone.opacity(0.07), pane(theme))`.
+pub(super) fn over(top: gpui_kit::Hsla, ground: gpui_kit::Hsla) -> gpui_kit::Hsla {
+    mix(ground, gpui_kit::Hsla { a: 1.0, ..top }, top.a)
+}
+
+/// A word in `ink` on `ground`: `ink` itself where it can be read there, and else moved towards the text of the theme by as little as
+/// makes it so. A colour that carries words (the warning, the accent, the red of a failure) keeps its hue as far as its ground lets
+/// it, and is only deeper in the light theme and paler in the dark one.
+pub(super) fn legible_on(ink: gpui_kit::Hsla, ground: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
+    if contrast(ink, ground) >= READABLE {
+        return ink;
+    }
+    (1..=10).map(|step| mix(ink, theme.text, step as f32 / 10.0)).find(|tried| contrast(*tried, ground) >= READABLE).unwrap_or(theme.text)
+}
+
+/// How much of its tone a card that says something is tinted by.
+pub(super) const CARD_TINT: f32 = 0.07;
+
+/// The red of a failure and the green of a change that was made, as words on the pane.
+pub(super) fn red(theme: Theme) -> gpui_kit::Hsla {
+    legible_on(theme.danger, pane(theme), theme)
+}
+
+pub(super) fn green(theme: Theme) -> gpui_kit::Hsla {
+    legible_on(theme.ok, pane(theme), theme)
+}
+
+/// What the field is, as one colour: its fill over the pane (`Theme::field_ground`, which the ring of the keyboard is held to 3 : 1 on
+/// too, so that the theme's surface and this one are one definition). What is written in the field and on its pills is read on it.
+pub(super) fn field_ground(theme: Theme) -> gpui_kit::Hsla {
+    theme.field_ground()
+}
+
+/// The one line that stands where two of the pieces over the card meet and are of one tone, or of two that cannot be told apart (the
+/// queued lines over the card, the open plan over what is under it, the head of the roster over its list): one point, 6 per cent of the
+/// text's colour over the ground of the card, the most that a line may be. `design::divider` is the same over a tone of the ladder; the
+/// card is the chip over the pane, which is no rung of it, so the line is mixed here over what the card is filled with.
+pub(super) fn dock_divider(theme: Theme) -> Div {
+    div().flex_none().w_full().h(px(1.0)).bg(mix(field_ground(theme), theme.text, 0.06))
+}
+
+
+
+
+// ---- what the agent says ----------------------------------------------------------------------
+
+/// A part of what the agent said, as it is set. The library sets Markdown well enough for paragraphs, tables and rules, and not
+/// well enough for what is looked at most: a heading that is more than bold, a list that stands in from the text with its markers
+/// quiet, a quotation with its bar, a block of code with a head and a line that does not wrap. So the text is cut into these parts,
+/// the library sets the paragraphs of each and the rest is set here.
+#[derive(Clone, Debug, PartialEq, Hash)]
+pub(super) enum Block {
+    /// Paragraphs, and whatever else the library sets.
+    Prose(String),
+    /// A heading of this level (1 to 6).
+    Heading(u8, String),
+    /// Lines of code between fences, with the language that the opening fence names (empty when it names none).
+    Code { lang: String, code: String },
+    /// A quotation, without the marks that make it one.
+    Quote(String),
+    /// A list: each of its items, one after the other, whatever the depth.
+    List(Vec<Bullet>),
+}
+
+/// One item of a list: how far in it stands (0 for the first level), what stands before it (a dot, or `3.` as it was written) and
+/// what it says, which may go on over lines.
+#[derive(Clone, Debug, PartialEq, Hash)]
+pub(super) struct Bullet {
+    pub(super) depth: usize,
+    pub(super) marker: String,
+    pub(super) text: String,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct SharedBullet {
+    pub(super) depth: usize,
+    pub(super) marker: SharedString,
+    pub(super) text: SharedString,
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum SharedBlock {
+    Prose(SharedString),
+    Heading(u8, SharedString),
+    Code { lang: String, code: String },
+    Quote(SharedString),
+    List(Arc<[SharedBullet]>),
+}
+
+impl SharedBlock {
+    pub(super) fn from_block(block: Block) -> Self {
+        match block {
+            Block::Prose(words) => Self::Prose(SharedString::from(words)),
+            Block::Heading(level, words) => Self::Heading(level, SharedString::from(words)),
+            Block::Code { lang, code } => Self::Code { lang, code },
+            Block::Quote(words) => Self::Quote(SharedString::from(words)),
+            Block::List(bullets) => Self::List(
+                bullets
+                    .into_iter()
+                    .map(|b| SharedBullet {
+                        depth: b.depth,
+                        marker: SharedString::from(b.marker),
+                        text: SharedString::from(b.text),
+                    })
+                    .collect::<Vec<_>>()
+                    .into(),
+            ),
+        }
+    }
+
+    pub(super) fn matches_block(&self, block: &Block) -> bool {
+        match (self, block) {
+            (Self::Prose(a), Block::Prose(b)) => a.as_ref() == b.as_str(),
+            (Self::Heading(la, a), Block::Heading(lb, b)) => la == lb && a.as_ref() == b.as_str(),
+            (Self::Code { lang: la, code: ca }, Block::Code { lang: lb, code: cb }) => la == lb && ca == cb,
+            (Self::Quote(a), Block::Quote(b)) => a.as_ref() == b.as_str(),
+            (Self::List(a), Block::List(b)) => {
+                a.len() == b.len()
+                    && a.iter().zip(b).all(|(sa, sb)| {
+                        sa.depth == sb.depth
+                            && sa.marker.as_ref() == sb.marker.as_str()
+                            && sa.text.as_ref() == sb.text.as_str()
+                    })
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn contains_query(&self, needle_lower: &str) -> bool {
+        if needle_lower.is_empty() {
+            return false;
+        }
+        match self {
+            Self::Prose(words) | Self::Heading(_, words) | Self::Quote(words) => {
+                chat_msgs::plain_of(words.as_ref()).to_lowercase().contains(needle_lower)
+            }
+            Self::Code { code, .. } => code.to_lowercase().contains(needle_lower),
+            Self::List(items) => items
+                .iter()
+                .any(|b| chat_msgs::plain_of(b.text.as_ref()).to_lowercase().contains(needle_lower)),
+        }
+    }
+}
+
+pub(super) fn first_matching_part(blocks: &[SharedBlock], query: &str) -> usize {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return 0;
+    }
+    blocks.iter().position(|b| b.contains_query(&needle)).unwrap_or(0)
+}
+
+/// How many blocks or bytes an answer may have before each block is given a row of its own in the list: a short answer fits in one
+/// screen and draws in under a millisecond as a single row (keeping its hover group, find ring and cross-block mouse selection whole),
+/// while a longer answer is virtualized block by block so only the blocks in sight are laid out and painted.
+pub(super) const SPLIT_BLOCKS: usize = 12;
+pub(super) const SPLIT_BYTES: usize = 1_200;
+
+pub(super) fn should_split_said(text: &str, cut: &[Block]) -> bool {
+    cut.len() > 1 && (cut.len() > SPLIT_BLOCKS || text.len() > SPLIT_BYTES)
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct CachedSaid {
+    pub(super) len: usize,
+    pub(super) hash: u64,
+    pub(super) split: bool,
+    pub(super) ends_open: bool,
+    pub(super) blocks: Arc<[SharedBlock]>,
+    pub(super) block_sigs: Arc<[u64]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct RowEntry {
+    pub(super) ix: usize,
+    pub(super) part: usize,
+    pub(super) parts_len: usize,
+    pub(super) sig: u64,
+}
+
+impl RowEntry {
+    pub(super) fn same_layout(self, other: Self) -> bool {
+        self.ix == other.ix
+            && self.part == other.part
+            && (self.part + 1 == self.parts_len) == (other.part + 1 == other.parts_len)
+            && self.sig == other.sig
+    }
+}
+
+pub(super) fn hash_of<T: Hash + ?Sized>(value: &T) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+pub(super) fn ensure_said(cache: &RefCell<HashMap<usize, CachedSaid>>, ix: usize, text: &str) -> CachedSaid {
+    let len = text.len();
+    let hash = hash_of(&text);
+    if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
+        return found.clone();
+    }
+    let cut = row_blocks(text);
+    let split = should_split_said(text, &cut);
+    let raw = if split { cut } else { blocks(text) };
+    let ends_open = visual::ends_open(text);
+    let prev = cache.borrow().get(&ix).cloned();
+    let mut shared = Vec::with_capacity(raw.len());
+    let mut sigs = Vec::with_capacity(raw.len());
+    for (at, block) in raw.into_iter().enumerate() {
+        let sig = hash_of(&block);
+        if let Some((prev_block, prev_sig)) = prev
+            .as_ref()
+            .and_then(|p| p.blocks.get(at).zip(p.block_sigs.get(at).copied()))
+            .filter(|(prev_block, prev_sig)| *prev_sig == sig && prev_block.matches_block(&block))
+        {
+            shared.push(prev_block.clone());
+            sigs.push(prev_sig);
+        } else {
+            shared.push(SharedBlock::from_block(block));
+            sigs.push(sig);
+        }
+    }
+    let entry = CachedSaid {
+        len,
+        hash,
+        split,
+        ends_open,
+        blocks: shared.into(),
+        block_sigs: sigs.into(),
+    };
+    cache.borrow_mut().insert(ix, entry.clone());
+    entry
+}
+
+pub(super) fn build_rows_range(
+    log: &chat::ChatLog,
+    slots: &[Slot],
+    sigs: &[u64],
+    from: usize,
+    range: std::ops::Range<usize>,
+    last_footer: Option<usize>,
+    said_blocks: &RefCell<HashMap<usize, CachedSaid>>,
+) -> Vec<RowEntry> {
+    let mut out = Vec::with_capacity(range.len());
+    let start = range.start.max(from).min(log.items.len());
+    let end = range.end.min(log.items.len());
+    for ix in start..end {
+        let item = &log.items[ix];
+        let slot = slots.get(ix).copied().unwrap_or(Slot::ALONE);
+        let item_sig = sigs.get(ix - from).copied().unwrap_or(0);
+        if let Item::Said(text) = item
+            && matches!(slot.shown, Shown::Plain)
+        {
+            let cached = ensure_said(said_blocks, ix, text);
+            if cached.split {
+                let parts_len = cached.blocks.len();
+                let writing = log.working.is_some() && ix + 1 == log.items.len();
+                let closes_last = turn_end(&log.items, ix).is_some_and(|foot| last_footer == Some(foot));
+                for (part, &block_sig) in cached.block_sigs.iter().enumerate() {
+                    let is_first = part == 0;
+                    let is_last = part + 1 == parts_len;
+                    let mut hasher = DefaultHasher::new();
+                    block_sig.hash(&mut hasher);
+                    if is_first {
+                        (slot.head, slot.gap.to_bits(), slot.shown, slot.fresh).hash(&mut hasher);
+                    }
+                    if is_last {
+                        (writing && cached.ends_open, closes_last, log.working.is_some()).hash(&mut hasher);
+                    }
+                    out.push(RowEntry {
+                        ix,
+                        part,
+                        parts_len,
+                        sig: hasher.finish(),
+                    });
+                }
+                continue;
+            }
+        }
+        out.push(RowEntry {
+            ix,
+            part: 0,
+            parts_len: 1,
+            sig: item_sig,
+        });
+    }
+    out
+}
+
+/// The fence that a line opens, and the language it names: three or more backticks or tildes, with spaces before them.
+pub(super) fn fence_open(line: &str) -> Option<(String, String)> {
+    let line = line.trim_start_matches(' ');
+    let mark = line.chars().next().filter(|ch| matches!(ch, '`' | '~'))?;
+    let length = line.chars().take_while(|ch| *ch == mark).count();
+    if length < 3 {
+        return None;
+    }
+    let rest = &line[length..];
+    // A backtick fence has no backtick in what it says of the language (that would be a span of code on a line).
+    if mark == '`' && rest.contains('`') {
+        return None;
+    }
+    Some((mark.to_string().repeat(length), rest.split_whitespace().next().unwrap_or_default().to_string()))
+}
+
+/// Whether the line ends the block of code that the fence opened: the same mark, at least as many, and nothing after it.
+pub(super) fn fence_close(line: &str, fence: &str) -> bool {
+    let line = line.trim();
+    !line.is_empty() && line.len() >= fence.len() && line.chars().all(|ch| fence.starts_with(ch))
+}
+
+/// The level and the words of a heading that stands on a line (`## Words`), without the hashes at either end.
+pub(super) fn heading_of(line: &str) -> Option<(u8, String)> {
+    let line = line.trim_start_matches(' ');
+    let level = line.chars().take_while(|ch| *ch == '#').count();
+    let rest = line[level..].strip_prefix(' ')?;
+    ((1..=6).contains(&level) && !rest.trim().is_empty()).then(|| (level as u8, rest.trim().trim_end_matches('#').trim_end().to_string()))
+}
+
+/// How many spaces a line begins with, and what is after them.
+pub(super) fn indented(line: &str) -> (usize, &str) {
+    let rest = line.trim_start_matches(' ');
+    (line.len() - rest.len(), rest)
+}
+
+/// The marker of a list item and its words, when the line is one: `-`, `*` or `+`, or a number and `.` or `)`, and a space.
+pub(super) fn item_of(line: &str) -> Option<(String, &str)> {
+    let (_, rest) = indented(line);
+    let bullet = |mark: char| rest.strip_prefix(mark).and_then(|after| after.strip_prefix(' ')).map(|words| ("\u{2022}".to_string(), words));
+    if let Some(found) = bullet('-').or_else(|| bullet('*')).or_else(|| bullet('+')) {
+        return Some(found);
+    }
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    if (1..=9).contains(&digits) {
+        let (number, after) = rest.split_at(digits);
+        let mark = after.chars().next().filter(|ch| matches!(ch, '.' | ')'))?;
+        let words = after[1..].strip_prefix(' ')?;
+        return Some((format!("{number}{mark}"), words));
+    }
+    None
+}
+
+/// The box of a task that the words of an item begin with: `[ ]` is one that is open, `[x]` and `[X]` one that is done, and a blank or
+/// the end of the words comes after it. What a list of tasks is written with; the box is a character (`\u{2610}`, `\u{2611}`) and the
+/// words after it are what is left. A `[x]` anywhere else in an item is what it says.
+pub(super) fn task_box(words: &str) -> Option<(char, &str)> {
+    let boxed = match words.get(..3)? {
+        "[ ]" => '\u{2610}',
+        "[x]" | "[X]" => '\u{2611}',
+        _ => return None,
+    };
+    let rest = &words[3..];
+    (rest.is_empty() || rest.starts_with(' ')).then(|| (boxed, rest.trim_start()))
+}
+
+/// Whether this marker of an item is the box of a task (see `task_item`).
+pub(super) fn is_task_box(marker: &str) -> bool {
+    matches!(marker, "\u{2610}" | "\u{2611}")
+}
+
+/// The marker and the words of an item, with the box of a task for its marker where it begins with one: the box takes the place of a
+/// bullet, and stands before the words of a numbered item, which keeps its number. An item that is no task is as it was.
+pub(super) fn task_item(marker: String, words: &str) -> (String, String) {
+    match task_box(words) {
+        Some((boxed, rest)) if marker.ends_with(['.', ')']) => (marker, format!("{boxed} {rest}").trim_end().to_string()),
+        Some((boxed, rest)) => (boxed.to_string(), rest.to_string()),
+        None => (marker, words.to_string()),
+    }
+}
+
+/// The words of a line of a quotation, without its mark; none when the line is not one.
+pub(super) fn quoted(line: &str) -> Option<&str> {
+    let (spaces, rest) = indented(line);
+    let after = rest.strip_prefix('>').filter(|_| spaces <= 3)?;
+    Some(after.strip_prefix(' ').unwrap_or(after))
+}
+
+/// How many container marks (a quotation's `>`, an item's `-` `*` `+`, `3.` or `3)`) may stand in front of the words of one line
+/// and be left to the library to nest. It reads a line of them in a time that grows with the square of their number (4 KB of
+/// `- - - ...` is a third of a second, 16 KB is five seconds, on the thread that draws), and a page that a model quotes can hold
+/// such a line, so what is past the eighth is set as plain text.
+pub(super) const MOST_MARKS: usize = 8;
+
+/// The most bytes of text that one text view is handed (see `pieces`): the library's time must stay a bound for what no container
+/// makes slow either (`*a*a*a ...` grows in the same way).
+pub(super) const MOST_PIECE: usize = 16 << 10;
+
+/// Where in `line` the first mark that is past `allowed` of them begins, when there is one: the marks at the front of the line, with
+/// no more than a code block's room between them (more than four columns is not a nesting), each a `>`, a `-` `*` `+` before a blank,
+/// or one to nine digits with a `.` or `)` before a blank. The place is that of the character that makes it a mark (the dot of `3.`).
+pub(super) fn first_mark_past(line: &str, allowed: usize) -> Option<usize> {
+    let bytes = line.as_bytes();
+    let blank = |at: usize| bytes.get(at).is_none_or(|byte| matches!(byte, b' ' | b'\t'));
+    let (mut at, mut seen) = (0, 0);
+    loop {
+        let mut room = 0;
+        while let Some(byte) = bytes.get(at).filter(|byte| matches!(byte, b' ' | b'\t')) {
+            room += if *byte == b'\t' { 4 } else { 1 };
+            at += 1;
+        }
+        let mark = match bytes.get(at) {
+            Some(b'>') => at,
+            Some(b'-' | b'*' | b'+') if blank(at + 1) => at,
+            Some(digit) if digit.is_ascii_digit() => {
+                let end = at + bytes[at..].iter().take_while(|byte| byte.is_ascii_digit()).count();
+                if end - at > 9 || !matches!(bytes.get(end), Some(b'.' | b')')) || !blank(end + 1) {
+                    return None;
+                }
+                end
+            }
+            _ => return None,
+        };
+        if room > 4 {
+            return None;
+        }
+        if seen == allowed {
+            return Some(mark);
+        }
+        seen += 1;
+        at = mark + 1;
+    }
+}
+
+/// A line with the marks that are past `MOST_MARKS` set as plain text: the first of them has a backslash before it (`\-`, `\>`,
+/// `3\.`), which the library reads as the character itself, and what follows it is words in the middle of a line, where it reads
+/// no mark. `taken` is how many marks were cut from the front of the line already (the `>` of a quotation's line, the `-` of an item).
+pub(super) fn marks_capped(line: &str, taken: usize) -> std::borrow::Cow<'_, str> {
+    match first_mark_past(line, MOST_MARKS.saturating_sub(taken)) {
+        Some(at) => std::borrow::Cow::Owned(format!("{}\\{}", &line[..at], &line[at..])),
+        None => std::borrow::Cow::Borrowed(line),
+    }
+}
+
+/// Every line of a text, capped as `marks_capped` does, for what goes to the library without being cut into parts first.
+pub(super) fn capped_lines(text: &str) -> String {
+    text.lines().map(|line| marks_capped(line, 0)).collect::<Vec<_>>().join("\n")
+}
+
+/// A text in pieces of at most `MOST_PIECE` bytes, to be handed to the library one at a time. A piece ends where a line does: at the
+/// last blank line of its second half when it has one (the library puts a gap there anyway), else at its last line end, else (a line
+/// longer than a piece) after its last space, else at the last whole character. What is shorter than a piece is one.
+pub(super) fn pieces(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while rest.len() > MOST_PIECE {
+        let mut end = MOST_PIECE;
+        while !rest.is_char_boundary(end) {
+            end -= 1;
+        }
+        let window = &rest[..end];
+        let cut = window
+            .rfind("\n\n")
+            .map(|at| at + 2)
+            .filter(|cut| *cut >= end / 2)
+            .or_else(|| window.rfind('\n').map(|at| at + 1))
+            .or_else(|| window.rfind(' ').map(|at| at + 1))
+            .unwrap_or(end);
+        let (piece, tail) = rest.split_at(cut);
+        out.push(piece);
+        rest = tail;
+    }
+    out.push(rest);
+    out
+}
+
+/// What the agent said, cut into the parts that are set one way each (see `Block`). A block of code that is not closed (it is still
+/// being said) goes to the end of the text.
+pub(super) fn blocks(text: &str) -> Vec<Block> {
+    fn flush(prose: &mut Vec<std::borrow::Cow<str>>, out: &mut Vec<Block>) {
+        let joined = prose.join("\n");
+        if !joined.trim().is_empty() {
+            out.push(Block::Prose(joined.trim_matches('\n').to_string()));
+        }
+        prose.clear();
+    }
+    let mut out = Vec::new();
+    let mut prose: Vec<std::borrow::Cow<str>> = Vec::new();
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        if let Some((fence, lang)) = fence_open(line) {
+            flush(&mut prose, &mut out);
+            let mut code = Vec::new();
+            for next in lines.by_ref() {
+                if fence_close(next, &fence) {
+                    break;
+                }
+                code.push(next);
+            }
+            out.push(Block::Code { lang, code: code.join("\n") });
+        } else if let Some((level, words)) = heading_of(line) {
+            flush(&mut prose, &mut out);
+            out.push(Block::Heading(level, marks_capped(&words, 0).into_owned()));
+        } else if let Some(first) = quoted(line) {
+            flush(&mut prose, &mut out);
+            // A line of a quotation has lost its first mark, which counts as one of the eight.
+            let mut quote = vec![marks_capped(first, 1)];
+            while let Some(more) = lines.peek().and_then(|next| quoted(next)) {
+                quote.push(marks_capped(more, 1));
+                lines.next();
+            }
+            out.push(Block::Quote(quote.join("\n")));
+        } else if item_of(line).is_some() {
+            flush(&mut prose, &mut out);
+            let mut bullets: Vec<Bullet> = Vec::new();
+            let mut stops: Vec<usize> = Vec::new();
+            let mut next = Some(line);
+            while let Some(line) = next {
+                let (spaces, rest) = indented(line);
+                if let Some((marker, words)) = item_of(line) {
+                    while stops.last().is_some_and(|last| *last > spaces) {
+                        stops.pop();
+                    }
+                    if stops.last() != Some(&spaces) {
+                        stops.push(spaces);
+                    }
+                    let depth = stops.len() - 1;
+                    let marker = if depth > 0 && marker == "\u{2022}" { "\u{25e6}".to_string() } else { marker };
+                    let (marker, words) = task_item(marker, words.trim());
+                    bullets.push(Bullet { depth, marker, text: marks_capped(&words, 1).into_owned() });
+                } else if let Some(last) = bullets.last_mut() {
+                    // What goes on under an item, in a little, is more of it.
+                    last.text.push('\n');
+                    last.text.push_str(&marks_capped(rest.trim_end(), 0));
+                }
+                // The list goes on while there are items, and lines in a little under them, with blank lines between: it ends at a line
+                // that is neither, and at a fence or a heading, which are blocks of their own.
+                next = None;
+                let mut ahead = lines.clone();
+                let mut blanks = 0;
+                while ahead.peek().is_some_and(|line| line.trim().is_empty()) {
+                    ahead.next();
+                    blanks += 1;
+                }
+                if let Some(candidate) = ahead.peek().copied() {
+                    let (spaces, rest) = indented(candidate);
+                    let goes_on = (item_of(candidate).is_some() || spaces >= 2) && fence_open(candidate).is_none() && heading_of(candidate).is_none() && !rest.is_empty();
+                    if goes_on {
+                        for _ in 0..blanks {
+                            lines.next();
+                        }
+                        next = lines.next();
+                    }
+                }
+            }
+            out.push(Block::List(bullets));
+        } else {
+            prose.push(marks_capped(line, 0));
+        }
+    }
+    flush(&mut prose, &mut out);
+    out
+}
+
+/// Cuts what the agent said into blocks for the rows of a long answer: each paragraph or table is its own `Block::Prose`, while a
+/// fenced code block (even with blank lines inside), a nested list, a quotation and a heading each stay one block.
+pub(super) fn row_blocks(text: &str) -> Vec<Block> {
+    let mut out = Vec::new();
+    for block in blocks(text) {
+        match block {
+            Block::Prose(words) => {
+                let mut para: Vec<&str> = Vec::new();
+                for line in words.lines() {
+                    if line.trim().is_empty() {
+                        if !para.is_empty() {
+                            out.push(Block::Prose(para.join("\n")));
+                            para.clear();
+                        }
+                    } else {
+                        para.push(line);
+                    }
+                }
+                if !para.is_empty() {
+                    out.push(Block::Prose(para.join("\n")));
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// How the library sets the paragraphs that are left to it: a gap of ten points between them, a hierarchy of headings where there are
+/// some in what is left to it (the ones that stand alone are cut out and set here), the code that stands in a line as a chip a little
+/// smaller than the words round it. The library's own typography changed in 0.7.3; what is not chosen here is put back as it was
+/// (a code block the library still sets, a table's cell), so that taking a newer library does not restyle the chat. What no hook
+/// reaches (the markers and the gaps of a list, how a table shares its width) is the library's now.
+pub(crate) fn prose_style(theme: Theme) -> TextViewStyle {
+    TextViewStyle::default()
+        .paragraph_gap(rems(10.0 / 16.0))
+        .heading_font_size(|level, _| px(heading_size(level)))
+        .inline_code(HighlightStyle {
+            color: Some(theme.text),
+            background_color: Some(mix(pane(theme), theme.text, 0.12)),
+            font_weight: Some(FontWeight::NORMAL),
+            ..Default::default()
+        })
+        // As it was: 12 px all round, no border, and the lines as far apart as those of the prose around it.
+        .code_block(StyleRefinement::default().p_3().border_0().line_height(relative(PROSE_LINE)))
+        // As it was: 8 px across, 4 up and down, and the size of the prose.
+        .table_cell(StyleRefinement::default().px_2().py_1().text_size(px(PROSE)))
+        // The head row is in the quiet words of the look: the library's own grey was one grey for every look, 2.25 : 1 on Cursio Dark and 2.10 : 1
+        // on Tokyo Night, and the names that say what the numbers are nearly vanished.
+        .table_head(StyleRefinement::default().text_color(dim(theme)))
+}
+
+/// How big a heading of this level is: a step for each level, as far as the words that it stands over.
+pub(super) fn heading_size(level: u8) -> f32 {
+    match level {
+        1 => 20.0,
+        2 => 17.0,
+        3 => 15.5,
+        _ => PROSE,
+    }
+}
+
+/// What tells a part of what the agent said from every other part of the conversation, for the views that keep what they were shown
+/// (a selection, a scroll, the way to copy): the row it is in in the top bits, its place in the row below them, and the low 20 bits
+/// left for the items of a list (`item_id`). (The ids were `row * 1000 + place` with the place cut at 999: the thousandth part of a long
+/// message and the ones after it were one view.)
+pub(super) fn part_id(row: usize, at: usize) -> usize {
+    (((row as u64 & 0xF_FFFF) << 44) | ((at as u64 & 0xFF_FFFF) << 20)) as usize
+}
+
+/// The row that a part's id (see `part_id`) was made in.
+pub(super) fn row_of_part(id: usize) -> usize {
+    ((id as u64) >> 44) as usize
+}
+
+/// What tells an item of a list from the others of the list and of the conversation: the id of the list and the place of the item.
+pub(super) fn item_id(list: usize, at: usize) -> usize {
+    list | (at & 0xF_FFFF)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn shared_block_view(
+    block: &SharedBlock,
+    ix: usize,
+    at: usize,
+    open_block: bool,
+    theme: Theme,
+    mono: &SharedString,
+    view: &WeakEntity<ChatView>,
+    cx: &App,
+) -> AnyElement {
+    let id = part_id(ix, at);
+    match block {
+        SharedBlock::Prose(words) => prose_view_shared(("said", id), words.clone(), theme),
+        SharedBlock::Heading(level, words) => div()
+            .w_full()
+            .when(at > 0, |this| this.mt(px(S2)))
+            .text_size(px(heading_size(*level)))
+            .font_weight(FontWeight::SEMIBOLD)
+            .line_height(relative(1.3))
+            .child(prose_view_shared(("said-head", id), words.clone(), theme))
+            .into_any_element(),
+        SharedBlock::Quote(words) => div()
+            .w_full()
+            .pl(px(S3))
+            .border_l_2()
+            .border_color(mix(pane(theme), theme.text, 0.3))
+            .text_color(dim(theme))
+            .child(prose_view_shared(("said-quote", id), words.clone(), theme))
+            .into_any_element(),
+        SharedBlock::List(bullets) => shared_list_view(bullets, id, theme),
+        SharedBlock::Code { lang, code } => match visual::Visual::of_fence(lang) {
+            Some(kind) => visual::card(kind, lang, code, id, open_block, theme, mono, view, cx),
+            None => code_view(lang, code, id, theme, mono, view, cx),
+        },
+    }
+}
+
+/// What the agent says: Markdown, set in the parts that `blocks` cuts it into. What it said in a turn is copied from the end of the turn
+/// (see `footer_row`); a block of code has a way to copy itself, and a block of a diagram, a picture or a table is a card with the
+/// drawing of it (see `visual`). `writing` is the agent still saying it: a block that is not closed yet is shown as its source.
+pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let cached = view
+        .read_with(cx, |this, _| ensure_said(&this.said_blocks, ix, text))
+        .ok();
+    let (parts, ends_open): (Arc<[SharedBlock]>, bool) = match cached {
+        Some(c) => (c.blocks, c.ends_open),
+        None => (
+            blocks(text).into_iter().map(SharedBlock::from_block).collect::<Vec<_>>().into(),
+            visual::ends_open(text),
+        ),
+    };
+    let open_at = (writing && ends_open).then(|| parts.len().saturating_sub(1));
+    let body = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .text_size(px(PROSE))
+        .text_color(theme.text)
+        .line_height(relative(PROSE_LINE))
+        .children((0..parts.len()).map(|at| {
+            shared_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx)
+        }));
+    named(body, move || format!("chat-said-{ix}")).into_any_element()
+}
+
+/// One block of a long answer of the agent (`parts_len > 1`), as its own row of the virtual list: the first block carries the room and
+/// head of the item, each block after it stands 10 points below the one before (matching `said_row`), and the last block carries the
+/// action strip under the message.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn said_part_row(
+    ix: usize,
+    part: usize,
+    parts_len: usize,
+    theme: Theme,
+    mono: &SharedString,
+    view: &WeakEntity<ChatView>,
+    _window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let Some((slot, block, open_block, arrival, hit, who)) = view
+        .read_with(cx, |this, cx| {
+            let log = this.terminal.read(cx).chat()?;
+            let Item::Said(text) = log.items.get(ix)? else { return None };
+            let cached = ensure_said(&this.said_blocks, ix, text);
+            let block = cached.blocks.get(part)?.clone();
+            let writing = log.working.is_some() && ix + 1 == log.items.len();
+            let open_block = writing && cached.ends_open && part + 1 == parts_len;
+            let slot = this.slots.get(ix).copied().unwrap_or(Slot::ALONE);
+            let arrival = (part == 0 && !this.glides(ix)).then(|| this.arrival(ix)).flatten();
+            let hit = this
+                .find
+                .hit(ix)
+                .filter(|_| first_matching_part(&cached.blocks, this.find.query()) == part);
+            let who = (part == 0 && slot.head).then(|| log.who.clone());
+            Some((slot, block, open_block, arrival, hit, who))
+        })
+        .ok()
+        .flatten()
+    else {
+        return div().into_any_element();
+    };
+    let one = div()
+        .w_full()
+        .text_size(px(PROSE))
+        .text_color(theme.text)
+        .line_height(relative(PROSE_LINE))
+        .child(shared_block_view(&block, ix, part, open_block, theme, mono, view, cx));
+    let body = if part == 0 {
+        named(one, move || format!("chat-said-{ix}")).into_any_element()
+    } else {
+        one.into_any_element()
+    };
+    let head = who.map(|who| head_row(&who, theme));
+    let group: SharedString = format!("msg-{ix}").into();
+    let strip = (part + 1 == parts_len)
+        .then(|| message_strip(ix, &Item::Said(String::new()), theme, view, group.clone(), cx))
+        .flatten();
+    let fresh = part == 0 && slot.fresh;
+    let top_gap = if part == 0 {
+        if fresh { 0.0 } else { slot.gap }
+    } else {
+        10.0
+    };
+    let lit = hit.map(|hit| find_light(hit, top_gap, ix, theme));
+    let outer = in_column(
+        div()
+            .relative()
+            .pt(px(top_gap))
+            .group(group)
+            .flex()
+            .flex_col()
+            .gap(px(S2))
+            .children(head)
+            .child(body)
+            .children(strip)
+            .children(lit),
+    );
+    with_new_line(fade_in(outer, arrival), fresh, slot.gap, false, theme)
+}
+
+/// Paragraphs of Markdown, set by the library, with the way to copy a block of code that it sets itself.
+pub(super) fn prose_view_shared(id: (&'static str, usize), words: SharedString, theme: Theme) -> AnyElement {
+    let ix = id.1;
+    let build = move |id: gpui_kit::ElementId, words: SharedString| {
+        TextView::markdown(id, words)
+            .style(prose_style(theme))
+            .markdown_block_parser(pictures::parse_block)
+            .markdown_block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme))
+            .on_link_click(|url, _, _, cx| {
+                if crate::links::allowed(url) || crate::links::local_file(url).is_some() {
+                    crate::links::open(url, cx);
+                }
+            })
+            .code_block_actions(move |block, _, _| {
+                let code = block.code();
+                let mut hasher = DefaultHasher::new();
+                code.hash(&mut hasher);
+                Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip("Copy the code")
+            })
+    };
+    if words.len() <= MOST_PIECE {
+        return build(id.into(), words).into_any_element();
+    }
+    in_pieces(id, words.as_ref(), |id, words| build(id, SharedString::from(words)))
+}
+
+/// Words for the library, one text view for each of the pieces that `pieces` cuts them into: the piece after the one above it, with
+/// the gap that the library leaves between paragraphs. Words no longer than a piece are the one view that they always were. The
+/// views are told apart by the id of the whole and the place of the piece; a selection of words goes on within a piece and stops
+/// at its end (the views know nothing of each other), which only a text of more than 16 KiB in one block can meet.
+pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gpui_kit::ElementId, String) -> TextView) -> AnyElement {
+    let parts = pieces(words);
+    if let [only] = parts[..] {
+        return view(id.into(), only.to_string()).into_any_element();
+    }
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .children(parts.into_iter().enumerate().map(|(at, piece)| {
+            let named = if at == 0 { id.into() } else { gpui_kit::ElementId::named_usize(format!("{}-{at}", id.0), id.1) };
+            view(named, piece.to_string())
+        }))
+        .into_any_element()
+}
+
+/// A list: each item stands in from the text by its depth, its marker is quiet, and the items are a little apart.
+pub(super) fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme) -> AnyElement {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(S1))
+        .children(bullets.iter().enumerate().map(|(at, bullet)| {
+            div()
+                .w_full()
+                .flex()
+                .gap(px(S1))
+                .pl(px(S2 + bullet.depth as f32 * S4))
+                // The box of a task is read as a word of the item, in the colour of its words, and the other markers are quiet.
+                .child(div().min_w(px(S4)).flex_none().text_color(if is_task_box(&bullet.marker) { theme.text } else { theme.text_faint }).child(bullet.marker.clone()))
+                .child(div().flex_1().min_w_0().child(prose_view_shared(("said-item", item_id(id, at)), bullet.text.clone(), theme)))
+        }))
+        .into_any_element()
+}
+
+// ---- a block of code ---------------------------------------------------------------------------
+
+/// How many lines of a block of code are shown before the way to more, and how many each step of that way adds. A block of fifty
+/// thousand lines is a log that was pasted in: its first lines are what is read and the rest is a click away, so that its row is as
+/// cheap to draw as that of a function.
+pub(super) const CODE_FIRST: usize = 200;
+pub(super) const CODE_STEP: usize = 1000;
+/// The most blocks of code whose colours are kept between frames, and the most bytes of text that they hold between them.
+pub(super) const LIT_BLOCKS: usize = 48;
+pub(super) const LIT_BYTES: usize = 8 * 1024 * 1024;
+
+/// How many of `total` lines are shown when the person has opened `steps` steps of more.
+pub(super) fn code_shown(total: usize, steps: usize) -> usize {
+    total.min(CODE_FIRST + steps * CODE_STEP)
+}
+
+/// What the control for more says: how many lines the next step brings.
+pub(super) fn code_more_words(left: usize) -> String {
+    let next = left.min(CODE_STEP);
+    format!("Show {next} more line{}", if next == 1 { "" } else { "s" })
+}
+
+/// A line of a block of code, ready to be drawn: its text (a tab is four spaces), the colours of its words as runs of that text, and
+/// what the whole line is tinted by when it is a line of a diff that was added or taken away.
+#[derive(Clone)]
+pub(super) struct CodeLine {
+    pub(super) text: SharedString,
+    pub(super) runs: Arc<[(std::ops::Range<usize>, HighlightStyle)]>,
+    pub(super) tint: Option<gpui_kit::Hsla>,
+}
+
+/// A line of code made ready from its spans. The runs of plain text are left out, so that a block that is not coloured has none.
+pub(super) fn code_line(text: &str, spans: &[highlight::Span], palette: &highlight::Palette) -> CodeLine {
+    let (shown, tabs): (SharedString, Vec<usize>) = if text.is_empty() {
+        (SharedString::from(" "), Vec::new())
+    } else if text.contains('\t') {
+        let mut out = String::with_capacity(text.len() + 8);
+        // Where the tabs of the line are, and not a place for every byte of it: a line of a megabyte was eight megabytes of places.
+        let mut tabs = Vec::new();
+        for (at, ch) in text.char_indices() {
+            if ch == '\t' {
+                tabs.push(at);
+                out.push_str("    ");
+            } else {
+                out.push(ch);
+            }
+        }
+        (SharedString::from(out), tabs)
+    } else {
+        (SharedString::from(text.to_string()), Vec::new())
+    };
+    // Where a place of the text is in the line with its tabs spread (the spans are on those edges): every tab before it is three bytes more.
+    let place = |ix: usize| ix + 3 * tabs.partition_point(|&tab| tab < ix);
+    let mut runs = Vec::new();
+    let mut tint = None;
+    for span in spans {
+        if matches!(span.kind, highlight::Kind::Added | highlight::Kind::Removed) {
+            tint = Some(palette.color(span.kind).opacity(0.12));
+        }
+        if !palette.is_text(span.kind) {
+            runs.push((place(span.range.start)..place(span.range.end), HighlightStyle { color: Some(palette.color(span.kind)), ..Default::default() }));
+        }
+    }
+    CodeLine { text: shown, runs: runs.into(), tint }
+}
+
+/// A block of code that was drawn lately, with what was made of its text.
+pub(super) struct Lit {
+    pub(super) key: u64,
+    pub(super) growing: highlight::Growing,
+    pub(super) palette: highlight::Palette,
+    /// The lines made so far, from the first: the ones that are shown, and not those behind the way to more.
+    pub(super) lines: Vec<CodeLine>,
+}
+
+thread_local! {
+    /// The blocks of code that were drawn lately, so that a frame that draws a block again makes nothing, and the next frame of a block that
+    /// has a line more (an agent is writing it) makes only that line. The newest is last.
+    pub(super) static LIT: std::cell::RefCell<Vec<Lit>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What `code_view` draws of a block: its lines that are shown, how many there are in all, and the colours.
+pub(super) struct CodePlan {
+    pub(super) palette: highlight::Palette,
+    pub(super) lines: Vec<CodeLine>,
+    pub(super) total: usize,
+}
+
+/// The lines to draw of a block of code, with their colours. The text is lexed once (the lines that are finished are kept while the
+/// block grows: see `highlight::Growing`), a line is made ready once for the palette that it is drawn in, and only the lines that are
+/// shown are made, so that what this costs does not depend on how long the block is. A block is known by its row, its language and
+/// the beginning of its text, so that two panes do not take each other's.
+pub(super) fn code_plan(lang: &str, code: &str, id: usize, theme: Theme, steps: usize) -> CodePlan {
+    let palette = code_palette(theme);
+    let language = highlight::Lang::from_fence(lang);
+    let key = {
+        let mut hasher = DefaultHasher::new();
+        (id, lang).hash(&mut hasher);
+        hasher.finish()
+    };
+    LIT.with(|lit| {
+        let mut lit = lit.borrow_mut();
+        let mut one = match lit.iter().position(|one| {
+            one.key == key && (code.starts_with(one.growing.text()) || one.growing.text().starts_with(code))
+        }) {
+            Some(at) => lit.remove(at),
+            None => Lit { key, growing: language.map_or_else(highlight::Growing::unlit, highlight::Growing::new), palette, lines: Vec::new() },
+        };
+        one.growing.update(code);
+        if one.palette != palette {
+            one.palette = palette;
+            one.lines.clear();
+        } else {
+            let kept = one.growing.kept();
+            one.lines.truncate(kept);
+        }
+        let total = one.growing.len();
+        let shown = code_shown(total, steps);
+        while one.lines.len() < shown {
+            let (text, spans) = one.growing.line(one.lines.len()).unwrap_or(("", &[]));
+            let line = code_line(text, spans, &palette);
+            one.lines.push(line);
+        }
+        let lines = one.lines[..shown].to_vec();
+        lit.push(one);
+        // The oldest go when there are too many, or they hold too much between them (the newest stays).
+        let mut bytes: usize = lit.iter().map(|one| one.growing.text().len()).sum();
+        while lit.len() > 1 && (lit.len() > LIT_BLOCKS || bytes > LIT_BYTES) {
+            bytes -= lit.remove(0).growing.text().len();
+        }
+        CodePlan { palette, lines, total }
+    })
+}
+
+/// The lines of a plan as elements: a row of a fixed height for each, with the colours of its words, and the tint of a line of a diff.
+pub(super) fn code_lines(plan: &CodePlan) -> Vec<Div> {
+    plan.lines
+        .iter()
+        .map(|line| {
+            div()
+                .h(px(CODE * 1.55))
+                .when_some(line.tint, |this, tint| this.bg(tint))
+                .child(StyledText::new(line.text.clone()).with_highlights(line.runs.iter().cloned()))
+        })
+        .collect()
+}
+
+/// What a block of code is under its head: the lines, which do not wrap but scroll along when they are longer than the room, and the
+/// strip with the way to more lines (and to fewer again) when there are more than are shown. A card that sets code under a head of its
+/// own (a picture or a table in its source: see `visual`) has it too.
+pub(super) struct CodeInside {
+    pub(super) lines: AnyElement,
+    pub(super) foot: Option<AnyElement>,
+    pub(super) ground: gpui_kit::Hsla,
+}
+
+/// The lines of a block of code and the way to more of them. The words are in the colours of `highlight`, and a block of more than
+/// `CODE_FIRST` lines shows that many, with a control under them for more (and for fewer again).
+pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> CodeInside {
+    let dim = dim(theme);
+    let row = row_of_part(id);
+    // How many steps of more are open: `code-ID-1`, `code-ID-2` ... a step is open only if the one before it is.
+    let steps = (1..).take_while(|step| view.read_with(cx, |this, _| this.is_open(&format!("code-{id}-{step}"), false)).unwrap_or(false)).count();
+    let plan = code_plan(lang, code, id, theme, steps);
+    let shown = plan.lines.len();
+    let left = plan.total - shown;
+    let more = (left > 0).then(|| {
+        let toggle = view.clone();
+        let key = format!("code-{id}-{}", steps + 1);
+        let control = div()
+            .id(("code-more", id))
+            .flex_none()
+            .px(px(S2))
+            .py(px(S1))
+            .rounded(px(S1))
+            .cursor_pointer()
+            .text_color(legible(theme.accent, theme))
+            .hover(|style| style.bg(theme.pill_hover))
+            .child(SharedString::from(code_more_words(left)))
+            .on_click(move |_: &ClickEvent, _, cx| {
+                let key = key.clone();
+                toggle.update(cx, |this, cx| this.toggle(&key, row, cx)).ok();
+            });
+        named(control, move || format!("chat-code-more-{id}"))
+    });
+    let fewer = (steps > 0).then(|| {
+        let toggle = view.clone();
+        let control = div()
+            .id(("code-less", id))
+            .flex_none()
+            .px(px(S2))
+            .py(px(S1))
+            .rounded(px(S1))
+            .cursor_pointer()
+            .text_color(dim)
+            .hover(|style| style.bg(theme.pill_hover))
+            .child("Show fewer lines")
+            .on_click(move |_: &ClickEvent, _, cx| {
+                toggle
+                    .update(cx, |this, cx| {
+                        for step in 1..=steps {
+                            this.toggle(&format!("code-{id}-{step}"), row, cx);
+                        }
+                    })
+                    .ok();
+            });
+        named(control, move || format!("chat-code-less-{id}"))
+    });
+    if more.is_none() {
+        forget_named(&format!("chat-code-more-{id}"));
+    }
+    if fewer.is_none() {
+        forget_named(&format!("chat-code-less-{id}"));
+    }
+    let text = plan.palette.text;
+    let foot = more.is_some() || fewer.is_some();
+    let lines = div()
+        .id(("code-lines", id))
+        .w_full()
+        .overflow_x_scroll()
+        .child(
+            div()
+                .min_w_full()
+                .flex_none()
+                .px(px(S3))
+                .py(px(S2))
+                .font_family(mono.clone())
+                .text_size(px(CODE))
+                .text_color(text)
+                .whitespace_nowrap()
+                .children(code_lines(&plan)),
+        )
+        .into_any_element();
+    let foot = foot.then(|| {
+        div()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .px(px(S2))
+            .py(px(S1))
+            .border_t_1()
+            .border_color(theme.card_border)
+            .text_size(px(META))
+            .children(more)
+            .children(fewer)
+            .into_any_element()
+    });
+    CodeInside { lines, foot, ground: plan.palette.ground }
+}
+
+/// A block of code: a head with the language on the left and the way to copy on the right, then the lines (see `code_inside`).
+pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let dim = dim(theme);
+    let row = row_of_part(id);
+    let inside = code_inside(lang, code, id, theme, mono, view, cx);
+    let copy = Clipboard::new(SharedString::from(format!("copy-block-{id}")))
+        .value(SharedString::from(code.to_string()))
+        .tooltip("Copy the code");
+    let card = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .rounded(px(CARD))
+        .bg(inside.ground)
+        .border_1()
+        .border_color(theme.card_border)
+        .overflow_hidden()
+        .child(
+            div()
+                .w_full()
+                .h(px(28.0))
+                .px(px(S3))
+                .flex()
+                .items_center()
+                .border_b_1()
+                .border_color(theme.card_border)
+                .text_size(px(META))
+                .text_color(dim)
+                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(lang.to_string())))
+                .child(named(div().flex_none().child(copy), move || format!("chat-code-copy-{row}"))),
+        )
+        .child(inside.lines)
+        .children(inside.foot);
+    // A script finds the block, to look at its colours, by this name.
+    named(card, move || format!("chat-code-{id}")).into_any_element()
+}
+
