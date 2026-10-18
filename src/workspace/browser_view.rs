@@ -133,6 +133,7 @@ struct AgentSeen {
     busy: bool,
     lines: Vec<(String, Instant)>,
     ring: Option<(Ring, Instant)>,
+    taken_over: bool,
 }
 
 /// What the browser panel keeps.
@@ -1135,7 +1136,7 @@ impl Workspace {
                 Header::State { tab, url, title, loading } => {
                     self.browser.at = merge_frame_at(&self.browser.at, At { tab, url, title, loading });
                 }
-                Header::Agent { busy, lines, ring } => self.browser_agent_said(busy, lines, ring, cx),
+                Header::Agent { busy, lines, ring, taken_over } => self.browser_agent_said(busy, lines, ring, taken_over, cx),
                 Header::Said { ok, text } => {
                     if !ok {
                         self.browser.at.loading = false;
@@ -1216,10 +1217,18 @@ impl Workspace {
     }
 
     /// What the agent has done, as the browser says it: kept with the time it was said, so that it can fade.
-    fn browser_agent_said(&mut self, busy: bool, lines: Vec<stream::AgentLine>, ring: Option<Ring>, cx: &mut Context<Self>) {
+    fn browser_agent_said(
+        &mut self,
+        busy: bool,
+        lines: Vec<stream::AgentLine>,
+        ring: Option<Ring>,
+        taken_over: bool,
+        cx: &mut Context<Self>,
+    ) {
         let now = Instant::now();
         let agent = &mut self.browser.agent;
         agent.busy = busy;
+        agent.taken_over = taken_over;
         agent.lines = lines
             .into_iter()
             .map(|line| (line.text, now.checked_sub(Duration::from_millis(line.age_ms)).unwrap_or(now)))
@@ -1230,6 +1239,23 @@ impl Workspace {
             agent.ring = Some((ring, now));
         }
         self.browser_tick(cx);
+    }
+
+    /// The person takes control of the browser (`"browser-take-over"`): the agent's acting verbs wait until control is handed back.
+    pub(super) fn browser_take_over(&mut self, cx: &mut Context<Self>) {
+        self.browser.agent.taken_over = true;
+        self.browser_send(Cmd::TakeOver);
+        cx.notify();
+    }
+
+    /// The person hands control of the browser back to the agent (`"browser-hand-back"`).
+    pub(super) fn browser_hand_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.browser.agent.taken_over = false;
+        self.browser_send(Cmd::HandBack);
+        if self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx) {
+            self.focus_current(window, cx);
+        }
+        cx.notify();
     }
 
     /// Has the panel drawn again now and then for a while, for what changes with time and nothing else. Where motion is not
@@ -1961,7 +1987,7 @@ impl Workspace {
                 .children(self.browser_remote_ports_bar(cx))
                 .child(self.browser_tabs(cx))
                 .child(self.browser_page(cx))
-                .children(self.browser_agent(driving))
+                .children(self.browser_agent(driving, cx))
                 .child(self.browser_status(area.w, window, cx))
                 .into_any_element(),
         };
@@ -2598,29 +2624,76 @@ impl Workspace {
         )
     }
 
-    /// What the agent did last: one quiet line at rest, and while it is driving the strip grows to the three things it did last (the
-    /// newest at the bottom, fading as they age), with a pulse on the newest. No head and no rule over it: the dot says whose it is.
-    fn browser_agent(&self, driving: bool) -> Option<impl IntoElement> {
+    /// What the agent did last, and who has control of the browser: one quiet line at rest, and while the agent is driving the
+    /// strip grows to the three things it did last (the newest at the bottom, fading as they age), with a pulse on the newest and
+    /// **Take over** (`"browser-take-over"`) at the right. While the person holds the control lease, the strip shows what the agent
+    /// did (including `"waited: you have control"`) above `"You have control"` with **Hand back** (`"browser-hand-back"`).
+    fn browser_agent(&self, driving: bool, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let theme = self.theme;
+        let taken_over = self.browser.agent.taken_over;
+        let driving = driving && !taken_over;
         let lines = &self.browser.agent.lines;
-        if lines.is_empty() && !driving {
-            return None;
-        }
-        let shown = lines.len().saturating_sub(if driving { 3 } else { 1 });
         let moves = widgets::moves();
-        let newest = lines.len().saturating_sub(1);
-        let line = |ink: Hsla, text: SharedString, at: Option<Instant>, last: bool| {
+        let take_over_btn = || {
+            probe::named(
+                div()
+                    .id("browser-take-over")
+                    .flex_none()
+                    .px(px(6.0))
+                    .rounded(px(design::R_SMALL))
+                    .cursor_pointer()
+                    .text_size(px(11.0))
+                    .text_color(theme.text_dim)
+                    .hover_tone(&theme, Tone::Raised)
+                    .tooltip(widgets::tip(
+                        "Take over browser control",
+                        Some("Pauses the agent's browser actions while you use the page"),
+                        None,
+                        theme,
+                    ))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.browser_take_over(cx);
+                    }))
+                    .child("Take over"),
+                || "browser-take-over".to_string(),
+            )
+            .into_any_element()
+        };
+        let hand_back_btn = || {
+            probe::named(
+                div()
+                    .id("browser-hand-back")
+                    .flex_none()
+                    .px(px(6.0))
+                    .rounded(px(design::R_SMALL))
+                    .cursor_pointer()
+                    .text_size(px(11.0))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(theme.text)
+                    .selected_tone(&theme, Tone::Raised)
+                    .hover_tone(&theme, Tone::Raised)
+                    .tooltip(widgets::tip(
+                        "Hand control back to the agent",
+                        Some("Lets the agent drive the browser again"),
+                        None,
+                        theme,
+                    ))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.browser_hand_back(window, cx);
+                    }))
+                    .child("Hand back"),
+                || "browser-hand-back".to_string(),
+            )
+            .into_any_element()
+        };
+        let line = |dot: gpui_kit::AnyElement, ink: Hsla, text: SharedString, at: Option<Instant>, action: Option<gpui_kit::AnyElement>| {
             div()
                 .flex()
                 .items_center()
                 .gap(px(design::SM))
                 .text_size(px(11.0))
                 .text_color(ink)
-                .child(if driving && last {
-                    widgets::breathing(widgets::dot(theme.working(), 6.0), "browser-driving")
-                } else {
-                    widgets::dot(theme.text_faint, 6.0).into_any_element()
-                })
+                .child(dot)
                 .child(
                     div()
                         .flex_1()
@@ -2632,26 +2705,75 @@ impl Workspace {
                         })
                         .child(text),
                 )
+                .children(action)
         };
-        Some(probe::named(
-            div()
-                .id("browser-agent")
-                .flex_none()
-                .px(px(design::MD))
-                .py(px(design::XS))
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .children(
-                    lines
-                        .iter()
-                        .enumerate()
-                        .skip(shown)
-                        .map(|(ix, (text, at))| line(theme.text_dim, SharedString::from(text.clone()), Some(*at), ix == newest)),
-                )
-                .when(lines.is_empty(), |strip| strip.child(line(theme.text_dim, "The agent is driving".into(), None, true))),
-            || "browser-agent".to_string(),
-        ))
+        if taken_over {
+            let shown = lines.len().saturating_sub(2);
+            Some(probe::named(
+                div()
+                    .id("browser-agent")
+                    .flex_none()
+                    .px(px(design::MD))
+                    .py(px(design::XS))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .children(lines.iter().skip(shown).map(|(text, at)| {
+                        line(
+                            widgets::dot(theme.text_faint, 6.0).into_any_element(),
+                            theme.text_dim,
+                            SharedString::from(text.clone()),
+                            Some(*at),
+                            None,
+                        )
+                    }))
+                    .child(line(
+                        widgets::dot(theme.accent, 6.0).into_any_element(),
+                        theme.text,
+                        "You have control".into(),
+                        None,
+                        Some(hand_back_btn()),
+                    )),
+                || "browser-agent".to_string(),
+            ))
+        } else {
+            let shown = lines.len().saturating_sub(if driving { 3 } else { 1 });
+            let newest = lines.len().saturating_sub(1);
+            Some(probe::named(
+                div()
+                    .id("browser-agent")
+                    .flex_none()
+                    .px(px(design::MD))
+                    .py(px(design::XS))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .children(lines.iter().enumerate().skip(shown).map(|(ix, (text, at))| {
+                        let last = ix == newest;
+                        let dot = if driving && last {
+                            widgets::breathing(widgets::dot(theme.working(), 6.0), "browser-driving")
+                        } else {
+                            widgets::dot(theme.text_faint, 6.0).into_any_element()
+                        };
+                        line(
+                            dot,
+                            theme.text_dim,
+                            SharedString::from(text.clone()),
+                            Some(*at),
+                            last.then(take_over_btn),
+                        )
+                    }))
+                    .when(lines.is_empty(), |strip| {
+                        let dot = if driving {
+                            widgets::breathing(widgets::dot(theme.working(), 6.0), "browser-driving")
+                        } else {
+                            widgets::dot(theme.text_faint, 6.0).into_any_element()
+                        };
+                        strip.child(line(dot, theme.text_dim, "The agent is driving".into(), None, Some(take_over_btn())))
+                    }),
+                || "browser-agent".to_string(),
+            ))
+        }
     }
 
     /// The line at the foot: how the page stands (or what the browser refused), and the way back to the terminal.
@@ -2819,6 +2941,9 @@ impl Workspace {
             ));
             if let Some((ring, _)) = &browser.agent.ring {
                 out.push_str(&format!("browser ring: {:.0},{:.0} (click {})\n", ring.x, ring.y, ring.n));
+            }
+            if browser.agent.taken_over {
+                out.push_str("browser control: You have control\n");
             }
             out.push_str(&format!("browser cursor: {}\n", browser.cursor));
             out.push_str(&format!("browser keyboard: {}\n", if browser.keys.get() { "page" } else { "elsewhere" }));
@@ -3423,6 +3548,44 @@ mod tests {
                 });
             })
             .expect("window open");
+        }
+
+        #[gpui_kit::test]
+        fn take_over_and_hand_back_buttons_switch_the_strip_and_send_commands_to_the_host(cx: &mut TestAppContext) {
+            let page = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
+            let (out_stream, in_stream) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+            let _ = in_stream.set_nonblocking(true);
+            let (tx, rx) = mpsc::channel();
+            let conn = Conn::Live(Live {
+                link: Arc::new(Link::new(out_stream)),
+                out: tx,
+                queued: Arc::new(Mutex::new(VecDeque::new())),
+                _reading: Task::ready(()),
+            });
+            let (_guard, handle, view) = browser_window(cx, conn, page);
+            let spots = kit::spots(cx, handle, "browser-");
+            assert!(spots.iter().any(|(name, _)| name == "browser-take-over"), "expected browser-take-over in {spots:?}");
+            assert!(!spots.iter().any(|(name, _)| name == "browser-hand-back"), "unexpected browser-hand-back in {spots:?}");
+
+            kit::click(cx, handle, "browser-", "browser-take-over");
+            let spots = kit::spots(cx, handle, "browser-");
+            assert!(spots.iter().any(|(name, _)| name == "browser-hand-back"), "expected browser-hand-back in {spots:?}");
+            assert!(!spots.iter().any(|(name, _)| name == "browser-take-over"), "unexpected browser-take-over in {spots:?}");
+            cx.update(|cx| {
+                let ws = view.read(cx);
+                let mut desc = String::new();
+                ws.browser_describe(&mut desc);
+                assert!(desc.contains("browser control: You have control"), "expected control line in {desc}");
+            });
+
+            kit::click(cx, handle, "browser-", "browser-hand-back");
+            let spots = kit::spots(cx, handle, "browser-");
+            assert!(spots.iter().any(|(name, _)| name == "browser-take-over"), "expected browser-take-over back in {spots:?}");
+            assert!(!spots.iter().any(|(name, _)| name == "browser-hand-back"), "unexpected browser-hand-back in {spots:?}");
+
+            let cmds: Vec<Cmd> = rx.try_iter().collect();
+            assert!(cmds.contains(&Cmd::TakeOver), "expected Cmd::TakeOver in {cmds:?}");
+            assert!(cmds.contains(&Cmd::HandBack), "expected Cmd::HandBack in {cmds:?}");
         }
     }
 }
