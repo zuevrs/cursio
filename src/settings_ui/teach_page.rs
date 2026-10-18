@@ -175,6 +175,15 @@ pub(super) fn caps_words(enabled: bool, levels: u32, each: u32) -> String {
     format!("Each agent may start up to {agents}, {level} down")
 }
 
+/// What the row of the switch for bringing a tab to the front says of it: what an agent can do with a tab, with the switch on and off.
+pub(super) fn focus_words(on: bool) -> &'static str {
+    if on {
+        "On: an agent can bring a tab to the front when it asks to."
+    } else {
+        "Off: an agent can open a tab, and you get a note with a Go button; it never moves you."
+    }
+}
+
 impl SettingsView {
     fn teach_places(&self) -> (Library, Folders) {
         self.teach
@@ -189,14 +198,16 @@ impl SettingsView {
         teach_here_in(&library, &folders)
     }
 
-    /// The rows of the Agents page for this: the block that teaches, and the three rows that say how far agents may go in starting
-    /// agents of their own, each with its control.
+    /// The rows of the Agents page for this: the block that teaches, the three rows that say how far agents may go in starting
+    /// agents of their own, and the one that says whether an agent may bring a tab to the front, each with its control.
     pub(super) fn teach_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let orchestration = &self.config.orchestration;
         let (enabled, levels, each) = (orchestration.enabled, orchestration.max_depth, orchestration.max_children);
         let here = self.teach_here();
         let on = self.switch("agents-may-start", enabled, Pick::AgentsMayStartAgents, cx);
+        let may_focus = self.config.agents_may_focus;
+        let focus_switch = self.switch("agents-may-focus", may_focus, Pick::AgentsMayFocus, cx);
         let levels_stepper = self.stepper(
             "agent-levels",
             levels.to_string(),
@@ -235,6 +246,12 @@ impl SettingsView {
                 "How many an agent may have started at once",
                 "teach orchestration children each at once cap limit",
                 each_stepper,
+            ),
+            self.row_told(
+                "Let agents bring a tab to the front",
+                Some((SharedString::from(focus_words(may_focus)), theme.text_dim)),
+                "teach tab tabs focus front go note move allow agents bring may_focus",
+                focus_switch,
             ),
         ]
     }
@@ -404,8 +421,9 @@ impl SettingsView {
             return String::new();
         }
         let mut out = format!(
-            "  tell agents: {}\n  teach words: {TEACH_WORDS}\n",
+            "  tell agents: {}\n  agents may focus: {}\n  teach words: {TEACH_WORDS}\n",
             if self.config.tell_agents { "on" } else { "off" },
+            if self.config.agents_may_focus { "on" } else { "off" },
         );
         let here = self.teach_here();
         if here.is_empty() {
@@ -520,6 +538,12 @@ mod tests {
         assert_eq!(caps_words(false, 1, 6), "Agents may not start other agents");
         // The steppers stay inside what the server can be asked for.
         assert!(LEVELS.0 >= 1 && EACH.0 >= 1 && LEVELS.1 >= LEVELS.0 && EACH.1 >= EACH.0);
+    }
+
+    #[test]
+    fn the_row_for_tabs_that_agents_bring_forward_says_what_each_state_lets_an_agent_do() {
+        assert_eq!(focus_words(false), "Off: an agent can open a tab, and you get a note with a Go button; it never moves you.");
+        assert_eq!(focus_words(true), "On: an agent can bring a tab to the front when it asks to.");
     }
 
     #[test]

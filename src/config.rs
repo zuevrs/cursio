@@ -1495,6 +1495,26 @@ pub struct Config {
     pub tell_agents: bool,
     /// The words of the asks of the Changes view (`[prompts]`).
     pub prompts: PromptsConfig,
+    /// Whether an agent may bring a tab to the front of the window (`cursio tab go`, `cursio tab new --focus`, the tools `tab_go`
+    /// and `tab_open` with `focus`). Off unless the person turns it on: a tab that an agent opens is then behind the one in front,
+    /// and the window says so with a note that has a Go button. A flat key because `agents` is the list `[[agents]]` of the person's
+    /// own agents, which a table `[agents]` cannot also be.
+    pub agents_may_focus: bool,
+}
+
+/// What a window does with a tab that an agent opened or asked for: goes to it, or tells the person and leaves the choice to him.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Focus {
+    /// The tab comes to the front.
+    Go,
+    /// The tab stays where it is, and the person is asked: the window shows a note with a Go button.
+    Ask,
+}
+
+/// Whether the tab comes to the front: only when the agent asked for it and the person turned that on (`agents_may_focus`). A tab
+/// that nobody asked to bring forward is never brought, whatever the switch says.
+pub fn focus_for(may_focus: bool, asked: bool) -> Focus {
+    if may_focus && asked { Focus::Go } else { Focus::Ask }
 }
 
 #[allow(clippy::derivable_impls)]
@@ -1555,6 +1575,7 @@ impl Default for Config {
             resume_agents: true,
             tell_agents: false,
             prompts: PromptsConfig::default(),
+            agents_may_focus: false,
         }
     }
 }
@@ -1797,6 +1818,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # gemini, opencode, cursor-agent, aider, amp, droid, crush, goose) are listed
 # when they are installed. Set this to false to list only your own, below.
 # builtin_agents = true
+
+# Whether an agent may bring a tab to the front of the window (`cursio tab go`, `cursio tab new --focus`). Off: an agent
+# can open a tab, and you get a note with a Go button; it never moves you. (A key of its own: [agents] cannot be a table,
+# it is the list [[agents]] of your own agents.)
+# agents_may_focus = false
 
 # [font]
 # family = "Menlo"
@@ -3159,6 +3185,37 @@ mod tests {
             TEMPLATE.lines().filter(|line| line.starts_with("# rail_everywhere")).map(|line| format!("{}\n", &line[2..])).collect();
         assert_eq!(line.lines().count(), 1);
         assert!(Config::parse(&line).unwrap().rail_everywhere());
+    }
+
+    #[test]
+    fn an_agent_may_not_bring_a_tab_to_the_front_unless_the_person_says_so() {
+        assert!(!Config::default().agents_may_focus);
+        assert!(!Config::parse("").unwrap().agents_may_focus);
+        assert!(Config::parse("agents_may_focus = true").unwrap().agents_may_focus);
+        assert!(!Config::parse("agents_may_focus = false").unwrap().agents_may_focus);
+        assert!(Config::parse("agents_may_focus = \"yes\"").is_err());
+        // The key sits beside `[[agents]]`, the person's own agents, which stay what they were.
+        let both = Config::parse("agents_may_focus = true\n[[agents]]\nname = \"mine\"\ncommand = \"mine --go\"\n").unwrap();
+        assert!(both.agents_may_focus);
+        assert_eq!(both.agents.len(), 1);
+        // The template says it, at its default, among the keys before its first table, where a line that is uncommented is a key of
+        // the file and not of a table.
+        let line: String =
+            TEMPLATE.lines().filter(|line| line.starts_with("# agents_may_focus")).map(|line| format!("{}\n", &line[2..])).collect();
+        assert_eq!(line.lines().count(), 1);
+        assert!(!Config::parse(&line).unwrap().agents_may_focus);
+        let first_table = TEMPLATE.lines().position(|line| line.starts_with("# [")).unwrap();
+        assert!(TEMPLATE.lines().position(|line| line.starts_with("# agents_may_focus")).unwrap() < first_table);
+    }
+
+    #[test]
+    fn a_tab_comes_to_the_front_only_when_it_was_asked_for_and_the_person_allowed_it() {
+        assert_eq!(focus_for(true, true), Focus::Go);
+        // The switch is off: the person is asked, and the tab stays where it is.
+        assert_eq!(focus_for(false, true), Focus::Ask);
+        // Nobody asked for it to come forward: it stays, whatever the switch says.
+        assert_eq!(focus_for(true, false), Focus::Ask);
+        assert_eq!(focus_for(false, false), Focus::Ask);
     }
 
     #[test]

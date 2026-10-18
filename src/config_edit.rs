@@ -274,6 +274,8 @@ pub enum Pick {
     TellAgents(bool),
     /// The editor that "Open in Editor" means, by its word: `cursor`, `zed` or `vscode` (`editor`).
     Editor(String),
+    /// Whether an agent may bring a tab to the front of the window (`agents_may_focus`).
+    AgentsMayFocus(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -485,6 +487,7 @@ impl Pick {
             Pick::AgentsEach(count) => one("orchestration", "max_children", Setting::Int(i64::from(*count))),
             Pick::ResumeAgents(on) => one("", "resume_agents", Setting::Bool(*on)),
             Pick::TellAgents(on) => one("", "tell_agents", Setting::Bool(*on)),
+            Pick::AgentsMayFocus(on) => one("", "agents_may_focus", Setting::Bool(*on)),
         }
     }
 }
@@ -1834,6 +1837,27 @@ mod tests {
         let code = apply(&zed, &Pick::Editor("vscode".to_string()).changes()).unwrap();
         assert_eq!(Config::parse(&code).unwrap().editor.as_deref(), Some("vscode"), "{code}");
         assert_eq!(code.matches("editor").count(), 1, "one key, changed and not added again:\n{code}");
+    }
+
+    #[test]
+    fn the_switch_for_tabs_that_agents_bring_forward_is_a_key_at_the_top_beside_the_list_of_agents() {
+        assert_eq!(
+            Pick::AgentsMayFocus(true).changes(),
+            [Change::Set { table: "", key: "agents_may_focus", value: Setting::Bool(true) }]
+        );
+        // On the template (where the key is a comment), on a file with tables above it and on one that has the person's own agents.
+        let own_agents = "[font]\nsize = 14\n\n[[agents]]\nname = \"mine\"\ncommand = \"mine --go\"\n";
+        for start in [config::TEMPLATE, SAMPLE, own_agents, ""] {
+            let on = apply(start, &Pick::AgentsMayFocus(true).changes()).unwrap();
+            let config = Config::parse(&on).unwrap();
+            assert!(config.agents_may_focus, "{on}");
+            assert!(on.lines().take_while(|line| !line.starts_with('[')).any(|line| line.starts_with("agents_may_focus = true")), "{on}");
+            assert_eq!(config.agents.len(), Config::parse(start).unwrap().agents.len(), "the agents are as they were:\n{on}");
+            // Turned off again: the same key, and not a new line.
+            let off = apply(&on, &Pick::AgentsMayFocus(false).changes()).unwrap();
+            assert!(!Config::parse(&off).unwrap().agents_may_focus, "{off}");
+            assert_eq!(off.lines().filter(|line| line.starts_with("agents_may_focus")).count(), 1, "{off}");
+        }
     }
 
     #[test]

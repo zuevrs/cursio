@@ -1003,3 +1003,36 @@ fn computer_meter_line_shows_each_of_the_five_state_words_and_spark_bars(cx: &mu
     assert!(told.contains("meters offbox (computer-meters-offbox): CPU \u{2014}, Memory \u{2014}, Disk \u{2014} | Computer offline"), "{told}");
     assert!(told.contains("meters oldbox (computer-meters-oldbox): CPU \u{2014}, Memory \u{2014}, Disk \u{2014} | Update Cursio there for meters"), "{told}");
 }
+
+#[gpui_kit::test]
+fn the_switch_for_tabs_that_agents_bring_forward_is_under_the_caps_and_picks_its_key(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    // The row is under the caps and under the fold, with more of the page after it: the page is taken down to it, as a script would scroll.
+    let first = drawn(cx, handle);
+    let (body, caps, focus) = (first.at("settings-body"), first.at("agent-each-up"), first.at("agents-may-focus"));
+    assert!(focus.y > caps.y, "under the caps, not above them: {caps:?} {focus:?}");
+    let down = |cx: &mut TestAppContext, view: &Entity<SettingsView>| {
+        cx.update_window(handle, |_, _, cx| {
+            view.update(cx, |view, cx| {
+                view.scroll.set_offset(gpui_kit::point(px(0.0), px(-(focus.y - body.y - 150.0).max(0.0))));
+                cx.notify();
+            });
+        })
+        .unwrap();
+        drawn(cx, handle)
+    };
+    let boxes = down(cx, &view);
+    let shown = boxes.at("agents-may-focus");
+    assert!(shown.y >= body.y && shown.bottom() <= body.bottom(), "the switch is in the page's window: {body:?} {shown:?}");
+    // Off to begin with, as the file has it; a click turns it on, and on it is turned off.
+    assert!(said(cx, &view).contains("agents may focus: off"), "{}", said(cx, &view));
+    click(cx, handle, "agents-may-focus");
+    assert_eq!(*picked.borrow(), [Pick::AgentsMayFocus(true)]);
+    let on = Config { agents_may_focus: true, ..Config::default() };
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&on, ThemeChoice::Auto, cx))).unwrap();
+    down(cx, &view);
+    assert!(said(cx, &view).contains("agents may focus: on"), "{}", said(cx, &view));
+    click(cx, handle, "agents-may-focus");
+    assert_eq!(*picked.borrow(), [Pick::AgentsMayFocus(true), Pick::AgentsMayFocus(false)]);
+}
