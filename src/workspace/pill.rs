@@ -8,6 +8,7 @@
 //! what happens when he has not, and it never takes the keyboard: it is something to click, not something to answer.
 
 use super::*;
+use crate::config::{Focus, focus_for};
 use crate::design::{self, Surface as _, Tone};
 
 /// How long the note stays when nobody points at it: long enough to read it and reach for the mouse, short enough not to be
@@ -196,6 +197,28 @@ impl Workspace {
         let timer = self.tab_pill.announce(id, name, who, Instant::now());
         self.pill_timer(timer, cx);
         cx.notify();
+    }
+
+    /// What a tab that something else opened, or asked the person to look at, is done with. The window goes to it when it was asked to
+    /// (`asked`: `--focus`, `tab_open` with `focus`, `tab go`) and the person allowed that here (`agents_may_focus`, by
+    /// `config::focus_for`); in every other case the tab stays where it is and the note says so. The window's own config is the word
+    /// that counts: the person set it in this window's settings, and a command line on another computer has no say in it.
+    pub(super) fn arrived(&mut self, ix: usize, asked: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match focus_for(self.config.agents_may_focus, asked) {
+            Focus::Go => self.select_tab_at(ix, window, cx),
+            Focus::Ask => {
+                let who = self.tab_started_by(ix, cx);
+                self.announce(ix, who, cx);
+            }
+        }
+    }
+
+    /// A program asked every window to look at the tab that has these panes (`cursio tab go`). A window that does not have the tab
+    /// has nothing to do.
+    pub(super) fn tab_shown(&mut self, panes: &[u32], window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(ix) = panes.iter().find_map(|pane| self.tab_of_pane(*pane)) {
+            self.arrived(ix, true, window, cx);
+        }
     }
 
     fn pill_timer(&mut self, timer: Timer, cx: &mut Context<Self>) {

@@ -346,9 +346,10 @@ impl Workspace {
             News::PluginProgress { what, text, done, error } => self.on_plugin_progress(what, text, done, error, cx),
             News::PluginOpened { plugin, opener, path, doc, error } => self.plugin_opened(plugins::OpenAnswer { plugin, opener, path, doc, error }, window, cx),
             News::PluginCompose { plugin, pane, text } => self.plugin_compose(&plugin, pane, &text, window, cx),
-            News::TabOpened { name, panes, layout, ratio, .. } => {
-                self.adopt_tab(name, &panes, layout.as_deref(), ratio, window, cx);
+            News::TabOpened { name, panes, layout, ratio, focus, .. } => {
+                self.adopt_tab(name, &panes, layout.as_deref(), ratio, focus, window, cx);
             }
+            News::TabShown { panes, .. } => self.tab_shown(&panes, window, cx),
             News::Link(link) => {
                 // The chip of this computer says how the conversation with it stands, and so do its panes.
                 if let Some(name) = &self.machine {
@@ -397,13 +398,14 @@ impl Workspace {
     }
 
     /// A tab of one or more panes that was started from outside (`cursio tab new`, MCP `tab_open`)
-    /// is built with its preset layout and added as one tab behind the one in front.
+    /// is built with its preset layout and added as one tab behind the one in front; `focus` is that it asked to be brought forward.
     fn adopt_tab(
         &mut self,
         name: Option<String>,
         infos: &[PaneInfo],
         layout: Option<&str>,
         ratio: Option<f32>,
+        focus: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -435,9 +437,8 @@ impl Workspace {
             zoomed: None,
         });
         self.touch(cx);
-        let ix = self.tabs.len() - 1;
-        let who = self.tab_started_by(ix, cx);
-        self.announce(ix, who, cx);
+        // Behind the one in front, unless it was asked to be brought forward and the person allows that: then it is said instead.
+        self.arrived(self.tabs.len() - 1, focus, window, cx);
         cx.notify();
     }
 

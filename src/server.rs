@@ -1612,6 +1612,21 @@ impl Server {
         })
     }
 
+    /// Asks every window to look at the tab group `tab` (`Request::ShowTab`): they are told which panes it has, and what each does with
+    /// that is for its own person to say (`agents_may_focus`, in the window), as with a tab that was opened to be looked at. The one that
+    /// asked has the same words for an answer. A tab that is gone, or was never opened as a group, is an error that says so.
+    pub(crate) fn show_tab(&self, tab: u32) -> Result<Reply, String> {
+        self.prune_tabs();
+        let panes = lock(&self.tabs)
+            .iter()
+            .find(|group| group.id == tab)
+            .map(|group| group.panes.clone())
+            .ok_or_else(|| format!("there is no tab {tab} (`cursio tab ls` lists them)"))?;
+        let reply = Reply::TabShown { tab, panes };
+        self.tell_everyone(&reply);
+        Ok(reply)
+    }
+
     fn tabs_opened(&self) -> Vec<Reply> {
         let infos = self.infos();
         let groups = lock(&self.tabs).clone();
@@ -1623,13 +1638,15 @@ impl Server {
                     .iter()
                     .filter_map(|id| infos.iter().find(|i| i.id == *id).cloned())
                     .collect();
+                // A window that comes late is not taken to a tab by what was asked for when the tab was opened: that was said to the
+                // windows that were there. It builds the tab as it would any other, and may say, with a note, that the tab is new to it.
                 (!panes.is_empty()).then_some(Reply::TabOpened {
                     tab: group.id,
                     name: group.name,
                     panes,
                     layout: Some(group.layout),
                     ratio: group.ratio,
-                    focus: group.focus,
+                    focus: false,
                 })
             })
             .collect()
@@ -3619,6 +3636,14 @@ impl Server {
                     client.reply(&Reply::Error { pane: None, message });
                 }
             },
+            Request::ShowTab { tab } => match self.show_tab(tab) {
+                Ok(reply) => {
+                    client.reply(&reply);
+                }
+                Err(message) => {
+                    client.reply(&Reply::Error { pane: None, message });
+                }
+            },
             Request::Shutdown => {
                 self.shutdown();
                 return false;
@@ -4767,6 +4792,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
             | (Request::Explain { .. }, Reply::Explained(_))
             | (Request::Launch(_), Reply::Launched { .. })
             | (Request::OpenTab(_), Reply::TabOpened { .. })
+            | (Request::ShowTab { .. }, Reply::TabShown { .. })
             | (Request::Read { .. }, Reply::Text { .. })
             | (Request::RunSchedule { .. }, Reply::Text { .. })
             | (Request::PluginRunCommand { .. }, Reply::Text { .. })
@@ -7881,6 +7907,69 @@ sleep 6
         assert_eq!(lock(&server.tabs)[0].panes, vec![ids[3]]);
         assert!(server.close_one(ids[3]));
         assert!(lock(&server.tabs).is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn show_tab_tells_every_window_the_panes_of_the_tab_and_a_window_that_comes_late_is_not_told_what_was_asked_for() {
+        let dir = folder("show-tab");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        let spec = wire::TabSpec {
+            name: Some("builder".into()),
+            layout: Some("row".into()),
+            panes: ["a", "b"]
+                .iter()
+                .map(|c| Launch { cwd: Some("/work".into()), name: None, input: Some(format!("{c}\r")), parent_pane: None, idem: None })
+                .collect(),
+            focus: true,
+            idem: None,
+            ratio: None,
+        };
+        let opened = server
+            .open_tab_with(spec, &config::Config::default(), |spawn_spec, name| {
+                let (pane, _) = seated_without_pty(&server, spawn_spec);
+                lock(&pane.inner).name = name;
+                Ok(())
+            })
+            .expect("open_tab");
+        let Reply::TabOpened { tab, panes, focus, .. } = opened else { panic!("expected TabOpened, got {opened:?}") };
+        assert!(focus, "what the one who opened the tab asked for is said to the windows that are there");
+        let ids: Vec<u32> = panes.iter().map(|info| info.id).collect();
+
+        let within = Duration::from_secs(5);
+        let mut asking = Window::open(&path);
+        let mut other = Window::open(&path);
+        // The other is served (and so is one of those that are told) before the one that asks is.
+        other.send(&Request::List);
+        assert!(other.wait_for(within, |reply| matches!(reply, Reply::Panes(_)).then_some(())).is_some());
+
+        asking.send(&Request::ShowTab { tab });
+        for window in [&asking, &other] {
+            let shown = window.wait_for(within, |reply| match reply {
+                Reply::TabShown { tab, panes } => Some((*tab, panes.clone())),
+                _ => None,
+            });
+            assert_eq!(shown, Some((tab, ids.clone())), "every window is told which panes to look at");
+        }
+        // A tab that was never opened as a group is an error for the one who asked, and nobody else is told of it.
+        asking.send(&Request::ShowTab { tab: 99 });
+        let said = asking.wait_for(within, |reply| match reply {
+            Reply::Error { message, .. } => Some(message.clone()),
+            _ => None,
+        });
+        assert!(said.is_some_and(|said| said.contains("there is no tab 99")));
+        let brief = Duration::from_millis(300);
+        assert!(other.wait_for(brief, |reply| matches!(reply, Reply::Error { .. } | Reply::TabShown { tab: 99, .. }).then_some(())).is_none());
+
+        // What a window that comes late is told of the tab says nothing of what was asked for when it was opened.
+        let late = server.tabs_opened();
+        assert!(matches!(late.as_slice(), [Reply::TabOpened { focus: false, tab: 1, .. }]), "{late:?}");
+        // And when the last pane of the tab is gone, so is the tab.
+        for id in ids {
+            assert!(server.close_one(id));
+        }
+        assert!(server.show_tab(tab).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

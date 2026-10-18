@@ -614,6 +614,9 @@ pub enum Request {
     },
     /// Starts several programs at once as one tab (`cursio tab new`). Answered with `TabOpened`, and told to every window.
     OpenTab(TabSpec),
+    /// Asks every window to look at a tab that `OpenTab` started (`cursio tab go`). A window that its person allowed to goes to the
+    /// tab; the others say, with a Go button, that a program opened it. Answered with `TabShown`, which is told to every window.
+    ShowTab { tab: u32 },
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.
@@ -1014,6 +1017,14 @@ pub enum Reply {
         ratio: Option<f32>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         focus: bool,
+    },
+    /// A tab that a program asked the windows to look at (`ShowTab`): answered to the caller and told to every window, which look
+    /// at the tab that has these panes. What a window does with it is its own person's word (`agents_may_focus`), not the server's.
+    TabShown {
+        #[serde(default)]
+        tab: u32,
+        #[serde(default)]
+        panes: Vec<u32>,
     },
 }
 
@@ -1576,6 +1587,7 @@ mod tests {
                 idem: Some("k1".into()),
                 ratio: Some(0.4),
             }),
+            Request::ShowTab { tab: 4 },
         ];
         for request in requests {
             let bytes = control(&request);
@@ -1658,6 +1670,7 @@ mod tests {
                 ratio: Some(0.5),
                 focus: false,
             },
+            Reply::TabShown { tab: 4, panes: vec![7, 8] },
         ];
         for reply in replies {
             let bytes = control(&reply);
@@ -1688,6 +1701,12 @@ mod tests {
             bare_opened,
             Reply::TabOpened { tab: 2, name: None, panes: Vec::new(), layout: None, ratio: None, focus: false }
         );
+        // ShowTab and TabShown speak of a tab by its number, and a reply that lists no panes lists none.
+        let show: Request = serde_json::from_str(r#"{"ShowTab":{"tab":4}}"#).unwrap();
+        assert_eq!(show, Request::ShowTab { tab: 4 });
+        let shown: Reply = serde_json::from_str(r#"{"TabShown":{"tab":4}}"#).unwrap();
+        assert_eq!(shown, Reply::TabShown { tab: 4, panes: Vec::new() }, "no panes listed is none");
+        assert_eq!(serde_json::to_string(&Reply::TabShown { tab: 4, panes: vec![7, 8] }).unwrap(), r#"{"TabShown":{"tab":4,"panes":[7,8]}}"#);
 
         // PaneInfo with parent and children round-trips, and omits them when empty.
         let mut with_family = info.clone();
