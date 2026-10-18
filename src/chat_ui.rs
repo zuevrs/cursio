@@ -29,7 +29,10 @@ use crate::field::{Field, FieldEvent};
 use crate::highlight;
 use crate::probe::{forget_named, named};
 use crate::terminal::Terminal;
-use crate::theme::{Appearance, Theme, mix};
+use crate::theme::{Theme, mix};
+// The looks are named only by the tests of this module and of its children (the code asks the theme, not the look).
+#[cfg(test)]
+use crate::theme::Appearance;
 use crate::widgets::{self, round_button};
 use crate::workspace::glyph;
 use gpui_kit::component::attachment::{Attachment, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentTitle};
