@@ -687,7 +687,9 @@ impl Workspace {
                 probe::named(tray, move || column.probe_name().to_string()).into_any_element()
             })
             .collect();
-        let body = div().w_full().flex().justify_center().pb(px(PANEL_PAD)).child(div().flex().items_start().gap(px(TRAY_GAP)).children(trays));
+        // The trays are as high as the highest of them, so that the head of a tray that has few cards still has its tray under it when the
+        // cards of a long one have scrolled far: the four wells end together.
+        let body = div().w_full().flex().justify_center().pb(px(PANEL_PAD)).child(div().flex().gap(px(TRAY_GAP)).children(trays));
         (Some(self.board_heads(tray_w, &laid)), body.into_any_element())
     }
 
@@ -1226,6 +1228,16 @@ mod window_tests {
         // And the heads are the tops of their trays: the first card of a tray begins under its head.
         let head = at_rest[Column::IdleDone.head_name()];
         assert!(at_rest.get("overview-card-0").is_none_or(|first| first[1] >= head[1] + head[3]), "a card under its head: {head:?}");
+    }
+
+    #[gpui_kit::test]
+    fn the_four_trays_are_as_high_as_the_highest_so_that_each_head_has_its_tray_under_it_whatever_has_scrolled(cx: &mut TestAppContext) {
+        let opened = window_of(cx, 24);
+        open(cx, &opened, ViewMode::Board);
+        let boxes = drawn(cx, &opened);
+        let heights: Vec<f32> = Column::ALL.iter().map(|column| boxes[column.probe_name()][3]).collect();
+        assert!(heights[3] > 1000.0, "the Done tray holds twenty-four cards, a long one: {heights:?}");
+        assert!(heights.iter().all(|height| (height - heights[3]).abs() < 0.5), "the trays end together: {heights:?}");
     }
 
     #[gpui_kit::test]
