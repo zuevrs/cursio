@@ -4004,9 +4004,9 @@ mod tests {
 
                 // 3. Second Esc when neither field has focus closes Settings.
                 view.key_down(&esc, window, cx);
-                assert!(closed.get());
             });
         })
         .unwrap();
+        assert!(closed.get());
     }
 }
