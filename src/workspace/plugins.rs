@@ -150,6 +150,12 @@ pub(crate) const CHIPS_SHOWN: usize = 4;
 pub(crate) const CHIP_LABEL: usize = 32;
 pub(crate) const CHIP_SHORT: usize = 3;
 
+/// What the chip says that stands for the `more` plugin chips with no room on the strip, and what its tooltip says: a plug and a count,
+/// never "+1" (beside the new-tab "+" that read as "new tab, new tab 1").
+pub(crate) fn folded_words(more: usize) -> (String, String) {
+    (more.to_string(), format!("{more} more plugin {}", if more == 1 { "chip" } else { "chips" }))
+}
+
 /// A chip of a plugin, ready to be drawn: whose it is, what it says in full and cut, the few letters a round chip has room for, how
 /// it looks, and what a click on it runs.
 #[derive(Clone, Debug, PartialEq)]
@@ -1102,15 +1108,12 @@ impl Workspace {
             ));
         }
         if fit < chips.len() {
-            let more = chips.len() - fit;
+            let (count, tip) = folded_words(chips.len() - fit);
             row = row.child(probe::named(
-                controls::chip("plugin-chips-more", format!("+{more}"), theme)
+                controls::chip("plugin-chips-more", count, theme)
+                    .icon(assets::PLUG)
                     .on(Tone::Ground)
-                    .tooltip(widgets::tip_with(
-                        format!("{more} more plugin {}", if more == 1 { "chip" } else { "chips" }),
-                        "Settings, Plugins".to_string(),
-                        theme,
-                    ))
+                    .tooltip(widgets::tip_with(tip, "Settings, Plugins".to_string(), theme))
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::OpenPlugins))),
                 || "plugin-chips-more".to_string(),
             ));
@@ -1255,6 +1258,14 @@ mod tests {
         assert_eq!(short_of("ENG-42 open"), "ENG");
         assert_eq!(short_of("   "), "\u{2022}");
         assert_eq!(cut("two\nlines", 32), "two");
+    }
+
+    /// The chip of the folded plugin chips is a plug with a count: "+1" stood right after the new-tab "+" and read as a second plus.
+    #[test]
+    fn the_folded_plugin_chips_are_a_count_beside_a_plug_and_never_a_plus() {
+        assert_eq!(folded_words(1), ("1".to_string(), "1 more plugin chip".to_string()));
+        assert_eq!(folded_words(3), ("3".to_string(), "3 more plugin chips".to_string()));
+        assert!((1..20).all(|more| !folded_words(more).0.contains('+')));
     }
 
     #[test]

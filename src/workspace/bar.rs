@@ -513,6 +513,10 @@ impl Workspace {
         }
         let has_pins = !pinned_row.is_empty();
 
+        // A strip with no room for even one whole tab draws none: what it could show is a piece of the picked tab's pill, cut off at its
+        // edge (a half disc and a seam of tone, at 560 points beside a plugin chip). It is laid out as it always was and only not
+        // drawn, so that what it draws or not never changes the room it is measured by; the list of all tabs, below, is the way to them.
+        let no_room = !tabs::strip_fits_a_tab(room);
         // More tabs than the strip shows: a way to all of them, by name.
         let hidden = folded_out || self.tab_scroll.max_offset().x > px(2.0);
         let count = self.tabs.len();
@@ -570,6 +574,7 @@ impl Workspace {
                             .h_full()
                             .min_w_0()
                             .flex()
+                            .when(no_room, |this| this.invisible())
                             .child(
                                 div()
                                     .id("tab-strip")

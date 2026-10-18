@@ -148,6 +148,13 @@ pub const HEIGHT: f32 = 32.0;
 pub const DISC: f32 = 20.0;
 pub const PEEK: f32 = 6.0;
 
+/// Whether the strip is wide enough for a whole tab. When it is not, a piece of a tab is all it could show: half of the picked tab's
+/// pill at the edge, cut off in a seam of tone, with nothing in it to read or to hit. So the strip then shows no tab, and the list of
+/// all tabs is the way to them. A room that is not known yet (nothing is laid out before the first frame) is not too small.
+pub fn strip_fits_a_tab(room: f32) -> bool {
+    room <= 0.0 || room >= MIN_WIDTH
+}
+
 /// How wide each tab is when there are more of them than the row shows, so
 /// that the row shows whole tabs and not a piece of one at its edge: as many
 /// as fit, each of the same width, which is at least `CROWDED_WIDTH`. A row that
@@ -741,6 +748,19 @@ mod tests {
                 assert!(count as f32 > shown, "{count} tabs, {shown} shown in {room}");
             }
         }
+    }
+
+    /// At 560 points with a plugin chip the strip was 12 points wide, and showed the left cap of the picked tab's pill, cut off in a seam
+    /// of tone. A strip that has not the room for one whole tab shows none (the list of all tabs is the way to them).
+    #[test]
+    fn a_strip_with_no_room_for_one_whole_tab_shows_no_piece_of_one() {
+        assert!(!strip_fits_a_tab(12.0), "the strip of 560 points with a plugin chip");
+        assert!(!strip_fits_a_tab(MIN_WIDTH - 1.0));
+        assert!(strip_fits_a_tab(MIN_WIDTH), "exactly one whole tab");
+        assert!(strip_fits_a_tab(94.0), "the strip of 560 points without a chip");
+        assert!(strip_fits_a_tab(900.0));
+        // Before the first frame nothing is laid out: that is not a strip that is too small.
+        assert!(strip_fits_a_tab(0.0));
     }
 
     #[test]
