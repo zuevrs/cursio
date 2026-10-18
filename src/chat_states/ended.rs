@@ -116,13 +116,13 @@ pub fn end_thread(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool, comma
 /// The line that installs an agent, which Settings already shows (never run by Cursio), by the name the Thread has for it or by the
 /// program its command starts.
 pub fn install_line_of(who: &str, command: Option<&str>) -> Option<&'static str> {
-    let program = command.and_then(crate::agents::acp_command_of).and_then(crate::agents::binary_of).map(|word| word.rsplit('/').next().unwrap_or(word));
-    let agent = Agent::ALL
-        .into_iter()
-        .find(|agent| agent.title().eq_ignore_ascii_case(who.trim()))
-        .or_else(|| program.and_then(Agent::of_program))
-        .or_else(|| Product::named(who).and_then(|product| Agent::of_program(product.key())))?;
-    crate::firstrun::install_line(agent)
+    let vendor = crate::vendors::by_key(who).or_else(|| {
+        let program = command
+            .and_then(crate::agents::acp_command_of)
+            .and_then(crate::agents::binary_of)?;
+        crate::vendors::by_binary(program)
+    })?;
+    crate::firstrun::install_line(Agent::from(vendor))
 }
 
 /// What the card of the field drew, which is not drawn while the band stands in its place: a script must not find it where it was.

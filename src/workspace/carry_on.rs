@@ -283,13 +283,32 @@ fn custom_acp_after_dash_dash(command: &str) -> Option<(&str, &str)> {
     let (_, after) = command.split_once(" -- ")?;
     let after = after.trim();
     let base = first_command_binary(after)?;
-    if matches!(
-        base,
-        "npx" | "omp" | "cursor-agent" | "opencode" | "claude" | "claude-agent-acp" | "codex" | "codex-acp" | "pi" | "pi-acp"
-    ) {
+    if is_product_acp_binary(base) {
         return None;
     }
     Some((base, after))
+}
+
+fn is_product_acp_binary(base: &str) -> bool {
+    if crate::vendors::by_binary(base)
+        .and_then(|v| Product::try_from(v).ok())
+        .is_some()
+    {
+        return true;
+    }
+    Product::ALL.into_iter().any(|product| {
+        product
+            .adapter()
+            .and_then(|(_, cmd)| first_command_binary(cmd))
+            .is_some_and(|adapter_bin| adapter_bin.eq_ignore_ascii_case(base))
+    })
+}
+
+#[cfg(test)]
+impl Workspace {
+    pub(crate) fn custom_acp_after_dash_dash_for_test(command: &str) -> Option<(&str, &str)> {
+        custom_acp_after_dash_dash(command)
+    }
 }
 
 fn first_command_binary(command: &str) -> Option<&str> {
@@ -1080,5 +1099,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn product_adapter_and_custom_acp_after_dash_dash_agree_for_every_product() {
+        for product in Product::ALL {
+            let (name, adapter) = product.adapter().expect("every Product has an adapter");
+            assert_eq!(name, product.name());
+            let chat = product.chat(Some("sess-1")).expect("chat command");
+            assert_eq!(
+                custom_acp_after_dash_dash(&chat),
+                None,
+                "Product::chat for {product:?} ({chat}) must be recognized as a built-in Product adapter"
+            );
+            assert_eq!(
+                custom_acp_after_dash_dash(&format!("\"$CURSIO_BIN\" acp --name \"{name}\" -- {adapter}")),
+                None,
+                "Product::adapter for {product:?} ({adapter}) must be recognized as a built-in Product adapter"
+            );
+            for &bin in product.spec().binaries {
+                assert_eq!(
+                    custom_acp_after_dash_dash(&format!("\"$CURSIO_BIN\" acp -- {bin} --acp")),
+                    None,
+                    "Product binary {bin:?} for {product:?} must not be treated as custom ACP"
+                );
+            }
+        }
+        assert_eq!(
+            custom_acp_after_dash_dash("\"$CURSIO_BIN\" acp --name \"Gemini CLI\" -- gemini --acp"),
+            Some(("gemini", "gemini --acp"))
+        );
+        assert_eq!(
+            custom_acp_after_dash_dash("\"$CURSIO_BIN\" acp -- /opt/custom-agent --stdio"),
+            Some(("custom-agent", "/opt/custom-agent --stdio"))
+        );
     }
 }

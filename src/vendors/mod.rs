@@ -149,3 +149,219 @@ pub fn by_binary(bin: &str) -> Option<VendorId> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sessions::Product;
+    use std::collections::HashSet;
+
+    #[test]
+    fn every_vendor_has_a_spec_and_keys_and_binaries_are_unique() {
+        assert_eq!(all().len(), 9);
+        let mut keys = HashSet::new();
+        let mut tui_binaries = HashSet::new();
+        let mut display_names = HashSet::new();
+        let mut binaries = HashSet::new();
+
+        for &vendor in all() {
+            let spec = vendor.spec();
+            assert_eq!(spec.id, vendor);
+            assert!(!spec.key.is_empty(), "{vendor:?}");
+            assert!(!spec.display_name.is_empty(), "{vendor:?}");
+            assert!(!spec.chip_label.is_empty(), "{vendor:?}");
+            assert!(!spec.tui_binary.is_empty(), "{vendor:?}");
+            assert!(!spec.binaries.is_empty(), "{vendor:?}");
+            assert!(!spec.default_home_rel.is_empty(), "{vendor:?}");
+            assert!(!spec.logo.is_empty(), "{vendor:?}");
+            assert!(
+                spec.binaries.contains(&spec.tui_binary),
+                "{vendor:?} binaries {:?} must include tui_binary {:?}",
+                spec.binaries,
+                spec.tui_binary
+            );
+
+            assert!(keys.insert(spec.key), "duplicate vendor key: {}", spec.key);
+            assert!(
+                tui_binaries.insert(spec.tui_binary),
+                "duplicate vendor tui_binary: {}",
+                spec.tui_binary
+            );
+            assert!(
+                display_names.insert(spec.display_name),
+                "duplicate vendor display_name: {}",
+                spec.display_name
+            );
+
+            assert_eq!(by_key(spec.key), Some(vendor));
+            assert_eq!(by_key(spec.tui_binary), Some(vendor));
+            assert_eq!(by_key(spec.display_name), Some(vendor));
+            assert_eq!(by_key(spec.chip_label), Some(vendor));
+            assert_eq!(by_key(&format!("{} (ACP)", spec.display_name)), Some(vendor));
+            for &alias in spec.aliases {
+                assert_eq!(by_key(alias), Some(vendor), "alias {alias} for {vendor:?}");
+            }
+
+            for &bin in spec.binaries {
+                assert!(
+                    binaries.insert(bin),
+                    "binary {bin:?} claimed by more than one vendor"
+                );
+                assert_eq!(by_binary(bin), Some(vendor));
+                assert_eq!(by_binary(&format!("/usr/local/bin/{bin}")), Some(vendor));
+                assert_eq!(by_binary(&format!("\"/opt/agents/{bin}\"")), Some(vendor));
+            }
+        }
+
+        assert_eq!(by_key(""), None);
+        assert_eq!(by_key("   "), None);
+        assert_eq!(by_key("unknown-vendor"), None);
+        assert_eq!(by_binary(""), None);
+        assert_eq!(by_binary("unknown-bin"), None);
+    }
+
+    #[test]
+    fn welcome_order_and_settings_agents_page_order_are_preserved() {
+        let welcome_order: Vec<VendorId> = crate::welcome::Agent::all()
+            .iter()
+            .copied()
+            .map(VendorId::from)
+            .collect();
+        assert_eq!(
+            welcome_order,
+            vec![
+                VendorId::Claude,
+                VendorId::Codex,
+                VendorId::Gemini,
+                VendorId::Cursor,
+                VendorId::Grok,
+                VendorId::Pi,
+                VendorId::OpenCode,
+                VendorId::Omp,
+                VendorId::Dsh,
+            ]
+        );
+        let welcome_words: Vec<&str> = crate::welcome::Agent::all()
+            .iter()
+            .copied()
+            .map(crate::welcome::Agent::word)
+            .collect();
+        assert_eq!(
+            welcome_words,
+            vec!["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh"]
+        );
+
+        let vendor_order: Vec<&str> = all().iter().map(|v| v.spec().display_name).collect();
+        assert_eq!(
+            vendor_order,
+            vec![
+                "Claude Code",
+                "Codex",
+                "omp",
+                "pi",
+                "Cursor Agent",
+                "OpenCode",
+                "Gemini CLI",
+                "Grok",
+                "dsh",
+            ]
+        );
+
+        let settings_both_ways_vendors: Vec<&str> = crate::agents::both_ways()
+            .into_iter()
+            .filter(|name| by_key(name).is_some())
+            .collect();
+        assert_eq!(
+            settings_both_ways_vendors,
+            vec![
+                "Claude Code",
+                "Codex",
+                "omp",
+                "pi",
+                "OpenCode",
+                "Gemini CLI",
+                "Cursor Agent",
+                "Grok",
+            ]
+        );
+    }
+
+    #[test]
+    fn enum_bridges_and_delegated_lookups_agree_across_modules() {
+        for product in Product::ALL {
+            let vendor = VendorId::from(product);
+            assert_eq!(Product::try_from(vendor), Ok(product));
+            assert_eq!(product.name(), vendor.spec().display_name);
+            assert_eq!(product.key(), vendor.spec().tui_binary);
+            assert_eq!(product.binary(), vendor.spec().tui_binary);
+            assert_eq!(product.keeps_files(), vendor.spec().keeps_local_session_files);
+            assert_eq!(
+                product.adapter(),
+                Some((
+                    vendor.spec().display_name,
+                    vendor.spec().default_acp_command.expect("adapter command")
+                ))
+            );
+            assert_eq!(crate::accounts::product_slug(product), vendor.spec().key);
+            assert_eq!(crate::accounts::env_var(product), vendor.spec().config_env_var);
+            assert_eq!(crate::accounts::product_named(vendor.spec().key), Some(product));
+            assert_eq!(crate::accounts::product_named(vendor.spec().tui_binary), Some(product));
+            assert_eq!(crate::accounts::product_named(vendor.spec().display_name), Some(product));
+            for &bin in vendor.spec().binaries {
+                assert_eq!(crate::accounts::product_named(bin), Some(product));
+            }
+        }
+
+        for agent in crate::welcome::Agent::ALL {
+            let vendor = VendorId::from(agent);
+            assert_eq!(crate::welcome::Agent::from(vendor), agent);
+            assert_eq!(agent.word(), vendor.spec().tui_binary);
+            assert_eq!(agent.title(), vendor.spec().display_name);
+        }
+
+        for agent in crate::mcp_setup::Agent::ALL {
+            let vendor = VendorId::from(agent);
+            assert_eq!(crate::mcp_setup::Agent::try_from(vendor), Ok(agent));
+            assert_eq!(agent.word(), vendor.spec().tui_binary);
+            assert_eq!(agent.title(), vendor.spec().display_name);
+        }
+
+        for agent in crate::library::Agent::ALL {
+            let vendor = VendorId::from(agent);
+            assert_eq!(crate::library::Agent::try_from(vendor), Ok(agent));
+            assert_eq!(agent.word(), vendor.spec().key);
+            assert_eq!(agent.title(), vendor.spec().display_name);
+        }
+
+        assert_eq!(
+            crate::handoff::terminal_with_prompt(Product::Claude, "claude", "fix it"),
+            "claude 'fix it'"
+        );
+        assert_eq!(
+            crate::handoff::terminal_with_prompt(Product::OpenCode, "opencode", "fix it"),
+            "opencode --prompt 'fix it'"
+        );
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn product_adapter_and_custom_acp_after_dash_dash_agree() {
+        for product in Product::ALL {
+            let chat = product.chat(Some("sess-1")).expect("chat command");
+            assert_eq!(
+                crate::workspace::Workspace::custom_acp_after_dash_dash_for_test(&chat),
+                None,
+                "Product::adapter and custom_acp_after_dash_dash drifted for {product:?}"
+            );
+            for &bin in product.spec().binaries {
+                assert_eq!(
+                    crate::workspace::Workspace::custom_acp_after_dash_dash_for_test(&format!(
+                        "\"$CURSIO_BIN\" acp -- {bin}"
+                    )),
+                    None,
+                    "binary {bin:?} of {product:?} must not be treated as custom ACP"
+                );
+            }
+        }
+    }
+}

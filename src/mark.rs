@@ -143,18 +143,18 @@ pub fn auto_tint(kind: &str) -> usize {
 /// is omp, spelled out.
 pub fn auto_logo(kind: &str) -> Option<&'static str> {
     const INSIDE: [(&str, &str); 9] = [
-        ("claude", "cursio/logo-claude.svg"),
-        ("codex", "cursio/logo-codex.svg"),
-        ("gemini", "cursio/logo-gemini.svg"),
-        ("opencode", "cursio/logo-opencode.svg"),
+        (crate::vendors::claude::SPEC.key, crate::vendors::claude::SPEC.logo),
+        (crate::vendors::codex::SPEC.key, crate::vendors::codex::SPEC.logo),
+        (crate::vendors::gemini::SPEC.key, crate::vendors::gemini::SPEC.logo),
+        (crate::vendors::opencode::SPEC.key, crate::vendors::opencode::SPEC.logo),
         ("openhands", "cursio/logo-openhands.svg"),
-        ("deepseek", "cursio/logo-deepseek.svg"),
+        ("deepseek", crate::vendors::dsh::SPEC.logo),
         ("copilot", "cursio/logo-copilot.svg"),
-        ("cursor", "cursio/logo-cursor.svg"),
+        (crate::vendors::cursor::SPEC.key, crate::vendors::cursor::SPEC.logo),
         ("mistral", "cursio/logo-mistral.svg"),
     ];
     const WORD: [(&str, &str); 13] = [
-        ("grok", "cursio/logo-grok.svg"),
+        (crate::vendors::grok::SPEC.key, crate::vendors::grok::SPEC.logo),
         ("qwen", "cursio/logo-qwen.svg"),
         ("kimi", "cursio/logo-kimi.svg"),
         ("goose", "cursio/logo-goose.svg"),
@@ -164,13 +164,16 @@ pub fn auto_logo(kind: &str) -> Option<&'static str> {
         ("trae", "cursio/logo-trae.svg"),
         ("amp", "cursio/logo-amp.svg"),
         ("vibe", "cursio/logo-mistral.svg"),
-        ("dsh", "cursio/logo-deepseek.svg"),
-        ("pi", "cursio/logo-pi.svg"),
-        ("omp", "cursio/logo-omp.svg"),
+        (crate::vendors::dsh::SPEC.key, crate::vendors::dsh::SPEC.logo),
+        (crate::vendors::pi::SPEC.key, crate::vendors::pi::SPEC.logo),
+        (crate::vendors::omp::SPEC.key, crate::vendors::omp::SPEC.logo),
     ];
+    if let Some(vendor) = crate::vendors::by_key(kind).or_else(|| crate::vendors::by_binary(kind)) {
+        return Some(vendor.spec().logo);
+    }
     let name = kind.trim().to_lowercase();
     if spelled_out_omp(&name) {
-        return Some("cursio/logo-omp.svg");
+        return Some(crate::vendors::omp::SPEC.logo);
     }
     INSIDE
         .iter()
