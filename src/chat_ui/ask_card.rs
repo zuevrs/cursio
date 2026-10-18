@@ -736,15 +736,25 @@ enum Weight {
     Ghost,
 }
 
+/// The ring of the keyboard over a button of a permission. The primary button is filled in the text's own colour, which the ring is a
+/// fraction of, so there it would not be seen: its ring is the card's ground, two points in.
+fn permit_shadow(primary: bool, theme: Theme) -> Vec<gpui_kit::BoxShadow> {
+    let mut ring = design::focus_ring(&theme);
+    if primary {
+        for shadow in &mut ring {
+            shadow.color = ground(theme);
+        }
+    }
+    ring
+}
+
 /// A button of a permission, with the ring of the keyboard over it when the keyboard is on it.
-fn permit_ring(button: AnyElement, on: bool, theme: Theme) -> AnyElement {
+fn permit_ring(button: AnyElement, on: bool, primary: bool, theme: Theme) -> AnyElement {
     div()
         .relative()
         .flex_none()
         .child(button)
-        .when(on, |wrap| {
-            wrap.child(div().absolute().top_0().left_0().size_full().rounded(px(R_CONTROL)).shadow(design::focus_ring(&theme)))
-        })
+        .when(on, |wrap| wrap.child(div().absolute().top_0().left_0().size_full().rounded(px(R_CONTROL)).shadow(permit_shadow(primary, theme))))
         .into_any_element()
 }
 
@@ -1253,7 +1263,8 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             ));
             // The ring of the keyboard is on the button it is on, while the card has it (as the rows have theirs).
             let ring = look.focused && draft.keys;
-            buttons.into_iter().enumerate().map(|(at, button)| permit_ring(button, ring && draft.cursor == Some(at), theme)).collect()
+            let primary = buttons.len() - 1;
+            buttons.into_iter().enumerate().map(|(at, button)| permit_ring(button, ring && draft.cursor == Some(at), at == primary, theme)).collect()
         }
     };
     let foot = div()
@@ -1786,6 +1797,26 @@ mod tests {
             }
             if on_pane < 1.12 {
                 wrong.push(format!("{}: edge on pane {on_pane:.2}", scheme.id));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn the_ring_over_the_primary_button_of_a_permission_is_seen_on_its_fill_in_every_scheme() {
+        let mut wrong: Vec<String> = Vec::new();
+        for scheme in crate::theme::schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            // The other buttons are a fill that is a step over the card or none: the one ring of the app.
+            let other = permit_shadow(false, theme);
+            if other.len() != 1 || other[0].color != theme.focus || !other[0].inset {
+                wrong.push(format!("{}: a button that is not the primary one has another ring", scheme.id));
+            }
+            // The primary button is filled in the text's colour: the ring over it is told from that, as text is told from the card.
+            let ring = permit_shadow(true, theme);
+            let on_fill = crate::theme::contrast(ring[0].color, theme.text);
+            if ring.len() != 1 || !ring[0].inset || on_fill < 3.0 {
+                wrong.push(format!("{}: the ring over the primary button reads {on_fill:.2} : 1 on its fill", scheme.id));
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
