@@ -2,6 +2,7 @@
 //! process. No agent runs: what the program of the pane would tell is told by hand. What is drawn where, and what a click on a chip does.
 
 use super::*;
+use super::ended::Why;
 use crate::chat::{Choose, Command, Event, Setting};
 use crate::session::Session;
 use crate::theme::Appearance;
@@ -52,7 +53,7 @@ struct Frame {
 impl Render for Frame {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Where the field is, a conversation whose program ended has its band (nothing, otherwise): the conversation draws it so.
-        let band = self.states.update(cx, |states, cx| states.band(cx));
+        let band = self.states.update(cx, |states, cx| states.band(false, 75.0, cx));
         div()
             .size_full()
             .child(div().relative().w(gpui_kit::px(self.width)).h(gpui_kit::px(self.height)).child(self.states.clone()))
@@ -471,60 +472,22 @@ fn a_press_of_resume_thread_asks_for_the_session_it_was_in_and_the_other_button_
 }
 
 #[gpui_kit::test]
-fn resuming_types_the_command_into_the_shell_and_the_thread_waits_for_its_session_where_it_stood(cx: &mut TestAppContext) {
-    let room = room(cx, true, "/w", crash(3));
-    let line = "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume s1 -- npx -y @agentclientprotocol/claude-agent-acp";
-    cx.update(|cx| {
-        room.terminal.update(cx, |terminal, cx| {
-            terminal.process_is("cursio", cx);
-            terminal.process_is("zsh", cx);
-            assert!(terminal.ended().is_some());
-            assert_eq!(terminal.restart_thread(line, Some("s1".into()), cx), Ok(()));
-        })
-    });
-    cx.update(|cx| {
-        let terminal = room.terminal.read(cx);
-        assert_eq!(terminal.typed_lines(), [line.to_string()], "the command that goes back to the session is what was typed");
-        assert_eq!(terminal.ended(), None, "it is not over while it opens");
-        let log = terminal.chat().unwrap();
-        assert!(log.items.is_empty() && !log.ready && !log.over, "what was said comes again from the session: {:?}", log.items);
-        assert_eq!(room.states.read(cx).line(cx), "loading");
-        assert!(room.states.read(cx).hides_the_list(cx), "the loading card is shown while it opens");
-    });
-    // The program begins as one does, from the start, and says it is up: it is the conversation again.
-    room.hears(cx, vec![
-        Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: false, session: Some("s1".into()) },
-        Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) },
-        said("again"),
-    ]);
-    let seen = spots(cx, room.handle);
-    assert!(seen.keys().all(|name| !name.starts_with("chat-ended") && !name.starts_with("chat-state-")), "{seen:?}");
-    // And if it ends again, the band is back: one press is one try.
-    room.hears(cx, vec![Event::Note { text: "the agent ended (exit code 4)".into(), bad: true }, Event::Over]);
-    let seen = spots(cx, room.handle);
-    assert!(ENDED.iter().all(|name| seen.contains_key(*name)), "{seen:?}");
-    cx.update(|cx| assert_eq!(room.states.read(cx).line(cx), "ended: Claude Code stopped (exit code 4)"));
-}
-
-#[gpui_kit::test]
-fn a_shell_that_is_busy_gets_no_command_and_the_thread_says_so_in_one_line_and_keeps_its_band(cx: &mut TestAppContext) {
+fn a_pane_whose_shell_is_at_its_prompt_may_be_ended_for_a_resume_and_one_that_is_busy_or_out_of_reach_is_not_touched_and_says_so_in_one_line(cx: &mut TestAppContext) {
     let room = room(cx, true, "/w", crash(3));
     cx.update(|cx| {
         room.terminal.update(cx, |terminal, cx| {
             terminal.process_is("cursio", cx);
             terminal.process_is("zsh", cx);
-            // Something else came up in the shell of the pane.
+            assert_eq!(terminal.resume_refusal(), None, "the shell is at its prompt: nothing is lost with it");
+            // Something else came up in the shell of the pane, after the agent: it is the person's, and a resume does not end it.
             terminal.process_is("sleep", cx);
-            assert!(!terminal.shell_is_free());
-            let said = terminal.restart_thread("anything", Some("s1".into()), cx);
-            assert_eq!(said, Err(NOT_RESUMED_BUSY));
+            assert_eq!(terminal.resume_refusal(), Some(NOT_RESUMED_BUSY));
             terminal.note(NOT_RESUMED_BUSY, cx);
             terminal.note(NOT_RESUMED_BUSY, cx);
         })
     });
     cx.update(|cx| {
         let terminal = room.terminal.read(cx);
-        assert!(terminal.typed_lines().is_empty(), "nothing was typed into a busy shell");
         assert!(terminal.ended().is_some(), "the thread did not start over");
         let said: Vec<_> = terminal.chat().unwrap().items.iter().filter(|item| matches!(item, Item::Note { text, bad: true } if text == NOT_RESUMED_BUSY)).collect();
         assert_eq!(said.len(), 1, "one line, said once: {said:?}");
@@ -535,12 +498,16 @@ fn a_shell_that_is_busy_gets_no_command_and_the_thread_says_so_in_one_line_and_k
     drop(room);
 
     // A pane that cannot be reached for the moment is no better: it says so, and keeps what it had.
-    let down = self::room(cx, false, "/w", crash(3));
+    let down = self::room(cx, true, "/w", crash(3));
     cx.update(|cx| {
         down.terminal.update(cx, |terminal, cx| {
             terminal.process_is("zsh", cx);
-            assert_eq!(terminal.restart_thread("anything", None, cx), Err(NOT_RESUMED_RECONNECTING));
-            assert!(terminal.ended().is_some() && terminal.typed_lines().is_empty());
+            terminal.reconnecting = true;
+            assert_eq!(terminal.resume_refusal(), Some(NOT_RESUMED_RECONNECTING));
+            terminal.reconnecting = false;
+            terminal.lost = true;
+            assert_eq!(terminal.resume_refusal(), Some(NOT_RESUMED_RECONNECTING));
+            assert!(terminal.ended().is_some());
         })
     });
 }
@@ -567,11 +534,16 @@ fn a_program_that_was_never_there_leaves_a_thread_that_says_it_is_not_installed_
         assert!(seen.contains_key(name), "{name} is not drawn: {seen:?}");
     }
     assert!(!seen.contains_key("chat-ended-resume") && !seen.contains_key("chat-ended-install-line"), "{seen:?}");
-    // The install line is shown by the button, and only shown: nothing is run.
+    // The install line is shown by the button, and only shown: the window is asked for nothing, so nothing is run.
+    let asked: Rc<RefCell<Vec<Way>>> = Rc::default();
+    cx.update(|cx| {
+        let asked = asked.clone();
+        cx.subscribe(&room.states, move |_, way: &Way, _| asked.borrow_mut().push(way.clone())).detach();
+    });
     click(cx, room.handle, "chat-ended-install");
     let seen = spots(cx, room.handle);
     assert!(seen.contains_key("chat-ended-install-line"), "{seen:?}");
-    cx.update(|cx| assert!(room.terminal.read(cx).typed_lines().is_empty(), "Cursio never runs it"));
+    assert!(asked.borrow().is_empty(), "Cursio never runs it: {:?}", asked.borrow());
     drop(room);
 
     // A pane that was no Thread is not given one, and neither is one that was started as a Thread whose program ran.

@@ -38,8 +38,8 @@ impl Workspace {
                 // What a conversation that could not go back to its session offers (see `chat_states`).
                 ChatEvent::OpenTerminal => this.open_in_terminal(id, window, cx),
                 ChatEvent::NewChat => this.new_chat_here(id, window, cx),
-                // A conversation whose program ended is started again in this pane, going back to its session (see `chat_states::ended`).
-                ChatEvent::ResumeThread(session) => this.resume_thread_here(id, session.clone(), cx),
+                // A conversation whose program ended is started again in this pane's place, going back to its session (see `chat_states::ended`).
+                ChatEvent::ResumeThread(session) => this.resume_thread_here(id, session.clone(), window, cx),
                 ChatEvent::ForkFrom(ix) => {
                     this.note_focus(id, cx);
                     this.fork_pane_from(id, *ix, window, cx);

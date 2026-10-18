@@ -27,7 +27,7 @@ use gpui_kit::{
 };
 
 mod ended;
-pub use ended::{Ended, Why, ended_line, end_thread, exit_code_in, who_of_command, NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN};
+pub use ended::{Ended, ended_line, end_thread, exit_code_in, who_of_command, NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN};
 
 // The scale that chat_ui sets the conversation on, so that these stand in its rhythm.
 const S1: f32 = 4.0;
@@ -273,8 +273,8 @@ pub enum Way {
     Terminal,
     /// A conversation that is new, in the place of this one.
     NewChat,
-    /// The program that ended is started again in the pane, going back to the session the conversation was in (`None`: it had none yet,
-    /// and a new conversation begins in the same place). See `Terminal::restart_thread`.
+    /// The program that ended is started again in this one's place, going back to the session the conversation was in (`None`: it had
+    /// none yet, and a new conversation begins in the same place). See `Workspace::resume_thread_here`.
     Resume(Option<String>),
 }
 

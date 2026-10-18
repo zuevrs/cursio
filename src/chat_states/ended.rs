@@ -9,6 +9,7 @@
 //! from what the engine said, and the rest is the band.
 
 use super::*;
+use crate::probe::forget_exact;
 use crate::welcome::Agent;
 use std::os::unix::fs::PermissionsExt as _;
 
@@ -124,18 +125,20 @@ pub fn install_line_of(who: &str, command: Option<&str>) -> Option<&'static str>
     crate::firstrun::install_line(agent)
 }
 
-/// How tall the band is at the least, so that the list above it stays where it was: the card of the field at rest, and the row of
-/// the bar under it that the field has and the band has not.
-const BAND_ROOM: f32 = 76.0;
+/// What the card of the field drew, which is not drawn while the band stands in its place: a script must not find it where it was.
+const FIELD_PROBES: [&str; 4] = ["chat-field", "chat-input", "chat-ring", "chat-edge"];
 
 impl States {
     /// The band that stands where the field was, when the Thread's program has ended: the line, and the way on. The window draws it in
-    /// the composer's place (`chat_ui`), as wide as the field is.
-    pub(crate) fn band(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        // The controls of a band that is gone are not there any more.
-        forget_named("chat-ended-");
+    /// the field's place (`chat_ui`), as wide as the field is and no lower than `room` (the field at rest), with whatever is round the
+    /// field staying round it, so that the list above does not move. `docked` is whether a strip stands on it (the plan, the queued
+    /// lines): its top is then square, as the field's is.
+    pub(crate) fn band(&mut self, docked: bool, room: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // What a band that is gone drew is not there any more (the card and its controls: `chat-ended` and `chat-ended-...`).
+        forget_named("chat-ended");
         let terminal = self.terminal.read(cx);
         let ended = terminal.ended()?;
+        FIELD_PROBES.iter().for_each(|name| forget_exact(name));
         let who = terminal.chat().map(|log| log.who.clone()).unwrap_or_default();
         let session = terminal.session().map(str::to_string);
         let command = terminal.chat_command().map(str::to_string);
@@ -166,7 +169,7 @@ impl States {
         let card = div()
             .w_full()
             .min_w_0()
-            .min_h(px(BAND_ROOM))
+            .min_h(px(room))
             .px(px(S4))
             .py(px(S3))
             .flex()
@@ -175,7 +178,8 @@ impl States {
             .content_center()
             .gap_x(px(S3))
             .gap_y(px(S2))
-            .rounded(px(design::R_PANEL))
+            .when(docked, |this| this.rounded_b(px(design::R_PANEL)))
+            .when(!docked, |this| this.rounded(px(design::R_PANEL)))
             .bg(theme.field_ground())
             .child(
                 named(
