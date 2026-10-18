@@ -1156,7 +1156,7 @@ impl ChatView {
             feed: feed_bar::Strip::default(),
             cached_branch: None,
             cached_mcp_servers: (0, Vec::new()),
-            tools: cursor::tools_words(config.chat_tools),
+            tools: cursor::tools_words(config.chat_tools()),
             pills: cursor::Pills::default(),
             spans: cursor::Seen::default(),
             picked: None,

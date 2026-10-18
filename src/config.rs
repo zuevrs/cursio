@@ -808,9 +808,9 @@ impl Default for OrchestrationConfig {
     }
 }
 
-/// What the agent of one of Cursio's chats is given of Cursio's tools, through the session itself (`cursio acp --tools`):
-/// none, which is what a chat is unless it is asked; what only looks; the panes and the browser; or those and the screen.
-/// The settings' Tools page switches it on at the level that is chosen there for the agents that are given the tools.
+/// What the agent of one of Cursio's threads is given of Cursio's tools, through the session itself (`cursio acp --tools`):
+/// none, which is what the CLI starts unless `--tools` is given; what only looks; the panes and the browser; or those and the screen.
+/// A new thread in the window takes the level of the Tools page unless `chat_tools` says otherwise.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ChatTools {
@@ -1400,9 +1400,10 @@ pub struct Config {
     /// The agents that are started in their own screen though Cursio would
     /// start them over ACP, as it does omp, which speaks it itself.
     pub own_screen_agents: Vec<String>,
-    /// What the agent of a chat is given of Cursio's tools when the chat begins: `none` (the default), `read`, `panes` or
-    /// `all`. A chat that is running keeps what it began with. The settings, Tools, switch it on at the chosen level.
-    pub chat_tools: ChatTools,
+    /// What the agent of a thread is given of Cursio's tools when the thread begins: `none`, `read`, `panes` or
+    /// `all`. Not said, it follows the Tools page (`ChatTools::of(self.tools.set)`: `panes` by default). A thread
+    /// that is running keeps what it began with. Read it through `chat_tools`.
+    pub chat_tools: Option<ChatTools>,
     /// Whether the files of a project are kept as a checkpoint at the start and at the end of every turn of an agent in a pane
     /// (`cursio checkpoint`), so that what a turn did can be seen apart from what the person did, and taken back. Not said, a chat
     /// keeps them (within the limits below) and the hooks of an agent in a terminal do not: a hook reads the whole project while the agent
@@ -1544,7 +1545,7 @@ impl Default for Config {
             agent_programs: Vec::new(),
             acp_agents: Vec::new(),
             own_screen_agents: Vec::new(),
-            chat_tools: ChatTools::default(),
+            chat_tools: None,
             checkpoints: None,
             checkpoints_max_files: None,
             checkpoints_max_mib: None,
@@ -1584,6 +1585,12 @@ impl Config {
     /// Whether agents that were running in the panes are resumed in their sessions when Cursio opens with a new session server.
     pub fn resume_agents(&self) -> bool {
         self.terminal.resume_agents.unwrap_or(self.resume_agents)
+    }
+
+    /// What the agent of a new thread is given of Cursio's tools: what the config says when `chat_tools` is written,
+    /// and otherwise the level that goes with the Tools page (`ChatTools::of(self.tools.set)`).
+    pub fn chat_tools(&self) -> ChatTools {
+        self.chat_tools.unwrap_or_else(|| ChatTools::of(self.tools.set))
     }
 
     /// Whether a chat keeps a checkpoint of the project at each turn, within the limits: unless the config says no.
@@ -2048,11 +2055,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # own_screen_agents = ["omp"]
 # Whether the agent of a thread is given Cursio's tools (the panes, the browser: the
 # Tools settings, above, say which) when the thread begins, through the thread itself
-# and for that thread alone. "none" (the default): no tools. "read": the panes and
-# the browser, to look at only. "panes": the panes and the browser. "all": those and
-# the screen. A thread that is running keeps what it began with. (The settings, Tools,
-# switch it on.)
-# chat_tools = "none"
+# and for that thread alone. Not said, a thread gets the level of `[tools] set`
+# ("panes" by default). "none": no tools. "read": the panes and the browser, to look
+# at only. "panes": the panes and the browser. "all": those and the screen. A thread
+# that is running keeps what it began with. (The settings, Tools, switch it on or off.)
+# chat_tools = "panes"
 
 # How the change over the panes (a file in Changes) shows its two versions: "unified"
 # (the default: one under the other) or "split" (side by side, in the kit's viewer
@@ -3078,10 +3085,35 @@ mod tests {
     }
 
     #[test]
-    fn the_tools_of_a_chat_are_none_until_a_level_is_said_and_each_level_is_a_way_to_start_the_server() {
-        assert_eq!(Config::default().chat_tools, ChatTools::None);
+    fn a_config_that_says_nothing_gives_a_thread_the_tools_of_the_tools_page() {
+        assert_eq!((Config::default().chat_tools, Config::default().chat_tools()), (None, ChatTools::Panes));
+        assert_eq!(Config::parse("").unwrap().chat_tools(), ChatTools::Panes);
+        for (set_word, expected) in [("panes", ChatTools::Panes), ("look", ChatTools::Read), ("screen", ChatTools::All)] {
+            let config = Config::parse(&format!("[tools]\nset = \"{set_word}\"")).unwrap();
+            assert_eq!((config.chat_tools, config.chat_tools()), (None, expected), "{set_word}");
+        }
+    }
+
+    #[test]
+    fn a_thread_whose_config_says_none_has_none() {
+        for body in [
+            "chat_tools = \"none\"",
+            "chat_tools = \"none\"\n[tools]\nset = \"panes\"",
+            "chat_tools = \"none\"\n[tools]\nset = \"look\"",
+            "chat_tools = \"none\"\n[tools]\nset = \"screen\"",
+        ] {
+            let config = Config::parse(body).unwrap();
+            assert_eq!((config.chat_tools, config.chat_tools()), (Some(ChatTools::None), ChatTools::None), "{body}");
+        }
+    }
+
+    #[test]
+    fn the_tools_of_a_chat_follow_the_tools_page_until_a_level_is_said_and_each_level_is_a_way_to_start_the_server() {
+        assert_eq!(ChatTools::default(), ChatTools::None, "the CLI still defaults to none");
+        assert_eq!((Config::default().chat_tools, Config::default().chat_tools()), (None, ChatTools::Panes));
         for (word, level) in [("none", ChatTools::None), ("read", ChatTools::Read), ("panes", ChatTools::Panes), ("all", ChatTools::All)] {
-            assert_eq!(Config::parse(&format!("chat_tools = \"{word}\"")).unwrap().chat_tools, level, "{word}");
+            let config = Config::parse(&format!("chat_tools = \"{word}\"")).unwrap();
+            assert_eq!((config.chat_tools, config.chat_tools()), (Some(level), level), "{word}");
             assert_eq!((ChatTools::parse(word), level.word()), (Some(level), word));
         }
         assert_eq!(ChatTools::parse(" ALL "), Some(ChatTools::All));
@@ -3264,8 +3296,12 @@ mod tests {
         assert_eq!(config.region, defaults.region);
         // And the tools of Cursio that an agent is given.
         assert_eq!(config.tools, defaults.tools);
-        assert_eq!(config.chat_tools, defaults.chat_tools);
+        assert_eq!((config.chat_tools, config.chat_tools()), (defaults.chat_tools, defaults.chat_tools()));
         assert_eq!(config.clipboard_osc52, defaults.clipboard_osc52);
+        let chat_tools: String =
+            TEMPLATE.lines().filter_map(|line| line.strip_prefix("# chat_tools")).map(|rest| format!("chat_tools{rest}\n")).collect();
+        let own_tools = Config::parse(&chat_tools).unwrap();
+        assert_eq!((own_tools.chat_tools, own_tools.chat_tools()), (Some(ChatTools::Panes), ChatTools::Panes));
         // And the checkpoints, which a chat keeps unless the config says no (an agent in a terminal, when it says yes), at the limits
         // that are the defaults. Their lines are read apart from the rest: they come after tables in the template, where a key would be
         // one of the table's.
