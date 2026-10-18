@@ -396,8 +396,8 @@ enum Laid {
 }
 
 /// The room over a thing on a page, from what is over it: none at the top, a little under a heading, and a step of the scale
-/// between one group and the next (a wide one before a heading, which starts another section). Room is all that keeps them apart:
-/// a group has no box and no line round it.
+/// between one card and the next (a wide one before a heading, which starts another section). The cards have a line of their own
+/// (`controls::settings_card`), but it is room that tells a section from the one that follows.
 fn room_over(before: Laid, next: Laid) -> f32 {
     match (before, next) {
         (Laid::Nothing, _) => 0.0,
@@ -885,8 +885,8 @@ impl SettingsView {
                 .gap(px(controls::XL))
                 .rounded(px(controls::RADIUS_CARD))
                 .cursor_pointer()
-                .hover_tone(&theme, Tone::Raised)
-                .pressed_tone(&theme, Tone::Raised)
+                .hover_tone(&theme, Tone::Card)
+                .pressed_tone(&theme, Tone::Card)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_advanced(id, window, cx)))
                 .child(
                     div()
@@ -897,7 +897,7 @@ impl SettingsView {
                         .gap(px(2.0))
                         .child(
                             div()
-                                .text_size(px(13.5))
+                                .text_size(px(controls::SETTING_TITLE))
                                 .line_height(px(TITLE_LINE))
                                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                                 .text_color(theme.text)
@@ -1982,7 +1982,7 @@ impl SettingsView {
         let theme = self.theme;
         let button = |which: usize, icon: &'static str, pick: Option<Pick>, cx: &mut Context<Self>| {
             named(
-                controls::icon_button((id, which), icon, theme)
+                controls::icon_button((id, which), icon, theme).on(Tone::Card)
                     .disabled(pick.is_none())
                     .when_some(pick, |button, pick| {
                         button.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx)))
@@ -2103,14 +2103,16 @@ impl SettingsView {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .child(
+                    .child(named(
                         div()
-                            .text_size(px(13.5))
+                            .text_size(px(controls::SETTING_TITLE))
                             .line_height(px(TITLE_LINE))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
                             .text_color(theme.text)
                             .child(row.title),
-                    )
+                        // The title's own box, for the scripts that read what a page's type comes to: `settings-row-NAME`.
+                        || format!("settings-row-{}", probe::slug(row.title, || "row".to_string())),
+                    ))
                     .when_some(row.detail, |column, (detail, color)| {
                         column.child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(detail))
                     }),
@@ -2158,13 +2160,16 @@ impl SettingsView {
         card
     }
 
-    /// What is on a page, as it is laid out: the rows that follow one another are one group, a heading is a word over the group
-    /// that follows it, and a block or a group of advanced settings stands as a group of its own. Between one thing and the next
-    /// there is the room `room_over` gives, and nothing else: no box and no line.
+    /// What is on a page, as it is laid out: the rows that follow one another are one group and a card (`controls::settings_card`),
+    /// a heading is a word over the group that follows it, and a block stands as it is made (a block that is a card, a list or a
+    /// form is not wrapped in a second one), while a group of advanced settings is a card of its own. Between one thing and the
+    /// next there is the room `room_over` gives.
     fn lay_out(&self, items: Vec<Item>) -> Vec<AnyElement> {
         let theme = self.theme;
         let mut laid: Vec<AnyElement> = Vec::new();
         let mut last = Laid::Nothing;
+        // How many cards of rows the page has so far: each is known to the scripts as `settings-card-N`.
+        let mut cards = 0;
         // The rows of the group that is being filled.
         let mut rows: Vec<Item> = Vec::new();
         let mut items = items.into_iter().peekable();
@@ -2173,8 +2178,10 @@ impl SettingsView {
             // A group is closed by whatever is not a row: it is laid out when it is known to be whole.
             if !matches!(next, Some(Item::Row(_) | Item::Pointer(_))) && !rows.is_empty() {
                 let at = laid.len();
-                let card = controls::settings_group().mt(px(room_over(last, Laid::Card)));
-                laid.push(self.fill_card(card, std::mem::take(&mut rows), at).into_any_element());
+                let card = controls::settings_card(&theme).mt(px(room_over(last, Laid::Card)));
+                let card = self.fill_card(card, std::mem::take(&mut rows), at);
+                laid.push(named(card, || format!("settings-card-{cards}")).into_any_element());
+                cards += 1;
                 last = Laid::Card;
             }
             let Some(item) = next else { break };
@@ -2231,13 +2238,14 @@ impl SettingsView {
                 }
                 Item::Advanced(group) => {
                     let at = laid.len();
-                    let card = controls::settings_group().mt(px(room_over(last, Laid::Card))).child(group.header);
+                    let card = controls::settings_card(&theme).mt(px(room_over(last, Laid::Card))).child(group.header);
                     let card = if group.open {
                         card.child(self.fill_card(div().w_full().flex().flex_col(), group.items, at))
                     } else {
                         card
                     };
-                    laid.push(card.into_any_element());
+                    laid.push(named(card, || format!("settings-card-{cards}")).into_any_element());
+                    cards += 1;
                     last = Laid::Card;
                 }
             }
@@ -2313,10 +2321,10 @@ impl SettingsView {
         controls::settings_section_header(title, about, &self.theme)
     }
 
-    /// What was added, as a list: one group, the rows one under the other with the room a row has of its own. The lists of
-    /// computers, of folders, of programs and of agents are all this.
+    /// What was added, as a list: one group and a card, the rows one under the other with the room a row has of its own. The
+    /// lists of computers, of folders, of programs and of agents are all this.
     fn list_card(&self, rows: Vec<Div>) -> Div {
-        controls::settings_group().children(rows)
+        controls::settings_card(&self.theme).children(rows)
     }
 
     /// One line of such a list: room to read it, and what can be done with it at the right. Its corners are round for the wash
@@ -2444,7 +2452,7 @@ impl SettingsView {
                     .text_color(theme.text)
                     .child(SharedString::from(program.clone()))
                     .child(named(
-                        controls::icon_button(("forget-agent", ix), assets::CLOSE, theme).on_click(cx.listener(
+                        controls::icon_button(("forget-agent", ix), assets::CLOSE, theme).on(Tone::Card).on_click(cx.listener(
                             move |this, _: &ClickEvent, _, cx| this.pick(Pick::Forget(forget.clone()), cx),
                         )),
                         move || format!("forget-agent-{ix}"),
@@ -2591,7 +2599,7 @@ impl SettingsView {
                             .child(SharedString::from(one.command.clone())),
                     )
                     .child(named(
-                        controls::icon_button(("forget-palette", ix), assets::CLOSE, theme).on_click(cx.listener(
+                        controls::icon_button(("forget-palette", ix), assets::CLOSE, theme).on(Tone::Card).on_click(cx.listener(
                             move |this, _: &ClickEvent, _, cx| this.pick(Pick::ForgetAgent(forget.clone()), cx),
                         )),
                         move || format!("forget-palette-{ix}"),
@@ -2654,7 +2662,7 @@ impl SettingsView {
             ))
             .child(if on && !recording && which != Shortcut::Dictation {
                 named(
-                    controls::icon_button(("shortcut-off", id), assets::CLOSE, theme).on_click(cx.listener(
+                    controls::icon_button(("shortcut-off", id), assets::CLOSE, theme).on(Tone::Card).on_click(cx.listener(
                         move |this, _: &ClickEvent, _, cx| this.pick(Pick::Shortcut(which, None), cx),
                     )),
                     move || format!("shortcut-off-{id}"),
@@ -2892,7 +2900,7 @@ impl SettingsView {
                     )
                     .child(div().flex_none().text_size(px(12.0)).text_color(color).child(SharedString::from(words)))
                     .child(named(
-                        controls::icon_button(("forget-root", ix), assets::CLOSE, theme)
+                        controls::icon_button(("forget-root", ix), assets::CLOSE, theme).on(Tone::Card)
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.forget_root(forget.clone(), cx))),
                         move || format!("forget-root-{ix}"),
                     ))
