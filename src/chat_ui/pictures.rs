@@ -143,15 +143,7 @@ fn tile(id: u64, at: usize, picture: &chat::AskPicture, height: f32, theme: Them
     let content = match drawn {
         Some(source) => {
             let words = words.clone();
-            // Both sides are given in points. With `size_full` the first pictures of the scene showed the picture at the width of the
-            // box and in its own proportions, cut off at the bottom of the box, and not fitted into it.
-            img(source)
-                .w_full()
-                .h(px(height))
-                .rounded(px(R_SMALL))
-                .object_fit(ObjectFit::Contain)
-                .with_fallback(move || unavailable(words.clone(), dim))
-                .into_any_element()
+            laid_over(source, move || unavailable(words.clone(), dim))
         }
         None => unavailable(words, dim),
     };
@@ -269,6 +261,83 @@ pub(super) const BLOCK: &str = "cursio-picture";
 /// How tall a picture in the Thread's words is, at most, in points.
 const PROSE_HEIGHT: f32 = 360.0;
 
+/// How much of the head of a file is read to learn the size of its picture: a JPEG keeps its size after its metadata, which is
+/// seldom more than a few tens of kilobytes.
+const HEAD_READ: u64 = 256 * 1024;
+/// How many files have their size kept: the Thread asks for it in every frame that shows a picture.
+const KEPT_SIZES: usize = 32;
+
+/// How big a picture is, in pixels, read from the head of its bytes without decoding it: PNG, GIF and BMP (`term_images`), JPEG (the
+/// browser's reader) and WebP. Nothing for anything else, or for a head that is cut short.
+pub(super) fn pixels_of(bytes: &[u8]) -> Option<(u32, u32)> {
+    crate::term_images::image_dimensions(bytes).or_else(|| crate::browser::stream::jpeg_size(bytes)).or_else(|| webp_size(bytes))
+}
+
+/// The size of a WebP, from the first chunk after its RIFF header: `VP8 ` (lossy; 14 bits each, after the frame tag and the start code,
+/// with two bits of scale above that are no part of the size), `VP8L` (lossless; 14 bits each, less one) or `VP8X` (extended: the
+/// canvas, 24 bits each, less one).
+fn webp_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    // A lossless head is 25 bytes long, the other two 30.
+    if bytes.len() < 25 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return None;
+    }
+    let (width, height) = match &bytes[12..16] {
+        b"VP8L" if bytes[20] == 0x2F => {
+            let bits = u32::from_le_bytes([bytes[21], bytes[22], bytes[23], bytes[24]]);
+            ((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1)
+        }
+        b"VP8 " if bytes.len() >= 30 && bytes[23..26] == [0x9D, 0x01, 0x2A] => (
+            u32::from(u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3FFF),
+            u32::from(u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3FFF),
+        ),
+        b"VP8X" if bytes.len() >= 30 => {
+            (u32::from_le_bytes([bytes[24], bytes[25], bytes[26], 0]) + 1, u32::from_le_bytes([bytes[27], bytes[28], bytes[29], 0]) + 1)
+        }
+        _ => return None,
+    };
+    let sane = 1..=crate::term_images::MAX_IMAGE_DIM;
+    (sane.contains(&width) && sane.contains(&height)).then_some((width, height))
+}
+
+/// How big the picture in a file is, in pixels, read from the head of the file and kept with what the file was then (its length and
+/// when it was written), so that a file written over is read again and one that was not is not read in every frame. A file that is no
+/// picture is kept as none.
+fn file_pixels(path: &Path) -> Option<(u32, u32)> {
+    use std::io::Read as _;
+    type Kept = (PathBuf, u64, Option<std::time::SystemTime>, Option<(u32, u32)>);
+    static KEPT: std::sync::Mutex<Vec<Kept>> = std::sync::Mutex::new(Vec::new());
+    let meta = std::fs::metadata(path).ok()?;
+    let (len, written) = (meta.len(), meta.modified().ok());
+    if let Some((.., size)) = KEPT.lock().ok()?.iter().find(|(kept, kept_len, kept_written, _)| kept == path && *kept_len == len && *kept_written == written) {
+        return *size;
+    }
+    let mut head = Vec::new();
+    std::fs::File::open(path).ok()?.take(HEAD_READ).read_to_end(&mut head).ok()?;
+    let size = pixels_of(&head);
+    let mut kept = KEPT.lock().ok()?;
+    kept.retain(|(kept, ..)| kept != path);
+    kept.insert(0, (path.to_path_buf(), len, written, size));
+    kept.truncate(KEPT_SIZES);
+    size
+}
+
+/// The box of a picture of the Thread, from its pixels: the width it is drawn at, in points, and its proportions. A point is a pixel
+/// and a picture is not drawn larger than it is; one taller than 360 points is scaled down to that, its width with it. The column cuts
+/// the width again where it is narrower, and the proportions bring the height with it: the box is the picture's, with no band round it.
+pub(super) fn prose_box((width, height): (u32, u32)) -> (f32, f32) {
+    let (width, height) = (width.max(1) as f32, height.max(1) as f32);
+    ((width * (PROSE_HEIGHT / height).min(1.0)).max(1.0), width / height)
+}
+
+/// A picture laid over the box it is in (placed absolutely, at the box's own size) and fitted into it with `Contain`; `words` stand in
+/// for one that turns out not to be a picture. In the flow of its box, a picture is given at least its width over its aspect ratio of
+/// height, whatever size the box says (Taffy's rule for a leaf that has a ratio): a picture that is wider than its box was laid out as
+/// high as that, a 241-wide box of 136 points was 180 high, and what did not fit was cut off at the bottom and not fitted. Laid over the
+/// box, it has the box's size to the point.
+fn laid_over(source: ImageSource, words: impl Fn() -> AnyElement + 'static) -> AnyElement {
+    img(source).absolute().top_0().left_0().size_full().rounded(px(R_SMALL)).object_fit(ObjectFit::Contain).with_fallback(words).into_any_element()
+}
+
 /// What the parser keeps of a paragraph that is only a picture, for the renderer.
 struct Block {
     held: Held,
@@ -315,15 +384,18 @@ pub(super) fn parse_block(node: &markdown_ast::Node, cx: &MarkdownParseContext<'
     Some(MarkdownNode::new(BLOCK, Block { held }).text(alt.to_string()).markdown(cx.node_source(node).unwrap_or_default().to_string()))
 }
 
-/// The block of a picture in the Thread's words (`TextView::markdown_block_renderer`): at most 360 points high and as wide as the column,
-/// the picture as large as it goes inside that. A file that is not there any more, or is no picture that the Thread draws, is quiet words.
+/// The block of a picture in the Thread's words (`TextView::markdown_block_renderer`): its own size, at most 360 points high and no wider
+/// than the column, in its own proportions. A file that is not there any more, or is no picture that the Thread draws, is quiet words.
 pub(super) fn block(node: &MarkdownNode, theme: Theme) -> AnyElement {
-    let source = node.data::<Block>().and_then(|block| match &block.held {
+    let drawn = node.data::<Block>().and_then(|block| match &block.held {
         Held::File(url) => match prose_of(url) {
-            Prose::File(path) => Some(ImageSource::from(path)),
+            Prose::File(path) => {
+                let pixels = file_pixels(&path);
+                Some((ImageSource::from(path), pixels))
+            }
             _ => None,
         },
-        Held::Data(image) => Some(ImageSource::Image(image.clone())),
+        Held::Data(image) => Some((ImageSource::Image(image.clone()), pixels_of(&image.bytes))),
     });
     let at = node.source_range().map_or(0, |range| range.start);
     let words = move || {
@@ -333,8 +405,20 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme) -> AnyElement {
         )
         .into_any_element()
     };
-    match source {
-        Some(source) => named(
+    match drawn {
+        // Its size is known: a box of its proportions, as wide as it is and no wider than the column, with the picture laid over it. Only
+        // the width is asked of the layout, and the height follows from the proportions, also where the column is narrower than the picture.
+        Some((source, Some(pixels))) => {
+            let (width, ratio) = prose_box(pixels);
+            named(
+                div().w(px(width)).max_w(relative(1.0)).aspect_ratio(ratio).child(laid_over(source, words)),
+                move || format!("chat-said-picture-{at}"),
+            )
+            .into_any_element()
+        }
+        // Its size is not known (a head that none of the readers knows): the picture sets its own size, cut to the column and to 360 points
+        // from either side. That is right where one of the two cuts, and leaves a band over and under one that is wider than the column.
+        Some((source, None)) => named(
             div().w_full().flex().child(
                 img(source).max_h(px(PROSE_HEIGHT)).max_w(relative(1.0)).rounded(px(R_SMALL)).object_fit(ObjectFit::Contain).with_fallback(words),
             ),
@@ -599,6 +683,107 @@ mod tests {
             assert!(held_of(&url).is_none(), "{:?}", &url[..url.len().min(40)]);
         }
     }
+
+    /// A PNG of this size, all of it one colour.
+    fn png_of(width: u32, height: u32) -> Vec<u8> {
+        crate::term_images::encode_uncompressed_png(width, height, 6, &vec![0u8; (width * height * 4) as usize]).unwrap()
+    }
+
+    /// A JPEG of this size as far as its head goes: a JFIF segment, and the start of its frame.
+    fn jpeg_head(width: u16, height: u16) -> Vec<u8> {
+        let mut bytes = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
+        bytes.extend_from_slice(b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0");
+        bytes.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x11, 0x08]);
+        bytes.extend_from_slice(&height.to_be_bytes());
+        bytes.extend_from_slice(&width.to_be_bytes());
+        bytes.extend_from_slice(&[0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+        bytes
+    }
+
+    /// A GIF of this size as far as its head goes.
+    fn gif_head(width: u16, height: u16) -> Vec<u8> {
+        let mut bytes = b"GIF89a".to_vec();
+        bytes.extend_from_slice(&width.to_le_bytes());
+        bytes.extend_from_slice(&height.to_le_bytes());
+        bytes.extend_from_slice(&[0x80, 0, 0]);
+        bytes
+    }
+
+    /// A WebP of this size as far as its head goes, of the kind its first chunk says: `VP8 ` (lossy), `VP8L` (lossless) or `VP8X`
+    /// (extended). The two bits above the width and the height of a lossy one are its scale, which is no part of the size.
+    fn webp_head(chunk: &str, width: u16, height: u16) -> Vec<u8> {
+        let mut bytes = b"RIFF\0\0\0\0WEBP".to_vec();
+        bytes.extend_from_slice(chunk.as_bytes());
+        bytes.extend_from_slice(&[0, 0, 0, 0]);
+        match chunk {
+            "VP8 " => {
+                bytes.extend_from_slice(&[0x30, 0x01, 0x00, 0x9D, 0x01, 0x2A]);
+                bytes.extend_from_slice(&(width | 0x4000).to_le_bytes());
+                bytes.extend_from_slice(&(height | 0x8000).to_le_bytes());
+            }
+            "VP8L" => {
+                let bits = u32::from(width - 1) | (u32::from(height - 1) << 14);
+                bytes.push(0x2F);
+                bytes.extend_from_slice(&bits.to_le_bytes());
+            }
+            _ => {
+                bytes.extend_from_slice(&[0x10, 0, 0, 0]);
+                bytes.extend_from_slice(&(u32::from(width) - 1).to_le_bytes()[..3]);
+                bytes.extend_from_slice(&(u32::from(height) - 1).to_le_bytes()[..3]);
+            }
+        }
+        bytes
+    }
+
+    #[test]
+    fn the_size_of_a_picture_is_read_from_the_head_of_its_bytes_for_each_kind_the_thread_draws() {
+        let png = png_of(300, 200);
+        assert_eq!(pixels_of(&png), Some((300, 200)));
+        assert_eq!(pixels_of(&png[..40]), Some((300, 200)), "the head is all that is read");
+        assert_eq!(pixels_of(&jpeg_head(640, 480)), Some((640, 480)));
+        assert_eq!(pixels_of(&gif_head(120, 80)), Some((120, 80)));
+        assert_eq!(pixels_of(&webp_head("VP8 ", 640, 480)), Some((640, 480)), "a lossy WebP, without its scale bits");
+        assert_eq!(pixels_of(&webp_head("VP8L", 800, 600)), Some((800, 600)), "a lossless WebP");
+        assert_eq!(pixels_of(&webp_head("VP8X", 1500, 360)), Some((1500, 360)), "an extended WebP");
+        // What has no size to read: nothing, words, a head that is cut short, a chunk that is none of the three.
+        let lossy = webp_head("VP8 ", 64, 64);
+        for bytes in [&b""[..], b"not a picture", &png[..10], &jpeg_head(64, 64)[..12], &lossy[..24], b"RIFF\0\0\0\0WEBPJUNK\0\0\0\0............"] {
+            assert_eq!(pixels_of(bytes), None, "{:?}", &bytes[..bytes.len().min(16)]);
+        }
+    }
+
+    #[test]
+    fn a_picture_of_the_thread_is_as_wide_in_points_as_it_is_in_pixels_and_cut_to_360_high_in_its_own_proportions() {
+        // Small enough, it is drawn as it is.
+        assert_eq!(prose_box((160, 100)), (160.0, 1.6));
+        // 360 high stays as it is, however wide it is: the column cuts its width, and the box follows with its height.
+        let (width, ratio) = prose_box((1500, 360));
+        assert_eq!(width, 1500.0);
+        assert!((ratio - 1500.0 / 360.0).abs() < 1e-4, "{ratio}");
+        // Taller than that, it is scaled down to 360 and its width goes with it.
+        let (width, ratio) = prose_box((240, 1200));
+        assert!((width - 72.0).abs() < 1e-3 && (ratio - 0.2).abs() < 1e-5, "{width} {ratio}");
+        let (width, _) = prose_box((4000, 3000));
+        assert!((width - 480.0).abs() < 1e-3, "{width}");
+        // A header that said nothing is still a box that can be laid out.
+        let (width, ratio) = prose_box((0, 0));
+        assert!(width >= 1.0 && ratio > 0.0, "{width} {ratio}");
+    }
+
+    #[test]
+    fn the_size_of_a_picture_file_is_read_from_the_file_and_read_again_when_the_file_changes() {
+        let dir = scratch("pixels");
+        let path = dir.join("shot.png");
+        std::fs::write(&path, png_of(64, 48)).unwrap();
+        assert_eq!(file_pixels(&path), Some((64, 48)));
+        assert_eq!(file_pixels(&path), Some((64, 48)), "again, from what is kept");
+        std::fs::write(&path, png_of(32, 16)).unwrap();
+        assert_eq!(file_pixels(&path), Some((32, 16)), "the file is another now");
+        std::fs::write(dir.join("words.png"), "some words that are no picture").unwrap();
+        assert_eq!(file_pixels(&dir.join("words.png")), None);
+        assert_eq!(file_pixels(&dir.join("missing.png")), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -662,5 +847,42 @@ mod in_a_window {
         assert!(page[2] > 0.0, "and it has a width: {page:?}");
         assert_eq!(names.iter().filter(|name| name.ends_with("-unavailable")).count(), 1, "the file that is gone says so, once: {names:?}");
         assert_eq!(names.len(), 2, "the picture and the words, and nothing for the network: {names:?}");
+    }
+
+    #[gpui_kit::test]
+    fn a_picture_of_the_thread_keeps_its_own_proportions_where_the_column_is_narrower_than_it_and_is_not_made_larger_than_it_is(cx: &mut TestAppContext) {
+        let banner = picture_file("banner.png", 1500, 360);
+        let tall = picture_file("tall-again.png", 400, 1200);
+        let small = picture_file("small.png", 160, 100);
+        let said = format!(
+            "Wide:\n\n![banner](file://{})\n\nTall:\n\n![tall](file://{})\n\nSmall:\n\n![small](file://{})\n\nThat is all.",
+            banner.display(),
+            tall.display(),
+            small.display()
+        );
+        let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![Event::Said { text: said, fresh: true }]);
+        let look = |cx: &mut TestAppContext| {
+            cx.update_window(handle, |_, window, cx| {
+                window.resize(gpui_kit::size(px(900.0), px(1500.0)));
+                window.bounds_changed(cx);
+                drawn(window, cx)
+            })
+            .unwrap()
+        };
+        look(cx);
+        cx.run_until_parked();
+        let boxes = look(cx);
+        let mut pictures: Vec<[f32; 4]> = boxes.iter().filter(|(name, _)| name.starts_with("chat-said-picture-")).map(|(_, at)| *at).collect();
+        pictures.sort_by(|a, b| a[1].total_cmp(&b[1]));
+        assert_eq!(pictures.len(), 3, "the three pictures are drawn: {boxes:?}");
+        let [wide, tall, small] = [pictures[0], pictures[1], pictures[2]];
+        // The wide one is cut to the width of the column and its box is as low as its proportions say, not as high as the picture is.
+        assert!(wide[2] > 300.0 && wide[2] < 900.0, "cut to the column: {wide:?}");
+        assert!((wide[2] / wide[3] - 1500.0 / 360.0).abs() < 0.05, "the proportions of 1500 x 360: {wide:?}");
+        // The tall one is cut to 360 high and its width goes with it.
+        assert!(tall[3] > 359.0 && tall[3] < 360.5, "{tall:?}");
+        assert!((tall[2] / tall[3] - 1.0 / 3.0).abs() < 0.01, "the proportions of 400 x 1200: {tall:?}");
+        // The small one is as small as it is.
+        assert!((small[2] - 160.0).abs() < 1.0 && (small[3] - 100.0).abs() < 1.0, "{small:?}");
     }
 }
