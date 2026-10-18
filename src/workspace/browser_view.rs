@@ -2728,7 +2728,7 @@ impl Workspace {
                         )
                     }))
                     .child(line(
-                        widgets::dot(theme.accent, 6.0).into_any_element(),
+                        widgets::dot(theme.text_dim, 6.0).into_any_element(),
                         theme.text,
                         "You have control".into(),
                         None,
