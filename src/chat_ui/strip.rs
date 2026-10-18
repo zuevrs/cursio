@@ -50,6 +50,8 @@ pub(super) struct StripFacts {
     pub(super) checkpoints_on: bool,
     /// A turn of the thread was kept and changed files: there is something that can be put back.
     pub(super) changed_files: bool,
+    pub(super) plain_tools: Option<String>,
+    pub(super) other_servers: usize,
 }
 
 /// One chip in the strip under the message field, in left-to-right order.
@@ -70,18 +72,20 @@ pub(super) fn computer_item_words(machine: Option<&str>, link: LinkState) -> Str
     }
 }
 
+fn norm_tools(tools: Option<&str>) -> Option<&str> {
+    tools.map(str::trim).filter(|level| !level.is_empty() && !level.eq_ignore_ascii_case("none"))
+}
+
 /// The pure rule for the strip under the message field: empty on this Mac when nothing optional is active.
+/// A `Tools` chip is shown only when the thread's tools are not the plain ones of the Tools page (for instance,
+/// tools are off while the default is on, or at a level other than the Tools page's, or the thread has MCP servers of its own).
 pub(super) fn strip_items(facts: &StripFacts) -> Vec<StripItem> {
     let mut items = Vec::new();
     if !facts.local {
         let name = computer_item_words(facts.machine.as_deref(), facts.link);
         items.push(StripItem::Computer { name, link: facts.link });
     }
-    if facts
-        .tools
-        .as_deref()
-        .is_some_and(|level| !level.trim().is_empty() && !level.trim().eq_ignore_ascii_case("none"))
-    {
+    if norm_tools(facts.tools.as_deref()) != norm_tools(facts.plain_tools.as_deref()) || facts.other_servers > 0 {
         items.push(StripItem::Tools);
     }
     if facts.allowed > 0 {
@@ -125,6 +129,8 @@ mod tests {
             on_branch: false,
             checkpoints_on: false,
             changed_files: false,
+            plain_tools: None,
+            other_servers: 0,
         }
     }
 
@@ -236,6 +242,45 @@ mod tests {
                 vec![StripItem::Tools]
             );
         }
+        // A plain local thread at the default tools level has no Tools chip unless it has MCP servers of its own,
+        // or its tools were turned off or set to a level other than the Tools page's.
+        let plain = Some("panes, browser, project, plugins".to_string());
+        assert_eq!(
+            strip_items(&StripFacts {
+                tools: plain.clone(),
+                plain_tools: plain.clone(),
+                ..local_facts()
+            }),
+            Vec::new()
+        );
+        assert_eq!(
+            strip_items(&StripFacts {
+                tools: None,
+                plain_tools: plain.clone(),
+                ..local_facts()
+            }),
+            vec![StripItem::Tools],
+            "tools off while default is on shows Tools chip"
+        );
+        assert_eq!(
+            strip_items(&StripFacts {
+                tools: Some("panes, browser, project, plugins (read only)".into()),
+                plain_tools: plain.clone(),
+                ..local_facts()
+            }),
+            vec![StripItem::Tools],
+            "non-default tools level shows Tools chip"
+        );
+        assert_eq!(
+            strip_items(&StripFacts {
+                tools: plain.clone(),
+                plain_tools: plain,
+                other_servers: 1,
+                ..local_facts()
+            }),
+            vec![StripItem::Tools],
+            "thread with MCP servers of its own shows Tools chip"
+        );
     }
 
     #[test]
@@ -287,6 +332,8 @@ mod tests {
             on_branch: true,
             checkpoints_on: true,
             changed_files: true,
+            plain_tools: None,
+            other_servers: 0,
         };
         let items = strip_items(&all);
         assert_eq!(

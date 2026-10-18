@@ -388,10 +388,32 @@ fn a_local_chat_with_nothing_to_report_has_no_strip_and_a_remote_chat_draws_its_
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         let boxes = drawn_boxes(window, cx);
         assert!(!boxes.contains_key("chat-env-pill"), "chat-env-pill is gone: {:?}", boxes.keys().collect::<Vec<_>>());
-        assert!(!boxes.contains_key("chat-footer-bar"), "an empty local chat with no tools has no strip: {:?}", boxes.keys().collect::<Vec<_>>());
+        assert!(!boxes.contains_key("chat-footer-bar"), "an empty local chat with plain tools has no strip: {:?}", boxes.keys().collect::<Vec<_>>());
         assert!(boxes.contains_key("chat-find-open"), "the find button stays in the header");
 
+        // Table over config levels ("no key = on", explicit "panes", "none", and non-default "read").
+        for (toml_text, expect_strip) in [
+            ("", false),
+            ("chat_tools = \"panes\"", false),
+            ("chat_tools = \"none\"", true),
+            ("chat_tools = \"read\"", true),
+            ("[tools]\nset = \"look\"\n", false),
+        ] {
+            let cfg = crate::config::Config::parse(toml_text).unwrap();
+            let plain = crate::config::ChatTools::of(cfg.tools.set);
+            view.update(cx, |view, cx| {
+                view.tools = super::cursor::tools_words(cfg.chat_tools());
+                view.plain_tools = super::cursor::tools_words(plain);
+                cx.notify();
+            });
+            let boxes = drawn_boxes(window, cx);
+            assert_eq!(boxes.contains_key("chat-footer-bar"), expect_strip, "{toml_text:?}");
+            assert_eq!(boxes.contains_key("chat-footer-tools"), expect_strip, "{toml_text:?}");
+        }
+
+        // Restore plain tools and switch to remote.
         view.update(cx, |view, cx| {
+            view.tools = view.plain_tools.clone();
             view.local = false;
             view.set_machine(Some("devbox".to_string()), cx);
         });
@@ -400,6 +422,23 @@ fn a_local_chat_with_nothing_to_report_has_no_strip_and_a_remote_chat_draws_its_
         assert!(boxes.contains_key("chat-footer-env"), "a remote chat draws chat-footer-env");
     })
     .unwrap();
+
+    // Audit `Config::load()` calls in window-reachable GUI modules: `ChatView::new` must not call `Config::load()` in tests.
+    let chat_ui_src = include_str!("../chat_ui.rs");
+    let unguarded: Vec<&str> = chat_ui_src
+        .lines()
+        .filter(|line| line.contains("Config::load()") && !line.trim_start().starts_with("//"))
+        .collect();
+    assert_eq!(
+        unguarded.len(),
+        1,
+        "only initial_chat_tools under #[cfg(not(test))] may call Config::load() in chat_ui.rs: {unguarded:?}"
+    );
+    // Allowed window-side Config::load() sites and why they are fine in window tests:
+    // - src/terminal.rs: clipboard_setting() (only when OSC 52 is written) and transient_prompts (a bool that does not affect chat layout)
+    // - src/chat_ui/omp_settings/sheet.rs: only when opening a remote omp settings sheet (`!self.local`)
+    // - src/session.rs: only when connecting a live session socket
+    // - src/app.rs: only in `app::run()`
 }
 
 #[gpui_kit::test]
@@ -743,17 +782,23 @@ fn todos_phase_drawer_and_subagents_roster_render_and_steer_cancel_in_window(cx:
 
 #[gpui_kit::test]
 fn header_bar_caches_branch_and_mcp_servers_across_renders(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = chat_window(
-        cx,
-        true,
-        vec![Event::ToolBegan {
-            id: "t1".into(),
-            title: "mcp__github__search".into(),
-            kind: "other".into(),
-            parent: None,
-            agent: None,
-            args: None,
-        }],
+    let (_guard, handle, terminal, view) = super::with_test_chat_tools(
+        crate::config::ChatTools::None,
+        crate::config::ChatTools::Panes,
+        || {
+            chat_window(
+                cx,
+                true,
+                vec![Event::ToolBegan {
+                    id: "t1".into(),
+                    title: "mcp__github__search".into(),
+                    kind: "other".into(),
+                    parent: None,
+                    agent: None,
+                    args: None,
+                }],
+            )
+        },
     );
     handle
         .update(cx, |_, window, cx| {

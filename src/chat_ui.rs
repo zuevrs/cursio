@@ -778,9 +778,12 @@ pub struct ChatView {
     cached_branch: Option<(String, Option<String>)>,
     /// Cached `(items_len, mcp_servers)` for `header_bar` so rendering only scans new items.
     cached_mcp_servers: (usize, Vec<String>),
-    /// What the chat is given of Cursio's own tools, in words for the tip of the pill under the field; none where it is given none. Read from
-    /// the config when the chat is made: a chat that runs keeps the tools it began with.
+    /// What the thread is given of Cursio's own tools, in words for the tip of the pill under the field; none where it is given none. Read when
+    /// the thread is made: a thread that runs keeps the tools it began with.
     tools: Option<String>,
+    /// What a plain thread at the Tools page's level has, in the same words: when `tools == plain_tools` and no other MCP server is active,
+    /// the strip under the composer hides the Tools chip.
+    plain_tools: Option<String>,
     /// What the pills over the field know of the changes of the conversation (see `cursor::Pills`).
     pills: cursor::Pills,
     /// Where the rows of the list were drawn the last time: what tells which message of the user sticks to the top (see `cursor::Spans`).
@@ -983,6 +986,43 @@ fn sync_stamps_from(stamps: &mut HashMap<usize, SystemTime>, items: &[Item], fro
     }
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static TEST_CHAT_TOOLS: std::cell::Cell<Option<(crate::config::ChatTools, crate::config::ChatTools)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn with_test_chat_tools<R>(
+    level: crate::config::ChatTools,
+    plain: crate::config::ChatTools,
+    f: impl FnOnce() -> R,
+) -> R {
+    struct Guard(Option<(crate::config::ChatTools, crate::config::ChatTools)>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            TEST_CHAT_TOOLS.with(|slot| slot.set(self.0));
+        }
+    }
+    let prev = TEST_CHAT_TOOLS.with(|slot| slot.replace(Some((level, plain))));
+    let _guard = Guard(prev);
+    f()
+}
+
+fn initial_chat_tools() -> (Option<String>, Option<String>) {
+    #[cfg(test)]
+    let (level, plain) = TEST_CHAT_TOOLS.with(|slot| slot.get()).unwrap_or_else(|| {
+        let cfg = crate::config::Config::default();
+        (cfg.chat_tools(), crate::config::ChatTools::of(cfg.tools.set))
+    });
+    #[cfg(not(test))]
+    let (level, plain) = {
+        let (cfg, _) = crate::config::Config::load();
+        (cfg.chat_tools(), crate::config::ChatTools::of(cfg.tools.set))
+    };
+    (cursor::tools_words(level), cursor::tools_words(plain))
+}
+
 impl ChatView {
     pub fn new(terminal: Entity<Terminal>, theme: Theme, mono: SharedString, local: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let composer = cx.new(|cx| {
@@ -1156,7 +1196,8 @@ impl ChatView {
             feed: feed_bar::Strip::default(),
             cached_branch: None,
             cached_mcp_servers: (0, Vec::new()),
-            tools: cursor::tools_words(config.chat_tools()),
+            tools: initial_chat_tools().0,
+            plain_tools: initial_chat_tools().1,
             pills: cursor::Pills::default(),
             spans: cursor::Seen::default(),
             picked: None,

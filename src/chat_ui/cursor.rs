@@ -1339,6 +1339,7 @@ impl ChatView {
         // A folder on a branch is a repository this Mac can read, which is where the checkpoints of its turns are kept. They are a chip
         // under the field when they were asked for or when a turn changed files that can be put back: not for a thread that has nothing yet.
         let changed_files = self.terminal.read(cx).chat().is_some_and(|log| self.pills.kept_changes(&log.items));
+        let other_servers = mcp_servers.iter().filter(|server| server.as_str() != "cursio mcp").count();
         let facts = super::strip::StripFacts {
             local: self.local,
             machine: self.machine.clone(),
@@ -1348,12 +1349,14 @@ impl ChatView {
             on_branch: branch.is_some(),
             checkpoints_on: self.checkpoints,
             changed_files,
+            plain_tools: self.plain_tools.clone(),
+            other_servers,
         };
         let items = super::strip::strip_items(&facts);
         if self.local {
             forget_named("chat-footer-env");
         }
-        if self.tools.is_none() {
+        if !items.contains(&super::strip::StripItem::Tools) {
             forget_named("chat-footer-tools");
         }
         if !items.contains(&super::strip::StripItem::Checkpoints) {
@@ -1391,32 +1394,31 @@ impl ChatView {
                     chips.push(chip.into_any_element());
                 }
                 super::strip::StripItem::Tools => {
-                    if let Some(words) = self.tools.clone() {
-                        let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim).hover(theme.pill_hover).active(theme.pill_active);
-                        let button = Button::new("chat-footer-tools-pill")
-                            .custom(look)
-                            .compact()
-                            .with_size(Size::XSmall)
-                            .h(px(CHIP))
-                            .px(px(S2))
-                            .rounded(px(CHIP / 2.0))
-                            .text_size(px(META))
-                            .tab_stop(false)
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(S1))
-                                    .child(glyph(assets::WRENCH, 11.0, dim))
-                                    .child("Tools"),
-                            );
-                        let menu = tools_menu(mcp_servers.clone(), theme);
-                        let chip = named(
-                            widgets::list_button("chat-footer-tools", button, Anchor::BottomLeft, menu, widgets::tip_with("Cursio tools".to_string(), words, theme)),
-                            || "chat-footer-tools".to_string(),
+                    let words = self.tools.clone().unwrap_or_else(|| "off for this thread".to_string());
+                    let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim).hover(theme.pill_hover).active(theme.pill_active);
+                    let button = Button::new("chat-footer-tools-pill")
+                        .custom(look)
+                        .compact()
+                        .with_size(Size::XSmall)
+                        .h(px(CHIP))
+                        .px(px(S2))
+                        .rounded(px(CHIP / 2.0))
+                        .text_size(px(META))
+                        .tab_stop(false)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(S1))
+                                .child(glyph(assets::WRENCH, 11.0, dim))
+                                .child("Tools"),
                         );
-                        chips.push(chip.into_any_element());
-                    }
+                    let menu = tools_menu(mcp_servers.clone(), theme);
+                    let chip = named(
+                        widgets::list_button("chat-footer-tools", button, Anchor::BottomLeft, menu, widgets::tip_with("Cursio tools".to_string(), words, theme)),
+                        || "chat-footer-tools".to_string(),
+                    );
+                    chips.push(chip.into_any_element());
                 }
                 super::strip::StripItem::Allowing(_) => {
                     if let Some(chip) = self.allow_chip(cx) {
