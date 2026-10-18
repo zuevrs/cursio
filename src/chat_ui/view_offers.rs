@@ -454,6 +454,7 @@ impl ChatView {
                 .gap(px(1.0))
                 .rounded(px(design::R_PANEL))
                 .tone(&theme, Tone::Floating)
+                .edge(&theme, Tone::Floating)
                 .children(rows)
                 .child(
                     div()

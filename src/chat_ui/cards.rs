@@ -359,13 +359,14 @@ pub(super) fn left_chip_look(danger: bool, theme: Theme) -> (gpui_kit::Hsla, gpu
     (legible_on(theme.danger, over(fill, field_ground(theme)), theme), fill)
 }
 
-/// Returns `(hidden, shown)`: the colours of the ring round the composer card, as it is before the keyboard has the field and while it
-/// has it. The answer is the same for every tone of the mode, on purpose: the mode is said by its chip (`mode_chip_look`), and a card that
-/// changed its edge with the mode too would say it twice. The ring is `Theme::focus`, the text's own colour at the alpha that reads 3 : 1
-/// on the field (the accent is for what you can press); `hidden` is the same with no opacity, so that the ring comes and goes without
-/// another colour passing through it.
+/// Returns `(rest, shown)`: the colours of the line round the composer card, as it is before the keyboard has the field and while it has it.
+/// At rest it is the edge that every card, field and menu has (`design::edge_on` of the field's own fill; the owner amended law 1 for it on
+/// 2026-10-18), and it was nothing. The answer is the same for every tone of the mode, on purpose: the mode is said by its chip
+/// (`mode_chip_look`), and a card that changed its edge with the mode too would say it twice. The ring is `Theme::focus`, the text's own
+/// colour at the alpha that reads 3 : 1 on the field (the accent is for what you can press); it takes the edge's place while the keyboard
+/// has the field.
 pub(crate) fn composer_border_colors(_tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
-    (gpui_kit::Hsla { a: 0.0, ..theme.focus }, theme.focus)
+    (crate::design::edge_on(&theme, field_ground(theme)), theme.focus)
 }
 
 /// A command that failed, as the field offers to add it: the words of the command, and the code it ended with where the tool said one.
@@ -1771,7 +1772,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
         div().w_full().flex().flex_col().pb(px(S1)).children(shown).children(more)
     });
     named(
-        div().w_full().flex().flex_col().rounded(px(design::R_CONTROL)).bg(card).overflow_hidden().child(header).children(rows),
+        div().w_full().flex().flex_col().rounded(px(design::R_CONTROL)).bg(card).edged(user_box::edge(&theme)).overflow_hidden().child(header).children(rows),
         move || format!("chat-turn-edits-{ix}"),
     )
     .into_any_element()

@@ -404,9 +404,9 @@ impl Render for ChatView {
         // The list of what can be named stands 8 points over what is highest over the card: the working line where it is above the strips,
         // and where it is on the card's top edge (half of it over the card) the list clears it, not only the card.
         let offers = self.offers_list(if edge.is_some() { CHIP / 2.0 } else { 0.0 }, cx);
-        // The composer is one card, as thin as Cursor's: its fill is its edge, with no frame at rest and no tint of the mode. While the
-        // keyboard has the field, a ring of one point in the accent is drawn over that edge, and fades in and out. It is an overlay of its
-        // own, so that it takes no room: nothing inside the card moves for the ring, nor for the outline of a file dragged over it.
+        // The composer is one card, as thin as Cursor's: its fill and the edge of the design, with no tint of the mode. While the keyboard
+        // has the field, a ring of one point in the text's colour takes the edge's place, and fades in and out. It is an overlay of its own,
+        // so that it takes no room: nothing inside the card moves for the edge, the ring, nor the outline of a file dragged over it.
         let ringed = field::ring_shown(self.focus.is_focused(window), window.last_input_was_keyboard());
         if ringed != self.ring.0 {
             self.ring = (ringed, self.ring.1 + 1);
@@ -417,8 +417,8 @@ impl Render for ChatView {
             edit.keyed = in_words;
         }
         let epoch = self.ring.1;
-        let (hidden, ring) = composer_border_colors(self.active_mode_tone(cx), theme);
-        let (from, to) = if ringed { (hidden, ring) } else { (ring, hidden) };
+        let (rest, ring) = composer_border_colors(self.active_mode_tone(cx), theme);
+        let (from, to) = if ringed { (rest, ring) } else { (ring, rest) };
         let top_area = div()
             .w_full()
             .min_w_0()

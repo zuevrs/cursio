@@ -6,9 +6,8 @@
 use super::{PROSE, PROSE_LINE, READABLE, S4, STRIP, dim};
 use crate::chat::Item;
 use crate::design::{self, Tone};
-use crate::scale::px;
-use crate::theme::{Appearance, SELECTED_STEP, Theme, contrast, mix, over};
-use gpui_kit::{BoxShadow, Hsla, point};
+use crate::theme::{Appearance, HOVER_STEP, Theme, contrast, mix, over};
+use gpui_kit::Hsla;
 
 /// How many lines of his words the box shows while it is cut: three and a half, as Cursor's does. The half line, faded into the box,
 /// is what says that there is more.
@@ -85,37 +84,31 @@ pub(super) fn begins_last_turn(items: &[Item], ix: usize) -> bool {
 
 // ---- the tone of the box --------------------------------------------------------------------------------------------------------
 
-/// How plainly his box must stand out from the pane at the desktop that a window is mostly seen over, as the web counts contrast: a step
-/// of tone seen at a glance, and not found by looking for it. The lit step of 10 per cent towards the text that the box had was 1.28 to 1
-/// of the pane in a dark scheme and 1.03 to 1.08 in a light one, which is where his words were seen to merge with the ground: the pane of
-/// a light scheme is not its paper (the card lets a quarter of the desktop through, under the shadow of the card), it is darker, and a box
-/// that is darker still than the paper is no step from it (measured in the pictures of the app: Cursio Light, a box of e8e8e9 on a pane
-/// of ebeced, 1.02 to 1).
+/// How plainly his box must stand out from the pane by its tone alone, at the desktop that a window is mostly seen over, as the web counts
+/// contrast. The box is the Card tone of the design (`design::Tone::Card`, one `HOVER_STEP` towards the text: 1.14 to 1 of the pane in
+/// Cursio Dark, where the step of 10 per cent that it had was 1.28), and it has the edge (`edge`) to tell it as well, so a step that the eye
+/// finds is all that the tone has to be. In a light scheme the pane is not its paper (the card lets a quarter of the desktop through, under
+/// the shadow of the card), it is darker, and a box that was darker still than the paper was no step from it (measured in the pictures of the
+/// app: Cursio Light, a box of e8e8e9 on a pane of ebeced, 1.02 to 1): there the box is the paper itself.
 #[cfg(test)]
-const TOLD: f32 = 1.15;
+const TOLD: f32 = 1.10;
 
 /// How much more than at rest the box is lit while the pointer is on one that can be edited, and the buttons of its corner when they are
 /// pointed at: the step that `design` puts between one state and the next (`PRESSED_STEP` less `SELECTED_STEP`).
 const POINTED: f32 = 0.05;
-
-/// How strong the edge of the box is: 8 per cent of the text's colour, a hairline just inside the box, as calm as the faint line that
-/// Cursor's box has. The card of a pane lets the desktop through, so that the pane is lighter over a light desktop and darker over a dark
-/// one, and a box that is a step of tone from it over one desktop is none over another (a dark box on a middle grey desktop): the edge is
-/// the same over every desktop.
-const EDGE: f32 = 0.08;
 
 /// The scheme's paper, solid (the card lets the desktop through the pane, and the box lets none through).
 fn base_of(theme: &Theme) -> Hsla {
     Hsla { a: 1.0, ..design::fill(theme, Tone::Raised) }
 }
 
-/// How far towards the text the box is lit from the scheme's paper. In a dark scheme the paper is the pane's own colour, and the step
-/// that every card has (`SELECTED_STEP`) lifts the box out of it, as it did. In a light scheme the pane is the paper darkened, so the box
-/// is the paper itself, as light as the field under the chat: lit the other way, a step of the same size towards the text lay in the
-/// grey that the pane already was.
+/// How far towards the text the box is lit from the scheme's paper. In a dark scheme the paper is the pane's own colour, and the one step
+/// that every card has (`HOVER_STEP`, the Card tone of the design) lifts the box out of it. In a light scheme the pane is the paper
+/// darkened, so the box is the paper itself, as light as the field under the chat: lit the other way, a step of the same size towards the
+/// text lay in the grey that the pane already was.
 pub(super) fn step(theme: &Theme) -> f32 {
     match theme.appearance {
-        Appearance::Dark => SELECTED_STEP,
+        Appearance::Dark => HOVER_STEP,
         Appearance::Light => 0.0,
     }
 }
@@ -130,14 +123,13 @@ pub(super) fn pointed(theme: &Theme) -> Hsla {
     mix(base_of(theme), theme.text, step(theme) + POINTED)
 }
 
-/// The edge of the box: the colour of the text, a tenth of it or less, for a hairline just inside the box (`edge_shadow`).
+/// The edge of the box: the design's edge (`design::edge_on`) of the box's own fill, 7 per cent of the text in one solid colour, drawn as a
+/// point just inside the box that takes no room (`Surface::edged`). The card of a pane lets the desktop through, so that the pane is lighter over a light
+/// desktop and darker over a dark one, and a box that is a step of tone from it over one desktop is none over another (a dark box on a
+/// middle grey desktop): the edge is the same over every desktop. The box, the box that is edited, the card of the pinned prompt and the card
+/// of the files changed all have it, as one card.
 pub(super) fn edge(theme: &Theme) -> Hsla {
-    Hsla { a: EDGE, ..theme.text }
-}
-
-/// The edge as a shadow that lies inside the box, a point wide, and takes no room.
-pub(super) fn edge_shadow(theme: &Theme) -> Vec<BoxShadow> {
-    vec![BoxShadow { color: edge(theme), offset: point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(1.0), inset: true }]
+    design::edge_on(theme, ground(theme))
 }
 
 /// The colours that the fade of a cut box runs between: the box's own tone, clear and whole, so that it ends where the box goes on.
@@ -160,6 +152,7 @@ mod tests {
     use super::super::{COLUMN, S2};
     use super::*;
     use crate::chat::How;
+    use crate::theme::SELECTED_STEP;
 
     fn lines(count: usize) -> String {
         (1..=count).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n")
@@ -335,12 +328,14 @@ mod tests {
     }
 
     #[test]
-    fn a_scheme_whose_box_was_clear_already_keeps_the_box_it_had() {
-        for (name, theme) in looks().iter().filter(|(_, theme)| !theme.glass) {
-            let before = design::selected(theme, Tone::Raised);
-            if contrast(before, pane_over(theme, typical(theme), true)) >= TOLD {
-                assert_eq!(ground(theme), before, "{name}: nothing is changed where nothing was wrong");
+    fn the_box_of_a_dark_look_is_the_card_tone_and_the_box_of_a_light_look_is_the_paper_so_that_there_is_one_card() {
+        for (name, theme) in looks() {
+            match theme.appearance {
+                Appearance::Dark => assert_eq!(ground(&theme), design::fill(&theme, Tone::Card), "{name}: the Card tone of the design"),
+                Appearance::Light => assert_eq!(ground(&theme), base_of(&theme), "{name}: the paper itself, lighter than the pane"),
             }
+            assert_eq!(step(&theme) == 0.0, theme.appearance == Appearance::Light, "{name}: a dark look is lit one step, a light one is not");
+            assert_eq!(super::super::card_ground(theme), ground(&theme), "{name}: the card of the files changed has the box's own tone");
         }
     }
 
@@ -366,13 +361,13 @@ mod tests {
     const TOLD_EVERYWHERE: f32 = 1.10;
 
     #[test]
-    fn the_edge_is_a_calm_hairline_of_the_text_in_every_look() {
+    fn the_edge_is_the_design_edge_of_the_boxs_own_fill_in_every_look() {
         for (name, theme) in looks() {
             let edge = edge(&theme);
-            assert!(edge.a > 0.0 && edge.a <= 0.10, "{name}: calm, and no frame: {}", edge.a);
-            assert_eq!((edge.h, edge.s, edge.l), (theme.text.h, theme.text.s, theme.text.l), "{name}: the colour of the text, no accent");
-            let shadow = edge_shadow(&theme);
-            assert!(shadow.len() == 1 && shadow[0].inset && shadow[0].blur_radius == px(0.0), "{name}: one hairline inside the box, with no blur");
+            assert_eq!(edge.a, 1.0, "{name}: one solid colour, so that nothing of the pane shines through the line");
+            assert_eq!(edge, design::edge_on(&theme, ground(&theme)), "{name}: the line that every card, field and menu has");
+            let seen = contrast(edge, ground(&theme));
+            assert!((1.10..=1.30).contains(&seen), "{name}: the edge is {seen:.3} to 1 of the box: a line the eye finds, and no frame");
         }
     }
 

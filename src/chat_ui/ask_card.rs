@@ -62,20 +62,11 @@ pub(super) fn lit(theme: Theme, step: f32) -> gpui_kit::Hsla {
     mix(ground(theme), theme.text, step)
 }
 
-/// How far the card's edge is taken towards the text's colour, on a dark scheme and on a light one: a little more than the 6 per cent that
-/// a divider is (`design::line`), because this is the one line that tells the card from the pane under it where the card's own fill is
-/// hardly a step from the pane's.
-const EDGE_STEP: f32 = 0.08;
-const EDGE_STEP_LIGHT: f32 = 0.10;
-
-/// The hairline round the card: calm, and seen on the pane and on the card in every scheme. A dark card is lit over the pane, so its line is
-/// its own colour a step brighter, lighter than both; a light card is the lighter of the two, so its line is the pane's colour a step darker,
-/// darker than both.
+/// The line round the card: the edge of the design (`design::edge_on`), 7 per cent of the text mixed into the card's own fill, one solid
+/// colour. It is the one line that tells the card from the pane under it where the card's own fill is hardly a step from the pane's, and it is
+/// seen on both sides of it in every scheme (a test holds it to that).
 pub(super) fn edge(theme: Theme) -> gpui_kit::Hsla {
-    match theme.appearance {
-        Appearance::Light => mix(pane(theme), theme.text, EDGE_STEP_LIGHT),
-        _ => lit(theme, EDGE_STEP),
-    }
+    design::edge_on(&theme, ground(theme))
 }
 
 // ---- what the card is told ------------------------------------------------------------------
@@ -1785,17 +1776,19 @@ mod tests {
     }
 
     #[test]
-    fn the_edge_of_the_card_is_told_from_the_pane_and_from_the_card_and_is_a_hairline_in_every_scheme() {
+    fn the_edge_of_the_card_is_the_edge_of_the_design_on_its_own_ground_and_is_seen_against_the_pane_as_well_in_every_scheme() {
         let mut wrong: Vec<String> = Vec::new();
         for scheme in crate::theme::schemes::all() {
             let theme = Theme::from_scheme(scheme);
             let (card, pane, edge) = (ground(theme), pane(theme), edge(theme));
+            assert_eq!(edge, design::edge_on(&theme, card), "{}: the card has the one edge that every card has", scheme.id);
             let (on_card, on_pane) = (crate::theme::contrast(edge, card), crate::theme::contrast(edge, pane));
-            // It is seen against both of what it stands between, and it is no louder than the line that dividers are (a hairline, not a frame).
-            if !(1.04..=1.5).contains(&on_card) {
+            // It is a line that the eye finds on the card and no frame (the band of the edge in `design`), and it is told from the pane too:
+            // the card is one step from its sheet, so the line reads there as much as that step does, a little less on a paper scheme.
+            if !(1.10..=1.30).contains(&on_card) {
                 wrong.push(format!("{}: edge on card {on_card:.2}", scheme.id));
             }
-            if on_pane < 1.12 {
+            if on_pane < 1.04 {
                 wrong.push(format!("{}: edge on pane {on_pane:.2}", scheme.id));
             }
         }
