@@ -594,6 +594,9 @@ impl Workspace {
     pub(super) fn drop_pane(&mut self, id: PaneId, cx: &gpui_kit::App) {
         forget_pane_hud(id);
         if let Some(pane) = self.panes.remove(&id) {
+            if let Some(chat) = &pane.chat {
+                chat.read(cx).draft_save_now(cx);
+            }
             pane.terminal.read(cx).close();
         }
     }

@@ -1000,6 +1000,10 @@ impl ChatView {
                 this.handoff_refresh(cx);
                 cx.notify();
             }),
+            cx.on_app_quit(|this, cx| {
+                this.draft_save_now(cx);
+                async {}
+            }),
         ];
         // The seconds that it has been at work are counted on the screen.
         cx.spawn(async move |this, cx| {
@@ -1302,35 +1306,56 @@ impl ChatView {
         }));
     }
 
-    pub(crate) fn draft_save_now(&mut self, cx: &App) {
+    pub(crate) fn draft_save_now(&self, cx: &App) {
         let mut keys = self.current_draft_keys(cx);
         for old in &self.draft_keys {
             if !keys.contains(old) {
                 keys.push(old.clone());
             }
         }
-        self.draft_keys = keys.clone();
         let text = self.composer.read(cx).value().to_string();
-        let _ = crate::scrollsave::write_draft_in(&crate::config::data_dir(), &keys, &text);
+        let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+        let draft = crate::scrollsave::ChatDraft {
+            text,
+            files,
+            edits: Vec::new(),
+            open_edit: None,
+        };
+        let _ = crate::scrollsave::write_chat_draft_in(&crate::config::data_dir(), &keys, &draft);
     }
 
     fn draft_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.draft_edited || !self.empty {
+        if self.draft_edited || !self.empty || !self.files.is_empty() {
             return;
         }
         let keys = self.current_draft_keys(cx);
-        if keys == self.draft_keys {
+        if !keys.is_empty() && keys.iter().all(|k| self.draft_keys.contains(k)) {
             return;
         }
-        self.draft_keys = keys.clone();
-        let Some(saved) = crate::scrollsave::read_draft_in(&crate::config::data_dir(), &keys) else {
+        for key in &keys {
+            if !self.draft_keys.contains(key) {
+                self.draft_keys.push(key.clone());
+            }
+        }
+        let Some(saved) = crate::scrollsave::read_chat_draft_in(&crate::config::data_dir(), &keys) else {
             return;
         };
-        self.composer.update(cx, |input, cx| {
-            input.set_value(saved.clone(), window, cx);
-            input.set_cursor_position(end_of(&saved), window, cx);
-        });
-        self.empty = saved.trim().is_empty();
+        if !saved.text.trim().is_empty() {
+            self.composer.update(cx, |input, cx| {
+                input.set_value(saved.text.clone(), window, cx);
+                input.set_cursor_position(end_of(&saved.text), window, cx);
+            });
+            self.empty = false;
+        }
+        for path_str in saved.files {
+            if self.files.len() >= MOST_FILES || self.files.iter().any(|file| file.path == path_str) {
+                continue;
+            }
+            let path = Path::new(&path_str);
+            let size = std::fs::metadata(path).map_or(0, |meta| meta.len());
+            let lines = count_lines(path, size);
+            self.files.push(Attached { path: path_str, size, lines, pill: None });
+        }
     }
 
     /// What the list is told when the conversation changes: rows that came, and rows that are not as they
@@ -1694,14 +1719,9 @@ impl ChatView {
     fn clear_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.recall.at = None;
         self.draft_task = None;
-        let mut keys = self.current_draft_keys(cx);
-        for old in &self.draft_keys {
-            if !keys.contains(old) {
-                keys.push(old.clone());
-            }
-        }
-        crate::scrollsave::clear_draft_in(&crate::config::data_dir(), &keys);
         self.composer.update(cx, |input, cx| input.set_value("", window, cx));
+        self.empty = true;
+        self.draft_save_now(cx);
         self.draft_edited = false;
     }
 
@@ -2978,6 +2998,8 @@ impl ChatView {
         }
         let lines = lines_in(&bytes);
         self.files.push(Attached { path: text, size: bytes.len() as u64, lines, pill: Some(context::Pill { kind: snapshot.kind, label: snapshot.label }) });
+        self.draft_edited = true;
+        self.draft_save_now(cx);
     }
 
     /// The arrows choose among the offers, and go round at the ends.
@@ -3187,8 +3209,10 @@ impl ChatView {
             }
             if self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == text) {
                 self.files.push(Attached { path: text.to_string(), size: meta.len(), lines: count_lines(path, meta.len()), pill: None });
+                self.draft_edited = true;
             }
         }
+        self.draft_save_now(cx);
         cx.notify();
     }
 
@@ -3196,6 +3220,8 @@ impl ChatView {
     fn detach(&mut self, at: usize, cx: &mut Context<Self>) {
         if at < self.files.len() {
             self.files.remove(at);
+            self.draft_edited = true;
+            self.draft_save_now(cx);
             cx.notify();
         }
     }
@@ -3290,6 +3316,8 @@ impl ChatView {
         if self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == resolved) {
             let lines = count_lines(Path::new(&resolved), size);
             self.files.push(Attached { path: resolved, size, lines, pill: None });
+            self.draft_edited = true;
+            self.draft_save_now(cx);
         }
         cx.notify();
     }

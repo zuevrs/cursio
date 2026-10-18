@@ -3398,6 +3398,109 @@ fn a_restart_with_the_old_pane_id_restores_the_old_draft(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
+fn draft_and_attached_files_survive_a_switch(cx: &mut TestAppContext) {
+    let first = a_file("first_switch.rs");
+    let second = a_file("second_switch.txt");
+    let (_guard, handle, terminal1, view1) = chat_window(
+        cx,
+        true,
+        vec![Event::Hello {
+            who: "Claude".into(),
+            cwd: "/w-switch".into(),
+            ready: true,
+            session: Some("s-switch-1".into()),
+        }],
+    );
+    cx.update_window(handle, |_, window, cx| {
+        view1.update(cx, |view, cx| {
+            view.attach(&[first.clone(), second.clone()], cx);
+            view.type_text("review these two attached files", window, cx);
+            assert_eq!(view.draft(cx), "review these two attached files");
+            assert_eq!(view.attached(), [first.to_str().unwrap(), second.to_str().unwrap()]);
+        });
+        // As `Workspace::drop_pane` does when switching Thread -> Terminal: flush draft, then close the old pane.
+        view1.read(cx).draft_save_now(cx);
+        terminal1.read(cx).close();
+    })
+    .unwrap();
+
+    // Switching back Terminal -> Thread spawns a new pane (id 24) resuming the same session.
+    let session = Session::connect(false).expect("a server inside the test");
+    session.close();
+    let theme = Theme::new(Appearance::Dark);
+    let view2 = cx
+        .update_window(handle, |_, window, cx| {
+            let terminal2 = cx.new(|cx| {
+                let mut t = Terminal::spawn(&session, 24, Some(PathBuf::from("/w-switch")), None, 100, theme.term, cx);
+                t.resumes("s-switch-1".into());
+                t.hears(
+                    &[
+                        Event::Reset,
+                        Event::Hello {
+                            who: "Claude".into(),
+                            cwd: "/w-switch".into(),
+                            ready: true,
+                            session: Some("s-switch-1".into()),
+                        },
+                        Event::Resumed { loaded: true, told: 0 },
+                    ],
+                    cx,
+                );
+                t
+            });
+            cx.new(|cx| ChatView::new(terminal2, theme, "Menlo".into(), true, window, cx))
+        })
+        .unwrap();
+    cx.update(|cx| {
+        assert_eq!(view2.read(cx).draft(cx), "review these two attached files");
+        assert_eq!(
+            view2.read(cx).attached(),
+            [first.to_str().unwrap(), second.to_str().unwrap()],
+            "attached files survive the Thread -> Terminal -> Thread switch"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn a_close_within_300ms_of_the_last_key_keeps_the_last_key(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal1, view1) = chat_window(
+        cx,
+        true,
+        vec![Event::Hello {
+            who: "Claude".into(),
+            cwd: "/w-fast-close".into(),
+            ready: true,
+            session: Some("s-fast-close".into()),
+        }],
+    );
+    cx.update_window(handle, |_, window, cx| {
+        view1.update(cx, |view, cx| {
+            view.type_text("almost done", window, cx);
+            // Type one more character through the input without waiting for the 300 ms debounce timer.
+            view.composer.update(cx, |input, cx| {
+                input.set_cursor_position(end_of("almost done"), window, cx);
+                input.insert("!", window, cx);
+            });
+            assert!(view.draft_task.is_some(), "the 300 ms debounce timer is still pending");
+        });
+        // Flush on pane close / quit before 300 ms elapses.
+        view1.read(cx).draft_save_now(cx);
+        terminal1.read(cx).close();
+    })
+    .unwrap();
+
+    let theme = Theme::new(Appearance::Dark);
+    let view2 = cx
+        .update_window(handle, |_, window, cx| {
+            cx.new(|cx| ChatView::new(terminal1.clone(), theme, "Menlo".into(), true, window, cx))
+        })
+        .unwrap();
+    cx.update(|cx| {
+        assert_eq!(view2.read(cx).draft(cx), "almost done!", "the last key before close is kept");
+    });
+}
+
+#[gpui_kit::test]
 fn header_bar_has_no_pins_chip_even_when_a_pins_file_for_the_session_exists(cx: &mut TestAppContext) {
     let pins_dir = crate::config::data_dir().join("pins");
     std::fs::create_dir_all(&pins_dir).unwrap();
