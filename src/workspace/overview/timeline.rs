@@ -522,21 +522,18 @@ impl Workspace {
                 )
                 // The words are only said where there is room for some of them: a veil of a few minutes is a shade.
                 .when(edge >= VEIL_WORDS_FROM, |veil| {
+                    // The words are in a box of a width of its own, which is what makes a line of them wrap.
                     veil.child(
                         div()
                             .absolute()
                             .top_0()
-                            .left_0()
-                            .w(px(edge - soft))
+                            .left(px(VEIL_PAD))
+                            .w(px(edge - soft - 2.0 * VEIL_PAD))
                             .h(px(LANE_H))
-                            .px(px(VEIL_PAD))
                             .flex()
                             .items_center()
                             .overflow_hidden()
-                            .text_size(px(11.0))
-                            .line_height(px(13.0))
-                            .text_color(theme.text_faint)
-                            .child("older runs are not kept"),
+                            .child(div().w_full().text_size(px(11.0)).line_height(px(13.0)).text_color(theme.text_faint).child("older runs are not kept")),
                     )
                 })
         });
