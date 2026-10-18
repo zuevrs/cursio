@@ -1251,7 +1251,7 @@ impl SettingsView {
         if let Some(listing) = &self.computers.listing {
             out.push_str(&format!("  far listing: {} {:?}: {} items\n", listing.machine, listing.folder, listing.items.len()));
         }
-        out.push_str(&self.describe_meter_line(THIS_MAC_KEY, "This Mac"));
+        out.push_str(&self.describe_meter_line(THIS_MAC_KEY, &controls::Host::ThisMac.in_a_list()));
         for machine in &self.config.machines {
             let name = machine.name.trim();
             out.push_str(&self.describe_meter_line(name, name));
@@ -1421,7 +1421,7 @@ impl SettingsView {
                                     .text_size(px(13.5))
                                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(theme.text)
-                                    .child("This Mac"),
+                                    .child(SharedString::from(controls::Host::ThisMac.in_a_list())),
                             )
                             .child(
                                 div()
@@ -1432,7 +1432,7 @@ impl SettingsView {
                     )
                     .child(Self::status_badge("Ready", theme.ok)),
             )
-            .child(self.meter_line(THIS_MAC_KEY, "This Mac"))
+            .child(self.meter_line(THIS_MAC_KEY, &controls::Host::ThisMac.in_a_list()))
     }
 
     pub(super) fn computers_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
@@ -1801,7 +1801,7 @@ impl SettingsView {
                             .pt(px(4.0))
                             .text_size(px(11.5))
                             .text_color(theme.text_faint)
-                            .child(SharedString::from(format!("Not found on {name}: {}", absent.join(", ")))),
+                            .child(SharedString::from(format!("Not found on {}: {}", controls::Host::Computer(name).in_a_sentence(), absent.join(", ")))),
                     );
                 }
             }
