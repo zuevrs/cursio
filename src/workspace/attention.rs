@@ -399,6 +399,7 @@ impl Workspace {
 
     /// A tab of one or more panes that was started from outside (`cursio tab new`, MCP `tab_open`)
     /// is built with its preset layout and added as one tab behind the one in front; `focus` is that it asked to be brought forward.
+    #[allow(clippy::too_many_arguments)]
     fn adopt_tab(
         &mut self,
         name: Option<String>,
