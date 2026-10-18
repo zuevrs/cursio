@@ -62,6 +62,9 @@ pub(super) struct LibraryPage {
     /// The thing whose Remove was pressed once: a second press removes it.
     sure: Option<(store::Kind, String)>,
     task: Option<gpui_kit::Task<()>>,
+    /// The block of the page that a button asked to see (the form, after the Add of a card): the page lays it out under the top
+    /// of the window once, and the next frame leaves it where it is.
+    bring: std::cell::Cell<Option<&'static str>>,
 }
 
 #[derive(Default)]
@@ -128,15 +131,45 @@ fn hints(kind: store::Kind) -> [&'static str; 3] {
     }
 }
 
-/// What an empty list of the Library says: that it is empty, what to do about it (the form that adds one is a block of the same page,
-/// below the lists, and the import is the block under that), and the picture of its kind.
-fn library_empty_words(kind: store::Kind) -> (&'static str, &'static str, &'static str) {
+/// What a card of the page says of its kind: the picture on its tile, its name, one line of what it is, and, where there is none of
+/// it yet, a line of how to begin with a plain example of what the form takes. The examples are real: each is what the form of its
+/// kind makes something of (a test asks `form_args`), and the server is a program that any Mac with `npx` can run.
+struct Kindly {
+    icon: &'static str,
+    title: &'static str,
+    about: &'static str,
+    start: &'static str,
+    example: &'static str,
+}
+
+fn kindly(kind: store::Kind) -> Kindly {
     match kind {
-        store::Kind::Prompt => ("No prompts yet", "Add one below, then insert it with Insert Prompt", assets::PROMPT),
-        store::Kind::Skill => ("No skills yet", "Add one below, or take in what your agents have", assets::FILE_TEXT),
-        store::Kind::Server => ("No servers yet", "Add one below, or take in what your agents have", assets::SERVER),
+        store::Kind::Prompt => Kindly {
+            icon: assets::PROMPT,
+            title: "Prompts",
+            about: "Text you use again, with blanks to fill in",
+            start: "None yet. Try one called explain:",
+            example: "Explain what {{file}} does in five lines.",
+        },
+        store::Kind::Skill => Kindly {
+            icon: assets::ZAP,
+            title: "Skills",
+            about: "A folder with a SKILL.md that agents can use",
+            start: "None yet. Add a folder, such as",
+            example: "~/skills/review",
+        },
+        store::Kind::Server => Kindly {
+            icon: assets::SERVER,
+            title: "MCP servers",
+            about: "Programs and addresses that agents use as tools",
+            start: "None yet. Add a program or an address, such as",
+            example: "npx -y @modelcontextprotocol/server-memory",
+        },
     }
 }
+
+/// The block of the page that holds the form: what an Add of a card brings into view, and what a search lists it as.
+const FORM: &str = "Add to the library";
 
 fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Entity<Field> {
     cx.new(|cx| Field::new(hint, theme, 13.0, window, cx))
@@ -222,6 +255,7 @@ impl LibraryPage {
             preview: None,
             sure: None,
             task: None,
+            bring: std::cell::Cell::new(None),
         }
     }
 
@@ -309,6 +343,26 @@ impl SettingsView {
             }
         }
         cx.notify();
+    }
+
+    /// The Add of a card: the form takes the kind of the card, the keyboard goes to its name, and the page shows the form.
+    fn library_start(&mut self, kind: store::Kind, window: &mut Window, cx: &mut Context<Self>) {
+        self.library_form_kind(kind, window, cx);
+        let focus = self.library.name.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        self.library.bring.set(Some(FORM));
+        cx.notify();
+    }
+
+    /// Whether `title` is the block that a button asked to see; it is then to be at the top of the page (`at` is where it is laid
+    /// out) and is asked for no more.
+    pub(super) fn library_bring(&self, title: &'static str, at: usize) -> bool {
+        if self.page != Page::Library || self.library.bring.get() != Some(title) {
+            return false;
+        }
+        self.library.bring.set(None);
+        self.flash_at.set(Some(at));
+        true
     }
 
     /// What the form makes is added to the library, at once: it is Cursio's own folder, and no agent's file.
@@ -452,12 +506,14 @@ impl SettingsView {
     }
 
     /// What the page says, for tests: the lists with how each agent stands, and the change being looked at.
-    pub(super) fn library_describe(&self) -> String {
+    pub(super) fn library_describe(&self, cx: &App) -> String {
         if self.page != Page::Library {
             return String::new();
         }
         let chips = |chips: &[(Who, Has)]| chips.iter().map(|(agent, has)| format!("{} {}", agent.word(), has.word())).collect::<Vec<_>>().join(", ");
         let mut out = format!("  library form: {}\n", self.library.form.word());
+        let [name, first, second] = self.library.fields().map(|field| field.read(cx).text().to_string());
+        out.push_str(&format!("  library fields: name {name:?}, first {first:?}, second {second:?}\n"));
         for row in &self.library.prompts {
             out.push_str(&format!("  library prompt {}\n", row.name));
         }
@@ -500,31 +556,21 @@ impl SettingsView {
         for problem in &self.library.problems {
             items.push(Item::Trouble(SharedString::from(problem.clone())));
         }
-        items.push(Item::Heading("Prompts"));
+        items.push(Item::About("Kept here once. No agent\u{2019}s files change until you give it one; taking one back removes only its entry"));
+        for (kind, words) in [
+            (store::Kind::Prompt, "library prompts insert palette variables text snippets reuse"),
+            (store::Kind::Skill, "library skills skill md folder link install agents claude codex cursor omp pi"),
+            (store::Kind::Server, "library mcp servers tools install agents claude codex cursor gemini opencode omp pi token secret"),
+        ] {
+            items.push(Item::Card { label: kindly(kind).title, words, body: self.library_kind_card(kind, cx).into_any_element() });
+        }
         items.push(Item::Block {
-            label: "Prompts",
-            words: "library prompts insert palette variables text snippets reuse",
-            body: self.library_prompts(cx).into_any_element(),
-        });
-        items.push(Item::Heading("Skills"));
-        items.push(Item::Block {
-            label: "Skills",
-            words: "library skills skill md folder link install agents claude codex cursor omp pi",
-            body: self.library_skills_block(cx).into_any_element(),
-        });
-        items.push(Item::Heading("MCP servers"));
-        items.push(Item::Block {
-            label: "MCP servers",
-            words: "library mcp servers tools install agents claude codex cursor gemini opencode omp pi token secret",
-            body: self.library_servers_block(cx).into_any_element(),
-        });
-        items.push(Item::Heading("Add to the library"));
-        items.push(Item::Block {
-            label: "Add to the library",
+            label: FORM,
             words: "library add new form prompt skill server mcp folder command address",
             body: self.library_form(window, cx).into_any_element(),
         });
         items.push(Item::Heading("Take in what agents have"));
+        items.push(Item::About("Nothing in their folders changes"));
         items.push(Item::Block {
             label: "Import",
             words: "library import take in agents already have read copy",
@@ -546,7 +592,7 @@ impl SettingsView {
                     .gap(px(4.0))
                     .child(
                         div()
-                            .text_size(px(13.5))
+                            .text_size(px(controls::SETTING_TITLE))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
                             .text_color(theme.text)
                             .child(SharedString::from(title.to_string())),
@@ -597,23 +643,111 @@ impl SettingsView {
             .collect()
     }
 
-    /// A list of the Library: its rows in a card, or, when it has none, the card with what the empty list is for and where the
-    /// form that fills it is (`library_empty_words`; the form is a block of this page, so there is no button of its own here).
-    fn library_list(&self, kind: store::Kind, rows: Vec<Div>) -> Div {
-        if !rows.is_empty() {
-            return self.list_card(rows);
-        }
-        let (title, hint, icon) = library_empty_words(kind);
-        let block = controls::state_block(controls::Phase::Empty, controls::Room::Panel, title, &self.theme)
-            .icon(icon)
-            .hint(hint)
-            .named(format!("state-library-{}", kind.word()));
-        self.list_card(vec![div().child(block)])
+    /// One kind of what the library keeps, as a card of the page: a tile with its picture, its name, one line of what it is and an Add
+    /// that opens the form of its kind; under that a note where there is one, and what there is of it, or the way to begin.
+    fn library_kind_card(&self, kind: store::Kind, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let said = kindly(kind);
+        let word = kind.word();
+        let (rows, note) = match kind {
+            store::Kind::Prompt => (self.library_prompt_rows(cx), None),
+            store::Kind::Skill => (self.library_skill_rows(cx), self.library_skills_note()),
+            store::Kind::Server => (self.library_server_rows(cx), self.library_servers_note()),
+        };
+        let tile = named(
+            div()
+                .flex_none()
+                .size(px(controls::CONTROL))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(controls::RADIUS))
+                .selected_tone(&theme, Tone::Card)
+                .child(glyph(said.icon, controls::ICON, theme.text_dim)),
+            move || format!("library-tile-{word}"),
+        );
+        let title = named(
+            div()
+                .text_size(px(controls::SECTION_TITLE))
+                .line_height(px(controls::SECTION_LINE))
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .text_color(theme.text)
+                .child(said.title),
+            move || format!("library-title-{word}"),
+        );
+        let about = named(
+            div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(said.about),
+            move || format!("library-about-{word}"),
+        );
+        let add = named(
+            widgets::button(SharedString::from(format!("library-add-{word}")), "Add", Kind::Secondary, theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.library_start(kind, window, cx))),
+            move || format!("library-add-{word}"),
+        );
+        let head = div()
+            .w_full()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
+            .px(px(controls::MD))
+            .py(px(controls::SM))
+            .child(tile)
+            .child(div().flex_1().min_w_0().flex().flex_col().child(title).child(about))
+            .child(add);
+        let body = if rows.is_empty() {
+            self.library_start_words(kind).into_any_element()
+        } else {
+            div().w_full().flex_none().flex().flex_col().children(rows).into_any_element()
+        };
+        named(
+            controls::settings_card(&theme).child(head).children(note.map(|note| self.library_note(note))).child(body),
+            move || format!("library-card-{word}"),
+        )
     }
 
-    fn library_prompts(&self, cx: &mut Context<Self>) -> Div {
-        let rows: Vec<Div> = self
-            .library
+    /// A line of the card that is about all of it: which agents it does not reach.
+    fn library_note(&self, note: String) -> Div {
+        div()
+            .w_full()
+            .flex_none()
+            .px(px(controls::MD))
+            .pb(px(controls::SM))
+            .text_size(px(12.0))
+            .line_height(px(17.0))
+            .text_color(self.theme.text_dim)
+            .child(SharedString::from(note))
+    }
+
+    /// What an empty card says: that there is nothing, and a real example of what to add.
+    fn library_start_words(&self, kind: store::Kind) -> Div {
+        let theme = self.theme;
+        let said = kindly(kind);
+        let word = kind.word();
+        let mono = SharedString::from(self.config.font.family.clone());
+        div()
+            .w_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(controls::XS))
+            .px(px(controls::MD))
+            .pb(px(controls::MD))
+            .child(
+                named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(said.start), move || {
+                    format!("library-start-{word}")
+                }),
+            )
+            .child(
+                named(
+                    div().text_size(px(12.0)).line_height(px(17.0)).font_family(mono).text_color(theme.text_dim).child(said.example),
+                    move || format!("library-example-{word}"),
+                ),
+            )
+    }
+
+    fn library_prompt_rows(&self, cx: &mut Context<Self>) -> Vec<Div> {
+        self.library
             .prompts
             .iter()
             .map(|row| {
@@ -624,81 +758,42 @@ impl SettingsView {
                 };
                 self.library_row(&row.name, about, Vec::new(), self.library_remove_button(store::Kind::Prompt, &row.name, cx))
             })
-            .collect();
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(self.lead(
-                "Text you use again",
-            ))
-            .child(self.library_list(store::Kind::Prompt, rows))
+            .collect()
     }
 
-    fn library_skills_block(&self, cx: &mut Context<Self>) -> Div {
-        let rows: Vec<Div> = self
-            .library
+    fn library_skill_rows(&self, cx: &mut Context<Self>) -> Vec<Div> {
+        self.library
             .skills
             .iter()
             .map(|row| {
                 let chips = self.library_chips(store::Kind::Skill, &row.name, &row.chips, cx);
                 self.library_row(&row.name, row.about.clone(), chips, self.library_remove_button(store::Kind::Skill, &row.name, cx))
             })
-            .collect();
-        let not_for: Vec<String> = Who::ALL
-            .into_iter()
-            .filter_map(|agent| agent.no_skills_because().map(|_| agent.title().to_string()))
-            .collect();
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(self.lead(
-                "A folder with a SKILL.md; an agent’s own skills are never touched",
-            ))
-            .child(
-                div()
-                    .flex_none()
-                    .px(px(controls::MD))
-                    .text_size(px(12.0))
-                    .line_height(px(17.0))
-                    .text_color(self.theme.text_dim)
-                    .child(SharedString::from(format!("Not for {}", not_for.join(" or ")))),
-            )
-            .child(self.library_list(store::Kind::Skill, rows))
+            .collect()
     }
 
-    fn library_servers_block(&self, cx: &mut Context<Self>) -> Div {
-        let rows: Vec<Div> = self
-            .library
+    fn library_server_rows(&self, cx: &mut Context<Self>) -> Vec<Div> {
+        self.library
             .servers
             .iter()
             .map(|row| {
                 let chips = self.library_chips(store::Kind::Server, &row.name, &row.chips, cx);
                 self.library_row(&row.name, row.about.clone(), chips, self.library_remove_button(store::Kind::Server, &row.name, cx))
             })
-            .collect();
+            .collect()
+    }
+
+    /// The agents that cannot be given a skill, and why that is no fault of the page.
+    fn library_skills_note(&self) -> Option<String> {
+        let not_for: Vec<String> =
+            Who::ALL.into_iter().filter_map(|agent| agent.no_skills_because().map(|_| agent.title().to_string())).collect();
+        (!not_for.is_empty()).then(|| format!("Not for {}", not_for.join(" or ")))
+    }
+
+    /// The agents that have no folder on this Mac, which a server cannot be given to.
+    fn library_servers_note(&self) -> Option<String> {
         let absent: Vec<&str> = Who::ALL.into_iter().filter(|agent| !self.library.here.contains(agent)).map(Who::title).collect();
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(self.lead(
-                "Programs and addresses agents use as tools; taking one back removes only its entry",
-            ))
-            .when(!absent.is_empty(), |column| {
-                column.child(
-                    div()
-                        .px(px(controls::MD))
-                        .text_size(px(12.0))
-                        .text_color(self.theme.text_dim)
-                        .child(SharedString::from(format!("Not found on {}: {}", controls::Host::ThisMac.in_a_sentence(), absent.join(", ")))),
-                )
-            })
-            .child(self.library_list(store::Kind::Server, rows))
+        (!absent.is_empty()).then(|| format!("Not found on {}: {}", controls::Host::ThisMac.in_a_sentence(), absent.join(", ")))
     }
 
     /// The card that says what a change would do, or what was done.
@@ -712,13 +807,14 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::SM))
             .p(px(controls::MD))
-            .rounded(px(controls::RADIUS_CARD))
-            .tone(&theme, Tone::Sunken)
+            .rounded(px(controls::RADIUS_SHEET))
+            .tone(&theme, Tone::Card)
+            .edge(&theme, Tone::Card)
             .child(div().text_size(px(13.0)).line_height(px(18.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(SharedString::from(caption.to_string())))
             .when(!title.is_empty(), |card| {
                 card.child(
                     div()
-                        .text_size(px(13.5))
+                        .text_size(px(controls::SETTING_TITLE))
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                         .text_color(theme.text)
                         .child(SharedString::from(title.to_string())),
@@ -781,10 +877,17 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(self.lead(
-                "No agent’s files change until you give it one",
-            ))
-            .child(div().flex().flex_wrap().items_center().gap(px(6.0)).children(chips))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(6.0))
+                    .child(controls::settings_section_header("New", "", &theme).w_auto().flex_1())
+                    .child(div().flex().items_center().gap(px(6.0)).children(chips)),
+            )
             .child(div().flex().items_center().gap(px(8.0)).child(name).child(first))
             .child(div().flex().items_center().gap(px(8.0)).child(second).child(named(
                 widgets::button("library-add", "Add", if ready { Kind::Primary } else { Kind::Secondary }, theme)
@@ -797,17 +900,12 @@ impl SettingsView {
         div()
             .flex_none()
             .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(self.lead(
-                "Nothing in their folders changes",
-            ))
-            .child(div().flex().child(named(
+            .child(named(
                 widgets::button("library-import", "Look at what agents have", Kind::Secondary, self.theme).on_click(cx.listener(
                     |this, _: &ClickEvent, _, cx| this.library_ask("Take in what the agents have".to_string(), vec!["import".to_string()], cx),
                 )),
                 || "library-import".to_string(),
-            )))
+            ))
     }
 }
 
@@ -817,23 +915,6 @@ mod tests {
 
     fn words(args: Result<Vec<String>, String>) -> Vec<String> {
         args.unwrap_or_else(|why| vec![format!("refused: {why}")])
-    }
-
-    #[test]
-    fn an_empty_list_of_the_library_says_what_to_do_and_where_the_form_that_does_it_is() {
-        let kinds = [store::Kind::Prompt, store::Kind::Skill, store::Kind::Server];
-        let words: Vec<_> = kinds.iter().map(|kind| library_empty_words(*kind)).collect();
-        assert_eq!(
-            words.iter().map(|(title, hint, _)| (*title, *hint)).collect::<Vec<_>>(),
-            [
-                ("No prompts yet", "Add one below, then insert it with Insert Prompt"),
-                ("No skills yet", "Add one below, or take in what your agents have"),
-                ("No servers yet", "Add one below, or take in what your agents have"),
-            ]
-        );
-        // Each kind has a picture of its own, and none of the lines ends in a full stop (they are lines, not sentences of a text).
-        assert!(words[0].2 != words[1].2 && words[1].2 != words[2].2 && words[0].2 != words[2].2);
-        assert!(words.iter().all(|(title, hint, _)| !title.ends_with('.') && !hint.ends_with('.')));
     }
 
     #[test]
@@ -856,6 +937,48 @@ mod tests {
         );
         assert_eq!(words(form_args(store::Kind::Skill, "review", "/skills/review", "ignored")), ["add", "skill", "review", "--from", "/skills/review"]);
         assert_eq!(words(form_args(store::Kind::Skill, "review", "", "Review it.")), ["add", "skill", "review", "--text", "Review it."]);
+    }
+
+    #[test]
+    fn the_examples_in_the_empty_cards_are_what_their_forms_take() {
+        // A prompt: the card says the name to try, and the example is its text, with one blank that the library knows to ask for.
+        let prompt = kindly(store::Kind::Prompt);
+        assert!(prompt.start.contains("explain"), "the card names the prompt it shows");
+        assert_eq!(store::placeholders(prompt.example), ["file"]);
+        assert_eq!(
+            words(form_args(store::Kind::Prompt, "explain", prompt.example, "")),
+            ["add", "prompt", "explain", "--text", "Explain what {{file}} does in five lines."]
+        );
+        // A skill: a folder, as the form takes it first, with the home as it is written.
+        let skill = kindly(store::Kind::Skill);
+        let args = words(form_args(store::Kind::Skill, "review", skill.example, ""));
+        assert_eq!(args[..4], ["add", "skill", "review", "--from"]);
+        assert!(args[4].ends_with("skills/review"), "{args:?}");
+        assert_eq!(args[4].starts_with('~'), crate::procinfo::home().is_none(), "the home is written out where there is one: {args:?}");
+        // A server: a program and its words, the way the form splits them, and a program that needs nothing else to start.
+        let server = kindly(store::Kind::Server);
+        assert_eq!(
+            words(form_args(store::Kind::Server, "memory", server.example, "")),
+            ["add", "server", "memory", "--", "npx", "-y", "@modelcontextprotocol/server-memory"]
+        );
+    }
+
+    #[test]
+    fn each_kind_says_what_it_is_in_one_short_line_and_has_a_picture_of_its_own() {
+        let kinds = [store::Kind::Prompt, store::Kind::Skill, store::Kind::Server];
+        let said: Vec<Kindly> = kinds.into_iter().map(kindly).collect();
+        for one in &said {
+            assert!(!one.about.contains('\n') && one.about.chars().count() <= 56, "{} says too much: {}", one.title, one.about);
+            assert!(one.start.starts_with("None yet."), "{}", one.start);
+            assert!(!one.example.is_empty() && !one.title.is_empty());
+        }
+        let mut icons: Vec<&str> = said.iter().map(|one| one.icon).collect();
+        icons.sort_unstable();
+        icons.dedup();
+        assert_eq!(icons.len(), 3, "each card has a tile of its own");
+        // What a search lists a card as is its name, and the form is what an Add brings into view.
+        assert_eq!(said.iter().map(|one| one.title).collect::<Vec<_>>(), ["Prompts", "Skills", "MCP servers"]);
+        assert_eq!(FORM, "Add to the library");
     }
 
     #[test]

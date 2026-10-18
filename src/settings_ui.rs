@@ -174,7 +174,7 @@ fn fallback_names(font: &config::FontConfig) -> Vec<String> {
 /// installed (a few that programmers use), at most four, and the one that is
 /// set whatever it is, so that what is in use can be seen and kept.
 fn fonts_to_choose(set: &str, installed: &[String]) -> Vec<(SharedString, String)> {
-    // SF Mono is first: it is the family of the system's own Terminal, and it is only offered where the Mac has it (`has`).
+    // SF Mono is first: it is the family of the system's own Terminal, and, as every one of these, it is only offered where the Mac has it.
     const KNOWN: [&str; 10] = [
         "SF Mono",
         "Menlo",
@@ -296,6 +296,9 @@ enum Item {
     /// A row that points to a setting on another page, in the place the setting was (`SettingsView::pointer`). It is laid out as a row
     /// and not looked through by a search: the setting is found where it is.
     Pointer(Row),
+    /// A block that is a card itself (the three of the Library): it stands as a group of rows does, 16 from the card over it, and
+    /// is not wrapped in a second box. `label` is what a search lists it as.
+    Card { label: &'static str, words: &'static str, body: AnyElement },
 }
 
 /// What a press does that is not the press on a control itself: the row of a switch hears the press on its words as a press on the switch.
@@ -354,7 +357,7 @@ fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'sta
             Item::Row(row) => {
                 into.push((row.title, row.detail.as_ref().map(|(detail, _)| detail.to_string()).unwrap_or_default(), row.words, group))
             }
-            Item::Block { label, words, .. } => into.push((*label, String::new(), *words, group)),
+            Item::Block { label, words, .. } | Item::Card { label, words, .. } => into.push((*label, String::new(), *words, group)),
             Item::Advanced(inner) => searchable(&inner.items, Some(inner.id), into),
             Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break | Item::Pointer(_) => {}
         }
@@ -1076,7 +1079,7 @@ impl SettingsView {
             + &self.describe_font()
             + &self.describe_quick_entry()
             + &self.describe_computers()
-            + &self.library_describe()
+            + &self.library_describe(cx)
             + &self.plugins_describe(cx)
             + &self.describe_schedules(cx)
             + &self.describe_browser()
@@ -2071,6 +2074,9 @@ impl SettingsView {
     /// Whether the search went to this row or block a moment ago, so that it is lit (and the page is scrolled to what holds it,
     /// once: `at` is where that is laid out).
     fn lit_at(&self, title: &'static str, at: usize) -> bool {
+        if self.library_bring(title, at) {
+            return false;
+        }
         let Some(flash) = self.flash.as_ref().filter(|flash| flash.page == self.page && flash.title == title) else { return false };
         if flash.scrolled.get() < SCROLLS {
             self.flash_at.set(Some(at));
@@ -2220,6 +2226,21 @@ impl SettingsView {
                             .relative()
                             .mt(px(room_over(last, if last == Laid::Card { Laid::Heading } else { Laid::Card })))
                             .when(lit, |block| block.child(self.wash(controls::SM, controls::RADIUS_CARD)))
+                            .child(body)
+                            .into_any_element(),
+                    );
+                    last = Laid::Card;
+                }
+                // A block that is a card itself: the room of a card over it, and what a search lit is lit round the card's own corners.
+                Item::Card { label, body, .. } => {
+                    let lit = self.lit_at(label, laid.len());
+                    laid.push(
+                        div()
+                            .w_full()
+                            .flex_none()
+                            .relative()
+                            .mt(px(room_over(last, Laid::Card)))
+                            .when(lit, |block| block.child(self.wash(controls::SM, controls::RADIUS_SHEET + controls::SM)))
                             .child(body)
                             .into_any_element(),
                     );

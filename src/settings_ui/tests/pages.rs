@@ -183,6 +183,19 @@ fn a_search_looks_into_a_group_that_is_shut_and_says_which_it_is_in() {
 }
 
 #[test]
+fn a_card_is_found_by_a_search_as_a_block_is_and_a_heading_is_not() {
+    let items = vec![
+        Item::Heading("Not looked for"),
+        Item::Card { label: "Prompts", words: "library prompts", body: div().into_any_element() },
+        Item::Block { label: "A form", words: "form", body: div().into_any_element() },
+    ];
+    let mut seen = Vec::new();
+    searchable(&items, None, &mut seen);
+    let seen: Vec<_> = seen.into_iter().map(|(title, _, words, group)| (title, words, group)).collect();
+    assert_eq!(seen, [("Prompts", "library prompts", None), ("A form", "form", None)]);
+}
+
+#[test]
 fn the_page_of_the_automations_keeps_the_name_that_scripts_know_it_by() {
     assert_eq!(Page::Schedules.title(), "Automations");
     assert_eq!(Page::Schedules.name(), "schedules");
