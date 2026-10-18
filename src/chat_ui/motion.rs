@@ -4,7 +4,7 @@
 
 use super::*;
 use gpui_kit::base::motion::MotionReveal;
-use gpui_kit::{ElementId, RenderOnce};
+use gpui_kit::{Bounds, ContentMask, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, RenderOnce, Style};
 use widgets::{Curve, Dur, Tempo};
 
 /// How long a disclosure may have been out of sight and still move when it is seen to have changed: a row that was not drawn for longer
@@ -129,6 +129,7 @@ impl Stage {
             Stage::Held => 1.0,
             Stage::Going { done } => 1.0 - Tempo::FOLD_PREVIEW_OUT.curve.at(done),
             Stage::Gone => 0.0,
+            Stage::Turning { to, done, .. } if done >= 1.0 => to,
             Stage::Turning { from, to, done } => from + (to - from) * Tempo::OPEN.curve.at(done),
         }
     }
@@ -141,7 +142,13 @@ impl Stage {
         }
         let line = line.min(whole);
         let place = self.place();
-        Some(if place <= 1.0 { line * place } else { line + (whole - line) * (place - 1.0) })
+        Some(if place >= 2.0 {
+            whole
+        } else if place <= 1.0 {
+            line * place
+        } else {
+            line + (whole - line) * (place - 1.0)
+        })
     }
 
     /// Whether the body is on its way somewhere, so that another frame is wanted after this one.
@@ -196,11 +203,13 @@ impl Fold {
                 }
             }
             Plan::Turning { since, from, to } => {
-                let done = fraction(now.saturating_duration_since(since), Tempo::OPEN.time);
-                match (done >= 1.0, to > 0.0) {
-                    (false, _) => Stage::Turning { from, to, done },
-                    (true, true) => Stage::Open,
-                    (true, false) => Stage::Gone,
+                // It is a turn for its time and a moment, as the move of the disclosure is that is begun by the same press (`Disclosures::look`),
+                // so that the disclosure's move is over when the turn is: the body is not drawn by that move after the turn has drawn it.
+                let gone = now.saturating_duration_since(since);
+                match (gone < Tempo::OPEN.time + Dur::INSTANT, to > 0.0) {
+                    (true, _) => Stage::Turning { from, to, done: fraction(gone, Tempo::OPEN.time) },
+                    (false, true) => Stage::Open,
+                    (false, false) => Stage::Gone,
                 }
             }
         }
@@ -565,6 +574,133 @@ pub(super) fn reveal(body: impl IntoElement + 'static, place: (&'static str, usi
         let way = moving.way(done, tempo.curve);
         MotionReveal::new(place, way, crate::probe::with_opacity(way, (0.0, 0.0), div().w_full().opacity(way).child(body))).into_any_element()
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The time that the fold of a thought reads in a test, where one is set.
+    pub(super) static STEPPED: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// The clock of the fold of a thought: the window's own, which a script steps by hand; a test sets its own.
+pub(super) fn clock() -> Instant {
+    #[cfg(test)]
+    if let Some(now) = STEPPED.with(|stepped| stepped.get()) {
+        return now;
+    }
+    widgets::now()
+}
+
+/// The body of a thought, drawn in a stage of its fold: the body is laid out whole, at its own height, in a box that is as tall as the stage
+/// says, and what is below the box is clipped. Nothing about the body is faded: only the box moves, as the box of the row that glides does
+/// (`Glide`). It remembers how tall the body was in the frame before (a stage needs it to know how far to go, and the frame in which the
+/// fold begins has the body whole), and puts no id on GPUI's element stack, so that the body keeps its text selection and its links when
+/// the stage changes.
+struct Folding {
+    id: ElementId,
+    stage: Stage,
+    /// The first line of the body with the gap above it: the height that the box is held at.
+    line: f32,
+    child: Option<AnyElement>,
+}
+
+impl Folding {
+    /// How tall the body was when it was laid out last, as the library keeps what an element asks it to, while it is drawn in each frame.
+    fn natural(&self, window: &mut Window) -> Option<f32> {
+        window.with_global_id(self.id.clone(), |id, window| {
+            window.with_element_state(id, |state: Option<Option<f32>>, _| {
+                let natural = state.flatten();
+                (natural, natural)
+            })
+        })
+    }
+
+    fn remember(&self, window: &mut Window, natural: f32) {
+        window.with_global_id(self.id.clone(), |id, window| window.with_element_state(id, |_: Option<Option<f32>>, _| ((), Some(natural))));
+    }
+}
+
+impl IntoElement for Folding {
+    type Element = Folding;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl gpui_kit::Element for Folding {
+    type RequestLayoutState = (AnyElement, LayoutId);
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let natural = self.natural(window);
+        let mut child = self.child.take().expect("a fold is laid out once");
+        let inside = child.request_layout(window, cx);
+        let mut style = Style::default();
+        if let Some(height) = natural.and_then(|natural| self.stage.height(natural, self.line)) {
+            style.size.height = px(height).into();
+        }
+        (window.request_layout(style, [inside], cx), (child, inside))
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        (child, inside): &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        // The body was laid out at its own height, inside a box that is as tall as the stage has got to: this is how tall it is.
+        let natural = f32::from(window.layout_bounds(*inside).size.height);
+        self.remember(window, natural);
+        if self.stage.is_moving() && !widgets::step_mode() {
+            window.request_animation_frame();
+        }
+        if self.stage == Stage::Open {
+            child.prepaint(window, cx);
+        } else {
+            window.with_content_mask(Some(ContentMask { bounds }), |window| child.prepaint(window, cx));
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        (child, _): &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if self.stage == Stage::Open {
+            child.paint(window, cx);
+        } else {
+            window.with_content_mask(Some(ContentMask { bounds }), |window| child.paint(window, cx));
+        }
+    }
+}
+
+/// The body of the thought `ix` as `stage` of its fold says it is, `line` being the height of its first line and the gap above it. It is
+/// remembered across frames under the thought's own place, for as long as it is drawn in each frame.
+pub(super) fn folding(body: impl IntoElement + 'static, ix: usize, stage: Stage, line: f32) -> AnyElement {
+    Folding { id: ElementId::from(("thought-fold", ix)), stage, line, child: Some(body.into_any_element()) }.into_any_element()
 }
 
 #[cfg(test)]
@@ -1023,7 +1159,10 @@ mod tests {
                 assert!(stage.height(WHOLE, LINE).is_none_or(|height| height <= WHOLE));
                 last = tall(stage);
             }
-            assert_eq!(fold.look(at(start, ms + 150), true, true), Stage::Open, "{ms} ms: all there in Tempo::OPEN, 150 ms, and it stays");
+            let done = fold.look(at(start, ms + 150), true, true);
+            assert_eq!(tall(done), WHOLE, "{ms} ms: all there in Tempo::OPEN, 150 ms");
+            assert_eq!(fold.look(at(start, ms + 199), true, true).height(WHOLE, LINE), Some(WHOLE), "and the box is held a moment as the disclosure's move is");
+            assert_eq!(fold.look(at(start, ms + 200), true, true), Stage::Open, "then it is the body as it is");
             assert_eq!(fold.look(at(start, ms + 5_000), true, true), Stage::Open);
         }
     }
@@ -1060,7 +1199,8 @@ mod tests {
             assert!(height <= last, "it only goes down on the way");
             last = height;
         }
-        assert_eq!(fold.look(at(start, 500), false, true), Stage::Gone);
+        assert_eq!(tall(fold.look(at(start, 500), false, true)), 0.0, "it is all the way down in 150 ms");
+        assert_eq!(fold.look(at(start, 550), false, true), Stage::Gone, "and the move of the disclosure is over with the turn, so it draws nothing");
     }
 
     #[test]
