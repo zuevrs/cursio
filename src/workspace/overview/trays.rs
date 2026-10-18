@@ -27,6 +27,9 @@ const CARD_GAP_Y: f32 = design::SM;
 /// The room round what is in a tray, and the line with its heading.
 const TRAY_PAD: f32 = design::MD;
 const HEAD_H: f32 = 28.0;
+/// The pill beside a heading that says how many cards the tray has: this high, and no narrower than it is high, so that one digit is a
+/// round dot and two are a short pill.
+const CHIP_H: f32 = 18.0;
 /// The head of a tray on the Board: the room over its heading and the line of the heading. It is the top of the tray and stays where it
 /// is when the cards scroll (`board_heads`); the first card begins `CARD_GAP_Y` under it, as it always did.
 const TRAY_HEAD_H: f32 = TRAY_PAD + HEAD_H - design::XS;
@@ -108,6 +111,31 @@ fn empty_line(column: Column) -> &'static str {
         Column::ReviewReady => "Nothing to review",
         Column::IdleDone => "Nothing is done yet",
     }
+}
+
+/// What a column is called in the names that a script knows the parts of its head by (`overview-word-needs-input`,
+/// `overview-count-working`): the end of its tray's own name.
+fn column_slug(column: Column) -> &'static str {
+    column.probe_name().trim_start_matches("overview-col-")
+}
+
+/// How many cards a tray has, as a pill: raised on the tray's well, the number in the quiet text. A fill and no stroke or shadow, for a
+/// count is not a surface that stands off its tray. A single digit is a round dot (the digit is centred in the height); a number of two
+/// or more has air at its sides and is longer.
+fn count_chip(theme: &Theme, count: usize) -> Div {
+    div()
+        .h(px(CHIP_H))
+        .min_w(px(CHIP_H))
+        .flex_none()
+        .px(px(if count < 10 { 0.0 } else { design::SM - 2.0 }))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(design::R_FULL))
+        .bg(design::fill(theme, Tone::Raised))
+        .text_size(px(11.0))
+        .text_color(theme.text_dim)
+        .child(SharedString::from(count.to_string()))
 }
 
 /// The picture at the foot of a card, which says where its agent stands without a colour of its own. The first column is also where an
@@ -718,18 +746,21 @@ impl Workspace {
         div().w_full().flex_none().flex().justify_center().child(div().flex().items_start().gap(px(TRAY_GAP)).children(heads)).into_any_element()
     }
 
-    /// The word over a tray, in plain words, and how many it has as a plain number beside it; the first tray also says how many more
-    /// of its cards are only there with a manager's family (`Laid::head`).
+    /// The word over a tray, in plain words and read first (13 pt, 600), and how many cards it has in a small pill beside it (`count_chip`);
+    /// the first tray also says, quietly after them, how many more of its cards are only there with a manager's family (`Laid::head`). The
+    /// Board pins it over its tray (`board_heads`) and the List puts it over its rows, so that both say it in one way.
     fn tray_heading(&self, column: Column, (count, along): (usize, usize)) -> Div {
         let theme = self.theme;
+        let slug = column_slug(column);
+        let word = div().flex_none().text_size(px(13.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(column.label());
         div()
             .h(px(HEAD_H - design::XS))
             .flex_none()
             .flex()
             .items_center()
             .gap(px(design::SM))
-            .child(div().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_dim).child(column.label()))
-            .child(div().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(count.to_string())))
+            .child(probe::named(word, move || format!("overview-word-{slug}")))
+            .child(probe::named(count_chip(&theme, count), move || format!("overview-count-{slug}")))
             .children(along_words(along).map(|more| {
                 div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(more))
             }))
@@ -776,20 +807,7 @@ impl Workspace {
                     .id(column.probe_name())
                     .flex()
                     .flex_col()
-                    .child(
-                        div()
-                            .h(px(LIST_HEAD))
-                            .flex_none()
-                            .px(px(design::MD))
-                            .flex()
-                            .items_center()
-                            .gap(px(design::SM))
-                            .child(div().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_dim).child(column.label()))
-                            .child(div().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(laid.head(slot).0.to_string())))
-                            .children(along_words(laid.head(slot).1).map(|more| {
-                                div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(more))
-                            })),
-                    )
+                    .child(div().h(px(LIST_HEAD)).flex_none().px(px(design::MD)).flex().items_center().child(self.tray_heading(column, laid.head(slot))))
                     .when(members.is_empty(), |section| {
                         section.child(div().px(px(design::MD)).pb(px(design::SM)).text_size(px(12.0)).text_color(theme.text_faint).child(empty_line(column)))
                     })
@@ -987,6 +1005,14 @@ mod tests {
             ["alert", "check", "play", "eye"],
             "a script is told which one"
         );
+    }
+
+    #[test]
+    fn the_parts_of_a_head_are_named_by_the_end_of_the_name_of_its_tray() {
+        assert_eq!(Column::ALL.map(column_slug), ["needs-input", "working", "review-ready", "idle-done"]);
+        for column in Column::ALL {
+            assert!(column.probe_name().ends_with(column_slug(column)) && column.head_name().ends_with(column_slug(column)), "{}", column.label());
+        }
     }
 
     #[test]
@@ -1304,5 +1330,68 @@ mod window_tests {
         pick(cx, &opened, ViewMode::Board);
         drawn(cx, &opened);
         assert_eq!(scrolled(cx, &opened), down, "the view the person is in stays where it is");
+    }
+
+    /// Where the word of a head and the pill beside it are drawn, in the boxes of `drawn`.
+    fn head_parts(boxes: &std::collections::BTreeMap<String, [f32; 4]>, column: Column) -> ([f32; 4], [f32; 4]) {
+        let slug = column_slug(column);
+        let get = |name: String| *boxes.get(&name).unwrap_or_else(|| panic!("{name} is not drawn; what is: {:?}", boxes.keys()));
+        (get(format!("overview-word-{slug}")), get(format!("overview-count-{slug}")))
+    }
+
+    /// The pill of a head stands one step after its word, on the line of it, and is as high as the pill is.
+    fn assert_a_pill_after_its_word(word: [f32; 4], chip: [f32; 4], what: &str) {
+        assert!((chip[3] - CHIP_H).abs() < 0.5, "{what}: the pill is {} high, not {CHIP_H}", chip[3]);
+        assert!(chip[2] >= CHIP_H - 0.5, "{what}: the pill is {} wide and is never narrower than it is high", chip[2]);
+        let gap = chip[0] - (word[0] + word[2]);
+        assert!((gap - design::SM).abs() < 1.0, "{what}: the pill stands {gap} after its word, a step is {}", design::SM);
+        let (on_word, on_chip) = (word[1] + word[3] / 2.0, chip[1] + chip[3] / 2.0);
+        assert!((on_word - on_chip).abs() < 1.5, "{what}: the word is centred on {on_word} and the pill on {on_chip}");
+    }
+
+    #[gpui_kit::test]
+    fn the_head_of_a_tray_says_its_count_in_a_pill_beside_its_word_that_is_round_for_a_digit_and_longer_for_two(cx: &mut TestAppContext) {
+        // Twenty-four plain shells are all told in the last tray: it has two digits, the others have none.
+        let opened = window_of(cx, 24);
+        open(cx, &opened, ViewMode::Board);
+        let boxes = drawn(cx, &opened);
+        for column in Column::ALL {
+            let (word, chip) = head_parts(&boxes, column);
+            assert_a_pill_after_its_word(word, chip, column.label());
+            let head = boxes[column.head_name()];
+            assert!(chip[0] >= head[0] && chip[0] + chip[2] <= head[0] + head[2], "{}: the pill is inside its head {head:?}: {chip:?}", column.label());
+        }
+        let (none, many) = (head_parts(&boxes, Column::NeedsInput).1, head_parts(&boxes, Column::IdleDone).1);
+        assert!((none[2] - CHIP_H).abs() < 0.5, "a count of 0 is a round pill: {none:?}");
+        assert!(many[2] > none[2] + 4.0, "a count of 24 is a longer one: {many:?} against {none:?}");
+    }
+
+    #[gpui_kit::test]
+    fn the_list_puts_the_same_head_over_its_rows_that_the_board_puts_over_its_trays(cx: &mut TestAppContext) {
+        let opened = window_of(cx, 3);
+        open(cx, &opened, ViewMode::List);
+        let boxes = drawn(cx, &opened);
+        for column in Column::ALL {
+            let (word, chip) = head_parts(&boxes, column);
+            assert_a_pill_after_its_word(word, chip, &format!("{} in the List", column.label()));
+        }
+        // The word is the same size in both: the Board's heads are the same drawing.
+        pick(cx, &opened, ViewMode::Board);
+        let on_board = drawn(cx, &opened);
+        let (list_word, board_word) = (head_parts(&boxes, Column::Working).0, head_parts(&on_board, Column::Working).0);
+        assert!((list_word[3] - board_word[3]).abs() < 0.5, "the List's word is {} high, the Board's {}", list_word[3], board_word[3]);
+    }
+
+    #[gpui_kit::test]
+    fn at_its_narrowest_a_head_holds_its_word_and_its_pill_inside_its_tray(cx: &mut TestAppContext) {
+        let opened = window_sized(cx, 24, Some((760.0, 836.0)));
+        open(cx, &opened, ViewMode::Board);
+        let boxes = drawn(cx, &opened);
+        for column in Column::ALL {
+            let (_, chip) = head_parts(&boxes, column);
+            let tray = boxes[column.head_name()];
+            assert!(tray[2] <= TRAY_MIN + 0.5, "{}: the window is the narrowest and the tray {} wide", column.label(), tray[2]);
+            assert!(chip[0] + chip[2] <= tray[0] + tray[2] - TRAY_PAD + 0.5, "{}: the pill ends at {}, past the tray's room {tray:?}", column.label(), chip[0] + chip[2]);
+        }
     }
 }
