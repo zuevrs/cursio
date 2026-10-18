@@ -22,6 +22,10 @@ pub(super) struct Stops {
     by_key: Cell<bool>,
     /// The name of who had it, for the scripts.
     name: RefCell<String>,
+    /// The row of pages of a low window, which scrolls: it brings the page that is open into view.
+    pub(super) chips: ScrollHandle,
+    /// The page that row was last brought to.
+    pub(super) chips_at: Cell<Option<usize>>,
 }
 
 impl SettingsView {

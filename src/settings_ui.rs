@@ -129,6 +129,34 @@ const SECTION_GAP: f32 = 24.0;
 const TITLE_LINE: f32 = 22.0;
 /// Under this width of the window the pages are a strip over the page, not a list beside it.
 const NARROW: f32 = 760.0;
+/// Under this height of the window, a strip of pages is two lines and not three or four: the pages are one row that scrolls and
+/// the way to the file is beside the search, so that the page keeps most of the height (the smallest window is 560 x 360).
+const COMPACT: f32 = 500.0;
+/// How high that strip is: the search row, the row of pages, and the room round and between them.
+const COMPACT_STRIP: f32 = 76.0;
+
+/// How the card sits in a window of this size, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shape {
+    /// The pages are a strip over the page, and not a list beside it.
+    narrow: bool,
+    /// The strip is of two lines, the room over the card is less and the head of the page is lower.
+    compact: bool,
+    /// The height of the card, the room over it, and the height of the head of the page.
+    card: f32,
+    top: f32,
+    head: f32,
+}
+
+/// The card for a window of `width` x `height` points. It is most of the window, and in a low and narrow one (the strip of
+/// pages would take two thirds of it) it is all of the window but a margin.
+fn card_shape(width: f32, height: f32) -> Shape {
+    let narrow = width < NARROW;
+    let compact = narrow && height < COMPACT;
+    let top = if compact { 12.0 } else { (height * 0.06).max(24.0) };
+    let card = if compact { (height - 2.0 * top).min(680.0) } else { (height * 0.88).min(680.0) };
+    Shape { narrow, compact, card, top, head: if compact { 40.0 } else { 56.0 } }
+}
 /// How wide the first of two fields of a form is: the name of what is added.
 const FORM_NAME: f32 = 160.0;
 /// The step of the line height.
@@ -3373,7 +3401,7 @@ impl SettingsView {
     /// The side of the card: what is looked for, the pages, and the file. It stands on the Ground, and the page that is open is
     /// lit on it; a group of pages is told from the next by room, not by a word. When the window is narrow it is a strip over
     /// the page instead, with the pages as chips that wrap.
-    fn sidebar(&self, narrow: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn sidebar(&self, shape: Shape, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let searching = !self.search.read(cx).text().is_empty();
         let focused = self.search.read(cx).focus.is_focused(window);
@@ -3407,7 +3435,59 @@ impl SettingsView {
         );
         let search = named(search, || "settings-search".to_string());
         let open_config = self.config_link("open-config", Tone::Ground, cx);
-        if narrow {
+        if shape.narrow {
+            let chips = Page::ALL.iter().enumerate().map(|(ix, page)| {
+                let page = *page;
+                named(
+                    controls::chip(
+                        ("page-chip", ix),
+                        if searching { format!("{} {}", page.title(), self.counts[ix]) } else { page.title().to_string() },
+                        theme,
+                    )
+                    .on(Tone::Ground)
+                    .selected(page == self.page && !searching)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.go(page, window, cx);
+                        window.focus(&this.focus, cx);
+                    })),
+                    move || format!("page-{}", page.name()),
+                )
+            });
+            // In a low window the strip is two lines: the search with the way to the file beside it, and the pages in one row
+            // that scrolls (a wheel or a trackpad moves it; the page that is open is brought into view).
+            if shape.compact {
+                return div()
+                    .w_full()
+                    .h(px(COMPACT_STRIP))
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(controls::SM))
+                    .p(px(controls::SM))
+                    .rounded_t(px(controls::RADIUS_BIG))
+                    .bg(ground)
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(controls::SM))
+                            .child(search.flex_1().min_w_0())
+                            .child(open_config),
+                    )
+                    .child(
+                        div()
+                            .id("settings-chips")
+                            .w_full()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(controls::XS))
+                            .overflow_x_scroll()
+                            .track_scroll(&self.stops.chips)
+                            .children(chips),
+                    );
+            }
             return div()
                 .w_full()
                 .flex_none()
@@ -3418,31 +3498,7 @@ impl SettingsView {
                 .rounded_t(px(controls::RADIUS_BIG))
                 .bg(ground)
                 .child(search)
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(controls::XS))
-                        .children(Page::ALL.iter().enumerate().map(|(ix, page)| {
-                            let page = *page;
-                            named(
-                                controls::chip(
-                                    ("page-chip", ix),
-                                    if searching { format!("{} {}", page.title(), self.counts[ix]) } else { page.title().to_string() },
-                                    theme,
-                                )
-                                .on(Tone::Ground)
-                                .selected(page == self.page && !searching)
-                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                    this.go(page, window, cx);
-                                    window.focus(&this.focus, cx);
-                                })),
-                                move || format!("page-{}", page.name()),
-                            )
-                        }))
-                        .child(open_config),
-                );
+                .child(div().flex().flex_wrap().items_center().gap(px(controls::XS)).children(chips).child(open_config));
         }
         // A page is a row of its own: the one that is open is lit as a row of a list is, the one that is pointed at a little less.
         // While a search runs each says how many of its settings were found, and a page with none is the faintest.
@@ -3567,7 +3623,7 @@ impl Render for SettingsView {
         let theme = self.theme;
         self.note_keyboard(window, cx);
         let viewport = crate::scale::viewport(window);
-        let height = (f32::from(viewport.height) * 0.88).min(680.0);
+        let shape = card_shape(f32::from(viewport.width), f32::from(viewport.height));
         if self.page == Page::Terminal || !self.search.read(cx).text().trim().is_empty() {
             self.look_for_monospace(cx);
         }
@@ -3592,8 +3648,18 @@ impl Render for SettingsView {
         // The sheet is not see-through, whatever the window is: the page is the whole of its Raised.
         let raised = Hsla { a: 1.0, ..design::fill(&theme, Tone::Raised) };
 
-        let narrow = f32::from(viewport.width) < NARROW;
-        let sidebar = self.sidebar(narrow, window, cx);
+        let narrow = shape.narrow;
+        let sidebar = self.sidebar(shape, window, cx);
+        if shape.compact {
+            // The row of pages scrolls: the one that is open is brought into view when it changes.
+            let at = Page::ALL.iter().position(|page| *page == self.page);
+            if self.stops.chips_at.get() != at {
+                if let Some(ix) = at {
+                    self.stops.chips.scroll_to_item(ix);
+                }
+                self.stops.chips_at.set(at);
+            }
+        }
         let body = named(
             div()
                 .id("settings-body")
@@ -3645,7 +3711,7 @@ impl Render for SettingsView {
             .flex()
             .justify_center()
             .items_start()
-            .pt(px((f32::from(viewport.height) * 0.06).max(24.0)))
+            .pt(px(shape.top))
             .bg(theme.scrim)
             .track_focus(&self.focus)
             // While a shortcut is recorded every key is for it, and no
@@ -3668,7 +3734,7 @@ impl Render for SettingsView {
                     .when(narrow, |card| card.flex_col())
                     .w(px(WIDTH))
                     .max_w(gpui_kit::relative(0.94))
-                    .h(px(height))
+                    .h(px(shape.card))
                     // A click inside is not a click on the scrim; it takes the
                     // keyboard back from the field.
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| {
@@ -3688,7 +3754,7 @@ impl Render for SettingsView {
                             .bg(raised)
                             .child(
                                 div()
-                                    .h(px(56.0))
+                                    .h(px(shape.head))
                                     .flex_none()
                                     .pl(px(controls::XL + controls::MD))
                                     .pr(px(controls::MD))
@@ -4017,5 +4083,32 @@ mod tests {
         })
         .unwrap();
         assert!(closed.get());
+    }
+
+    #[test]
+    fn a_narrow_and_low_window_gives_the_page_most_of_its_height() {
+        // (width, height, pages as a strip, the strip of two lines)
+        for (width, height, narrow, compact) in [
+            (1320.0, 800.0, false, false),
+            (820.0, 360.0, false, false),
+            (759.0, 499.0, true, true),
+            (759.0, 500.0, true, false),
+            (560.0, 360.0, true, true),
+            (560.0, 720.0, true, false),
+        ] {
+            let shape = card_shape(width, height);
+            assert_eq!((shape.narrow, shape.compact), (narrow, compact), "{width} x {height}");
+            assert!(shape.card + shape.top <= height, "the card is inside the window at {width} x {height}");
+        }
+        // The smallest window the app allows: what the head and the strip leave of the card is the page, and it is 60 % of the
+        // window. (It was about 175 of 360 pt: a card of 88 %, a head of 56 and a strip of 140.)
+        let smallest = card_shape(560.0, 360.0);
+        let page = smallest.card - smallest.head - COMPACT_STRIP;
+        assert!(page >= 0.6 * 360.0, "the page has {page} of 360");
+        // A window that has the room is as it was.
+        let roomy = card_shape(1320.0, 800.0);
+        assert_eq!((roomy.card, roomy.top, roomy.head), (680.0, 48.0, 56.0));
+        let tall = card_shape(600.0, 700.0);
+        assert_eq!((tall.card, tall.head), (616.0, 56.0));
     }
 }

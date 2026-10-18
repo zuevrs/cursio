@@ -1057,3 +1057,23 @@ fn the_switch_for_tabs_that_agents_bring_forward_is_under_the_caps_and_picks_its
     click(cx, handle, "agents-may-focus");
     assert_eq!(*picked.borrow(), [Pick::AgentsMayFocus(true), Pick::AgentsMayFocus(false)]);
 }
+
+#[gpui_kit::test]
+fn at_the_smallest_window_the_pages_are_one_row_the_file_is_beside_the_search_and_the_page_keeps_most_of_the_height(
+    cx: &mut TestAppContext,
+) {
+    let (_guard, handle, _view) = settings_window(cx, Page::Plugins, &Config::default());
+    cx.update_window(handle, |_, window, _| window.resize(gpui_kit::size(px(560.0), px(360.0)))).expect("the window is open");
+    let boxes = drawn(cx, handle);
+    let (body, search, link, card) =
+        (boxes.at("settings-body"), boxes.at("search"), boxes.at("open-config"), boxes.at("settings-card"));
+    assert!(body.h >= 0.6 * 360.0, "the page has {} of 360 points", body.h);
+    // The way to the file is in the row of the search, after the field and on its line.
+    assert!(same(search.middle(), link.middle()) && search.right() <= link.x + 0.5, "{search:?} {link:?}");
+    // The pages are one row, over the page, with the one that is open in view although the row is longer than the card.
+    let chips: Vec<Spot> = Page::ALL.iter().map(|page| boxes.at(&format!("page-{}", page.name()))).collect();
+    assert!(chips.iter().all(|chip| same(chip.y, chips[0].y)), "{chips:?}: not one row");
+    assert!(chips[0].bottom() <= body.y, "the row is over the page");
+    let open = boxes.at("page-plugins");
+    assert!(open.x >= card.x - 0.5 && open.right() <= card.right() + 0.5, "the page that is open is out of view: {open:?} in {card:?}");
+}
