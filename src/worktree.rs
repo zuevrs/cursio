@@ -57,6 +57,8 @@ const MOST_SETTINGS: u64 = 64 * 1024;
 const MOST_NAME: usize = 64;
 /// How many branches the window offers to start from.
 const MOST_BRANCHES: usize = 40;
+/// How many of the files that have changes in a task are kept by name (`State::files`): the rest are counted.
+const MOST_NAMED: usize = 8;
 /// What is taken of what git says at once.
 const MOST_SAID: u64 = 4 * 1024 * 1024;
 /// How long git has to answer: a worktree of a big project takes a while to be checked out.
@@ -1212,6 +1214,9 @@ pub struct State {
     pub base: String,
     /// Files with changes, new ones too, not counting the files that were copied to it.
     pub changed: usize,
+    /// The first of those by name (`MOST_NAMED`), as git says their paths: what a refusal to archive can say is in the way. A folder that
+    /// is all new is one name, ending in `/`.
+    pub files: Vec<String>,
     /// Commits that the base does not have.
     pub ahead: usize,
     /// Of those, the ones that no branch of any remote has either: work that is only here.
@@ -1285,25 +1290,28 @@ pub fn state_of(entry: &Entry, main: &Entry) -> State {
     } else {
         "--untracked-files=normal"
     };
-    let changed = if entry.path.exists() {
+    let changes: Vec<String> = if entry.path.exists() {
         run(&entry.path, &["status", "--porcelain=v1", "-z", untracked], GIT_QUICK)
             .ok()
             .filter(|said| said.ok)
             .map(|said| {
                 disk::parse_status(said.out.as_bytes())
-                    .iter()
+                    .into_iter()
                     .filter(|change| !copied_as_given(entry, &change.path))
-                    .count()
+                    .map(|change| change.path)
+                    .collect()
             })
-            .unwrap_or(0)
+            .unwrap_or_default()
     } else {
-        0
+        Vec::new()
     };
+    let changed = changes.len();
+    let files: Vec<String> = changes.into_iter().take(MOST_NAMED).collect();
     let range = format!("{base}..{tip}");
     let ahead = count(&["rev-list", "--count", &range]);
     let alone = count(&["rev-list", "--count", &tip, "--not", &base, "--remotes"]);
     let merged = yes(&main.path, &["merge-base", "--is-ancestor", &tip, &base]);
-    State { branch: entry.branch.clone(), base, changed, ahead, alone, merged }
+    State { branch: entry.branch.clone(), base, changed, files, ahead, alone, merged }
 }
 
 /// A path made whole when its end is not there any more: what is there of it is made so, and the rest follows.
@@ -2238,6 +2246,42 @@ mod tests {
         assert!(theirs.exists());
         assert!(archive(&top, &dir, Mode::Force).unwrap_err().contains("not a worktree of this project"));
         assert!(archive(&dir, &top, Mode::Force).is_err(), "a folder that is no repository has no tasks");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_fresh_worktree_is_removed_and_one_with_a_file_of_its_own_is_refused_with_the_file_named() {
+        let Some((dir, top)) = repository("named") else { return };
+        let project = look(&top).unwrap();
+        // What a cancelled task leaves is a worktree just made: nothing in it is anybody's work, and it goes (its branch with it, as nothing
+        // of the branch is the base's lack).
+        let fresh = make(&plan_with(&project, "fresh", None).unwrap(), true).unwrap();
+        let gone = archive(&fresh.path, &fresh.path, Mode::Remove).unwrap();
+        assert!(gone.removed && gone.kept.is_none() && gone.branch_deleted, "{gone:?}");
+        assert!(gone.state.files.is_empty(), "the copied .env is no file of its own: {:?}", gone.state);
+        assert!(!fresh.path.exists());
+        assert_eq!(list(&top).unwrap().len(), 1, "git forgot the worktree");
+
+        // One with a file that is new in it stays, whole, and the refusal names the file.
+        let busy = make(&plan_with(&project, "busy", None).unwrap(), true).unwrap();
+        fs::write(busy.path.join("notes.txt"), "mine").unwrap();
+        let refused = archive(&busy.path, &busy.path, Mode::Remove).unwrap();
+        assert!(!refused.removed && refused.kept.is_some(), "{refused:?}");
+        assert_eq!((refused.state.changed, refused.state.files.as_slice()), (1, ["notes.txt".to_string()].as_slice()), "{refused:?}");
+        assert_eq!(fs::read_to_string(busy.path.join("notes.txt")).unwrap(), "mine", "nothing of it was touched");
+        assert_eq!(list(&top).unwrap().len(), 2, "git still lists it");
+
+        // A change to a file that is tracked is named too, and the names are the first few: the rest are counted.
+        git_ok(&busy.path, &["add", "notes.txt"]);
+        git_ok(&busy.path, &["commit", "-q", "-m", "notes"]);
+        for name in ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt", "g.txt", "h.txt", "i.txt", "j.txt"] {
+            fs::write(busy.path.join(name), "x").unwrap();
+        }
+        fs::write(busy.path.join("notes.txt"), "mine, changed").unwrap();
+        let crowded = archive(&busy.path, &busy.path, Mode::Check).unwrap();
+        assert_eq!(crowded.state.changed, 11, "{crowded:?}");
+        assert_eq!(crowded.state.files.len(), MOST_NAMED, "the names are the first few");
+        assert_eq!(&crowded.state.files[..2], ["a.txt", "b.txt"], "in the order of the paths");
         let _ = fs::remove_dir_all(&dir);
     }
 

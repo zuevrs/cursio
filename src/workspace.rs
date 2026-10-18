@@ -53,6 +53,7 @@ mod carry_on;
 mod editor_door;
 mod git_asks;
 mod pill;
+mod notice;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -476,6 +477,8 @@ struct Projects {
     scanned: Vec<PathBuf>,
     scanned_at: Option<Instant>,
     scanning: Option<Task<()>>,
+    /// What a sheet of a new task had in it when it was put away without making the task, for each project (`tasks.rs`).
+    drafts: tasks::Drafts,
 }
 
 /// What one of the two panels beside the panes keeps of itself: whether it is open, how wide it was made once its edge
@@ -881,6 +884,8 @@ pub struct Workspace {
     pending_carry_on: HashMap<PaneId, crate::config::SavedAgent>,
     /// The note that says a program opened a tab, with its Go button (`pill.rs`).
     tab_pill: pill::Pills,
+    /// The line at the foot of the window that says what the window just did (`notice.rs`).
+    notices: notice::Notices,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
@@ -1402,6 +1407,10 @@ impl Render for Workspace {
         // The messages that plugins show stand over everything but the palette.
         if let Some(toasts) = self.render_plugin_toasts(cx) {
             root = root.child(toasts);
+        }
+        // What the window just did is said in one line at the foot, over those messages: it answers what the person did.
+        if let Some(notice) = self.render_notice(area, cx) {
+            root = root.child(notice);
         }
         if self.gallery {
             root = root.child(crate::design::gallery::sheet(&self.theme));

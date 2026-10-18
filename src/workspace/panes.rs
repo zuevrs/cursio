@@ -164,6 +164,7 @@ impl Workspace {
             plugin_state: super::plugins::State::default(),
             pending_carry_on: HashMap::new(),
             tab_pill: pill::Pills::default(),
+            notices: notice::Notices::default(),
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);
