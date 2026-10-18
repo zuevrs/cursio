@@ -2553,6 +2553,10 @@ pub struct State {
     /// Not written while it is the automatic one (the tabs take what they need): a double click on the divider puts it back.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sidebar_split: Option<f32>,
+    /// Whether the Sessions section under the tabs was folded to its head (the arrow in it). It is kept whether the section is
+    /// open or shut: a section that is put away and brought back is as it was left.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sessions_folded: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -3726,9 +3730,17 @@ mod tests {
                 chat: false,
             }],
             sidebar_split: Some(0.4),
+            sessions_folded: true,
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
+        // The fold of the Sessions section is written when it is folded, whether or not the section is open, and not at all when
+        // it is not (which is what every layout from before the fold was kept has).
+        assert!(text.contains(r#""sessions_folded":true"#), "{text}");
+        let shut = serde_json::to_string(&State { sessions: false, sessions_width: None, ..state.clone() }).unwrap();
+        assert!(shut.contains(r#""sessions_folded":true"#), "a shut section keeps its fold: {shut}");
+        assert!(!serde_json::to_string(&State { sessions_folded: false, ..state.clone() }).unwrap().contains("sessions_folded"));
+        assert!(!serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().sessions_folded);
         // Where the divider under the tabs was put is written as a share of the column, and not at all while it is the automatic
         // place (a double click puts it back); a layout from before the divider reads as that place.
         assert!(text.contains(r#""sidebar_split":0.4"#), "{text}");
@@ -3811,7 +3823,8 @@ mod tests {
         assert!(!plain.contains("session_all") && !plain.contains("session_chips"));
         // The projects that were folded likewise.
         assert!(text.contains(r#""folded":["/Users/me/code/other"]"#));
-        assert!(!serde_json::to_string(&State { folded: Vec::new(), ..state.clone() }).unwrap().contains("folded"));
+        // (`sessions_folded` has the word in it too, so the key is looked for with its quotes.)
+        assert!(!serde_json::to_string(&State { folded: Vec::new(), ..state.clone() }).unwrap().contains(r#""folded":"#));
     }
 
     #[test]
@@ -3970,6 +3983,9 @@ mod tests {
         assert_eq!(state.files_view, None);
         assert!(!state.sessions);
         assert_eq!(state.sessions_width, None);
+        // A layout from before the divider and the fold of the Sessions section kept neither: the automatic place, and open rows.
+        assert_eq!(state.sidebar_split, None);
+        assert!(!state.sessions_folded);
         // The Usage block of a layout that was written before it had a switch is told for 7 days, as it was.
         assert!(!state.usage_month);
         assert!(state.projects.is_empty());

@@ -114,7 +114,8 @@ pub(super) fn docks_saved(state: &State) -> (Dock, Dock) {
         open: state.sessions || (state.files && was_sessions),
         width: state.sessions_width.or(state.files_width.filter(|_| was_sessions)),
         resizing: false,
-        folded: false,
+        // The fold of the section is kept whether the section is open or shut.
+        folded: state.sessions_folded,
     };
     let files = Dock {
         open: state.files && !was_sessions,
@@ -226,7 +227,14 @@ impl Workspace {
             self.touch(cx);
             cx.notify();
         } else {
+            // The button brings the section back as it was left: a shut section keeps its fold (what asks for the sessions by
+            // name, the palette, shows them: `card_open` unfolds).
+            let folded = self.files.sessions.folded;
             self.card_open(card::View::Sessions, window, cx);
+            if folded {
+                self.files.sessions.folded = true;
+                cx.notify();
+            }
         }
     }
 
@@ -1051,6 +1059,18 @@ mod tests {
         // A layout of now: each panel has its own, and neither moves the other.
         assert_eq!(read(&layout(true, Some(260.0), Some("changes"), true, Some(300.0))), ((true, Some(300.0)), (true, Some(260.0))));
         assert_eq!(read(&layout(false, None, None, true, None)), ((true, None), (false, None)));
+    }
+
+    #[test]
+    fn the_fold_of_the_sessions_section_comes_back_with_the_layout_whether_the_section_is_open_or_shut() {
+        let fold = |sessions: bool, folded: bool| docks_saved(&State { sessions, sessions_folded: folded, ..State::default() }).0.folded;
+        assert!(!fold(true, false));
+        assert!(fold(true, true));
+        // A shut section keeps its fold: it is as it was left when it is brought back.
+        assert!(fold(false, true));
+        // A layout from before the fold was kept has open rows, and the panel at the right has no fold at all.
+        assert!(!docks_saved(&State::default()).0.folded);
+        assert!(!docks_saved(&State { sessions_folded: true, files: true, ..State::default() }).1.folded);
     }
 
     #[test]

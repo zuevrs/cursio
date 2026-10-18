@@ -479,7 +479,7 @@ struct Projects {
 
 /// What one of the two panels beside the panes keeps of itself: whether it is open, how wide it was made once its edge
 /// was taken, and whether the edge is being taken now. The sessions, which are a section of the sidebar while it is on the
-/// screen, also keep whether the section is folded to its head (not saved: it is open again with the next window).
+/// screen, also keep whether the section is folded to its head (saved as `State::sessions_folded`, open or shut).
 #[derive(Default)]
 struct Dock {
     open: bool,
