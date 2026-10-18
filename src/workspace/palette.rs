@@ -1,5 +1,6 @@
 use super::*;
 use crate::catalogue;
+use crate::palette::RowTip;
 use crate::palette::goto::Narrow;
 
 impl Workspace {
@@ -751,19 +752,111 @@ impl Workspace {
         let merged = catalogue::merged(&self.config);
         let dirs = agents::search_dirs();
         let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
+        // How much of its plan an agent has left is what the rail and the card read last (nothing is read for this list): only Claude Code
+        // and Codex tell, and not for a computer that is not this one, whose agents are not read from here.
+        let local = self.machine.is_none();
+        let mut tips = Vec::new();
         let entries: Vec<Entry> = catalogue::picking_order(&merged.entries, &self.config, &state_of)
             .into_iter()
             .map(|(entry, state, default)| {
-                let agent = Agent { name: entry.name.clone(), command: entry.start_line(), twin: None, listed: false };
-                let mut row = Entry::agent(&agent);
-                row.detail = Some(format!("{}{} \u{b7} {}", state.word(), if default { ", the default" } else { "" }, catalogue::shown_line(&entry.command)));
-                row.keywords = format!("thread chat new agent conversation acp {} {}", entry.id, state.word());
+                let said = if local { crate::limits::said_for(&entry.name) } else { None };
+                let (row, tip) = thread_row(entry, &state, default, said.as_ref());
+                tips.extend(tip);
                 row
             })
             .collect();
         let nothing = "No thread agent found: Settings, Agents says where to get one".to_string();
         let theme = self.theme;
-        let palette = cx.new(|cx| Palette::chat_agents(entries, nothing, theme, window, cx));
+        let palette = cx.new(|cx| Palette::chat_agents(entries, nothing, theme, window, cx).with_tips(tips));
         self.show_palette(palette, window, cx);
+    }
+}
+
+/// The row that picks an agent for a Thread, and what the pointer resting on it says: how much of the agent's plan is left, when it has
+/// told (`said`, from `limits::said_for`, which is only ever Claude Code's or Codex's).
+fn thread_row(entry: &catalogue::Entry, state: &catalogue::State, default: bool, said: Option<&crate::limits::Said>) -> (Entry, Option<RowTip>) {
+    let agent = Agent { name: entry.name.clone(), command: entry.start_line(), twin: None, listed: false };
+    let mut row = Entry::agent(&agent);
+    let left = said.and_then(crate::limits::left_words);
+    row.detail = Some(thread_row_detail(state.word(), default, left.as_deref(), &catalogue::shown_line(&entry.command)));
+    row.keywords = format!("thread chat new agent conversation acp {} {}", entry.id, state.word());
+    let tip = said
+        .and_then(crate::limits::left_tip)
+        .map(|body| RowTip { command: agent.command.clone(), label: format!("{}: plan left", entry.name), body });
+    (row, tip)
+}
+
+/// The second line of that row: how ready the agent is (and that it is the default), how much of its plan is left when it has told, and the
+/// command that starts it. The number stands before the command and not after it: where the card is narrow the palette cuts a line at its
+/// end, and the command of an agent that runs through `npx` is long enough to leave no room for what comes after it.
+fn thread_row_detail(state: &str, default: bool, left: Option<&str>, command: &str) -> String {
+    let ready = format!("{state}{}", if default { ", the default" } else { "" });
+    match left {
+        Some(left) => format!("{ready} \u{b7} {left} \u{b7} {command}"),
+        None => format!("{ready} \u{b7} {command}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalogue::State;
+    use crate::limits::{Pace, Part, Said};
+
+    /// What an agent has told: this much of the 5 hours and of the week used, 31 minutes to the reset of the first.
+    fn told(five: u32, week: u32, old: Option<&str>) -> Said {
+        let part = |percent: u32, resets_in: &str, at: &str| Part { percent, fill: percent as f32 / 100.0, pace: Pace::On, resets_in: resets_in.into(), at: at.into() };
+        Said {
+            five: Some(part(five, "31m", "13:29")),
+            week: Some(part(week, "3d 4h", "Tue 08:59")),
+            resets: Some("13:29".into()),
+            old: old.map(str::to_string),
+        }
+    }
+
+    fn known(name: &str) -> catalogue::Entry {
+        catalogue::merged(&crate::config::Config::default())
+            .entries
+            .into_iter()
+            .find(|entry| entry.name == name)
+            .unwrap_or_else(|| panic!("the catalogue knows {name}"))
+    }
+
+    #[test]
+    fn the_row_of_an_agent_that_has_told_says_how_much_is_left_before_its_command_and_has_a_tip() {
+        let claude = known("Claude Code");
+        let shown = catalogue::shown_line(&claude.command);
+        // The week has 55 left and the 5 hours 60: the smaller is the one that is said.
+        let (row, tip) = thread_row(&claude, &State::Ready, true, Some(&told(40, 45, None)));
+        assert_eq!(row.detail, Some(format!("ready, the default \u{b7} 55% left \u{b7} {shown}")));
+        let Choice::Agent(agent) = &row.choice else { panic!("a row of an agent") };
+        let tip = tip.expect("an agent that has told has a tip");
+        assert_eq!(tip.command, agent.command, "the tip is of this row");
+        assert_eq!(tip.label, "Claude Code: plan left");
+        assert_eq!(tip.body, "5-hour: 60% left, resets in 31m (13:29). Weekly: 55% left, resets Tue 08:59");
+        // A figure that was told a while ago says so, in the words that the card uses.
+        let (old, _) = thread_row(&claude, &State::Found, false, Some(&told(40, 45, Some("as of 12 min ago"))));
+        assert_eq!(old.detail, Some(format!("found \u{b7} 55% left, as of 12 min ago \u{b7} {shown}")));
+    }
+
+    #[test]
+    fn the_row_of_an_agent_that_has_not_told_is_what_it_was() {
+        for (name, default) in [("Claude Code", true), ("Codex", false), ("OpenCode", false)] {
+            let entry = known(name);
+            let (row, tip) = thread_row(&entry, &State::Ready, default, None);
+            let was = format!("ready{} \u{b7} {}", if default { ", the default" } else { "" }, catalogue::shown_line(&entry.command));
+            assert_eq!(row.detail, Some(was), "{name}: no number where nothing was told");
+            assert_eq!(tip, None, "{name}: and no tip");
+            assert_eq!(row.title, name);
+            assert_eq!(row.keywords, format!("thread chat new agent conversation acp {} ready", entry.id));
+        }
+    }
+
+    #[test]
+    fn the_second_line_has_the_state_the_number_and_the_command_in_that_order() {
+        assert_eq!(thread_row_detail("ready", false, None, "dsh --acp"), "ready \u{b7} dsh --acp");
+        assert_eq!(thread_row_detail("ready", true, None, "dsh --acp"), "ready, the default \u{b7} dsh --acp");
+        assert_eq!(thread_row_detail("found", false, Some("8% left"), "dsh --acp"), "found \u{b7} 8% left \u{b7} dsh --acp");
+        assert_eq!(thread_row_detail("needs sign-in", true, Some("55% left"), "x"), "needs sign-in, the default \u{b7} 55% left \u{b7} x");
     }
 }

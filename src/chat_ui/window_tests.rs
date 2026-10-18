@@ -3415,6 +3415,67 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
     .unwrap();
 }
 
+/// How much of the plan is left, as the chip after the model says it: there for an agent that has told (after the model and before the mode,
+/// the first thing the bar gives up where the room is short), and nowhere for one that has not, or when nothing was told.
+#[gpui_kit::test]
+fn the_chip_of_how_much_is_left_is_after_the_model_where_the_agent_has_told_and_is_not_there_where_it_has_not(cx: &mut TestAppContext) {
+    use crate::chat_options::fixtures;
+    let part = |percent: u32| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace: crate::limits::Pace::On, resets_in: "31m".into(), at: "13:29".into() };
+    let told = crate::limits::Said { five: Some(part(8)), week: Some(part(45)), resets: Some("13:29".into()), old: None };
+    let hello = |who: &str| Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    cx.update_window(handle, |_, window, cx| {
+        let drawn = |window: &mut Window, cx: &mut App| {
+            view.update(cx, |_, cx| cx.notify());
+            window.render_frame(cx);
+            crate::probe::forget();
+            window.render_frame(cx);
+            boxes_drawn()
+        };
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        terminal.update(cx, |terminal, cx| terminal.hears(&[hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }], cx));
+
+        // Nothing was told: no chip, and the model and the mode are as they were.
+        let none = drawn(window, cx);
+        assert!(!none.contains_key("chat-plan-left"), "an agent that has told nothing has no chip: {none:?}");
+        assert!(none.contains_key("chat-model-picker") && none.contains_key("chat-opt-mode"), "{none:?}");
+
+        // Claude Code has told: the chip stands after the model's chip and before the mode's, in the same row, as high as they are.
+        let told_now = crate::limits::told_in_test("Claude Code", told.clone());
+        let all = drawn(window, cx);
+        let at = |name: &str| all.get(name).copied().unwrap_or_else(|| panic!("`{name}` is drawn: {all:?}"));
+        let (chip, model, mode) = (at("chat-plan-left"), at("chat-model-picker"), at("chat-opt-mode"));
+        assert!(model.0 + model.2 <= chip.0 + 1.0, "after the model: {model:?} {chip:?}");
+        assert!(chip.0 + chip.2 <= mode.0 + 1.0, "and before the mode: {chip:?} {mode:?}");
+        assert!(((chip.1 + chip.3 / 2.0) - (model.1 + model.3 / 2.0)).abs() <= 1.0, "in the row of the model: {chip:?} {model:?}");
+        assert!((chip.3 - model.3).abs() <= 1.0, "as high as a chip of the bar: {chip:?} {model:?}");
+        assert!((40.0..110.0).contains(&chip.2), "as wide as `55% left` and a chip's padding: {chip:?}");
+
+        // Where the room is short the chip is the first to go and the model stays.
+        window.resize(gpui_kit::size(px(340.0), px(760.0)));
+        window.bounds_changed(cx);
+        let narrow = drawn(window, cx);
+        assert!(narrow.contains_key("chat-model-picker"), "the model stays: {narrow:?}");
+        assert!(!narrow.contains_key("chat-plan-left"), "the chip has given way to it: {narrow:?}");
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+
+        // An agent that tells nothing has no chip, whatever another has told.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[hello("Cursor Agent"), Event::Settings { items: fixtures::learned(&fixtures::cursor_select()) }], cx));
+        let other = drawn(window, cx);
+        assert!(other.contains_key("chat-model-picker"), "{other:?}");
+        assert!(!other.contains_key("chat-plan-left"), "Cursor Agent tells nothing of its plan: {other:?}");
+        terminal.update(cx, |terminal, cx| terminal.hears(&[hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }], cx));
+        assert!(drawn(window, cx).contains_key("chat-plan-left"), "Claude Code again has it");
+
+        // What was told is no more: the chip is gone.
+        drop(told_now);
+        assert!(!drawn(window, cx).contains_key("chat-plan-left"));
+    })
+    .unwrap();
+}
+
 #[gpui_kit::test]
 fn pi_footer_does_not_duplicate_thinking_level_as_a_mode_chip(cx: &mut TestAppContext) {
     let items = crate::chat_options::fixtures::learned(&crate::chat_options::fixtures::pi());

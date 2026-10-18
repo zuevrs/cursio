@@ -502,9 +502,46 @@ pub fn poll() -> Option<Shown> {
 
 /// What the agent of this name has said of its limits, as `Said`, when it has told.
 pub fn said_for(name: &str) -> Option<Said> {
+    #[cfg(all(test, feature = "offscreen"))]
+    if let Some(said) = told_in_test_for(name) {
+        return Some(said);
+    }
     let shown = shown();
     let told = shown.of(name)?;
     said(told, now(), crate::sessions::utc_offset(SystemTime::now()))
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    /// What a test says that an agent has told, in the place of what was read (`told_in_test`). It is the thread of the test's, so that
+    /// no test is shown what another made up, and the shared feed (which the card and the rail read from) is never written by a test.
+    static TOLD_IN_TEST: std::cell::RefCell<Option<(Product, Said)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// What `told_in_test` hands back: while it is held, `said_for` says what the test said for that agent; when it is dropped, it is as before.
+#[cfg(all(test, feature = "offscreen"))]
+pub struct TestTold;
+
+#[cfg(all(test, feature = "offscreen"))]
+impl Drop for TestTold {
+    fn drop(&mut self) {
+        TOLD_IN_TEST.with(|told| *told.borrow_mut() = None);
+    }
+}
+
+/// For a window that draws what an agent has told, looked at with and without it: `said_for(name)` says `said` for the agent of this
+/// name (and nothing for another) until what this returns is dropped.
+#[cfg(all(test, feature = "offscreen"))]
+pub fn told_in_test(name: &str, said: Said) -> TestTold {
+    let product = Product::named(name).expect("a name that the card and the rail know an agent by");
+    TOLD_IN_TEST.with(|told| *told.borrow_mut() = Some((product, said)));
+    TestTold
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+fn told_in_test_for(name: &str) -> Option<Said> {
+    let product = Product::named(name)?;
+    TOLD_IN_TEST.with(|told| told.borrow().as_ref().filter(|(known, _)| *known == product).map(|(_, said)| said.clone()))
 }
 
 /// What the card of an agent on the rail says of its own windows, in one line: `5h 42% · week 15%`, and that it is old

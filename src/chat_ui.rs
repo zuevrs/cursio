@@ -3471,12 +3471,13 @@ impl ChatView {
     // ---- what can be changed
 
     /// The chips of the settings, as the controls of the bar under the field (see `slots`), in the order that the bar draws them: the
-    /// model, which is ONE chip with how much it thinks inside it (`Claude Sonnet 4.5 · High`) and one menu for both, how freely the
-    /// agent acts, which is there only when the agent has modes, and then any other setting that is not as it is by default, one chip each:
-    /// the bar tells what differs, not everything, and the rest are only in the list behind the three dots. All chips are one family
-    /// (`setting_chip`). What there is to show and in what words is `chat_options::footer`'s to say: this draws it. A chip opens the menu
-    /// of its setting, and where the bar has no room for the chip, the overflow lists that same menu (the model is never left out, so it
-    /// has no listing).
+    /// model, which is ONE chip with how much it thinks inside it (`Claude Sonnet 4.5 · High`) and one menu for both, then how much of
+    /// the agent's plan is left where it has told (`left_entry`, which is no setting and opens nothing: the bar drops it first where the
+    /// room is short), how freely the agent acts, which is there only when the agent has modes, and then any other setting that is not as
+    /// it is by default, one chip each: the bar tells what differs, not everything, and the rest are only in the list behind the three
+    /// dots. All chips are one family (`setting_chip`). What there is to show and in what words is `chat_options::footer`'s to say: this
+    /// draws it. A chip opens the menu of its setting, and where the bar has no room for the chip, the overflow lists that same menu (the
+    /// model is never left out, so it has no listing).
     fn settings_row(&self, cx: &mut Context<Self>) -> Option<Vec<slots::Entry>> {
         let log = self.terminal.read(cx).chat()?;
         if !log.ready || log.over {
@@ -3514,6 +3515,11 @@ impl ChatView {
             // The model is also the picker of the model: the name that the card's control has in words that do not depend on how an agent
             // calls its settings.
             entries.push(slots::Entry::new(slots::Slot::Model, named(chip, || "chat-model-picker".to_string()).into_any_element()));
+        }
+        // How much of the plan is left, after the model, where the agent has told (what the rail and the card read last: nothing is read for
+        // this) and is on this computer, whose limits those are.
+        if self.local && self.machine.is_none() {
+            entries.extend(self.left_entry(&who, crate::limits::said_for(&who).as_ref()));
         }
         if let Some(control) = &footer.mode
             && let Some(setting) = settings.iter().find(|setting| setting.id == control.id)
@@ -3593,6 +3599,31 @@ impl ChatView {
         let id = id.to_string();
         let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, menu);
         named(div().flex_none().max_w_full().child(chip), move || format!("chat-setting-{id}"))
+    }
+
+    /// The chip after the model that says how much of the plan is left, for the agent `who` that has told `said`: its words only (no caret
+    /// and no menu: it is read, not pressed), the tip when the pointer rests on it, and none where nothing was told. A control of the bar
+    /// like the others, but the first to go where the room is short, and it has no place behind the overflow (`slots::plan`).
+    fn left_entry(&self, who: &str, said: Option<&crate::limits::Said>) -> Option<slots::Entry> {
+        let chip = left_chip(said)?;
+        let theme = self.theme;
+        let (ink, fill) = left_chip_look(chip.danger, theme);
+        let name = crate::sessions::Product::named(who).map_or(who, |product| product.name());
+        let body = div()
+            .id("chat-plan-left")
+            .flex_none()
+            .h(px(slots::HEIGHT))
+            .px(px(S2))
+            .flex()
+            .items_center()
+            .rounded(px(slots::HEIGHT / 2.0))
+            .bg(fill)
+            .text_size(px(META))
+            .text_color(ink)
+            .whitespace_nowrap()
+            .child(SharedString::from(chip.words))
+            .tooltip(widgets::tip_with(format!("{name}: plan left"), chip.tip, theme));
+        Some(slots::Entry::new(slots::Slot::Left, named(body, || "chat-plan-left".to_string()).into_any_element()))
     }
 
     /// What the chip of the model is for an agent that has no model to choose and no levels: the same chip, as high and as wide as its
@@ -5313,6 +5344,33 @@ fn mode_chip_look(tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hs
         None => (dim(theme), theme.pill_hover.opacity(0.0), theme.pill_hover),
         Some(hue) => (legible_on(hue, over(hue.opacity(0.24), ground), theme), hue.opacity(0.14), hue.opacity(0.24)),
     }
+}
+
+/// What the chip after the model says of the plan: the words (`limits::left_words`), what resting the pointer on it says
+/// (`limits::left_tip`), and whether it is in the tone of a warning, which it is from nine in ten used: the rail's `Level::Danger`, the
+/// one level of its colours that this takes (the chip is quiet until the plan is nearly gone).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LeftChip {
+    words: String,
+    tip: String,
+    danger: bool,
+}
+
+/// The chip for what an agent has told of its plan, which is none where it has told nothing.
+fn left_chip(said: Option<&crate::limits::Said>) -> Option<LeftChip> {
+    let said = said?;
+    let danger = crate::rail::Level::of(crate::limits::tightest(said)?) == crate::rail::Level::Danger;
+    Some(LeftChip { words: crate::limits::left_words(said)?, tip: crate::limits::left_tip(said)?, danger })
+}
+
+/// The ink and the fill of that chip: quiet words on no fill, as a label of the bar is, and where the plan is nearly gone the colour that
+/// the bars of the rail have for that (`limit_tone`) on a faint fill of the same, with the words fitted to be read on it.
+fn left_chip_look(danger: bool, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+    if !danger {
+        return (dim(theme), theme.pill_hover.opacity(0.0));
+    }
+    let fill = theme.danger.opacity(0.14);
+    (legible_on(theme.danger, over(fill, field_ground(theme)), theme), fill)
 }
 
 /// Returns `(hidden, shown)`: the colours of the ring round the composer card, as it is before the keyboard has the field and while it
@@ -12012,6 +12070,70 @@ Final paragraph";
         let sigs_marked = signatures_from_with_tree(&log, &marked, 0, &tree);
         let sigs_cleared = signatures_from_with_tree(&log, &cleared, 0, &tree);
         assert_ne!(sigs_marked[4], sigs_cleared[4], "slot.fresh is part of signature_at");
+    }
+
+    // ---- the chip of how much of the plan is left (plan_left_in_pickers)
+
+    /// What an agent has told: this much of the 5 hours and of the week used, at this pace, and told a while ago when `old` is.
+    fn told_used(five: u32, week: u32, pace: crate::limits::Pace, old: Option<&str>) -> crate::limits::Said {
+        let part = |percent: u32, resets_in: &str, at: &str| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace, resets_in: resets_in.into(), at: at.into() };
+        crate::limits::Said {
+            five: Some(part(five, "31m", "13:29")),
+            week: Some(part(week, "3d 4h", "Tue 08:59")),
+            resets: Some("13:29".into()),
+            old: old.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn the_chip_says_what_is_left_of_the_window_that_runs_out_first_with_its_tip_and_there_is_none_where_nothing_was_told() {
+        let chip = left_chip(Some(&told_used(8, 45, crate::limits::Pace::On, None))).expect("a chip for an agent that has told");
+        assert_eq!(chip.words, "55% left");
+        assert_eq!(chip.tip, "5-hour: 92% left, resets in 31m (13:29). Weekly: 55% left, resets Tue 08:59");
+        assert!(!chip.danger);
+        let old = left_chip(Some(&told_used(8, 45, crate::limits::Pace::On, Some("as of 12 min ago")))).unwrap();
+        assert_eq!(old.words, "55% left, as of 12 min ago", "a figure told a while ago says so on the chip");
+        assert!(old.tip.ends_with(". As of 12 min ago"), "{}", old.tip);
+        assert_eq!(left_chip(None), None, "an agent that has not told has no chip");
+        let nothing = crate::limits::Said { five: None, week: None, resets: None, old: None };
+        assert_eq!(left_chip(Some(&nothing)), None, "and one that told of no window has none");
+    }
+
+    #[test]
+    fn the_chip_is_in_the_tone_of_a_warning_from_nine_in_ten_used_and_not_before() {
+        for (five, week, danger) in [(0, 0, false), (50, 50, false), (74, 40, false), (89, 10, false), (89, 89, false), (90, 10, true), (10, 90, true), (99, 99, true)] {
+            let chip = left_chip(Some(&told_used(five, week, crate::limits::Pace::On, None))).unwrap();
+            assert_eq!(chip.danger, danger, "5h {five}, week {week}");
+        }
+        // How fast it is being used is the amber of the rail's bars; this chip warns at nine in ten and at nothing else.
+        assert!(!left_chip(Some(&told_used(60, 60, crate::limits::Pace::Over, None))).unwrap().danger, "over its pace is not the chip's warning");
+        // And it is the rail's own level that says so, so that the two cannot drift apart.
+        for used in 0..=100 {
+            let said = told_used(used, 0, crate::limits::Pace::On, None);
+            let level = crate::rail::Level::of(said.five.as_ref().unwrap());
+            assert_eq!(left_chip(Some(&said)).unwrap().danger, level == crate::rail::Level::Danger, "{used} used");
+        }
+    }
+
+    #[test]
+    fn the_words_of_the_chip_are_quiet_and_read_in_every_scheme_and_in_the_rails_red_where_the_plan_is_nearly_gone() {
+        let mut wrong: Vec<String> = Vec::new();
+        for scheme in crate::theme::schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let field = field_ground(theme);
+            let (quiet, no_fill) = left_chip_look(false, theme);
+            assert_eq!(no_fill.a, 0.0, "{}: no fill while there is plenty", scheme.id);
+            assert_eq!(quiet, dim(theme), "{}: the ink of every quiet label of the bar", scheme.id);
+            let (ink, fill) = left_chip_look(true, theme);
+            assert!(fill.a > 0.0 && fill.h == theme.danger.h, "{}: nearly gone is filled with the red of the rail's bars", scheme.id);
+            for (what, ink, ground) in [("quiet", quiet, field), ("nearly gone", ink, over(fill, field))] {
+                let got = contrast(ink, ground);
+                if got < READABLE {
+                    wrong.push(format!("{}: the {what} chip is {got:.2}", scheme.name));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} things are not read:\n{}", wrong.len(), wrong.join("\n"));
     }
 
     // ---- the chips of the bar are one family (chat_footer_codex)
