@@ -270,7 +270,7 @@ fn a_choice_that_is_so_already_writes_nothing(cx: &mut TestAppContext) {
         theme: ThemeChoice::Scheme("nord"),
         tabs: TabsLayout::Vertical,
         acp_agents: vec!["Claude Code".into(), "Codex".into()],
-        chat_tools: ChatTools::Panes,
+        chat_tools: Some(ChatTools::Panes),
         checkpoints: Some(true),
         ..Config::default()
     };

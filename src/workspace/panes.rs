@@ -365,7 +365,7 @@ impl Workspace {
         let history_at_once = self.config.terminal.history_at_once;
         let shell_integration = self.config.terminal.shell_integration;
         // A chat that is started from here is given the tools the settings say (none, unless they are switched on).
-        let input = input.map(|input| crate::agents::with_chat_tools(&input, self.config.chat_tools));
+        let input = input.map(|input| crate::agents::with_chat_tools(&input, self.config.chat_tools()));
         let tsp = crate::tsp::wanted(&self.config.tsp_agents, input.as_deref());
         let terminal = cx.new(|cx| {
             let mut terminal = Terminal::spawn(&session, id, cwd, input, scrollback, palette, cx);

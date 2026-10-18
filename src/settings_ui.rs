@@ -3026,7 +3026,7 @@ impl SettingsView {
                 self.switch_for(
                     "chat-tools",
                     "chat-tools".to_string(),
-                    config.chat_tools != config::ChatTools::None,
+                    config.chat_tools() != config::ChatTools::None,
                     {
                         let level = config::ChatTools::of(config.tools.set);
                         move |on| Pick::ChatTools(if on { level } else { config::ChatTools::None })

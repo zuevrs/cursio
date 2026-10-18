@@ -1526,25 +1526,27 @@ mod tests {
         use config::{ChatTools, ToolsSet};
         let keys = |text: &str| text.lines().filter(|line| line.starts_with("chat_tools")).count();
         for start in [config::TEMPLATE, SAMPLE] {
-            assert_eq!(Config::parse(start).unwrap().chat_tools, ChatTools::None, "off is what a file does not say");
-            // A choice on the page, with the switch off, does not turn it on, nor write the key.
+            let start_cfg = Config::parse(start).unwrap();
+            assert_eq!((start_cfg.chat_tools, start_cfg.chat_tools()), (None, ChatTools::Panes), "on at the Tools page's level when the file does not say");
+            // A choice on the page, with no chat_tools key written, follows the page without writing chat_tools.
             let chosen = apply(start, &Pick::Tools(ToolsSet::Look).changes()).unwrap();
-            assert_eq!((Config::parse(&chosen).unwrap().tools.set, keys(&chosen)), (ToolsSet::Look, 0), "{chosen}");
-            // On is the level that goes with what the page has chosen.
+            let chosen_cfg = Config::parse(&chosen).unwrap();
+            assert_eq!((chosen_cfg.tools.set, chosen_cfg.chat_tools(), keys(&chosen)), (ToolsSet::Look, ChatTools::Read, 0), "{chosen}");
+            // Writing the key sets the level that goes with what the page has chosen.
             let mut text = apply(&chosen, &Pick::ChatTools(ChatTools::of(ToolsSet::Look)).changes()).unwrap();
             assert!(text.lines().any(|line| line == "chat_tools = \"read\""), "{text}");
-            assert_eq!(Config::parse(&text).unwrap().chat_tools, ChatTools::Read);
+            assert_eq!(Config::parse(&text).unwrap().chat_tools(), ChatTools::Read);
             // While it is on, what the page chooses is what the chats are given.
             for (set, level) in [(ToolsSet::Screen, ChatTools::All), (ToolsSet::Panes, ChatTools::Panes), (ToolsSet::Look, ChatTools::Read)] {
                 text = apply(&text, &Pick::Tools(set).changes()).unwrap();
                 let config = Config::parse(&text).unwrap();
-                assert_eq!((config.tools.set, config.chat_tools), (set, level), "{text}");
+                assert_eq!((config.tools.set, config.chat_tools()), (set, level), "{text}");
             }
             // Off is `none`, and the page's choice does not turn it on again.
             text = apply(&text, &Pick::ChatTools(ChatTools::None).changes()).unwrap();
             text = apply(&text, &Pick::Tools(ToolsSet::Screen).changes()).unwrap();
             let config = Config::parse(&text).unwrap();
-            assert_eq!((config.tools.set, config.chat_tools), (ToolsSet::Screen, ChatTools::None), "{text}");
+            assert_eq!((config.tools.set, config.chat_tools()), (ToolsSet::Screen, ChatTools::None), "{text}");
             // One key, however often it was turned over; what the file said besides is where it was.
             assert_eq!(keys(&text), 1, "{text}");
             if start == SAMPLE {
