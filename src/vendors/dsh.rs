@@ -46,6 +46,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     can_take_session_start_hint: false,
     prompt_folders: &[],
     hooks: Some(&HOOKS),
+    sessions: None,
 };
 
 impl VendorHooks for DshHooks {
@@ -249,6 +250,106 @@ fn dsh_unpatch(patch: &Path, dry: bool) -> Result<String, String> {
         plugins::dsh::remove(text).map(|after| after.map(|after| if after.trim().is_empty() { "[]\n".to_string() } else { after }))
     })?;
     Ok(done.says(patch, "took Cursio's plugin out of", "has none of Cursio's plugin"))
+}
+
+// ---- what dsh keeps ----------------------------------------------------------------------------------
+
+/// A string as one safe path segment, the way dsh writes one: letters, digits and `.`, `_`, `-` as they are, and every
+/// other UTF-16 unit (the `~` too) as `~` and four capital hex digits. A segment that is `.` or `..` is written out.
+pub(crate) fn dsh_segment(raw: &str) -> String {
+    match raw {
+        "." => return "~002E".to_string(),
+        ".." => return "~002E~002E".to_string(),
+        _ => {}
+    }
+    raw.encode_utf16()
+        .map(|unit| match u8::try_from(unit) {
+            Ok(byte) if byte != b'~' && (byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')) => {
+                char::from(byte).to_string()
+            }
+            _ => format!("~{unit:04X}"),
+        })
+        .collect()
+}
+
+/// The name of the folder dsh keeps a project's sessions in: the path with each run of `/`, `\` and `:` as one `-`, the
+/// other characters as a segment has them, no `-` at the start, at most 251 characters, between two `--`.
+pub(crate) fn dsh_project_key(cwd: &str) -> String {
+    let mut readable = String::new();
+    let mut separator = false;
+    for unit in cwd.encode_utf16() {
+        match u8::try_from(unit) {
+            Ok(b'/' | b'\\' | b':') => {
+                if !separator {
+                    readable.push('-');
+                }
+                separator = true;
+            }
+            Ok(byte) if byte != b'~' && (byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')) => {
+                readable.push(char::from(byte));
+                separator = false;
+            }
+            _ => {
+                readable.push_str(&format!("~{unit:04X}"));
+                separator = false;
+            }
+        }
+    }
+    let readable = readable.trim_start_matches('-');
+    format!("--{}--", if readable.is_empty() { "root" } else { &readable[..readable.len().min(251)] })
+}
+
+/// Where dsh keeps its sessions: `sessions` in its home (`DSH_HOME`, or `~/.dsh`).
+pub(crate) fn dsh_sessions() -> PathBuf {
+    crate::plugins::dsh::folder().join("sessions")
+}
+
+/// The newest time of a file, or of a folder and of what is directly in it, in seconds since 1970. dsh appends to the log
+/// that is in a session's folder, which does not change the time of the folder itself.
+fn newest_time(path: &Path) -> Option<u64> {
+    use std::time::UNIX_EPOCH;
+    let secs = |metadata: &std::fs::Metadata| {
+        metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|since| since.as_secs())
+    };
+    let metadata = std::fs::metadata(path).ok()?;
+    let mut newest = secs(&metadata)?;
+    if metadata.is_dir() {
+        for entry in std::fs::read_dir(path).ok()?.flatten().take(64) {
+            newest = newest.max(entry.metadata().ok().as_ref().and_then(secs).unwrap_or(0));
+        }
+    }
+    Some(newest)
+}
+
+/// When a session of dsh was last written to, as far as its folder says (`<sessions>/<project>/<id>`, or `session-<id>`;
+/// the file system's time, and nothing of what is in the session is read), in seconds since 1970. dsh gives no time for a
+/// session when it is asked to list them, and a row without a time cannot be put in its place or told from the next.
+pub(crate) fn dsh_time(sessions: &Path, cwd: &str, id: &str) -> Option<u64> {
+    if id.is_empty() {
+        return None;
+    }
+    let project = sessions.join(if cwd.is_empty() { "_no-cwd".to_string() } else { dsh_project_key(cwd) });
+    [id.to_string(), format!("session-{id}")]
+        .iter()
+        .filter_map(|name| newest_time(&project.join(dsh_segment(name))))
+        .max()
+}
+
+/// A time as ISO 8601 in UTC (`2025-10-29T14:22:15Z`), the way `session/list` says one, which `acp::seconds_of` reads.
+pub(crate) fn iso_of(secs: u64) -> String {
+    let (days, rest) = (i64::try_from(secs / 86_400).unwrap_or(0), secs % 86_400);
+    // The day of the calendar that is that many days after 1970-01-01, the Gregorian one: the inverse of what
+    // `acp::seconds_of` counts days by, with the year starting in March.
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let day_of_era = shifted.rem_euclid(146_097);
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let march_based = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * march_based + 2) / 5 + 1;
+    let month = if march_based < 10 { march_based + 3 } else { march_based - 9 };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", rest / 3600, rest % 3600 / 60, rest % 60)
 }
 
 #[cfg(test)]

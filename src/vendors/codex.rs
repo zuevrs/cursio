@@ -1,17 +1,22 @@
 //! Vendor specification for Codex.
 
-use super::{McpCliSetup, McpConfigShape, VendorHooks, VendorId, VendorSpec};
+use super::{McpCliSetup, McpConfigShape, SessionFold, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
 use crate::codex_hooks;
 use crate::hooks::{Told, Verdict, run_for, text};
 use crate::install::{
     ADDED, HAS, HAS_NONE, Hooked, TOOK, agent_folder, change, ours, read_for_status, shown,
 };
+use crate::sessions::{ByModel, Homes, Past, Reach, Usage, add_part, codex as codex_store, count, model_named, parts_of};
 use crate::wire::AgentState;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 pub struct CodexHooks;
 pub static HOOKS: CodexHooks = CodexHooks;
+
+pub struct CodexSessions;
+pub static SESSIONS: CodexSessions = CodexSessions;
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Codex,
@@ -52,6 +57,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     can_take_session_start_hint: true,
     prompt_folders: &[("prompts", false)],
     hooks: Some(&HOOKS),
+    sessions: Some(&SESSIONS),
 };
 
 impl VendorHooks for CodexHooks {
@@ -365,6 +371,198 @@ pub(crate) fn status_codex(hooks: &Path, config: &Path) -> Result<String, String
     } else {
         format!("installed in {}, and Codex trusts them{old}", shown(hooks))
     })
+}
+
+impl VendorSessionStore for CodexSessions {
+    fn home_in<'a>(&self, homes: &'a Homes) -> &'a Path {
+        &homes.codex
+    }
+
+    fn profile_sessions_dir(&self, dir: &Path) -> PathBuf {
+        dir.join("sessions")
+    }
+
+    fn session_exists(&self, home: &Path, session_id: &str) -> bool {
+        codex_session_exists(home, session_id)
+    }
+
+    fn sessions(&self, roots: &[PathBuf], home: &Path, now: SystemTime, going: bool, reach: Reach<'_>) -> Vec<Past> {
+        codex_sessions(roots, home, now, going, reach)
+    }
+
+    fn new_fold(&self) -> Box<dyn SessionFold> {
+        Box::new(CodexFold::default())
+    }
+
+    fn handoff_line(&self, line: &Value, into: &mut crate::handoff::Builder) {
+        codex_handoff_line(line, into);
+    }
+}
+
+/// Whether `session_id` exists under `home/sessions/**/*.jsonl` (returns `true` if `sessions/` is absent or empty).
+pub(crate) fn codex_session_exists(home: &Path, session_id: &str) -> bool {
+    let sessions = home.join("sessions");
+    if !sessions.is_dir() {
+        return true;
+    }
+    fn walk_codex(dir: &Path, session: &str, depth: usize, any_files: &mut bool) -> bool {
+        if depth > 4 {
+            return false;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if walk_codex(&path, session, depth + 1, any_files) {
+                    return true;
+                }
+            } else if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
+                *any_files = true;
+                if path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.contains(session))
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    let mut any_files = false;
+    let found = walk_codex(&sessions, session_id, 0, &mut any_files);
+    found || !any_files
+}
+
+/// The sessions of Codex of a project (see `codex` for what is read, and what Codex Desktop says of them).
+pub(crate) fn codex_sessions(roots: &[PathBuf], home: &Path, now: SystemTime, going: bool, reach: Reach<'_>) -> Vec<Past> {
+    codex_store::sessions(home, codex_store::Ask { roots: Some(roots), going, archived: false, within: None, reach }, now)
+}
+
+/// Every session of Codex that is over, in whatever folder it was in, the newest first, at most `most` of them and only the ones
+/// written to within `within` (any, when none). Where `earlier` lists a project's, this is for everything done with Codex.
+pub fn all_codex(home: &Path, most: usize, within: Option<Duration>, now: SystemTime) -> Vec<Past> {
+    codex_store::all(home, most, within, now, false)
+}
+
+/// The same, with the sessions that Codex has put away among them (`Past::archived` tells which).
+pub fn all_codex_archived(home: &Path, most: usize, within: Option<Duration>, now: SystemTime) -> Vec<Past> {
+    codex_store::all(home, most, within, now, true)
+}
+
+/// Codex says how much it used so far, again and again: the last is all of it. What each turn added to it is what the model of that
+/// turn used (`turn_context` says which model a turn runs on, and a total that is said after it is of it).
+#[derive(Default)]
+pub(crate) struct CodexFold {
+    /// The last total that was said.
+    total: Option<Usage>,
+    /// The model of the turn that is on, if it said one.
+    model: Option<String>,
+    /// What each model added to the total, which add up to it (none: what was added before any turn said its model).
+    parts: Vec<ByModel>,
+    said: Option<String>,
+}
+
+impl SessionFold for CodexFold {
+    fn line(&mut self, text: &str) {
+        if text.contains("\"total_token_usage\"") {
+            self.counted(text);
+        } else if text.contains("\"agent_message\"")
+            && let Ok(line) = serde_json::from_str::<Value>(text)
+            && let Some(payload) = line.get("payload")
+            && payload.get("type").and_then(Value::as_str) == Some("agent_message")
+            && let Some(words) = payload.get("message").and_then(Value::as_str).filter(|words| !words.trim().is_empty())
+        {
+            self.said = Some(words.to_string());
+        } else if text.contains("\"turn_context\"")
+            && let Ok(line) = serde_json::from_str::<Value>(text)
+            && line.get("type").and_then(Value::as_str) == Some("turn_context")
+        {
+            // A turn that says no model is not the one before it.
+            self.model = line
+                .get("payload")
+                .and_then(|payload| payload.get("model"))
+                .and_then(Value::as_str)
+                .and_then(model_named)
+                .map(str::to_string);
+        }
+    }
+
+    fn done(self: Box<Self>) -> (Option<Usage>, Vec<ByModel>, Option<String>) {
+        let models = parts_of(self.parts.into_iter().map(|part| (part.model, part.usage)));
+        (self.total, models, self.said)
+    }
+}
+
+impl CodexFold {
+    /// A line with a total in it: what it adds to the one before is what the model of the turn used.
+    fn counted(&mut self, text: &str) {
+        let Ok(line) = serde_json::from_str::<Value>(text) else { return };
+        let Some(total) = line.get("payload").and_then(|payload| payload.get("info")).and_then(|info| info.get("total_token_usage")) else {
+            return;
+        };
+        let cached = count(total, "cached_input_tokens");
+        let now = Usage { fresh: count(total, "input_tokens").saturating_sub(cached), out: count(total, "output_tokens"), cached };
+        let before = self.total.unwrap_or_default();
+        // Totals only grow. One that is less than the one before is a count that began again: what is in it is all of the session
+        // that there is, as it always was, and what was told before it is not in it.
+        let grew = now.fresh >= before.fresh && now.out >= before.out && now.cached >= before.cached;
+        let added = if grew {
+            Usage { fresh: now.fresh - before.fresh, out: now.out - before.out, cached: now.cached - before.cached }
+        } else {
+            self.parts.clear();
+            now
+        };
+        self.total = Some(now);
+        if added.total() > 0 || added.cached > 0 {
+            add_part(&mut self.parts, self.model.clone(), added);
+        }
+    }
+}
+
+pub(crate) fn codex_handoff_line(line: &Value, into: &mut crate::handoff::Builder) {
+    let kind = line.get("type").and_then(Value::as_str).unwrap_or_default();
+    if kind != "response_item" {
+        return;
+    }
+    let payload = line.get("payload").unwrap_or(&Value::Null);
+    match payload.get("type").and_then(Value::as_str) {
+        Some("message") => {
+            let said = crate::handoff::words_of(payload.get("content").unwrap_or(&Value::Null));
+            match payload.get("role").and_then(Value::as_str) {
+                Some("user") if !said.trim().is_empty() && !crate::handoff::is_added(&said) => into.asked(&said),
+                Some("assistant") => into.said(&said),
+                _ => {}
+            }
+        }
+        Some("function_call" | "custom_tool_call") => {
+            let name = payload.get("name").and_then(Value::as_str).unwrap_or_default();
+            let given = payload
+                .get("arguments")
+                .or_else(|| payload.get("input"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if name == "update_plan" {
+                if let Ok(arguments) = serde_json::from_str::<Value>(given) {
+                    into.planned(&crate::handoff::steps_in(arguments.get("plan").unwrap_or(&Value::Null)));
+                }
+            } else {
+                // A patch is the text of the call itself (a custom tool, `apply_patch`), or a string inside its JSON
+                // arguments (a shell call that runs it): its lines say which files it touches.
+                crate::handoff::patched_files(given, into);
+                if let Ok(arguments) = serde_json::from_str::<Value>(given) {
+                    let mut texts = Vec::new();
+                    crate::handoff::strings_in(&arguments, &mut texts);
+                    for text in texts.into_iter().take(20) {
+                        crate::handoff::patched_files(text, into);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]

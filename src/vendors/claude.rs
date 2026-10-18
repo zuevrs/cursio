@@ -1,16 +1,25 @@
 //! Vendor specification for Claude Code.
 
-use super::{McpCliSetup, McpConfigShape, VendorHooks, VendorId, VendorSpec};
+use super::{McpCliSetup, McpConfigShape, SessionFold, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
 use crate::hooks::{Told, Verdict, run_for, step, text, wants};
 use crate::install::{
     Hooked, agent_folder, hooks_add, hooks_has, hooks_remove, json_command, read_for_status, shown, status_json,
 };
+use crate::sessions::{
+    ByModel, HEAD, Homes, Past, Product, Reach, Usage, asked, count, head_lines, last_words, model_named, parts_of,
+    read_small, within,
+};
 use crate::wire::{AgentState, SubagentNote};
 use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 pub struct ClaudeHooks;
 pub static HOOKS: ClaudeHooks = ClaudeHooks;
+
+pub struct ClaudeSessions;
+pub static SESSIONS: ClaudeSessions = ClaudeSessions;
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Claude,
@@ -51,6 +60,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     can_take_session_start_hint: true,
     prompt_folders: &[("commands", false)],
     hooks: Some(&HOOKS),
+    sessions: Some(&SESSIONS),
 };
 
 impl VendorHooks for ClaudeHooks {
@@ -337,6 +347,303 @@ pub(crate) fn claude_command_at(path: &Path, verb: &str, dry: bool) -> (Vec<Stri
         |text| claude_add(text).map(|done| done.map(|(text, _)| text)),
         |text| claude_remove(text).map(|done| done.map(|(text, _)| text)),
     )
+}
+
+impl VendorSessionStore for ClaudeSessions {
+    fn home_in<'a>(&self, homes: &'a Homes) -> &'a Path {
+        &homes.claude
+    }
+
+    fn profile_sessions_dir(&self, dir: &Path) -> PathBuf {
+        dir.join("projects")
+    }
+
+    fn session_exists(&self, home: &Path, session_id: &str) -> bool {
+        claude_session_exists(home, session_id)
+    }
+
+    fn sessions(&self, roots: &[PathBuf], home: &Path, _now: SystemTime, going: bool, reach: Reach<'_>) -> Vec<Past> {
+        claude_sessions(roots, home, going, reach)
+    }
+
+    fn live_ids(&self, home: &Path) -> HashSet<String> {
+        claude_live(home)
+    }
+
+    fn new_fold(&self) -> Box<dyn SessionFold> {
+        Box::new(ClaudeFold::default())
+    }
+
+    fn handoff_line(&self, line: &Value, into: &mut crate::handoff::Builder) {
+        claude_handoff_line(line, into);
+    }
+}
+
+/// The name Claude Code gives the folder that keeps what it remembers of a
+/// project: its path, with everything that is not a letter or a digit a dash.
+pub fn project_folder(root: &Path) -> String {
+    root.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
+}
+
+/// Whether `session_id` exists under `home/projects/*/<session_id>.jsonl` (returns `true` if `projects/` is absent or empty).
+pub(crate) fn claude_session_exists(home: &Path, session_id: &str) -> bool {
+    let projects = home.join("projects");
+    if !projects.is_dir() {
+        return true;
+    }
+    let file_name = format!("{session_id}.jsonl");
+    let Ok(entries) = std::fs::read_dir(&projects) else {
+        return true;
+    };
+    let mut any_files = false;
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        if dir.join(&file_name).is_file() {
+            return true;
+        }
+        if !any_files && let Ok(sub) = std::fs::read_dir(&dir) {
+            any_files = sub
+                .flatten()
+                .any(|f| f.path().extension().and_then(|e| e.to_str()) == Some("jsonl"));
+        }
+    }
+    !any_files
+}
+
+/// The ids of the sessions that are going on right now: each of them is in a
+/// file of its own in `sessions`, while the program that has it is there.
+pub(crate) fn claude_live(home: &Path) -> HashSet<String> {
+    let mut live = HashSet::new();
+    let Ok(dir) = std::fs::read_dir(home.join("sessions")) else {
+        return live;
+    };
+    for entry in dir.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(report) = read_small(&path).and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
+            continue;
+        };
+        let alive = report.get("pid").and_then(Value::as_i64).is_some_and(alive);
+        if let (true, Some(id)) = (alive, report.get("sessionId").and_then(Value::as_str)) {
+            live.insert(id.to_string());
+        }
+    }
+    live
+}
+
+/// Whether a program with that process id is there.
+fn alive(pid: i64) -> bool {
+    let Ok(pid) = i32::try_from(pid) else {
+        return false;
+    };
+    if pid <= 0 {
+        return false;
+    }
+    // Signal 0 only asks; not being let to send it says the program is there.
+    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+}
+
+/// `going` asks for the sessions that are going on as well (see `live_in`): the lists of the earlier ones leave them out.
+pub(crate) fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool, reach: Reach<'_>) -> Vec<Past> {
+    let projects = home.join("projects");
+    let own: Vec<String> = roots.iter().map(|root| project_folder(root)).collect();
+    let Ok(folders) = std::fs::read_dir(&projects) else {
+        return Vec::new();
+    };
+    // The folder of the project itself, and the ones of the folders in it: they
+    // begin with the same words (and may be those of another project, which
+    // the folder a session says it was in tells).
+    let mine: Vec<PathBuf> = folders
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            own.iter().any(|own| name == *own || name.starts_with(&format!("{own}-")))
+        })
+        .map(|entry| entry.path())
+        .collect();
+    let live = if going { HashSet::new() } else { claude_live(home) };
+    let mut found = Vec::new();
+    for folder in mine {
+        let Ok(files) = std::fs::read_dir(&folder) else { continue };
+        let mut files: Vec<(SystemTime, PathBuf)> = files
+            .flatten()
+            .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("jsonl"))
+            .filter(|entry| entry.path().file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| reach.names(stem, &[])))
+            .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+            .collect();
+        files.sort_by_key(|file| std::cmp::Reverse(file.0));
+        for (at, path) in files.into_iter().take_while(|(at, _)| reach.takes(*at)).take(reach.files) {
+            let Some(id) = path.file_stem().and_then(|stem| stem.to_str()).map(str::to_string) else { continue };
+            if live.contains(&id) {
+                continue;
+            }
+            let Some(head) = claude_head_to(&path, reach.head()) else { continue };
+            // The folder that a session says it was in is the project's, or in it.
+            let Some(cwd) = head.cwd.filter(|cwd| within(roots, cwd)) else { continue };
+            let Some(title) = head.title else { continue };
+            #[cfg(feature = "offscreen")]
+            let at = if crate::widgets::deterministic_clock() && (id.starts_with("11111111-") || id.starts_with("11111112-")) {
+                at.checked_sub(Duration::from_secs(86_400)).unwrap_or(at)
+            } else {
+                at
+            };
+            found.push(Past { product: Product::Claude, id, title, cwd, at, file: Some(path), archived: false, named: false });
+        }
+    }
+    found
+}
+
+/// What the first lines of a Claude Code session say: where it was, and what
+/// was asked first.
+pub(crate) struct ClaudeHead {
+    pub(crate) cwd: Option<PathBuf>,
+    pub(crate) title: Option<String>,
+}
+
+pub(crate) fn claude_head(path: &Path) -> Option<ClaudeHead> {
+    claude_head_to(path, HEAD)
+}
+
+/// The same, reading no more than `limit` bytes of the file.
+pub(crate) fn claude_head_to(path: &Path, limit: u64) -> Option<ClaudeHead> {
+    let mut head = ClaudeHead { cwd: None, title: None };
+    for line in head_lines(path, limit)? {
+        let Ok(report) = serde_json::from_str::<Value>(&line) else { continue };
+        if head.cwd.is_none()
+            && let Some(cwd) = report.get("cwd").and_then(Value::as_str).filter(|cwd| cwd.starts_with('/'))
+        {
+            head.cwd = Some(PathBuf::from(cwd));
+        }
+        if head.title.is_none()
+            && report.get("type").and_then(Value::as_str) == Some("user")
+            && report.get("isSidechain").and_then(Value::as_bool) != Some(true)
+            && report.get("isMeta").and_then(Value::as_bool) != Some(true)
+        {
+            head.title = report.get("message").and_then(|message| message.get("content")).and_then(asked);
+        }
+        if head.cwd.is_some() && head.title.is_some() {
+            break;
+        }
+    }
+    Some(head)
+}
+
+/// Claude Code writes a message as one line for each of its parts, each with
+/// what the message used so far: the last of a message is what it used, and
+/// a message is counted once.
+#[derive(Default)]
+pub(crate) struct ClaudeFold {
+    /// What each message used, and which model it was of: its place in `models`, or none where it said none.
+    by_message: HashMap<String, (Option<usize>, Usage)>,
+    /// The models that the messages said, each once.
+    models: Vec<String>,
+    said: Option<String>,
+}
+
+impl SessionFold for ClaudeFold {
+    fn line(&mut self, text: &str) {
+        // Most lines are not its own, and some are very long: only what can be one is read.
+        if !text.contains("\"usage\"") {
+            return;
+        }
+        let Ok(line) = serde_json::from_str::<Value>(text) else { return };
+        if line.get("type").and_then(Value::as_str) != Some("assistant") {
+            return;
+        }
+        let Some(message) = line.get("message") else { return };
+        let Some(usage) = message.get("usage") else { return };
+        let key = [message.get("id"), line.get("requestId"), line.get("uuid")]
+            .into_iter()
+            .flatten()
+            .find_map(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let used = Usage {
+            fresh: count(usage, "input_tokens").saturating_add(count(usage, "cache_creation_input_tokens")),
+            out: count(usage, "output_tokens"),
+            cached: count(usage, "cache_read_input_tokens"),
+        };
+        let model = message.get("model").and_then(Value::as_str).and_then(model_named).map(|model| {
+            self.models.iter().position(|known| known == model).unwrap_or_else(|| {
+                self.models.push(model.to_string());
+                self.models.len() - 1
+            })
+        });
+        if key.is_empty() {
+            // Nothing to tell it from another by: it stands for itself.
+            self.by_message.insert(format!("line-{}", self.by_message.len()), (model, used));
+        } else {
+            self.by_message.insert(key, (model, used));
+        }
+        // What a helper said is not how the session ended.
+        if line.get("isSidechain").and_then(Value::as_bool) != Some(true)
+            && let Some(words) = message.get("content").and_then(last_words)
+        {
+            self.said = Some(words);
+        }
+    }
+
+    fn done(self: Box<Self>) -> (Option<Usage>, Vec<ByModel>, Option<String>) {
+        // The last place is for what no model was said for.
+        let mut by_model = vec![Usage::default(); self.models.len() + 1];
+        let mut all = Usage::default();
+        for (model, used) in self.by_message.values() {
+            all.add(*used);
+            by_model[model.unwrap_or(self.models.len())].add(*used);
+        }
+        let models = parts_of(self.models.into_iter().map(Some).chain([None]).zip(by_model));
+        (Some(all), models, self.said)
+    }
+}
+
+pub(crate) fn claude_handoff_line(line: &Value, into: &mut crate::handoff::Builder) {
+    if line.get("isSidechain").and_then(Value::as_bool) == Some(true)
+        || line.get("isMeta").and_then(Value::as_bool) == Some(true)
+    {
+        return;
+    }
+    let kind = line.get("type").and_then(Value::as_str).unwrap_or_default();
+    let message = line.get("message").unwrap_or(&Value::Null);
+    match kind {
+        "user" => {
+            let said = crate::handoff::words_of(message.get("content").unwrap_or(&Value::Null));
+            if !said.trim().is_empty() && !crate::handoff::is_added(&said) {
+                into.asked(&said);
+            }
+        }
+        "assistant" => {
+            let parts = message.get("content").and_then(Value::as_array).cloned().unwrap_or_default();
+            for part in &parts {
+                match part.get("type").and_then(Value::as_str) {
+                    Some("text") => into.said(part.get("text").and_then(Value::as_str).unwrap_or_default()),
+                    Some("tool_use") => {
+                        let input = part.get("input").unwrap_or(&Value::Null);
+                        match part.get("name").and_then(Value::as_str) {
+                            Some("Edit" | "Write" | "MultiEdit" | "NotebookEdit") => {
+                                if let Some(path) = ["file_path", "notebook_path", "path"]
+                                    .iter()
+                                    .find_map(|key| input.get(*key).and_then(Value::as_str))
+                                {
+                                    into.edited(path);
+                                }
+                            }
+                            Some("TodoWrite") => {
+                                into.planned(&crate::handoff::steps_in(input.get("todos").unwrap_or(&Value::Null)))
+                            }
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]

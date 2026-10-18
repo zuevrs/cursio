@@ -45,6 +45,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     can_take_session_start_hint: false,
     prompt_folders: &[("command", false), ("commands", false)],
     hooks: Some(&HOOKS),
+    sessions: None,
 };
 
 impl VendorHooks for OpenCodeHooks {

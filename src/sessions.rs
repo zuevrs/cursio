@@ -23,7 +23,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod cli;
-mod codex;
+pub(crate) mod codex;
 #[cfg(test)]
 mod codex_fixture;
 mod live;
@@ -39,7 +39,7 @@ pub use everywhere::earlier_everywhere;
 pub use cli::command;
 
 /// The most of a file that is read to find what was asked first in it.
-const HEAD: u64 = 384 * 1024;
+pub(crate) const HEAD: u64 = 384 * 1024;
 
 /// The same for the one session that is looked up by its id (`Reach::one`): the thread that asks is not the one that draws, and
 /// a first message that holds a file that was pasted whole is longer than `HEAD`.
@@ -55,36 +55,36 @@ const LIVE_FILES: usize = 20;
 /// How far a listing of an agent's files reaches into a folder: at most `files` of them, the newest first, and none that was last
 /// written before `since` (such a file is not opened: it is not what is asked for, and the head of one is up to `HEAD` bytes).
 #[derive(Clone, Copy)]
-struct Reach<'a> {
-    files: usize,
-    since: Option<SystemTime>,
+pub struct Reach<'a> {
+    pub(crate) files: usize,
+    pub(crate) since: Option<SystemTime>,
     /// Only the session with this id, which is told by the name of its file (see `names`): it is wherever it is among the files,
     /// and not among the newest of them.
-    only: Option<&'a str>,
+    pub(crate) only: Option<&'a str>,
 }
 
 impl Reach<'_> {
     /// Every file that the earlier sessions of a project may be in.
-    const ALL: Reach<'static> = Reach { files: MOST_FILES, since: None, only: None };
+    pub(crate) const ALL: Reach<'static> = Reach { files: MOST_FILES, since: None, only: None };
 
     /// The one session `id`, however old and however many files its folder has.
-    fn one(id: &str) -> Reach<'_> {
+    pub(crate) fn one(id: &str) -> Reach<'_> {
         Reach { files: usize::MAX, since: None, only: Some(id) }
     }
 
     /// Whether a file last written at `at` is within reach.
-    fn takes(self, at: SystemTime) -> bool {
+    pub(crate) fn takes(self, at: SystemTime) -> bool {
         self.since.is_none_or(|since| at >= since)
     }
 
     /// Whether a file named `stem` (without its extension) can be the session that is wanted: any can, where no one is named.
     /// The id ends the name; the agents that put a time before it put one of `joiners` between.
-    fn names(self, stem: &str, joiners: &[char]) -> bool {
+    pub(crate) fn names(self, stem: &str, joiners: &[char]) -> bool {
         self.only.is_none_or(|id| stem == id || stem.strip_suffix(id).is_some_and(|before| before.ends_with(joiners)))
     }
 
     /// How much of a file is read to find what was asked first in it.
-    fn head(self) -> u64 {
+    pub(crate) fn head(self) -> u64 {
         if self.only.is_some() { HEAD_OF_ONE } else { HEAD }
     }
 }
@@ -94,7 +94,7 @@ const TITLE: usize = 90;
 
 /// A file of Codex, omp or pi that was written to this recently belongs to a session
 /// that is going on: it is not an earlier one.
-const LIVE: Duration = Duration::from_secs(30);
+pub(crate) const LIVE: Duration = Duration::from_secs(30);
 
 /// A built-in agent action that Cursio can route to each product's native slash command or CLI/ACP invocation.
 #[allow(dead_code)]
@@ -732,11 +732,14 @@ impl Homes {
 /// Whether an account profile directory has session data of its own, so an empty newly added profile does not hide
 /// existing sessions in the default home folder (`~/.claude`, `~/.codex`, `~/.omp/agent`).
 pub(crate) fn profile_dir_has_sessions(product: Product, dir: &Path) -> bool {
-    let sub = match product {
-        Product::Claude => dir.join("projects"),
-        Product::Codex | Product::Omp | Product::Pi => dir.join("sessions"),
-        Product::Cursor | Product::OpenCode => dir.to_path_buf(),
-    };
+    match product.spec().sessions {
+        Some(store) => store.profile_has_sessions(dir),
+        None => profile_subdir_has_sessions(dir, dir),
+    }
+}
+
+/// Whether `sub` (an agent's session directory inside account profile `dir`) or `dir` itself holds non-metadata entries.
+pub(crate) fn profile_subdir_has_sessions(dir: &Path, sub: &Path) -> bool {
     std::fs::read_dir(sub).is_ok_and(|mut entries| entries.next().is_some())
         || std::fs::read_dir(dir).is_ok_and(|entries| {
             entries.flatten().any(|e| {
@@ -750,11 +753,17 @@ pub(crate) fn profile_dir_has_sessions(product: Product, dir: &Path) -> bool {
         })
 }
 
-/// The name Claude Code gives the folder that keeps what it remembers of a
-/// project: its path, with everything that is not a letter or a digit a dash.
-pub fn claude_folder(root: &Path) -> String {
-    root.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
-}
+#[allow(unused_imports)]
+pub use crate::vendors::claude::project_folder as claude_folder;
+pub use crate::vendors::codex::{all_codex, all_codex_archived};
+#[allow(unused_imports)]
+pub use crate::vendors::omp::project_folder as omp_folder;
+#[allow(unused_imports)]
+pub(crate) use crate::vendors::claude::{claude_head, claude_head_to, claude_live, claude_sessions};
+#[allow(unused_imports)]
+pub(crate) use crate::vendors::codex::codex_sessions;
+#[allow(unused_imports)]
+pub(crate) use crate::vendors::omp::{omp_head, omp_head_to, omp_sessions};
 
 /// The sessions of a project that are not being worked in, the newest first, at
 /// most `most` of them. A session in a folder inside the project is the
@@ -779,144 +788,25 @@ pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<
             roots.push(copy.root);
         }
     }
-    let mut all = claude_sessions(&roots, &homes.claude, false, Reach::ALL);
-    all.extend(codex_sessions(&roots, &homes.codex, now, false, Reach::ALL));
-    all.extend(omp_sessions(Product::Omp, &roots, &homes.omp, now, false, Reach::ALL));
-    // In one folder that both are told to keep their sessions in, whose is which cannot be told: they are omp's, as
-    // they were before pi was known (one that is listed twice would be gone back to as two).
-    if homes.pi != homes.omp {
-        all.extend(omp_sessions(Product::Pi, &roots, &homes.pi, now, false, Reach::ALL));
+    let mut all = Vec::new();
+    for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi] {
+        // In one folder that both are told to keep their sessions in, whose is which cannot be told: they are omp's, as
+        // they were before pi was known (one that is listed twice would be gone back to as two).
+        if product == Product::Pi && homes.pi == homes.omp {
+            continue;
+        }
+        if let Some(store) = product.spec().sessions {
+            all.extend(store.sessions(&roots, store.home_in(homes), now, false, Reach::ALL));
+        }
     }
     all.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
     all.truncate(most);
     all
 }
 
-// ---- Claude Code -----------------------------------------------------------
-
-/// The ids of the sessions that are going on right now: each of them is in a
-/// file of its own in `sessions`, while the program that has it is there.
-fn claude_live(home: &Path) -> HashSet<String> {
-    let mut live = HashSet::new();
-    let Ok(dir) = std::fs::read_dir(home.join("sessions")) else {
-        return live;
-    };
-    for entry in dir.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
-            continue;
-        }
-        let Some(report) = read_small(&path).and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
-            continue;
-        };
-        let alive = report.get("pid").and_then(Value::as_i64).is_some_and(alive);
-        if let (true, Some(id)) = (alive, report.get("sessionId").and_then(Value::as_str)) {
-            live.insert(id.to_string());
-        }
-    }
-    live
-}
-
-/// Whether a program with that process id is there.
-fn alive(pid: i64) -> bool {
-    let Ok(pid) = i32::try_from(pid) else {
-        return false;
-    };
-    if pid <= 0 {
-        return false;
-    }
-    // Signal 0 only asks; not being let to send it says the program is there.
-    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
-}
-
-/// `going` asks for the sessions that are going on as well (see `live_in`): the lists of the earlier ones leave them out.
-fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool, reach: Reach) -> Vec<Past> {
-    let projects = home.join("projects");
-    let own: Vec<String> = roots.iter().map(|root| claude_folder(root)).collect();
-    let Ok(folders) = std::fs::read_dir(&projects) else {
-        return Vec::new();
-    };
-    // The folder of the project itself, and the ones of the folders in it: they
-    // begin with the same words (and may be those of another project, which
-    // the folder a session says it was in tells).
-    let mine: Vec<PathBuf> = folders
-        .flatten()
-        .filter(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            own.iter().any(|own| name == *own || name.starts_with(&format!("{own}-")))
-        })
-        .map(|entry| entry.path())
-        .collect();
-    let live = if going { HashSet::new() } else { claude_live(home) };
-    let mut found = Vec::new();
-    for folder in mine {
-        let Ok(files) = std::fs::read_dir(&folder) else { continue };
-        let mut files: Vec<(SystemTime, PathBuf)> = files
-            .flatten()
-            .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("jsonl"))
-            .filter(|entry| entry.path().file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| reach.names(stem, &[])))
-            .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
-            .collect();
-        files.sort_by_key(|file| std::cmp::Reverse(file.0));
-        for (at, path) in files.into_iter().take_while(|(at, _)| reach.takes(*at)).take(reach.files) {
-            let Some(id) = path.file_stem().and_then(|stem| stem.to_str()).map(str::to_string) else { continue };
-            if live.contains(&id) {
-                continue;
-            }
-            let Some(head) = claude_head_to(&path, reach.head()) else { continue };
-            // The folder that a session says it was in is the project's, or in it.
-            let Some(cwd) = head.cwd.filter(|cwd| within(roots, cwd)) else { continue };
-            let Some(title) = head.title else { continue };
-            #[cfg(feature = "offscreen")]
-            let at = if crate::widgets::deterministic_clock() && (id.starts_with("11111111-") || id.starts_with("11111112-")) {
-                at.checked_sub(Duration::from_secs(86_400)).unwrap_or(at)
-            } else {
-                at
-            };
-            found.push(Past { product: Product::Claude, id, title, cwd, at, file: Some(path), archived: false, named: false });
-        }
-    }
-    found
-}
-
-/// What the first lines of a Claude Code session say: where it was, and what
-/// was asked first.
-struct ClaudeHead {
-    cwd: Option<PathBuf>,
-    title: Option<String>,
-}
-
-fn claude_head(path: &Path) -> Option<ClaudeHead> {
-    claude_head_to(path, HEAD)
-}
-
-/// The same, reading no more than `limit` bytes of the file.
-fn claude_head_to(path: &Path, limit: u64) -> Option<ClaudeHead> {
-    let mut head = ClaudeHead { cwd: None, title: None };
-    for line in head_lines(path, limit)? {
-        let Ok(report) = serde_json::from_str::<Value>(&line) else { continue };
-        if head.cwd.is_none()
-            && let Some(cwd) = report.get("cwd").and_then(Value::as_str).filter(|cwd| cwd.starts_with('/'))
-        {
-            head.cwd = Some(PathBuf::from(cwd));
-        }
-        if head.title.is_none()
-            && report.get("type").and_then(Value::as_str) == Some("user")
-            && report.get("isSidechain").and_then(Value::as_bool) != Some(true)
-            && report.get("isMeta").and_then(Value::as_bool) != Some(true)
-        {
-            head.title = report.get("message").and_then(|message| message.get("content")).and_then(asked);
-        }
-        if head.cwd.is_some() && head.title.is_some() {
-            break;
-        }
-    }
-    Some(head)
-}
-
-/// What the user asked, in a message of Claude Code: a text, or a list of
+/// What the user asked, in a message: a text, or a list of
 /// parts of which the first that is words is the one.
-fn asked(content: &Value) -> Option<String> {
+pub(crate) fn asked(content: &Value) -> Option<String> {
     match content {
         Value::String(text) => title_of(text),
         Value::Array(parts) => parts
@@ -926,142 +816,6 @@ fn asked(content: &Value) -> Option<String> {
             .find_map(title_of),
         _ => None,
     }
-}
-
-// ---- Codex -----------------------------------------------------------------
-
-/// The sessions of Codex of a project (see `codex` for what is read, and what Codex Desktop says of them).
-fn codex_sessions(roots: &[PathBuf], home: &Path, now: SystemTime, going: bool, reach: Reach) -> Vec<Past> {
-    codex::sessions(home, codex::Ask { roots: Some(roots), going, archived: false, within: None, reach }, now)
-}
-
-/// Every session of Codex that is over, in whatever folder it was in, the newest first, at most `most` of them and only the ones
-/// written to within `within` (any, when none). Where `earlier` lists a project's, this is for everything done with Codex.
-pub fn all_codex(home: &Path, most: usize, within: Option<Duration>, now: SystemTime) -> Vec<Past> {
-    codex::all(home, most, within, now, false)
-}
-
-/// The same, with the sessions that Codex has put away among them (`Past::archived` tells which).
-pub fn all_codex_archived(home: &Path, most: usize, within: Option<Duration>, now: SystemTime) -> Vec<Past> {
-    codex::all(home, most, within, now, true)
-}
-
-// ---- omp and pi ------------------------------------------------------------
-
-/// The name omp gives the folder that keeps the sessions of a folder: its path
-/// without the slash it begins with, the slashes (and colons) as dashes, and
-/// two dashes on each side. pi, which omp is a fork of, is taken to name it the same way.
-pub fn omp_folder(root: &Path) -> String {
-    let path = root.to_string_lossy();
-    let path: String =
-        path.trim_start_matches('/').chars().map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c }).collect();
-    format!("--{path}--")
-}
-
-/// The sessions of omp, or of pi, of a project that are not being written to. omp keeps
-/// each one as `<time>_<id>.jsonl` in the folder of the place it was in, with
-/// the title it gave it on the first line and where it was on the second; pi (taken to do the same, in
-/// its own folder) has no title line, and begins with where it was.
-fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now: SystemTime, going: bool, reach: Reach) -> Vec<Past> {
-    let Ok(folders) = std::fs::read_dir(home.join("sessions")) else {
-        return Vec::new();
-    };
-    let own: Vec<String> = roots.iter().map(|root| omp_folder(root)).collect();
-    // The folder of the project itself, and the ones of the folders in it (which begin with the same words,
-    // and may be those of another project: the folder a session says it was in tells).
-    let mine: Vec<PathBuf> = folders
-        .flatten()
-        .filter(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            own.iter().any(|own| name == *own || name.starts_with(&format!("{}-", own.strip_suffix("--").unwrap_or(own))))
-        })
-        .map(|entry| entry.path())
-        .collect();
-    let mut found = Vec::new();
-    for folder in mine {
-        let Ok(files) = std::fs::read_dir(&folder) else { continue };
-        let mut files: Vec<(SystemTime, PathBuf)> = files
-            .flatten()
-            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
-            .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("jsonl"))
-            .filter(|entry| entry.path().file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| reach.names(stem, &['_'])))
-            .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
-            .collect();
-        files.sort_by_key(|file| std::cmp::Reverse(file.0));
-        for (at, path) in files.into_iter().take_while(|(at, _)| reach.takes(*at)).take(reach.files) {
-            // Being written to: that session is going on.
-            if !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
-                continue;
-            }
-            let Some(head) = omp_head_to(&path, product, reach.head()) else { continue };
-            let (Some(id), Some(cwd), Some(title)) = (head.id, head.cwd, head.title) else { continue };
-            if !within(roots, &cwd) {
-                continue;
-            }
-            found.push(Past { product, id, title, cwd, at, file: Some(path), archived: false, named: false });
-        }
-    }
-    found
-}
-
-/// What the first lines of a session of omp or pi say: its id and where it was, and
-/// a title: the name it was given, else the one omp wrote for it, else what was asked first.
-struct OmpHead {
-    id: Option<String>,
-    cwd: Option<PathBuf>,
-    title: Option<String>,
-}
-
-/// What is assumed of pi here, from omp's files, which pi's are taken to be the layout of (none was seen): each line
-/// is a record with a `type`; the header is the one that says `session`, wherever it is (omp's is on the second line
-/// after its own `title` line, pi's is taken to be the first), with the `id` and the `cwd` that the session was in;
-/// pi has no `title` record, and is told by what was asked first (a `message` of the `user`); and a later pi may
-/// call a session by a `session_info` record that has a `name`, the last of them being what it is called, which is
-/// taken when there is one (this one is the least sure: it was not in any file seen). That is looked for in pi's
-/// files only, so that what is listed of omp is what it was before; and only as far as the first part of a file goes.
-fn omp_head(path: &Path, product: Product) -> Option<OmpHead> {
-    omp_head_to(path, product, HEAD)
-}
-
-/// The same, reading no more than `limit` bytes of the file.
-fn omp_head_to(path: &Path, product: Product, limit: u64) -> Option<OmpHead> {
-    let mut head = OmpHead { id: None, cwd: None, title: None };
-    let mut asked_first = None;
-    let mut named = None;
-    for line in head_lines(path, limit)? {
-        // What is wanted is known but for a name, which a record of its own can still give later in the file: it is
-        // looked for by its word, before a line is read as a record.
-        if head.id.is_some() && head.cwd.is_some() && (head.title.is_some() || asked_first.is_some()) {
-            if product != Product::Pi {
-                break;
-            }
-            if !line.contains("\"session_info\"") {
-                continue;
-            }
-        }
-        let Ok(report) = serde_json::from_str::<Value>(&line) else { continue };
-        match report.get("type").and_then(Value::as_str) {
-            Some("title") => {
-                head.title = report.get("title").and_then(Value::as_str).and_then(title_of);
-            }
-            Some("session") => {
-                head.id = report.get("id").and_then(Value::as_str).map(str::to_string);
-                head.cwd = report.get("cwd").and_then(Value::as_str).filter(|cwd| cwd.starts_with('/')).map(PathBuf::from);
-            }
-            Some("session_info") if product == Product::Pi => {
-                named = report.get("name").and_then(Value::as_str).and_then(title_of);
-            }
-            Some("message") if asked_first.is_none() => {
-                let message = report.get("message");
-                if message.and_then(|message| message.get("role")).and_then(Value::as_str) == Some("user") {
-                    asked_first = message.and_then(|message| message.get("content")).and_then(asked);
-                }
-            }
-            _ => {}
-        }
-    }
-    head.title = named.or(head.title).or(asked_first);
-    Some(head)
 }
 
 // ---- what a session used, and how it ended -----------------------------------
@@ -1084,7 +838,7 @@ impl Usage {
         self.fresh.saturating_add(self.out)
     }
 
-    fn add(&mut self, other: Usage) {
+    pub(crate) fn add(&mut self, other: Usage) {
         self.fresh = self.fresh.saturating_add(other.fresh);
         self.out = self.out.saturating_add(other.out);
         self.cached = self.cached.saturating_add(other.cached);
@@ -1311,38 +1065,20 @@ fn digest_file(product: Product, path: &Path) -> Option<Digest> {
 }
 
 /// What each agent's lines add up to.
-enum Fold {
-    Claude(ClaudeFold),
-    Codex(CodexFold),
-    Omp(OmpFold),
-}
+struct Fold(Box<dyn crate::vendors::SessionFold>);
 
 impl Fold {
     /// None for an agent that has no file to read (Cursor Agent, OpenCode).
     fn of(product: Product) -> Option<Fold> {
-        Some(match product {
-            Product::Claude => Fold::Claude(ClaudeFold::default()),
-            Product::Codex => Fold::Codex(CodexFold::default()),
-            // pi is omp's fork, and is taken to say what a message used as omp does (not seen in a real pi).
-            Product::Omp | Product::Pi => Fold::Omp(OmpFold::default()),
-            Product::Cursor | Product::OpenCode => return None,
-        })
+        product.spec().sessions.map(|store| Fold(store.new_fold()))
     }
 
     fn line(&mut self, text: &str) {
-        match self {
-            Fold::Claude(fold) => fold.line(text),
-            Fold::Codex(fold) => fold.line(text),
-            Fold::Omp(fold) => fold.line(text),
-        }
+        self.0.line(text);
     }
 
     fn done(self) -> Digest {
-        let (usage, models, recap) = match self {
-            Fold::Claude(fold) => fold.done(),
-            Fold::Codex(fold) => fold.done(),
-            Fold::Omp(fold) => fold.done(),
-        };
+        let (usage, models, recap) = self.0.done();
         let usage = usage.filter(|usage| usage.total() > 0 || usage.cached > 0);
         let models = if usage.is_some() { models } else { Vec::new() };
         Digest { usage, models, recap: recap.and_then(|said| recap_of(&said)) }
@@ -1351,13 +1087,13 @@ impl Fold {
 
 /// The model that a message or a turn says it is of, or none: Claude Code writes `<synthetic>` for a message that it made up itself
 /// (an error that it shows as the agent's), and that is no model.
-fn model_named(said: &str) -> Option<&str> {
+pub(crate) fn model_named(said: &str) -> Option<&str> {
     let said = said.trim();
     (!said.is_empty() && !said.starts_with('<')).then_some(said)
 }
 
 /// What a model used, put to the part of it that there is (the models that are the same are one part).
-fn add_part(parts: &mut Vec<ByModel>, model: Option<String>, usage: Usage) {
+pub(crate) fn add_part(parts: &mut Vec<ByModel>, model: Option<String>, usage: Usage) {
     match parts.iter_mut().find(|part| part.model == model) {
         Some(part) => part.usage.add(usage),
         None => parts.push(ByModel { model, usage }),
@@ -1366,7 +1102,7 @@ fn add_part(parts: &mut Vec<ByModel>, model: Option<String>, usage: Usage) {
 
 /// What each model used as the parts of a session: a model that used nothing is not one, and the order is by the models' names with
 /// what no model was said for last, the same wherever the session is read, so that two reads of one file are equal.
-fn parts_of(tally: impl IntoIterator<Item = (Option<String>, Usage)>) -> Vec<ByModel> {
+pub(crate) fn parts_of(tally: impl IntoIterator<Item = (Option<String>, Usage)>) -> Vec<ByModel> {
     let mut parts = Vec::new();
     for (model, usage) in tally {
         if usage.total() > 0 || usage.cached > 0 {
@@ -1378,7 +1114,7 @@ fn parts_of(tally: impl IntoIterator<Item = (Option<String>, Usage)>) -> Vec<ByM
 }
 
 /// The number that a key of an object holds.
-fn count(object: &Value, key: &str) -> u64 {
+pub(crate) fn count(object: &Value, key: &str) -> u64 {
     object.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
 
@@ -1556,7 +1292,7 @@ pub fn utc_offset(at: SystemTime) -> i64 {
 
 /// The words in the parts of a message that are words, the last of them: the
 /// parts are `{"type": "text", "text": …}`, or `output_text` in Codex.
-fn last_words(content: &Value) -> Option<String> {
+pub(crate) fn last_words(content: &Value) -> Option<String> {
     match content {
         Value::String(text) => Some(text.clone()),
         Value::Array(parts) => parts
@@ -1566,180 +1302,6 @@ fn last_words(content: &Value) -> Option<String> {
             .rfind(|text| !text.trim().is_empty())
             .map(str::to_string),
         _ => None,
-    }
-}
-
-/// Claude Code writes a message as one line for each of its parts, each with
-/// what the message used so far: the last of a message is what it used, and
-/// a message is counted once.
-#[derive(Default)]
-struct ClaudeFold {
-    /// What each message used, and which model it was of: its place in `models`, or none where it said none.
-    by_message: HashMap<String, (Option<usize>, Usage)>,
-    /// The models that the messages said, each once.
-    models: Vec<String>,
-    said: Option<String>,
-}
-
-impl ClaudeFold {
-    fn line(&mut self, text: &str) {
-        // Most lines are not its own, and some are very long: only what can be one is read.
-        if !text.contains("\"usage\"") {
-            return;
-        }
-        let Ok(line) = serde_json::from_str::<Value>(text) else { return };
-        if line.get("type").and_then(Value::as_str) != Some("assistant") {
-            return;
-        }
-        let Some(message) = line.get("message") else { return };
-        let Some(usage) = message.get("usage") else { return };
-        let key = [message.get("id"), line.get("requestId"), line.get("uuid")]
-            .into_iter()
-            .flatten()
-            .find_map(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        let used = Usage {
-            fresh: count(usage, "input_tokens").saturating_add(count(usage, "cache_creation_input_tokens")),
-            out: count(usage, "output_tokens"),
-            cached: count(usage, "cache_read_input_tokens"),
-        };
-        let model = message.get("model").and_then(Value::as_str).and_then(model_named).map(|model| {
-            self.models.iter().position(|known| known == model).unwrap_or_else(|| {
-                self.models.push(model.to_string());
-                self.models.len() - 1
-            })
-        });
-        if key.is_empty() {
-            // Nothing to tell it from another by: it stands for itself.
-            self.by_message.insert(format!("line-{}", self.by_message.len()), (model, used));
-        } else {
-            self.by_message.insert(key, (model, used));
-        }
-        // What a helper said is not how the session ended.
-        if line.get("isSidechain").and_then(Value::as_bool) != Some(true)
-            && let Some(words) = message.get("content").and_then(last_words)
-        {
-            self.said = Some(words);
-        }
-    }
-
-    fn done(self) -> (Option<Usage>, Vec<ByModel>, Option<String>) {
-        // The last place is for what no model was said for.
-        let mut by_model = vec![Usage::default(); self.models.len() + 1];
-        let mut all = Usage::default();
-        for (model, used) in self.by_message.values() {
-            all.add(*used);
-            by_model[model.unwrap_or(self.models.len())].add(*used);
-        }
-        let models = parts_of(self.models.into_iter().map(Some).chain([None]).zip(by_model));
-        (Some(all), models, self.said)
-    }
-}
-
-/// Codex says how much it used so far, again and again: the last is all of it. What each turn added to it is what the model of that
-/// turn used (`turn_context` says which model a turn runs on, and a total that is said after it is of it).
-#[derive(Default)]
-struct CodexFold {
-    /// The last total that was said.
-    total: Option<Usage>,
-    /// The model of the turn that is on, if it said one.
-    model: Option<String>,
-    /// What each model added to the total, which add up to it (none: what was added before any turn said its model).
-    parts: Vec<ByModel>,
-    said: Option<String>,
-}
-
-impl CodexFold {
-    fn line(&mut self, text: &str) {
-        if text.contains("\"total_token_usage\"") {
-            self.counted(text);
-        } else if text.contains("\"agent_message\"")
-            && let Ok(line) = serde_json::from_str::<Value>(text)
-            && let Some(payload) = line.get("payload")
-            && payload.get("type").and_then(Value::as_str) == Some("agent_message")
-            && let Some(words) = payload.get("message").and_then(Value::as_str).filter(|words| !words.trim().is_empty())
-        {
-            self.said = Some(words.to_string());
-        } else if text.contains("\"turn_context\"")
-            && let Ok(line) = serde_json::from_str::<Value>(text)
-            && line.get("type").and_then(Value::as_str) == Some("turn_context")
-        {
-            // A turn that says no model is not the one before it.
-            self.model = line.get("payload").and_then(|payload| payload.get("model")).and_then(Value::as_str).and_then(model_named).map(str::to_string);
-        }
-    }
-
-    /// A line with a total in it: what it adds to the one before is what the model of the turn used.
-    fn counted(&mut self, text: &str) {
-        let Ok(line) = serde_json::from_str::<Value>(text) else { return };
-        let Some(total) = line.get("payload").and_then(|payload| payload.get("info")).and_then(|info| info.get("total_token_usage")) else {
-            return;
-        };
-        let cached = count(total, "cached_input_tokens");
-        let now = Usage { fresh: count(total, "input_tokens").saturating_sub(cached), out: count(total, "output_tokens"), cached };
-        let before = self.total.unwrap_or_default();
-        // Totals only grow. One that is less than the one before is a count that began again: what is in it is all of the session
-        // that there is, as it always was, and what was told before it is not in it.
-        let grew = now.fresh >= before.fresh && now.out >= before.out && now.cached >= before.cached;
-        let added = if grew {
-            Usage { fresh: now.fresh - before.fresh, out: now.out - before.out, cached: now.cached - before.cached }
-        } else {
-            self.parts.clear();
-            now
-        };
-        self.total = Some(now);
-        if added.total() > 0 || added.cached > 0 {
-            add_part(&mut self.parts, self.model.clone(), added);
-        }
-    }
-
-    fn done(self) -> (Option<Usage>, Vec<ByModel>, Option<String>) {
-        let models = parts_of(self.parts.into_iter().map(|part| (part.model, part.usage)));
-        (self.total, models, self.said)
-    }
-}
-
-/// omp says what each of its messages used.
-#[derive(Default)]
-struct OmpFold {
-    all: Usage,
-    any: bool,
-    /// What each model used, by the name the messages say (none: the messages that say none).
-    parts: Vec<ByModel>,
-    said: Option<String>,
-}
-
-impl OmpFold {
-    fn line(&mut self, text: &str) {
-        if !text.contains("\"usage\"") {
-            return;
-        }
-        let Ok(line) = serde_json::from_str::<Value>(text) else { return };
-        let Some(message) = line.get("message").filter(|_| line.get("type").and_then(Value::as_str) == Some("message")) else {
-            return;
-        };
-        if message.get("role").and_then(Value::as_str) != Some("assistant") {
-            return;
-        }
-        let Some(usage) = message.get("usage") else { return };
-        self.any = true;
-        let used = Usage {
-            fresh: count(usage, "input").saturating_add(count(usage, "cacheWrite")),
-            out: count(usage, "output"),
-            cached: count(usage, "cacheRead"),
-        };
-        self.all.add(used);
-        let model = message.get("model").and_then(Value::as_str).and_then(model_named).map(str::to_string);
-        add_part(&mut self.parts, model, used);
-        if let Some(words) = message.get("content").and_then(last_words) {
-            self.said = Some(words);
-        }
-    }
-
-    fn done(self) -> (Option<Usage>, Vec<ByModel>, Option<String>) {
-        let models = parts_of(self.parts.into_iter().map(|part| (part.model, part.usage)));
-        (self.any.then_some(self.all), models, self.said)
     }
 }
 
@@ -1773,7 +1335,7 @@ pub fn recap_of(said: &str) -> Option<String> {
 /// Whether a folder that a session says it was in is the project's, or in it.
 /// The agents say it as the program saw it: through a link or not, so what the
 /// link leads to is the project's as well.
-fn within(roots: &[PathBuf], cwd: &Path) -> bool {
+pub(crate) fn within(roots: &[PathBuf], cwd: &Path) -> bool {
     // `starts_with` reads names and not the disk: `/proj/../../etc` begins with `/proj` and is not in it. A folder that climbs
     // out of where it begins is not any place that is said.
     let Some(cwd) = collapsed(cwd) else { return false };
@@ -1808,7 +1370,7 @@ pub fn collapsed(path: &Path) -> Option<PathBuf> {
 
 /// The first lines of a file, as many as are in its first `limit` bytes: a line that is
 /// cut off by the end of that part is not one.
-fn head_lines(path: &Path, limit: u64) -> Option<Vec<String>> {
+pub(crate) fn head_lines(path: &Path, limit: u64) -> Option<Vec<String>> {
     let file = open_regular(path)?;
     let mut reader = BufReader::new(file.take(limit));
     let mut lines = Vec::new();
@@ -1824,7 +1386,7 @@ fn head_lines(path: &Path, limit: u64) -> Option<Vec<String>> {
 }
 
 /// A small file, whole; a big one is none.
-fn read_small(path: &Path) -> Option<String> {
+pub(crate) fn read_small(path: &Path) -> Option<String> {
     let mut text = String::new();
     open_regular(path)?.take(64 * 1024).read_to_string(&mut text).ok()?;
     Some(text)
