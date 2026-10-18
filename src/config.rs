@@ -3108,6 +3108,55 @@ mod tests {
     }
 
     #[test]
+    fn the_switch_and_the_welcome_card_agree() {
+        use crate::config_edit::{Pick, apply};
+        for (body, expected_on, expected_level) in [
+            ("", true, ChatTools::Panes),
+            ("[tools]\nset = \"look\"", true, ChatTools::Read),
+            ("[tools]\nset = \"screen\"", true, ChatTools::All),
+            ("chat_tools = \"none\"", false, ChatTools::None),
+            ("chat_tools = \"none\"\n[tools]\nset = \"screen\"", false, ChatTools::None),
+            ("chat_tools = \"read\"\n[tools]\nset = \"panes\"", true, ChatTools::Read),
+        ] {
+            let config = Config::parse(body).unwrap();
+            let settings_on = config.chat_tools() != ChatTools::None;
+            let welcome_on = config.chat_tools() != ChatTools::None;
+            assert_eq!((settings_on, welcome_on, config.chat_tools()), (expected_on, expected_on, expected_level), "{body}");
+        }
+        // Round-trip: fresh -> off -> on again.
+        let off_text = apply(TEMPLATE, &Pick::ChatTools(ChatTools::None).changes()).unwrap();
+        let off = Config::parse(&off_text).unwrap();
+        assert_eq!((off.chat_tools, off.chat_tools()), (Some(ChatTools::None), ChatTools::None));
+        let on_text = apply(&off_text, &Pick::ChatTools(ChatTools::of(off.tools.set)).changes()).unwrap();
+        let on = Config::parse(&on_text).unwrap();
+        assert_eq!((on.chat_tools, on.chat_tools()), (Some(ChatTools::Panes), ChatTools::Panes));
+    }
+
+    #[test]
+    fn a_child_that_an_agent_starts_has_no_tools() {
+        let fresh = Config::default();
+        assert_eq!(fresh.chat_tools(), ChatTools::Panes);
+        // A thread that the window starts for the user gets `--tools panes` added by `with_chat_tools`.
+        let thread_cmd = "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- npx -y @agentclientprotocol/claude-agent-acp";
+        assert_eq!(
+            crate::agents::with_chat_tools(thread_cmd, fresh.chat_tools()),
+            "\"$CURSIO_BIN\" acp --tools panes --name \"Claude Code\" -- npx -y @agentclientprotocol/claude-agent-acp"
+        );
+        // What an agent starts for itself (`agent_start`) runs as given without `with_chat_tools`, and `cursio acp` without
+        // `--tools` defaults to `ChatTools::None` (`serve() == None`), so a child never gets Cursio's tools unless explicitly given.
+        assert_eq!(ChatTools::default(), ChatTools::None);
+        assert_eq!(ChatTools::default().serve(), None);
+        for child in ["claude", "codex", "omp", "sh -c 'echo child'"] {
+            assert_eq!(crate::agents::with_chat_tools(child, fresh.chat_tools()), child, "{child}");
+        }
+    }
+
+    #[test]
+    fn an_agent_that_refuses_mcp_servers_still_opens_its_thread() {
+        crate::acp::tests::sessions::an_agent_that_refuses_mcp_servers_still_opens_its_thread();
+    }
+
+    #[test]
     fn the_tools_of_a_chat_follow_the_tools_page_until_a_level_is_said_and_each_level_is_a_way_to_start_the_server() {
         assert_eq!(ChatTools::default(), ChatTools::None, "the CLI still defaults to none");
         assert_eq!((Config::default().chat_tools, Config::default().chat_tools()), (None, ChatTools::Panes));

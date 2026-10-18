@@ -580,6 +580,64 @@ fn a_session_that_is_gone_back_to_is_asked_for_again_without_the_tools_an_agent_
 }
 
 #[test]
+pub(crate) fn an_agent_that_refuses_mcp_servers_still_opens_its_thread() {
+    let fresh = crate::config::Config::default();
+    assert_eq!(fresh.chat_tools(), crate::config::ChatTools::Panes);
+    let spec = super::tools::server(
+        fresh.chat_tools(),
+        Path::new("/opt/cursio"),
+        |name| (name == "CURSIO_PANE").then(|| "7".to_string()),
+    )
+    .expect("panes level builds a server");
+    let expected = json!([{
+        "name": "cursio",
+        "command": "/opt/cursio",
+        "args": ["mcp"],
+        "env": [{"name": "CURSIO_PANE", "value": "7"}],
+    }]);
+    assert_eq!(json!([spec.to_json()]), expected);
+
+    let default_options = || Options { mcp_servers: vec![spec.clone()], ..chatty() };
+    for (capabilities, method, resume) in [
+        (json!({}), "session/new", None),
+        (json!({"loadSession": true}), "session/load", Some("sess-9".to_string())),
+        (json!({"sessionCapabilities": {"resume": {}}}), "session/resume", Some("sess-9".to_string())),
+    ] {
+        let mut talk = Talk::new(Options { resume, ..default_options() });
+        up_with(&mut talk, capabilities);
+        assert_eq!(talk.sent[1]["method"], method);
+        assert_eq!(talk.sent[1]["params"]["mcpServers"], expected, "{method}");
+    }
+
+    let mut talk = Talk::new(default_options());
+    up_with(&mut talk, json!({}));
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
+    assert_eq!(talk.sent[1]["params"]["mcpServers"], expected);
+    let mut told = talk.heard();
+    talk.hears(refuses_servers(2));
+    assert_eq!(talk.exit, None);
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new", "session/new"]);
+    assert_eq!(talk.sent[2]["params"]["mcpServers"], json!([]));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"sessionId": "s-clean"}}));
+    told.extend(talk.heard());
+    let mut log = chat::ChatLog::default();
+    for event in told {
+        log.apply(event);
+    }
+    assert!(log.ready, "thread opens cleanly");
+    let bad_notes = log.items.iter().filter(|item| matches!(item, chat::Item::Note { bad: true, .. })).count();
+    let quiet_notes: Vec<&str> = log
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            chat::Item::Note { text, bad: false } if text.contains("does not take tools") => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!((bad_notes, quiet_notes.len()), (0, 1), "{:?}", log.describe());
+}
+
+#[test]
 fn an_agent_that_never_opens_the_session_is_given_up_on_and_one_that_goes_on_saying_things_is_not() {
     // Silent for the time there is: it is said, and the chat ends.
     let mut talk = Talk::new(Options { prompt: Some("test it".into()), ..options(true) });

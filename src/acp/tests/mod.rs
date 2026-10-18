@@ -6,7 +6,7 @@ mod auth;
 mod dialects;
 mod options;
 mod plans;
-mod sessions;
+pub(crate) mod sessions;
 mod tools;
 mod turns;
 
