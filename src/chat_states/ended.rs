@@ -148,10 +148,10 @@ impl States {
         let install = (ended.why == Why::NotInstalled).then(|| install_line_of(&who, command.as_deref())).flatten();
         let mut buttons: Vec<AnyElement> = Vec::new();
         match ended.why {
-            Why::Stopped => buttons.push(self.button("chat-ended-resume", "Resume thread", Way::Resume(session), cx)),
+            Why::Stopped => buttons.push(self.button_of(Tone::Sunken, "chat-ended-resume", "Resume thread", Way::Resume(session), cx)),
             Why::NotInstalled if install.is_some() => buttons.push(
                 named(
-                    self.look_button("chat-ended-install", "Show how to install", cx).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    self.look_button("chat-ended-install", "Show how to install", Tone::Sunken, cx).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.how = !this.how;
                         cx.notify();
                     })),
@@ -163,7 +163,7 @@ impl States {
         }
         // The agent's own screen is where an agent that has one goes on from the same session; one that is only a Thread has none.
         if Product::named(&who).is_some() {
-            buttons.push(self.button("chat-ended-terminal", "Open in Terminal", Way::Terminal, cx));
+            buttons.push(self.button_of(Tone::Sunken, "chat-ended-terminal", "Open in Terminal", Way::Terminal, cx));
         }
         let how = install.filter(|_| self.how);
         let card = div()

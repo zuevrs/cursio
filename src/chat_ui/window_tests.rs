@@ -5838,3 +5838,34 @@ fn a_bare_slash_lists_three_parts_with_a_quiet_head_over_each_and_the_rows_keep_
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn a_thread_whose_agent_ended_has_its_band_where_the_field_was_and_the_list_above_it_does_not_move(cx: &mut TestAppContext) {
+    let mut said = vec![claude_settings("default")];
+    said.extend(one_turn());
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    let before = cx.update_window(handle, |_, window, cx| drawn_boxes(window, cx)).unwrap();
+    assert!(before.contains_key("chat-field") && !before.contains_key("chat-ended"), "{before:?}");
+    // The program of the pane ends: the engine says so.
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[Event::Note { text: "the agent ended (exit code 3)".into(), bad: true }, Event::Over], cx)
+        })
+    });
+    let after = cx.update_window(handle, |_, window, cx| drawn_boxes(window, cx)).unwrap();
+    // The band is the card of the field, where it was, as wide and as high; what the field drew is not drawn.
+    assert!(same_box(before["chat-field"], after["chat-ended"]), "the field {:?}, the band {:?}", before["chat-field"], after["chat-ended"]);
+    for name in ["chat-field", "chat-input", "chat-edge", "chat-pill"] {
+        assert!(!after.contains_key(name), "{name} is not drawn while the band stands in the field's place: {after:?}");
+    }
+    // The list above it, the row under it and the head of the pane stay where they were.
+    assert!(same_box(before["chat-transcript"], after["chat-transcript"]), "{:?} then {:?}", before["chat-transcript"], after["chat-transcript"]);
+    if let (Some(then), Some(now)) = (before.get("chat-footer-bar"), after.get("chat-footer-bar")) {
+        assert!(same_box(*then, *now), "{then:?} then {now:?}");
+    }
+    // One line and two buttons, no pill that says the same: the old pill is the band now.
+    assert!(after.contains_key("chat-ended-line") && after.contains_key("chat-ended-resume") && after.contains_key("chat-ended-terminal"), "{after:?}");
+    let (band, line) = (after["chat-ended"], after["chat-ended-line"]);
+    assert!(line.0 >= band.0 && line.1 >= band.1 && line.0 + line.2 <= band.0 + band.2 && line.1 + line.3 <= band.1 + band.3, "{line:?} in {band:?}");
+    cx.update_window(handle, |_, _, cx| assert_eq!(view.read(cx).state_line(cx), "ended: Claude stopped (exit code 3)")).unwrap();
+}
