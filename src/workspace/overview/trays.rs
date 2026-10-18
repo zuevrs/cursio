@@ -1130,6 +1130,20 @@ mod window_tests {
             .expect("the window is open");
     }
 
+    /// How far the scroll area of the overview is taken from its top, in points.
+    fn scrolled(cx: &mut TestAppContext, (_, handle, workspace): &Opened) -> f32 {
+        handle
+            .update(cx, |_, _, cx| {
+                workspace.read(cx).overview.as_ref().map_or(0.0, |overview| -f32::from(overview.scroll.offset().y))
+            })
+            .expect("the window is open")
+    }
+
+    /// A way of telling the tabs is picked, as the click on its name does.
+    fn pick(cx: &mut TestAppContext, (_, handle, workspace): &Opened, mode: ViewMode) {
+        handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.set_overview_mode(mode, window, cx))).expect("the window is open");
+    }
+
     /// What the controls of the overview are named, and where each is drawn: its left and top edge, its width and its height.
     fn drawn(cx: &mut TestAppContext, (_, handle, _): &Opened) -> std::collections::BTreeMap<String, [f32; 4]> {
         popover_kit::spots(cx, *handle, "overview-")
@@ -1154,5 +1168,38 @@ mod window_tests {
         // And the heads are the tops of their trays: the first card of a tray begins under its head.
         let head = at_rest[Column::IdleDone.head_name()];
         assert!(at_rest.get("overview-card-0").is_none_or(|first| first[1] >= head[1] + head[3]), "a card under its head: {head:?}");
+    }
+
+    #[gpui_kit::test]
+    fn a_view_that_is_picked_begins_at_its_top_whatever_the_view_before_it_was_scrolled_to(cx: &mut TestAppContext) {
+        let opened = window_of(cx, 24);
+        open(cx, &opened, ViewMode::Board);
+        // Each that has more than a window of cards (the Timeline has a lane for each agent and does not) is left scrolled, and the next one
+        // that is picked begins at its top.
+        for (left, picked) in [
+            (ViewMode::Board, ViewMode::List),
+            (ViewMode::List, ViewMode::Grid),
+            (ViewMode::Grid, ViewMode::Board),
+            (ViewMode::Board, ViewMode::Timeline),
+        ] {
+            drawn(cx, &opened);
+            scroll_to(cx, &opened, 300.0);
+            drawn(cx, &opened);
+            let down = scrolled(cx, &opened);
+            assert!(down > 0.0, "{left:?} was left scrolled ({down})");
+            pick(cx, &opened, picked);
+            drawn(cx, &opened);
+            assert_eq!(scrolled(cx, &opened), 0.0, "{picked:?} begins at its top after {left:?} was left {down} down");
+        }
+        // The one that is on is not taken back to its top when it is picked again.
+        pick(cx, &opened, ViewMode::Board);
+        drawn(cx, &opened);
+        scroll_to(cx, &opened, 200.0);
+        drawn(cx, &opened);
+        let down = scrolled(cx, &opened);
+        assert!(down > 0.0, "the Board was scrolled ({down})");
+        pick(cx, &opened, ViewMode::Board);
+        drawn(cx, &opened);
+        assert_eq!(scrolled(cx, &opened), down, "the view the person is in stays where it is");
     }
 }
