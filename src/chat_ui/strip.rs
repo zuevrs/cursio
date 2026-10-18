@@ -1,8 +1,8 @@
 //! The strip under the message field: what it shows, and when it is not there at all.
 //!
-//! A chat that runs on this Mac with no tools, nothing allowed for the session and nothing to put back has nothing to say under the
-//! field, so the strip is empty (`None`, 0 pt). A chat on another computer names that computer and how the link stands (`Up`,
-//! `Reconnecting…`, `Disconnected`); a local chat whose link is down says so on the pane's veil and state chip (`pane_view.rs`), never a
+//! A plain local thread at the default tools level, with nothing allowed for the session and nothing to put back, has nothing to say under
+//! the field, so the strip is empty (`None`, 0 pt). A thread on another computer names that computer and how the link stands (`Up`,
+//! `Reconnecting…`, `Disconnected`); a local thread whose link is down says so on the pane's veil and state chip (`pane_view.rs`), never a
 //! second time here. The branch is in the pane header already and never in the strip. The Checkpoints chip comes when the person asked
 //! for checkpoints, or when the thread has a turn that changed files (so that there is something to put back): a thread that began and
 //! changed nothing has no line under its field, whatever the folder is.

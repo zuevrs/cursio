@@ -55,8 +55,8 @@ the palette), and an agent in a pane can be switched to it. `cursio acp -- AGENT
 so it is not shown with a real one here. `--approve ask|read|all` says what the agent may do without asking, and
 `--prompt TEXT --once` sends one prompt and ends.
 
-A thread can be given Cursio's own tools (panes, browser, screen, through MCP) with `chat_tools` in `[tools]`
-(`none`, `read`, `panes` or `all`; `none` by default).
+A thread is given Cursio's own tools (panes, browser, screen, through MCP) at the level of `[tools] set` (`panes` by default),
+or at the level named by `chat_tools` (`none`, `read`, `panes` or `all`).
 
 ## TSP: omp
 

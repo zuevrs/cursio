@@ -846,8 +846,8 @@ pub(super) struct Surroundings {
     pub link: super::strip::LinkState,
 }
 
-/// What the tip of the pill of tools says for a level of the chat's tools: the groups of tools that `cursio mcp` is started with for it,
-/// and whether it can only look. None where the level gives no tools, and then there is no pill.
+/// What the tip of the pill of tools says for a level of the thread's tools: the groups of tools that `cursio mcp` is started with for it,
+/// and whether it can only look. None where the level gives no tools.
 pub(super) fn tools_words(level: crate::config::ChatTools) -> Option<String> {
     use crate::mcp::Group;
     let flags: Vec<String> = level.serve()?.iter().map(|flag| flag.to_string()).collect();
