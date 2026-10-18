@@ -42,6 +42,8 @@ pub const SEARCH: &str = "cursio/search.svg";
 pub const COMMAND: &str = "cursio/command.svg";
 pub const BOT: &str = "icons/bot.svg";
 pub const ZAP: &str = "cursio/zap.svg";
+/// A plug (Lucide's plug): the chip of the strip of tabs that stands for the plugin chips there was no room for, with their count.
+pub const PLUG: &str = "cursio/plug.svg";
 pub const CHEVRON_UP: &str = "icons/chevron-up.svg";
 pub const CHEVRON_DOWN: &str = "icons/chevron-down.svg";
 pub const SERVER: &str = "cursio/server.svg";
@@ -216,6 +218,10 @@ const ICONS: &[(&str, &str)] = &[
     icon!(
         "zap",
         r#"<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>"#
+    ),
+    icon!(
+        "plug",
+        r#"<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>"#
     ),
     icon!(
         "pin",
@@ -480,6 +486,13 @@ mod tests {
             let svg = Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not drawn"));
             assert!(std::str::from_utf8(&svg).unwrap().contains("stroke=\"currentColor\""), "{path}");
         }
+    }
+
+    #[test]
+    fn the_folded_plugin_chips_have_a_plug_to_stand_for_them() {
+        let svg = Assets.load(PLUG).unwrap().unwrap_or_else(|| panic!("{PLUG} is not drawn"));
+        let svg = std::str::from_utf8(&svg).unwrap();
+        assert!(svg.contains("stroke=\"currentColor\"") && svg.contains("viewBox=\"0 0 24 24\""), "{svg}");
     }
 
     #[test]
