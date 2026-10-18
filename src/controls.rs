@@ -558,9 +558,27 @@ pub fn settings_group() -> Div {
     div().w_full().flex_none().flex().flex_col()
 }
 
-/// What stands over a group: its name, and in a quiet line under it what the group is for (none when `about` is empty).
+/// The size, and the line, of the word over a group of a page. It is larger than the title of a row (`SETTING_TITLE`), so that
+/// a page reads in two steps: a section, and what is in it.
+pub const SECTION_TITLE: f32 = 15.0;
+pub const SECTION_LINE: f32 = 22.0;
+
+/// The size of the title of a setting's row.
+pub const SETTING_TITLE: f32 = 13.0;
+
+/// A group of settings as a card of the page: its rows on `Tone::Card`, the one thin line round it (`design::edge`, no stroke
+/// and no alpha), the corners of a sheet, and `XS` of room over its first row and under its last. A row is `MD` in from the side
+/// of its own (a lit row has room round its words, and the words stand `MD` from the line), and a corner that lies inside a box
+/// is the corner of the box less the room between them: a sheet's 14 less these 4 is the 10 of a row's wash (`RADIUS_CARD`).
+pub fn settings_card(theme: &Theme) -> Div {
+    settings_group().py(px(XS)).rounded(px(RADIUS_SHEET)).tone(theme, Tone::Card).edge(theme, Tone::Card)
+}
+
+/// What stands over a group: its name, and in a quiet line under it what the group is for (none when `about` is empty). The
+/// name's own box is known to the scripts as `settings-header-NAME`.
 pub fn settings_section_header(title: impl Into<SharedString>, about: impl Into<SharedString>, theme: &Theme) -> Div {
-    let about = about.into();
+    let (title, about) = (title.into(), about.into());
+    let name = format!("settings-header-{}", crate::probe::slug(&title, || "section".to_string()));
     div()
         .w_full()
         .flex_none()
@@ -568,14 +586,15 @@ pub fn settings_section_header(title: impl Into<SharedString>, about: impl Into<
         .flex_col()
         .gap(px(XS))
         .px(px(MD))
-        .child(
+        .child(crate::probe::named(
             div()
-                .text_size(px(13.0))
-                .line_height(px(18.0))
+                .text_size(px(SECTION_TITLE))
+                .line_height(px(SECTION_LINE))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.text)
-                .child(title.into()),
-        )
+                .child(title),
+            move || name,
+        ))
         .when(!about.is_empty(), |header| {
             header.child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(about))
         })
@@ -1195,6 +1214,37 @@ mod tests {
             let rest = field_well(&theme, FieldState::Rest).style().box_shadow.clone().unwrap_or_default();
             assert!(rest.iter().all(|shadow| shadow.color != theme.focus), "{}: a field at rest has no ring", theme.scheme);
         }
+    }
+
+    #[test]
+    fn the_name_of_a_section_is_fifteen_points_over_twenty_two_and_a_setting_is_named_in_thirteen() {
+        assert_eq!((SECTION_TITLE, SECTION_LINE, SETTING_TITLE), (15.0, 22.0, 13.0));
+        assert!(SECTION_TITLE > SETTING_TITLE, "a section is named in a larger type than the settings in it, or the page is flat");
+        assert!(SECTION_LINE >= SECTION_TITLE * 1.4, "the line is room to read the name, not a squeeze");
+    }
+
+    #[test]
+    fn a_settings_card_is_the_card_tone_with_the_one_thin_line_and_the_corners_of_a_sheet() {
+        use gpui_kit::Fill;
+        for theme in themes() {
+            let mut card = settings_card(&theme);
+            let style = card.style().clone();
+            assert_eq!(style.background, Some(Fill::from(design::fill(&theme, Tone::Card))), "{}: the card tone", theme.scheme);
+            assert_eq!(
+                style.box_shadow,
+                Some(vec![design::edge_ring(design::edge(&theme, Tone::Card))]),
+                "{}: the card casts nothing, and has the edge and no other line",
+                theme.scheme
+            );
+            assert!(style.border_widths.top.is_none() && style.border_widths.left.is_none(), "{}: no border", theme.scheme);
+            assert!(style.opacity.is_none(), "{}: no opacity", theme.scheme);
+            assert_eq!(style.corner_radii.top_left, Some(px(RADIUS_SHEET).into()), "{}: the corners of a sheet", theme.scheme);
+            assert_eq!(style.padding.top, Some(px(XS).into()), "{}: XS over the first row", theme.scheme);
+            assert_eq!(style.padding.bottom, Some(px(XS).into()), "{}: XS under the last", theme.scheme);
+            assert!(style.padding.left.is_none(), "{}: the rows bring the room at the sides", theme.scheme);
+        }
+        // A corner that lies inside a box is the corner of the box less the room between them: a row's wash fits the card's corner.
+        assert_eq!(RADIUS_SHEET - XS, RADIUS_CARD);
     }
 
     #[test]

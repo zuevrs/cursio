@@ -1191,7 +1191,7 @@ impl SettingsView {
                             ))
                             .child(self.switch_for(("forward-on", local as usize), format!("forward-on-{local}"), on, move |on| Pick::ForwardOn(on_name.clone(), on), cx))
                             .child(named(
-                                controls::icon_button(("forward-forget", local as usize), assets::CLOSE, theme).on_click(cx.listener(
+                                controls::icon_button(("forward-forget", local as usize), assets::CLOSE, theme).on(Tone::Card).on_click(cx.listener(
                                     move |this, _: &ClickEvent, _, cx| this.pick(Pick::ForgetForward(forget_name.clone()), cx),
                                 )),
                                 move || format!("forward-forget-{local}"),
@@ -1813,7 +1813,7 @@ impl SettingsView {
                                 ))
                             })
                             .child(named(
-                                controls::icon_button(("forget-machine", ix), assets::CLOSE, theme)
+                                controls::icon_button(("forget-machine", ix), assets::CLOSE, theme).on(Tone::Card)
                                     .tooltip(widgets::tip("Remove this computer", Some("Nothing on that computer is touched"), None, theme))
                                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.forget_machine(forget_name.clone(), cx))),
                                 move || format!("forget-machine-{ix}"),
