@@ -4,10 +4,11 @@
 //! what is wrong with them, and, when there is none, a line about what a schedule is and four to start from. The file is still
 //! one click away: the form writes the keys it knows, and the rest is said there.
 
-use super::schedule_form::{ScheduleForm, TEMPLATES, Template};
+use super::schedule_form::{ScheduleForm, TEMPLATES, Template, unread_time};
 use super::*;
 use crate::config::ScheduleConfig;
 use crate::runs::{self, Run, Status};
+use crate::schedule::Spec;
 use crate::schedule_cmd::next_due;
 use crate::schedule_words::{history_of, history_words, last_words, next_words, unix_now, what_words, when_words};
 use crate::scheduler::span;
@@ -140,14 +141,14 @@ fn glance_of(schedules: &[ScheduleConfig], refused: usize, history: &[Run], now:
     let (value, under) = match first {
         Some((at, name)) if at <= now => ("Due now".to_string(), name),
         Some((at, name)) => (format!("in {}", span(at - now)), name),
-        None if on > 0 => ("None scheduled".to_string(), "starts on events only"),
-        None => ("None scheduled".to_string(), "nothing is on"),
+        None if on > 0 => ("Nothing due".to_string(), "starts on events only"),
+        None => ("Nothing due".to_string(), "nothing is on"),
     };
 
     [
-        Glance { id: "active", label: "Active Automations", value: format!("{on} of {}", schedules.len()), under: active },
+        Glance { id: "active", label: "Active automations", value: format!("{on} of {}", schedules.len()), under: active },
         Glance { id: "runs", label: "Runs", value: history.len().to_string(), under: ran },
-        Glance { id: "next", label: "Next Up", value, under: vec![(under.to_string(), Tone::Quiet)] },
+        Glance { id: "next", label: "Next up", value, under: vec![(under.to_string(), Tone::Quiet)] },
     ]
 }
 
@@ -167,7 +168,40 @@ fn timing_line(schedule: &ScheduleConfig, history: &[Run], now: i64) -> String {
     }
 }
 
-/// The strip as a line, for tests and scripts: "Active Automations 2 of 3 (1 off) | Runs 5 (2 ok, 1 failed) | Next Up in 30m (often)".
+/// What the page says of an automation that the reader of the config left out: a name for its row, and one sentence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Refused {
+    /// What the row is called: the name in the file, or its place when it had none; nothing when the line did not say.
+    name: String,
+    /// What is wrong, from "Not read:" on.
+    said: String,
+}
+
+/// The reader's line about an entry that it left out (`schedule "bad": when = "sometimes": column 1: ...`, `schedule number 2: has no
+/// name`) as the row says it: the name over the row, and a sentence that begins with "Not read:". A time that cannot be read is told
+/// as the form tells it (`unread_time`); the rest are the reader's words, with the word of the page (an automation) for its own, and
+/// "it" before a verb that had the name before it. A line of a shape that is not known is kept as it was.
+fn refused_words(problem: &str) -> Refused {
+    let (name, why) = if let Some((name, why)) = problem.strip_prefix("schedule \"").and_then(|rest| rest.split_once("\": ")) {
+        (name.to_string(), why)
+    } else if let Some((place, why)) = problem.strip_prefix("schedule number ").and_then(|rest| rest.split_once(": ")) {
+        (format!("Automation {place}"), why)
+    } else {
+        (String::new(), problem)
+    };
+    let time = why.strip_prefix("when = \"").and_then(|rest| rest.rsplit_once("\": column ")).and_then(|(when, _)| Some((when, Spec::parse(when).err()?)));
+    let said = match time {
+        Some((when, error)) => unread_time(when, &error),
+        None => {
+            let why = why.replace("is a second schedule of that name", "is a second automation of that name");
+            let sentence = if ["says ", "starts ", "has ", "is "].iter().any(|verb| why.starts_with(verb)) { format!("it {why}") } else { why };
+            if sentence.ends_with('.') { sentence } else { format!("{sentence}.") }
+        }
+    };
+    Refused { name, said: format!("Not read: {said}") }
+}
+
+/// The strip as a line, for tests and scripts: "Active automations 2 of 3 (1 off) | Runs 5 (2 ok, 1 failed) | Next up in 30m (often)".
 fn glance_line(cards: &[Glance]) -> String {
     let card = |card: &Glance| {
         let under: Vec<&str> = card.under.iter().map(|(text, _)| text.as_str()).collect();
@@ -259,7 +293,7 @@ impl SettingsView {
             top,
             Item::Block { label: "Automations at a glance", words: GLANCE_WORDS, body: self.schedule_glance().into_any_element() },
             Item::Block { label: "Your automations", words, body: self.schedule_list(cx).into_any_element() },
-            Item::Block { label: "Automations are written in the config file", words, body: self.schedule_file_line(cx).into_any_element() },
+            Item::Block { label: "More options are in the config file", words, body: self.schedule_file_line(cx).into_any_element() },
         ]
     }
 
@@ -319,15 +353,17 @@ impl SettingsView {
             .children(rows)
     }
 
-    /// A card of the templates: what it is, when it runs and what it starts, and what that is for. A click opens the form with it.
+    /// A card of the templates: what it is, when it runs, and what that is for; what it starts is in its tooltip, since a command is
+    /// not a word to read beside a time. A click opens the form with it.
     fn template_card(&self, ix: usize, template: &Template, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = self.theme;
         let id = template.id;
         let line = |color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color);
-        let meta = format!("{} \u{b7} {}", when_words(template.when), template.aim.words());
+        let meta = when_words(template.when);
         named(
             div()
                 .id(("schedule-template", ix))
+                .tooltip(widgets::tip_of(template.aim.starts(), None, theme))
                 .flex_1()
                 .min_w_0()
                 .flex()
@@ -382,9 +418,7 @@ impl SettingsView {
             .items_center()
             .gap(px(12.0))
             .px(px(controls::MD))
-            .child(div().flex_1().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(
-                "An automation is a [[schedule]] in the config file; a time zone, a rig and a time limit stay as the file has them.",
-            ))
+            .child(div().flex_1().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child("More options are in the config file"))
             .child(self.open_file_button(cx))
     }
 
@@ -611,33 +645,45 @@ impl SettingsView {
             ))
     }
 
-    /// The row of an automation that the reader of the config refused: what is wrong with it, and that it is not run.
+    /// The row of an automation that the reader of the config refused: its name, what is wrong with it, and that it will not run.
     fn refused_row(&self, ix: usize, problem: &str) -> Div {
         let theme = self.theme;
         let n = ix + 1;
+        let refused = refused_words(problem);
         div()
             .flex_none()
-            .px(px(14.0))
-            .py(px(10.0))
+            .px(px(controls::MD))
+            .py(px(controls::MD))
             .flex()
             .items_start()
             .gap(px(10.0))
-            .child(div().mt(px(5.0)).child(widgets::dot(theme.danger, 8.0)))
+            .child(div().mt(px(6.0)).child(widgets::dot(theme.danger, 8.0)))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(2.0))
+                    .when(!refused.name.is_empty(), |column| {
+                        column.child(
+                            div()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .text_size(px(13.5))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(theme.text)
+                                .child(SharedString::from(refused.name.clone())),
+                        )
+                    })
                     .child(
                         named(
-                            div().id(("schedule-refused", ix)).text_size(px(13.0)).line_height(px(18.0)).text_color(theme.danger),
+                            div().id(("schedule-refused", ix)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.danger),
                             move || format!("schedule-refused-{n}"),
                         )
-                        .child(SharedString::from(problem.to_string())),
+                        .child(SharedString::from(refused.said)),
                     )
-                    .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child("It is not run until the file is mended")),
+                    .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child("It will not run until this is fixed in the config file")),
             )
     }
 
@@ -669,7 +715,9 @@ impl SettingsView {
             ));
         }
         for problem in &self.config.schedules.problems {
-            out.push_str(&format!("    refused: {problem}\n"));
+            let refused = refused_words(problem);
+            let name = if refused.name.is_empty() { String::new() } else { format!("{} | ", refused.name) };
+            out.push_str(&format!("    refused: {name}{}\n", refused.said));
         }
         if let Some(name) = &self.schedules.form.sure {
             out.push_str(&format!("    delete asked once: {name}\n"));
@@ -764,6 +812,51 @@ mod tests {
         assert!(timing_line(&off_event, &[], NOW).ends_with(" \u{b7} off"), "an event that is off says so");
     }
 
+    /// The lines that the reader of the config really writes for what it leaves out, one for each way an entry is wrong.
+    fn refused(toml: &str) -> Refused {
+        let problems = Config::parse(toml).unwrap().schedules.problems;
+        assert_eq!(problems.len(), 1, "one entry is left out: {problems:?}");
+        refused_words(&problems[0])
+    }
+
+    #[test]
+    fn what_the_reader_left_out_is_a_name_and_a_sentence_that_begins_with_not_read_and_says_what_to_try() {
+        let entry = |name: &str, when: &str, rest: &str| format!("[[schedule]]\nname = \"{name}\"\nwhen = \"{when}\"\n{rest}");
+        for (toml, name, said) in [
+            // The line of the page that was: `schedule "bad": when = "sometimes": column 1: `sometimes` does not start a schedule: every, daily, ...`
+            (entry("bad", "sometimes", "command = \"true\"\n"), "bad", "Not read: \"sometimes\" is not a time. Try every 30m or weekdays 09:00."),
+            (
+                entry("slow", "every 30", "command = \"true\"\n"),
+                "slow",
+                "Not read: \"every 30\": a unit is missing: m for minutes, h for hours, d for days.",
+            ),
+            (entry("both", "every 1h", "command = \"true\"\nagent = \"claude\"\n"), "both", "Not read: it says a command and an agent: it starts the one or the other."),
+            (
+                entry("idle", "every 1h", ""),
+                "idle",
+                "Not read: it starts nothing: say `rig = \"NAME\"`, or `agent = \"claude\"`, or `command = \"...\"`.",
+            ),
+            (
+                entry("far", "every 1h", "rig = \"duo\"\n"),
+                "far",
+                "Not read: no rig is called duo (there are: ).",
+            ),
+            ("[[schedule]]\nwhen = \"every 1h\"\ncommand = \"true\"\n".to_string(), "Automation 1", "Not read: missing field `name`."),
+            (
+                format!("{}{}", entry("twin", "every 1h", "command = \"true\"\n"), entry("twin", "every 2h", "command = \"true\"\n")),
+                "twin",
+                "Not read: it is a second automation of that name.",
+            ),
+        ] {
+            let told = refused(&toml);
+            assert_eq!((told.name.as_str(), told.said.as_str()), (name, said), "{toml}");
+            assert!(!told.said.contains("column") && !told.said.contains("schedule"), "the page has neither the reader's column nor its word: {}", told.said);
+        }
+        // A line of a shape that is not known is kept as it was, with the sentence's start before it.
+        let odd = refused_words("`schedule` is not a list of [[schedule]] tables");
+        assert_eq!((odd.name.as_str(), odd.said.as_str()), ("", "Not read: `schedule` is not a list of [[schedule]] tables."));
+    }
+
     #[test]
     fn the_strip_counts_what_is_on_how_the_runs_went_and_which_is_due_first() {
         let history = [
@@ -775,16 +868,16 @@ mod tests {
             run(6, "often", Status::Skipped),
         ];
         let [active, runs, next] = glance_of(&three(), 1, &history, NOW);
-        assert_eq!((active.id, active.label, active.value.as_str()), ("active", "Active Automations", "2 of 3"));
+        assert_eq!((active.id, active.label, active.value.as_str()), ("active", "Active automations", "2 of 3"));
         assert_eq!(said(&active.under), [("1 off", Tone::Quiet), ("1 refused", Tone::Bad)]);
         assert_eq!((runs.id, runs.label, runs.value.as_str()), ("runs", "Runs", "6"));
         assert_eq!(said(&runs.under), [("2 ok", Tone::Good), ("2 failed", Tone::Bad)], "one that waits or was skipped is only in the total");
         // Nothing has been run on its own, so each is due its own time after now: the half hour is first, and the one that is off is not asked.
-        assert_eq!((next.id, next.label, next.value.as_str()), ("next", "Next Up", "in 30m"));
+        assert_eq!((next.id, next.label, next.value.as_str()), ("next", "Next up", "in 30m"));
         assert_eq!(said(&next.under), [("often", Tone::Quiet)]);
         assert_eq!(
             glance_line(&[active, runs, next]),
-            "Active Automations 2 of 3 (1 off, 1 refused) | Runs 6 (2 ok, 2 failed) | Next Up in 30m (often)"
+            "Active automations 2 of 3 (1 off, 1 refused) | Runs 6 (2 ok, 2 failed) | Next up in 30m (often)"
         );
     }
 
@@ -804,17 +897,17 @@ mod tests {
         let events = entries("[[schedule]]\nname = \"watch\"\nwhen = 'on file_changed \"src/**\"'\ncommand = \"true\"\n");
         let [active, _, next] = glance_of(&events, 0, &[], NOW);
         assert_eq!((active.value.as_str(), said(&active.under)), ("1 of 1", vec![("all on", Tone::Good)]));
-        assert_eq!((next.value.as_str(), said(&next.under)), ("None scheduled", vec![("starts on events only", Tone::Quiet)]));
+        assert_eq!((next.value.as_str(), said(&next.under)), ("Nothing due", vec![("starts on events only", Tone::Quiet)]));
         let off = entries("[[schedule]]\nname = \"often\"\nwhen = \"every 30m\"\ncommand = \"true\"\nenabled = false\n");
         let [active, _, next] = glance_of(&off, 0, &[], NOW);
         assert_eq!((active.value.as_str(), said(&active.under)), ("0 of 1", vec![("1 off", Tone::Quiet)]));
-        assert_eq!((next.value.as_str(), said(&next.under)), ("None scheduled", vec![("nothing is on", Tone::Quiet)]));
+        assert_eq!((next.value.as_str(), said(&next.under)), ("Nothing due", vec![("nothing is on", Tone::Quiet)]));
     }
 
     #[test]
     fn a_page_with_nothing_on_it_yet_counts_zero_and_says_no_run_has_been() {
         let [active, runs, next] = glance_of(&[], 0, &[], NOW);
-        assert_eq!((active.value.as_str(), runs.value.as_str(), next.value.as_str()), ("0 of 0", "0", "None scheduled"));
+        assert_eq!((active.value.as_str(), runs.value.as_str(), next.value.as_str()), ("0 of 0", "0", "Nothing due"));
         assert!(active.under.is_empty(), "nothing is on, and nothing is off");
         assert_eq!(said(&runs.under), [("no runs yet", Tone::Quiet)]);
         // A run that went one way only does not paint the other way in a loud colour.
