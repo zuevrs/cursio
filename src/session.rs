@@ -159,6 +159,9 @@ pub enum News {
         ratio: Option<f32>,
         focus: bool,
     },
+    /// A program asked every window to look at a tab (`Reply::TabShown`, from `cursio tab go`): the window goes to the tab that has
+    /// these panes when its person allowed that, and otherwise says that the tab is there. Not kept for a window that is not listening.
+    TabShown { tab: u32, panes: Vec<u32> },
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -1615,6 +1618,7 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     tabs.push(item);
                 }
             }
+            Outgoing::Reply(Reply::TabShown { tab, panes }) => bring_news(shared, News::TabShown { tab, panes }),
             // What was asked for on picking the conversation up again: the
             // panes that were started while it was down.
             // The answers to the question that only sees that the server is there (see `watch`) are not news.
@@ -1927,6 +1931,15 @@ mod tests {
                 News::Gone(2),
             ]
         );
+    }
+
+    #[test]
+    fn a_tab_that_a_program_asked_the_windows_to_look_at_is_news_with_the_panes_that_it_has() {
+        let server = fake(7);
+        let session = server.session(Duration::from_secs(2));
+        let mut news = session.news();
+        server.say(&Reply::TabShown { tab: 4, panes: vec![wire::LAUNCHED_FROM + 1, wire::LAUNCHED_FROM + 2] });
+        assert_eq!(news_within(&mut news, 1), vec![News::TabShown { tab: 4, panes: vec![wire::LAUNCHED_FROM + 1, wire::LAUNCHED_FROM + 2] }]);
     }
 
     #[test]
