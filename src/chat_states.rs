@@ -399,15 +399,18 @@ pub(crate) fn waiting_room(tile: Div, words: SharedString, look: Look, name: &'s
     let Look { theme, dim, .. } = look;
     named(
         States::centred().child(tile).child(
+            // The words are as long as the sentence of a held session: in a narrow pane they go on to a second line, inside the room, and do
+            // not run out of the pane.
             div()
+                .max_w_full()
                 .flex()
                 .items_center()
                 .gap(px(S2))
                 .text_size(px(PROSE))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text)
-                .child(widgets::spinner(12.0, dim, spin))
-                .child(words),
+                .child(div().flex_none().child(widgets::spinner(12.0, dim, spin)))
+                .child(div().min_w_0().text_center().child(words)),
         ),
         move || name.to_string(),
     )
