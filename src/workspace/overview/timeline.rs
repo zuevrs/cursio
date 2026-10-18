@@ -20,6 +20,9 @@ use std::time::Instant;
 const CARD_MOST: f32 = 960.0;
 const CARD_LEAST: f32 = 240.0;
 const WIDE_FROM: f32 = 640.0;
+/// The label column of a lane where there is room for words (the data's `LABEL_PT` is 128, which has no room for "Reviewer" and the chip
+/// "Needs you" in one line, and that is the lane that a person looks for).
+const LABEL_W: f32 = 160.0;
 /// The line over the card's lanes, the line of the minutes, a lane, a pill in it, and the tile of the agent in the lane.
 const CARD_HEAD: f32 = 48.0;
 const AXIS_H: f32 = 26.0;
@@ -35,7 +38,8 @@ const MIN_TRACK: f32 = 90.0;
 /// How wide the edge at "now" of a run that is going on is, and how far it stands in from the pill's top and bottom.
 const EDGE_W: f32 = 2.2;
 const EDGE_IN: f32 = 3.0;
-/// How far an open left edge of a run (its start is not known) fades out, and the dashes of a hand-off: a point thick, as long as the gap.
+/// How far an open left edge of a run (its start is not known) fades out, at the most (a pill that is narrower has a fade of two fifths of
+/// itself, or it would be all fade), and the dashes of a hand-off: a point thick, as long as the gap.
 const OPEN_FADE: f32 = 24.0;
 const DASH: f32 = 3.0;
 /// What a pill shows: the room at each end, between its parts, a glyph, and how much a word needs to be drawn at all.
@@ -86,6 +90,17 @@ struct Frame {
 /// How wide the card is in a window `window` points wide: the room that is left of the panel's edges, and no more than `CARD_MOST`.
 fn card_width(window: f32) -> f32 {
     (window - 2.0 * PANEL_PAD).clamp(CARD_LEAST, CARD_MOST)
+}
+
+/// How wide the column of the lanes' labels is in a card `card_w` points wide: a tile alone under `WIDE_FROM`, else room for words.
+fn label_for(card_w: f32) -> f32 {
+    if card_w < WIDE_FROM { data::COMPACT_LABEL_PT } else { LABEL_W }
+}
+
+/// How many minutes the track holds in a window `window_w` points wide.
+fn window_in(window_w: f32) -> u32 {
+    let card = card_width(window_w);
+    data::window_for(card, label_for(card))
 }
 
 /// How many minutes lie between two words of the axis: five, and ten where five would be under 44 points apart.
@@ -172,17 +187,18 @@ fn parts_of(width: f32, text_fits: bool, running: bool, verbs: usize) -> Parts {
     Parts { verbs: shown, dot, glyph, text: text_fits && inner - used >= TEXT_ROOM }
 }
 
-/// The masks over the left end of a pill that lies from `x0` to `x1` along the track, as `(from, width, alpha_at_from, alpha_at_to)` in
-/// the points of the pill: the card's colour taken over it, whole at the left edge of the track and gone `zone` points in, and whole at
-/// the open edge of a run whose start is not known and gone `OPEN_FADE` points in. A mask, not a clip: the pill has no edge there.
-fn fades(x0: f32, x1: f32, open_left: bool, zone: f32) -> Vec<(f32, f32, f32, f32)> {
+/// The masks over the left end of a pill that lies from `x0` to `x1` along the track, as `(from, width, alpha_at_from, alpha_at_to, over)`
+/// in the points of the pill: the card's colour taken over it, whole at the left edge of the track and gone `zone` points in (over the words
+/// too: the run goes on out of sight), and whole at the open edge of a run whose start is not known and gone `OPEN_FADE` points in (under
+/// the words: they are the run's own). A mask, not a clip: the pill has no edge there.
+fn fades(x0: f32, x1: f32, open_left: bool, zone: f32) -> Vec<(f32, f32, f32, f32, bool)> {
     let mut out = Vec::new();
     if x0 < zone {
         let to = x1.min(zone);
-        out.push((0.0, to - x0, 1.0 - x0 / zone, 1.0 - to / zone));
+        out.push((0.0, to - x0, 1.0 - x0 / zone, 1.0 - to / zone, true));
     }
     if open_left {
-        out.push((0.0, (x1 - x0).min(OPEN_FADE), 1.0, 0.0));
+        out.push((0.0, ((x1 - x0) * 0.4).min(OPEN_FADE), 1.0, 0.0, false));
     }
     out
 }
@@ -414,7 +430,7 @@ impl Workspace {
         let theme = self.theme;
         let card_w = card_width(viewport.0);
         let compact = card_w < WIDE_FROM;
-        let label_w = if compact { data::COMPACT_LABEL_PT } else { data::LABEL_PT };
+        let label_w = label_for(card_w);
         let window = data::window_for(card_w, label_w);
         let (model, story) = self.timeline_model(agents, window);
         let track_room = (card_w - label_w - data::TRACK_GUTTER_PT).max(MIN_TRACK);
@@ -474,15 +490,32 @@ impl Workspace {
             div().absolute().top_0().bottom_0().left(px(track_w - mins as f32 * per_min)).w(px(1.0)).bg(guide)
         }));
         let veil = veil_edge(&model, per_min).map(|edge| {
+            // A flat shade a little from the card's own, that lets go of the track over its last 24 points instead of ending in a line.
+            let shade = mix(raised, theme.text, 0.06);
+            let edge = edge.min(track_w);
+            let soft = edge.min(OPEN_FADE);
+            let (clear, shade) = (Hsla { a: 0.0, ..shade }, Hsla { a: 1.0, ..shade });
             div()
                 .absolute()
                 .top_0()
                 .bottom_0()
                 .left(px(track_x))
-                .w(px(edge.min(track_w)))
-                .bg(design::fill(&theme, Tone::Sunken))
+                .w(px(edge))
+                .child(div().absolute().top_0().bottom_0().left_0().w(px(edge - soft)).bg(shade))
                 .child(
                     div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(px(edge - soft))
+                        .w(px(soft))
+                        .bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(shade, 0.0), gpui_kit::linear_color_stop(clear, 1.0))),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
                         .h(px(LANE_H))
                         .px(px(design::SM))
                         .flex()
@@ -658,7 +691,7 @@ impl Workspace {
             };
             div()
                 .flex_none()
-                .px(px(6.0))
+                .px(px(5.0))
                 .py(px(1.0))
                 .rounded_full()
                 .bg(fill)
@@ -684,7 +717,7 @@ impl Workspace {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(design::XS + 2.0))
+                            .gap(px(design::XS))
                             .child(
                                 div()
                                     .min_w_0()
@@ -709,7 +742,9 @@ impl Workspace {
         let raised = design::fill(&theme, Tone::Raised);
         let tone = crate::rail_ui::tone(look_of(Pill::Running), &theme);
         let (fill, ink) = match run.state {
-            Pill::Running => (mix(raised, tone, 0.16), theme.text),
+            // Grey from the text's own colour, not from the tone of the dot: that one is dimmer where motion is wanted, and a pill is no
+            // lighter or darker for it.
+            Pill::Running => (mix(raised, theme.text, 0.14), theme.text),
             Pill::Needs => (mix(raised, theme.waiting, 0.2), theme.warn),
             Pill::Failed => (mix(raised, theme.danger, 0.16), theme.danger),
             Pill::Done | Pill::Idle => (crate::theme::over(theme.chip, raised), theme.text_dim),
@@ -731,6 +766,18 @@ impl Workspace {
         };
         let (title, lines) = self.timeline_hover(lane_at, lane, run_at, frame);
         let (title, lines) = (SharedString::from(title), lines.into_iter().map(SharedString::from).collect::<Vec<_>>());
+        // The card's colour taken over the left end of the pill (`fades`): the ones that lie under the words come first.
+        let masks = fades(place.x0, place.x1, place.open_left, place.fade_pt);
+        let mask_of = |(from, width, a, b, _): (f32, f32, f32, f32, bool)| {
+            let (a, b) = (Hsla { a, ..raised }, Hsla { a: b, ..raised });
+            div()
+                .absolute()
+                .left(px(from))
+                .top_0()
+                .bottom_0()
+                .w(px(width))
+                .bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(a, 0.0), gpui_kit::linear_color_stop(b, 1.0)))
+        };
         let mut pill = div()
             .id(("timeline-pill", i * 1000 + place.run))
             .tooltip(move |_, cx| {
@@ -760,6 +807,7 @@ impl Workspace {
                         this.timeline_open(pane, window, cx);
                     }))
             })
+            .children(masks.iter().filter(|mask| !mask.4).map(|&mask| mask_of(mask)))
             .children(verbs.iter().take(shown.verbs).map(|&verb| glyph_of(verb_icon(verb), GLYPH, ink)))
             .when(shown.dot, |pill| pill.child(div().size(px(DOT)).flex_none().rounded_full().bg(tone)))
             .when(shown.glyph, |pill| pill.children(lead.map(|(path, colour)| glyph_of(path, GLYPH, colour))))
@@ -778,18 +826,7 @@ impl Workspace {
         if run.state == Pill::Running && run.ended.is_none() {
             pill = pill.child(div().absolute().right_0().top(px(EDGE_IN)).bottom(px(EDGE_IN)).w(px(EDGE_W)).rounded_full().bg(tone));
         }
-        for (from, width, a, b) in fades(place.x0, place.x1, place.open_left, place.fade_pt) {
-            let (a, b) = (Hsla { a, ..raised }, Hsla { a: b, ..raised });
-            pill = pill.child(
-                div()
-                    .absolute()
-                    .left(px(from))
-                    .top_0()
-                    .bottom_0()
-                    .w(px(width))
-                    .bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(a, 0.0), gpui_kit::linear_color_stop(b, 1.0))),
-            );
-        }
+        pill = pill.children(masks.iter().filter(|mask| mask.4).map(|&mask| mask_of(mask)));
         probe::named(pill, move || format!("timeline-pill-{}-{}", lane_at + 1, run_at + 1)).into_any_element()
     }
 
@@ -872,7 +909,7 @@ impl Workspace {
     /// What a script reads of the Timeline.
     pub(super) fn timeline_describe(&self, overview: &Overview, agents: &[rail::Agent], out: &mut String, _cx: &gpui_kit::App) {
         let window = match overview.timeline.window.get() {
-            0 => data::window_for(card_width(0.0), data::LABEL_PT),
+            0 => window_in(960.0),
             drawn => drawn,
         };
         let (model, _) = self.timeline_model(agents, window);
@@ -971,7 +1008,7 @@ mod tests {
     #[test]
     fn the_left_end_of_a_pill_fades_into_the_card_where_the_track_begins_and_where_the_start_is_not_known() {
         // From the track's own edge: whole there and gone 37 points in.
-        assert_eq!(fades(0.0, 100.0, false, 37.0), [(0.0, 37.0, 1.0, 0.0)]);
+        assert_eq!(fades(0.0, 100.0, false, 37.0), [(0.0, 37.0, 1.0, 0.0, true)], "over the words: the run goes on out of sight");
         // A pill that begins 20 points in has what is left of the fade: 17 points of it, from 46 % to nothing.
         let part = fades(20.0, 100.0, false, 37.0);
         assert_eq!(part.len(), 1);
@@ -980,10 +1017,11 @@ mod tests {
         let short = fades(5.0, 33.0, false, 37.0);
         assert_eq!(short[0].1, 28.0);
         assert!((short[0].3 - (1.0 - 33.0 / 37.0)).abs() < 1e-6);
-        // Past the zone, a run of a known start has none; one of an unknown start has its own 24 points of fade, or all it is wide.
+        // Past the zone, a run of a known start has none; one of an unknown start has its own 24 points of fade, under its words, or two
+        // fifths of a pill that is narrower than 60 points.
         assert!(fades(200.0, 300.0, false, 37.0).is_empty());
-        assert_eq!(fades(200.0, 300.0, true, 37.0), [(0.0, OPEN_FADE, 1.0, 0.0)]);
-        assert_eq!(fades(200.0, 212.0, true, 37.0), [(0.0, 12.0, 1.0, 0.0)]);
+        assert_eq!(fades(200.0, 300.0, true, 37.0), [(0.0, OPEN_FADE, 1.0, 0.0, false)]);
+        assert_eq!(fades(200.0, 230.0, true, 37.0), [(0.0, 12.0, 1.0, 0.0, false)]);
     }
 
     #[test]
