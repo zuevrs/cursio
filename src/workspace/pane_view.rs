@@ -31,7 +31,7 @@ pub(super) struct HeaderChips {
     pub heading_chars: usize,
     /// The pane is the zoomed one of a tab with more than one pane.
     pub zoomed: bool,
-    /// The Chat / Terminal switch.
+    /// The switch between the thread and the screen: one icon button.
     pub form: bool,
     /// The one state chip, with how many letters its words have (none when it is a dot alone); `None` when the pane has no chip.
     pub state_chars: Option<usize>,
@@ -67,6 +67,7 @@ pub(super) enum Buttons {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct HeaderFit {
     pub zoomed: ChipFit,
+    /// The switch between the thread and the screen, which is one button: `Full` or `Hidden` (the pane's menu has its row then).
     pub form: ChipFit,
     pub state: ChipFit,
     pub silence: ChipFit,
@@ -278,8 +279,6 @@ enum Piece {
     /// The word of a manager's badge, down to its crown, and then not even that (the pane's menu says it is one).
     Manager,
     Zoomed,
-    /// The words of the Thread | Terminal control, down to its two glyphs (they stay).
-    FormWords,
     /// All the buttons but the `...` and the close button: zoom and the splits are in the menu of the `...` then.
     Buttons,
     /// Where the pane is. The last of the quiet line to go, and what a pane that ended says in its place.
@@ -287,7 +286,7 @@ enum Piece {
     /// The words that say a pane needs a person, or failed (or the dot that says something runs in it): the tile says it by its
     /// colour and its tooltip when they go.
     State,
-    /// The control itself, behind the pane's menu: the last of all. The tile and the name are never given up.
+    /// The switch itself, behind the pane's menu: the last of all. The tile and the name are never given up.
     Form,
     /// The buttons that plugins put in the head, all together: the first of all to give way (their lines are in the pane's menu), so
     /// that a plugin never takes room from anything the head had before it.
@@ -295,23 +294,23 @@ enum Piece {
 }
 
 /// In the order they give way as the head narrows: the buttons of plugins, what the agent said, the branch, what the head offers (a
-/// program that says nothing of itself, a program that may be an agent, a pane that was zoomed), the words of the control, the buttons
-/// behind the `...`, the folder, the manager's badge (its word, then its crown), the words of a pane that needs a person, the control.
-/// The folder is behind the words and the buttons, not before them: at 360 points the head keeps the folder, the two glyphs, the `...`
-/// and the close button, and the buttons hold 102 points at rest that no one sees. The close button is never given up (the buttons that
-/// go are the others), so the folder, the words and the control, which come after the buttons, give way 26 points sooner than they would
-/// if the head kept the `...` alone. The crown outlasts the folder: where the head is too narrow for both, the person is told that the
-/// pane is a manager and not where it is (the top bar and the Sessions panel say where); the words of a pane that needs a person and
-/// the control outlast the crown. A plugin's buttons are first, so that what comes after them goes in the order it always did, and as
-/// if they were not there.
-const GIVEN_UP: [Piece; 12] = [
+/// program that says nothing of itself, a program that may be an agent, a pane that was zoomed), the buttons behind the `...`, the
+/// folder, the manager's badge (its word, then its crown), the words of a pane that needs a person, the switch.
+/// The folder is behind the buttons, not before them: at 360 points the head keeps the folder, the switch, the `...` and the close
+/// button, and the buttons hold 102 points at rest that no one sees. The close button is never given up (the buttons that go are the
+/// others), so the folder and the switch, which come after the buttons, give way 26 points sooner than they would if the head kept the
+/// `...` alone. The crown outlasts the folder: where the head is too narrow for both, the person is told that the pane is a manager and
+/// not where it is (the top bar and the Sessions panel say where); the words of a pane that needs a person and the switch outlast the
+/// crown. The switch is one icon of 24 points, so it is the last thing the head folds into the `...`, below any width at which a person
+/// reads the rest. A plugin's buttons are first, so that what comes after them goes in the order it always did, and as if they were
+/// not there.
+const GIVEN_UP: [Piece; 11] = [
     Piece::Plugins,
     Piece::Sentence,
     Piece::Branch,
     Piece::Silence,
     Piece::Suggestion,
     Piece::Zoomed,
-    Piece::FormWords,
     Piece::Buttons,
     Piece::Folder,
     Piece::Manager,
@@ -347,8 +346,6 @@ impl Piece {
                 ChipFit::Hidden => false,
             },
             Piece::Zoomed => step(&mut fit.zoomed),
-            // Words, then less of them, then the glyphs alone: never further than that here.
-            Piece::FormWords => fit.form > ChipFit::Icon && step(&mut fit.form),
             // A chip of words has no shorter form: its words go, and the dot of what runs in the pane stays when there is one.
             Piece::State => match fit.state {
                 ChipFit::Full | ChipFit::Ellipsis => {
@@ -442,12 +439,7 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
             ChipFit::Icon => 30.0,
             ChipFit::Hidden => 0.0,
         };
-        let form_w = match fit.form {
-            ChipFit::Full => FORM_FULL,
-            ChipFit::Ellipsis => FORM_ELLIPSIS,
-            ChipFit::Icon => FORM_GLYPHS,
-            ChipFit::Hidden => 0.0,
-        };
+        let form_w = if fit.form == ChipFit::Hidden { 0.0 } else { FORM_BUTTON };
         let manager_w = match fit.manager {
             ChipFit::Full | ChipFit::Ellipsis => MANAGER_FULL,
             ChipFit::Icon => MANAGER_ICON,
@@ -484,14 +476,8 @@ const FOLDER_LETTERS: usize = 24;
 const BRANCH_LETTERS: usize = 16;
 /// What a sentence of the agent needs to be worth reading, with the gap before it.
 const SENTENCE_ROOM: f32 = 168.0;
-/// The Thread | Terminal control with a glyph and a word in each half (measured: 182; "Thread" is 14 wider than "Chat" was), with a
-/// shorter word for the second (measured: 164), and with the glyphs alone (measured: 56). The glyphs are a little over what they were
-/// measured at, so that the head is never short of room; the two with words are a little UNDER, because at 520 points (where the head
-/// keeps the folder, the branch and the control with its words) the other pieces are guessed about 4 points long and the real head has
-/// 3 to spare (`pane_head_gui`): at 184 the branch would go there for a word that fits.
-const FORM_FULL: f32 = 180.0;
-const FORM_ELLIPSIS: f32 = 162.0;
-const FORM_GLYPHS: f32 = 58.0;
+/// The switch between the thread and the screen: one icon button of the head's own size (the gap before it is counted with the others').
+const FORM_BUTTON: f32 = controls::ICON_BUTTON;
 /// The badge of a manager: the crown and its word, and the crown alone.
 const MANAGER_FULL: f32 = 78.0;
 const MANAGER_ICON: f32 = 26.0;
@@ -595,12 +581,10 @@ impl Workspace {
             rows.push((format!("Processes \u{b7} {}", running.label), "processes".to_string(), HeaderMenuDo::Processes, true));
         }
         if fit.form == ChipFit::Hidden && has_form_switch {
-            let (label, key, target) = if shows_chat {
-                ("Show Terminal".to_string(), "form-screen".to_string(), Form::Terminal)
-            } else {
-                ("Show Thread".to_string(), "form-chat".to_string(), Form::Chat)
-            };
-            rows.push((label, key, HeaderMenuDo::SwitchForm(target), true));
+            // The words of the button, which the head had no room for: the same two in the menu.
+            let button = forms::switch_button(shows_chat);
+            let key = if shows_chat { "form-screen" } else { "form-chat" };
+            rows.push((button.tip.to_string(), key.to_string(), HeaderMenuDo::SwitchForm(button.to), true));
         }
         if fit.silence == ChipFit::Hidden
             && let Some(silence) = silence
@@ -932,9 +916,13 @@ impl Workspace {
             },
             plugin_buttons.len(),
         );
+        // The switch is one button that is called by the place it goes to, so the name of the other is not drawn.
+        let switch = forms::switch_button(form_shown_is_chat);
         if !has_form_switch || fit.form == ChipFit::Hidden {
             probe::forget_exact(&format!("pane-chat-{id}"));
-            probe::forget_exact(&format!("pane-screen-{id}"));
+            probe::forget_exact(&format!("pane-term-{id}"));
+        } else {
+            probe::forget_exact(&format!("{}-{id}", switch.other_probe));
         }
         if fit.manager == ChipFit::Hidden {
             probe::forget_exact(&format!("pane-manager-{id}"));
@@ -1348,51 +1336,21 @@ impl Workspace {
                         line.child(div().flex_1().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(sentence)))
                     })
             })
-            // An agent that has both forms (Claude Code, Codex, omp, pi, Cursor Agent, OpenCode) can be switched
-            // between its thread and its own screen; a thread-only agent has no terminal form to switch to.
+            // An agent that has both forms (Claude Code, Codex, omp, pi, Cursor Agent, OpenCode) can be switched between its thread and its
+            // own screen; a thread-only agent has no terminal form to switch to. One button, 24 points, as the head's others are, that
+            // shows the place it goes to (the speech bubble in a terminal, the prompt in a thread) and is there at rest: a person looks for
+            // a way to the thread before the pointer comes. While the other form opens it cannot be pressed, and shows where the pane
+            // will be then.
             .when(has_form_switch && fit.form != ChipFit::Hidden, |this| {
-                // The two forms as one choice of two, raised where it is: the same control as the other choices of the app.
-                let choose = |want: Form| {
-                    cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        if forms::form_switch_request(this.switching_in_flight(id, cx), this.form_to_switch_to(id, cx), Some(want)).is_some() {
-                            this.switch_form_with(id, event.click_count() > 1, window, cx);
-                        }
-                    })
-                };
-                // A glyph on each half, and its word beside it while there is room: the words go first, the glyphs stay.
-                let half = |name: &'static str, picture: &'static str, word: Option<&'static str>, tip: Option<&'static str>, active: bool| {
-                    let ink = if active { theme.text } else { theme.text_dim };
-                    let segment = controls::segment((name, id), "", active, theme)
-                        .when(word.is_none(), |segment| segment.px(px(6.0)))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(5.0))
-                                .child(glyph(picture, controls::ICON_SMALL, ink))
-                                .children(word.map(|word| div().child(word))),
-                        );
-                    match tip {
-                        Some(tip) => segment.tooltip(widgets::tip(tip, None, None, theme)),
-                        None => segment,
+                let flip = cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    if forms::form_switch_request(this.switching_in_flight(id, cx), this.form_to_switch_to(id, cx), Some(switch.to)).is_some() {
+                        this.switch_form_with(id, event.click_count() > 1, window, cx);
                     }
-                };
-                // While the other form opens the one that was asked for is the one that is lit.
-                let chat_seg = match fit.form {
-                    ChipFit::Full | ChipFit::Ellipsis => half("pane-view-chat", assets::CHAT, Some("Thread"), None, form_shown_is_chat),
-                    ChipFit::Icon | ChipFit::Hidden => half("pane-view-chat", assets::CHAT, None, Some("Thread"), form_shown_is_chat),
-                };
-                let screen_seg = match fit.form {
-                    ChipFit::Full => half("pane-view-screen", assets::PROMPT, Some("Terminal"), None, !form_shown_is_chat),
-                    ChipFit::Ellipsis => half("pane-view-screen", assets::PROMPT, Some("Term\u{2026}"), Some("Terminal"), !form_shown_is_chat),
-                    ChipFit::Icon | ChipFit::Hidden => half("pane-view-screen", assets::PROMPT, None, Some("Terminal"), !form_shown_is_chat),
-                };
-                this.child(
-                    controls::segmented(theme)
-                        .when(switching.is_some(), |control| control.opacity(0.5))
-                        .child(probe::named(chat_seg.on_click(choose(Form::Chat)), move || format!("pane-chat-{id}")))
-                        .child(probe::named(screen_seg.on_click(choose(Form::Terminal)), move || format!("pane-screen-{id}"))),
-                )
+                });
+                this.child(probe::named(
+                    controls::icon_button(("pane-form", id), switch.picture, theme).disabled(switching.is_some()).tip(switch.tip, None).on_click(flip),
+                    move || format!("{}-{id}", switch.probe),
+                ))
             })
             .child(controls);
 
@@ -1669,14 +1627,14 @@ mod tests {
         assert_eq!(button, "Try again");
     }
 
-    /// The head of an agent in a repository, as the study draws it: `omp` in `~/projects/alpha`, on `main`, with a sentence to say and a
-    /// Thread | Terminal control; the pane is alone in its tab (no zoom button).
+    /// The head of an agent in a repository, as the study draws it: `omp` in `~/projects/alpha`, on `main`, with a sentence to say and the
+    /// switch between the thread and the screen; the pane is alone in its tab (no zoom button).
     fn an_agent_head() -> HeaderChips {
         HeaderChips { heading_chars: 3, form: true, folder_chars: 16, branch_chars: 4, sentence_chars: 40, ..Default::default() }
     }
 
     #[test]
-    fn the_head_of_an_agent_is_whole_at_860_loses_its_sentence_at_520_and_keeps_the_folder_and_two_glyphs_at_360() {
+    fn the_head_of_an_agent_is_whole_at_860_loses_its_sentence_at_520_and_keeps_the_folder_and_the_switch_at_360() {
         let head = an_agent_head();
         // 860: everything.
         let wide = header_fit(860.0, head);
@@ -1684,25 +1642,30 @@ mod tests {
             (wide.sentence, wide.branch, wide.folder, wide.form, wide.buttons),
             (ChipFit::Full, ChipFit::Full, ChipFit::Full, ChipFit::Full, Buttons::Full)
         );
-        // 520: the sentence is gone (it needs about 160 points), the rest stays: folder and branch, the control with its words.
+        // 520: the sentence is gone (it needs about 160 points), the rest stays: folder and branch, and the switch.
         let middle = header_fit(520.0, head);
         assert_eq!(middle.sentence, ChipFit::Hidden);
         assert_eq!(
             (middle.branch, middle.folder, middle.form, middle.buttons),
             (ChipFit::Full, ChipFit::Full, ChipFit::Full, Buttons::Full)
         );
-        // 360: the folder, and the two glyphs of the control; the sentence, the branch and the words are gone.
+        // 360: the folder and the switch; the sentence and the branch are gone.
         let narrow = header_fit(360.0, head);
         assert_eq!((narrow.sentence, narrow.branch), (ChipFit::Hidden, ChipFit::Hidden));
-        assert_eq!((narrow.folder, narrow.form), (ChipFit::Full, ChipFit::Icon));
+        assert_eq!((narrow.folder, narrow.form), (ChipFit::Full, ChipFit::Full));
         assert!(narrow.heading_max >= 36.0, "the name keeps room: {}", narrow.heading_max);
-        // Narrower, the buttons that no one sees at rest go behind the `...` before the folder goes.
-        let narrower = header_fit(330.0, head);
-        assert_eq!((narrower.folder, narrower.form, narrower.buttons), (ChipFit::Full, ChipFit::Icon, Buttons::Folded));
-        // Narrower still, the folder goes and then the control: the `...` and the close button are what the head keeps the longest, and they
-        // take 50 points (the folder was given up at 278 when the dots had 24, and the control at 186).
+        // At 330 the head still has room for the buttons that no one sees at rest (the switch is 24 points, not the 58 of two glyphs); they go
+        // behind the `...` below about 322, before the folder goes.
+        let roomy = header_fit(330.0, head);
+        assert_eq!((roomy.folder, roomy.form, roomy.buttons), (ChipFit::Full, ChipFit::Full, Buttons::Full));
+        let narrower = header_fit(300.0, head);
+        assert_eq!((narrower.folder, narrower.form, narrower.buttons), (ChipFit::Full, ChipFit::Full, Buttons::Folded));
+        // Narrower still, the folder goes, and then the switch: the `...` and the close button are what the head keeps the longest, and they
+        // take 50 points (the folder goes at about 270 and the switch, which is 24 points and its gap, at 178).
         let narrowest = header_fit(200.0, head);
-        assert_eq!((narrowest.folder, narrowest.form, narrowest.buttons), (ChipFit::Hidden, ChipFit::Hidden, Buttons::Folded));
+        assert_eq!((narrowest.folder, narrowest.form, narrowest.buttons), (ChipFit::Hidden, ChipFit::Full, Buttons::Folded));
+        let least = header_fit(170.0, head);
+        assert_eq!((least.folder, least.form, least.buttons), (ChipFit::Hidden, ChipFit::Hidden, Buttons::Folded));
     }
 
     #[test]
@@ -1755,22 +1718,22 @@ mod tests {
             assert!(cur.heading_max >= 36.0, "the name keeps room at {w}");
             prev = cur;
         }
-        // The first to give way is the sentence, then the branch; the control gives its words, then the buttons go behind the `...`, then
-        // the folder, then the words of the state; and of the control, which is the last, only what is left of it.
+        // The first to give way is the sentence, then the branch; then the buttons go behind the `...`, then the folder, then the words of
+        // the state; and the switch, which is one icon, is the last of all.
         let at = |name: &str| gone[name];
         assert!(at("sentence") > at("branch"), "{gone:?}");
         assert!(at("branch") > at("silence"), "{gone:?}");
         assert!(at("silence") > at("suggestion") && at("suggestion") > at("zoomed"), "{gone:?}");
-        assert!(at("zoomed") > at("form"), "{gone:?}");
-        assert!(at("form") > at("buttons"), "{gone:?}");
+        assert!(at("zoomed") > at("buttons"), "{gone:?}");
         assert!(at("buttons") > at("folder"), "{gone:?}");
         assert!(at("folder") > at("state"), "{gone:?}");
-        // At 120 points nothing but the control (in its two glyphs, or behind the menu) and the dot of what runs is left to the head.
+        assert!(at("state") > at("form"), "{gone:?}");
+        // At 120 points nothing but the switch (or its row behind the menu) and the dot of what runs is left to the head.
         assert_eq!((prev.sentence, prev.branch, prev.folder), (ChipFit::Hidden, ChipFit::Hidden, ChipFit::Hidden));
     }
 
     #[test]
-    fn the_badge_of_a_manager_gives_its_word_and_then_itself_up_after_the_sentence_the_controls_and_the_folder() {
+    fn the_badge_of_a_manager_gives_its_word_and_then_itself_up_after_the_sentence_and_the_folder() {
         let rank = |fit: ChipFit| match fit {
             ChipFit::Hidden => 0,
             ChipFit::Icon => 1,
@@ -1783,7 +1746,7 @@ mod tests {
         assert_eq!(header_fit(1400.0, unmarked).manager, ChipFit::Hidden, "a pane that is no manager has none");
         let mut prev = header_fit(1400.0, head);
         // (the widest head at which the word was gone, and the widest at which the badge was)
-        let (mut word_gone, mut badge_gone, mut sentence_gone, mut form_words_gone, mut folder_gone) = (None, None, None, None, None);
+        let (mut word_gone, mut badge_gone, mut sentence_gone, mut folder_gone) = (None, None, None, None);
         for w in (120..1400).rev().step_by(2) {
             let cur = header_fit(w as f32, head);
             assert!(rank(cur.manager) <= rank(prev.manager), "the badge came back at {w}");
@@ -1797,9 +1760,6 @@ mod tests {
             if cur.sentence == ChipFit::Hidden && sentence_gone.is_none() {
                 sentence_gone = Some(w);
             }
-            if cur.form != ChipFit::Full && form_words_gone.is_none() {
-                form_words_gone = Some(w);
-            }
             if cur.folder == ChipFit::Hidden && folder_gone.is_none() {
                 folder_gone = Some(w);
             }
@@ -1807,7 +1767,6 @@ mod tests {
         }
         let (word_gone, badge_gone) = (word_gone.expect("the word goes"), badge_gone.expect("the badge goes"));
         assert!(sentence_gone.unwrap() > word_gone, "what the agent said goes before the word of the badge");
-        assert!(form_words_gone.unwrap() > word_gone, "the words of the control go before the word of the badge");
         assert!(folder_gone.unwrap() > word_gone, "the folder goes before the badge: the crown outlasts it");
         assert!(word_gone > badge_gone, "the word goes before the crown");
         // Narrower than any of that it is the pane's menu that says it is one (`manager_lines`), and the name was never given up.
@@ -1841,9 +1800,8 @@ mod tests {
         assert_eq!(narrow_140.suggestion, ChipFit::Hidden);
         // The words of the chip are gone and the dot of what runs in the pane stays.
         assert_eq!(narrow_140.state, ChipFit::Icon);
-        // The control stays in its two glyphs and the buttons are behind the `...`, while `heading_max` is capped so that the
-        // buttons never overflow the pane.
-        assert_eq!((narrow_140.form, narrow_140.buttons), (ChipFit::Icon, Buttons::Folded));
+        // The switch stays and the buttons are behind the `...`, while `heading_max` is capped so that the buttons never overflow the pane.
+        assert_eq!((narrow_140.form, narrow_140.buttons), (ChipFit::Full, Buttons::Folded));
         assert!(narrow_140.heading_max >= 36.0 && narrow_140.heading_max <= 180.0);
     }
 
@@ -1976,17 +1934,48 @@ mod tests {
     }
 
     #[test]
-    fn the_words_that_say_a_pane_needs_a_person_stay_after_the_control_has_lost_its_own_and_the_buttons_have_gone_behind_the_menu() {
+    fn the_words_that_say_a_pane_needs_a_person_stay_after_the_buttons_have_gone_behind_the_menu_and_the_switch_outlasts_them() {
         let at_rest = HeaderChips { heading_chars: 12, form: true, state_chars: Some(9), zoomable: true, ..Default::default() };
-        // At the width of two panes side by side in a window of nine hundred points the control has no words left, and the chip has its own.
+        // At the width of two panes side by side in a window of nine hundred points the head has all of it.
         let two_panes = header_fit(460.0, at_rest);
-        assert_eq!((two_panes.state, two_panes.form, two_panes.buttons), (ChipFit::Full, ChipFit::Icon, Buttons::Full));
+        assert_eq!((two_panes.state, two_panes.form, two_panes.buttons), (ChipFit::Full, ChipFit::Full, Buttons::Full));
         // A little narrower, the buttons are behind the `...` and the chip still has its words.
         let narrower = header_fit(380.0, at_rest);
-        assert_eq!((narrower.state, narrower.form, narrower.buttons), (ChipFit::Full, ChipFit::Icon, Buttons::Folded));
-        // Narrower still, the words go (the tile says it by its dot and its tooltip) and the control stays.
+        assert_eq!((narrower.state, narrower.form, narrower.buttons), (ChipFit::Full, ChipFit::Full, Buttons::Folded));
+        // Narrower still, the words go (the tile says it by its dot and its tooltip) and the switch stays.
         let narrowest = header_fit(300.0, at_rest);
-        assert_eq!((narrowest.state, narrowest.form), (ChipFit::Hidden, ChipFit::Icon));
+        assert_eq!((narrowest.state, narrowest.form), (ChipFit::Hidden, ChipFit::Full));
+    }
+
+    #[test]
+    fn the_switch_is_one_button_of_the_heads_own_size_and_the_last_thing_the_head_folds_into_the_menu() {
+        // The head's own button: 24 points, and no piece of its own for words that are not there.
+        assert_eq!(FORM_BUTTON, controls::ICON_BUTTON);
+        assert_eq!(GIVEN_UP.last(), Some(&Piece::Form), "the last of all");
+        assert_eq!(GIVEN_UP.iter().filter(|piece| **piece == Piece::Form).count(), 1);
+        for head in [a_crowded_head(), an_agent_head(), HeaderChips { heading_chars: 12, form: true, state_chars: Some(9), zoomable: true, ..Default::default() }] {
+            let mut hidden_at = None;
+            for width in ((crate::layout::MIN_PANE as usize)..1700).rev() {
+                let fit = header_fit(width as f32, head);
+                // A button is drawn or it is behind the menu: never a half, never a word beside it.
+                assert!(matches!(fit.form, ChipFit::Full | ChipFit::Hidden), "{fit:?} at {width}");
+                if fit.form == ChipFit::Hidden {
+                    hidden_at.get_or_insert(width);
+                    // It goes after everything else the head could have given up: the rest of the head is already behind the menu.
+                    assert_eq!((fit.sentence, fit.branch, fit.folder, fit.state), (ChipFit::Hidden, ChipFit::Hidden, ChipFit::Hidden, ChipFit::Hidden), "{fit:?} at {width}");
+                    assert_eq!((fit.silence, fit.suggestion, fit.zoomed, fit.manager, fit.buttons), (ChipFit::Hidden, ChipFit::Hidden, ChipFit::Hidden, ChipFit::Hidden, Buttons::Folded), "{fit:?} at {width}");
+                } else {
+                    assert!(hidden_at.is_none(), "the switch came back at {width}");
+                }
+            }
+            // A head of 480 points, the width of two panes in a window of a thousand, has it, and so has one of 300, whatever else it folded.
+            assert_eq!(header_fit(480.0, head).form, ChipFit::Full, "{head:?}");
+            assert_eq!(header_fit(300.0, head).form, ChipFit::Full, "{head:?}");
+        }
+        // The crowded head at 480 has folded most of what it has (the buttons are behind the `...`) and keeps the switch and the close button.
+        let at_480 = header_fit(480.0, a_crowded_head());
+        assert_eq!((at_480.form, at_480.buttons), (ChipFit::Full, Buttons::Folded), "{at_480:?}");
+        assert_eq!((at_480.sentence, at_480.branch), (ChipFit::Hidden, ChipFit::Hidden), "{at_480:?}");
     }
 
     /// What a head cannot do without, whatever its width: the padding, the tile, the gaps before the name, the line and the buttons, and the
