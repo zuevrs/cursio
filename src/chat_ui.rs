@@ -4766,6 +4766,12 @@ impl Render for ChatView {
         let terminal = self.terminal.clone();
         let mono = self.mono.clone();
         let (covered, hides) = (self.states.read(cx).covers(cx), self.states.read(cx).hides_the_list(cx));
+        // A list of offers over the empty room cuts its mark in half where it is tall (a pi Thread's, which has the most commands, at 760 points of
+        // window): while one is open the room is left out, and it is there again when the list goes.
+        let room_under_offers = self.offering.is_some() && self.states.read(cx).fresh(cx);
+        if room_under_offers {
+            forget_named("chat-state-");
+        }
         let restarting = self.restarting;
         let (who, cwd, usable, nothing, starting, working, hints) = terminal
             .read(cx)
@@ -5309,7 +5315,7 @@ impl Render for ChatView {
                         })
                         .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))
                         .when(starting && !covered, |this| this.child(starting_view(&who, theme)))
-                        .child(self.states.clone()),
+                        .when(!room_under_offers, |this| this.child(self.states.clone())),
                 )
                 .child(rest::pane_mark(&marks, &view))
                 .child(composer)
