@@ -333,7 +333,8 @@ impl ChatView {
             self.ask.field.update(cx, |field, cx| field.set_placeholder(&words, window, cx));
         }
         let field = spec.other.is_some().then(|| self.ask.field.clone().into_any_element());
-        let look = Look { theme, mono: &self.mono, field, focused, on };
+        let room = ask_card::room_of(f32::from(crate::scale::viewport(window).height));
+        let look = Look { theme, mono: &self.mono, field, focused, on, room };
         if draft.shut {
             return Some(div().w_full().pb(px(S2)).child(ask_card::pill(&spec, &look)).into_any_element());
         }
@@ -407,6 +408,12 @@ impl ChatView {
             }
             Act::WholeQuestion(whole) => self.ask.draft.whole_question = whole,
             Act::WholeCode(whole) => self.ask.draft.whole_code = whole,
+            // Shown the way a file is. Nothing is answered, and a picture that is only bytes here has no file to show.
+            Act::OpenPicture(at) => {
+                if let Some(uri) = spec.pictures.get(at).and_then(pictures::opens) {
+                    crate::links::open(uri, cx);
+                }
+            }
         }
         cx.notify();
     }
@@ -1097,5 +1104,205 @@ mod in_a_window {
             assert_eq!(view.read(cx).ask.draft.picks, [0], "the letter of a row picks it");
         })
         .unwrap();
+    }
+
+    /// A picture of this size, a real PNG on a disk of the test's own, as an agent's ask gives it: its address, and its bytes for a window
+    /// that is not on the computer that has the file.
+    fn picture_of(name: &str, width: u32, height: u32) -> chat::AskPicture {
+        let dir = std::env::temp_dir().join(format!("cursio-ask-pictures-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pixels: Vec<u8> = (0..width * height).flat_map(|at| [(at % width * 255 / width) as u8, (at / width * 255 / height) as u8, 90, 255]).collect();
+        let png = crate::term_images::encode_uncompressed_png(width, height, 6, &pixels).unwrap();
+        let path = dir.join(format!("{name}.png"));
+        std::fs::write(&path, &png).unwrap();
+        chat::AskPicture {
+            alt: format!("The {name} picture"),
+            uri: format!("file://{}", path.display()),
+            data_uri: Some(format!("data:image/png;base64,{}", crate::mcp::base64(&png))),
+        }
+    }
+
+    /// A question of three rows that came with pictures.
+    fn which_looks_right(pictures: Vec<chat::AskPicture>) -> Event {
+        Event::Ask {
+            id: 12,
+            what: AskKind::Question,
+            title: "Which of these looks right?\n\nThe login page, as it is now.".into(),
+            details: vec![],
+            offers: vec!["The first".into(), "The second".into(), "Neither".into()],
+            shape: chat::Shape { pictures, ..chat::Shape::default() },
+        }
+    }
+
+    /// The box of a name that a window drew, or what it did draw.
+    fn boxed(boxes: &BTreeMap<String, [f32; 4]>, name: &str) -> [f32; 4] {
+        *boxes.get(name).unwrap_or_else(|| panic!("{name} is not drawn: {:?}", boxes.keys().collect::<Vec<_>>()))
+    }
+
+    #[gpui_kit::test]
+    fn the_picture_of_a_question_stands_in_a_well_of_the_card_between_its_words_and_its_rows(cx: &mut TestAppContext) {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), which_looks_right(vec![picture_of("login", 160, 100)])]);
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(900.0), px(760.0)));
+            window.bounds_changed(cx);
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+            });
+            let boxes = drawn(window, cx);
+            let (card, well, picture, first) = (boxed(&boxes, "chat-ask-12"), boxed(&boxes, "chat-ask-12-pictures"), boxed(&boxes, "chat-ask-12-pic-0"), boxed(&boxes, "chat-ask-12-0"));
+            // The well is in the card, under the words of the question and over its rows.
+            assert!(well[1] >= card[1] + 40.0, "the words of the question come first: {well:?} in {card:?}");
+            assert!(well[1] + well[3] <= first[1], "the rows are under the well: {well:?} over {first:?}");
+            assert!(well[0] >= card[0] && well[0] + well[2] <= card[0] + card[2], "the well is inside the card");
+            // The picture is one box as wide as the inside of the well (8 points of room round it) and 180 high.
+            assert!((picture[2] - (well[2] - 16.0)).abs() <= 0.5, "as wide as the well's inside: {picture:?} in {well:?}");
+            assert!((picture[3] - 180.0).abs() <= 0.5, "a box of 180 points: {picture:?}");
+            assert!(picture[0] >= well[0] + 7.5 && picture[1] >= well[1] + 7.5, "with room round it: {picture:?} in {well:?}");
+            assert!(!boxes.contains_key("chat-ask-12-pic-1"), "one picture is one box");
+        })
+        .unwrap();
+    }
+
+    /// A question with this many pictures, drawn: they are one row of tiles of one width, each 140 high, that fills the inside of the well.
+    fn a_row_of(count: usize, cx: &mut TestAppContext) {
+        let pictures: Vec<_> = (0..count).map(|at| picture_of(&format!("{}{count}", ["one", "two", "three", "four"][at]), [160, 100, 120, 160][at], [100, 160, 120, 90][at])).collect();
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), which_looks_right(pictures)]);
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(900.0), px(760.0)));
+            window.bounds_changed(cx);
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+            });
+            let boxes = drawn(window, cx);
+            let (well, rows) = (boxed(&boxes, "chat-ask-12-pictures"), boxed(&boxes, "chat-ask-12-0"));
+            let tiles: Vec<[f32; 4]> = (0..count).map(|at| boxed(&boxes, &format!("chat-ask-12-pic-{at}"))).collect();
+            for pair in tiles.windows(2) {
+                assert!((pair[0][1] - pair[1][1]).abs() <= 0.5, "{count} pictures are in one row: {tiles:?}");
+                // The layout puts each box on whole points, so a share of 240.67 points is 240 for one and 241 for the next.
+                assert!((pair[0][2] - pair[1][2]).abs() <= 1.01, "of tiles of one width: {tiles:?}");
+                assert!(pair[1][0] >= pair[0][0] + pair[0][2] + 4.0, "left to right, with room between: {tiles:?}");
+            }
+            assert!(tiles.iter().all(|tile| (tile[3] - 140.0).abs() <= 0.5), "each is 140 high: {tiles:?}");
+            let (first, last) = (tiles[0], tiles[count - 1]);
+            assert!((first[0] - (well[0] + 8.0)).abs() <= 0.5, "the row begins at the inside of the well: {tiles:?} in {well:?}");
+            assert!((last[0] + last[2] - (well[0] + well[2] - 8.0)).abs() <= 1.01, "and ends at the other side of it: {tiles:?} in {well:?}");
+            assert!(!boxes.contains_key(&format!("chat-ask-12-pic-{count}")), "no more tiles than pictures");
+            assert!(well[1] + well[3] <= rows[1], "the rows are under the well");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn two_pictures_are_a_row_of_two_equal_tiles_of_140_points(cx: &mut TestAppContext) {
+        a_row_of(2, cx);
+    }
+
+    #[gpui_kit::test]
+    fn three_pictures_are_a_row_of_three_equal_tiles_of_140_points(cx: &mut TestAppContext) {
+        a_row_of(3, cx);
+    }
+
+    #[gpui_kit::test]
+    fn four_pictures_are_a_row_of_four_equal_tiles_of_140_points(cx: &mut TestAppContext) {
+        a_row_of(4, cx);
+    }
+
+    #[gpui_kit::test]
+    fn an_ask_without_pictures_draws_no_well_and_no_picture(cx: &mut TestAppContext) {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), which_looks_right(vec![])]);
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(900.0), px(760.0)));
+            window.bounds_changed(cx);
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+            });
+            let boxes = drawn(window, cx);
+            assert!(boxes.contains_key("chat-ask-12-0"), "the card is drawn: {:?}", boxes.keys().collect::<Vec<_>>());
+            let strays: Vec<_> = boxes.keys().filter(|name| name.contains("-pic-") || name.ends_with("-pictures")).collect();
+            assert!(strays.is_empty(), "nothing of a strip is drawn: {strays:?}");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_picture_of_a_permission_is_over_the_command_it_asks_to_run(cx: &mut TestAppContext) {
+        let event = Event::Ask {
+            id: 13,
+            what: AskKind::Permission,
+            title: "Run cargo test".into(),
+            details: vec![crate::acp::Detail::Output("$ cargo test --release".into())],
+            offers: vec!["Allow once".into(), "Reject".into()],
+            shape: chat::Shape { ways: vec!["allow_once".into(), "reject_once".into()], pictures: vec![picture_of("screen", 160, 100)], ..chat::Shape::default() },
+        };
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), event]);
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(900.0), px(760.0)));
+            window.bounds_changed(cx);
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+            });
+            let boxes = drawn(window, cx);
+            let (picture, code, allow) = (boxed(&boxes, "chat-ask-13-pic-0"), boxed(&boxes, "chat-ask-13-code"), boxed(&boxes, "chat-ask-13-0"));
+            assert!(picture[1] + picture[3] <= code[1], "the picture is over the command: {picture:?} over {code:?}");
+            assert!(code[1] + code[3] <= allow[1], "and the buttons are under it: {code:?} over {allow:?}");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_press_on_a_picture_whose_file_is_on_another_computer_does_nothing_and_leaves_the_question_as_it_was(cx: &mut TestAppContext) {
+        // Its file is not on this computer: only the bytes that came with it draw it, and there is nothing here to open.
+        let far = chat::AskPicture { uri: "file://another-computer.example/tmp/shot.png".into(), ..picture_of("far", 160, 100) };
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), which_looks_right(vec![far])]);
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(900.0), px(760.0)));
+            window.bounds_changed(cx);
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+                view.ask_act(Act::Row(1), window, cx);
+            });
+            drawn(window, cx);
+            click(window, cx, "chat-ask-12-pic-0");
+            view.update(cx, |view, cx| view.ask_act(Act::OpenPicture(0), window, cx));
+            let view = view.read(cx);
+            assert!(view.ask_now(cx).is_some(), "the question is still asked");
+            assert_eq!((view.ask.draft.picks.clone(), view.ask.draft.sent), (vec![1], false), "nothing was answered or unpicked");
+        })
+        .unwrap();
+        assert_eq!(cx.opened_url(), None, "and nothing was opened");
+    }
+
+    #[gpui_kit::test]
+    fn five_rows_and_a_picture_keep_the_buttons_and_the_field_in_view_at_the_sizes_of_a_dock(cx: &mut TestAppContext) {
+        let event = Event::Ask {
+            id: 14,
+            what: AskKind::Question,
+            title: "Which of these looks right?\n\nThe login page, as it is now.".into(),
+            details: vec![],
+            offers: ["The first", "The second", "The third", "The fourth", "The fifth"].map(String::from).to_vec(),
+            shape: chat::Shape { pictures: vec![picture_of("wide", 320, 180)], free: Some("Other (type your own)".into()), ..chat::Shape::default() },
+        };
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), event]);
+        for (width, height) in [(1100.0f32, 700.0f32), (900.0, 600.0)] {
+            cx.update_window(handle, |_, window, cx| {
+                window.resize(gpui_kit::size(px(width), px(height)));
+                window.bounds_changed(cx);
+                view.update(cx, |view, cx| {
+                    window.focus(&view.focus, cx);
+                    view.ask_sync(window, cx);
+                });
+                let boxes = drawn(window, cx);
+                for name in ["chat-ask-14-send", "chat-ask-14-skip", "chat-field"] {
+                    let b = boxed(&boxes, name);
+                    assert!(b[1] >= 0.0 && b[1] + b[3] <= height + 0.5, "{name} is in the window at {width}x{height}: {b:?}");
+                }
+            })
+            .unwrap();
+        }
     }
 }
