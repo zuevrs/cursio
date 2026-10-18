@@ -563,6 +563,8 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(px(12.0))
+                    // On the column of the rows' words and controls; the form under it is wells, which bleed as a card does.
+                    .px(px(controls::MD))
                     .child(named(
                         widgets::button("schedule-new", "New automation", if form.open { Kind::Secondary } else { Kind::Primary }, theme)
                             .disabled(form.open && form.editing.is_none())

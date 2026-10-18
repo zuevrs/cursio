@@ -221,7 +221,8 @@ impl SettingsView {
         items.push(Item::Block {
             label: "Plugins",
             words: "plugins plugin small programs commands chips tabs extensions new write agent reload all folder",
-            body: self.plugins_head(cx).into_any_element(),
+            // The buttons end where the rows' controls do: the head has the right-hand room of a row, as its words have the left.
+            body: div().w_full().flex_none().pr(px(controls::MD)).child(self.plugins_head(cx)).into_any_element(),
         });
         if let Some(asking) = self.plugins.asking.clone()
             && let Some(plugin) = self.plugins.list.iter().find(|plugin| plugin.id == asking).cloned()

@@ -1252,3 +1252,56 @@ fn a_shortcut_has_one_title_in_its_row_and_in_the_message_that_another_has_its_k
         }
     });
 }
+
+/// Two edges that are one to the eye: within a point (the controls are read to the whole point).
+fn one_edge(a: f32, b: f32) -> bool {
+    (a - b).abs() <= 1.0
+}
+
+#[gpui_kit::test]
+fn the_buttons_over_the_plugins_end_where_the_controls_of_the_rows_under_them_do(cx: &mut TestAppContext) {
+    use crate::plugin_proto::{PluginStatus, PluginSummary};
+    let (_guard, handle, view) = settings_window(cx, Page::Plugins, &Config::default());
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.set_plugins(
+                vec![PluginSummary {
+                    id: "idle".into(),
+                    name: "Idle".into(),
+                    version: "1.0.0".into(),
+                    description: "Waits for a line and does nothing with it".into(),
+                    status: PluginStatus::Off,
+                    ..Default::default()
+                }],
+                true,
+                cx,
+            )
+        })
+    })
+    .expect("the window is open");
+    let boxes = drawn(cx, handle);
+    let edge = boxes.at("plugins-check-updates").right();
+    for name in ["plugins-new", "plugins-install"] {
+        assert!(one_edge(boxes.at(name).right(), edge), "{name} ends at {}, the column at {edge}", boxes.at(name).right());
+    }
+}
+
+#[gpui_kit::test]
+fn the_button_and_the_words_of_an_empty_automations_page_start_on_the_column_and_the_cards_bleed_for_their_fill(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = settings_window(cx, Page::Schedules, &Config::default());
+    let boxes = drawn(cx, handle);
+    let column = boxes.at("schedule-new").x;
+    assert!(one_edge(boxes.at("schedules-open-config").x, column), "{:?} {:?}", boxes.at("schedules-open-config"), boxes.at("schedule-new"));
+    // The cards are the room of one row wider on each side than what they say: the fill bleeds, the column does not.
+    let card = boxes.at("schedule-tpl-triage");
+    assert!(one_edge(card.x, column - controls::MD), "the card starts at {}, the column at {column}", card.x);
+}
+
+#[gpui_kit::test]
+fn the_line_under_the_automations_ends_where_the_switches_of_their_rows_do(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = settings_window(cx, Page::Schedules, &a_few_schedules());
+    let boxes = drawn(cx, handle);
+    let (link, switch) = (boxes.at("schedules-open-config"), boxes.at("schedule-switch-1"));
+    assert!(one_edge(link.right(), switch.right()), "the link ends at {}, the switch at {}", link.right(), switch.right());
+    assert!(one_edge(boxes.at("schedule-new").x, boxes.at("schedule-glance-active").x + controls::MD), "{:?}", boxes.at("schedule-new"));
+}
