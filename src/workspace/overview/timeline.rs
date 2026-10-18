@@ -74,6 +74,10 @@ pub(super) struct State {
     window: Cell<u32>,
     /// For each lane (`key`), the last state of its latest pill and the `(from, at)` of any state turn on it.
     turns: RefCell<Vec<(data::Key, Pill, Pill, Instant)>>,
+    /// For each lane (`key`), `(current_chip, shown_chip, going_out, changed_at)` for the lane chip ("Needs you" / "Idle").
+    chips: RefCell<Vec<(data::Key, Option<Pill>, Option<Pill>, bool, Instant)>>,
+    /// For each lane (`key`), the arrival instant of each run on it (so a new pill and its link fade in together).
+    arrivals: RefCell<Vec<(data::Key, Vec<Instant>)>>,
 }
 
 impl State {
@@ -139,6 +143,63 @@ impl State {
         stored.retain(|(key, _, _, _)| lanes.iter().any(|lane| lane.key == *key));
         out
     }
+
+    /// For each lane of `lanes` at `raw_now`, the `(shown_state, going_out, since_at)` of its lane chip ("Needs you" / "Idle").
+    fn record_chips(&self, lanes: &[Lane], raw_now: Instant) -> Vec<(Option<Pill>, bool, Instant)> {
+        let mut stored = self.chips.borrow_mut();
+        let settled = raw_now.checked_sub(widgets::Tempo::LEAVE.time).unwrap_or(raw_now);
+        let mut out = Vec::with_capacity(lanes.len());
+        for lane in lanes {
+            let current = lane_chip(lane.state).map(|_| lane.state);
+            if let Some(entry) = stored.iter_mut().find(|(key, _, _, _, _)| *key == lane.key) {
+                if entry.1 != current {
+                    match current {
+                        Some(state) => *entry = (lane.key.clone(), Some(state), Some(state), false, raw_now),
+                        None => *entry = (lane.key.clone(), None, entry.1, true, raw_now),
+                    }
+                }
+                out.push((entry.2, entry.3, entry.4));
+            } else {
+                stored.push((lane.key.clone(), current, current, false, settled));
+                out.push((current, false, settled));
+            }
+        }
+        stored.retain(|(key, _, _, _, _)| lanes.iter().any(|lane| lane.key == *key));
+        out
+    }
+
+    /// For each lane and run of `lanes` at `raw_now`, the arrival instant `since_at` of that pill (and of any link into it).
+    fn record_arrivals(&self, lanes: &[Lane], turns: &[Vec<(Pill, Instant)>], raw_now: Instant) -> Vec<Vec<Instant>> {
+        let mut stored = self.arrivals.borrow_mut();
+        let first_frame = stored.is_empty();
+        let settled = raw_now.checked_sub(widgets::Tempo::ARRIVE.time).unwrap_or(raw_now);
+        let mut out = Vec::with_capacity(lanes.len());
+        for (lane_idx, lane) in lanes.iter().enumerate() {
+            if let Some(entry) = stored.iter_mut().find(|(key, _)| *key == lane.key) {
+                let prev_len = entry.1.len();
+                if lane.runs.len() < prev_len {
+                    entry.1.truncate(lane.runs.len());
+                } else if lane.runs.len() > prev_len {
+                    for run_idx in prev_len..lane.runs.len() {
+                        // A split from a state turn (`Needs -> Running`) blends its colour and does not fade in from zero.
+                        let is_turn = turns
+                            .get(lane_idx)
+                            .and_then(|lt| lt.get(run_idx))
+                            .is_some_and(|&(from, _)| from != lane.runs[run_idx].state);
+                        entry.1.push(if is_turn { settled } else { raw_now });
+                    }
+                }
+                out.push(entry.1.clone());
+            } else {
+                let at = if first_frame { settled } else { raw_now };
+                let times = vec![at; lane.runs.len()];
+                stored.push((lane.key.clone(), times.clone()));
+                out.push(times);
+            }
+        }
+        stored.retain(|(key, _)| lanes.iter().any(|lane| lane.key == *key));
+        out
+    }
 }
 
 /// What a frame tells each pill that it draws.
@@ -155,6 +216,10 @@ struct Frame {
     keyed: Option<(usize, usize)>,
     /// For each `(lane, run)`, the `(from, since_at)` of its state turn.
     turns: Vec<Vec<(Pill, Instant)>>,
+    /// For each lane, `(shown_state, going_out, since_at)` of its lane chip.
+    chips: Vec<(Option<Pill>, bool, Instant)>,
+    /// For each `(lane, run)`, the arrival instant `since_at` of that pill and its link.
+    arrivals: Vec<Vec<Instant>>,
 }
 
 // ---- the plain functions ------------------------------------------------------------------------------------------------
@@ -265,6 +330,48 @@ fn turn_of(from: Pill, to: Pill, since: Duration, moves: bool, theme: &Theme) ->
         fill: mix(from_fill, to_fill, way),
         ink: mix(from_ink, to_ink, way),
     }
+}
+
+/// How far a lane chip ("Needs you" / "Idle") has come in `since` it appeared: `Tempo::LEAVE` (200 ms `Curve::OUT_STRONG`, the Board's
+/// `settle`), or `1.0` at once when `moves` is false.
+fn chip_in(since: Duration, moves: bool) -> f32 {
+    let tempo = widgets::Tempo::LEAVE;
+    if !moves || since >= tempo.time {
+        return 1.0;
+    }
+    if since.is_zero() {
+        return 0.0;
+    }
+    let t = (since.as_secs_f32() / tempo.time.as_secs_f32()).clamp(0.0, 1.0);
+    tempo.curve.at(t)
+}
+
+/// How much of a lane chip ("Needs you" / "Idle") remains `since` it began leaving: `Dur::FAST` (100 ms) on `Curve::OUT_STRONG`, or `0.0`
+/// at once when `moves` is false.
+fn chip_out(since: Duration, moves: bool) -> f32 {
+    let span = widgets::Dur::FAST;
+    if !moves || since >= span {
+        return 0.0;
+    }
+    if since.is_zero() {
+        return 1.0;
+    }
+    let t = (since.as_secs_f32() / span.as_secs_f32()).clamp(0.0, 1.0);
+    1.0 - widgets::Tempo::LEAVE.curve.at(t)
+}
+
+/// How far a new pill and its hand-off link have faded in together `since` they arrived: `Tempo::ARRIVE` (150 ms `Curve::OUT_QUINT`), or
+/// `1.0` at once when `moves` is false.
+fn pill_in(since: Duration, moves: bool) -> f32 {
+    let tempo = widgets::Tempo::ARRIVE;
+    if !moves || since >= tempo.time {
+        return 1.0;
+    }
+    if since.is_zero() {
+        return 0.0;
+    }
+    let t = (since.as_secs_f32() / tempo.time.as_secs_f32()).clamp(0.0, 1.0);
+    tempo.curve.at(t)
 }
 
 /// What a lane of this state says in its chip beside the name, if anything: an agent with no run going on is idle, and one that asks is
@@ -583,7 +690,9 @@ impl Workspace {
         let track_x = PAD + label_w + GAP;
         let raised = design::fill(&theme, Tone::Raised);
         let turns = overview.timeline.record_turns(&model.lanes, raw_now);
-        let frame = Frame { now: model.now, raw_now, moves, story, keyed: overview.timeline.at.get(), turns };
+        let chips = overview.timeline.record_chips(&model.lanes, raw_now);
+        let arrivals = overview.timeline.record_arrivals(&model.lanes, &turns, raw_now);
+        let frame = Frame { now: model.now, raw_now, moves, story, keyed: overview.timeline.at.get(), turns, chips, arrivals };
 
         // Where each pill lies and which pane it takes the person to, for the keys.
         let mut drawn: Vec<Vec<Drawn>> = vec![Vec::new(); model.lanes.len()];
@@ -617,7 +726,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(GAP))
-                    .child(self.lane_label(i, lane, agent, compact, label_w))
+                    .child(self.lane_label(i, lane, agent, compact, label_w, &frame))
                     .child(track)
                     // The hairline between lanes, in the lane's own height.
                     .when(i + 1 < model.lanes.len(), |row| {
@@ -680,13 +789,20 @@ impl Workspace {
                 (track_x + from.x1, link.from.0 as f32 * LANE_H + LANE_H / 2.0),
                 (track_x + to.x0, link.to.0 as f32 * LANE_H + LANE_H / 2.0),
             );
-            Some(link_path(a, b))
+            let arrived_at = frame
+                .arrivals
+                .get(link.to.0)
+                .and_then(|la| la.get(link.to.1))
+                .copied()
+                .unwrap_or(frame.raw_now);
+            let alpha = pill_in(frame.raw_now.saturating_duration_since(arrived_at), frame.moves);
+            Some((link_path(a, b), alpha))
         });
         let dash_colour = mix(raised, theme.text_faint, 0.7);
         let hand_offs = div().absolute().top_0().left_0().size_full().children(
             links
-                .flat_map(|path| dashes(&path))
-                .map(|(x, y, w, h)| div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).bg(dash_colour)),
+                .flat_map(|(path, alpha)| dashes(&path).into_iter().map(move |dash| (dash, alpha)))
+                .map(|((x, y, w, h), alpha)| div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).bg(dash_colour).opacity(alpha)),
         );
         let lanes = div()
             .relative()
@@ -809,7 +925,7 @@ impl Workspace {
 
     /// What names a lane: the tile of the agent, and, where there is room for it, its name with a chip for how it stands, and what it is.
     /// Under 640 points it is the tile alone, and the tile says the name when it is rested on.
-    fn lane_label(&self, i: usize, lane: &Lane, agent: Option<&rail::Agent>, compact: bool, label_w: f32) -> gpui_kit::AnyElement {
+    fn lane_label(&self, i: usize, lane: &Lane, agent: Option<&rail::Agent>, compact: bool, label_w: f32, frame: &Frame) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (face, tint) = match agent {
             Some(agent) => (own_face(Some(agent), false), agent.tint()),
@@ -831,8 +947,15 @@ impl Workspace {
                 .tooltip(widgets::tip_with(lane.name.clone(), product, theme))
                 .into_any_element();
         }
-        let chip = lane_chip(lane.state).map(|word| {
-            let (fill, ink) = match lane.state {
+        let (chip_state, going_out, chip_at) = frame
+            .chips
+            .get(i)
+            .copied()
+            .unwrap_or((lane_chip(lane.state).map(|_| lane.state), false, frame.raw_now));
+        let since = frame.raw_now.saturating_duration_since(chip_at);
+        let chip_alpha = if going_out { chip_out(since, frame.moves) } else { chip_in(since, frame.moves) };
+        let chip = chip_state.and_then(lane_chip).filter(|_| chip_alpha > 0.0).map(|word| {
+            let (fill, ink) = match chip_state.unwrap_or(lane.state) {
                 Pill::Needs => (mix(design::fill(&theme, Tone::Raised), theme.waiting, 0.2), theme.warn),
                 _ => (theme.chip, theme.text_dim),
             };
@@ -845,6 +968,7 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(ink)
+                .opacity(chip_alpha)
                 .child(word)
         });
         div()
@@ -973,7 +1097,14 @@ impl Workspace {
         if run.state == Pill::Running && run.ended.is_none() {
             pill = pill.child(div().absolute().right_0().top(px(EDGE_IN)).bottom(px(EDGE_IN)).w(px(EDGE_W)).rounded_full().bg(tone));
         }
-        pill = pill.children(masks.iter().filter(|mask| mask.4).map(|&mask| mask_of(mask)));
+        let arrived_at = frame
+            .arrivals
+            .get(i)
+            .and_then(|la| la.get(place.run))
+            .copied()
+            .unwrap_or(frame.raw_now);
+        let pill_alpha = pill_in(frame.raw_now.saturating_duration_since(arrived_at), frame.moves);
+        pill = pill.opacity(pill_alpha).children(masks.iter().filter(|mask| !mask.4).map(|&mask| mask_of(mask)));
         probe::named(pill, move || format!("timeline-pill-{}-{}", lane_at + 1, run_at + 1)).into_any_element()
     }
 
@@ -1349,5 +1480,29 @@ mod tests {
             turn_of(Pill::Running, Pill::Done, Duration::ZERO, false, &theme),
             Blend { mix: 1.0, fill: done_fill, ink: done_ink },
         );
+    }
+
+    #[test]
+    fn a_lane_chip_and_a_new_pill_with_its_link_fade_on_their_tempos_and_at_once_when_still() {
+        // Lane chip coming in: `Tempo::LEAVE` (200 ms `Curve::OUT_STRONG`, the Board's `settle`).
+        assert_eq!(chip_in(Duration::ZERO, true), 0.0);
+        let chip_in_half = chip_in(Duration::from_millis(100), true);
+        assert!(chip_in_half > 0.5 && chip_in_half < 1.0, "out-strong is past half at 100 ms: {chip_in_half}");
+        assert_eq!(chip_in(widgets::Tempo::LEAVE.time, true), 1.0);
+        assert_eq!(chip_in(Duration::ZERO, false), 1.0, "moves false gives the end at 0 ms");
+
+        // Lane chip going out: `Dur::FAST` (100 ms).
+        assert_eq!(chip_out(Duration::ZERO, true), 1.0);
+        let chip_out_half = chip_out(Duration::from_millis(50), true);
+        assert!(chip_out_half > 0.0 && chip_out_half < 0.5, "fading out at 50 ms: {chip_out_half}");
+        assert_eq!(chip_out(widgets::Dur::FAST, true), 0.0);
+        assert_eq!(chip_out(Duration::ZERO, false), 0.0, "moves false gives the end at 0 ms");
+
+        // A new pill and its link fading in together: `Tempo::ARRIVE` (150 ms `Curve::OUT_QUINT`).
+        assert_eq!(pill_in(Duration::ZERO, true), 0.0);
+        let pill_half = pill_in(Duration::from_millis(75), true);
+        assert!(pill_half > 0.5 && pill_half < 1.0, "out-quint is past half at 75 ms: {pill_half}");
+        assert_eq!(pill_in(widgets::Tempo::ARRIVE.time, true), 1.0);
+        assert_eq!(pill_in(Duration::ZERO, false), 1.0, "moves false gives the end at 0 ms");
     }
 }
