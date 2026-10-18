@@ -85,6 +85,7 @@ impl Workspace {
             },
             closed_tabs: self.closed.clone(),
             sidebar_split: self.sidebar.chosen,
+            sessions_folded: self.files.sessions.folded,
         }
     }
 
