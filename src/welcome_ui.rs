@@ -35,6 +35,7 @@ use gpui_kit::{
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
@@ -143,20 +144,35 @@ fn edges_of(offset: f32, most: f32) -> (bool, bool) {
     (at > 1.0, most - at > 1.0)
 }
 
-/// A fade over the top or the foot of what scrolls, where there is more beyond: from nothing to the card's own colour, so that a row
-/// that the edge cuts is seen to go on and not to end there.
-fn edge_fade(theme: &Theme, top: bool) -> Div {
-    let card = design::fill(theme, Tone::Floating);
-    let clear = Hsla { a: 0.0, ..card };
-    let (from, to) = if top { (card, clear) } else { (clear, card) };
-    div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .h(px(28.0))
-        .when(top, |fade| fade.top_0())
-        .when(!top, |fade| fade.bottom_0())
-        .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(to, 1.0)))
+/// Fades over the top and the foot of the body where it goes on, from nothing to the card's own colour, so that a row that the edge
+/// cuts is seen to go on and not to end there. They are painted after the body is laid out, in the frame that laid it out: what a view
+/// reads of a scroll when it is built is the last frame's, and a click that makes the body longer would show no fade until the next
+/// thing moved. `seen` keeps what was drawn, for `describe`.
+fn edge_fades(scroll: ScrollHandle, card: Hsla, seen: Rc<Cell<Option<(bool, bool)>>>) -> AnyElement {
+    gpui_kit::canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let (above, below) = edges_of(f32::from(scroll.offset().y), f32::from(scroll.max_offset().y));
+            seen.set(Some((above, below)));
+            let clear = Hsla { a: 0.0, ..card };
+            let band = gpui_kit::size(bounds.size.width, px(28.0).min(bounds.size.height));
+            let fade = |from: Hsla, to: Hsla| {
+                gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(to, 1.0))
+            };
+            if above {
+                window.paint_quad(gpui_kit::fill(gpui_kit::Bounds::new(bounds.origin, band), fade(card, clear)));
+            }
+            if below {
+                let origin = gpui_kit::point(bounds.origin.x, bounds.bottom() - band.height);
+                window.paint_quad(gpui_kit::fill(gpui_kit::Bounds::new(origin, band), fade(clear, card)));
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
 }
 
 /// How the line under an agent's name is tinted.
@@ -446,7 +462,7 @@ pub struct WelcomeView {
     /// Whether the first tab's step, which says no agent was found, shows how each agent is installed.
     first_tab_install: bool,
     /// Whether the body had more above and below what it showed, when it was last drawn: what the fades at its edges say (none yet).
-    edges_seen: Cell<Option<(bool, bool)>>,
+    edges_seen: Rc<Cell<Option<(bool, bool)>>>,
 }
 
 /// What the welcome shows of this Mac, looked at once when it opens: the agents and how each stands, the folders for a first tab,
@@ -517,7 +533,7 @@ impl WelcomeView {
             teach_done: false,
             teach_storage: facts.teach_storage,
             first_tab_install: false,
-            edges_seen: Cell::new(None),
+            edges_seen: Rc::new(Cell::new(None)),
         };
         window.focus(&view.focus, cx);
         view
@@ -720,7 +736,9 @@ impl WelcomeView {
                 Next::Nothing => "",
             };
             let button = if button.is_empty() { String::new() } else { format!(" [{button}]") };
-            out.push_str(&format!("  {}: {}, {hooks}{button}\n", row.agent.title(), row.phase().word()));
+            // What is drawn of an agent that is not here is "not found" and nothing else: so is what is said.
+            let standing = if row.phase() == Phase::NotFound { String::new() } else { format!(", {hooks}") };
+            out.push_str(&format!("  {}: {}{standing}{button}\n", row.agent.title(), row.phase().word()));
             if let Probe::Answered { version: Some(version), .. } = &row.probe {
                 out.push_str(&format!("    version: {version}\n"));
             }
@@ -1682,8 +1700,11 @@ impl WelcomeView {
         let none_found = firstrun::none_found(&rows, self.asking);
         let banner = self.everyone_banner(cx);
         let teach = self.teach_section(cx);
+        // The rows keep a distance from the banner when no question stands between them (the question has its own room above it).
+        let apart = banner.is_some() && teach.is_none();
         self.body()
             .children(banner)
+            .when(apart, |body| body.child(div().flex_none().h(px(controls::MD))))
             .children(teach)
             .when(none_found, |body| body.child(self.note(firstrun::NONE_FOUND_LIST)))
             .children(agent_rows)
@@ -2142,12 +2163,8 @@ impl Render for WelcomeView {
             Step::FirstTab => ("Start", "welcome-start"),
             Step::Hints => ("Done", "welcome-done"),
         };
-        // More above or below what the body shows is said by a fade at that edge; where it stands is known from the last frame, so the
-        // frame after a change is asked for once (a body that has just been made knows how long it is only after it is drawn).
-        let (more_above, more_below) = edges_of(f32::from(self.scroll.offset().y), f32::from(self.scroll.max_offset().y));
-        if self.edges_seen.replace(Some((more_above, more_below))) != Some((more_above, more_below)) {
-            window.request_animation_frame();
-        }
+        // More above or below what the body shows is said by a fade at that edge, painted when the body is.
+        let fades = edge_fades(self.scroll.clone(), design::fill(&theme, Tone::Floating), self.edges_seen.clone());
         let (number, count) = (self.number(step), self.steps().len());
         let (before, after) = (self.before(step), self.after(step));
         let others = !self.looks.is_empty();
@@ -2229,11 +2246,7 @@ impl Render for WelcomeView {
                                 || "welcome-close".to_string(),
                             )),
                     )
-                    .child(
-                        widgets::scrolling(body, &self.scroll)
-                            .children(more_above.then(|| edge_fade(&theme, true)))
-                            .children(more_below.then(|| edge_fade(&theme, false))),
-                    )
+                    .child(widgets::scrolling(body, &self.scroll).child(fades))
                     .child(
                         div()
                             .h(px(56.0))
