@@ -624,6 +624,7 @@ impl Workspace {
                 .py(px(design::SM))
                 .rounded(px(controls::RADIUS_CARD))
                 .tone(&theme, Tone::Sunken)
+                .edge(&theme, Tone::Sunken)
                 .when(focused, |well| well.shadow(design::focus_ring(&theme)))
                 .child(
                     div()
@@ -1285,6 +1286,7 @@ impl Workspace {
                             .py(px(design::SM))
                             .rounded(px(design::R_SMALL))
                             .tone(&theme, Tone::Sunken)
+                            .edge(&theme, Tone::Sunken)
                             .child(Textarea::new(&sheet.body).appearance(false).bordered(false).text_size(px(12.0))),
                         || "ship-sheet-body".to_string(),
                     ))
