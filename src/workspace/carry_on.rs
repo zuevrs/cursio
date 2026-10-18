@@ -218,7 +218,7 @@ pub(crate) fn missing_session_note(label: &str, session: &str) -> String {
     )
 }
 
-/// What is typed into the shell of a pane to start again the agent of a Thread whose program ended, in the same pane (`Resume thread`):
+/// What a new pane is given to start again the agent of a Thread whose program ended, in the place of that Thread (`Resume thread`):
 /// the command the Thread was started with (its `--tools` and its `--name` stay), going back to `session` with `session/load`; a Thread
 /// that had no session yet (it ended before its first turn) starts a new one with the same command. A pane that was never given its
 /// command (one that was reattached after the window was closed) starts the agent as a carried-on pane does, by the name of the agent.
@@ -240,27 +240,35 @@ pub(crate) fn resume_in_place_line(chat_command: Option<&str>, who: &str, sessio
 }
 
 impl Workspace {
-    /// `Resume thread` in the band of a Thread whose program ended: the same agent is started again in the same pane, going back to the
-    /// session the Thread was in (`session`, as the band knew it; the pane's own where the band had none). The command is typed into the
-    /// pane's shell, and into no shell that is busy with something else: the Thread then says so in one line and keeps its band.
-    pub(super) fn resume_thread_here(&mut self, id: PaneId, session: Option<String>, cx: &mut Context<Self>) {
+    /// `Resume thread` in the band of a Thread whose program ended: the same agent is started again in the same place (the same tab,
+    /// room, neighbours and mark, as the Thread | Terminal switch does it), going back to the session the Thread was in (`session`, as the
+    /// band knew it; the pane's own where the band had none), and the loading state shows while it opens. The old pane goes with its
+    /// shell, so a pane whose shell has something else to do, or that cannot be reached, is not touched: the Thread says so in one line
+    /// and keeps its band (`Terminal::resume_refusal`). A Thread that ends again has its band again: one press is one try.
+    pub(super) fn resume_thread_here(&mut self, id: PaneId, session: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
             return;
         };
-        let (command, who, known) = {
+        let (refusal, command, who, known, cwd) = {
             let terminal = terminal.read(cx);
             (
+                terminal.resume_refusal(),
                 terminal.chat_command().map(str::to_string),
                 terminal.chat().map(|log| log.who.clone()).unwrap_or_default(),
                 terminal.session().map(str::to_string),
+                terminal.cwd.clone(),
             )
         };
         let session = session.or(known);
-        let outcome = match resume_in_place_line(command.as_deref(), &who, session.as_deref()) {
-            Some(line) => terminal.update(cx, |terminal, cx| terminal.restart_thread(&line, session, cx)),
-            None => Err(crate::chat_states::NOT_RESUMED_UNKNOWN),
+        let said = match (refusal, resume_in_place_line(command.as_deref(), &who, session.as_deref())) {
+            (Some(words), _) => Some(words),
+            (None, Some(line)) => {
+                self.replace_pane(id, format!("{line}\r"), cwd, session, window, cx);
+                None
+            }
+            (None, None) => Some(crate::chat_states::NOT_RESUMED_UNKNOWN),
         };
-        if let Err(words) = outcome {
+        if let Some(words) = said {
             terminal.update(cx, |terminal, cx| terminal.note(words, cx));
         }
     }

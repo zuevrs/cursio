@@ -4905,6 +4905,14 @@ impl Render for ChatView {
             .child(outline);
         // Known by name, so that a script can see that what is in the field stays in it (the lint of the layout reads it).
         let field = named(field, || "chat-field".to_string());
+        // A conversation whose program ended has no field: a band stands where it was, with the line that says how it ended and the way
+        // on (see `chat_states::ended`). It is as wide and as high as the card was, and what is round the card (the strips on it, the
+        // row under it) stays, so that the list above it does not move.
+        let rest = field::height(field::REST_ROWS, 1, field::LINE);
+        let field = match self.states.update(cx, |states, cx| states.band(has_cap, rest, cx)) {
+            Some(band) => band,
+            None => field.into_any_element(),
+        };
         let composer = in_column(
             div()
                 .flex()
@@ -4934,12 +4942,6 @@ impl Render for ChatView {
         .flex_none()
         .px(px(S4))
         .pb(px(S2));
-        // A conversation whose program ended has no field: a band stands where it was, with the line that says how it ended and the way
-        // on (see `chat_states::ended`). It is as wide as the card was, and the list above it stays where it was.
-        let composer = match self.states.update(cx, |states, cx| states.band(cx)) {
-            Some(band) => in_column(div().child(band)).flex_none().px(px(S4)).pb(px(S2)),
-            None => composer,
-        };
 
         named(
             div()
