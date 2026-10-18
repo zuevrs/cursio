@@ -501,6 +501,25 @@ pub const NONE_FOUND_LIST: &str = "No agent found. Show command tells how to get
 /// The button of a row whose agent was not found: it shows the command that installs it (and copies it), and runs nothing.
 pub const SHOW_COMMAND: &str = "Show command";
 
+/// Names in a sentence: `A`, `A and B`, `A, B and C`.
+pub fn and_list(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [only] => (*only).to_string(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// What the one Yes of the question to the agents writes, in a line: a skill and a note at the start of each session, for the agents
+/// that were found and read skills (`names`; with none named, for every agent that does).
+pub fn teach_writes(names: &[&str]) -> String {
+    if names.is_empty() {
+        "Adds a skill and a note at the start of each session to every agent that reads skills".to_string()
+    } else {
+        format!("Adds a skill and a note at the start of each session to {}", and_list(names))
+    }
+}
+
 /// Whether the offer to teach the agents about Cursio is made: once, never when none is here (there is nobody to teach), and not
 /// after the person said not now.
 pub fn teach_is_asked(rows: &[Row], dismissed: bool) -> bool {
@@ -965,6 +984,20 @@ mod tests {
         assert!(teach_is_asked(&one, false));
         assert!(!teach_is_asked(&one, true), "not now is the answer, and it is not asked again");
         assert!(!teach_is_asked(&none, true));
+    }
+
+    #[test]
+    fn the_line_on_what_teaching_writes_names_the_agents_it_writes_for_and_says_them_in_a_sentence() {
+        let table: [(&[&str], &str); 4] = [
+            (&[], "Adds a skill and a note at the start of each session to every agent that reads skills"),
+            (&["Codex"], "Adds a skill and a note at the start of each session to Codex"),
+            (&["Claude Code", "Codex"], "Adds a skill and a note at the start of each session to Claude Code and Codex"),
+            (&["Claude Code", "Codex", "pi"], "Adds a skill and a note at the start of each session to Claude Code, Codex and pi"),
+        ];
+        for (names, line) in table {
+            assert_eq!(teach_writes(names), line, "{names:?}");
+        }
+        assert_eq!(and_list(&[]), "");
     }
 
     #[test]

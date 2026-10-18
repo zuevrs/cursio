@@ -309,9 +309,9 @@ fn how_agents_start_is_not_offered_where_no_agent_has_a_chat_that_can_run(cx: &m
 fn the_agents_step_offers_one_button_for_every_agent_that_is_here_and_has_hooks_to_set_up(cx: &mut TestAppContext) {
     let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts());
     let said = describe(cx, &view);
-    assert!(said.contains("  all found agents: 2 agents can be set up [Set up all found agents]\n"), "{said}");
-    // The buttons of each agent are as they were.
-    assert!(said.contains("  Claude Code: ready, can be set up [Set up status]\n"), "{said}");
+    assert!(said.contains("  all found agents: 2 agents can be set up [Set up all]\n"), "{said}");
+    // The button of each agent is one word, Set up.
+    assert!(said.contains("  Claude Code: ready, can be set up [Set up]\n"), "{said}");
     assert!(drawn(cx, handle).iter().any(|name| name == "welcome-setup-all"));
 
     // Where nothing can be set up there is no banner.
@@ -708,7 +708,23 @@ fn the_agents_step_is_shorter_by_a_banner_that_keeps_its_button_on_its_title_lin
 }
 
 #[gpui_kit::test]
-fn letting_agents_know_they_are_in_cursio_teaches_them_or_remembers_not_now(cx: &mut TestAppContext) {
+fn with_agents_found_each_row_has_one_set_up_and_one_set_up_all_serves_the_box_and_the_question_to_the_agents_is_a_section_of_its_own(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts());
+    let names = drawn(cx, handle);
+    // One button that sets up for each agent that is here and can be set up, one for the box, and no other that sets anything up.
+    let set_up: Vec<&String> = names.iter().filter(|name| name.starts_with("set-up-")).collect();
+    assert_eq!(set_up, ["set-up-claude-code", "set-up-codex"], "{names:?}");
+    assert_eq!(names.iter().filter(|name| name.contains("setup-all")).count(), 1, "{names:?}");
+    // The question to the agents has its two answers, which are not the buttons of the rows.
+    assert!(names.iter().any(|name| name == "welcome-teach-not-now") && names.iter().any(|name| name == "welcome-teach-yes"), "{names:?}");
+    // The box says once what it is for; each row says what it writes (see `row_detail`), and no note over the list says it for all.
+    let said = describe(cx, &view);
+    assert!(said.contains("  teach: Teach my agents about Cursio [Not now] [Yes]\n"), "{said}");
+    assert!(!said.contains("Let your agents know") && !said.contains("Tell agents they are in Cursio"), "{said}");
+}
+
+#[gpui_kit::test]
+fn teaching_the_agents_about_cursio_is_asked_once_and_yes_teaches_them_and_not_now_is_remembered(cx: &mut TestAppContext) {
     let temp = std::env::temp_dir().join(format!("cursio-welcome-teach-window-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&temp);
     let library = crate::library::Library::at(temp.join("library"));
@@ -725,7 +741,9 @@ fn letting_agents_know_they_are_in_cursio_teaches_them_or_remembers_not_now(cx: 
     let (guard, handle, view) = welcome_window(cx, &Config::default(), with);
     let (heard, _listening) = listen(cx, &view);
     let before = describe(cx, &view);
-    assert!(before.contains("  teach: Let your agents know they are in Cursio [Yes] [Not now]\n"), "{before}");
+    assert!(before.contains("  teach: Teach my agents about Cursio [Not now] [Yes]\n"), "{before}");
+    // One line says what Yes writes, for the agents that were found and read skills.
+    assert!(before.contains("    Adds a skill and a note at the start of each session to Claude Code and Codex\n"), "{before}");
 
     // One-click Yes teaches the present agents and emits Pick::TellAgents(true).
     click(cx, handle, &view, "welcome-teach-yes");
@@ -734,7 +752,7 @@ fn letting_agents_know_they_are_in_cursio_teaches_them_or_remembers_not_now(cx: 
     assert!(temp.join(".omp/agent/skills/cursio/SKILL.md").exists());
     assert!(std::fs::read_to_string(temp.join(".claude/settings.json")).unwrap().contains("SessionStart"));
     let after = describe(cx, &view);
-    assert!(after.contains("  teach: Your agents know they are in Cursio\n"), "{after}");
+    assert!(after.contains("  teach: Teach my agents about Cursio: Done. Remove takes it away, in Settings under Agents\n"), "{after}");
     drop(guard);
 
     // "Not now" is remembered and asks nothing again when reopened.
