@@ -38,8 +38,11 @@ const MIN_TRACK: f32 = 90.0;
 /// How wide the edge at "now" of a run that is going on is, and how far it stands in from the pill's top and bottom.
 const EDGE_W: f32 = 2.2;
 const EDGE_IN: f32 = 3.0;
-/// The least width of a veil that says why it is there: under it, with its soft edge, a veil has no room for even a word of it.
+/// The least width of a veil that says why it is there (under it a veil is a shade, with no room for a word of it), the room that it lets go
+/// of the track over at its right edge, and the room round its words, which are set on as many lines as there are words to a line.
 const VEIL_WORDS_FROM: f32 = 72.0;
+const VEIL_SOFT: f32 = 16.0;
+const VEIL_PAD: f32 = 6.0;
 /// How far an open left edge of a run (its start is not known) fades out, at the most (a pill that is narrower has a fade of two fifths of
 /// itself, or it would be all fade), and the dashes of a hand-off: a point thick, as long as the gap.
 const OPEN_FADE: f32 = 24.0;
@@ -416,7 +419,7 @@ impl Workspace {
             let mut story = Timeline::sample(now);
             story.window = window;
             if word == "kept" {
-                story.memory_from = now.checked_sub(std::time::Duration::from_secs(24 * 60));
+                story.memory_from = now.checked_sub(std::time::Duration::from_secs(30 * 60));
             }
             return (story, true);
         }
@@ -498,7 +501,7 @@ impl Workspace {
             // A flat shade a little from the card's own, that lets go of the track over its last 24 points instead of ending in a line.
             let shade = mix(raised, theme.text, 0.06);
             let edge = edge.min(track_w);
-            let soft = edge.min(OPEN_FADE);
+            let soft = edge.min(VEIL_SOFT);
             let (clear, shade) = (Hsla { a: 0.0, ..shade }, Hsla { a: 1.0, ..shade });
             div()
                 .absolute()
@@ -524,13 +527,14 @@ impl Workspace {
                             .absolute()
                             .top_0()
                             .left_0()
-                            .w(px(edge - OPEN_FADE))
+                            .w(px(edge - soft))
                             .h(px(LANE_H))
-                            .px(px(design::SM))
+                            .px(px(VEIL_PAD))
                             .flex()
                             .items_center()
-                            .truncate()
+                            .overflow_hidden()
                             .text_size(px(11.0))
+                            .line_height(px(13.0))
                             .text_color(theme.text_faint)
                             .child("older runs are not kept"),
                     )
