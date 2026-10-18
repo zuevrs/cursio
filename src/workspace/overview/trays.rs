@@ -122,7 +122,8 @@ fn empty_line(column: Column) -> &'static str {
 
 /// What a head says after its pill about the cards that travel with a manager's family: the words of `along_words` without the dot that
 /// parts the number from them in the plain line (`head_words`). Here the pill parts them, and the dot costs the room that lets `Needs
-/// you`, its pill and `+2 manager's` stand whole in a tray at its narrowest.
+/// you`, its pill and `+2 manager's` stand whole in a tray at its narrowest; they are drawn at 11 pt, the size of the pill's number, for
+/// at 12 they end a point short of the tray's edge.
 fn along_beside_pill(along: usize) -> Option<String> {
     along_words(along).map(|words| words.trim_start_matches('\u{b7}').trim_start().to_string())
 }
@@ -848,7 +849,7 @@ impl Workspace {
             .child(probe::named(word, move || format!("overview-word-{slug}")))
             .child(probe::named(count_chip(&theme, count), move || format!("overview-count-{slug}")))
             .children(along_beside_pill(along).map(|more| {
-                let words = div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(more));
+                let words = div().min_w_0().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(more));
                 probe::named(words, move || format!("overview-along-{slug}"))
             }))
     }
