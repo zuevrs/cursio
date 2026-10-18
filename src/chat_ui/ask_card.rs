@@ -281,7 +281,7 @@ impl Draft {
             picks.truncate(1);
         }
         let other = spec.other.is_some() && spec.typed.as_deref().is_some_and(|words| !words.trim().is_empty());
-        let cursor = picks.first().copied().or_else(|| other.then(|| spec.rows.len()));
+        let cursor = picks.first().copied().or_else(|| other.then_some(spec.rows.len()));
         Draft { moved, picks, other, cursor, ..Draft::default() }
     }
 
@@ -587,10 +587,10 @@ pub(crate) fn line_words(said: &str, from: Option<String>) -> String {
 /// The question as the line says it (the same words the card asked in). A set of questions is one ask that stands at the last of them when
 /// it is answered, so it is said as how many were asked: the answers, one for each, are what the line says after it.
 pub(crate) fn line_question(ask: &Ask, kind: &str) -> String {
-    if let (AskKind::Question, true, Some((_, of))) = (&ask.what, ask.shape.kept, ask.shape.step) {
-        if of > 1 {
-            return format!("{of} questions");
-        }
+    if let (AskKind::Question, true, Some((_, of))) = (&ask.what, ask.shape.kept, ask.shape.step)
+        && of > 1
+    {
+        return format!("{of} questions");
     }
     match ask.what {
         AskKind::Permission if ask.shape.head.is_some() => cut_to(first_line(&question_of(&ask.title).0), 100),
