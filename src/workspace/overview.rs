@@ -491,6 +491,16 @@ impl Column {
             Column::IdleDone => "overview-col-idle-done",
         }
     }
+
+    /// The name that a script knows the head of the column by: the word over the tray, which does not scroll with its cards.
+    pub(super) fn head_name(self) -> &'static str {
+        match self {
+            Column::NeedsInput => "overview-head-needs-input",
+            Column::Working => "overview-head-working",
+            Column::ReviewReady => "overview-head-review-ready",
+            Column::IdleDone => "overview-head-idle-done",
+        }
+    }
 }
 
 /// How a tab stands in the one order of agents (`activity::Stand`): as the pane of it that most wants a look does. A pane that rang or
@@ -1031,7 +1041,7 @@ impl Workspace {
         overview.marks.borrow_mut().clear();
         overview.painted.set(Duration::ZERO);
         let agents = self.agents(cx);
-        let body = match mode {
+        let (heads, body) = match mode {
             ViewMode::Grid => {
                 let mut drawn = 0;
                 let mut lines: Vec<gpui_kit::AnyElement> = Vec::new();
@@ -1077,10 +1087,10 @@ impl Workspace {
                     .child(div().h(px(first as f32 * row_h)).flex_none())
                     .children(lines)
                     .child(div().h(px((rows - last) as f32 * row_h)).flex_none());
-                div().w_full().flex().justify_center().pt(px(GRID_TOP)).pb(px(FOOT_ROOM)).child(grid).into_any_element()
+                (None, div().w_full().flex().justify_center().pt(px(GRID_TOP)).pb(px(FOOT_ROOM)).child(grid).into_any_element())
             }
             ViewMode::Board | ViewMode::List => self.render_inbox(viewport, overview, &agents, cx),
-            ViewMode::Timeline => self.render_timeline(viewport, overview, &agents, cx),
+            ViewMode::Timeline => (None, self.render_timeline(viewport, overview, &agents, cx)),
         };
         // A card that has just begun to grow or to fly was given its time in the pass above, and the settling before the frame could not
         // know it: the next frame is asked for here, until nothing is on its way.
@@ -1098,8 +1108,14 @@ impl Workspace {
         let inbox = mode.inbox();
         let modes = self.overview_modes(mode, cx);
         let content = if inbox {
-            // The header is a line of its own over the trays, and what scrolls goes under it.
-            div().size_full().flex().flex_col().child(self.inbox_header(&agents, modes, cx)).child(widgets::scrolling(area, &overview.scroll))
+            // The header is a line of its own over the trays, and what scrolls goes under it, and under the heads of the Board's columns.
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(self.inbox_header(&agents, modes, cx))
+                .children(heads)
+                .child(widgets::scrolling(area, &overview.scroll))
         } else {
             div()
                 .size_full()
