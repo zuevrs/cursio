@@ -412,7 +412,7 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 let resume_input = found.as_ref().and_then(|past| {
                     this.chat_command_for(product, recorded.as_deref(), Some(&past.id))
-                        .map(|cmd| format!("{}\r", crate::agents::with_chat_tools(&cmd, this.config.chat_tools)))
+                        .map(|cmd| format!("{}\r", crate::agents::with_chat_tools(&cmd, this.config.chat_tools())))
                 });
                 let session = found.map(|past| past.id);
                 let Some(pane) = this.panes.get_mut(&id) else {
