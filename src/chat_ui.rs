@@ -429,9 +429,11 @@ fn refusal_words(name: &str, size: u64, picture: bool, who: &str) -> Option<Stri
     }
 }
 
-/// What shows over the chip of a picture while the pointer rests on it: the picture, larger than the chip can show it.
+/// What shows over the chip of a picture while the pointer rests on it: the picture, larger than the chip can show it, and under it the
+/// name of its file where the chip calls it something else (a pasted picture is `Pasted image`).
 struct PicturePreview {
     path: PathBuf,
+    caption: Option<String>,
     theme: Theme,
 }
 
@@ -444,16 +446,22 @@ impl Render for PicturePreview {
                 .p(px(S1))
                 .rounded(px(CARD))
                 .tone(&self.theme, Tone::Floating)
-                .child(img(self.path.clone()).w(px(280.0)).h(px(200.0)).rounded(px(S2)).object_fit(ObjectFit::Contain)),
+                .child(img(self.path.clone()).w(px(280.0)).h(px(200.0)).rounded(px(S2)).object_fit(ObjectFit::Contain))
+                .children(self.caption.clone().map(|name| {
+                    named(
+                        div().w(px(280.0)).pt(px(S1)).truncate().text_size(px(META)).text_color(dim(self.theme)).child(SharedString::from(name)),
+                        || "chat-picture-name".to_string(),
+                    )
+                })),
         )
     }
 }
 
-/// The tooltip of a picture's chip: the picture itself (see `PicturePreview`).
-fn picture_tip(path: PathBuf, theme: Theme) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + 'static {
+/// The tooltip of a picture's chip: the picture itself, and the name of its file where the chip calls it something else (see `PicturePreview`).
+fn picture_tip(path: PathBuf, caption: Option<String>, theme: Theme) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + 'static {
     move |_, cx| {
-        let path = path.clone();
-        cx.new(|_| PicturePreview { path, theme }).into()
+        let (path, caption) = (path.clone(), caption.clone());
+        cx.new(|_| PicturePreview { path, caption, theme }).into()
     }
 }
 
@@ -474,6 +482,30 @@ fn context_dir() -> PathBuf {
 /// that others can write in is refused, before anything is read from it or written in it.
 fn keep_picture(picture: &Picture, dir: &Path) -> std::io::Result<PathBuf> {
     keep_file(&picture.bytes, "pasted", picture.extension, dir)
+}
+
+/// Whether this file is a picture that was pasted into the field (`keep_picture`): it is in the folder of those, under the name that the
+/// window made for it.
+fn is_pasted(path: &str, dir: &Path) -> bool {
+    let path = Path::new(path);
+    path.parent() == Some(dir) && path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("pasted-"))
+}
+
+/// What each file of one message is called on its card where it is a picture that was pasted. The window made its name from what the
+/// picture is made of (`pasted-49bc0fdce6a1.png`), which says nothing to the one who pasted it: the card says `Pasted image`, and
+/// `Pasted image 2`, `Pasted image 3` for the ones after the first, in the order they stand, so that the first keeps its name when
+/// another comes. Every other file is none: it is called by the name it has. The tooltip of the picture says the real one (`with_preview`).
+fn pasted_names(paths: &[&str], dir: &Path) -> Vec<Option<String>> {
+    let mut seen = 0;
+    paths
+        .iter()
+        .map(|path| {
+            is_pasted(path, dir).then(|| {
+                seen += 1;
+                if seen == 1 { "Pasted image".to_string() } else { format!("Pasted image {seen}") }
+            })
+        })
+        .collect()
 }
 
 /// What goes along with a message as a file in `dir`, named `stem-` and what it is made of: see `keep_picture`, which is this for
@@ -3364,6 +3396,29 @@ impl ChatView {
         self.files.iter().map(|file| file.path.clone()).collect()
     }
 
+    /// What the cards of the pictures that were pasted say, for a test to read: a line for the field and one for each message that has
+    /// some (`field: ["Pasted image"]`, `message 3: ["Pasted image", "Pasted image 2"]`). A file that is no pasted picture is not told.
+    pub fn pasted_lines(&self, cx: &App) -> Vec<String> {
+        let dir = pasted_dir();
+        let called = |paths: Vec<&str>| pasted_names(&paths, &dir).into_iter().flatten().collect::<Vec<_>>();
+        let mut lines = Vec::new();
+        let field = called(self.files.iter().map(|file| file.path.as_str()).collect());
+        if !field.is_empty() {
+            lines.push(format!("field: {field:?}"));
+        }
+        if let Some(log) = self.terminal.read(cx).chat() {
+            for (ix, item) in log.items.iter().enumerate() {
+                if let Item::User { files, .. } = item {
+                    let sent = called(files.iter().map(String::as_str).collect());
+                    if !sent.is_empty() {
+                        lines.push(format!("message {ix}: {sent:?}"));
+                    }
+                }
+            }
+        }
+        lines
+    }
+
     /// Sets explicit context file paths to suggest as dashed pills above the composer.
     #[allow(dead_code)]
     pub fn set_suggested_files(&mut self, files: Vec<String>, cx: &mut Context<Self>) {
@@ -3505,6 +3560,7 @@ impl ChatView {
         let theme = self.theme;
         let dim = dim(theme);
         let view = cx.entity().downgrade();
+        let called = pasted_names(&self.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), &pasted_dir());
         let cards = self.files.iter().enumerate().map(|(at, file)| {
             let view = view.clone();
             let remove = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -3519,7 +3575,7 @@ impl ChatView {
                     named(div().flex_none().child(card), move || format!("chat-context-{at}")).into_any_element()
                 }
                 None => {
-                    let card = file_card(&file.path, Some(file.size), file.lines, ("chat-file", at), theme)
+                    let card = file_card(&file.path, called[at].as_deref(), Some(file.size), file.lines, ("chat-file", at), theme)
                         .on_click(remove.clone())
                         .on_remove(remove);
                     named(with_preview(card, &file.path, ("chat-file-chip", at), theme), move || format!("chat-file-{at}")).into_any_element()
@@ -3551,14 +3607,9 @@ impl ChatView {
             )
             .into_any_element()
         });
-        let file_suggestions = suggested_files.into_iter().enumerate().map(|(ix, path)| {
+        let labels = chip_labels(&suggested_files);
+        let file_suggestions = suggested_files.into_iter().zip(labels).enumerate().map(|(ix, (path, label))| {
             let (accept_view, dismiss_view) = (view.clone(), view.clone());
-            let label = Path::new(&path)
-                .file_name()
-                .and_then(|name| name.to_str())
-                .filter(|name| !name.is_empty())
-                .unwrap_or(&path)
-                .to_string();
             let (tip_path, click_path, key) = (path.clone(), path.clone(), path);
             let parts = vec![
                 glyph(assets::FILE_TEXT, 12.0, dim).into_any_element(),
@@ -5365,6 +5416,36 @@ fn suggestion_command(cmd: &str) -> String {
     let first = cmd.lines().next().unwrap_or_default().trim();
     let cut = short(first, SUGGESTION_COMMAND);
     if cut.ends_with('\u{2026}') || cmd.lines().count() < 2 { cut } else { format!("{cut}\u{2026}") }
+}
+
+/// What each of the suggested files is called on its chip: the name of the file, and where another has the same name as much of the
+/// folders before it as tells them apart (`src/chat.rs` and `docs/chat.rs`), which is the shortest tail of the path that no other path
+/// has too. A file that stands at the root next to one of the same name in a folder is the bare name, and the other has its folder.
+fn chip_labels(paths: &[String]) -> Vec<String> {
+    use std::path::Component;
+    let parts: Vec<Vec<&str>> = paths
+        .iter()
+        .map(|path| {
+            Path::new(path)
+                .components()
+                .filter_map(|part| match part {
+                    Component::Normal(name) => name.to_str(),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect();
+    let tail = |at: usize, count: usize| parts[at][parts[at].len().saturating_sub(count)..].join("/");
+    (0..paths.len())
+        .map(|at| {
+            if parts[at].is_empty() {
+                return paths[at].clone();
+            }
+            let most = parts[at].len();
+            let count = (1..=most).find(|&count| (0..paths.len()).all(|other| other == at || tail(other, count) != tail(at, count)));
+            tail(at, count.unwrap_or(most))
+        })
+        .collect()
 }
 
 /// A suggestion above the field, as a quiet chip of the family of the bar: no outline and no colour of its own, a tone under the pointer,
@@ -8505,6 +8586,34 @@ fn item_of(line: &str) -> Option<(String, &str)> {
     None
 }
 
+/// The box of a task that the words of an item begin with: `[ ]` is one that is open, `[x]` and `[X]` one that is done, and a blank or
+/// the end of the words comes after it. What a list of tasks is written with; the box is a character (`\u{2610}`, `\u{2611}`) and the
+/// words after it are what is left. A `[x]` anywhere else in an item is what it says.
+fn task_box(words: &str) -> Option<(char, &str)> {
+    let boxed = match words.get(..3)? {
+        "[ ]" => '\u{2610}',
+        "[x]" | "[X]" => '\u{2611}',
+        _ => return None,
+    };
+    let rest = &words[3..];
+    (rest.is_empty() || rest.starts_with(' ')).then(|| (boxed, rest.trim_start()))
+}
+
+/// Whether this marker of an item is the box of a task (see `task_item`).
+fn is_task_box(marker: &str) -> bool {
+    matches!(marker, "\u{2610}" | "\u{2611}")
+}
+
+/// The marker and the words of an item, with the box of a task for its marker where it begins with one: the box takes the place of a
+/// bullet, and stands before the words of a numbered item, which keeps its number. An item that is no task is as it was.
+fn task_item(marker: String, words: &str) -> (String, String) {
+    match task_box(words) {
+        Some((boxed, rest)) if marker.ends_with(['.', ')']) => (marker, format!("{boxed} {rest}").trim_end().to_string()),
+        Some((boxed, rest)) => (boxed.to_string(), rest.to_string()),
+        None => (marker, words.to_string()),
+    }
+}
+
 /// The words of a line of a quotation, without its mark; none when the line is not one.
 fn quoted(line: &str) -> Option<&str> {
     let (spaces, rest) = indented(line);
@@ -8652,7 +8761,8 @@ fn blocks(text: &str) -> Vec<Block> {
                     }
                     let depth = stops.len() - 1;
                     let marker = if depth > 0 && marker == "\u{2022}" { "\u{25e6}".to_string() } else { marker };
-                    bullets.push(Bullet { depth, marker, text: marks_capped(words.trim(), 1).into_owned() });
+                    let (marker, words) = task_item(marker, words.trim());
+                    bullets.push(Bullet { depth, marker, text: marks_capped(&words, 1).into_owned() });
                 } else if let Some(last) = bullets.last_mut() {
                     // What goes on under an item, in a little, is more of it.
                     last.text.push('\n');
@@ -8966,7 +9076,8 @@ fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme) -> AnyEle
                 .flex()
                 .gap(px(S1))
                 .pl(px(S2 + bullet.depth as f32 * S4))
-                .child(div().min_w(px(S4)).flex_none().text_color(theme.text_faint).child(bullet.marker.clone()))
+                // The box of a task is read as a word of the item, in the colour of its words, and the other markers are quiet.
+                .child(div().min_w(px(S4)).flex_none().text_color(if is_task_box(&bullet.marker) { theme.text } else { theme.text_faint }).child(bullet.marker.clone()))
                 .child(div().flex_1().min_w_0().child(prose_view_shared(("said-item", item_id(id, at)), bullet.text.clone(), theme)))
         }))
         .into_any_element()
@@ -9263,17 +9374,22 @@ fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedStrin
 /// The chip of a file in a box that is no wider than it: a picture's chip shows the picture, larger, where the pointer rests on it.
 fn with_preview(card: Attachment, path: &str, id: (&'static str, usize), theme: Theme) -> gpui_kit::Stateful<Div> {
     let chip = div().id(id).flex_none().child(card);
-    if is_picture(Path::new(path)) { chip.tooltip(picture_tip(PathBuf::from(path), theme)) } else { chip }
+    // A picture that was pasted is called by what it is on its chip, and its tooltip says the name that its file has.
+    let caption = is_pasted(path, &pasted_dir()).then(|| Path::new(path).file_name().map(|name| name.to_string_lossy().into_owned())).flatten();
+    if is_picture(Path::new(path)) { chip.tooltip(picture_tip(PathBuf::from(path), caption, theme)) } else { chip }
 }
 
 /// A file, as a card: a picture of it when it is one, else what kind it is. What it weighs in the message that it goes along with is a
 /// badge beside its name (see `weight_words`), so that the weight is seen before the message is sent.
-fn file_card(path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
+fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
     // What a mention read for a message that was sent is still a pill of its kind, under the message, and not a file with a made-up name.
     if let Some(kind) = context::kind_of_file(path, &context_dir()) {
         return context_card(&context::Pill { kind, label: kind.title().to_string() }, path, size, lines, id, theme);
     }
-    let name = Path::new(path).file_name().map_or_else(|| path.to_string(), |name| name.to_string_lossy().into_owned());
+    // A pasted picture is called by what it is (`pasted_names`) and not by the name that the window made for its file.
+    let name = called
+        .map(str::to_string)
+        .unwrap_or_else(|| Path::new(path).file_name().map_or_else(|| path.to_string(), |name| name.to_string_lossy().into_owned()));
     let extension = Path::new(path).extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let image = matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp");
     let media = if image {
@@ -9442,7 +9558,11 @@ fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, 
         div().w_full().pl(px(user_box::INSET)).child(named(card, move || format!("msg-box-{ix}")))
     });
     // What went along is above the words, at the same edge.
-    let cards = files.iter().enumerate().map(|(at, path)| with_preview(file_card(path, None, None, ("user-file", ix * 100 + at), theme), path, ("user-file-chip", ix * 100 + at), theme));
+    let called = pasted_names(&files.iter().map(String::as_str).collect::<Vec<_>>(), &pasted_dir());
+    let cards = files
+        .iter()
+        .enumerate()
+        .map(|(at, path)| with_preview(file_card(path, called[at].as_deref(), None, None, ("user-file", ix * 100 + at), theme), path, ("user-file-chip", ix * 100 + at), theme));
     div()
         .w_full()
         .flex()
@@ -9483,9 +9603,10 @@ fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, Vec<String>
     let (field, files, keyed, has_words) = editing;
     let facts = strip_facts(ix, item, view, cx);
     let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), facts.then, theme, view));
+    let called = pasted_names(&files.iter().map(String::as_str).collect::<Vec<_>>(), &pasted_dir());
     let chips = files.iter().enumerate().map(|(at, path)| {
         let on = view.clone();
-        let chip = file_card(path, None, None, ("msg-edit-file", ix * 100 + at), theme).on_remove(move |_: &ClickEvent, _, cx| {
+        let chip = file_card(path, called[at].as_deref(), None, None, ("msg-edit-file", ix * 100 + at), theme).on_remove(move |_: &ClickEvent, _, cx| {
             on.update(cx, |this, cx| this.edit_drop(at, cx)).ok();
         });
         named(with_preview(chip, path, ("msg-edit-file-chip", ix * 100 + at), theme), move || format!("msg-edit-file-{ix}-{at}")).into_any_element()
@@ -12569,6 +12690,61 @@ Final paragraph";
     }
 
     #[test]
+    fn a_pasted_picture_is_called_pasted_image_on_its_card_and_the_ones_after_the_first_have_a_number() {
+        let dir = Path::new("/tmp/cursio-pasted");
+        let names = |paths: &[&str]| pasted_names(paths, dir);
+        // One picture is `Pasted image`; every other file has no name given and is called by its own.
+        assert_eq!(names(&["/tmp/cursio-pasted/pasted-49bc0fdce6a1.png"]), [Some("Pasted image".to_string())]);
+        assert_eq!(names(&["/work/app/src/chat.rs"]), [None]);
+        assert!(names(&[]).is_empty());
+        // Several are numbered from the second, in the order they stand, and the first keeps its name when another comes.
+        assert_eq!(
+            names(&["/tmp/cursio-pasted/pasted-aaaaaaaaaaaa.png", "/work/app/notes.md", "/tmp/cursio-pasted/pasted-bbbbbbbbbbbb.jpg", "/tmp/cursio-pasted/pasted-cccccccccccc.png"]),
+            [Some("Pasted image".to_string()), None, Some("Pasted image 2".to_string()), Some("Pasted image 3".to_string())]
+        );
+        // A file that only looks like one is not: another folder, another name, a folder of the same name elsewhere.
+        assert_eq!(
+            names(&["/work/pasted-49bc0fdce6a1.png", "/tmp/cursio-pasted/screenshot.png", "/tmp/other/cursio-pasted/pasted-49bc0fdce6a1.png", "/tmp/cursio-pasted/sub/pasted-1.png"]),
+            [None, None, None, None]
+        );
+        assert!(is_pasted("/tmp/cursio-pasted/pasted-0.png", dir) && !is_pasted("pasted-0.png", dir));
+    }
+
+    #[test]
+    fn a_task_in_a_list_is_a_box_before_its_words_and_never_the_brackets_it_was_written_with() {
+        let item = |depth: usize, marker: &str, text: &str| Bullet { depth, marker: marker.into(), text: text.into() };
+        let tasks = blocks("- [x] a task that is done\n- [ ] one that is not\n- [X] a capital X is done too\n  - [ ] a nested one\n* [x] with a star");
+        assert_eq!(
+            tasks,
+            vec![Block::List(vec![
+                item(0, "\u{2611}", "a task that is done"),
+                item(0, "\u{2610}", "one that is not"),
+                item(0, "\u{2611}", "a capital X is done too"),
+                item(1, "\u{2610}", "a nested one"),
+                item(0, "\u{2611}", "with a star"),
+            ])]
+        );
+        assert!(tasks.iter().all(|block| match block {
+            Block::List(items) => items.iter().all(|item| is_task_box(&item.marker) && !item.text.contains('[')),
+            _ => false,
+        }));
+        // A numbered item keeps its number and has the box before its words.
+        assert_eq!(blocks("1. [x] first\n2. [ ] second"), vec![Block::List(vec![item(0, "1.", "\u{2611} first"), item(0, "2.", "\u{2610} second")])]);
+        // A box with no words after it is a box.
+        assert_eq!(blocks("- [ ]"), vec![Block::List(vec![item(0, "\u{2610}", "")])]);
+        // What is not a box at the start of an item is what it says: in the middle of the words, stuck to them, of another letter, in
+        // code, in a line that is no item, in a line that goes on under an item.
+        assert_eq!(blocks("- see [x] here"), vec![Block::List(vec![item(0, "\u{2022}", "see [x] here")])]);
+        assert_eq!(blocks("- [x]stuck"), vec![Block::List(vec![item(0, "\u{2022}", "[x]stuck")])]);
+        assert_eq!(blocks("- [y] another letter"), vec![Block::List(vec![item(0, "\u{2022}", "[y] another letter")])]);
+        assert_eq!(blocks("- `[x]` in code"), vec![Block::List(vec![item(0, "\u{2022}", "`[x]` in code")])]);
+        assert_eq!(blocks("[x] not an item"), vec![Block::Prose("[x] not an item".into())]);
+        assert_eq!(blocks("- one\n  [x] goes on"), vec![Block::List(vec![item(0, "\u{2022}", "one\n[x] goes on")])]);
+        assert_eq!(blocks("```\n- [x] code\n```"), vec![Block::Code { lang: String::new(), code: "- [x] code".into() }]);
+        assert_eq!(task_item("\u{2022}".into(), "plain words"), ("\u{2022}".to_string(), "plain words".to_string()));
+    }
+
+    #[test]
     fn the_command_of_a_failed_run_is_one_line_of_the_chip_whatever_it_was() {
         assert_eq!(suggestion_command("cargo test --locked"), "cargo test --locked", "a short command is as it is");
         assert_eq!(suggestion_command("  cargo test --locked \n"), "cargo test --locked", "and is not given an ellipsis for the line that ends it");
@@ -12581,6 +12757,32 @@ Final paragraph";
         assert_eq!(long.chars().count(), SUGGESTION_COMMAND, "{long}");
         assert!(long.ends_with('\u{2026}') && !long.contains('\n'));
         assert_eq!(suggestion_command(""), "");
+    }
+
+    #[test]
+    fn two_suggested_files_of_one_name_show_the_folders_that_tell_them_apart_and_only_those() {
+        let labels = |paths: &[&str]| chip_labels(&paths.iter().map(|path| path.to_string()).collect::<Vec<_>>());
+        assert!(labels(&[]).is_empty());
+        // Names that differ are the names.
+        assert_eq!(labels(&["src/chat.rs"]), ["chat.rs"]);
+        assert_eq!(labels(&["src/chat.rs", "src/acp.rs"]), ["chat.rs", "acp.rs"]);
+        // One name twice: the nearest folder tells them apart.
+        assert_eq!(labels(&["src/chat.rs", "docs/chat.rs"]), ["src/chat.rs", "docs/chat.rs"]);
+        assert_eq!(labels(&["src/chat.rs", "docs/chat.rs", "README.md"]), ["src/chat.rs", "docs/chat.rs", "README.md"]);
+        // Where the nearest folder is the same too, the next one is told, and no more than it takes.
+        assert_eq!(labels(&["a/src/mod.rs", "b/src/mod.rs", "c.rs"]), ["a/src/mod.rs", "b/src/mod.rs", "c.rs"]);
+        assert_eq!(labels(&["src/a/mod.rs", "src/b/mod.rs"]), ["a/mod.rs", "b/mod.rs"]);
+        assert_eq!(labels(&["x/a/mod.rs", "y/a/mod.rs", "z/b/mod.rs"]), ["x/a/mod.rs", "y/a/mod.rs", "b/mod.rs"]);
+        // A file at the root beside one of its name in a folder is the bare name, and the other has its folder.
+        assert_eq!(labels(&["chat.rs", "src/chat.rs"]), ["chat.rs", "src/chat.rs"]);
+        // Whole paths are cut from the front all the same, and the path of the project is not part of what tells them apart.
+        assert_eq!(
+            labels(&["/Users/me/app/src/chat.rs", "/Users/me/app/docs/chat.rs", "/Users/me/app/README.md"]),
+            ["src/chat.rs", "docs/chat.rs", "README.md"]
+        );
+        // Nothing that is a name is its own path, and the same path twice is not made into two.
+        assert_eq!(labels(&["/"]), ["/"]);
+        assert_eq!(labels(&["src/chat.rs", "src/chat.rs"]), ["src/chat.rs", "src/chat.rs"]);
     }
 
     #[test]

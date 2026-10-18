@@ -154,6 +154,10 @@ impl Workspace {
                 out.push_str(&line);
                 out.push('\n');
             }
+            // What the cards of pasted pictures call them, in the field and on the messages that were sent.
+            for line in chat.read(cx).pasted_lines(cx) {
+                out.push_str(&format!("pasted: {line}\n"));
+            }
             // The strip over the field of a manager's chat: how its panes stand and what they did (`feed_bar`).
             for line in chat.read(cx).feed_describe(cx) {
                 out.push_str(&line);
