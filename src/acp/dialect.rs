@@ -1,3 +1,21 @@
+//! Shape-based normalization of ACP tool calls, diffs, file ranges, todo lists, subagents, and attachments across agents.
+//!
+//! Single-agent quirks (Cursor `cursor/*` RPCs, Pi `pi-ui-*` asks and `_meta.piAcp.notify`, omp's `$ cmd` echo / wall-time
+//! stripping, presets, roles, and sign-in errors, OpenCode's `task` subagent shape, and `dsh` local session history) live
+//! in `src/vendors/<agent>.rs` via `VendorAcpQuirks`. What stays here are payload-shape normalizers shared by two or more
+//! agents, keyed by the fields present in the update rather than by who sent it:
+//!
+//! | Shared shape / normalizer        | Agents using this shape                                         |
+//! |----------------------------------|-----------------------------------------------------------------|
+//! | Markdown fenced command output   | Claude Code (`claude-agent-acp`), Codex (`codex-acp`)           |
+//! | Shared command output / exitCode | Codex, Cursor Agent, Pi (`stdout`, `stderr`, `exitCode`, ...)   |
+//! | Metadata output / exit (`output`)| OpenCode (`metadata.exit`, `output`), omp (`details.exitCode`)  |
+//! | Unified / `Begin Patch` diffs    | Codex (`apply_patch`), Pi (`details.diff`), OpenCode (`patch`)  |
+//! | Old/new text & filediff edits    | Cursor Agent (`old_string`/`new_string`), OpenCode (`filediff`) |
+//! | 1-indexed file line ranges       | Cursor Agent (`start_line_one_indexed`), OpenCode (`offset`), Pi (`path:a-b`), Claude/Codex (`locations`) |
+//! | Todo / plan phases (`phases_of`) | omp (`phases`), Cursor/OpenCode/Pi (`todos`), Codex (`plan`), Claude/Codex (`markdown` plan) |
+//! | Subagent roster (`subagents_of`) | omp (`details.progress`), Pi (`details.subagents`), Cursor/Codex (`subagent_progress`) |
+
 use super::*;
 
 // ---- what a tool's result says of a command ---------------------------------------------------
@@ -11,12 +29,9 @@ use super::*;
 // Each shape is read here by what is in it and not by who sent it (a wrapper has another name), into what a row shows: the content to
 // print, which is lines and has no fence marks, and the code the command ended with.
 
-/// The code of an internal error, which is what omp answers a prompt with when nothing is signed in.
-pub(super) const INTERNAL_ERROR: i64 = -32603;
-
 /// What a finished tool call shows of itself.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub(super) struct Shown {
+pub struct Shown {
     /// What it printed and changed, as `details_of` reads it: its `content`, but for the echo and the notices that omp puts around
     /// a command's output, and with the output that OpenCode and the shared words give, where `content` has none.
     pub content: Vec<Value>,
@@ -110,13 +125,6 @@ fn whole(value: &Value) -> Option<i32> {
     i32::try_from(number).ok()
 }
 
-/// Whether the result is in the words that agents share (`stdout`, `exitCode`, ...): it is then as its agent said it.
-fn shared(raw: &Value) -> bool {
-    ["exitCode", "exit_code", "stdout", "stderr", "output_for_prompt"].iter().any(|key| raw.get(key).is_some())
-        || raw.get("signal").is_some_and(|signal| !signal.is_null())
-        || raw.get("timed_out") == Some(&Value::Bool(true))
-}
-
 /// The code a command ended with, as any of the agents says it: `exitCode`, `exit_code`, or `returnCode`, OpenCode's
 /// `metadata.exit` (null while it is not over), omp's `details.exitCode`.
 fn exit_of(raw: &Value) -> Option<i32> {
@@ -179,67 +187,6 @@ fn some(words: Option<&str>) -> Option<&str> {
     words.filter(|words| !words.trim().is_empty())
 }
 
-/// What omp wrote behind a command's output: the line of how it exited (where the result says the same code, so that output that
-/// only looks like it is left alone) and the line of how long it took (omp times what it runs in the foreground).
-fn without_notices(printed: &str, exit: Option<i32>, timed: bool) -> String {
-    let mut rest = printed;
-    loop {
-        if let Some(code) = exit
-            && let Some(before) = rest.strip_suffix(&format!("\n\nCommand exited with code {code}"))
-        {
-            rest = before;
-        } else if timed && let Some(before) = before_wall_time(rest) {
-            rest = before;
-        } else {
-            return rest.to_string();
-        }
-    }
-}
-
-/// The text up to a closing `\n\nWall time: 0.4 seconds`, if it has one.
-fn before_wall_time(printed: &str) -> Option<&str> {
-    const MARK: &str = "\n\nWall time: ";
-    let at = printed.rfind(MARK)?;
-    let number = printed[at + MARK.len()..].strip_suffix(" seconds")?;
-    let (whole, fraction) = match number.split_once('.') {
-        Some((whole, fraction)) => (whole, Some(fraction)),
-        None => (number, None),
-    };
-    let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
-    (digits(whole) && fraction.is_none_or(digits)).then(|| &printed[..at])
-}
-
-/// omp says a command in `content` as an echo of it (`$ ./run`) and then what it printed; the same text is in `rawOutput.content`,
-/// with the code in `rawOutput.details`, where a zero is left out. The echo and the notices are not what it printed.
-fn omp(content: &[Value], raw: &Value, input: Option<&Value>, status: &str) -> Option<Shown> {
-    let echo = content.first().and_then(words_of).filter(|echo| echo.starts_with("$ "))?;
-    let results: Vec<&str> =
-        raw.get("content")?.as_array()?.iter().filter(|block| text(block, "type") == Some("text")).filter_map(|block| text(block, "text")).collect();
-    // A result that begins with "$ " itself has no echo before it, and one in the shared words is as its agent said it.
-    if results.contains(&echo) || shared(raw) {
-        return None;
-    }
-    let detail = |key: &str| raw.get("details").and_then(|details| details.get(key));
-    let exit = detail("exitCode").and_then(whole);
-    let timed = detail("wallTimeMs").and_then(Value::as_f64).is_some_and(|millis| millis >= 0.0);
-    let printed = without_notices(&results.join("\n"), exit, timed);
-    // What else came with it stays; its own text is the one block that has what was printed.
-    let mut kept: Vec<Value> = content[1..].iter().filter(|block| words_of(block).is_none_or(|words| !results.contains(&words))).cloned().collect();
-    if !printed.trim().is_empty() {
-        kept.push(text_block(&printed));
-    }
-    // A command that ran to its end in the foreground and says no code ended with 0. One that is still at it, was cut short, was
-    // left running or is no process (a service that was started) says nothing of how it ended.
-    let ended = status == "completed"
-        && timed
-        && detail("timedOut") != Some(&Value::Bool(true))
-        && detail("signal").is_none_or(Value::is_null)
-        && detail("async").is_none()
-        && detail("service").is_none()
-        && input.and_then(|input| input.get("async")) != Some(&Value::Bool(true));
-    Some(Shown { content: kept, exit: exit.or(ended.then_some(0)) })
-}
-
 fn has_diff(content: &[Value]) -> bool {
     content.iter().any(|block| text(block, "type") == Some("diff"))
 }
@@ -252,9 +199,9 @@ fn has_diff(content: &[Value]) -> bool {
 pub(super) fn shown_of(content: &[Value], raw_output: Option<&Value>, input: Option<&Value>, status: &str) -> Shown {
     let raw = raw_output.filter(|raw| raw.is_object());
     if let Some(raw) = raw
-        && let Some(shown) = omp(content, raw, input, status)
+        && let Some((content, exit)) = crate::vendors::normalize_shell_output(content, raw, input, status)
     {
-        return shown;
+        return Shown { content, exit };
     }
     let mut shown = Shown { content: unwrapped(content), exit: raw.and_then(exit_of) };
     if !has_diff(&shown.content) {
@@ -1211,47 +1158,7 @@ pub(super) fn subagents_of(update: &Value) -> Option<Vec<plan::Subagent>> {
             }
         }
     }
-    // OpenCode `task` tool calls carry a single subagent in `rawInput` (`subagent_type`, `description`, `prompt`)
-    // and `rawOutput.metadata.sessionId`.
-    if let Some(session_id) = raw
-        .and_then(|r| r.get("metadata"))
-        .and_then(|m| some(text(m, "sessionId")))
-    {
-        let input = update.get("rawInput");
-        let agent = input
-            .and_then(|inp| some(text(inp, "subagent_type")).or_else(|| some(text(inp, "subagentType"))))
-            .unwrap_or("subagent")
-            .to_string();
-        let description = input
-            .and_then(|inp| some(text(inp, "description")))
-            .or_else(|| some(text(update, "title")))
-            .unwrap_or(agent.as_str())
-            .to_string();
-        let task = input
-            .and_then(|inp| some(text(inp, "prompt")))
-            .unwrap_or(description.as_str())
-            .to_string();
-        let status = match text(update, "status") {
-            Some("completed") => plan::AgentStatus::Completed,
-            Some("in_progress" | "pending") => plan::AgentStatus::Running,
-            _ => plan::AgentStatus::Completed,
-        };
-        return Some(vec![plan::Subagent {
-            id: session_id.to_string(),
-            index: 0,
-            agent,
-            source: "opencode".to_string(),
-            description,
-            status,
-            task,
-            assignment: String::new(),
-            session_file: Some(session_id.to_string()),
-            parent_call: some(text(update, "toolCallId")).map(str::to_string),
-            detached: false,
-            glance: None,
-        }]);
-    }
-    None
+    crate::vendors::extract_task_subagent(update, raw)
 }
 
 /// Parses a `usage_update`, `task_done`, or `_meta.usage` payload into `chat::Event::Usage`.
@@ -1260,18 +1167,9 @@ pub(super) fn usage_of(update: &Value) -> Option<chat::Event> {
     super::wire::usage_of(update)
 }
 
-/// The words with which omp, when nothing is signed in, begins what it says is wrong with a prompt (in `data.details` of an
-/// internal error): no model is chosen, or the provider of the one that is has no key.
-const SIGNED_OUT: [&str; 2] = ["No model selected.\n\nUse /login", "No API key found for "];
-
-/// Whether an agent's refusal of a prompt says that nothing is signed in (omp's way of saying it).
-pub(super) fn signed_out(failure: &Failure) -> bool {
-    failure.code == INTERNAL_ERROR
-        && failure
-            .data
-            .as_ref()
-            .and_then(|data| text(data, "details"))
-            .is_some_and(|details| SIGNED_OUT.iter().any(|prefix| details.starts_with(prefix)))
+#[cfg(test)]
+fn signed_out(failure: &Failure) -> bool {
+    crate::vendors::is_signed_out_error(failure.code, failure.data.as_ref())
 }
 
 /// Whether a prompt asks the agent to compact the session (`/compact` or `/compact ...`).
@@ -1479,19 +1377,21 @@ pub(super) fn task_agents_of(update: &Value, default_call: Option<&str>) -> Opti
 /// Identifies which `sessions::Product` an ACP adapter command or native TUI command belongs to.
 #[allow(dead_code)]
 pub fn product_of(command: &[String]) -> Option<crate::sessions::Product> {
-    use crate::sessions::Product;
     for word in command {
         let base = word.rsplit('/').next().unwrap_or(word.as_str()).to_ascii_lowercase();
-        match base.as_str() {
-            "claude" | "claude-code" | "claude-agent-acp" => return Some(Product::Claude),
-            "codex" | "codex-acp" => return Some(Product::Codex),
-            "omp" => return Some(Product::Omp),
-            "pi" | "pi-acp" => return Some(Product::Pi),
-            "cursor-agent" => return Some(Product::Cursor),
-            "opencode" => return Some(Product::OpenCode),
-            _ if base.contains("claude-agent-acp") => return Some(Product::Claude),
-            _ if base.contains("codex-acp") => return Some(Product::Codex),
-            _ => {}
+        let vendor_id = crate::vendors::by_binary(&base).or_else(|| {
+            if base.contains("claude-agent-acp") {
+                Some(crate::vendors::VendorId::Claude)
+            } else if base.contains("codex-acp") {
+                Some(crate::vendors::VendorId::Codex)
+            } else {
+                None
+            }
+        });
+        if let Some(id) = vendor_id
+            && let Ok(product) = crate::sessions::Product::try_from(id)
+        {
+            return Some(product);
         }
     }
     None

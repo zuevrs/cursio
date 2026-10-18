@@ -8,41 +8,27 @@ impl Engine {
             Message::Response { id, result } => self.answered(&id, result, out),
             Message::Notice { method, params } => match method.as_str() {
                 "session/update" => self.updated(&params, out),
-                // What Cursor's agent adds, that is told and needs no answer.
-                "cursor/update_todos" => self.todos(&params, out),
-                "cursor/task" => self.helper(&params, out),
-                "cursor/generate_image" => self.image(&params, out),
-                _ => {}
+                _ => {
+                    if let Some(action) = crate::vendors::handle_custom_rpc(self.vendor(), &method, None, &params) {
+                        self.handle_vendor_rpc_action(None, &params, action, out);
+                    }
+                }
             },
             Message::Request { id, method, params } => match method.as_str() {
                 "session/request_permission" => self.permission(id, &params, out),
-                // What Cursor's agent asks of the user besides: the agent waits
-                // for each, and the pane says it does.
-                "cursor/ask_question" => self.questions(id, &params, out),
-                "cursor/create_plan" => self.plan(id, &params, out),
                 // What agents ask by the standard way of asking a user for words: a form.
                 "elicitation/create" => self.elicit(id, &params, out),
-                // The same that are told, when they come as requests: answered
-                // as it takes them.
-                "cursor/update_todos" => {
-                    self.todos(&params, out);
-                    let todos = params.get("todos").cloned().unwrap_or_else(|| json!([]));
-                    out.push(Out::Agent(reply(&id, json!({"outcome": {"outcome": "accepted", "todos": todos}}))));
+                other => {
+                    if let Some(action) = crate::vendors::handle_custom_rpc(self.vendor(), other, Some(&id), &params) {
+                        self.handle_vendor_rpc_action(Some(id), &params, action, out);
+                    } else {
+                        out.push(Out::Agent(refuse(
+                            &id,
+                            NO_SUCH_METHOD,
+                            &format!("{other}: this client does not do that"),
+                        )));
+                    }
                 }
-                "cursor/task" => {
-                    self.helper(&params, out);
-                    out.push(Out::Agent(reply(&id, json!({"outcome": {"outcome": "completed"}}))));
-                }
-                "cursor/generate_image" => {
-                    self.image(&params, out);
-                    let no = json!({"outcome": {"outcome": "rejected", "reason": "this client makes no pictures"}});
-                    out.push(Out::Agent(reply(&id, no)));
-                }
-                other => out.push(Out::Agent(refuse(
-                    &id,
-                    NO_SUCH_METHOD,
-                    &format!("{other}: this client does not do that"),
-                ))),
             },
         }
     }
@@ -409,25 +395,15 @@ impl Engine {
                 }
                 return;
             }
-            // `pi-acp` sends startup package/extension messages before any turn as `agent_message_chunk` with `_meta.piAcp.notify`.
-            Some("agent_message_chunk")
-                if !matches!(self.phase, Phase::Turn(_))
-                    && !self.replaying
-                    && update.pointer("/_meta/piAcp/notify").is_some() =>
-            {
-                if let Some(note_text) = update
-                    .get("content")
-                    .and_then(|c| text(c, "text"))
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                {
-                    let level = update.pointer("/_meta/piAcp/notify").and_then(Value::as_str);
-                    let bad = matches!(level, Some("error" | "fatal" | "warning" | "warn"));
-                    let shown = self.look.dim(&format!("  \u{b7} {}", cut(note_text, self.room())));
-                    self.note(out, &shown);
-                    self.window(out, chat::Event::Note { text: note_text.to_string(), bad });
+            Some("agent_message_chunk") if !matches!(self.phase, Phase::Turn(_)) && !self.replaying => {
+                if let Some(notify) = crate::vendors::pre_turn_notify(update) {
+                    if let Some((note_text, bad)) = notify {
+                        let shown = self.look.dim(&format!("  \u{b7} {}", cut(&note_text, self.room())));
+                        self.note(out, &shown);
+                        self.window(out, chat::Event::Note { text: note_text, bad });
+                    }
+                    return;
                 }
-                return;
             }
             _ => {}
         }

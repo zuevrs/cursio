@@ -48,14 +48,10 @@ impl Engine {
             self.line(out, Block::Tool, &shown);
             return;
         }
-        // `pi-acp` sends `handleExtensionUiRequest` (`select`) as a `session/request_permission` whose `toolCallId`
-        // starts with `pi-ui-` and whose options are `choice-0`, `choice-1`, ... (`allow_once`) plus `cancel` (`reject_once`).
-        if ask.call.starts_with("pi-ui-")
-            && ask.offers.iter().filter(|offer| offer.way == Way::AllowOnce).count() > 1
-        {
+        let offer_names: Vec<String> = ask.offers.iter().map(|offer| offer.name.clone()).collect();
+        let allow_once_count = ask.offers.iter().filter(|offer| offer.way == Way::AllowOnce).count();
+        if let Some((names, shape)) = crate::vendors::permission_ask_shape(&ask.call, &offer_names, allow_once_count) {
             let question = cut(&ask.title, self.room().saturating_sub(4));
-            let names: Vec<String> = ask.offers.iter().map(|offer| offer.name.clone()).collect();
-            let shape = chat::Shape { head: Some("Extension UI".to_string()), ..chat::Shape::default() };
             let chat_id = self.next_ask();
             self.asks.push_back(Pending {
                 id,
@@ -69,41 +65,13 @@ impl Engine {
             return;
         }
         let question = format!("Allow \u{201c}{}\u{201d}?", cut(&ask.title, self.room().saturating_sub(10)));
-        let names = ask.offers.iter().map(|offer| offer.name.clone()).collect();
         let chat_id = self.next_ask();
-        self.asks.push_back(Pending { id, ask, choice: Choice::new(question, names), what: What::Permission, chat_id, window: None });
-        self.queued(out);
-    }
-
-    // ---- what Cursor's agent adds to the protocol
-
-    /// `cursor/ask_question`: questions with answers to choose from, put one
-    /// after the other, and what was chosen is sent when they are all
-    /// answered. Where nobody is, they are skipped, and it is told so.
-    pub(super) fn questions(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
-        let queries = queries_of(params);
-        let Some(first) = queries.first() else {
-            let none = json!({"outcome": {"outcome": "skipped", "reason": "there was nothing to choose from"}});
-            out.push(Out::Agent(reply(&id, none)));
-            return;
-        };
-        if !self.opts.interactive {
-            let nobody = json!({"outcome": {"outcome": "skipped", "reason": "nobody is there to ask"}});
-            out.push(Out::Agent(reply(&id, nobody)));
-            let shown = format!("  {}", self.look.dim(&format!("not answered: {} (nobody to ask)", cut(&first.prompt, self.room()))));
-            self.line(out, Block::Tool, &shown);
-            return;
-        }
-        let call = text(params, "toolCallId").unwrap_or_default();
-        // One number stands for the whole set, from the first question to the last: the person may go back in it until it is answered.
-        let (chat_id, kept) = (self.next_ask(), vec![None; queries.len()]);
-        let pending = self.question_pending(id, call, queries, 0, kept, chat_id);
-        self.asks.push_back(pending);
+        self.asks.push_back(Pending { id, ask, choice: Choice::new(question, offer_names), what: What::Permission, chat_id, window: None });
         self.queued(out);
     }
 
     /// The ask of question `at` of a set, with what was given to the questions of it so far (`kept`, one place for each).
-    fn question_pending(
+    pub(super) fn question_pending(
         &mut self,
         id: Value,
         call: &str,
@@ -127,26 +95,10 @@ impl Engine {
                 cleaned
             })
             .filter(|s| !s.is_empty());
+        let (offers, shape) =
+            crate::vendors::cursor::question_window_shape(&queries, at, &kept, head, pictures);
         let ask = standing_in(call, &prompt);
-        let offers: Vec<String> = query.options.iter().map(|(_, words)| words.clone()).collect();
         let choice = Choice::new(prompt, offers.clone());
-        let paged = queries.len() > 1;
-        let given = kept.get(at).cloned().flatten().unwrap_or_default();
-        let shape = chat::Shape {
-            head,
-            multi: query.multi,
-            step: paged.then_some((at, queries.len())),
-            // Every question has the row for words of the user's own, as Cursor's has: what is written goes as `freeformText`
-            // (`settle_questions_pick`).
-            free: Some("Other".to_string()),
-            pictures,
-            // What was given to a question is kept for it: a pick may carry words, and a set of more than one pages (a question that is
-            // asked alone has no `step`, and so no pager).
-            kept: true,
-            picked: given.chosen,
-            typed: given.text,
-            ..chat::Shape::default()
-        };
         Pending {
             id,
             ask,
@@ -154,6 +106,182 @@ impl Engine {
             what: What::Questions { queries, at, kept },
             chat_id,
             window: Some((offers, shape)),
+        }
+    }
+
+    pub(super) fn handle_vendor_rpc_action(
+        &mut self,
+        id: Option<Value>,
+        params: &Value,
+        action: crate::vendors::VendorRpcAction,
+        out: &mut Vec<Out>,
+    ) {
+        match action {
+            crate::vendors::VendorRpcAction::AskQuestions {
+                call,
+                queries,
+                empty_reply,
+                nobody_reply,
+            } => {
+                let Some(id) = id else { return };
+                let Some(first) = queries.first() else {
+                    out.push(Out::Agent(reply(&id, empty_reply)));
+                    return;
+                };
+                if !self.opts.interactive {
+                    out.push(Out::Agent(reply(&id, nobody_reply)));
+                    let shown = format!(
+                        "  {}",
+                        self.look.dim(&format!("not answered: {} (nobody to ask)", cut(&first.prompt, self.room())))
+                    );
+                    self.line(out, Block::Tool, &shown);
+                    return;
+                }
+                let (chat_id, kept) = (self.next_ask(), vec![None; queries.len()]);
+                let pending = self.question_pending(id, &call, queries, 0, kept, chat_id);
+                self.asks.push_back(pending);
+                self.queued(out);
+            }
+            crate::vendors::VendorRpcAction::CreatePlan {
+                call,
+                name,
+                overview,
+                plan_text,
+                chat_body,
+                steps,
+                offers,
+                nobody_reply,
+            } => {
+                let Some(id) = id else { return };
+                if self.chat.on {
+                    self.window(out, chat::Event::Said { text: chat_body, fresh: true });
+                }
+                self.begin(out, Block::Plan, true);
+                let heading = self.look.bold(&format!("Plan: {}", cut(&name, self.room())));
+                self.put(out, &format!("{heading}\n"));
+                if let Some(overview) = overview {
+                    let shown = self.look.dim(&cut(&overview, self.room()));
+                    self.put(out, &format!("{shown}\n"));
+                }
+                let room = self.room();
+                let lines: Vec<&str> = plan_text.lines().collect();
+                let mut fenced = false;
+                for line in lines.iter().take(MOST_PLAN) {
+                    let shown = if line.trim_start().starts_with("```") {
+                        fenced = !fenced;
+                        self.look.dim(&cut(line, room))
+                    } else if fenced {
+                        self.look.dim(&cut(line, room))
+                    } else {
+                        self.look.markdown(&cut(line, room))
+                    };
+                    self.put(out, &format!("  {shown}\n"));
+                }
+                if lines.len() > MOST_PLAN {
+                    let more = self.look.dim(&format!("  \u{2026} {} more lines", lines.len() - MOST_PLAN));
+                    self.put(out, &format!("{more}\n"));
+                }
+                if !steps.is_empty() {
+                    self.show(Draw::Plan(steps), out);
+                }
+                if self.chat.on
+                    && let Some(phases) = dialect::phases_of(params)
+                {
+                    self.tell_todos(phases, out);
+                }
+                if !self.opts.interactive {
+                    out.push(Out::Agent(reply(&id, nobody_reply)));
+                    return;
+                }
+                let ask = standing_in(&call, &name);
+                let choice = Choice::new(
+                    format!("Accept \u{201c}{}\u{201d}?", cut(&name, self.room().saturating_sub(12))),
+                    offers,
+                );
+                let chat_id = self.next_ask();
+                self.asks.push_back(Pending { id, ask, choice, what: What::Plan, chat_id, window: None });
+                self.queued(out);
+            }
+            crate::vendors::VendorRpcAction::UpdateTodos { merge, steps, reply: rpc_reply } => {
+                if let (Some(id), Some(ans)) = (id.as_ref(), rpc_reply) {
+                    out.push(Out::Agent(reply(id, ans)));
+                }
+                if self.chat.on
+                    && let Some(phases) = dialect::phases_of(params)
+                {
+                    let phases = if merge {
+                        let current: &[plan::Phase] = match &self.chat.todos {
+                            Some(chat::Event::Todos { phases }) => phases,
+                            _ => &[],
+                        };
+                        crate::vendors::cursor::merge_todo_phases(current, phases)
+                    } else {
+                        phases
+                    };
+                    let steps = crate::vendors::cursor::steps_from_phases(&phases);
+                    if !steps.is_empty() {
+                        self.show(Draw::Plan(steps), out);
+                    }
+                    self.tell_todos(phases, out);
+                    return;
+                }
+                if !steps.is_empty() {
+                    self.show(Draw::Plan(steps), out);
+                }
+            }
+            crate::vendors::VendorRpcAction::HelperTask {
+                call,
+                title,
+                took_ms,
+                subagent,
+                reply: rpc_reply,
+            } => {
+                if let (Some(id), Some(ans)) = (id.as_ref(), rpc_reply) {
+                    out.push(Out::Agent(reply(id, ans)));
+                }
+                let mut shown = format!("{} {}", self.look.cyan("\u{25b8}"), cut(&title, self.room()));
+                self.window(
+                    out,
+                    chat::Event::ToolEnded {
+                        id: call,
+                        title,
+                        ok: true,
+                        details: Vec::new(),
+                        stopped: false,
+                    },
+                );
+                if let Some(took) = took_ms {
+                    shown.push_str(&self.look.dim(&format!("  {}", took_words(Duration::from_millis(took)))));
+                }
+                self.line(out, Block::Tool, &shown);
+                self.tell(Told { subagent: Some(subagent), ..Told::default() }, out);
+            }
+            crate::vendors::VendorRpcAction::GenerateImage {
+                call,
+                title,
+                file_path,
+                details,
+                reply: rpc_reply,
+            } => {
+                if let (Some(id), Some(ans)) = (id.as_ref(), rpc_reply) {
+                    out.push(Out::Agent(reply(id, ans)));
+                }
+                let mut shown = format!("{} {}", self.look.cyan("\u{25b8}"), cut(&title, self.room()));
+                if let Some(path) = file_path {
+                    shown.push_str(&self.look.dim(&format!("  {path}")));
+                }
+                self.window(
+                    out,
+                    chat::Event::ToolEnded {
+                        id: call,
+                        title,
+                        ok: true,
+                        details,
+                        stopped: false,
+                    },
+                );
+                self.line(out, Block::Tool, &shown);
+            }
         }
     }
 
@@ -333,150 +461,6 @@ impl Engine {
         Pending { id, ask, choice, what: What::Form { form, at, content, stage }, chat_id, window: Some(window) }
     }
 
-    /// `cursor/create_plan`: the plan is shown, and it is asked whether it is
-    /// accepted. The agent does not go on before it is.
-    pub(super) fn plan(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
-        let name = text(params, "name").unwrap_or("The plan").to_string();
-        if self.chat.on {
-            let mut body = format!("**Plan: {name}**");
-            for part in [text(params, "overview"), text(params, "plan")].into_iter().flatten() {
-                if !part.trim().is_empty() {
-                    body.push_str("\n\n");
-                    body.push_str(part.trim_end());
-                }
-            }
-            self.window(out, chat::Event::Said { text: body, fresh: true });
-        }
-        self.begin(out, Block::Plan, true);
-        let heading = self.look.bold(&format!("Plan: {}", cut(&name, self.room())));
-        self.put(out, &format!("{heading}\n"));
-        if let Some(overview) = text(params, "overview").filter(|overview| !overview.trim().is_empty()) {
-            let shown = self.look.dim(&cut(overview, self.room()));
-            self.put(out, &format!("{shown}\n"));
-        }
-        let room = self.room();
-        let lines: Vec<&str> = text(params, "plan").unwrap_or_default().lines().collect();
-        // A fenced piece of code is said as it is, dimmed; the rest is Markdown.
-        let mut fenced = false;
-        for line in lines.iter().take(MOST_PLAN) {
-            let shown = if line.trim_start().starts_with("```") {
-                fenced = !fenced;
-                self.look.dim(&cut(line, room))
-            } else if fenced {
-                self.look.dim(&cut(line, room))
-            } else {
-                self.look.markdown(&cut(line, room))
-            };
-            self.put(out, &format!("  {shown}\n"));
-        }
-        if lines.len() > MOST_PLAN {
-            let more = self.look.dim(&format!("  \u{2026} {} more lines", lines.len() - MOST_PLAN));
-            self.put(out, &format!("{more}\n"));
-        }
-        let steps = steps_of(params);
-        if !steps.is_empty() {
-            self.show(Draw::Plan(steps), out);
-        }
-        if self.chat.on
-            && let Some(phases) = dialect::phases_of(params)
-        {
-            self.tell_todos(phases, out);
-        }
-        if !self.opts.interactive {
-            let nobody = json!({"outcome": {"outcome": "rejected", "reason": "nobody is there to accept it"}});
-            out.push(Out::Agent(reply(&id, nobody)));
-            return;
-        }
-        let ask = standing_in(text(params, "toolCallId").unwrap_or_default(), &name);
-        let choice = Choice::new(
-            format!("Accept \u{201c}{}\u{201d}?", cut(&name, self.room().saturating_sub(12))),
-            vec!["Accept the plan".to_string(), "Not this plan".to_string()],
-        );
-        let chat_id = self.next_ask();
-        self.asks.push_back(Pending { id, ask, choice, what: What::Plan, chat_id, window: None });
-        self.queued(out);
-    }
-
-    /// `cursor/update_todos`: what it means to do, as it is now.
-    pub(super) fn todos(&mut self, params: &Value, out: &mut Vec<Out>) {
-        if self.chat.on
-            && let Some(phases) = dialect::phases_of(params)
-        {
-            let phases = if params.get("merge").and_then(Value::as_bool) == Some(true) {
-                let current: &[plan::Phase] = match &self.chat.todos {
-                    Some(chat::Event::Todos { phases }) => phases,
-                    _ => &[],
-                };
-                merge_todo_phases(current, phases)
-            } else {
-                phases
-            };
-            let steps: Vec<Step> = phases
-                .iter()
-                .flat_map(|p| &p.tasks)
-                .take(MOST_STEPS)
-                .map(|t| Step {
-                    what: cut(&t.content, MOST_STEP),
-                    status: match t.status {
-                        plan::TodoStatus::Completed => StepStatus::Done,
-                        plan::TodoStatus::Abandoned => StepStatus::Done,
-                        plan::TodoStatus::InProgress => StepStatus::Doing,
-                        plan::TodoStatus::Pending | plan::TodoStatus::Blocked => StepStatus::Pending,
-                    },
-                })
-                .collect();
-            if !steps.is_empty() {
-                self.show(Draw::Plan(steps), out);
-            }
-            self.tell_todos(phases, out);
-            return;
-        }
-        let steps = steps_of(params);
-        if !steps.is_empty() {
-            self.show(Draw::Plan(steps), out);
-        }
-    }
-
-    /// `cursor/task`: a helper of the agent did something.
-    pub(super) fn helper(&mut self, params: &Value, out: &mut Vec<Out>) {
-        let what = text(params, "description").unwrap_or("a task");
-        let kind = match params.get("subagentType") {
-            Some(Value::String(kind)) => kind.replace('_', " "),
-            Some(other) => text(other, "custom").unwrap_or("helper").to_string(),
-            None => "helper".to_string(),
-        };
-        let mut shown = format!("{} {}", self.look.cyan("\u{25b8}"), cut(&format!("{kind}: {what}"), self.room()));
-        let took = params.get("durationMs").and_then(Value::as_u64);
-        let call = text(params, "toolCallId").unwrap_or(what).to_string();
-        self.window(out, chat::Event::ToolEnded { id: call, title: format!("{kind}: {what}"), ok: true, details: Vec::new(), stopped: false });
-        if let Some(took) = took {
-            shown.push_str(&self.look.dim(&format!("  {}", took_words(Duration::from_millis(took)))));
-        }
-        self.line(out, Block::Tool, &shown);
-        let note = crate::wire::SubagentNote {
-            id: text(params, "toolCallId").unwrap_or(what).to_string(),
-            name: Some(kind),
-            task: Some(what.to_string()),
-            activity: None,
-            done: took.is_some(),
-        };
-        self.tell(Told { subagent: Some(note), ..Told::default() }, out);
-    }
-
-    /// `cursor/generate_image`: a picture was made.
-    pub(super) fn image(&mut self, params: &Value, out: &mut Vec<Out>) {
-        let what = text(params, "description").unwrap_or("a picture");
-        let mut shown = format!("{} {}", self.look.cyan("\u{25b8}"), cut(&format!("picture: {what}"), self.room()));
-        let mut details = Vec::new();
-        if let Some(path) = text(params, "filePath") {
-            shown.push_str(&self.look.dim(&format!("  {path}")));
-            details.push(Detail::File(path.to_string()));
-        }
-        let call = text(params, "toolCallId").unwrap_or(what).to_string();
-        self.window(out, chat::Event::ToolEnded { id: call, title: format!("picture: {what}"), ok: true, details, stopped: false });
-        self.line(out, Block::Tool, &shown);
-    }
-
     /// What a window is told of an ask that waits for the user: what it asks, what it offers, what each offer of a permission does, which
     /// of how many questions of a set it is, and how many more asks wait behind it.
     fn ask_event(&self, pending: &Pending) -> chat::Event {
@@ -509,7 +493,7 @@ impl Engine {
 
     /// An ask was put in the queue: drawn when it is the only one, and else the one that is drawn is told that one more waits behind it
     /// (a window says `N pending` once; asks that come at once, from tools that run side by side, are all counted).
-    fn queued(&mut self, out: &mut Vec<Out>) {
+    pub(crate) fn queued(&mut self, out: &mut Vec<Out>) {
         if self.asks.len() == 1 {
             return self.draw_ask(out);
         }
@@ -977,34 +961,4 @@ impl Engine {
             }
         }
     }
-}
-
-/// Merges `cursor/update_todos` with `merge: true` into existing phases by matching task content.
-fn merge_todo_phases(current: &[plan::Phase], incoming: Vec<plan::Phase>) -> Vec<plan::Phase> {
-    if current.is_empty() {
-        return incoming;
-    }
-    let mut base: Vec<plan::Phase> = current.to_vec();
-    for phase in incoming {
-        let target_idx = base
-            .iter()
-            .position(|p| p.name == phase.name)
-            .unwrap_or(0);
-        if base.is_empty() {
-            base.push(phase);
-            continue;
-        }
-        let target = &mut base[target_idx];
-        for task in phase.tasks {
-            if let Some(existing) = target.tasks.iter_mut().find(|t| t.content == task.content) {
-                existing.status = task.status;
-                if !task.notes.is_empty() {
-                    existing.notes = task.notes;
-                }
-            } else {
-                target.tasks.push(task);
-            }
-        }
-    }
-    base
 }

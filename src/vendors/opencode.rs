@@ -1,14 +1,26 @@
 //! Vendor specification for OpenCode.
 
-use super::{McpConfigShape, VendorHooks, VendorId, VendorSpec};
+use super::{McpConfigShape, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use crate::acp::plan;
 use crate::hooks::{Verdict, warp};
 use crate::install::Hooked;
 use crate::plugins::{self, Which};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
+fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key)?.as_str()
+}
+
+fn some(words: Option<&str>) -> Option<&str> {
+    words.filter(|words| !words.trim().is_empty())
+}
+
 pub struct OpenCodeHooks;
 pub static HOOKS: OpenCodeHooks = OpenCodeHooks;
+
+pub struct OpenCodeQuirks;
+pub static QUIRKS: OpenCodeQuirks = OpenCodeQuirks;
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::OpenCode,
@@ -46,7 +58,55 @@ pub const SPEC: VendorSpec = VendorSpec {
     prompt_folders: &[("command", false), ("commands", false)],
     hooks: Some(&HOOKS),
     sessions: None,
+    acp_quirks: &QUIRKS,
 };
+
+impl VendorAcpQuirks for OpenCodeQuirks {
+    fn extract_task_subagent(&self, update: &Value, raw: Option<&Value>) -> Option<Vec<plan::Subagent>> {
+        subagent_from_task(update, raw)
+    }
+}
+
+/// OpenCode `task` tool calls carry a single subagent in `rawInput` (`subagent_type`, `description`, `prompt`)
+/// and `rawOutput.metadata.sessionId`.
+pub(crate) fn subagent_from_task(update: &Value, raw: Option<&Value>) -> Option<Vec<plan::Subagent>> {
+    let session_id = raw
+        .and_then(|r| r.get("metadata"))
+        .and_then(|m| some(text(m, "sessionId")))?;
+    let input = update.get("rawInput");
+    let agent = input
+        .and_then(|inp| some(text(inp, "subagent_type")).or_else(|| some(text(inp, "subagentType"))))
+        .unwrap_or("subagent")
+        .to_string();
+    let description = input
+        .and_then(|inp| some(text(inp, "description")))
+        .or_else(|| some(text(update, "title")))
+        .unwrap_or(agent.as_str())
+        .to_string();
+    let task = input
+        .and_then(|inp| some(text(inp, "prompt")))
+        .unwrap_or(description.as_str())
+        .to_string();
+    let status = match text(update, "status") {
+        Some("completed") => plan::AgentStatus::Completed,
+        Some("in_progress" | "pending") => plan::AgentStatus::Running,
+        _ => plan::AgentStatus::Completed,
+    };
+    Some(vec![plan::Subagent {
+        id: session_id.to_string(),
+        index: 0,
+        agent,
+        source: "opencode".to_string(),
+        description,
+        status,
+        task,
+        assignment: String::new(),
+        session_file: Some(session_id.to_string()),
+        parent_call: some(text(update, "toolCallId")).map(str::to_string),
+        detached: false,
+        glance: None,
+    }])
+}
 
 impl VendorHooks for OpenCodeHooks {
     fn parse_hook_stdin(&self, report: &Value) -> Verdict {
@@ -87,5 +147,38 @@ impl VendorHooks for OpenCodeHooks {
             }
             _ => plugins::command(verb, Which::OpenCode, dry),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn opencode_task_tool_call_extracts_subagent() {
+        let update = json!({
+            "toolCallId": "call-42",
+            "status": "in_progress",
+            "rawInput": {
+                "subagent_type": "explore",
+                "description": "Find ACP quirks",
+                "prompt": "Inspect src/vendors"
+            },
+            "rawOutput": {
+                "metadata": {
+                    "sessionId": "ses_abc123"
+                }
+            }
+        });
+        let agents = QUIRKS.extract_task_subagent(&update, update.get("rawOutput")).unwrap();
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0].id, "ses_abc123");
+        assert_eq!(agents[0].agent, "explore");
+        assert_eq!(agents[0].source, "opencode");
+        assert_eq!(agents[0].description, "Find ACP quirks");
+        assert_eq!(agents[0].task, "Inspect src/vendors");
+        assert_eq!(agents[0].status, plan::AgentStatus::Running);
+        assert_eq!(agents[0].parent_call.as_deref(), Some("call-42"));
     }
 }

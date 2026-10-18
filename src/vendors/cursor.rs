@@ -1,6 +1,6 @@
 //! Vendor specification for Cursor Agent.
 
-use super::{McpConfigShape, VendorHooks, VendorId, VendorSpec};
+use super::{McpConfigShape, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, first_text, other_step, pretty_json, run_for, step, text};
 use crate::install::{Hooked, is_ours, json_command, parse_json, pretty, read_for_status, shown, status_json};
 use crate::procinfo;
@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 
 pub struct CursorHooks;
 pub static HOOKS: CursorHooks = CursorHooks;
+
+pub struct CursorQuirks;
+pub static QUIRKS: CursorQuirks = CursorQuirks;
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Cursor,
@@ -47,6 +50,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     prompt_folders: &[("commands", false)],
     hooks: Some(&HOOKS),
     sessions: None,
+    acp_quirks: &QUIRKS,
 };
 
 impl VendorHooks for CursorHooks {
@@ -299,6 +303,307 @@ pub(crate) fn cursor_command_at(path: &Path, verb: &str, dry: bool) -> (Vec<Stri
     )
 }
 
+// ---- Cursor ACP quirks (`cursor/ask_question`, `cursor/create_plan`, `cursor/update_todos`, `cursor/task`, `cursor/generate_image`)
+
+use super::VendorRpcAction;
+use crate::acp::{Detail, Step, StepStatus, plan};
+use crate::chat;
+
+const MOST_STEPS: usize = 1000;
+const MOST_STEP: usize = 2000;
+
+fn json_text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key)?.as_str()
+}
+
+fn cut(line: &str, most: usize) -> String {
+    let line = line.trim_end();
+    if line.chars().count() <= most {
+        return line.to_string();
+    }
+    let end = line
+        .char_indices()
+        .nth(most.saturating_sub(1))
+        .map_or(line.len(), |(at, _)| at);
+    format!("{}\u{2026}", &line[..end])
+}
+
+impl VendorAcpQuirks for CursorQuirks {
+    fn handle_custom_rpc(
+        &self,
+        method: &str,
+        id: Option<&Value>,
+        params: &Value,
+    ) -> Option<VendorRpcAction> {
+        let is_request = id.is_some();
+        match method {
+            "cursor/ask_question" if is_request => {
+                let queries = queries_of(params);
+                let call = json_text(params, "toolCallId").unwrap_or_default().to_string();
+                Some(VendorRpcAction::AskQuestions {
+                    call,
+                    queries,
+                    empty_reply: json!({"outcome": {"outcome": "skipped", "reason": "there was nothing to choose from"}}),
+                    nobody_reply: json!({"outcome": {"outcome": "skipped", "reason": "nobody is there to ask"}}),
+                })
+            }
+            "cursor/create_plan" if is_request => {
+                let name = json_text(params, "name").unwrap_or("The plan").to_string();
+                let overview = json_text(params, "overview")
+                    .filter(|overview| !overview.trim().is_empty())
+                    .map(str::to_string);
+                let plan_text = json_text(params, "plan").unwrap_or_default().to_string();
+                let mut chat_body = format!("**Plan: {name}**");
+                for part in [json_text(params, "overview"), json_text(params, "plan")].into_iter().flatten() {
+                    if !part.trim().is_empty() {
+                        chat_body.push_str("\n\n");
+                        chat_body.push_str(part.trim_end());
+                    }
+                }
+                let steps = steps_of(params);
+                let call = json_text(params, "toolCallId").unwrap_or_default().to_string();
+                let offers = vec!["Accept the plan".to_string(), "Not this plan".to_string()];
+                let nobody_reply = json!({"outcome": {"outcome": "rejected", "reason": "nobody is there to accept it"}});
+                Some(VendorRpcAction::CreatePlan {
+                    call,
+                    name,
+                    overview,
+                    plan_text,
+                    chat_body,
+                    steps,
+                    offers,
+                    nobody_reply,
+                })
+            }
+            "cursor/update_todos" => {
+                let merge = params.get("merge").and_then(Value::as_bool) == Some(true);
+                let steps = steps_of(params);
+                let reply = is_request.then(|| {
+                    let todos = params.get("todos").cloned().unwrap_or_else(|| json!([]));
+                    json!({"outcome": {"outcome": "accepted", "todos": todos}})
+                });
+                Some(VendorRpcAction::UpdateTodos { merge, steps, reply })
+            }
+            "cursor/task" => {
+                let what = json_text(params, "description").unwrap_or("a task");
+                let kind = match params.get("subagentType") {
+                    Some(Value::String(kind)) => kind.replace('_', " "),
+                    Some(other) => json_text(other, "custom").unwrap_or("helper").to_string(),
+                    None => "helper".to_string(),
+                };
+                let title = format!("{kind}: {what}");
+                let took_ms = params.get("durationMs").and_then(Value::as_u64);
+                let call = json_text(params, "toolCallId").unwrap_or(what).to_string();
+                let subagent = crate::wire::SubagentNote {
+                    id: call.clone(),
+                    name: Some(kind),
+                    task: Some(what.to_string()),
+                    activity: None,
+                    done: took_ms.is_some(),
+                };
+                let reply = is_request.then(|| json!({"outcome": {"outcome": "completed"}}));
+                Some(VendorRpcAction::HelperTask { call, title, took_ms, subagent, reply })
+            }
+            "cursor/generate_image" => {
+                let what = json_text(params, "description").unwrap_or("a picture");
+                let title = format!("picture: {what}");
+                let file_path = json_text(params, "filePath").map(str::to_string);
+                let mut details = Vec::new();
+                if let Some(path) = &file_path {
+                    details.push(Detail::File(path.clone()));
+                }
+                let call = json_text(params, "toolCallId").unwrap_or(what).to_string();
+                let reply = is_request
+                    .then(|| json!({"outcome": {"outcome": "rejected", "reason": "this client makes no pictures"}}));
+                Some(VendorRpcAction::GenerateImage { call, title, file_path, details, reply })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// One of the questions that Cursor's agent asks: what it asks, and the
+/// answers that it gives to choose from (their ids, and their words).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Query {
+    pub(crate) id: String,
+    pub(crate) prompt: String,
+    pub(crate) options: Vec<(String, String)>,
+    pub(crate) multi: bool,
+    pub(crate) title: Option<String>,
+}
+
+/// What the person gave to one question of a set: the rows they chose, in the order they gave them, and the words of their own that went
+/// with them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Kept {
+    pub(crate) chosen: Vec<usize>,
+    pub(crate) text: Option<String>,
+}
+
+impl Query {
+    /// What came of rows and words that were given to this question: the rows it has, each once, and the words trimmed. Nothing when
+    /// there is neither, which is no answer.
+    pub(crate) fn given(&self, chosen: &[usize], text: Option<&str>) -> Option<Kept> {
+        let mut rows: Vec<usize> = Vec::new();
+        for &row in chosen {
+            if row < self.options.len() && !rows.contains(&row) {
+                rows.push(row);
+            }
+        }
+        let text = text.map(str::trim).filter(|words| !words.is_empty()).map(str::to_string);
+        (!rows.is_empty() || text.is_some()).then_some(Kept { chosen: rows, text })
+    }
+
+    /// What the agent is told of it: the ids of the rows, and the words of the person's own as `freeformText`.
+    pub(crate) fn answer(&self, kept: &Kept) -> Value {
+        let ids: Vec<&String> = kept.chosen.iter().map(|&row| &self.options[row].0).collect();
+        let mut entry = json!({"questionId": self.id, "selectedOptionIds": ids});
+        if let Some(words) = &kept.text {
+            entry["freeformText"] = json!(words);
+        }
+        entry
+    }
+
+    /// What is said of it, to the window and on the screen: the words of the rows, then the words of the person's own.
+    pub(crate) fn said(&self, kept: &Kept) -> String {
+        let mut parts: Vec<&str> = kept.chosen.iter().map(|&row| self.options[row].1.as_str()).collect();
+        parts.extend(kept.text.as_deref());
+        parts.join(", ")
+    }
+}
+
+/// Builds the window offer labels and [`chat::Shape`] for question `at` of a `cursor/ask_question` set.
+pub(crate) fn question_window_shape(
+    queries: &[Query],
+    at: usize,
+    kept: &[Option<Kept>],
+    head: Option<String>,
+    pictures: Vec<chat::AskPicture>,
+) -> (Vec<String>, chat::Shape) {
+    let query = &queries[at];
+    let offers: Vec<String> = query.options.iter().map(|(_, words)| words.clone()).collect();
+    let paged = queries.len() > 1;
+    let given = kept.get(at).cloned().flatten().unwrap_or_default();
+    let shape = chat::Shape {
+        head,
+        multi: query.multi,
+        step: paged.then_some((at, queries.len())),
+        // Every question has the row for words of the user's own, as Cursor's has: what is written goes as `freeformText`
+        // (`settle_questions_pick`).
+        free: Some("Other".to_string()),
+        pictures,
+        // What was given to a question is kept for it: a pick may carry words, and a set of more than one pages (a question that is
+        // asked alone has no `step`, and so no pager).
+        kept: true,
+        picked: given.chosen,
+        typed: given.text,
+        ..chat::Shape::default()
+    };
+    (offers, shape)
+}
+
+/// The questions that a `cursor/ask_question` asks. One that has nothing to
+/// choose from is no question.
+pub(crate) fn queries_of(params: &Value) -> Vec<Query> {
+    let Some(list) = params.get("questions").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let title = json_text(params, "title").map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
+    list.iter()
+        .filter_map(|question| {
+            let options: Vec<(String, String)> = question
+                .get("options")?
+                .as_array()?
+                .iter()
+                .filter_map(|option| {
+                    let id = json_text(option, "id")?;
+                    Some((id.to_string(), json_text(option, "label").unwrap_or(id).to_string()))
+                })
+                .collect();
+            let multi = question.get("allowMultiple").and_then(Value::as_bool).unwrap_or(false);
+            (!options.is_empty()).then(|| Query {
+                id: json_text(question, "id").unwrap_or_default().to_string(),
+                prompt: json_text(question, "prompt").unwrap_or("?").to_string(),
+                options,
+                multi,
+                title: title.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The steps that Cursor's todos are: what is cancelled is done with.
+pub(crate) fn steps_of(params: &Value) -> Vec<Step> {
+    params
+        .get("todos")
+        .and_then(Value::as_array)
+        .map(|todos| {
+            todos
+                .iter()
+                .take(MOST_STEPS)
+                .filter_map(|todo| {
+                    let what = cut(json_text(todo, "content")?, MOST_STEP);
+                    Some(match json_text(todo, "status") {
+                        Some("completed") => Step { what, status: StepStatus::Done },
+                        Some("cancelled") => Step { what: format!("{what} (cancelled)"), status: StepStatus::Done },
+                        Some("in_progress") => Step { what, status: StepStatus::Doing },
+                        _ => Step { what, status: StepStatus::Pending },
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Converts structured todo phases into [`Step`] items for the transcript plan.
+pub(crate) fn steps_from_phases(phases: &[plan::Phase]) -> Vec<Step> {
+    phases
+        .iter()
+        .flat_map(|p| &p.tasks)
+        .take(MOST_STEPS)
+        .map(|t| Step {
+            what: cut(&t.content, MOST_STEP),
+            status: match t.status {
+                plan::TodoStatus::Completed => StepStatus::Done,
+                plan::TodoStatus::Abandoned => StepStatus::Done,
+                plan::TodoStatus::InProgress => StepStatus::Doing,
+                plan::TodoStatus::Pending | plan::TodoStatus::Blocked => StepStatus::Pending,
+            },
+        })
+        .collect()
+}
+
+/// Merges `cursor/update_todos` with `merge: true` into existing phases by matching task content.
+pub(crate) fn merge_todo_phases(current: &[plan::Phase], incoming: Vec<plan::Phase>) -> Vec<plan::Phase> {
+    if current.is_empty() {
+        return incoming;
+    }
+    let mut base: Vec<plan::Phase> = current.to_vec();
+    for phase in incoming {
+        let target_idx = base
+            .iter()
+            .position(|p| p.name == phase.name)
+            .unwrap_or(0);
+        if base.is_empty() {
+            base.push(phase);
+            continue;
+        }
+        let target = &mut base[target_idx];
+        for task in phase.tasks {
+            if let Some(existing) = target.tasks.iter_mut().find(|t| t.content == task.content) {
+                existing.status = task.status;
+                if !task.notes.is_empty() {
+                    existing.notes = task.notes;
+                }
+            } else {
+                target.tasks.push(task);
+            }
+        }
+    }
+    base
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,5 +759,42 @@ mod tests {
         assert!(cursor_add(Some(r#"{"hooks": []}"#)).unwrap_err().contains("not an object"));
         assert!(cursor_add(Some(r#"{"hooks": {"stop": {}}}"#)).unwrap_err().contains("not a list"));
         assert!(cursor_add(Some("[1]")).is_err());
+    }
+
+    #[test]
+    fn cursor_acp_queries_steps_and_todo_phase_merging() {
+        let params = json!({
+            "title": "Pick mode",
+            "questions": [
+                {
+                    "id": "q1",
+                    "prompt": "Which approach?",
+                    "allowMultiple": true,
+                    "options": [{"id": "a", "label": "Fast"}, {"id": "b", "label": "Thorough"}]
+                }
+            ]
+        });
+        let queries = queries_of(&params);
+        assert_eq!(queries.len(), 1);
+        assert_eq!(queries[0].id, "q1");
+        assert!(queries[0].multi);
+        assert_eq!(queries[0].title.as_deref(), Some("Pick mode"));
+        let kept = queries[0].given(&[0, 1], Some("custom")).unwrap();
+        assert_eq!(queries[0].said(&kept), "Fast, Thorough, custom");
+        assert_eq!(queries[0].answer(&kept), json!({"questionId": "q1", "selectedOptionIds": ["a", "b"], "freeformText": "custom"}));
+
+        let todos = json!({
+            "todos": [
+                {"content": "Step 1", "status": "completed"},
+                {"content": "Step 2", "status": "in_progress"}
+            ]
+        });
+        assert_eq!(
+            steps_of(&todos),
+            vec![
+                Step { what: "Step 1".into(), status: StepStatus::Done },
+                Step { what: "Step 2".into(), status: StepStatus::Doing },
+            ]
+        );
     }
 }

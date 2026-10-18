@@ -133,6 +133,292 @@ pub struct VendorSpec {
     pub hooks: Option<&'static dyn VendorHooks>,
     /// Local session file storage, listing, digest folding, and handoff parsing for this vendor (`None` when the agent keeps no local session files Cursio reads directly).
     pub sessions: Option<&'static dyn VendorSessionStore>,
+    /// Single-agent ACP wire quirks, custom JSON-RPC methods, settings synthesis, and option-label overrides.
+    pub acp_quirks: &'static dyn VendorAcpQuirks,
+}
+
+/// What the ACP engine must do for a vendor-specific incoming JSON-RPC request or notification.
+#[derive(Debug, Clone, PartialEq)]
+pub enum VendorRpcAction {
+    /// `cursor/ask_question`: questions with options to present sequentially, or skip replies when empty / non-interactive.
+    AskQuestions {
+        call: String,
+        queries: Vec<cursor::Query>,
+        empty_reply: serde_json::Value,
+        nobody_reply: serde_json::Value,
+    },
+    /// `cursor/create_plan`: a plan to display and ask the user whether to accept.
+    CreatePlan {
+        call: String,
+        name: String,
+        overview: Option<String>,
+        plan_text: String,
+        chat_body: String,
+        steps: Vec<crate::acp::Step>,
+        offers: Vec<String>,
+        nobody_reply: serde_json::Value,
+    },
+    /// `cursor/update_todos`: updated todo steps (and whether `merge: true` was set on phases), plus optional JSON-RPC reply.
+    UpdateTodos {
+        merge: bool,
+        steps: Vec<crate::acp::Step>,
+        reply: Option<serde_json::Value>,
+    },
+    /// `cursor/task`: a helper subagent task notification or request.
+    HelperTask {
+        call: String,
+        title: String,
+        took_ms: Option<u64>,
+        subagent: crate::wire::SubagentNote,
+        reply: Option<serde_json::Value>,
+    },
+    /// `cursor/generate_image`: a generated-image notification or request.
+    GenerateImage {
+        call: String,
+        title: String,
+        file_path: Option<String>,
+        details: Vec<crate::acp::Detail>,
+        reply: Option<serde_json::Value>,
+    },
+}
+
+/// Outcome of a vendor-specific slash command or local setting change (`omp`'s `/modelpreset`, `/smol`, `/slow`, `/role`, `omp_preset`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct VendorSlashOutcome {
+    /// New model id to apply to the active session (`session/set_model` or `session/set_config_option`) and `settings`.
+    pub set_model: Option<String>,
+    /// New preset name to record on the `omp_preset` setting in `settings`.
+    pub set_preset: Option<String>,
+    /// Whether `told_settings` should be emitted unconditionally when `settings` is non-empty (`apply_omp_preset`).
+    pub force_tell_settings: bool,
+    /// Status or error note to emit to the terminal and window.
+    pub note: String,
+    /// Whether `note` is an error (`true`) or informational (`false`).
+    pub bad: bool,
+}
+
+/// Single-agent ACP wire quirks, custom JSON-RPC methods, settings synthesis, and option-label overrides.
+pub trait VendorAcpQuirks: Send + Sync {
+    /// Handles a vendor-specific incoming JSON-RPC request (`id.is_some()`) or notification (`id.is_none()`).
+    fn handle_custom_rpc(
+        &self,
+        _method: &str,
+        _id: Option<&serde_json::Value>,
+        _params: &serde_json::Value,
+    ) -> Option<VendorRpcAction> {
+        None
+    }
+
+    /// Recognizes a vendor-specific `session/request_permission` ask shape (`pi-acp`'s `pi-ui-*` select/confirm/input dialogs).
+    fn permission_ask_shape(
+        &self,
+        _call: &str,
+        _offer_names: &[String],
+        _allow_once_count: usize,
+    ) -> Option<(Vec<String>, crate::chat::Shape)> {
+        None
+    }
+
+    /// Recognizes a vendor-specific pre-turn notification (`pi-acp`'s `_meta.piAcp.notify` on `agent_message_chunk`).
+    /// Returns `Some(Some((text, bad)))` for a non-empty note, `Some(None)` to swallow an empty notify chunk, or `None` when not a vendor notify.
+    fn pre_turn_notify(&self, _update: &serde_json::Value) -> Option<Option<(String, bool)>> {
+        None
+    }
+
+    /// Whether an ACP failure indicates that the agent refuses `mcpServers` in `session/new|load|resume` (`pi-acp`).
+    fn should_retry_without_mcp_servers(&self, _err_message: &str, _err_data: Option<&serde_json::Value>) -> bool {
+        false
+    }
+
+    /// Whether an ACP prompt failure indicates that nothing is signed in (`omp`'s internal error `-32603` with `/login` or `No API key found for `).
+    fn is_signed_out_error(&self, _code: i64, _data: Option<&serde_json::Value>) -> bool {
+        false
+    }
+
+    /// Normalizes a vendor-specific shell command output (`omp`'s `$ cmd` echo, `Wall time:` footer, and `Command exited with code N`),
+    /// returning `(kept_content_blocks, exit_code)`.
+    fn normalize_shell_output(
+        &self,
+        _content: &[serde_json::Value],
+        _raw: &serde_json::Value,
+        _input: Option<&serde_json::Value>,
+        _status: &str,
+    ) -> Option<(Vec<serde_json::Value>, Option<i32>)> {
+        None
+    }
+
+    /// Extracts a vendor-specific subagent from a tool update (`opencode`'s `task` tool call with `rawOutput.metadata.sessionId`).
+    fn extract_task_subagent(
+        &self,
+        _update: &serde_json::Value,
+        _raw: Option<&serde_json::Value>,
+    ) -> Option<Vec<crate::acp::plan::Subagent>> {
+        None
+    }
+
+    /// Loads local conversation history from disk when a resumed or forked session replays nothing over the wire (`dsh --profile acp`).
+    fn local_history(&self, _session: &str, _cwd: &Path) -> Option<Vec<serde_json::Value>> {
+        None
+    }
+
+    /// Synthesizes vendor-specific session settings and commands after `learn_settings` (`omp` presets and role commands),
+    /// returning `true` when `commands` was modified.
+    fn learn_vendor_settings(
+        &self,
+        _settings: &mut Vec<crate::chat::Setting>,
+        _commands: &mut Vec<crate::chat::Command>,
+    ) -> bool {
+        false
+    }
+
+    /// Appends vendor-specific slash commands to the agent's advertised command list (`omp` `/modelpreset`, `/smol`, `/slow`, `/role`).
+    fn learn_vendor_commands(&self, _items: &mut Vec<crate::chat::Command>) {}
+
+    /// Intercepts a setting change that is handled locally by the vendor card (`omp_preset`).
+    fn change_vendor_setting(&self, _id: &str, _value: &str) -> Option<VendorSlashOutcome> {
+        None
+    }
+
+    /// Intercepts a vendor-specific slash command typed in the composer (`/modelpreset`, `/smol`, `/slow`, `/role`).
+    fn try_slash_command(&self, _line: &str) -> Option<VendorSlashOutcome> {
+        None
+    }
+
+    /// Returns a JSON-RPC `(method, params)` notice to promote a queued message immediately during an active turn (`omp/promote_queued_message`).
+    fn promote_queued_notice(&self, _omp_rpc: bool, _text: &str) -> Option<(&'static str, serde_json::Value)> {
+        None
+    }
+
+    /// Returns a JSON-RPC `(method, params)` notice when a user message is queued behind an active turn (`omp/follow_up`).
+    fn follow_up_notice(&self, _omp_rpc: bool, _text: &str) -> Option<(&'static str, serde_json::Value)> {
+        None
+    }
+
+    /// Plain-language replacement for an internal mode description (`omp`'s `"Standard ACP headless mode"`).
+    fn default_mode_note(&self, _raw_note: &str) -> Option<&'static str> {
+        None
+    }
+
+    /// Explanatory note for the effort/thinking menu (`omp`'s 2-level non-reasoning model note).
+    fn effort_levels_note(&self, _levels_len: usize) -> Option<&'static str> {
+        None
+    }
+
+    /// Whether a legacy `modes` list merely repeats the values of the agent's own `thought_level` option (`pi-acp`).
+    fn modes_repeat_thinking(&self, _modes: &[crate::chat::Choose], _thinking: Option<&crate::chat::Setting>) -> bool {
+        false
+    }
+}
+
+pub struct NoQuirks;
+pub static NO_QUIRKS: NoQuirks = NoQuirks;
+impl VendorAcpQuirks for NoQuirks {}
+
+impl std::fmt::Debug for &'static dyn VendorAcpQuirks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("VendorAcpQuirks")
+    }
+}
+
+impl PartialEq for &'static dyn VendorAcpQuirks {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(*self, *other)
+    }
+}
+
+impl Eq for &'static dyn VendorAcpQuirks {}
+
+/// Resolves the [`VendorSpec`] of an ACP engine session from its `omp_rpc` flag, `who` string, or `command` argv.
+pub(crate) fn acp_vendor(command: &[String], who: &str, omp_rpc: bool) -> Option<&'static VendorSpec> {
+    if omp_rpc {
+        return Some(VendorId::Omp.spec());
+    }
+    let who_trimmed = who.trim();
+    if !who_trimmed.is_empty() {
+        let lower = who_trimmed.to_ascii_lowercase();
+        let first_word = lower.split_whitespace().next().unwrap_or(&lower);
+        if let Some(id) = by_key(&lower).or_else(|| by_key(first_word)).or_else(|| by_binary(first_word)) {
+            return Some(id.spec());
+        }
+    }
+    for word in command {
+        let base = word.rsplit('/').next().unwrap_or(word.as_str());
+        if let Some(id) = by_binary(base) {
+            return Some(id.spec());
+        }
+    }
+    None
+}
+
+pub(crate) fn handle_custom_rpc(
+    vendor: Option<&'static VendorSpec>,
+    method: &str,
+    id: Option<&serde_json::Value>,
+    params: &serde_json::Value,
+) -> Option<VendorRpcAction> {
+    if let Some(v) = vendor
+        && let Some(action) = v.acp_quirks.handle_custom_rpc(method, id, params)
+    {
+        return Some(action);
+    }
+    all().iter().find_map(|&vid| vid.spec().acp_quirks.handle_custom_rpc(method, id, params))
+}
+
+pub(crate) fn permission_ask_shape(
+    call: &str,
+    offer_names: &[String],
+    allow_once_count: usize,
+) -> Option<(Vec<String>, crate::chat::Shape)> {
+    all().iter().find_map(|&id| id.spec().acp_quirks.permission_ask_shape(call, offer_names, allow_once_count))
+}
+
+pub(crate) fn pre_turn_notify(update: &serde_json::Value) -> Option<Option<(String, bool)>> {
+    all().iter().find_map(|&id| id.spec().acp_quirks.pre_turn_notify(update))
+}
+
+pub(crate) fn should_retry_without_mcp_servers(err_message: &str, err_data: Option<&serde_json::Value>) -> bool {
+    all().iter().any(|&id| id.spec().acp_quirks.should_retry_without_mcp_servers(err_message, err_data))
+}
+
+pub(crate) fn is_signed_out_error(code: i64, data: Option<&serde_json::Value>) -> bool {
+    all().iter().any(|&id| id.spec().acp_quirks.is_signed_out_error(code, data))
+}
+
+pub(crate) fn normalize_shell_output(
+    content: &[serde_json::Value],
+    raw: &serde_json::Value,
+    input: Option<&serde_json::Value>,
+    status: &str,
+) -> Option<(Vec<serde_json::Value>, Option<i32>)> {
+    all().iter().find_map(|&id| id.spec().acp_quirks.normalize_shell_output(content, raw, input, status))
+}
+
+pub(crate) fn extract_task_subagent(
+    update: &serde_json::Value,
+    raw: Option<&serde_json::Value>,
+) -> Option<Vec<crate::acp::plan::Subagent>> {
+    all().iter().find_map(|&id| id.spec().acp_quirks.extract_task_subagent(update, raw))
+}
+
+pub(crate) fn local_history(
+    vendor: Option<&'static VendorSpec>,
+    session: &str,
+    cwd: &Path,
+) -> Option<Vec<serde_json::Value>> {
+    if let Some(v) = vendor
+        && let Some(updates) = v.acp_quirks.local_history(session, cwd)
+    {
+        return Some(updates);
+    }
+    all().iter().find_map(|&id| id.spec().acp_quirks.local_history(session, cwd))
+}
+
+pub(crate) fn default_mode_note(raw_note: &str) -> Option<&'static str> {
+    all().iter().find_map(|&id| id.spec().acp_quirks.default_mode_note(raw_note))
+}
+
+pub(crate) fn modes_repeat_thinking(modes: &[crate::chat::Choose], thinking: Option<&crate::chat::Setting>) -> bool {
+    all().iter().any(|&id| id.spec().acp_quirks.modes_repeat_thinking(modes, thinking))
 }
 
 /// Stateful per-file line folder for [`crate::sessions::Digest`].
@@ -914,6 +1200,34 @@ mod tests {
                 assert!(recap.is_none(), "{vendor:?}");
             }
         }
+    }
+
+    #[test]
+    fn acp_quirks_dispatch_identifies_owning_vendors_across_all_nine_specs() {
+        for vendor in VendorId::ALL {
+            let spec = vendor.spec();
+            let has_cursor_rpc = spec
+                .acp_quirks
+                .handle_custom_rpc(
+                    "cursor/ask_question",
+                    Some(&serde_json::json!(1)),
+                    &serde_json::json!({}),
+                )
+                .is_some();
+            assert_eq!(has_cursor_rpc, spec.id == VendorId::Cursor, "{}", spec.key);
+
+            let has_omp_mode_note = spec.acp_quirks.default_mode_note("Standard ACP headless mode").is_some();
+            assert_eq!(has_omp_mode_note, spec.id == VendorId::Omp, "{}", spec.key);
+
+            let has_pi_retry = spec
+                .acp_quirks
+                .should_retry_without_mcp_servers("pi-acp does not support mcpServers", None);
+            assert_eq!(has_pi_retry, spec.id == VendorId::Pi, "{}", spec.key);
+        }
+        assert_eq!(acp_vendor(&["omp".into()], "agent", false).map(|s| s.id), Some(VendorId::Omp));
+        assert_eq!(acp_vendor(&["custom".into()], "omp 1.0", false).map(|s| s.id), Some(VendorId::Omp));
+        assert_eq!(acp_vendor(&["custom".into()], "agent", true).map(|s| s.id), Some(VendorId::Omp));
+        assert_eq!(acp_vendor(&["cursor-agent".into(), "acp".into()], "agent", false).map(|s| s.id), Some(VendorId::Cursor));
     }
 
     #[cfg(feature = "gui")]
