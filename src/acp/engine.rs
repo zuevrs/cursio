@@ -306,8 +306,9 @@ enum What {
     /// A permission: the answer is one of the agent's offers.
     Permission,
     /// Questions of Cursor's (`cursor/ask_question`), put one after the
-    /// other: the one that is asked, and what was answered to those before.
-    Questions { queries: Vec<Query>, at: usize, answers: Vec<Value> },
+    /// other: the one that is asked, and what was given to each (nothing yet, or what the person gave when they were at it): kept
+    /// until the last is given, so that they can go back to one and change it (`Input::Step`).
+    Questions { queries: Vec<Query>, at: usize, kept: Vec<Option<Kept>> },
     /// A plan of Cursor's (`cursor/create_plan`) to be accepted or not.
     Plan,
     /// A form that the agent asks to have filled in (`elicitation/create`), a field after the other: the field that
@@ -361,6 +362,46 @@ pub(super) struct Query {
     pub(super) options: Vec<(String, String)>,
     pub(super) multi: bool,
     pub(super) title: Option<String>,
+}
+
+/// What the person gave to one question of a set: the rows they chose, in the order they gave them, and the words of their own that went
+/// with them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Kept {
+    pub(super) chosen: Vec<usize>,
+    pub(super) text: Option<String>,
+}
+
+impl Query {
+    /// What came of rows and words that were given to this question: the rows it has, each once, and the words trimmed. Nothing when
+    /// there is neither, which is no answer.
+    pub(super) fn given(&self, chosen: &[usize], text: Option<&str>) -> Option<Kept> {
+        let mut rows: Vec<usize> = Vec::new();
+        for &row in chosen {
+            if row < self.options.len() && !rows.contains(&row) {
+                rows.push(row);
+            }
+        }
+        let text = text.map(str::trim).filter(|words| !words.is_empty()).map(str::to_string);
+        (!rows.is_empty() || text.is_some()).then_some(Kept { chosen: rows, text })
+    }
+
+    /// What the agent is told of it: the ids of the rows, and the words of the person's own as `freeformText`.
+    pub(super) fn answer(&self, kept: &Kept) -> Value {
+        let ids: Vec<&String> = kept.chosen.iter().map(|&row| &self.options[row].0).collect();
+        let mut entry = json!({"questionId": self.id, "selectedOptionIds": ids});
+        if let Some(words) = &kept.text {
+            entry["freeformText"] = json!(words);
+        }
+        entry
+    }
+
+    /// What is said of it, to the window and on the screen: the words of the rows, then the words of the person's own.
+    pub(super) fn said(&self, kept: &Kept) -> String {
+        let mut parts: Vec<&str> = kept.chosen.iter().map(|&row| self.options[row].1.as_str()).collect();
+        parts.extend(kept.text.as_deref());
+        parts.join(", ")
+    }
 }
 
 /// The questions that a `cursor/ask_question` asks. One that has nothing to
@@ -1208,6 +1249,7 @@ impl Engine {
                 }
             }
             chat::Input::SendNow { at, text } => self.send_now(at, &text, out),
+            chat::Input::Step { ask, to, chosen, text } => self.step_questions(ask, to, &chosen, text.as_deref(), out),
         }
     }
 

@@ -95,18 +95,22 @@ impl Engine {
             return;
         }
         let call = text(params, "toolCallId").unwrap_or_default();
-        let pending = self.question_pending(id, call, queries, 0, Vec::new());
+        // One number stands for the whole set, from the first question to the last: the person may go back in it until it is answered.
+        let (chat_id, kept) = (self.next_ask(), vec![None; queries.len()]);
+        let pending = self.question_pending(id, call, queries, 0, kept, chat_id);
         self.asks.push_back(pending);
         self.queued(out);
     }
 
+    /// The ask of question `at` of a set, with what was given to the questions of it so far (`kept`, one place for each).
     fn question_pending(
         &mut self,
         id: Value,
         call: &str,
         queries: Vec<Query>,
         at: usize,
-        answers: Vec<Value>,
+        kept: Vec<Option<Kept>>,
+        chat_id: u64,
     ) -> Pending {
         let query = &queries[at];
         let (prompt, mut pictures) = transcript::extract_pictures(&query.prompt, &self.opts.cwd);
@@ -126,22 +130,28 @@ impl Engine {
         let ask = standing_in(call, &prompt);
         let offers: Vec<String> = query.options.iter().map(|(_, words)| words.clone()).collect();
         let choice = Choice::new(prompt, offers.clone());
+        let paged = queries.len() > 1;
+        let given = kept.get(at).cloned().flatten().unwrap_or_default();
         let shape = chat::Shape {
             head,
             multi: query.multi,
-            step: (queries.len() > 1).then_some((at, queries.len())),
+            step: paged.then_some((at, queries.len())),
             // Every question has the row for words of the user's own, as Cursor's has: what is written goes as `freeformText`
             // (`settle_questions_pick`).
             free: Some("Other".to_string()),
             pictures,
+            // What was given to a question is kept for it: a pick may carry words, and a set of more than one pages (a question that is
+            // asked alone has no `step`, and so no pager).
+            kept: true,
+            picked: given.chosen,
+            typed: given.text,
             ..chat::Shape::default()
         };
-        let chat_id = self.next_ask();
         Pending {
             id,
             ask,
             choice,
-            what: What::Questions { queries, at, answers },
+            what: What::Questions { queries, at, kept },
             chat_id,
             window: Some((offers, shape)),
         }
@@ -591,6 +601,11 @@ impl Engine {
         if matches!(pending.what, What::Link { .. }) {
             return self.settle_link(pending, picked, out);
         }
+        // A choice among the rows of a question is kept, and the next of the set is asked, or all of them are sent: as a pick from a window.
+        if let (What::Questions { .. }, Picked::Option(chosen)) = (&pending.what, &picked) {
+            let chosen = *chosen;
+            return self.settle_questions_pick(pending, &[chosen], None, out);
+        }
         let erase = pending.choice.erase();
         self.put(out, &erase);
         self.page.fresh = true;
@@ -602,9 +617,6 @@ impl Engine {
                 matches!(ask.offers[*at].way, Way::AllowOnce | Way::AllowAlways),
             ),
             (What::Permission, Picked::Dismissed) => (Some(ask.rejecting().map_or_else(|| chat::SKIPPED.to_string(), |at| ask.offers[at].name.clone())), false),
-            (What::Questions { queries, at, .. }, Picked::Option(chosen)) => {
-                (Some(queries[*at].options[*chosen].1.clone()), true)
-            }
             (What::Questions { .. }, Picked::Dismissed) => (Some(chat::SKIPPED.to_string()), false),
             (What::Plan, Picked::Option(0)) => (Some("Plan accepted".to_string()), true),
             (What::Plan, Picked::Option(_)) => (Some("Plan not accepted".to_string()), false),
@@ -629,31 +641,11 @@ impl Engine {
                     None => (cancelled(), format!("  {}", self.look.dim("\u{b7} not answered"))),
                 },
             },
-            What::Questions { queries, at, mut answers } => match picked {
-                Picked::Option(chosen) => {
-                    let query = &queries[at];
-                    let (option, words) = &query.options[chosen];
-                    answers.push(json!({"questionId": query.id, "selectedOptionIds": [option]}));
-                    let shown = format!(
-                        "  {} {}",
-                        self.look.green("\u{2713}"),
-                        self.look.dim(&format!("{}: {}", cut(&query.prompt, self.room() / 2), words))
-                    );
-                    if at + 1 < queries.len() {
-                        // The next is asked, and the agent waits for all of them.
-                        self.line(out, Block::Tool, &shown);
-                        let next_pending = self.question_pending(id, &ask.call, queries, at + 1, answers);
-                        self.asks.push_front(next_pending);
-                        self.draw_ask(out);
-                        return;
-                    }
-                    (json!({"outcome": {"outcome": "answered", "answers": answers}}), shown)
-                }
-                Picked::Dismissed | Picked::Text(_) => (
-                    json!({"outcome": {"outcome": "skipped", "reason": "the user did not answer"}}),
-                    format!("  {}", self.look.dim("\u{b7} not answered")),
-                ),
-            },
+            // What is not a choice (the set is let go of) skips it all; a choice was settled above (`settle_questions_pick`).
+            What::Questions { .. } => (
+                json!({"outcome": {"outcome": "skipped", "reason": "the user did not answer"}}),
+                format!("  {}", self.look.dim("\u{b7} not answered")),
+            ),
             What::Plan => match picked {
                 Picked::Option(0) => (
                     json!({"outcome": {"outcome": "accepted"}}),
@@ -674,69 +666,99 @@ impl Engine {
         self.on_to_the_next_ask(out);
     }
 
-    /// Multi-select or freeform answer to a `cursor/ask_question` question from the chat window.
-    pub(super) fn settle_questions_pick(
-        &mut self,
-        pending: Pending,
-        chosen: &[usize],
-        free_text: Option<&str>,
-        out: &mut Vec<Out>,
-    ) {
+    /// What the person gave to a question of a set (`cursor/ask_question`): rows, and words of their own with them. It is kept, and the
+    /// next question is asked; when it was the last, all of the set is answered once, to the window and to the agent. Nothing given is
+    /// letting the set go.
+    pub(super) fn settle_questions_pick(&mut self, pending: Pending, chosen: &[usize], free_text: Option<&str>, out: &mut Vec<Out>) {
         let erase = pending.choice.erase();
         self.put(out, &erase);
         self.page.fresh = true;
         let Pending { id, ask, choice: _, what, chat_id, window: _ } = pending;
-        let What::Questions { queries, at, mut answers } = what else {
+        let What::Questions { queries, at, mut kept } = what else {
             return;
         };
         let query = &queries[at];
-        let mut seen = Vec::new();
-        let mut selected_ids = Vec::new();
-        let mut labels = Vec::new();
-        for &row in chosen {
-            if row < query.options.len() && !seen.contains(&row) {
-                seen.push(row);
-                let (opt_id, words) = &query.options[row];
-                selected_ids.push(opt_id.clone());
-                labels.push(words.clone());
-            }
+        let Some(given) = query.given(chosen, free_text) else {
+            self.window(out, chat::Event::Answered { id: chat_id, label: None, ok: false });
+            out.push(Out::Agent(reply(&id, json!({"outcome": {"outcome": "skipped", "reason": "the user did not answer"}}))));
+            let shown = format!("  {}", self.look.dim("\u{b7} not answered"));
+            self.line(out, Block::Tool, &shown);
+            self.on_to_the_next_ask(out);
+            return;
+        };
+        let joined = query.said(&given);
+        let shown = format!(
+            "  {} {}",
+            self.look.green("\u{2713}"),
+            self.look.dim(&format!("{}: {}", cut(&query.prompt, self.room() / 2), joined))
+        );
+        kept[at] = Some(given);
+        // The next question is asked, and the agent waits for all of them. At the last, a question that was never given anything (the
+        // person went by it) is asked first.
+        let next = if at + 1 < queries.len() { Some(at + 1) } else { kept.iter().position(Option::is_none) };
+        if let Some(next) = next {
+            self.line(out, Block::Tool, &shown);
+            let next_pending = self.question_pending(id, &ask.call, queries, next, kept, chat_id);
+            self.asks.push_front(next_pending);
+            self.draw_ask(out);
+            return;
         }
-        let trimmed_free = free_text.map(str::trim).filter(|t| !t.is_empty());
-        if let Some(ft) = trimmed_free {
-            labels.push(ft.to_string());
+        // The window is told once for the whole set: what a question was answered with, or all of them, one after the other.
+        let said = if queries.len() > 1 {
+            queries.iter().zip(&kept).filter_map(|(query, given)| given.as_ref().map(|given| query.said(given))).collect::<Vec<_>>().join(" \u{b7} ")
+        } else {
+            joined
+        };
+        self.window(out, chat::Event::Answered { id: chat_id, label: Some(said), ok: true });
+        let answers: Vec<Value> = queries.iter().zip(&kept).filter_map(|(query, given)| given.as_ref().map(|given| query.answer(given))).collect();
+        out.push(Out::Agent(reply(&id, json!({"outcome": {"outcome": "answered", "answers": answers}}))));
+        self.line(out, Block::Tool, &shown);
+        self.on_to_the_next_ask(out);
+    }
+
+    /// The person goes to another question of the set that is asked (`Input::Step`): what they picked and wrote in the one they leave is
+    /// kept as it is now (nothing picked puts back to nothing what was kept), and the set is asked again at `to`, with what was kept of it.
+    /// Nothing goes to the agent. A step to where the set is, to a place it does not have, or for what is not asked now, keeps nothing.
+    pub(super) fn step_questions(&mut self, ask: u64, to: usize, chosen: &[usize], text: Option<&str>, out: &mut Vec<Out>) {
+        let Some(front) = self.asks.front() else {
+            return;
+        };
+        let What::Questions { queries, at, .. } = &front.what else {
+            return;
+        };
+        if front.chat_id != ask || to >= queries.len() {
+            return;
         }
-        if !selected_ids.is_empty() || trimmed_free.is_some() {
-            let joined = labels.join(", ");
-            self.window(out, chat::Event::Answered { id: chat_id, label: Some(joined.clone()), ok: true });
-            let mut entry = json!({"questionId": query.id, "selectedOptionIds": selected_ids});
-            if let Some(ft) = trimmed_free {
-                entry["freeformText"] = json!(ft);
-            }
-            answers.push(entry);
+        if to == *at {
+            let told = self.ask_event(front);
+            self.window(out, told);
+            return;
+        }
+        let Some(pending) = self.asks.pop_front() else {
+            return;
+        };
+        let erase = pending.choice.erase();
+        self.put(out, &erase);
+        self.page.fresh = true;
+        let Pending { id, ask: standing, choice: _, what, chat_id, window: _ } = pending;
+        let What::Questions { queries, at, mut kept } = what else {
+            return;
+        };
+        kept[at] = queries[at].given(chosen, text);
+        // Going on with an answer is answering, and the screen says so as it does for an answer; going back says nothing.
+        if to > at
+            && let Some(given) = &kept[at]
+        {
             let shown = format!(
                 "  {} {}",
                 self.look.green("\u{2713}"),
-                self.look.dim(&format!("{}: {}", cut(&query.prompt, self.room() / 2), joined))
+                self.look.dim(&format!("{}: {}", cut(&queries[at].prompt, self.room() / 2), queries[at].said(given)))
             );
-            if at + 1 < queries.len() {
-                self.line(out, Block::Tool, &shown);
-                let next_pending = self.question_pending(id, &ask.call, queries, at + 1, answers);
-                self.asks.push_front(next_pending);
-                self.draw_ask(out);
-                return;
-            }
-            out.push(Out::Agent(reply(&id, json!({"outcome": {"outcome": "answered", "answers": answers}}))));
-            self.line(out, Block::Tool, &shown);
-        } else {
-            self.window(out, chat::Event::Answered { id: chat_id, label: None, ok: false });
-            out.push(Out::Agent(reply(
-                &id,
-                json!({"outcome": {"outcome": "skipped", "reason": "the user did not answer"}}),
-            )));
-            let shown = format!("  {}", self.look.dim("\u{b7} not answered"));
             self.line(out, Block::Tool, &shown);
         }
-        self.on_to_the_next_ask(out);
+        let pending = self.question_pending(id, &standing.call, queries, to, kept, chat_id);
+        self.asks.push_front(pending);
+        self.draw_ask(out);
     }
 
     /// The user said whether a link is opened. Yes is the only way that it is: the window is told to open it (where there is one), the

@@ -164,6 +164,18 @@ pub struct Shape {
     /// Pictures that go with what is asked: in the question's words, or in the tool call that asks to be allowed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<AskPicture>,
+    /// The program keeps the answer of this question (a question of `cursor/ask_question`, alone or in a set) until the whole is given:
+    /// a pick may carry words of the user's own, and the questions of a set of more than one are paged through, the person going back to
+    /// one to change it (`Input::Step`). One id stands for the whole set. The fields of a form are not kept: each has a value of its own
+    /// that is a row or words, and a new id each.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
+    /// The offers that were chosen of this question when it was answered before and is shown again (a step that was gone back to).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub picked: Vec<usize>,
+    /// The words of the user's own that went with that answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed: Option<String>,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -640,6 +652,10 @@ pub enum Input {
     /// "Send now": the message that waits at this place (or, if the queue has moved, the first that waits with these words) goes
     /// before the others, and the turn that goes on is asked to stop for it. The others stay queued, in their order.
     SendNow { at: usize, text: String },
+    /// The person goes to another question of the set that is asked (`Shape::kept`): what is picked and written in the one they leave is
+    /// kept (what is kept of it before is replaced), and the program tells the question `to` again, with what was kept of it. Nothing
+    /// goes to the agent before the last question is answered.
+    Step { ask: u64, to: usize, chosen: Vec<usize>, text: Option<String> },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -1101,8 +1117,9 @@ impl ChatLog {
             }
             Event::Ask { id, what, title, details, offers, shape } => match self.ask_mut(id) {
                 None => self.add(Item::Ask(Ask { id, what, title, details, offers, shape, answer: None })),
-                // Told again while it waits, it is the same ask that has more or fewer behind it.
-                Some(ask) if ask.answer.is_none() => ask.shape.behind = shape.behind,
+                // Told again while it waits, it is the same ask: it has more or fewer behind it, or (a set of questions that the person
+                // pages through) it is at another question, with the words of that one.
+                Some(ask) if ask.answer.is_none() => *ask = Ask { id, what, title, details, offers, shape, answer: None },
                 Some(_) => {}
             },
             Event::Answered { id, label, ok } => {
@@ -2027,6 +2044,9 @@ mod tests {
                     ways: vec!["allow_once".into(), "reject_once".into()],
                     behind: 2,
                     pictures: vec![],
+                    kept: true,
+                    picked: vec![1],
+                    typed: Some("and more".into()),
                 },
             },
             Event::Over,
@@ -2054,6 +2074,8 @@ mod tests {
             Input::Cancel,
             Input::Resend,
             Input::Note { text: "Handed off to Codex".into() },
+            Input::Step { ask: 3, to: 1, chosen: vec![0, 2], text: Some("and more".into()) },
+            Input::Step { ask: 3, to: 0, chosen: vec![], text: None },
         ] {
             let written = input_command(&input);
             let json = written.strip_prefix("\x1b]7701;").and_then(|rest| rest.strip_suffix('\x07')).unwrap();
@@ -2313,5 +2335,60 @@ mod tests {
                 shape: OldShape { head: Some("UI".into()), notes: vec![] },
             }
         );
+    }
+
+    /// The question `step` of a set of three, as the program tells it: the same ask (`id` 4), with the words of that question and what was
+    /// kept of it.
+    fn of_a_set(step: usize, title: &str, picked: Vec<usize>, typed: Option<&str>) -> Event {
+        Event::Ask {
+            id: 4,
+            what: AskKind::Question,
+            title: title.into(),
+            details: vec![],
+            offers: vec!["Yes".into(), "No".into()],
+            shape: Shape { step: Some((step, 3)), kept: true, picked, typed: typed.map(str::to_string), ..Shape::default() },
+        }
+    }
+
+    #[test]
+    fn a_question_told_again_at_another_step_is_the_same_ask_with_the_words_of_that_step() {
+        let mut log = log(vec![of_a_set(0, "One?", vec![], None), of_a_set(1, "Two?", vec![], None)]);
+        assert_eq!(log.items.len(), 1, "one ask for the whole set");
+        let ask = log.asked().expect("it waits");
+        assert_eq!((ask.title.as_str(), ask.shape.step), ("Two?", Some((1, 3))));
+        // Going back tells the first again, with what was kept of it.
+        log.apply(of_a_set(0, "One?", vec![1], Some("and words")));
+        assert_eq!(log.items.len(), 1);
+        let ask = log.asked().expect("it still waits");
+        assert_eq!((ask.title.as_str(), ask.shape.step, ask.shape.picked.as_slice(), ask.shape.typed.as_deref()), ("One?", Some((0, 3)), &[1][..], Some("and words")));
+        // It is answered once, as a whole, and what is told of it after that changes nothing.
+        log.apply(Event::Answered { id: 4, label: Some("Yes".into()), ok: true });
+        assert!(log.asked().is_none());
+        log.apply(of_a_set(2, "Three?", vec![], None));
+        assert_eq!(log.items.len(), 1);
+        assert!(matches!(&log.items[0], Item::Ask(ask) if ask.title == "One?" && ask.answer.is_some()));
+    }
+
+    #[test]
+    fn what_is_told_again_of_the_same_step_changes_the_ones_behind_it_and_no_more() {
+        let again = |behind: usize| match of_a_set(1, "Two?", vec![], None) {
+            Event::Ask { id, what, title, details, offers, shape } => Event::Ask { id, what, title, details, offers, shape: Shape { behind, ..shape } },
+            other => other,
+        };
+        let log = log(vec![of_a_set(1, "Two?", vec![], None), again(2)]);
+        let ask = log.asked().expect("it waits");
+        assert_eq!((ask.shape.behind, ask.shape.step, ask.shape.kept), (2, Some((1, 3)), true));
+    }
+
+    #[test]
+    fn an_ask_from_before_the_pager_reads_as_it_did_and_says_nothing_of_it() {
+        let old = r#"{"t":"ask","id":7,"what":"question","title":"Which?","offers":["A","B"],"shape":{"step":[1,2],"free":"Other"}}"#;
+        let Event::Ask { shape, .. } = serde_json::from_str::<Event>(old).expect("a frame from before the pager parses") else { panic!("an ask") };
+        assert_eq!((shape.step, shape.kept, shape.picked.is_empty(), shape.typed), (Some((1, 2)), false, true, None));
+        // And a question that does not page says nothing of paging when it is told: an older window reads it as it always did.
+        let told = serde_json::to_string(&Event::Ask { id: 7, what: AskKind::Question, title: "Which?".into(), details: vec![], offers: vec!["A".into()], shape: Shape { step: Some((0, 2)), ..Shape::default() } }).unwrap();
+        assert!(!told.contains("kept") && !told.contains("picked") && !told.contains("typed"), "{told}");
+        let paged = serde_json::to_string(&of_a_set(1, "Two?", vec![0], Some("words"))).unwrap();
+        assert!(paged.contains("\"kept\":true") && paged.contains("\"picked\":[0]") && paged.contains("\"typed\":\"words\""), "{paged}");
     }
 }
