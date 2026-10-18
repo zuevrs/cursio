@@ -53,6 +53,9 @@ const TEXT_ROOM: f32 = 14.0;
 
 // ---- what the Timeline keeps of its last frame -------------------------------------------------------------------------
 
+/// What was drawn of one pill: the pane that it goes to (none where that pane is not in this window) and where its middle lay along the track.
+type Drawn = (Option<PaneId>, f32);
+
 /// What the Timeline remembers of its last frame.
 #[derive(Default)]
 pub(super) struct State {
@@ -60,7 +63,7 @@ pub(super) struct State {
     pub(super) at: Cell<Option<(usize, usize)>>,
     /// For each lane as it was drawn, the pane of each pill (none for a pane that is not in this window) and where its middle lay along the
     /// track: the arrows and Return go by this, and so does a script.
-    drawn: RefCell<Vec<Vec<(Option<PaneId>, f32)>>>,
+    drawn: RefCell<Vec<Vec<Drawn>>>,
     /// How many minutes the last frame's track held.
     window: Cell<u32>,
 }
@@ -444,7 +447,7 @@ impl Workspace {
         let frame = Frame { now: model.now, story, keyed: overview.timeline.at.get() };
 
         // Where each pill lies and which pane it takes the person to, for the keys.
-        let mut drawn: Vec<Vec<(Option<PaneId>, f32)>> = vec![Vec::new(); model.lanes.len()];
+        let mut drawn: Vec<Vec<Drawn>> = vec![Vec::new(); model.lanes.len()];
         let there = |lane: &Lane| story || (lane.key.0 == self.machine && self.panes.contains_key(&lane.key.1));
         for place in &placed {
             let lane = &model.lanes[place.lane];
