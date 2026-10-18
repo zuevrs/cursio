@@ -697,6 +697,11 @@ mod tests {
         // A window with one tab has nowhere to move a pane to: no Move to line.
         let alone = PaneFacts { tabs: Vec::new(), ..terminal_pane(false, seen) };
         assert_eq!(pane_menu_lines(PaneMenuKind::Screen, alone).keys(), [vec!["paste", "select-all", "clear"]]);
+        // An agent's thread with a session has the same five lines on its screen (the session's lines are the head's), and so has the
+        // only pane of a tab, whose Move to line says in its list that the tab closes.
+        let short = [vec!["paste", "select-all", "clear"], vec!["move"]];
+        assert_eq!(pane_menu_lines(PaneMenuKind::Screen, thread_pane()).keys(), short);
+        assert_eq!(pane_menu_lines(PaneMenuKind::Screen, lone_pane()).keys(), short);
     }
 
     #[test]
