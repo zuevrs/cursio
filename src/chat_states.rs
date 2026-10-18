@@ -557,14 +557,15 @@ impl States {
         widgets::disc(size, crate::mark::auto_rgb(who), face, None, theme)
     }
 
-    /// A button as the states draw them, without what it does.
-    fn look_button(&self, name: &'static str, label: &'static str, cx: &mut Context<Self>) -> Button {
+    /// A button as the states draw them, without what it does. `tone` is what it is filled as: raised, on the list's own ground; sunken,
+    /// on a card that is raised itself (the band of an ended Thread: in light a raised button on it is as white as the card).
+    fn look_button(&self, name: &'static str, label: &'static str, tone: Tone, cx: &mut Context<Self>) -> Button {
         let Look { theme, .. } = self.look;
         let look = ButtonCustomVariant::new(cx)
-            .color(design::fill(&theme, Tone::Raised))
+            .color(design::fill(&theme, tone))
             .foreground(theme.text)
-            .hover(design::hover(&theme, Tone::Raised))
-            .active(design::pressed(&theme, Tone::Raised));
+            .hover(design::hover(&theme, tone))
+            .active(design::pressed(&theme, tone));
         Button::new(name)
             .label(label)
             .custom(look)
@@ -579,8 +580,13 @@ impl States {
 
     /// A button with its name for the scripts, which says what the person chose.
     fn button(&self, name: &'static str, label: &'static str, way: Way, cx: &mut Context<Self>) -> AnyElement {
+        self.button_of(Tone::Raised, name, label, way, cx)
+    }
+
+    /// The same, filled as `tone` (see `look_button`).
+    fn button_of(&self, tone: Tone, name: &'static str, label: &'static str, way: Way, cx: &mut Context<Self>) -> AnyElement {
         let me = cx.entity().downgrade();
-        let button = self.look_button(name, label, cx).on_click(move |_: &ClickEvent, _, cx| {
+        let button = self.look_button(name, label, tone, cx).on_click(move |_: &ClickEvent, _, cx| {
             me.update(cx, |_, cx| cx.emit(way.clone())).ok();
         });
         named(button, move || name.to_string()).into_any_element()
