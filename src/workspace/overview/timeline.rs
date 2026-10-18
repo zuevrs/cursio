@@ -4,7 +4,8 @@
 //!
 //! Nothing here moves: a run that is going on is a grey pill with a dot that stands still and a thin edge at "now", and the only clock is
 //! the overview's own repaint every half second, which moves the pills a little to the left. What was never kept is not drawn (the
-//! window shows what it remembers), and the "Needs you" button of the clip is not here at all: the way to answer is the thread.
+//! window shows what it remembers), and a pill that asks has the inline "Answer" button (with the lane's "Needs you" chip and the
+//! header's count), which goes to the pane's question and never answers it.
 
 use super::*;
 use crate::activity::Verb;
@@ -56,11 +57,18 @@ const PILL_GAP: f32 = 6.0;
 const GLYPH: f32 = 12.0;
 const DOT: f32 = 7.0;
 const TEXT_ROOM: f32 = 14.0;
+/// The inline "Answer" button on a pill that asks, and the least width a live asking pill is drawn at so the button fits.
+const ANSWER_H: f32 = 20.0;
+const ANSWER_W: f32 = 54.0;
+const ASK_PILL_MIN: f32 = 88.0;
+const INERT_OPACITY: f32 = 0.55;
+const NOT_IN_PANE_TIP: &str = "not in a pane any more";
 
 // ---- what the Timeline keeps of its last frame -------------------------------------------------------------------------
 
-/// What was drawn of one pill: the pane that it goes to (none where that pane is not in this window) and where its middle lay along the track.
-type Drawn = (Option<PaneId>, f32);
+/// What was drawn of one pill: the pane that it goes to (none where that pane is not in this window), where its middle lay along the
+/// track, and whether the pill is a live asking pill.
+type Drawn = (Option<PaneId>, f32, bool);
 
 /// What `State` remembers about a lane's latest pill so a state turn blends from its previous state.
 struct TurnSlot {
@@ -95,17 +103,19 @@ pub(super) struct State {
     chips: RefCell<Vec<ChipSlot>>,
     /// For each lane (`key`), the arrival instant of each run on it (so a new pill and its link fade in together).
     arrivals: RefCell<Vec<(data::Key, Vec<Instant>)>>,
+    /// For each lane as it was drawn, the `PaneId` its `Seat` came from (`None` when the agent is gone or outside Cursio).
+    panes: RefCell<Vec<Option<PaneId>>>,
 }
 
 impl State {
     /// Where the middle of each pill lay, lane by lane, as `step_timeline` wants it.
     pub(super) fn centres(&self) -> Vec<Vec<f32>> {
-        self.drawn.borrow().iter().map(|lane| lane.iter().map(|&(_, centre)| centre).collect()).collect()
+        self.drawn.borrow().iter().map(|lane| lane.iter().map(|&(_, centre, _)| centre).collect()).collect()
     }
 
-    /// The pane of the pill at `at`: none when there is no such pill, and some none when the pill is of a pane that is not here.
-    fn pane_at(&self, (lane, pill): (usize, usize)) -> Option<Option<PaneId>> {
-        self.drawn.borrow().get(lane)?.get(pill).map(|&(pane, _)| pane)
+    /// The pane of the pill at `at`, and whether that pill is asking: none when there is no such pill.
+    fn pill_at(&self, (lane, pill): (usize, usize)) -> Option<(Option<PaneId>, bool)> {
+        self.drawn.borrow().get(lane)?.get(pill).map(|&(pane, _, asks)| (pane, asks))
     }
 
     /// For each lane and run of `lanes` at `raw_now`, the `(from, since_at)` of its state turn.
@@ -661,11 +671,15 @@ impl Workspace {
     /// The agents as seats, in the order of every list of agents (a family under its head, what asks first: `family::lines`), with the panes
     /// that an agent began under it whether or not the person folded them away in the Sessions panel: a lane for each.
     fn timeline_seats(&self, agents: &[rail::Agent], trim_secs: u64) -> Vec<Seat> {
+        let look_of = |agent: &rail::Agent| {
+            let standing = (agent.key.0 == self.machine).then(|| self.queue_view.get(&agent.key.1)).flatten();
+            rail::look_by_queue(agent.look, standing)
+        };
         let panes: Vec<family::Pane> = agents
             .iter()
             .map(|agent| family::Pane {
                 parent: rail::parent_of(&agent.key).and_then(|parent| agents.iter().position(|other| other.key == parent)),
-                look: agent.look,
+                look: look_of(agent),
                 here: true,
                 opened: Some(true),
             })
@@ -680,14 +694,36 @@ impl Workspace {
                     mark: agent.name.clone(),
                     seat: agent.seat.clone(),
                     place: agent.place.clone(),
-                    state: Pill::from_agent_state(agent.look.state()),
+                    state: Pill::from_agent_state(look_of(agent).state()),
                     for_secs: agent.for_secs.saturating_sub(trim_secs),
                     task: agent.task.clone(),
                     model: None,
-                    outside: agent.outside.is_some() || agent.gone.is_some(),
+                    outside: false,
                 }
             })
             .collect()
+    }
+
+    /// Which pane of this window a lane's `Seat` came from: `None` when the agent is gone, runs outside Cursio, is on
+    /// another computer, or has no live pane in a tab here.
+    fn timeline_pane(&self, lane: &Lane, agents: &[rail::Agent], cx: &gpui_kit::App) -> Option<PaneId> {
+        if lane.key.0 != self.machine || lane.key.1 == rail::UNREACHABLE || elsewhere::is_elsewhere(lane.key.1) {
+            return None;
+        }
+        if agents
+            .iter()
+            .find(|agent| agent.key == lane.key)
+            .is_some_and(|agent| agent.outside.is_some() || agent.gone.is_some())
+        {
+            return None;
+        }
+        let id = lane.key.1;
+        let pane = self.panes.get(&id)?;
+        let terminal = pane.terminal.read(cx);
+        if terminal.exited.is_some() || terminal.lost {
+            return None;
+        }
+        self.tabs.iter().any(|tab| tab.root.contains(id)).then_some(id)
     }
 
     /// What a lane is called: the name its tab was given (by the person, or by `agent start --name`), else what the agent is.
@@ -732,7 +768,6 @@ impl Workspace {
     pub(super) fn render_timeline(&self, viewport: (f32, f32), overview: &Overview, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card_w = card_width(viewport.0);
-        let compact = card_w < WIDE_FROM;
         let label_w = label_for(card_w);
         let window = data::window_for(card_w, label_w);
         let raw_now = widgets::now();
@@ -741,7 +776,19 @@ impl Workspace {
         let track_room = (card_w - label_w - data::TRACK_GUTTER_PT).max(MIN_TRACK);
         let track_w = (window as f32 * data::PX_PER_MIN).min(track_room);
         let per_min = track_w / window as f32;
-        let placed = model.layout(track_w, per_min);
+        let mut placed = model.layout(track_w, per_min);
+        for i in 0..placed.len() {
+            let (lane_idx, run_idx) = (placed[i].lane, placed[i].run);
+            let run = &model.lanes[lane_idx].runs[run_idx];
+            if run.state == Pill::Needs && run.ended.is_none() && placed[i].x1 - placed[i].x0 < ASK_PILL_MIN {
+                let prev_x1 = placed[..i]
+                    .iter()
+                    .rev()
+                    .find(|prev| prev.lane == lane_idx)
+                    .map_or(0.0, |prev| (prev.x1 + 4.0).min(placed[i].x1));
+                placed[i].x0 = (placed[i].x1 - ASK_PILL_MIN).max(prev_x1);
+            }
+        }
         let track_x = PAD + label_w + GAP;
         let raised = design::fill(&theme, Tone::Raised);
         let turns = overview.timeline.record_turns(&model.lanes, raw_now);
@@ -750,14 +797,24 @@ impl Workspace {
         let frame = Frame { now: model.now, raw_now, moves, story, keyed: overview.timeline.at.get(), turns, chips, arrivals };
         let moving = frame.moving(&model.lanes);
 
-        // Where each pill lies and which pane it takes the person to, for the keys.
+        probe::forget_named("timeline-needs");
+        probe::forget_named("timeline-answer-");
+
+        // Which `PaneId` each lane's `Seat` came from (`None` when gone or outside Cursio), and where each pill lies for the keys.
+        let lane_panes: Vec<Option<PaneId>> = model
+            .lanes
+            .iter()
+            .map(|lane| if story { None } else { self.timeline_pane(lane, agents, cx) })
+            .collect();
         let mut drawn: Vec<Vec<Drawn>> = vec![Vec::new(); model.lanes.len()];
-        let there = |lane: &Lane| story || (lane.key.0 == self.machine && self.panes.contains_key(&lane.key.1));
         for place in &placed {
             let lane = &model.lanes[place.lane];
-            drawn[place.lane].push((there(lane).then_some(lane.key.1), (place.x0 + place.x1) / 2.0));
+            let run = &lane.runs[place.run];
+            let asks = run.state == Pill::Needs && run.ended.is_none();
+            drawn[place.lane].push((lane_panes[place.lane], (place.x0 + place.x1) / 2.0, asks));
         }
         overview.timeline.window.set(window);
+        *overview.timeline.panes.borrow_mut() = lane_panes.clone();
         *overview.timeline.drawn.borrow_mut() = drawn;
 
         let rows: Vec<gpui_kit::AnyElement> = model
@@ -766,10 +823,11 @@ impl Workspace {
             .enumerate()
             .map(|(i, lane)| {
                 let agent = agents.iter().find(|agent| agent.key == lane.key);
+                let pane = lane_panes[i];
                 let pills: Vec<gpui_kit::AnyElement> = placed
                     .iter()
                     .filter(|place| place.lane == i)
-                    .map(|place| self.timeline_pill(i, lane, place, there(lane), &frame, cx))
+                    .map(|place| self.timeline_pill(i, lane, place, pane, &frame, cx))
                     .collect();
                 let track = div().relative().flex_none().w(px(track_w)).h(px(LANE_H)).children(pills);
                 let row = div()
@@ -782,7 +840,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(GAP))
-                    .child(self.lane_label(i, lane, agent, compact, label_w, &frame))
+                    .child(self.lane_label((i, lane), agent, pane, label_w, &frame, cx))
                     .child(track)
                     // The hairline between lanes, in the lane's own height.
                     .when(i + 1 < model.lanes.len(), |row| {
@@ -884,6 +942,67 @@ impl Workspace {
                 )
             });
 
+        let asking = model.counts.asking;
+        let any_asking_there = story || model.lanes.iter().enumerate().any(|(i, lane)| lane.state == Pill::Needs && lane_panes[i].is_some());
+        let counts_el = if asking > 0 {
+            let rest = crate::manager::Count { asking: 0, ..model.counts };
+            let rest_words = (rest.panes() > 0).then(|| SharedString::from(format!("{},", rest.words())));
+            let needs_words = SharedString::from(format!("{asking} need you"));
+            let dot_colour = if any_asking_there { theme.waiting } else { theme.text_faint };
+            let text_colour = if any_asking_there { theme.warn } else { theme.text_faint };
+            let hover_bg = mix(raised, theme.waiting, 0.14);
+            let mut btn = div()
+                .id("timeline-needs")
+                .flex_none()
+                .px(px(5.0))
+                .py(px(2.0))
+                .rounded(px(design::R_SMALL))
+                .flex()
+                .items_center()
+                .gap(px(5.0))
+                .text_size(px(12.0))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(text_colour)
+                .child(div().size(px(6.0)).rounded_full().bg(dot_colour))
+                .child(needs_words.clone());
+            if any_asking_there {
+                btn = btn
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(hover_bg))
+                    .tooltip(widgets::tip_with(board::Act::Answer.label().to_string(), "Go to the question that waits".to_string(), theme));
+                if !story {
+                    btn = btn
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.timeline_needs_next(window, cx);
+                        }));
+                }
+            } else {
+                btn = btn
+                    .opacity(INERT_OPACITY)
+                    .tooltip(widgets::tip_with(needs_words.to_string(), NOT_IN_PANE_TIP.to_string(), theme));
+            }
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(design::XS))
+                .children(rest_words.map(|words| div().flex_none().text_size(px(12.0)).text_color(theme.text_dim).child(words)))
+                .child(probe::named(btn, || "timeline-needs".to_string()))
+                .into_any_element()
+        } else {
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(12.0))
+                .text_color(theme.text_dim)
+                .child(SharedString::from(model.counts.words()))
+                .into_any_element()
+        };
+
         let head = div()
             .h(px(CARD_HEAD))
             .flex_none()
@@ -893,7 +1012,7 @@ impl Workspace {
             .gap(px(design::SM))
             .child(glyph(assets::HISTORY, 16.0, theme.text_dim))
             .child(div().flex_none().text_size(px(13.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child("Timeline"))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(model.counts.words())))
+            .child(counts_el)
             .child(probe::named(
                 div()
                     .id("timeline-window")
@@ -993,8 +1112,18 @@ impl Workspace {
 
     /// What names a lane: the tile of the agent, and, where there is room for it, its name with a chip for how it stands, and what it is.
     /// Under 640 points it is the tile alone, and the tile says the name when it is rested on.
-    fn lane_label(&self, i: usize, lane: &Lane, agent: Option<&rail::Agent>, compact: bool, label_w: f32, frame: &Frame) -> gpui_kit::AnyElement {
+    fn lane_label(
+        &self,
+        (i, lane): (usize, &Lane),
+        agent: Option<&rail::Agent>,
+        pane: Option<PaneId>,
+        label_w: f32,
+        frame: &Frame,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let compact = label_w < LABEL_W;
+        let there = frame.story || pane.is_some();
         let (face, tint) = match agent {
             Some(agent) => (own_face(Some(agent), false), agent.tint()),
             None => (
@@ -1005,14 +1134,16 @@ impl Workspace {
         let product = lane.model.clone().unwrap_or_else(|| agent.map_or_else(|| product_words(&lane.mark), |agent| agent.name.clone()));
         let tile = widgets::brand_tile(TILE, design::R_SMALL, tint, face, None, theme);
         if compact {
+            let hint = if there { product } else { NOT_IN_PANE_TIP.to_string() };
             return div()
                 .id(("timeline-tile", i))
                 .flex_none()
                 .w(px(label_w))
                 .flex()
                 .items_center()
+                .when(!there, |tile| tile.opacity(INERT_OPACITY))
                 .child(tile)
-                .tooltip(widgets::tip_with(lane.name.clone(), product, theme))
+                .tooltip(widgets::tip_with(lane.name.clone(), hint, theme))
                 .into_any_element();
         }
         let (chip_state, going_out, chip_at) = frame
@@ -1023,11 +1154,16 @@ impl Workspace {
         let since = frame.raw_now.saturating_duration_since(chip_at);
         let chip_alpha = if going_out { chip_out(since, frame.moves) } else { chip_in(since, frame.moves) };
         let chip = chip_state.and_then(lane_chip).filter(|_| chip_alpha > 0.0).map(|word| {
-            let (fill, ink) = match chip_state.unwrap_or(lane.state) {
-                Pill::Needs => (mix(design::fill(&theme, Tone::Raised), theme.waiting, 0.2), theme.warn),
-                _ => (theme.chip, theme.text_dim),
+            let raised = design::fill(&theme, Tone::Raised);
+            let is_needs = chip_state.unwrap_or(lane.state) == Pill::Needs;
+            let (fill, ink) = match (is_needs, there) {
+                (true, true) => (mix(raised, theme.waiting, 0.2), theme.warn),
+                (true, false) => (theme.chip, theme.text_faint),
+                (false, _) => (theme.chip, theme.text_dim),
             };
-            div()
+            let alpha = if is_needs && !there { chip_alpha * INERT_OPACITY } else { chip_alpha };
+            let mut el = div()
+                .id(("timeline-chip", i))
                 .flex_none()
                 .px(px(5.0))
                 .py(px(1.0))
@@ -1036,8 +1172,33 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(ink)
-                .when(chip_alpha < 1.0, |chip| chip.opacity(chip_alpha))
-                .child(word)
+                .when(alpha < 1.0, |chip| chip.opacity(alpha))
+                .child(word);
+            if is_needs {
+                if there {
+                    let hover_bg = mix(raised, theme.waiting, 0.28);
+                    el = el
+                        .cursor_pointer()
+                        .hover(move |style| style.bg(hover_bg))
+                        .tooltip(widgets::tip_with(board::Act::Answer.label().to_string(), "Go to the question that waits".to_string(), theme));
+                    if let Some(pane_id) = pane {
+                        el = el
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.timeline_answer(pane_id, window, cx);
+                            }));
+                    }
+                } else {
+                    el = el.tooltip(widgets::tip_with(word.to_string(), NOT_IN_PANE_TIP.to_string(), theme));
+                }
+            }
+            if lane.state == Pill::Needs {
+                let lane_no = i + 1;
+                probe::named(el, move || format!("timeline-needs-{lane_no}")).into_any_element()
+            } else {
+                el.into_any_element()
+            }
         });
         div()
             .flex_none()
@@ -1063,7 +1224,7 @@ impl Workspace {
                                     .truncate()
                                     .text_size(px(13.0))
                                     .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .text_color(theme.text)
+                                    .text_color(if there { theme.text } else { theme.text_faint })
                                     .child(SharedString::from(lane.name.clone())),
                             )
                             .children(chip),
@@ -1075,9 +1236,11 @@ impl Workspace {
 
     /// One run as a pill: its look by the fill and the ink, what it did as up to two glyphs, its title, and, where its start is not
     /// known, an edge that fades into the card. Lane `i` of the model, run `place.run` of it.
-    fn timeline_pill(&self, i: usize, lane: &Lane, place: &Placed, there: bool, frame: &Frame, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn timeline_pill(&self, i: usize, lane: &Lane, place: &Placed, pane: Option<PaneId>, frame: &Frame, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let there = frame.story || pane.is_some();
         let run: &Run = &lane.runs[place.run];
+        let asks = run.state == Pill::Needs && run.ended.is_none();
         let raised = design::fill(&theme, Tone::Raised);
         let (from, since_at) = frame
             .turns
@@ -1093,10 +1256,10 @@ impl Workspace {
         let tone = ink;
         let verbs = self.timeline_verbs(i, lane, place.run, run, frame.story);
         let width = place.x1 - place.x0;
-        let shown = parts_of(width, place.text_fits, run.state == Pill::Running, verbs.len());
+        let body_w = if asks { (width - ANSWER_W - PILL_GAP).max(data::MIN_PILL_PT) } else { width };
+        let shown = parts_of(body_w, place.text_fits, run.state == Pill::Running, verbs.len());
         let hover = mix(fill, theme.text, crate::theme::HOVER_STEP);
         let (lane_at, run_at) = (i, place.run);
-        let pane = lane.key.1;
         let glyph_of = |path: &'static str, size: f32, colour: Hsla| glyph(path, size, colour);
         let lead = match run.state {
             Pill::Done | Pill::Idle => Some((assets::CHECK, ink)),
@@ -1104,7 +1267,7 @@ impl Workspace {
             Pill::Needs => Some((assets::ALERT, ink)),
             Pill::Running => None,
         };
-        let (title, lines) = self.timeline_hover(lane_at, lane, run_at, frame);
+        let (title, lines) = self.timeline_hover(lane_at, lane, run_at, there, frame);
         let (title, lines) = (SharedString::from(title), lines.into_iter().map(SharedString::from).collect::<Vec<_>>());
         // The card's colour taken over the left end of the pill (`fades`): the ones that lie under the words come first.
         let masks = fades(place.x0, place.x1, place.open_left, place.fade_pt);
@@ -1118,6 +1281,52 @@ impl Workspace {
                 .w(px(width))
                 .bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(a, 0.0), gpui_kit::linear_color_stop(b, 1.0)))
         };
+        let answer_btn = asks.then(|| {
+            let label = board::Act::Answer.label();
+            let (btn_bg, btn_border, btn_ink) = if there {
+                let border = mix(raised, theme.warn, if theme.appearance == Appearance::Light { 0.45 } else { 0.55 });
+                (raised, border, theme.warn)
+            } else {
+                (theme.chip, theme.card_border, theme.text_faint)
+            };
+            let btn_hover = mix(raised, theme.waiting, 0.14);
+            let mut btn = div()
+                .id(("timeline-answer", i * 1000 + place.run))
+                .flex_none()
+                .h(px(ANSWER_H))
+                .px(px(6.0))
+                .rounded(px(4.0))
+                .border_1()
+                .border_color(btn_border)
+                .bg(btn_bg)
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(11.0))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(btn_ink)
+                .child(label);
+            if there {
+                btn = btn
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(btn_hover))
+                    .tooltip(widgets::tip_with(label.to_string(), "Go to the question that waits".to_string(), theme));
+                if let Some(pane_id) = pane {
+                    btn = btn
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.timeline_answer(pane_id, window, cx);
+                        }));
+                }
+            } else {
+                btn = btn
+                    .opacity(INERT_OPACITY)
+                    .tooltip(widgets::tip_with(label.to_string(), NOT_IN_PANE_TIP.to_string(), theme));
+            }
+            let lane_no = lane_at + 1;
+            probe::named(btn, move || format!("timeline-answer-{lane_no}-{run_at}")).into_any_element()
+        });
         let mut pill = div()
             .id(("timeline-pill", i * 1000 + place.run))
             .tooltip(move |_, cx| {
@@ -1129,7 +1338,8 @@ impl Workspace {
             .top(px((LANE_H - PILL_H) / 2.0))
             .w(px(width))
             .h(px(PILL_H))
-            .px(px(PILL_PAD))
+            .pl(px(PILL_PAD))
+            .pr(px(if asks { 4.0 } else { PILL_PAD }))
             .flex()
             .items_center()
             .gap(px(PILL_GAP))
@@ -1139,13 +1349,22 @@ impl Workspace {
             .text_color(ink)
             .when(frame.keyed == Some((lane_at, run_at)), |pill| pill.shadow(design::focus_ring(&theme)))
             .when(there, |pill| {
-                pill.cursor_pointer()
+                let pill = pill
+                    .cursor_pointer()
                     .hover(move |style| style.bg(hover))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+                if let Some(pane_id) = pane {
+                    pill.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.timeline_open(pane, window, cx);
+                        if asks {
+                            this.timeline_answer(pane_id, window, cx);
+                        } else {
+                            this.timeline_open(pane_id, window, cx);
+                        }
                     }))
+                } else {
+                    pill
+                }
             })
             .children(masks.iter().filter(|mask| !mask.4).map(|&mask| mask_of(mask)))
             .children(verbs.iter().take(shown.verbs).map(|&verb| glyph_of(verb_icon(verb), GLYPH, ink)))
@@ -1161,7 +1380,9 @@ impl Workspace {
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                         .child(SharedString::from(run.title.clone())),
                 )
-            });
+            })
+            .when(asks && !shown.text, |pill| pill.child(div().flex_1()))
+            .children(answer_btn);
         // The live edge: where the run is now.
         if run.state == Pill::Running && run.ended.is_none() {
             pill = pill.child(div().absolute().right_0().top(px(EDGE_IN)).bottom(px(EDGE_IN)).w(px(EDGE_W)).rounded_full().bg(tone));
@@ -1172,7 +1393,7 @@ impl Workspace {
             .and_then(|la| la.get(place.run))
             .copied()
             .unwrap_or(frame.raw_now);
-        let pill_alpha = pill_in(frame.raw_now.saturating_duration_since(arrived_at), frame.moves);
+        let pill_alpha = pill_in(frame.raw_now.saturating_duration_since(arrived_at), frame.moves) * if there { 1.0 } else { INERT_OPACITY };
         pill = pill
             .when(pill_alpha < 1.0, |pill| pill.opacity(pill_alpha))
             .children(masks.iter().filter(|mask| mask.4).map(|&mask| mask_of(mask)));
@@ -1210,13 +1431,16 @@ impl Workspace {
     }
 
     /// What the card of a pill says: its title and its lines (`hover_title`, `hover_lines`). A run that goes on says what the agent did last;
-    /// one that ended says how long ago and what it said.
-    fn timeline_hover(&self, lane_at: usize, lane: &Lane, run_at: usize, frame: &Frame) -> (String, Vec<String>) {
+    /// one that ended says how long ago and what it said; a pane that is gone or outside Cursio says that it is not in a pane any more.
+    fn timeline_hover(&self, lane_at: usize, lane: &Lane, run_at: usize, there: bool, frame: &Frame) -> (String, Vec<String>) {
         let run = &lane.runs[run_at];
         let between = |from: Instant, to: Instant| to.saturating_duration_since(from).as_secs();
         let end = run.ended.unwrap_or(frame.now);
         let ago = run.ended.map(|ended| between(ended, frame.now));
         let title = hover_title(&lane.name, run.state, run.began.map(|began| between(began, end)), ago);
+        if !there {
+            return (title, hover_lines(&[], Some(NOT_IN_PANE_TIP.to_string()), run.said.as_deref()));
+        }
         let foot = ago.and_then(|secs| match run.state {
             Pill::Done | Pill::Idle => steps::foot_words(Column::IdleDone, false, false, Some(secs)),
             Pill::Failed => steps::foot_words(Column::NeedsInput, true, false, Some(secs)),
@@ -1224,6 +1448,20 @@ impl Workspace {
         });
         let told = if run.ended.is_none() { self.timeline_steps(lane_at, lane, run_at, frame.story) } else { Vec::new() };
         (title, hover_lines(&told, foot, run.said.as_deref()))
+    }
+
+    /// Goes to the pane of a lane that asks: ends the overview and reveals the pane, as the Board's `Act::Answer` does,
+    /// without answering the question.
+    pub(super) fn timeline_answer(&mut self, pane_id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_overview(cx);
+        self.reveal(pane_id, window, cx);
+    }
+
+    /// Goes from the header's "N need you" count to the next pane that wants attention, in the window's own order
+    /// (`next_attention`).
+    pub(super) fn timeline_needs_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_overview(cx);
+        self.next_attention(window, cx);
     }
 
     /// A pill is taken: the tab of its pane comes to the front with that pane in it, as the Open of a card of the Board does, and the
@@ -1236,8 +1474,8 @@ impl Workspace {
         self.pick_card(ix, window, cx);
     }
 
-    /// Return on the Timeline: the pill the keys are on is opened. False when the keys are on no pill, and the card in front is taken
-    /// as on the Board; true when they are on one, also when it is of a pane that is not here (nothing happens then).
+    /// Return on the Timeline: a focused asking pill does what a press on `timeline_answer` does; any other pill is opened with
+    /// `timeline_open`. False when the keys are on no pill; true when they are on one, also when it is of a pane that is not here.
     pub(super) fn timeline_enter(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(overview) = self.overview.as_ref() else {
             return false;
@@ -1245,12 +1483,16 @@ impl Workspace {
         let Some(at) = overview.timeline.at.get() else {
             return false;
         };
-        match overview.timeline.pane_at(at) {
-            Some(Some(pane)) => {
+        match overview.timeline.pill_at(at) {
+            Some((Some(pane), true)) => {
+                self.timeline_answer(pane, window, cx);
+                true
+            }
+            Some((Some(pane), false)) => {
                 self.timeline_open(pane, window, cx);
                 true
             }
-            Some(None) => true,
+            Some((None, _)) => true,
             None => false,
         }
     }
@@ -1266,6 +1508,7 @@ impl Workspace {
             out.push_str(&line);
             out.push('\n');
         }
+        out.push_str(&format!("timeline needs: {}\n", model.counts.asking));
         out.push_str(&format!("timeline window: {window} m\n"));
         match overview.timeline.at.get() {
             Some((lane, pill)) => out.push_str(&format!("timeline keys: lane {} pill {}\n", lane + 1, pill + 1)),
@@ -1702,5 +1945,427 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[cfg(feature = "offscreen")]
+    struct QueueSpy {
+        queue: crate::waiting::Queue,
+        answers: usize,
+    }
+
+    #[cfg(feature = "offscreen")]
+    impl QueueSpy {
+        fn new() -> Self {
+            Self { queue: crate::waiting::Queue::default(), answers: 0 }
+        }
+
+        fn sync(&mut self, ws: &Workspace, now: Instant, cx: &gpui_kit::App) -> usize {
+            self.queue.sync(ws.waiting_items(cx), now);
+            self.queue.count()
+        }
+
+        fn answer(
+            &mut self,
+            id: &crate::waiting::Id,
+            by: crate::waiting::Place,
+            pick: crate::waiting::Pick,
+            now: Instant,
+        ) -> Result<crate::waiting::Taken, crate::waiting::Refused> {
+            self.answers += 1;
+            self.queue.answer(id, by, pick, now)
+        }
+    }
+
+    #[cfg(feature = "offscreen")]
+    fn pane_info(id: u32, process: &str, status: Option<crate::wire::PaneStatus>) -> PaneInfo {
+        PaneInfo {
+            id,
+            pid: id + 100,
+            cols: 80,
+            rows: 24,
+            scrollback: 100,
+            process: process.to_string(),
+            cwd: Some("/tmp/project".to_string()),
+            title: None,
+            exited: None,
+            status,
+            name: None,
+            ports: Vec::new(),
+            parent: None,
+            children: Vec::new(),
+            manager: false,
+            tab: None,
+        }
+    }
+
+    #[cfg(feature = "offscreen")]
+    fn status_of(state: AgentState, agent: &str, message: &str, task: &str, serial: u64) -> crate::wire::PaneStatus {
+        crate::wire::PaneStatus {
+            state,
+            message: Some(message.to_string()),
+            serial,
+            task: Some(task.to_string()),
+            activity: None,
+            agent: Some(agent.to_string()),
+            subagents: Vec::new(),
+            session: Some(format!("sess-{serial}")),
+            doing: None,
+        }
+    }
+
+    #[cfg(feature = "offscreen")]
+    fn quiet_workspace(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
+        let session = Session::connect(false).expect("test session");
+        session.close();
+        let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
+        let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+        let mut ws = Workspace::new(scheme, Config::default(), session, crate::config::State::default(), None, machines, window, cx);
+        ws._scan = None;
+        ws._quiet = None;
+        ws._news = None;
+        ws.files.watch = None;
+        ws.projects.watch = None;
+        ws.browser = super::super::browser_view::Browser::new(cx);
+        ws.runs = super::super::schedules::Runs::default();
+        let ids: Vec<PaneId> = ws.panes.keys().copied().collect();
+        for id in ids {
+            ws.session.unregister(id);
+        }
+        ws.tabs.clear();
+        ws.panes.clear();
+        ws
+    }
+
+    #[cfg(feature = "offscreen")]
+    fn attach_test_tab(ws: &mut Workspace, info: &PaneInfo, tab_name: &str, attention: bool, window: &mut Window, cx: &mut Context<Workspace>) -> PaneId {
+        let id = ws.attach_pane(info, window, cx);
+        ws.session.unregister(id);
+        if let Some(pane) = ws.panes.get_mut(&id) {
+            pane.attention = attention;
+        }
+        let tab_id = ws.next_tab;
+        ws.next_tab += 1;
+        ws.tabs.push(Tab {
+            id: tab_id,
+            root: Node::Leaf(id),
+            focused: id,
+            name: Some(tab_name.to_string()),
+            kept_with: None,
+            pinned: false,
+            zoomed: None,
+        });
+        id
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn a_press_answers_nothing_and_leaves_the_question_and_every_other_pane_as_they_were(cx: &mut gpui_kit::TestAppContext) {
+        use crate::workspace::popover_kit;
+
+        let (_guard, _handle, workspace) = popover_kit::window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            // Pane 1 (Tab 0): another pane that has its own attention flag set.
+            let done_info = pane_info(1, "claude", Some(status_of(AgentState::Done, "Researcher", "Done", "Audit routes", 1)));
+            attach_test_tab(&mut ws, &done_info, "Researcher", true, window, cx);
+
+            // Pane 2 (Tab 1): a thread pane with an open ACP ask (`Event::Ask`) and `AgentState::Waiting`.
+            let chat_info = pane_info(2, "cursio", Some(status_of(AgentState::Waiting, "Writer", "Permission: Write src/lib.rs?", "Draft migration", 1)));
+            let chat_pane = attach_test_tab(&mut ws, &chat_info, "Writer", true, window, cx);
+            let terminal = ws.panes[&chat_pane].terminal.clone();
+            terminal.update(cx, |terminal, cx| {
+                terminal.hears(
+                    &[
+                        crate::chat::Event::Reset,
+                        crate::chat::Event::Hello { who: "Writer".into(), cwd: "/tmp/project".into(), ready: true, session: Some("s-writer".into()) },
+                        crate::chat::Event::User { text: "Draft migration".into(), queued: false, files: Vec::new() },
+                        crate::chat::Event::Started,
+                        crate::chat::Event::Ask {
+                            id: 7,
+                            what: crate::chat::AskKind::Permission,
+                            title: "Write src/lib.rs?".into(),
+                            details: Vec::new(),
+                            offers: vec!["Allow".into(), "Reject".into()],
+                            shape: crate::chat::Shape::default(),
+                        },
+                    ],
+                    cx,
+                );
+            });
+
+            // Pane 3 (Tab 2): a terminal pane with a question (`AgentState::Waiting`).
+            let term_info = pane_info(3, "codex", Some(status_of(AgentState::Waiting, "Reviewer", "Question: Run migration?", "Check schema", 1)));
+            attach_test_tab(&mut ws, &term_info, "Reviewer", true, window, cx);
+
+            ws.active = 0;
+            ws
+        });
+
+        let now = widgets::now();
+        let mut spy = QueueSpy::new();
+
+        // Both the thread ask (pane 2) and the terminal ask (pane 3) are in `waiting::Queue`, and both panes stand in `Look::Waiting`.
+        workspace.update(cx, |ws, cx| {
+            assert_eq!(spy.sync(ws, now, cx), 2);
+            assert_eq!(spy.answers, 0);
+            let agents = ws.agents(cx);
+            assert_eq!(agents.iter().find(|a| a.key.1 == 2).map(|a| a.look), Some(rail::Look::Waiting));
+            assert_eq!(agents.iter().find(|a| a.key.1 == 3).map(|a| a.look), Some(rail::Look::Waiting));
+            assert!(ws.panes[&1].attention && ws.panes[&2].attention && ws.panes[&3].attention);
+        });
+
+        // (a), (b), (c) for the thread pane (pane 2, lane 1): a press on `timeline-answer-1-0`, and a second press on `timeline-needs-1`,
+        // end the overview and reveal pane 2, leave `waiting::Queue`'s length and `Look::Waiting` unchanged, never call `Queue::answer`,
+        // and leave pane 1 and pane 3's attention untouched.
+        for (press, control) in [(1, "timeline-answer-1-0"), (2, "timeline-needs-1")] {
+            let _ = _handle.update(cx, |_, window, cx| {
+                workspace.update(cx, |ws, cx| {
+                    ws.open_overview_in(ViewMode::Timeline, window, cx);
+                    assert_eq!(ws.open_view(), Some(ViewMode::Timeline));
+                });
+            });
+            let drawn = popover_kit::drawn(cx, _handle, "timeline-");
+            for expected in ["timeline-needs", "timeline-needs-1", "timeline-answer-1-0", "timeline-needs-2", "timeline-answer-2-0"] {
+                assert!(drawn.iter().any(|name| name == expected), "missing {expected} in {drawn:?}");
+            }
+            popover_kit::click(cx, _handle, "timeline-", control);
+            workspace.update(cx, |ws, cx| {
+                assert_eq!(ws.open_view(), None, "press {press} ({control}) closes the overview");
+                assert_eq!((ws.active, ws.tabs[1].focused), (1, 2), "press {press} ({control}) reveals the thread pane");
+                assert_eq!(spy.sync(ws, now, cx), 2, "press {press} ({control}) leaves waiting::Queue length unchanged");
+                assert_eq!(spy.answers, 0, "press {press} ({control}) never calls Queue::answer");
+                let asked = ws.panes[&2].terminal.read(cx).chat().and_then(|chat| chat.asked()).map(|ask| ask.id);
+                assert_eq!(asked, Some(7), "press {press} ({control}) leaves the thread's ACP ask open");
+                let agents = ws.agents(cx);
+                assert_eq!(agents.iter().find(|a| a.key.1 == 2).map(|a| a.look), Some(rail::Look::Waiting));
+                assert_eq!(agents.iter().find(|a| a.key.1 == 3).map(|a| a.look), Some(rail::Look::Waiting));
+                assert!(ws.panes[&1].attention, "press {press} ({control}) changes no other pane's attention (pane 1)");
+                assert!(ws.panes[&3].attention, "press {press} ({control}) changes no other pane's attention (pane 3)");
+            });
+        }
+
+        // (a), (b), (c) for the terminal pane (pane 3, lane 2): a press on `timeline-answer-2-0`, and a second press on `timeline-needs-2`,
+        // behave identically.
+        for (press, control) in [(1, "timeline-answer-2-0"), (2, "timeline-needs-2")] {
+            let _ = _handle.update(cx, |_, window, cx| {
+                workspace.update(cx, |ws, cx| {
+                    ws.open_overview_in(ViewMode::Timeline, window, cx);
+                    assert_eq!(ws.open_view(), Some(ViewMode::Timeline));
+                });
+            });
+            popover_kit::click(cx, _handle, "timeline-", control);
+            workspace.update(cx, |ws, cx| {
+                assert_eq!(ws.open_view(), None, "terminal press {press} ({control}) closes the overview");
+                assert_eq!((ws.active, ws.tabs[2].focused), (2, 3), "terminal press {press} ({control}) reveals the terminal pane");
+                assert_eq!(spy.sync(ws, now, cx), 2, "terminal press {press} ({control}) leaves waiting::Queue length unchanged");
+                assert_eq!(spy.answers, 0, "terminal press {press} ({control}) never calls Queue::answer");
+                let agents = ws.agents(cx);
+                assert_eq!(agents.iter().find(|a| a.key.1 == 2).map(|a| a.look), Some(rail::Look::Waiting));
+                assert_eq!(agents.iter().find(|a| a.key.1 == 3).map(|a| a.look), Some(rail::Look::Waiting));
+                assert!(ws.panes[&1].attention, "terminal press {press} ({control}) changes no other pane's attention (pane 1)");
+            });
+        }
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn a_question_answered_somewhere_else_is_no_longer_amber_at_the_next_tick(cx: &mut gpui_kit::TestAppContext) {
+        use crate::workspace::popover_kit;
+
+        let (_guard, _handle, workspace) = popover_kit::window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            let chat_info = pane_info(2, "cursio", Some(status_of(AgentState::Waiting, "Writer", "Permission: Write src/lib.rs?", "Draft migration", 1)));
+            let chat_pane = attach_test_tab(&mut ws, &chat_info, "Writer", true, window, cx);
+            let terminal = ws.panes[&chat_pane].terminal.clone();
+            terminal.update(cx, |terminal, cx| {
+                terminal.hears(
+                    &[
+                        crate::chat::Event::Reset,
+                        crate::chat::Event::Hello { who: "Writer".into(), cwd: "/tmp/project".into(), ready: true, session: Some("s-writer".into()) },
+                        crate::chat::Event::User { text: "Draft migration".into(), queued: false, files: Vec::new() },
+                        crate::chat::Event::Started,
+                        crate::chat::Event::Ask {
+                            id: 7,
+                            what: crate::chat::AskKind::Permission,
+                            title: "Write src/lib.rs?".into(),
+                            details: Vec::new(),
+                            offers: vec!["Allow".into(), "Reject".into()],
+                            shape: crate::chat::Shape::default(),
+                        },
+                    ],
+                    cx,
+                );
+            });
+            ws
+        });
+
+        let now = widgets::now();
+        let mut spy = QueueSpy::new();
+
+        // Tick 1: the question is open; the lane and its live pill are `Pill::Needs` (amber), with `"Needs you"` chip and `asking == 1`.
+        let _ = _handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.open_overview_in(ViewMode::Timeline, window, cx);
+                assert_eq!(spy.sync(ws, now, cx), 1);
+                let agents = ws.agents(cx);
+                assert_eq!(agents[0].look, rail::Look::Waiting);
+                let (model, _) = ws.timeline_model(&agents, 30);
+                assert_eq!(model.counts.asking, 1);
+                assert_eq!(model.lanes[0].state, Pill::Needs);
+                assert_eq!(lane_chip(model.lanes[0].state), Some("Needs you"));
+                assert_eq!(model.lanes[0].runs.last().map(|r| r.state), Some(Pill::Needs));
+                let mut desc = String::new();
+                ws.timeline_describe(ws.overview.as_ref().unwrap(), &agents, &mut desc, cx);
+                assert!(desc.contains("timeline needs: 1\n"), "{desc}");
+                assert!(desc.contains("needs"), "{desc}");
+            });
+        });
+
+        // The question is answered somewhere else (e.g. the rail or another window), and the agent goes on working (`Look::Working`).
+        workspace.update(cx, |ws, cx| {
+            let ask_id = spy.queue.ordered()[0].id.clone();
+            let taken = spy.answer(&ask_id, crate::waiting::Place::Rail, crate::waiting::Pick::Option(0), now);
+            assert!(taken.is_ok());
+            assert_eq!(spy.answers, 1);
+            ws.note_answered_from(2, 7, "Rail", cx);
+            let terminal = ws.panes[&2].terminal.clone();
+            terminal.update(cx, |terminal, cx| {
+                terminal.hears(
+                    &[
+                        crate::chat::Event::Answered { id: 7, label: Some("Allow".into()), ok: true },
+                        crate::chat::Event::Working { doing: Some("Writing src/lib.rs".into()), secs: 3 },
+                    ],
+                    cx,
+                );
+                terminal.status = Some(status_of(AgentState::Working, "Writer", "Writing src/lib.rs", "Draft migration", 2));
+            });
+        });
+
+        // Tick 2: at the very next tick, `Agent.look` is `Look::Working`, the pill is `Pill::Running` (no longer amber),
+        // the lane chip is gone, and the header count is 0.
+        let _ = _handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                if ws.open_view() != Some(ViewMode::Timeline) {
+                    ws.open_overview_in(ViewMode::Timeline, window, cx);
+                }
+                assert_eq!(spy.sync(ws, now, cx), 0);
+                let agents = ws.agents(cx);
+                assert_eq!(agents[0].look, rail::Look::Working);
+                let (model, _) = ws.timeline_model(&agents, 30);
+                assert_eq!(model.counts.asking, 0);
+                assert_eq!(model.lanes[0].state, Pill::Running);
+                assert_eq!(lane_chip(model.lanes[0].state), None);
+                assert_eq!(model.lanes[0].runs.last().map(|r| r.state), Some(Pill::Running));
+                let (needs_fill, _) = pill_colours(Pill::Needs, &ws.theme);
+                let blend = turn_of(Pill::Needs, model.lanes[0].runs[0].state, Duration::ZERO, false, &ws.theme);
+                assert_ne!(blend.fill, needs_fill, "no longer amber once settled");
+                let mut desc = String::new();
+                ws.timeline_describe(ws.overview.as_ref().unwrap(), &agents, &mut desc, cx);
+                assert!(desc.contains("timeline needs: 0\n"), "{desc}");
+                assert!(desc.contains("running"), "{desc}");
+            });
+        });
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn several_asks_keep_the_windows_order_and_the_header_and_enter_key_go_to_the_question(cx: &mut gpui_kit::TestAppContext) {
+        use crate::workspace::popover_kit;
+
+        let (_guard, _handle, workspace) = popover_kit::window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            // Tab 0 (pane 1): working agent.
+            let work_info = pane_info(1, "claude", Some(status_of(AgentState::Working, "Researcher", "Reading files", "Trace restore", 1)));
+            attach_test_tab(&mut ws, &work_info, "Researcher", false, window, cx);
+            // Tab 1 (pane 2): first asking agent.
+            let ask1_info = pane_info(2, "codex", Some(status_of(AgentState::Waiting, "Writer", "Permission: Write migration?", "Draft migration", 1)));
+            attach_test_tab(&mut ws, &ask1_info, "Writer", true, window, cx);
+            // Tab 2 (pane 3): second asking agent.
+            let ask2_info = pane_info(3, "omp", Some(status_of(AgentState::Waiting, "Reviewer", "Question: Which target?", "Review diff", 1)));
+            attach_test_tab(&mut ws, &ask2_info, "Reviewer", true, window, cx);
+            ws.active = 0;
+            ws
+        });
+
+        // Order: `timeline_seats` (`family::lines`) places the two asking agents before the working agent.
+        workspace.update(cx, |ws, cx| {
+            let agents = ws.agents(cx);
+            let (model, _) = ws.timeline_model(&agents, 30);
+            assert_eq!(model.counts.asking, 2);
+            assert_eq!(model.lanes.iter().map(|l| l.key.1).collect::<Vec<_>>(), vec![2, 3, 1]);
+        });
+
+        // Header button (`timeline_needs_next`): from Tab 0, goes to the first asking pane (Tab 1, pane 2).
+        let _ = _handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.open_overview_in(ViewMode::Timeline, window, cx);
+                ws.timeline_needs_next(window, cx);
+                assert_eq!(ws.open_view(), None);
+                assert_eq!((ws.active, ws.tabs[1].focused), (1, 2));
+                // Because `next_attention` skips the pane already in front, pressing the header button again from Tab 1 goes to Tab 2 (pane 3).
+                ws.panes.get_mut(&2).unwrap().attention = true;
+                ws.open_overview_in(ViewMode::Timeline, window, cx);
+                ws.timeline_needs_next(window, cx);
+                assert_eq!(ws.open_view(), None);
+                assert_eq!((ws.active, ws.tabs[2].focused), (2, 3));
+                // When the only question is in the pane already in front (pane 3), `end_overview` closes the overview and leaves pane 3 in front.
+                ws.panes.get_mut(&2).unwrap().attention = false;
+                let term2 = ws.panes[&2].terminal.clone();
+                term2.update(cx, |t, _| {
+                    t.status = Some(status_of(AgentState::Working, "Writer", "Writing migration", "Draft migration", 2));
+                });
+                ws.panes.get_mut(&3).unwrap().attention = true;
+                ws.open_overview_in(ViewMode::Timeline, window, cx);
+                ws.timeline_needs_next(window, cx);
+                assert_eq!(ws.open_view(), None);
+                assert_eq!((ws.active, ws.tabs[2].focused), (2, 3));
+            });
+        });
+
+        // Keyboard `Enter` (`timeline_enter`) on a focused asking pill routes through `timeline_answer`; on an inert pill (`None`), it stays put.
+        let _ = _handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.active = 0;
+                ws.open_overview_in(ViewMode::Timeline, window, cx);
+                {
+                    let overview = ws.overview.as_ref().unwrap();
+                    *overview.timeline.drawn.borrow_mut() = vec![vec![(Some(2), 100.0, true)], vec![(None, 100.0, true)]];
+                    overview.timeline.at.set(Some((1, 0)));
+                }
+                assert!(ws.timeline_enter(window, cx), "inert asking pill consumes Enter");
+                assert_eq!(ws.open_view(), Some(ViewMode::Timeline), "inert asking pill does not close the overview");
+                assert_eq!(ws.active, 0);
+
+                ws.overview.as_ref().unwrap().timeline.at.set(Some((0, 0)));
+                assert!(ws.timeline_enter(window, cx));
+                assert_eq!(ws.open_view(), None, "live asking pill closes the overview and reveals the pane");
+                assert_eq!((ws.active, ws.tabs[1].focused), (1, 2));
+            });
+        });
+
+        // Gone / outside asking agent: kept as a lane (`outside: false` in `Seat`), `timeline_pane` is `None`, and hover says `NOT_IN_PANE_TIP`.
+        workspace.update(cx, |ws, cx| {
+            let mut ghost = ws.agents(cx)[0].clone();
+            ghost.key = (None, 99);
+            ghost.name = "Outside".into();
+            ghost.look = rail::Look::Waiting;
+            ghost.outside = Some(rail::Outside { host: "iTerm".into(), cwd: None, resume: None, quiet_secs: None });
+            let agents = vec![ghost];
+            let (model, _) = ws.timeline_model(&agents, 30);
+            assert_eq!(model.lanes.len(), 1);
+            assert_eq!(ws.timeline_pane(&model.lanes[0], &agents, cx), None);
+            let now = widgets::now();
+            let frame = Frame {
+                now,
+                raw_now: now,
+                moves: false,
+                story: false,
+                keyed: None,
+                turns: Vec::new(),
+                chips: Vec::new(),
+                arrivals: Vec::new(),
+            };
+            let (_, lines) = ws.timeline_hover(0, &model.lanes[0], 0, false, &frame);
+            assert!(lines.iter().any(|line| line.contains(NOT_IN_PANE_TIP)), "{lines:?}");
+        });
     }
 }
