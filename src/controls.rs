@@ -71,6 +71,19 @@ pub const ICON_LARGE: f32 = 20.0;
 pub const ICON_BUTTON_SMALL: f32 = 16.0;
 pub const ICON_SMALL: f32 = 12.0;
 
+/// The stop square, in this ink: a filled square of 10 points. ONE shape stops anything, wherever it is: the Send button that becomes
+/// Stop, the Stop of a process and of a reply on the rail, the mark of a tool that was stopped and the line of a turn that was. It is the
+/// filled `assets::SQUARE` (12 on the grid of 24) drawn at `ICON_LARGE`, which comes to 10, so a button of 24 has 7 round it. The outline
+/// `assets::STOP` is only what a plugin that names that picture still draws.
+pub fn stop_mark(ink: Hsla) -> gpui_kit::Svg {
+    glyph(crate::assets::SQUARE, ICON_LARGE, ink)
+}
+
+/// The Stop button: an icon button of 24 with the stop square on it and "Stop" for its tip. What it stops is for the caller to add.
+pub fn stop_button(id: impl Into<ElementId>, theme: Theme) -> IconButton {
+    icon_button(id, crate::assets::SQUARE, theme).icon_size(ICON_LARGE).tip("Stop", None)
+}
+
 /// How big the picture is that is drawn on a coloured tile `tile` points across (the glyph of an agent on its tile): a little over half
 /// of it, put on the nearest of the three sizes so that a tile does not make a fourth. A tile of 20 has 12, of 28 has 16, of 36 has 20.
 pub fn in_tile(tile: f32) -> f32 {
@@ -84,6 +97,7 @@ pub fn in_tile(tile: f32) -> f32 {
 pub fn round_picture(button: f32) -> f32 {
     if button <= 22.0 { ICON_SMALL } else { ICON }
 }
+
 /// How tall a control in a form is: a choice of a few, a stepper, a button, a field.
 pub const CONTROL: f32 = 28.0;
 /// How tall a row of the palette is. It is the lower of what a 24 point tile and a line of words fit in with a point of air above and
@@ -2272,5 +2286,34 @@ mod hit_laid_out {
     fn a_press_on_the_points_over_and_under_a_drawn_control_is_a_press_on_its_box(cx: &mut TestAppContext) {
         let (_, _, flipped) = run(cx, &[("hit-test-switch", 18.0, 1.0), ("hit-test-switch", 18.0, HIT - 1.0), ("hit-test-switch", 18.0, 12.0)]);
         assert_eq!(flipped, 3, "a press just under the top edge, just over the foot and in the middle of the box");
+    }
+}
+
+#[cfg(test)]
+mod stop_tests {
+    use super::*;
+    use gpui_kit::AssetSource as _;
+
+    /// The number that an attribute of the rect says: ` width="12"` is 12.
+    fn number(rect: &str, name: &str) -> f32 {
+        let at = rect.find(&format!(" {name}=\"")).unwrap_or_else(|| panic!("{name} is not in {rect}")) + name.len() + 3;
+        rect[at..].split('"').next().and_then(|number| number.parse().ok()).unwrap_or_else(|| panic!("{name} is not a number in {rect}"))
+    }
+
+    #[test]
+    fn the_stop_is_a_filled_square_of_ten_points_in_the_middle_of_a_button_of_24() {
+        let svg = crate::assets::Assets.load(crate::assets::SQUARE).unwrap().expect("the square is drawn");
+        let svg = std::str::from_utf8(&svg).unwrap();
+        let rect = &svg[svg.find("<rect").expect("the square is a rect")..];
+        assert!(rect.contains(r#"fill="currentColor""#), "it is filled, not an outline: {rect}");
+        // The rect is a number of the grid of 24 and is drawn at the size of `stop_mark`: what shows is that much of it.
+        let scale = ICON_LARGE / 24.0;
+        let (side, x, y) = (number(rect, "width"), number(rect, "x"), number(rect, "y"));
+        assert_eq!(number(rect, "height"), side, "a square");
+        assert_eq!(side * scale, 10.0, "the square that shows is 10 points");
+        assert_eq!(((x + side / 2.0) * scale, (y + side / 2.0) * scale), (ICON_LARGE / 2.0, ICON_LARGE / 2.0), "it is in the middle of its picture");
+        // The picture is in the middle of a button of 24: seven points of room on every side, and no corner so round that it is a pill.
+        assert_eq!((ICON_BUTTON - side * scale) / 2.0, 7.0);
+        assert!(number(rect, "rx") * scale < 3.0, "a quiet corner: it is a square and not a pill");
     }
 }

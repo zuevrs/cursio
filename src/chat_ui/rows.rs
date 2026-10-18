@@ -346,7 +346,7 @@ pub(super) fn earlier_row(earlier: Option<chat_msgs::Earlier>, theme: Theme, vie
 pub(super) fn ended(how: How, theme: Theme) -> (&'static str, gpui_kit::Hsla) {
     match how {
         How::Fine => (assets::CHECK, theme.ok),
-        How::Stopped => (assets::STOP, theme.warn),
+        How::Stopped => (assets::SQUARE, theme.warn),
         How::Failed => (assets::ALERT, theme.danger),
     }
 }
@@ -708,7 +708,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
                 .gap(px(S2))
                 .text_size(px(META))
                 .text_color(dim(theme))
-                .child(glyph(icon, 12.0, color))
+                .child(crate::controls::stop_mark(color))
                 .child(div().min_w_0().child(SharedString::from(stop_words)))
                 .when(again, |this| this.child(retry_button(theme, view, cx)))
                 .child(actions),
@@ -1222,7 +1222,7 @@ pub(super) fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: 
     let mark: AnyElement = match tool.state {
         ToolState::Running | ToolState::Done => glyph(kind_icon(&tool.kind), crate::controls::ICON_SMALL, dim).into_any_element(),
         ToolState::Failed => glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.danger).into_any_element(),
-        ToolState::Stopped => glyph(assets::STOP, 12.0, dim).into_any_element(),
+        ToolState::Stopped => crate::controls::stop_mark(dim).into_any_element(),
     };
     let time = rich::time_words(tool.state, took.map(|took| took.how_long()));
     let more = !lines.is_empty();

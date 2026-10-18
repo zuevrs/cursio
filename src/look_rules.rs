@@ -25,6 +25,17 @@ const ICON_EXCEPTIONS: &[(&str, &str, &str)] = &[
 /// The three sizes of a picture as they may be written: the names, and the numbers they stand for.
 const SIZES: &[&str] = &["ICON_SMALL", "ICON", "ICON_LARGE", "12.0", "16.0", "20.0"];
 
+/// (file, the picture, how many lines of the program name it, why). The stop is ONE filled square (`controls::stop_mark` and
+/// `controls::stop_button`, in `controls.rs`) wherever something is stopped; the outline `assets::STOP` is only the picture a plugin
+/// gets when it names `stop`, and no place of the window draws it.
+const STOP_PLACES: &[(&str, &str, usize, &str)] = &[
+    ("src/controls.rs", "assets::SQUARE", 2, "the two functions that make the stop square: the mark and the button"),
+    ("src/chat_ui.rs", "assets::SQUARE", 1, "the footer of a turn that was stopped says which mark it is for, and `stop_mark` draws it"),
+    ("src/tsp_view.rs", "assets::STOP", 1, "the picture a plugin gets when its surface names the icon `stop`"),
+    ("src/workspace/plugins.rs", "assets::STOP", 1, "the picture a plugin gets when its manifest names the icon `stop`"),
+    ("src/workspace/plugins.rs", "assets::SQUARE", 1, "the picture a plugin gets when its manifest names the icon `square`"),
+];
+
 /// A file of the program that is read: not this one, not the tests (`tests.rs`, `window_tests.rs`, `testkit/`, `words_test.rs`).
 fn counted(path: &str) -> bool {
     !(path == "src/look_rules.rs" || path == "src/accent_rules.rs" || path.contains("test"))
@@ -220,12 +231,53 @@ fn a_picture_is_one_of_three_sizes_and_the_table_of_exceptions_only_gets_shorter
     }
 }
 
+/// How many lines of a program name this picture (`assets::STOP` and not `assets::STOP_X`, `assets::SQUARE` and not `assets::SQUARE_PEN`).
+fn lines_naming(text: &str, picture: &str) -> usize {
+    let names = |line: &str| {
+        line.match_indices(picture).any(|(at, _)| !line[at + picture.len()..].starts_with(|next: char| next.is_alphanumeric() || next == '_'))
+            && !line.trim_start().starts_with("//")
+    };
+    text.lines().filter(|line| names(line)).count()
+}
+
+#[test]
+fn the_stop_is_drawn_by_the_one_square_and_no_place_draws_an_outline_or_a_square_of_its_own() {
+    let mut wrong = Vec::new();
+    for (file, text) in programs() {
+        for picture in ["assets::STOP", "assets::SQUARE"] {
+            let found = lines_naming(&text, picture);
+            let allowed = STOP_PLACES.iter().find(|(allowed, named, ..)| *allowed == file && *named == picture).map_or(0, |(_, _, count, _)| *count);
+            if found != allowed {
+                wrong.push(format!("{file} names `{picture}` on {found} line(s) and the table allows {allowed}"));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "something is stopped by the one square of 10 points in a button of 24 (`controls::stop_button`, or `controls::stop_mark` where there is no button); do not draw another. If this is a plugin's picture, put the \
+         place in STOP_PLACES in src/look_rules.rs:\n{}",
+        wrong.join("\n")
+    );
+}
+
+#[test]
+fn the_grep_for_the_stop_reads_the_name_and_not_a_longer_one_or_a_comment() {
+    let text = "let a = assets::STOP;\n// assets::STOP\nlet b = assets::STOP_SIGN;\nlet c = (assets::SQUARE, 1);\nlet d = assets::SQUARE_PEN;\n/// `assets::SQUARE`\n";
+    assert_eq!((lines_naming(text, "assets::STOP"), lines_naming(text, "assets::SQUARE")), (1, 1));
+}
+
 #[test]
 fn every_exception_of_the_icon_table_has_a_reason_in_words_and_is_there_once() {
     let mut seen = std::collections::BTreeSet::new();
     for (file, size, why) in ICON_EXCEPTIONS {
         assert!(why.split_whitespace().count() >= 5, "{file} `{size}`: say why in plain words ({why:?})");
         assert!(seen.insert((*file, *size)), "{file} `{size}` is in the table twice");
+        assert!(counted(file), "{file} is not read, so a row for it means nothing");
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for (file, picture, count, why) in STOP_PLACES {
+        assert!(*count > 0 && why.split_whitespace().count() >= 5, "{file} `{picture}`: a row names a count and says why in plain words ({why:?})");
+        assert!(seen.insert((*file, *picture)), "{file} `{picture}` is in STOP_PLACES twice");
         assert!(counted(file), "{file} is not read, so a row for it means nothing");
     }
 }
