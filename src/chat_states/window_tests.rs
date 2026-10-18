@@ -8,8 +8,10 @@ use crate::theme::Appearance;
 use crate::wire::PaneInfo;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, InputEvent as _, TestAppContext, WindowOptions};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 /// The controls of a window are known to one registry for the whole process: one window at a time reads it.
 use crate::probe::{WindowGuard, lock_window};
@@ -48,8 +50,13 @@ struct Frame {
 }
 
 impl Render for Frame {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child(div().relative().w(gpui_kit::px(self.width)).h(gpui_kit::px(self.height)).child(self.states.clone()))
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Where the field is, a conversation whose program ended has its band (nothing, otherwise): the conversation draws it so.
+        let band = self.states.update(cx, |states, cx| states.band(cx));
+        div()
+            .size_full()
+            .child(div().relative().w(gpui_kit::px(self.width)).h(gpui_kit::px(self.height)).child(self.states.clone()))
+            .children(band.map(|band| div().w(gpui_kit::px(self.width)).child(band)))
     }
 }
 
@@ -65,6 +72,13 @@ struct Room {
 /// The room of a conversation that is up in `cwd` and has told `told`. The session is one of this process; when `up` is false it is let
 /// go of at once, so that it is down as a far computer's is when its link drops.
 fn room(cx: &mut TestAppContext, up: bool, cwd: &str, told: Vec<Event>) -> Room {
+    let mut events = vec![Event::Reset, Event::Hello { who: "Claude Code".into(), cwd: cwd.into(), ready: true, session: Some("s1".into()) }];
+    events.extend(told);
+    room_of(cx, up, events)
+}
+
+/// The same for a pane that is told exactly `events`: none, for a pane whose program never said a word.
+fn room_of(cx: &mut TestAppContext, up: bool, events: Vec<Event>) -> Room {
     let guard = lock_window();
     let session = Session::connect(false).expect("a server inside the test");
     if !up {
@@ -96,8 +110,6 @@ fn room(cx: &mut TestAppContext, up: bool, cwd: &str, told: Vec<Event>) -> Room 
         // The pane is this test's own and what the server could say of it is not wanted: a reader thread that says it while the test goes on
         // wakes GPUI's test scheduler from another thread, which the scheduler refuses (the same as `handoff_door::tests::a_chat`).
         session.unregister(info.id);
-        let mut events = vec![Event::Reset, Event::Hello { who: "Claude Code".into(), cwd: cwd.into(), ready: true, session: Some("s1".into()) }];
-        events.extend(told);
         terminal.update(cx, |terminal, cx| terminal.hears(&events, cx));
         let states = cx.new(|cx| States::new(terminal.clone(), look, "Menlo".into(), true, cx));
         let (handle, frame) = gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
@@ -369,4 +381,208 @@ fn a_failure_to_go_back_keeps_its_words_and_its_way_out_and_has_no_skeleton_befo
     let after = spots(cx, room.handle);
     assert!(after.contains_key("chat-state-card") && after.contains_key("chat-state-terminal"), "{after:?}");
     assert!(!after.contains_key("chat-state-skeleton"), "{after:?}");
+}
+
+// ---- a conversation whose program ended -----------------------------------------------------------------------------------------
+
+/// What a pane is told when the agent behind it crashes: the engine says it, with the exit code, and what the program printed with it.
+fn crash(code: i32) -> Vec<Event> {
+    vec![
+        said("hello"),
+        Event::Note { text: format!("the agent ended (exit code {code})"), bad: true },
+        Event::Note { text: "boom: out of memory".into(), bad: false },
+        Event::Over,
+    ]
+}
+
+const ENDED: [&str; 4] = ["chat-ended", "chat-ended-line", "chat-ended-resume", "chat-ended-terminal"];
+
+#[gpui_kit::test]
+fn a_thread_that_ended_has_a_band_with_one_line_and_two_buttons_in_the_place_of_the_field_and_keeps_what_was_said(cx: &mut TestAppContext) {
+    let room = room(cx, true, "/w", crash(3));
+    let seen = spots(cx, room.handle);
+    for name in ENDED {
+        assert!(seen.contains_key(name), "{name} is not drawn: {seen:?}");
+    }
+    assert!(!seen.contains_key("chat-ended-install"), "a program that ran is not one to install: {seen:?}");
+    // The buttons are inside the band, which is as wide as the pane.
+    let band = seen["chat-ended"];
+    for name in ["chat-ended-resume", "chat-ended-terminal", "chat-ended-line"] {
+        let [x, y, w, h] = seen[name];
+        assert!(x >= band[0] - 0.5 && y >= band[1] - 0.5 && x + w <= band[0] + band[2] + 0.5 && y + h <= band[1] + band[3] + 0.5, "{name} {:?} in {band:?}", seen[name]);
+    }
+    cx.update(|cx| {
+        let states = room.states.read(cx);
+        assert_eq!(states.line(cx), "ended: Claude Code stopped (exit code 3)");
+        assert!(!states.covers(cx) && !states.hides_the_list(cx), "the list of what was said is still the room's");
+        let log = room.terminal.read(cx).chat().expect("the conversation stays");
+        assert!(log.items.iter().any(|item| matches!(item, Item::User { text, .. } if text == "hello")), "{:?}", log.items);
+        assert!(log.over);
+    });
+}
+
+#[gpui_kit::test]
+fn a_thread_whose_agent_crashed_keeps_its_transcript_when_the_shell_comes_back_and_says_how_it_ended(cx: &mut TestAppContext) {
+    // The engine told it was over; the program of the pane is gone and the shell is in front. That used to throw the conversation away.
+    let room = room(cx, true, "/w", crash(3));
+    let before = cx.update(|cx| room.terminal.read(cx).chat().unwrap().items.clone());
+    cx.update(|cx| {
+        room.terminal.update(cx, |terminal, cx| {
+            terminal.process_is("cursio", cx);
+            terminal.process_is("zsh", cx);
+        })
+    });
+    cx.update(|cx| {
+        let terminal = room.terminal.read(cx);
+        let log = terminal.chat().expect("the conversation is not thrown away with its program");
+        assert_eq!(log.items, before, "what was said stays, row for row");
+        assert_eq!(terminal.ended(), Some(Ended { code: Some(3), why: Why::Stopped }), "the agent's own code, as the engine said it");
+    });
+    // A program that never told it was over (it was killed) is told so by the pane, and its code is the shell's.
+    drop(room);
+    let killed = self::room(cx, true, "/w", vec![said("hello")]);
+    cx.update(|cx| {
+        killed.terminal.update(cx, |terminal, cx| {
+            terminal.process_is("cursio", cx);
+            terminal.process_is("zsh", cx);
+            terminal.command_over(Some(137), cx);
+        })
+    });
+    cx.update(|cx| {
+        let terminal = killed.terminal.read(cx);
+        assert_eq!(terminal.ended(), Some(Ended { code: Some(137), why: Why::Stopped }));
+        assert!(terminal.chat().is_some_and(|log| log.over && log.items.len() == 1), "the transcript is whole and read-only");
+    });
+    let seen = spots(cx, killed.handle);
+    assert!(ENDED.iter().all(|name| seen.contains_key(*name)), "{seen:?}");
+}
+
+#[gpui_kit::test]
+fn a_press_of_resume_thread_asks_for_the_session_it_was_in_and_the_other_button_for_the_agents_own_screen(cx: &mut TestAppContext) {
+    let room = room(cx, true, "/w", crash(3));
+    let asked: Rc<RefCell<Vec<Way>>> = Rc::default();
+    cx.update(|cx| {
+        let asked = asked.clone();
+        cx.subscribe(&room.states, move |_, way: &Way, _| asked.borrow_mut().push(way.clone())).detach();
+    });
+    click(cx, room.handle, "chat-ended-resume");
+    click(cx, room.handle, "chat-ended-terminal");
+    assert_eq!(*asked.borrow(), vec![Way::Resume(Some("s1".to_string())), Way::Terminal]);
+}
+
+#[gpui_kit::test]
+fn resuming_types_the_command_into_the_shell_and_the_thread_waits_for_its_session_where_it_stood(cx: &mut TestAppContext) {
+    let room = room(cx, true, "/w", crash(3));
+    let line = "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume s1 -- npx -y @agentclientprotocol/claude-agent-acp";
+    cx.update(|cx| {
+        room.terminal.update(cx, |terminal, cx| {
+            terminal.process_is("cursio", cx);
+            terminal.process_is("zsh", cx);
+            assert!(terminal.ended().is_some());
+            assert_eq!(terminal.restart_thread(line, Some("s1".into()), cx), Ok(()));
+        })
+    });
+    cx.update(|cx| {
+        let terminal = room.terminal.read(cx);
+        assert_eq!(terminal.typed_lines(), [line.to_string()], "the command that goes back to the session is what was typed");
+        assert_eq!(terminal.ended(), None, "it is not over while it opens");
+        let log = terminal.chat().unwrap();
+        assert!(log.items.is_empty() && !log.ready && !log.over, "what was said comes again from the session: {:?}", log.items);
+        assert_eq!(room.states.read(cx).line(cx), "loading");
+        assert!(room.states.read(cx).hides_the_list(cx), "the loading card is shown while it opens");
+    });
+    // The program begins as one does, from the start, and says it is up: it is the conversation again.
+    room.hears(cx, vec![
+        Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: false, session: Some("s1".into()) },
+        Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) },
+        said("again"),
+    ]);
+    let seen = spots(cx, room.handle);
+    assert!(seen.keys().all(|name| !name.starts_with("chat-ended") && !name.starts_with("chat-state-")), "{seen:?}");
+    // And if it ends again, the band is back: one press is one try.
+    room.hears(cx, vec![Event::Note { text: "the agent ended (exit code 4)".into(), bad: true }, Event::Over]);
+    let seen = spots(cx, room.handle);
+    assert!(ENDED.iter().all(|name| seen.contains_key(*name)), "{seen:?}");
+    cx.update(|cx| assert_eq!(room.states.read(cx).line(cx), "ended: Claude Code stopped (exit code 4)"));
+}
+
+#[gpui_kit::test]
+fn a_shell_that_is_busy_gets_no_command_and_the_thread_says_so_in_one_line_and_keeps_its_band(cx: &mut TestAppContext) {
+    let room = room(cx, true, "/w", crash(3));
+    cx.update(|cx| {
+        room.terminal.update(cx, |terminal, cx| {
+            terminal.process_is("cursio", cx);
+            terminal.process_is("zsh", cx);
+            // Something else came up in the shell of the pane.
+            terminal.process_is("sleep", cx);
+            assert!(!terminal.shell_is_free());
+            let said = terminal.restart_thread("anything", Some("s1".into()), cx);
+            assert_eq!(said, Err(NOT_RESUMED_BUSY));
+            terminal.note(NOT_RESUMED_BUSY, cx);
+            terminal.note(NOT_RESUMED_BUSY, cx);
+        })
+    });
+    cx.update(|cx| {
+        let terminal = room.terminal.read(cx);
+        assert!(terminal.typed_lines().is_empty(), "nothing was typed into a busy shell");
+        assert!(terminal.ended().is_some(), "the thread did not start over");
+        let said: Vec<_> = terminal.chat().unwrap().items.iter().filter(|item| matches!(item, Item::Note { text, bad: true } if text == NOT_RESUMED_BUSY)).collect();
+        assert_eq!(said.len(), 1, "one line, said once: {said:?}");
+        assert!(!NOT_RESUMED_BUSY.contains('\n'));
+    });
+    let seen = spots(cx, room.handle);
+    assert!(seen.contains_key("chat-ended-resume"), "the band stays: {seen:?}");
+    drop(room);
+
+    // A pane that cannot be reached for the moment is no better: it says so, and keeps what it had.
+    let down = self::room(cx, false, "/w", crash(3));
+    cx.update(|cx| {
+        down.terminal.update(cx, |terminal, cx| {
+            terminal.process_is("zsh", cx);
+            assert_eq!(terminal.restart_thread("anything", None, cx), Err(NOT_RESUMED_RECONNECTING));
+            assert!(terminal.ended().is_some() && terminal.typed_lines().is_empty());
+        })
+    });
+}
+
+#[gpui_kit::test]
+fn a_program_that_was_never_there_leaves_a_thread_that_says_it_is_not_installed_and_shows_how_to_install_it(cx: &mut TestAppContext) {
+    // The pane was started to run a Thread; its program does not exist, so it said nothing at all and the shell says 127.
+    let room = room_of(cx, true, Vec::new());
+    cx.update(|cx| {
+        room.terminal.update(cx, |terminal, cx| {
+            terminal.started_as("\"$CURSIO_BIN\" acp --name \"Claude Code\" -- /nonexistent/claude-agent-acp");
+            assert!(terminal.chat().is_none());
+            terminal.command_over(Some(127), cx);
+        })
+    });
+    cx.update(|cx| {
+        let terminal = room.terminal.read(cx);
+        assert_eq!(terminal.ended(), Some(Ended { code: Some(127), why: Why::NotInstalled }));
+        assert_eq!(terminal.chat().map(|log| log.who.as_str()), Some("Claude Code"), "the thread is with the agent that the command names");
+        assert_eq!(room.states.read(cx).line(cx), "ended: Claude Code is not installed");
+    });
+    let seen = spots(cx, room.handle);
+    for name in ["chat-ended", "chat-ended-line", "chat-ended-install", "chat-ended-terminal"] {
+        assert!(seen.contains_key(name), "{name} is not drawn: {seen:?}");
+    }
+    assert!(!seen.contains_key("chat-ended-resume") && !seen.contains_key("chat-ended-install-line"), "{seen:?}");
+    // The install line is shown by the button, and only shown: nothing is run.
+    click(cx, room.handle, "chat-ended-install");
+    let seen = spots(cx, room.handle);
+    assert!(seen.contains_key("chat-ended-install-line"), "{seen:?}");
+    cx.update(|cx| assert!(room.terminal.read(cx).typed_lines().is_empty(), "Cursio never runs it"));
+    drop(room);
+
+    // A pane that was no Thread is not given one, and neither is one that was started as a Thread whose program ran.
+    let plain = room_of(cx, true, Vec::new());
+    cx.update(|cx| {
+        plain.terminal.update(cx, |terminal, cx| {
+            terminal.command_over(Some(1), cx);
+            assert!(terminal.chat().is_none() && terminal.ended().is_none());
+            terminal.started_as("\"$CURSIO_BIN\" acp --name \"Claude Code\" -- /bin/sh");
+            terminal.command_over(Some(1), cx);
+            assert_eq!(terminal.ended(), Some(Ended { code: Some(1), why: Why::Stopped }), "it ran: it stopped");
+        })
+    });
 }
