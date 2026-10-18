@@ -264,6 +264,10 @@ pub struct PickedLook {
     pub shadow: BoxShadow,
 }
 
+/// The least that the pill of the open tab is from the bar on a light scheme, as the web counts contrast (the dark schemes' pills are
+/// 1.47 to 1.64 from it): a tab that is open is told from the bar, and from the one that is only pointed at, at a glance.
+pub const OPEN_TAB_LEAST: f32 = 1.3;
+
 /// The pill of the picked tab on this theme, said once: lit from above, lifted off the bar by a close shadow of black.
 ///
 /// On a dark scheme it is thin, the text's colour over whatever lies behind it, so that it takes the tint of that and is not a
@@ -277,8 +281,10 @@ pub struct PickedLook {
 /// is drawn in one place (bar, shadow, pill): their sum is over 1, so the system's glass does not show through the pill. A bar
 /// that left a hole under the picked tab would let it.
 ///
-/// On paper it is the pane's own white, a hair deeper at its foot: it cannot be lighter than the pane, so a fainter shadow does
-/// the lifting, and it is thin only on the glass.
+/// On paper it is solid and not the pane's own white: the bar is the ground, and white is only 1.06 to 1.15 from it, which the
+/// pointed-at tab (1.11) nearly is as well, so on four light schemes the open tab was the weaker of the two. A white pill cannot
+/// be lighter than the bar by more than that, so it is the ground taken towards the text until it is `OPEN_TAB_LEAST` from the bar,
+/// a hair deeper at its foot, with a fainter shadow for the lifting. It is thin only on the glass, which is the one look left as it was.
 pub fn picked_look(theme: &Theme) -> PickedLook {
     let paper = fill(theme, Tone::Raised);
     match (theme.appearance == Appearance::Dark, theme.glass) {
@@ -291,7 +297,12 @@ pub fn picked_look(theme: &Theme) -> PickedLook {
             PickedLook { top: theme.text.opacity(foot + 0.06), bottom: theme.text.opacity(foot), shadow: cast(2.0, 7.0, 0.30) }
         }
         (false, true) => PickedLook { top: paper.opacity(0.80), bottom: paper.opacity(0.55), shadow: cast(2.0, 7.0, 0.18) },
-        (false, false) => PickedLook { top: paper, bottom: mix(paper, black(), 0.035), shadow: cast(2.0, 7.0, 0.16) },
+        (false, false) => {
+            let ground = fill(theme, Tone::Ground);
+            let step = (1..=40).map(|n| n as f32 / 100.0).find(|step| contrast(lit(theme, Tone::Ground, *step), ground) >= OPEN_TAB_LEAST);
+            let step = step.unwrap_or(0.40);
+            PickedLook { top: lit(theme, Tone::Ground, step), bottom: lit(theme, Tone::Ground, step + 0.03), shadow: cast(2.0, 7.0, 0.12) }
+        }
     }
 }
 
@@ -449,6 +460,8 @@ mod tests {
     /// How far apart two tones that are next to each other are, at the least, and how far a well is from a pane it is in.
     const ADJACENT: f32 = 1.03;
     const WELL: f32 = 1.05;
+    /// How much further from the bar the open tab is than the hovered one, in contrast: a step that the eye finds at a glance.
+    const CLEAR_STEP: f32 = 0.10;
 
     #[test]
     fn the_scales_are_what_the_design_says() {
@@ -693,8 +706,8 @@ mod tests {
                         assert!(got >= least, "{name} over {behind}: the {words} in the middle of the pill are {got:.2} (least {least})");
                     }
                     // Told from the bar it stands on. A dark pill is never weaker against it than the picked tone was, at its top or
-                    // at its foot; a thin one on a dark glass is found over either desktop; paper is as far from the grey as it
-                    // ever was, and its shadow does the rest.
+                    // at its foot; a thin one on a dark glass is found over either desktop; a pill on paper is `OPEN_TAB_LEAST` from
+                    // the grey at its top and no less at its foot, and its shadow does the rest.
                     let against = |colour: Hsla| contrast(over(colour, bar), bar);
                     match (dark, theme.glass) {
                         (true, false) => {
@@ -702,17 +715,49 @@ mod tests {
                             assert!(against(look.top) >= old && against(look.bottom) >= old, "{name}: {:.3} and {:.3} from the bar, was {old:.3}", against(look.top), against(look.bottom));
                         }
                         (true, true) => assert!(against(look.top) >= 1.4 && against(look.bottom) >= 1.2, "{name} over {behind}: {:.3} and {:.3} from the bar", against(look.top), against(look.bottom)),
-                        (false, false) => assert!(against(look.top) >= 1.1, "{name}: the paper is {:.3} from the grey", against(look.top)),
+                        (false, false) => assert!(
+                            against(look.top) >= OPEN_TAB_LEAST && against(look.bottom) >= against(look.top),
+                            "{name}: the pill is {:.3} and {:.3} from the grey", against(look.top), against(look.bottom)
+                        ),
                         (false, true) => {}
                     }
                 }
 
-                // On paper the pill is still the pane's own tone, a hair deeper at its foot.
+                // On paper the pill is solid and made of the bar's own tone, a hair deeper at its foot (not the pane's white, which is
+                // too near the bar to tell the open tab from it: S15).
                 if !dark && !theme.glass {
-                    assert_eq!(look.top, fill(&theme, Tone::Raised), "{name}: the pane's paper");
+                    assert_ne!(look.top, fill(&theme, Tone::Raised), "{name}: not the pane's paper, that is the pill that was too weak");
                     assert!(contrast(look.bottom, look.top) <= 1.09, "{name}: a hair deeper, not a grey");
                 }
             }
         }
+    }
+
+    /// S15 of the audit of 2026-10-18: on a light scheme the open tab was paper on a bar that is paper (1.06 to 1.15 from it) while the
+    /// tab under the pointer, a step of grey, stood out more. Against the bar, on every scheme, the open tab is a clear step stronger
+    /// than the hovered one, which is stronger than the bar's own rest; and on a light scheme the open tab is at least `OPEN_TAB_LEAST`
+    /// from the bar. The bar is the ground here: the darkest bar there can be under a pill (the window's glass is lighter), so a pill that
+    /// is told from it is told from a lighter one as well.
+    #[test]
+    fn the_open_tab_is_a_clear_step_stronger_than_the_hovered_tab_and_the_bar_on_every_scheme() {
+        let mut misses = String::new();
+        for scheme in schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let bar = fill(&theme, Tone::Ground);
+            let look = picked_look(&theme);
+            let against = |colour: Hsla| contrast(over(colour, bar), bar);
+            // The weaker end of a pill that is lit from above is the one that has to be told from the bar.
+            let open = against(look.top).min(against(look.bottom));
+            let hovered = contrast(hover(&theme, Tone::Ground), bar);
+            let rest = contrast(bar, bar);
+            let light = theme.appearance == Appearance::Light;
+            if !(open >= hovered + CLEAR_STEP && hovered > rest) || (light && open < OPEN_TAB_LEAST) {
+                misses.push_str(&format!("{:<18} open {open:.2}  hovered {hovered:.2}  rest {rest:.2}\n", scheme.name));
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "the open tab must be {CLEAR_STEP} above the hovered one in contrast with the bar (and {OPEN_TAB_LEAST} on a light scheme):\n{misses}"
+        );
     }
 }
