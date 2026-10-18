@@ -195,7 +195,13 @@ pub(super) struct Spans {
     /// The last list row of each item whose final block was drawn on this frame, so `end_of` knows whether the bottom of a split
     /// message is in sight and how tall its last block is.
     ends: Vec<(usize, f32, f32)>,
+    /// The card that a line over the field stands in for (its item) and whether it was in sight when the window last decided what that
+    /// line says (`watch`): when the list has been drawn and the card is not as it was, one more frame is asked for (`card_moved`).
+    card: Option<(usize, bool)>,
 }
+
+/// How much of a card must be over the list for the card to be in sight: this many points, or all of it where it is lower.
+const IN_SIGHT: f32 = 40.0;
 
 impl Spans {
     /// The list is about to be drawn: where its top and its bottom are, and nothing of its rows is known yet.
@@ -262,6 +268,37 @@ impl Spans {
         ok
     }
 
+    /// Whether the card of the item `ix` is in sight, as the last frame drew the list: `IN_SIGHT` points of it, or all of it where it is
+    /// lower, are over the list. A row that was not drawn at all is further away than the rows that are built round the screen reach.
+    fn in_sight(&self, ix: usize) -> bool {
+        self.rows.iter().any(|(at, top, bottom)| {
+            let over = bottom.min(self.bottom) - top.max(self.top);
+            *at == ix && over > 0.0 && over >= IN_SIGHT.min(bottom - top)
+        })
+    }
+
+    /// The window is deciding what a line over the field says, and it stands in for the card of the item `ix`: whether that card is in
+    /// sight, as the last frame drew the list. Nothing drawn yet is not known, and a line is not shown for what is not known.
+    pub(super) fn watch(&mut self, ix: usize) -> bool {
+        let seen = self.rows.is_empty() || self.in_sight(ix);
+        self.card = Some((ix, seen));
+        seen
+    }
+
+    /// No line over the field stands in for a card on this frame.
+    pub(super) fn unwatch(&mut self) {
+        self.card = None;
+    }
+
+    /// The rows of the list have all said where they are: whether the card that was watched is in sight otherwise than the window took it
+    /// to be, so that one more frame is wanted (once for a frame).
+    fn card_moved(&mut self) -> bool {
+        let moved = self.card.is_some_and(|(ix, was)| (self.rows.is_empty() || self.in_sight(ix)) != was);
+        let fire = moved && !self.asked;
+        self.asked |= fire;
+        fire
+    }
+
     /// How far the end of the conversation is below the bottom of the list, and how high its last row is, as the last frame drew them
     /// (`last` is the last item): `None` when the last row was not drawn, which is when it is further away than the rows that are built
     /// round the screen reach. What is above the bottom is no distance (0).
@@ -296,6 +333,26 @@ pub(super) type Seen = std::rc::Rc<std::cell::RefCell<Spans>>;
 pub(super) fn top_of_list(seen: &Seen) -> AnyElement {
     let seen = seen.clone();
     gpui_kit::canvas(move |bounds, _, _| seen.borrow_mut().begin(f32::from(bounds.top()), f32::from(bounds.bottom())), |_, _, _, _| {}).absolute().size_full().into_any_element()
+}
+
+/// A mark after the rows of the list, with nothing to see: when it is reached every row has said where it is, so it is where one more
+/// frame is asked for when a card that a line over the field stands in for has come into sight or gone out of it (`Spans::watch`).
+pub(super) fn end_of_list(seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElement {
+    let (seen, view) = (seen.clone(), view.clone());
+    gpui_kit::canvas(
+        move |_, _, cx| {
+            if seen.borrow_mut().card_moved() {
+                let view = view.clone();
+                cx.defer(move |cx| {
+                    view.update(cx, |_, cx| cx.notify()).ok();
+                });
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+    .into_any_element()
 }
 
 /// A row of the list that says where it is drawn, and asks for one more frame when it is the first in sight and the card is not made of it.
@@ -649,6 +706,12 @@ pub(super) fn session_changes(items: &[Item]) -> (usize, usize, usize) {
     (files.len(), added, removed)
 }
 
+/// The footer of the last turn that changed files, which is the item whose row has the card of the changes (`edits_card`): what the offer
+/// to commit over the field stands in for.
+pub(super) fn last_changes_card(items: &[Item]) -> Option<usize> {
+    (0..items.len()).rev().find(|at| matches!(items[*at], Item::Footer { .. }) && !turn_counts(items, *at).is_empty())
+}
+
 /// Whether a turn of the conversation was kept (a checkpoint was made at its end) and changed files: what the Checkpoints chip under the
 /// field is for, since there is something that it can put back.
 pub(super) fn has_kept_changes(items: &[Item]) -> bool {
@@ -662,6 +725,8 @@ pub(super) fn has_kept_changes(items: &[Item]) -> bool {
 pub(super) struct Pills {
     seen: Option<usize>,
     changes: (usize, usize, usize),
+    /// The item whose row has the card of the last changes, looked at when `changes` was.
+    card: Option<usize>,
     asked: Option<(usize, usize, usize)>,
     /// `has_kept_changes` as it was when the conversation had this many items.
     kept: Option<(usize, bool)>,
@@ -686,8 +751,14 @@ impl Pills {
         if self.seen != Some(items.len()) {
             self.seen = Some(items.len());
             self.changes = session_changes(items);
+            self.card = last_changes_card(items);
         }
         (self.changes.0 > 0 && self.asked != Some(self.changes)).then_some(self.changes)
+    }
+
+    /// The item whose row has the card of the changes that `due` is about, as it was looked at.
+    pub(super) fn card(&self) -> Option<usize> {
+        self.card
     }
 
     /// A commit was asked for what is changed now.
@@ -699,7 +770,7 @@ impl Pills {
 /// What the menu of the commit pill offers, as what the agent is asked: the label, the name that a script knows it by, and the words.
 const COMMIT_ASKS: [(&str, &str, &str); 2] = [
     (
-        "Create branch & commit",
+        "Create branch and commit",
         "chat-above-commit-branch",
         "Create a new git branch for the changes you made in this thread, and commit them there with a clear message.",
     ),
@@ -1132,57 +1203,37 @@ impl ChatView {
         Some(Surroundings { branch, mcp_servers: self.cached_mcp_servers.1.clone(), link })
     }
 
-    /// The two pills over the top left of the field when the conversation has changed files that nothing has been asked to commit:
-    /// `Changes +A -D` goes to the list of the changes, and `Create Branch & Commit` is a menu of what to ask the agent. They are not
-    /// there while the agent works: a commit is for when it has ended.
+    /// What is over the top left of the field once the agent has ended: `Create branch and commit`, a menu of what to ask the agent, when the
+    /// conversation has changed files that nothing has been asked to commit and the card of the changes is out of sight (the card has the
+    /// files, the numbers and the way to look at them, and is not said a second time here; `strip_wants`), and the pill of a server that
+    /// the session has started. Nothing is there while the agent works: a commit is for when it has ended.
     pub(super) fn pills_above(&mut self, working: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
-        let (due_changes, localhost) = {
+        let (due_changes, card, localhost) = {
             let log = self.terminal.read(cx).chat()?;
             let localhost = if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
                 self.render_summary.localhost_url.clone()
             } else {
                 session_localhost_url(&log.items)
             };
-            (self.pills.due(&log.items), localhost)
+            let due = self.pills.due(&log.items);
+            (due, self.pills.card(), localhost)
         };
-        if working || (due_changes.is_none() && localhost.is_none()) {
+        if working {
+            return None;
+        }
+        let card_in_view = card.is_some_and(|card| self.spans.borrow_mut().watch(card));
+        let wants = super::strip::strip_wants(card_in_view, false, due_changes.is_some());
+        if !wants.commit {
+            forget_named("chat-above-commit");
+        }
+        if !wants.commit && localhost.is_none() {
             return None;
         }
         let ground = field_ground(theme);
         let view = cx.entity().downgrade();
         let mut row = div().w_full().min_w_0().flex().flex_wrap().items_center().gap_x(px(S2)).gap_y(px(S1)).pb(px(S2));
-        if let Some((files, added, removed)) = due_changes {
-            let review = view.clone();
-            let changes = named(
-                div()
-                    .id("chat-above-changes-pill")
-                    .flex_none()
-                    .h(px(PILL))
-                    .px(px(S3))
-                    .flex()
-                    .items_center()
-                    .gap(px(S2))
-                    .rounded(px(999.0))
-                    .bg(ground)
-                    .border_1()
-                    .border_color(theme.card_border)
-                    .text_size(px(META))
-                    .text_color(theme.text)
-                    .cursor_pointer()
-                    .hover(|style| style.bg(theme.pill_hover))
-                    .tooltip(widgets::tip_with(
-                        "Review the changes".to_string(),
-                        format!("{files} {} changed in this thread", if files == 1 { "file" } else { "files" }),
-                        theme,
-                    ))
-                    .on_click(move |_: &ClickEvent, _, cx| {
-                        review.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
-                    })
-                    .child("Changes")
-                    .child(plain_counts((added, removed), theme, &self.mono)),
-                || "chat-above-changes".to_string(),
-            );
+        if wants.commit {
             let look = ButtonCustomVariant::new(cx).color(ground).foreground(theme.text).hover(theme.pill_hover).active(theme.pill_active);
             let commit = Button::new("chat-above-commit-pill")
                 .custom(look)
@@ -1196,10 +1247,10 @@ impl ChatView {
                 .border_color(theme.card_border)
                 .dropdown_caret(true)
                 .tab_stop(false)
-                .child("Create Branch & Commit")
+                .child("Create branch and commit")
                 .dropdown_menu_with_anchor(Anchor::BottomLeft, commit_menu(theme, view.clone()));
             let commit = named(div().flex_none().child(commit), || "chat-above-commit".to_string());
-            row = row.child(changes).child(commit);
+            row = row.child(commit);
         }
         if let Some((url, host_port)) = localhost {
             let open_browser = view.clone();
@@ -1567,6 +1618,81 @@ mod tests {
         spans.begin(100.0, 600.0);
         assert!(spans.note(6, 90.0, 150.0));
         assert!(!spans.note(7, 150.0, 400.0));
+    }
+
+    #[test]
+    fn a_card_is_in_sight_when_forty_points_of_it_are_over_the_list_or_all_of_it_where_it_is_lower() {
+        // The list runs from 100 to 500. (where the card was drawn, whether it is in sight, why)
+        let table = [
+            ((200.0, 400.0), true, "all of it is over the list"),
+            ((20.0, 140.0), true, "its last 40 points are over the top of the list"),
+            ((20.0, 139.0), false, "39 points are not enough"),
+            ((460.0, 700.0), true, "its first 40 points are over the bottom of the list"),
+            ((470.0, 700.0), false, "30 points are not enough"),
+            ((100.0, 124.0), true, "a card of 24 points that is all over the list is in sight"),
+            ((90.0, 114.0), false, "a card of 24 points of which 14 are over the list is not"),
+            ((510.0, 600.0), false, "under the list"),
+            ((0.0, 90.0), false, "over the list"),
+        ];
+        for ((top, bottom), want, why) in table {
+            let mut spans = Spans::default();
+            spans.begin(100.0, 500.0);
+            spans.note(4, top, bottom);
+            assert_eq!(spans.in_sight(4), want, "{why}: drawn from {top} to {bottom}");
+        }
+        let mut spans = Spans::default();
+        spans.begin(100.0, 500.0);
+        spans.note(3, 120.0, 200.0);
+        assert!(!spans.in_sight(4), "a card that was not drawn at all is further away than the rows that are built round the screen");
+        // A card of two blocks (a long answer is cut into rows) is in sight by both of them together.
+        spans.note_part(5, 440.0, 480.0, false);
+        spans.note_part(5, 480.0, 560.0, true);
+        assert!(spans.in_sight(5), "60 points of the two blocks are over the list");
+    }
+
+    #[test]
+    fn one_more_frame_is_asked_for_once_when_the_card_that_a_line_over_the_field_stands_in_for_comes_into_sight_or_goes_out_of_it() {
+        let frame = |spans: &mut Spans, rows: &[(usize, f32, f32)]| {
+            spans.begin(100.0, 500.0);
+            for (ix, top, bottom) in rows {
+                spans.note(*ix, *top, *bottom);
+            }
+        };
+        let mut spans = Spans::default();
+        assert!(spans.watch(4), "nothing was drawn yet: the card is taken to be in sight, and a line is not shown for what is not known");
+        assert!(!spans.card_moved(), "no frame has said where the rows are");
+        // The card on show is made of row 3 (`first_shown`), so that what the rows say of it is no reason for a frame; the card that is
+        // watched is below the rows that were drawn, so it is not in sight after all.
+        frame(&mut spans, &[(3, 101.0, 200.0)]);
+        spans.first_shown();
+        frame(&mut spans, &[(3, 101.0, 200.0)]);
+        assert!(spans.card_moved(), "the card is out of sight, and the line was left out for it");
+        assert!(!spans.card_moved(), "once for a frame");
+        // The window draws again and watches the card as it is now.
+        assert!(!spans.watch(4));
+        frame(&mut spans, &[(3, 101.0, 200.0)]);
+        assert!(!spans.card_moved(), "the card is where the window took it to be");
+        // The list is scrolled and the card is over it.
+        frame(&mut spans, &[(3, 101.0, 150.0), (4, 150.0, 300.0)]);
+        assert!(spans.card_moved(), "the card came into sight");
+        assert!(spans.watch(4));
+        frame(&mut spans, &[(3, 101.0, 150.0), (4, 150.0, 300.0)]);
+        assert!(!spans.card_moved());
+        // No line stands in for a card on a frame: a card that moves says nothing.
+        spans.unwatch();
+        frame(&mut spans, &[(3, 101.0, 200.0)]);
+        assert!(!spans.card_moved());
+    }
+
+    #[test]
+    fn the_card_of_the_changes_is_in_the_row_of_the_last_turn_that_changed_files() {
+        let one = vec![user(), tool("a.rs", 1, 0), footer(), user(), footer()];
+        assert_eq!(last_changes_card(&one), Some(2), "a later turn that changed nothing has no card");
+        let two = vec![user(), tool("a.rs", 1, 0), footer(), user(), tool("b.rs", 1, 0), footer()];
+        assert_eq!(last_changes_card(&two), Some(5));
+        assert_eq!(last_changes_card(&[user(), tool("a.rs", 1, 0)]), None, "a turn that has not ended has no card");
+        assert_eq!(last_changes_card(&[user(), footer()]), None);
+        assert_eq!(last_changes_card(&[]), None);
     }
 
     #[test]

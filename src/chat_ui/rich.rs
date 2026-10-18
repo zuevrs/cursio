@@ -1002,8 +1002,9 @@ fn why_of(details: &[Detail]) -> Option<String> {
 
 // ---- the plan over the field ----------------------------------------------------------------------------------------------------
 
-/// The plan, pinned over the field: how far it has come and which step is at work, in a line, with a thin line of how far; it opens to
-/// the steps (done, at work, still to take). The row of the plan in the conversation is where it was; this is where it is looked at.
+/// The plan, pinned over the field while its card in the conversation is out of sight: how far it has come and which step is at work, in
+/// a line, with a thin line of how far; it opens to the steps (done, at work, still to take). The card is where the plan is looked at;
+/// this is only so that the plan is not lost when the card is scrolled away.
 pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let dim = dim(theme);
     let percent = (strip.done * 100 / strip.of.max(1)) as u32;
@@ -1024,9 +1025,9 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_strip(cx)).ok();
         })
-        .child(widgets::ring(percent, 14.0, if strip.finished { theme.ok } else { theme.text_dim }))
+        .child(widgets::ring(percent, 14.0, theme.text_dim))
         .child(div().flex_none().text_size(px(META)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(strip.words())))
-        .when_some(strip.doing.clone().filter(|_| !strip.finished), |this, doing| {
+        .when_some(strip.doing.clone(), |this, doing| {
             this.child(div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(format!("\u{b7} {doing}"))))
         })
         .child(div().flex_1())
@@ -1036,7 +1037,7 @@ pub(super) fn plan_strip(strip: &tools::Strip, steps: &[Step], open: bool, theme
         .w_full()
         .h(px(2.0))
         .bg(theme.card_border)
-        .child(div().h_full().w(relative(strip.done as f32 / strip.of.max(1) as f32)).bg(if strip.finished { theme.ok } else { theme.text_dim }));
+        .child(div().h_full().w(relative(strip.done as f32 / strip.of.max(1) as f32)).bg(theme.text_dim));
     let list = div()
         .id("plan-steps")
         .w_full()

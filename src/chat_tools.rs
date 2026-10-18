@@ -6,7 +6,6 @@
 use crate::acp::{Detail, StepStatus};
 use crate::chat::{Item, Tool, ToolState};
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
 
 /// The kind that says a call starts a child agent (see `acp::child`); the model that says what agents do names it too.
 pub use crate::activity::SUBAGENT;
@@ -519,10 +518,7 @@ pub fn calls_words(count: usize) -> String {
 
 // ---- the plan that is pinned over the field --------------------------------------------------------------------------
 
-/// How long `Plan done` is said, before the strip is gone.
-pub const DONE_FOR: Duration = Duration::from_secs(4);
-
-/// What the strip over the field says of the plan of the turn that was last.
+/// What the strip over the field says of the plan of the turn that is at work.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Strip {
     /// The item of the plan, which the row of it in the conversation is.
@@ -531,58 +527,35 @@ pub struct Strip {
     pub of: usize,
     /// The step at work, if one is.
     pub doing: Option<String>,
-    /// All of it is done: the strip says so for a moment.
-    pub finished: bool,
 }
 
 impl Strip {
-    /// `Plan 2/5`, or `Plan done`.
+    /// `Plan 2/5`.
     pub fn words(&self) -> String {
-        if self.finished { "Plan done".to_string() } else { format!("Plan {}/{}", self.done, self.of) }
-    }
-}
-
-/// What the window has seen of the plan: for the moment that `Plan done` is said, it is to have seen a plan that was not done.
-#[derive(Clone, Debug, Default)]
-pub struct Seen {
-    /// The plan that was seen with steps still to take.
-    unfinished: Option<usize>,
-    /// When the plan that is all done was first seen to be, when it was seen that it was not before.
-    finished: Option<(usize, Instant)>,
-}
-
-impl Seen {
-    /// Whether a strip is still to go (the moment of `Plan done` is on): the window is to look again then.
-    pub fn flashing(&self, now: Instant) -> bool {
-        self.finished.is_some_and(|(_, at)| now.saturating_duration_since(at) < DONE_FOR)
+        format!("Plan {}/{}", self.done, self.of)
     }
 }
 
 /// The strip: the plan of the turn that was last (the last that the user began), while the agent is at it (`working`) and it has steps to
-/// take; and, for a moment, where it was seen to be done. A plan of a turn that is over with steps not taken is not at work any more
-/// (the chip over the field was gone then, too), and one of a turn before is not pinned: it is a row of the conversation, as it was.
-pub fn strip(items: &[Item], working: bool, seen: &mut Seen, now: Instant) -> Option<Strip> {
+/// take. When the plan is done the strip is gone, and does not say so: the card of the plan in the conversation says how it came out, and
+/// a strip that stayed to say `Plan done` under a card that says 6/6 said it twice. A plan of a turn that is over with steps not taken
+/// is not at work any more (the chip over the field was gone then, too), and one of a turn before is not pinned: it is a row of the
+/// conversation, as it was.
+pub fn strip(items: &[Item], working: bool) -> Option<Strip> {
+    if !working {
+        return None;
+    }
     let turn = items.iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
     let (item, steps) = items.iter().enumerate().skip(turn).rev().find_map(|(at, item)| match item {
         Item::Plan(steps) => Some((at, steps)),
         _ => None,
     })?;
-    if steps.is_empty() {
+    let done = steps.iter().filter(|step| step.status == StepStatus::Done).count();
+    if steps.is_empty() || done == steps.len() {
         return None;
     }
-    let done = steps.iter().filter(|step| step.status == StepStatus::Done).count();
     let doing = steps.iter().find(|step| step.status == StepStatus::Doing).map(|step| step.what.clone());
-    let strip = Strip { item, done, of: steps.len(), doing, finished: done == steps.len() };
-    if !strip.finished {
-        seen.unfinished = Some(item);
-        seen.finished = None;
-        return working.then_some(strip);
-    }
-    // All of it is done: said for a moment, when it was seen at work before.
-    if seen.unfinished == Some(item) && seen.finished.is_none_or(|(was, _)| was != item) {
-        seen.finished = Some((item, now));
-    }
-    seen.finished.filter(|(was, at)| *was == item && now.saturating_duration_since(*at) < DONE_FOR).map(|_| strip)
+    Some(Strip { item, done, of: steps.len(), doing })
 }
 
 // ---- hunks of a diff card and reverting them on disk --------------------------------------------------------------------------------
@@ -1129,47 +1102,34 @@ mod tests {
     }
 
     #[test]
-    fn the_plan_is_pinned_while_it_has_steps_to_take_and_says_it_is_done_for_a_moment() {
-        let now = Instant::now();
-        let mut seen = Seen::default();
+    fn the_plan_is_pinned_while_it_has_steps_to_take_and_is_gone_the_moment_it_is_done() {
         let begun = vec![user(), plan(&[("Read", StepStatus::Doing), ("Change", StepStatus::Pending)])];
-        let got = strip(&begun, true, &mut seen, now).unwrap();
-        assert_eq!((got.words().as_str(), got.item, got.doing.as_deref(), got.finished), ("Plan 0/2", 1, Some("Read"), false));
+        let got = strip(&begun, true).unwrap();
+        assert_eq!((got.words().as_str(), got.item, got.doing.as_deref()), ("Plan 0/2", 1, Some("Read")));
         let half = vec![user(), plan(&[("Read", StepStatus::Done), ("Change", StepStatus::Doing)])];
-        assert_eq!(strip(&half, true, &mut seen, now).map(|got| got.words()).as_deref(), Some("Plan 1/2"));
-        // All of it done: said, then gone.
+        assert_eq!(strip(&half, true).map(|got| got.words()).as_deref(), Some("Plan 1/2"));
+        // All of it done: nothing is said, the card in the conversation has the six of six.
         let all = vec![user(), plan(&[("Read", StepStatus::Done), ("Change", StepStatus::Done)])];
-        let got = strip(&all, true, &mut seen, now + Duration::from_secs(1)).unwrap();
-        assert_eq!((got.words().as_str(), got.finished), ("Plan done", true));
-        assert!(seen.flashing(now + Duration::from_secs(2)));
-        assert!(strip(&all, true, &mut seen, now + Duration::from_secs(3)).is_some());
-        assert!(strip(&all, true, &mut seen, now + Duration::from_secs(1) + DONE_FOR).is_none());
-        assert!(!seen.flashing(now + Duration::from_secs(1) + DONE_FOR));
-        // And it does not come again for the same plan.
-        assert!(strip(&all, true, &mut seen, now + Duration::from_secs(60)).is_none());
+        assert!(strip(&all, true).is_none(), "no `Plan done` over the field under a card that says 2/2");
+        // Not even for a plan that was at work a moment before: the strip keeps no memory of it.
+        assert!(strip(&begun, true).is_some());
+        assert!(strip(&all, true).is_none());
     }
 
     #[test]
-    fn a_plan_that_was_never_seen_at_work_is_not_pinned_and_neither_is_one_of_a_turn_before_or_without_steps() {
-        let now = Instant::now();
-        let done_plan = vec![user(), plan(&[("Read", StepStatus::Done)])];
-        assert!(strip(&done_plan, true, &mut Seen::default(), now).is_none(), "a conversation taken up again has no plan to say done");
+    fn a_plan_of_a_turn_before_or_without_steps_or_of_a_turn_that_is_over_is_not_pinned() {
         let old = vec![user(), plan(&[("Read", StepStatus::Doing)]), done(), user(), Item::Said("hi".into())];
-        assert!(strip(&old, true, &mut Seen::default(), now).is_none());
-        assert!(strip(&[user(), plan(&[])], true, &mut Seen::default(), now).is_none());
-        assert!(strip(&[], true, &mut Seen::default(), now).is_none());
+        assert!(strip(&old, true).is_none());
+        assert!(strip(&[user(), plan(&[])], true).is_none());
+        assert!(strip(&[], true).is_none());
         // The last of the plans of a turn is the one; a turn that is over with a step not taken has no strip.
         let two = vec![user(), plan(&[("A", StepStatus::Doing)]), plan(&[("A", StepStatus::Done), ("B", StepStatus::Pending)])];
-        let got = strip(&two, true, &mut Seen::default(), now).unwrap();
+        let got = strip(&two, true).unwrap();
         assert_eq!((got.item, got.done, got.of, got.doing), (2, 1, 2, None));
-        assert!(strip(&two, false, &mut Seen::default(), now).is_none(), "the agent is not at it");
-        // Another plan of the same turn that is not done begins again what is said.
-        let mut seen = Seen::default();
-        strip(&[user(), plan(&[("A", StepStatus::Doing), ("B", StepStatus::Pending)])], true, &mut seen, now);
-        let finished = vec![user(), plan(&[("A", StepStatus::Done), ("B", StepStatus::Done)])];
-        assert!(strip(&finished, true, &mut seen, now).is_some());
+        assert!(strip(&two, false).is_none(), "the agent is not at it");
+        // Another plan of the same turn that is not done is what is said.
         let next = vec![user(), plan(&[("A", StepStatus::Done), ("B", StepStatus::Done)]), plan(&[("C", StepStatus::Doing)])];
-        assert_eq!(strip(&next, true, &mut seen, now).map(|got| got.words()).as_deref(), Some("Plan 0/1"));
+        assert_eq!(strip(&next, true).map(|got| got.words()).as_deref(), Some("Plan 0/1"));
     }
 
     #[test]
