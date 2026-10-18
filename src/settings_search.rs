@@ -4,9 +4,11 @@
 //! A row is found by its label, by what it says under the label, by the words it keeps for being found (its keywords: they
 //! default to the label) and by the name of its page. Every word that was typed has to be somewhere in one of them. A word
 //! is best when it is a word of the label, then when the label begins with it, then when a word of it does, then when it is
-//! inside a word, and last when it is a word with a letter wrong, which is allowed for words of four letters or more (a word
-//! of three with a letter wrong is another word). The label counts most, the keywords next, then what the row says, then the
-//! page. Rows that score the same keep the order of the list they were given in, the shorter label first.
+//! inside a word, and last when it is a word with a letter wrong, which is allowed for words of six letters or more whose first
+//! letter is right, and only in what a row shows (its label, what it says, its page): a shorter word with a letter wrong is
+//! another word ("chat" is not "changes"), and the keywords that a row keeps out of sight never match by a near miss, so that
+//! nothing is found by a word that the person cannot see. The label counts most, the keywords next, then what the row says,
+//! then the page. Rows that score the same keep the order of the list they were given in, the shorter label first.
 
 use std::ops::Range;
 
@@ -67,8 +69,9 @@ fn worth(field: Field, kind: Kind) -> u32 {
 /// says it somewhere.
 const NAMED: u32 = 16;
 
-/// The shortest word that is let have a letter wrong.
-const TYPO_FROM: usize = 4;
+/// The shortest word that is let have a letter wrong: with fewer letters it is another word ("chat" and "that", "hook" and
+/// "hotkey").
+const TYPO_FROM: usize = 6;
 
 fn lower(text: &str) -> Vec<char> {
     // One character for one, so that a place in the lower-cased text is a place in the text.
@@ -117,8 +120,15 @@ fn find_inside(text: &[char], word: &[char]) -> Option<usize> {
     (0..=text.len().checked_sub(word.len())?).find(|at| text[*at..*at + word.len()] == *word)
 }
 
-/// How one typed word goes with a text, and the letters of the text it is.
-fn go_with(word: &[char], text: &[char], places: &[Range<usize>]) -> Option<(Kind, Range<usize>)> {
+/// Whether a typed word may be taken for `there` with a letter wrong: it is long enough, and its first letter is right (the
+/// letter a person looks at first is the one they do not get wrong).
+fn near(word: &[char], there: &[char]) -> bool {
+    word.len() >= TYPO_FROM && word.first() == there.first() && one_off(word, there)
+}
+
+/// How one typed word goes with a text, and the letters of the text it is. `typos` says whether a word with a letter wrong
+/// counts: not in the words that a row keeps out of sight.
+fn go_with(word: &[char], text: &[char], places: &[Range<usize>], typos: bool) -> Option<(Kind, Range<usize>)> {
     let mut best: Option<(Kind, Range<usize>)> = None;
     let mut keep = |kind: Kind, range: Range<usize>| {
         if best.as_ref().is_none_or(|(held, _)| kind > *held) {
@@ -131,10 +141,10 @@ fn go_with(word: &[char], text: &[char], places: &[Range<usize>]) -> Option<(Kin
             keep(Kind::Exact, place.clone());
         } else if there.starts_with(word) {
             keep(if n == 0 { Kind::Prefix } else { Kind::WordStart }, place.start..place.start + word.len());
-        } else if word.len() >= TYPO_FROM {
-            if one_off(word, there) {
+        } else if typos {
+            if near(word, there) {
                 keep(Kind::Typo, place.clone());
-            } else if there.len() > word.len() && one_off(word, &there[..word.len()]) {
+            } else if there.len() > word.len() && near(word, &there[..word.len()]) {
                 keep(Kind::Typo, place.start..place.start + word.len());
             }
         }
@@ -181,7 +191,7 @@ pub fn rank(query: &str, entries: &[Entry]) -> Vec<Hit> {
             let mut best = 0;
             let mut in_label = false;
             for (n, (field, text)) in fields.iter().enumerate() {
-                let Some((kind, range)) = go_with(word, text, &places[n]) else { continue };
+                let Some((kind, range)) = go_with(word, text, &places[n], !matches!(field, Field::Keywords)) else { continue };
                 best = best.max(worth(*field, kind));
                 if matches!(field, Field::Label) {
                     in_label = true;
@@ -205,6 +215,22 @@ pub fn rank(query: &str, entries: &[Entry]) -> Vec<Hit> {
     }
     hits.sort_by(|(a, a_len), (b, b_len)| b.score.cmp(&a.score).then(a_len.cmp(b_len)).then(a.index.cmp(&b.index)));
     hits.into_iter().map(|(hit, _)| hit).collect()
+}
+
+/// Hits grouped by the page they are on, the page of the best hit first and the hits of a page in the order they were ranked in
+/// (`hits` are in the order `rank` gave them): what a person looks for is at the top of the first page, and not wherever its
+/// page happens to stand in the list of pages.
+pub fn best_page_first<T, P: PartialEq>(mut hits: Vec<T>, page_of: impl Fn(&T) -> P) -> Vec<T> {
+    let mut pages: Vec<P> = Vec::new();
+    for hit in &hits {
+        let page = page_of(hit);
+        if !pages.contains(&page) {
+            pages.push(page);
+        }
+    }
+    // A stable sort, so that a page keeps its own order.
+    hits.sort_by_key(|hit| pages.iter().position(|page| *page == page_of(hit)));
+    hits
 }
 
 #[cfg(test)]
@@ -240,22 +266,28 @@ mod tests {
     }
 
     #[test]
-    fn a_letter_wrong_is_let_for_a_word_of_four_letters_or_more_and_comes_last() {
-        let entries = [entry("Tabs"), entry("Theme"), entry("Text size"), entry("Font")];
+    fn a_letter_wrong_is_let_for_a_word_of_six_letters_or_more_with_its_first_letter_right_and_comes_last() {
+        let entries = [entry("Tabs"), entry("Terminal"), entry("Scrollback"), entry("Font")];
         // A letter wrong, one swapped, one missing, one more.
-        assert_eq!(order("tabz", &entries), [0]);
-        assert_eq!(order("thmee", &entries), [1]);
-        assert_eq!(order("fnot", &entries), [3]);
-        assert_eq!(order("themme", &entries), [1]);
-        assert_eq!(order("thme", &entries), [1]);
+        assert_eq!(order("termynal", &entries), [1]);
+        assert_eq!(order("termianl", &entries), [1]);
+        assert_eq!(order("termnal", &entries), [1]);
+        assert_eq!(order("terminall", &entries), [1]);
+        assert_eq!(order("scrolback", &entries), [2]);
         // Two wrong is another word.
-        assert_eq!(order("tbzs", &entries), Vec::<usize>::new());
-        // Three letters are too few for it: "tbs" is not Tabs.
-        assert_eq!(order("tbs", &entries), Vec::<usize>::new());
-        assert_eq!(order("fnt", &entries), Vec::<usize>::new());
+        assert_eq!(order("tarmynal", &entries), Vec::<usize>::new());
+        assert_eq!(order("scrolbak", &entries), Vec::<usize>::new());
+        // Five letters and fewer are too few for it: a word of four with a letter wrong is another word.
+        for short in ["tabz", "tbs", "thmee", "tarmi", "fnot", "fnt"] {
+            assert_eq!(order(short, &entries), Vec::<usize>::new(), "{short:?} is not a near miss of anything");
+        }
+        // The first letter is never the wrong one: it is the letter that a person looks at first.
+        assert_eq!(order("xerminal", &entries), Vec::<usize>::new(), "a first letter wrong");
+        assert_eq!(order("erminal", &entries), Vec::<usize>::new(), "a first letter missing");
+        assert_eq!(order("etrminal", &entries), Vec::<usize>::new(), "a first letter swapped");
         // A typo does not outrank a word that is right.
-        let both = [entry("Tabz"), entry("Tabs")];
-        assert_eq!(order("tabs", &both), [1, 0]);
+        let both = [entry("Terminl"), entry("Terminal")];
+        assert_eq!(order("terminal", &both), [1, 0]);
     }
 
     #[test]
@@ -314,7 +346,7 @@ mod tests {
         let hit = &rank("co sch", &entries)[0];
         assert_eq!(hit.marks, [0..2, 6..9]);
         // A typo marks the word it stands for.
-        let hit = &rank("thmee", &[entry("Theme")])[0];
+        let hit = &rank("themme", &[entry("Theme")])[0];
         assert_eq!(hit.marks, [0..5]);
         // What was found in the keywords alone marks nothing in the label.
         let kept = [Entry { page: "Appearance", label: "Theme", detail: "", keywords: "dark light" }];
@@ -326,6 +358,80 @@ mod tests {
         let entries = [entry("Язык"), entry("Dictation language")];
         assert_eq!(order("ЯЗ", &entries), [0]);
         assert_eq!(order("LANG", &entries), [1]);
+    }
+
+    /// Rows with the words that the settings give them (the audit of 2026-10-18 found these matched by a word one letter off).
+    fn real_rows() -> Vec<Entry<'static>> {
+        let row = |page, label, detail, keywords| Entry { page, label, detail, keywords };
+        vec![
+            row("Appearance", "Density", "", "density compact comfortable tight rows spacing dense roomy lists sessions files changes tabs palette"),
+            row("Appearance", "Pane text size", "", "text size font zoom bigger smaller what every pane uses"),
+            row(
+                "Appearance",
+                "Tab details",
+                "",
+                "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
+            ),
+            row("Appearance", "Translucent window", "", "glass blur transparent translucent frosted vibrancy desktop see through contrast text"),
+            row("Notifications", "A command that ends", "Tells you if it ran this long", "finished long running"),
+            row(
+                "Shortcuts",
+                "Next agent that waits",
+                "Press again for the next",
+                "hotkey global rail jump next waiting agent asks finished failed longest cycle",
+            ),
+            row("Shortcuts", "Show Cursio", "From anywhere; again, to send it away", "hotkey global summon window"),
+            row("Agents", "Set up your agents", "Tells Cursio what your agents are doing", "welcome hooks claude codex pi opencode"),
+            row(
+                "Agents",
+                "Thread agents",
+                "",
+                "thread threads chat chats acp protocol agent client own screen switch cursor gemini copilot goose over",
+            ),
+            row(
+                "Tools",
+                "In Cursio's threads",
+                "New threads get them too; a running thread keeps what it began with",
+                "mcp tools thread threads chat chats acp give agents panes browser screen",
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_word_of_four_letters_is_never_found_by_a_near_miss_in_the_real_words_of_the_rows() {
+        let rows = real_rows();
+        let names = |query: &str| -> Vec<&str> { order(query, &rows).into_iter().map(|at| rows[at].label).collect() };
+        // "chat" is one letter from "changes" (Density), "changed" (Tab details), "what" (Pane text size) and "that" (two rows), and
+        // none of them is what the person means: the rows that are about threads are.
+        assert_eq!(names("chat"), ["Thread agents", "In Cursio's threads"]);
+        // "hook" is one letter from "hotkey", which six rows keep, and finds the row that is about hooks.
+        assert_eq!(names("hook"), ["Set up your agents"]);
+        // "font" finds the row that has the word, and not rows that only have one like it.
+        assert_eq!(names("font"), ["Pane text size"]);
+    }
+
+    #[test]
+    fn what_is_shown_is_found_with_a_letter_wrong_and_what_is_kept_out_of_sight_is_not() {
+        let shown = [Entry { page: "Appearance", label: "Translucent window", detail: "", keywords: "" }];
+        let said = [Entry { page: "Appearance", label: "Window", detail: "Translucent, a little frosted", keywords: "" }];
+        let kept = [Entry { page: "Appearance", label: "Window", detail: "", keywords: "translucent frosted" }];
+        assert_eq!(order("transluscent", &shown), [0], "the label");
+        assert_eq!(order("transluscent", &said), [0], "what the row says");
+        assert_eq!(order("transluscent", &kept), Vec::<usize>::new(), "the keywords are not shown, so a near miss is not theirs");
+        assert_eq!(order("translucent", &kept), [0], "a word that is right is found there");
+    }
+
+    #[test]
+    fn the_page_of_the_best_hit_comes_first_and_a_page_keeps_its_hits_in_the_order_they_were_ranked_in() {
+        let ranked = vec![("tools", 'a'), ("agents", 'b'), ("tools", 'c'), ("appearance", 'd'), ("agents", 'e')];
+        let grouped = best_page_first(ranked, |hit| hit.0);
+        assert_eq!(grouped.iter().map(|hit| hit.1).collect::<String>(), "acbed");
+        assert!(best_page_first(Vec::<(&str, char)>::new(), |hit| hit.0).is_empty());
+        // What the rank puts first is the first of the first page, whatever page stands first in the sidebar.
+        let rows = real_rows();
+        let hits = rank("chat", &rows);
+        let pages = best_page_first(hits, |hit| rows[hit.index].page);
+        assert_eq!(rows[pages[0].index].label, "Thread agents");
     }
 
     #[test]
