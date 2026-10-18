@@ -641,6 +641,7 @@ impl Workspace {
             agent: resume.as_ref().map(|(product, _, _)| product.key().to_string()),
             session: resume.as_ref().map(|(_, session, _)| session.clone()),
             chat: resume.is_some_and(|(_, _, chat)| chat),
+            chat_command: terminal.chat_command().map(str::to_string),
         })
     }
 
@@ -733,7 +734,7 @@ impl Workspace {
             .zip(closed.session.as_deref())
             .and_then(|(product, session)| {
                 let command = if closed.chat {
-                    self.chat_command_for(product, None, Some(session))?
+                    self.chat_command_for(product, closed.chat_command.as_deref(), Some(session))?
                 } else {
                     product.resume(session)?
                 };
