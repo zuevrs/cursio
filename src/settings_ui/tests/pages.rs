@@ -67,6 +67,20 @@ fn the_fonts_offered_are_installed_ones_and_the_one_that_is_set() {
 }
 
 #[test]
+fn sf_mono_is_offered_first_where_the_mac_has_it_and_never_where_it_has_not() {
+    let with: Vec<String> = ["Courier New", "Menlo", "Monaco", "SF Mono"].map(String::from).to_vec();
+    let without: Vec<String> = ["Courier New", "Menlo", "Monaco"].map(String::from).to_vec();
+    let names = |set: &str, installed: &[String]| -> Vec<String> {
+        fonts_to_choose(set, installed).into_iter().map(|(_, name)| name).collect()
+    };
+    assert_eq!(names("Menlo", &with), ["SF Mono", "Menlo", "Monaco", "Courier New"]);
+    assert_eq!(names("SF Mono", &with)[0], "SF Mono");
+    assert_eq!(names("Courier New", &with)[0], "SF Mono", "first, whatever is set");
+    assert_eq!(names("Menlo", &without), ["Menlo", "Monaco", "Courier New"]);
+    assert!(!names("Monaco", &without).iter().any(|name| name == "SF Mono"), "a font the Mac lacks is not on offer");
+}
+
+#[test]
 fn the_pages_are_listed_in_groups_that_stay_together_and_each_page_is_in_the_list_once() {
     let mut titles: Vec<&str> = Page::ALL.iter().map(|page| page.title()).collect();
     titles.sort_unstable();

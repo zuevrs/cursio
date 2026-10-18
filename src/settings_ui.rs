@@ -174,9 +174,10 @@ fn fallback_names(font: &config::FontConfig) -> Vec<String> {
 /// installed (a few that programmers use), at most four, and the one that is
 /// set whatever it is, so that what is in use can be seen and kept.
 fn fonts_to_choose(set: &str, installed: &[String]) -> Vec<(SharedString, String)> {
+    // SF Mono is first: it is the family of the system's own Terminal, and it is only offered where the Mac has it (`has`).
     const KNOWN: [&str; 10] = [
-        "Menlo",
         "SF Mono",
+        "Menlo",
         "Monaco",
         "JetBrains Mono",
         "Fira Code",

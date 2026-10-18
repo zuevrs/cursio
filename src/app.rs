@@ -19,6 +19,7 @@ use gpui_kit::{
 pub(crate) fn apply_environment(config: &mut Config) {
     if let Ok(family) = std::env::var("CURSIO_FONT") {
         config.font.family = family;
+        config.font.family_named = true;
     }
     if let Some(size) = std::env::var("CURSIO_FONT_SIZE").ok().and_then(|v| v.parse::<f32>().ok()) {
         config.font.size = size.clamp(6.0, 72.0);
