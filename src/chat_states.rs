@@ -45,6 +45,54 @@ const DETAIL_LINE: usize = 200;
 /// The words a window is told while a session is waited for, by which they are known.
 const WAITING: &str = "waiting for the program";
 
+/// Every word that the error rows, the card of a Thread that did not open and the wait for a held session say, in one place: the sweep of the
+/// window's vocabulary edits this section and nothing round it. A line says what happened, in sentence case and with no full stop at its
+/// end; a button says what to do about it. A line is in the words of the person and not of the program: the program's own words are one
+/// press away (`more` on a row, `Details` on the card).
+pub(crate) mod words {
+    use super::LimitKind;
+
+    // What happened.
+    pub const RATE_LIMIT: &str = "Rate limit reached";
+    pub const PLAN_LIMIT: &str = "Plan limit reached";
+    pub const CHECK_PLAN: &str = "Check your plan";
+    pub const TRY_AGAIN_LATER: &str = "Try again later";
+    pub const MODEL_NOT_AVAILABLE: &str = "This model is not available";
+    pub const NOT_SIGNED_IN: &str = "You are not signed in";
+    pub const SIGN_IN_FAILED: &str = "Signing in failed";
+    pub const CONNECTION_LOST: &str = "The connection was lost";
+    pub const SERVICE_BUSY: &str = "The service is busy";
+    pub const IN_USE: &str = "Another program has this thread open";
+    pub const SESSION_GONE: &str = "The agent no longer has this session";
+    pub const NOT_LOADED: &str = "The agent could not load this session";
+    pub const REFUSED: &str = "The agent declined to answer";
+    pub const WENT_WRONG: &str = "Something went wrong";
+
+    // What can be done.
+    pub const TRY_AGAIN: &str = "Try again";
+    pub const TRY_AGAIN_TIP: &str = "Say it to the agent again";
+    pub const SWITCH_MODEL: &str = "Switch model";
+    pub const SWITCH_ACCOUNT: &str = "Switch account";
+    pub const SIGN_IN: &str = "Sign in";
+    pub const COPY_REQUEST_ID: &str = "Copy request ID";
+    pub const MORE: &str = "more";
+    pub const LESS: &str = "less";
+
+    /// The line of a limit: which one it is, and when it lifts where the program said (`wait` is how long: `2h`, `45m`). Where it did
+    /// not say, a rate limit lifts soon enough to try again later, and a plan limit is for the person's plan to settle.
+    pub fn limit(kind: LimitKind, wait: Option<&str>) -> String {
+        let head = match kind {
+            LimitKind::Rate => RATE_LIMIT,
+            LimitKind::Plan => PLAN_LIMIT,
+        };
+        match (wait, kind) {
+            (Some(wait), _) => format!("{head}. Try again in {wait}"),
+            (None, LimitKind::Plan) => format!("{head}. {CHECK_PLAN}"),
+            (None, LimitKind::Rate) => format!("{head}. {TRY_AGAIN_LATER}"),
+        }
+    }
+}
+
 /// What the conversation is in, as far as going back to a session goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum State {
@@ -235,16 +283,6 @@ impl Starter {
     pub fn said(&self) -> Input {
         Input::Say { text: self.prompt.to_string(), files: Vec::new() }
     }
-}
-
-/// A value that is cut where it is long, with an ellipsis.
-fn cut(text: &str, most: usize) -> String {
-    if text.chars().count() <= most {
-        return text.to_string();
-    }
-    let mut cut: String = text.chars().take(most.saturating_sub(1)).collect();
-    cut.push('\u{2026}');
-    cut
 }
 
 /// Whether the room above the field has nothing in it yet and nothing else is told of it: the conversation is up, and nothing was
@@ -602,7 +640,7 @@ impl States {
 
     fn failed(&self, who: &str, words: &str, details: &[String], cx: &mut Context<Self>) -> AnyElement {
         let Look { theme, dim, red, .. } = self.look;
-        let (clamped_err, _) = clamp_error_lines(clean_error_words(words));
+        let clamped_err = plain_error(words).line;
         let toggle = named(
             div()
                 .id("chat-state-fold")
@@ -791,88 +829,135 @@ pub enum LimitKind {
     Plan,
 }
 
-impl LimitKind {
-    pub fn label(self) -> &'static str {
+/// The one thing that can be done about a turn that failed, as the button on its line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// The same message is said to the agent again.
+    TryAgain,
+    /// The menu of the models that the agent has opens, for another to be picked: the one that was asked for is not to be had.
+    SwitchModel,
+    /// Another account of the agent that is ready takes the message (see `accounts`), and it is said again.
+    SwitchAccount { profile: String },
+    /// The agent is gone to in its own screen, where it signs in.
+    SignIn,
+}
+
+impl Action {
+    /// What the button says.
+    pub fn label(&self) -> &'static str {
         match self {
-            LimitKind::Rate => "Rate limit reached",
-            LimitKind::Plan => "Plan limit reached",
+            Action::TryAgain => words::TRY_AGAIN,
+            Action::SwitchModel => words::SWITCH_MODEL,
+            Action::SwitchAccount { .. } => words::SWITCH_ACCOUNT,
+            Action::SignIn => words::SIGN_IN,
         }
     }
 }
 
-/// Category of a failed turn, inferred from the error text the agent gave.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ErrorCategory {
-    ModelNotAvailable,
-    RateLimit(LimitKind),
-    Network,
-    Unknown,
-}
-
-/// The single recovery action offered on a failed turn line (`turn_error_line`), plus optional `Copy Request ID` on network errors.
+/// A failure as a person is told of it: one line of plain words, the one thing to do about it where there is something, and what the
+/// program said, for the person who wants to read it (what the line leaves out, or nothing where the line says all of it).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ErrorAction {
-    PickModel,
-    SwitchAccount { profile: String },
-    TryAgain { request_id: Option<String> },
+pub struct Plain {
+    pub line: String,
+    pub action: Option<Action>,
+    pub details: String,
 }
 
-/// Pure specification of `turn_error_line` for a failed turn.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TurnErrorSpec {
-    pub category: ErrorCategory,
-    pub reset_in: Option<String>,
-    pub request_id: Option<String>,
-    pub full: String,
-    pub clamped: String,
-    pub truncated: bool,
-    pub action: Option<ErrorAction>,
+/// What a failure says in plain words, with the time of day it is read at (a limit that lifts at a time says how long that is).
+pub fn plain_error(raw: &str) -> Plain {
+    plain_error_with(raw, None, crate::limits::now())
 }
 
-const MAX_ERROR_LINE_CHARS: usize = 84;
+/// The same at `now`, and with the profile of another account of the agent that is ready (`next_profile`), where there is one: a limit
+/// that one account ran into is got round with another, which is then the one thing the line offers.
+///
+/// What is made plain is what the agents say in words that every one of them repeats: a limit (rate or plan), a model that is not to be
+/// had, being signed out, a connection that was lost or a service that is busy, a session that another program holds or that is gone.
+/// Anything else is left as it is said: its own first sentence, and the rest behind `details`.
+pub fn plain_error_with(raw: &str, next_profile: Option<&str>, now: i64) -> Plain {
+    let said = clean_error_words(raw);
+    let lower = said.to_ascii_lowercase();
+    let again = Some(Action::TryAgain);
+    let (line, action) = if says_nothing(&lower) {
+        (words::WENT_WRONG.to_string(), again)
+    } else if is_model_not_available(&lower) {
+        (words::MODEL_NOT_AVAILABLE.to_string(), Some(Action::SwitchModel))
+    } else if crate::accounts::is_rate_limit_error(said) {
+        let wait = crate::accounts::parse_reset_at(said, now).filter(|&at| at > now).map(|at| format_reset_wait(at - now));
+        let action = match next_profile.map(str::trim).filter(|profile| !profile.is_empty()) {
+            Some(profile) => Action::SwitchAccount { profile: profile.to_string() },
+            None => Action::TryAgain,
+        };
+        (words::limit(limit_kind_of(&lower), wait.as_deref()), Some(action))
+    } else if is_signed_out(&lower) {
+        let failed = ["signing in failed", "sign-in failed", "sign in failed"].iter().any(|phrase| lower.contains(phrase));
+        ((if failed { words::SIGN_IN_FAILED } else { words::NOT_SIGNED_IN }).to_string(), Some(Action::SignIn))
+    } else if is_in_use(&lower) {
+        (words::IN_USE.to_string(), again)
+    } else if is_session_gone(&lower) {
+        (words::SESSION_GONE.to_string(), again)
+    } else if lower.contains("session load") {
+        (words::NOT_LOADED.to_string(), again)
+    } else if is_connection_lost(&lower) {
+        (words::CONNECTION_LOST.to_string(), again)
+    } else if is_service_busy(&lower) {
+        (words::SERVICE_BUSY.to_string(), again)
+    } else if lower.trim_end_matches('.') == "it refused" {
+        (words::REFUSED.to_string(), again)
+    } else {
+        (first_sentence(said), again)
+    };
+    // The line says all of it when it is the program's own words as they were (a capital in front, a full stop gone): nothing is behind `more`.
+    let details = if line.eq_ignore_ascii_case(said.trim_end_matches('.')) { String::new() } else { said.to_string() };
+    Plain { line, action, details }
+}
 
-/// Strips redundant leading prefixes (`"it failed:"`, `"Failed:"`) from raw footer words.
+/// What the program said, without the words that the engine put in front of it (`it failed:`). Nothing, where it said nothing.
 pub fn clean_error_words(raw: &str) -> &str {
     let trimmed = raw.trim();
-    let stripped = trimmed
-        .strip_prefix("it failed:")
-        .or_else(|| trimmed.strip_prefix("It failed:"))
-        .or_else(|| trimmed.strip_prefix("Failed:"))
-        .or_else(|| trimmed.strip_prefix("failed:"))
-        .map(str::trim)
-        .unwrap_or(trimmed);
-    if stripped.is_empty() { "Turn failed." } else { stripped }
+    ["it failed:", "It failed:", "Failed:", "failed:"].into_iter().find_map(|prefix| trimmed.strip_prefix(prefix)).map_or(trimmed, str::trim)
 }
 
-/// Clamps error text to at most two lines (`MAX_ERROR_LINE_CHARS` per line), returning `(clamped, was_truncated)`.
-pub fn clamp_error_lines(text: &str) -> (String, bool) {
-    let raw_lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    if raw_lines.is_empty() {
-        return ("Turn failed.".to_string(), false);
-    }
-    if raw_lines.len() == 1 {
-        let single = raw_lines[0];
-        let max_two_lines = MAX_ERROR_LINE_CHARS * 2;
-        if single.chars().count() <= max_two_lines {
-            return (single.to_string(), false);
-        }
-        return (cut(single, max_two_lines), true);
-    }
-    let mut truncated = raw_lines.len() > 2;
-    let mut out = Vec::with_capacity(2);
-    for (idx, line) in raw_lines.iter().take(2).enumerate() {
-        if line.chars().count() > MAX_ERROR_LINE_CHARS {
-            truncated = true;
-            out.push(cut(line, MAX_ERROR_LINE_CHARS));
-        } else if idx == 1 && truncated {
-            out.push(format!("{}\u{2026}", line.trim_end_matches('.')));
-        } else {
-            out.push((*line).to_string());
-        }
-    }
-    (out.join("\n"), truncated)
+/// How long the one line of a failure may be, in characters: more than that is cut at a word, and the whole is behind `more`.
+const MOST_LINE: usize = 84;
+
+/// Whether the words say nothing that a person could use: the program's own word for "it failed".
+fn says_nothing(lower: &str) -> bool {
+    matches!(lower.trim_end_matches('.'), "" | "error" | "failed" | "turn failed" | "unknown error" | "an error occurred" | "internal error")
 }
 
+/// The first sentence of what the program said, as one line: its own words, with a capital in front, and cut at a word where they run on.
+/// The message of the JSON that an error carries is what is read, and not the JSON; `Internal error (the reason)` is the name of a code
+/// and then the reason, and the reason is what is read (as `failure_words` reads it).
+fn first_sentence(said: &str) -> String {
+    let said = json_message(said).unwrap_or_else(|| said.to_string());
+    let said = said.trim();
+    let said = said.strip_prefix("Internal error (").and_then(|rest| rest.strip_suffix(')')).unwrap_or(said);
+    let line = said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    let line = ["Error:", "error:", "ERROR:"].into_iter().find_map(|prefix| line.strip_prefix(prefix)).map_or(line, str::trim);
+    let end = line.find(". ").map_or(line.len(), |at| at + 1);
+    let sentence = line[..end].trim().trim_end_matches('.').trim_end();
+    if sentence.is_empty() { words::WENT_WRONG.to_string() } else { cut_at_word(&capitalised(sentence), MOST_LINE) }
+}
+
+/// The message of the JSON in an error (`API Error: 400 {"type":"error","error":{"message":"..."}}`), where there is one.
+fn json_message(said: &str) -> Option<String> {
+    let start = said.find('{')?;
+    let value = serde_json::Deserializer::from_str(&said[start..]).into_iter::<serde_json::Value>().next()?.ok()?;
+    let error = value.get("error");
+    let message = error.and_then(|error| error.get("message")).or_else(|| value.get("message")).or(error)?.as_str()?.trim();
+    (!message.is_empty()).then(|| message.to_string())
+}
+
+/// `text` cut to `most` characters at the last word that fits (not where that loses more than a third of it), with an ellipsis.
+fn cut_at_word(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.to_string();
+    }
+    let head: String = text.chars().take(most.saturating_sub(1)).collect();
+    let keep = head.rfind(' ').filter(|&at| at * 3 >= head.len() * 2).unwrap_or(head.len());
+    format!("{}\u{2026}", head[..keep].trim_end_matches([',', ';', ':', '.', ' ']))
+}
 /// Extracts a Request ID (such as `req_019abc...` or `request_id: ...`) from an error message when present.
 pub fn extract_request_id(text: &str) -> Option<String> {
     let lower = text.to_ascii_lowercase();
@@ -941,47 +1026,86 @@ fn limit_kind_of(lower: &str) -> LimitKind {
     }
 }
 
-fn is_network_error(lower: &str) -> bool {
-    if lower.contains("connection reset")
-        || lower.contains("econnreset")
-        || lower.contains("etimedout")
-        || lower.contains("econnrefused")
-        || lower.contains("ehostunreach")
-        || lower.contains("enetunreach")
-        || lower.contains("broken pipe")
-        || lower.contains("connection closed")
-        || lower.contains("connection refused")
-        || lower.contains("connection failed")
-        || lower.contains("connection lost")
-        || lower.contains("connection dropped")
-        || lower.contains("socket hang up")
-        || lower.contains("unexpected eof")
-        || lower.contains("early eof")
-        || lower.contains("network error")
-        || lower.contains("fetch failed")
-        || lower.contains("dns error")
-        || lower.contains("tls handshake")
-        || lower.contains("timed out")
-        || lower.contains("overloaded")
-        || lower.contains("service unavailable")
-        || lower.contains("bad gateway")
-        || lower.contains("gateway timeout")
-        || lower.contains("internal server error")
-        || lower.contains("upstream server error")
-    {
+/// Whether `lower` has the status `code` as a word of its own, and says that it is about a request (a number alone is nothing).
+fn has_status(lower: &str, code: &str, near: &[&str]) -> bool {
+    lower.split(|ch: char| !ch.is_ascii_alphanumeric()).any(|word| word == code) && near.iter().any(|word| lower.contains(word))
+}
+
+/// Whether the program says that nothing is signed in, or that signing in failed, in one of the ways the agents say it.
+fn is_signed_out(lower: &str) -> bool {
+    const PHRASES: [&str; 14] = [
+        "not signed in",
+        "not logged in",
+        "signing in failed",
+        "sign-in failed",
+        "sign in failed",
+        "/login",
+        "invalid api key",
+        "invalid x-api-key",
+        "invalid_api_key",
+        "incorrect api key",
+        "authentication_error",
+        "authentication failed",
+        "unauthorized",
+        "token has expired",
+    ];
+    PHRASES.iter().any(|phrase| lower.contains(phrase)) || has_status(lower, "401", &["http", "status", "error"])
+}
+
+/// Whether another program has the session: the agent refuses a session that one other is working in.
+fn is_in_use(lower: &str) -> bool {
+    ["session is in use", "already in use", "in use by another", "locked by another", "another process is using"].iter().any(|phrase| lower.contains(phrase))
+}
+
+/// Whether the agent no longer has the session that was asked for, or could not read it.
+fn is_session_gone(lower: &str) -> bool {
+    [
+        "no such session",
+        "session not found",
+        "session does not exist",
+        "unknown session",
+        "invalid session",
+        "could not find session",
+        "no conversation found",
+    ]
+    .iter()
+    .any(|phrase| lower.contains(phrase))
+}
+
+/// Whether the connection to the service was lost, in one of the ways that a program says it.
+fn is_connection_lost(lower: &str) -> bool {
+    [
+        "connection reset",
+        "econnreset",
+        "etimedout",
+        "econnrefused",
+        "ehostunreach",
+        "enetunreach",
+        "broken pipe",
+        "connection closed",
+        "connection refused",
+        "connection failed",
+        "connection lost",
+        "connection dropped",
+        "socket hang up",
+        "unexpected eof",
+        "early eof",
+        "network error",
+        "fetch failed",
+        "dns error",
+        "tls handshake",
+        "timed out",
+    ]
+    .iter()
+    .any(|phrase| lower.contains(phrase))
+}
+
+/// Whether the service answered that it cannot take the request now: overloaded, or a server error of its own.
+fn is_service_busy(lower: &str) -> bool {
+    if ["overloaded", "service unavailable", "bad gateway", "gateway timeout", "internal server error", "upstream server error"].iter().any(|phrase| lower.contains(phrase)) {
         return true;
     }
-    let has_5xx = lower
-        .split(|ch: char| !ch.is_ascii_alphanumeric())
-        .any(|w| matches!(w, "500" | "502" | "503" | "504" | "520" | "522" | "524" | "529"));
-    has_5xx
-        && (lower.contains("http")
-            || lower.contains("status")
-            || lower.contains("error")
-            || lower.contains("gateway")
-            || lower.contains("unavailable")
-            || lower.contains("timeout")
-            || lower.contains("server"))
+    ["500", "502", "503", "504", "520", "522", "524", "529"].iter().any(|code| has_status(lower, code, &["http", "status", "error", "gateway", "unavailable", "timeout", "server"]))
 }
 
 fn format_reset_wait(secs: i64) -> String {
@@ -999,67 +1123,6 @@ fn format_reset_wait(secs: i64) -> String {
     } else {
         format!("{secs}s")
     }
-}
-
-/// Classifies a failed turn's error message at `now` and builds its `TurnErrorSpec`.
-pub fn classify_turn_error_at(raw_words: &str, next_profile: Option<&str>, now: i64) -> TurnErrorSpec {
-    let cleaned = clean_error_words(raw_words);
-    let lower = cleaned.to_ascii_lowercase();
-    let request_id = extract_request_id(cleaned);
-    let (category, reset_in) = if is_model_not_available(&lower) {
-        (ErrorCategory::ModelNotAvailable, None)
-    } else if crate::accounts::is_rate_limit_error(cleaned) {
-        let kind = limit_kind_of(&lower);
-        let reset = crate::accounts::parse_reset_at(cleaned, now)
-            .filter(|&at| at > now)
-            .map(|at| format_reset_wait(at - now));
-        (ErrorCategory::RateLimit(kind), reset)
-    } else if is_network_error(&lower) {
-        (ErrorCategory::Network, None)
-    } else {
-        (ErrorCategory::Unknown, None)
-    };
-
-    let full = match category {
-        ErrorCategory::RateLimit(kind) => {
-            let head = match &reset_in {
-                Some(wait) => format!("{} \u{b7} resets in {wait}", kind.label()),
-                None => kind.label().to_string(),
-            };
-            if lower.starts_with(&kind.label().to_ascii_lowercase()) {
-                cleaned.to_string()
-            } else {
-                format!("{head} \u{b7} {cleaned}")
-            }
-        }
-        ErrorCategory::ModelNotAvailable | ErrorCategory::Network | ErrorCategory::Unknown => cleaned.to_string(),
-    };
-
-    let (clamped, truncated) = clamp_error_lines(&full);
-    let action = match category {
-        ErrorCategory::ModelNotAvailable => Some(ErrorAction::PickModel),
-        ErrorCategory::RateLimit(_) => next_profile
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
-            .map(|profile| ErrorAction::SwitchAccount { profile: profile.to_string() }),
-        ErrorCategory::Network => Some(ErrorAction::TryAgain { request_id: request_id.clone() }),
-        ErrorCategory::Unknown => Some(ErrorAction::TryAgain { request_id: None }),
-    };
-
-    TurnErrorSpec {
-        category,
-        reset_in,
-        request_id,
-        full,
-        clamped,
-        truncated,
-        action,
-    }
-}
-
-/// Classifies a failed turn's error message using the current unix timestamp.
-pub fn classify_turn_error(raw_words: &str, next_profile: Option<&str>) -> TurnErrorSpec {
-    classify_turn_error_at(raw_words, next_profile, crate::limits::now())
 }
 
 /// Formats the single quiet line shown when a turn was stopped by the person (`How::Stopped`):
@@ -1290,91 +1353,97 @@ mod tests {
         assert_eq!(capitalised(""), "");
     }
 
+    /// What the program said, the profile of another account that is ready (if any), the line that is told, and the one thing to do about it.
+    type Case = (&'static str, Option<&'static str>, &'static str, Option<Action>);
+
     #[test]
-    fn turn_error_classification_table_covers_all_categories_and_actions() {
+    fn a_failure_is_told_in_one_plain_line_and_the_one_thing_to_do_about_it() {
         let now = 1_700_000_000;
-
-        // 1. Claude rate_limit_error & 5-hour limit (with and without another ready profile).
-        let claude_rl = classify_turn_error_at(
-            "it failed: rate_limit_error: 5-hour limit reached · resets in 2h",
-            Some("work"),
-            now,
-        );
-        assert_eq!(claude_rl.category, ErrorCategory::RateLimit(LimitKind::Rate));
-        assert_eq!(claude_rl.reset_in.as_deref(), Some("2h"));
-        assert!(claude_rl.clamped.starts_with("Rate limit reached \u{b7} resets in 2h \u{b7}"), "{}", claude_rl.clamped);
-        assert_eq!(claude_rl.action, Some(ErrorAction::SwitchAccount { profile: "work".to_string() }));
-
-        let claude_rl_solo = classify_turn_error_at("rate_limit_error: 5-hour limit reached", None, now);
-        assert_eq!(claude_rl_solo.category, ErrorCategory::RateLimit(LimitKind::Rate));
-        assert_eq!(claude_rl_solo.action, None, "no Switch account button when no other ready profile exists");
-
-        // 2. Codex insufficient_quota (plan limit).
-        let codex_quota = classify_turn_error_at(
-            "it failed: You exceeded your current quota (insufficient_quota). Try again in 45m.",
-            Some("backup"),
-            now,
-        );
-        assert_eq!(codex_quota.category, ErrorCategory::RateLimit(LimitKind::Plan));
-        assert_eq!(codex_quota.reset_in.as_deref(), Some("45m"));
-        assert!(codex_quota.clamped.starts_with("Plan limit reached \u{b7} resets in 45m \u{b7}"), "{}", codex_quota.clamped);
-        assert_eq!(codex_quota.action, Some(ErrorAction::SwitchAccount { profile: "backup".to_string() }));
-
-        // 3. Cursor resource_exhausted.
-        let cursor_rl = classify_turn_error_at("RESOURCE_EXHAUSTED: fast requests limit reached", None, now);
-        assert_eq!(cursor_rl.category, ErrorCategory::RateLimit(LimitKind::Rate));
-        assert!(cursor_rl.clamped.starts_with("Rate limit reached \u{b7}"), "{}", cursor_rl.clamped);
-        assert_eq!(cursor_rl.action, None);
-
-        // 4. Model-not-found shapes from Claude, Codex, and Cursor.
-        for msg in [
-            "it failed: not_found_error: model: claude-3-opus-20240229",
-            "model_not_found: The model 'gpt-5-preview' does not exist or you do not have access to it",
-            "Model not available: This model is not available on your plan",
-        ] {
-            let spec = classify_turn_error_at(msg, Some("work"), now);
-            assert_eq!(spec.category, ErrorCategory::ModelNotAvailable, "for {msg}");
-            assert_eq!(spec.action, Some(ErrorAction::PickModel), "for {msg}");
+        let again = Some(Action::TryAgain);
+        let switch = |profile: &str| Some(Action::SwitchAccount { profile: profile.to_string() });
+        let table: Vec<Case> = vec![
+            // A limit says which it is, and when it lifts where the program said it: in the words of its own text, as a time.
+            ("it failed: rate_limit_error: 5-hour limit reached \u{b7} resets in 2h", None, "Rate limit reached. Try again in 2h", again.clone()),
+            ("it failed: rate_limit_error: 5-hour limit reached \u{b7} resets in 2h", Some("work"), "Rate limit reached. Try again in 2h", switch("work")),
+            ("it failed: You exceeded your current quota (insufficient_quota). Try again in 45m.", Some("backup"), "Plan limit reached. Try again in 45m", switch("backup")),
+            ("429 Too Many Requests: retry after 90", None, "Rate limit reached. Try again in 1m", again.clone()),
+            // Where it did not say, a rate limit is for later and a plan limit is for the person's plan.
+            ("rate_limit_error: 5-hour limit reached", None, "Rate limit reached. Try again later", again.clone()),
+            ("RESOURCE_EXHAUSTED: fast requests limit reached", None, "Rate limit reached. Try again later", again.clone()),
+            ("insufficient_quota", None, "Plan limit reached. Check your plan", again.clone()),
+            // A model that is not to be had: the menu of models.
+            ("it failed: not_found_error: model: claude-3-opus-20240229", Some("work"), "This model is not available", Some(Action::SwitchModel)),
+            ("model_not_found: The model 'gpt-5-preview' does not exist or you do not have access to it", None, "This model is not available", Some(Action::SwitchModel)),
+            ("Model not available: This model is not available on your plan", None, "This model is not available", Some(Action::SwitchModel)),
+            // Signed out, or signing in that failed: the agent's own sign-in.
+            ("claude is not signed in: start claude in a pane and use /login, or set the provider's key", None, "You are not signed in", Some(Action::SignIn)),
+            ("authentication_error: invalid x-api-key", None, "You are not signed in", Some(Action::SignIn)),
+            ("HTTP 401 Unauthorized", None, "You are not signed in", Some(Action::SignIn)),
+            ("signing in failed: the browser was closed", None, "Signing in failed", Some(Action::SignIn)),
+            // The connection was lost, or the service is busy: try again.
+            ("Connection reset by peer (ECONNRESET) [request_id: req_019abcxyz99]", None, "The connection was lost", again.clone()),
+            ("read ECONNRESET: connection reset by peer", None, "The connection was lost", again.clone()),
+            ("fetch failed", None, "The connection was lost", again.clone()),
+            ("HTTP 502 Bad Gateway: upstream server error", None, "The service is busy", again.clone()),
+            ("overloaded_error: Overloaded", None, "The service is busy", again.clone()),
+            // A session that another program holds, one that is gone, one that did not load.
+            ("the session is in use (s-1)", None, "Another program has this thread open", again.clone()),
+            ("No conversation found with session ID: 5c2e", None, "The agent no longer has this session", again.clone()),
+            ("ACP session load was cancelled", None, "The agent could not load this session", again.clone()),
+            ("it refused", None, "The agent declined to answer", again.clone()),
+            // Nothing that a person could use was said.
+            ("", None, "Something went wrong", again.clone()),
+            ("it failed:", None, "Something went wrong", again.clone()),
+            ("error", None, "Something went wrong", again.clone()),
+            // What is not known is its own first sentence, with a capital: no name of a kind in front of it, and no JSON.
+            ("it failed: Error: the session file is locked\n  at open (adapter.js:12:3)", None, "The session file is locked", again.clone()),
+            ("Disk full. Free some space and try again", None, "Disk full", again.clone()),
+            // The name of a code and then the reason (`Failure::said`): the reason is what a person reads.
+            ("it failed: Internal error (the plugin store is read-only)", None, "The plugin store is read-only", again.clone()),
+            (
+                "API Error: 400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"prompt is too long: 215000 tokens > 200000 maximum\"}}",
+                None,
+                "Prompt is too long: 215000 tokens > 200000 maximum",
+                again.clone(),
+            ),
+        ];
+        for (raw, profile, line, action) in table {
+            let plain = plain_error_with(raw, profile, now);
+            assert_eq!(plain.line, line, "the line for {raw:?}");
+            assert_eq!(plain.action, action, "the action for {raw:?}");
+            assert!(!plain.line.ends_with('.') && !plain.line.contains('\n'), "one line, with no full stop at its end: {:?}", plain.line);
         }
+    }
 
-        // 5. Connection reset (with and without Request ID).
-        let net_with_req = classify_turn_error_at(
-            "Connection reset by peer (ECONNRESET) [request_id: req_019abcxyz99]",
-            None,
-            now,
-        );
-        assert_eq!(net_with_req.category, ErrorCategory::Network);
-        assert_eq!(
-            net_with_req.action,
-            Some(ErrorAction::TryAgain { request_id: Some("req_019abcxyz99".to_string()) })
-        );
+    #[test]
+    fn what_the_program_said_is_kept_behind_the_line_and_not_a_word_of_it_is_lost() {
+        let plain = |raw: &str| plain_error_with(raw, None, 1_700_000_000);
+        // A line that is not the words themselves leaves them whole behind it, without the engine's `it failed:`.
+        assert_eq!(plain("it failed: ECONNRESET: socket hang up").details, "ECONNRESET: socket hang up");
+        assert_eq!(plain("it failed: Error: the session file is locked\n  at open (adapter.js:12:3)").details, "Error: the session file is locked\n  at open (adapter.js:12:3)");
+        // One that says all of them has nothing behind it.
+        assert_eq!(plain("Disk full").details, "");
+        assert_eq!(plain("boom").details, "", "a capital in front of its words is not something that was left out");
+        assert_eq!(plain("").details, "");
+        // A sentence that runs on is cut at a word, and the whole is behind it.
+        let long = format!("Unexpected failure while serializing the tool payload: {}", "alpha beta gamma delta ".repeat(15));
+        let cut = plain(&long);
+        assert!(cut.line.ends_with('\u{2026}') && cut.line.chars().count() <= MOST_LINE, "{}", cut.line);
+        assert!(cut.line.starts_with("Unexpected failure while serializing the tool payload"), "{}", cut.line);
+        assert_eq!(cut.details, long.trim());
+        // The request id the service gave stays where it can be found, for the button that copies it.
+        let said = "Connection reset by peer (ECONNRESET) [request_id: req_019abcxyz99]";
+        assert_eq!(extract_request_id(clean_error_words(said)).as_deref(), Some("req_019abcxyz99"));
+        assert_eq!(plain(said).details, said);
+    }
 
-        let net_plain = classify_turn_error_at("read ECONNRESET: connection reset by peer", None, now);
-        assert_eq!(net_plain.category, ErrorCategory::Network);
-        assert_eq!(net_plain.action, Some(ErrorAction::TryAgain { request_id: None }));
-
-        // 6. HTTP 5xx.
-        let http_502 = classify_turn_error_at("HTTP 502 Bad Gateway: upstream server error", None, now);
-        assert_eq!(http_502.category, ErrorCategory::Network);
-        assert_eq!(http_502.action, Some(ErrorAction::TryAgain { request_id: None }));
-
-        // 7. Empty string.
-        let empty = classify_turn_error_at("", None, now);
-        assert_eq!(empty.category, ErrorCategory::Unknown);
-        assert_eq!(empty.clamped, "Turn failed.");
-        assert!(!empty.truncated);
-        assert_eq!(empty.action, Some(ErrorAction::TryAgain { request_id: None }));
-
-        // 8. Very long string (clamped to two lines with `truncated == true`).
-        let very_long = format!("Unexpected failure while serializing tool payload: {}", "alpha beta gamma delta ".repeat(15));
-        let long_spec = classify_turn_error_at(&very_long, None, now);
-        assert_eq!(long_spec.category, ErrorCategory::Unknown);
-        assert!(long_spec.truncated, "expected long error to be clamped");
-        assert!(long_spec.clamped.ends_with('\u{2026}'), "{}", long_spec.clamped);
-        assert!(long_spec.clamped.lines().count() <= 2);
-        assert_eq!(long_spec.action, Some(ErrorAction::TryAgain { request_id: None }));
-
-        // 9. Stopped line words: always "Stopped" (never silence), or "Stopped · <reason>".
+    #[test]
+    fn each_action_has_its_own_label_and_a_stopped_turn_says_why_it_stopped() {
+        assert_eq!(Action::TryAgain.label(), "Try again");
+        assert_eq!(Action::SwitchModel.label(), "Switch model");
+        assert_eq!(Action::SwitchAccount { profile: "work".into() }.label(), "Switch account");
+        assert_eq!(Action::SignIn.label(), "Sign in");
+        // The line of a stopped turn: always "Stopped", and the reason where the agent gave one.
         assert_eq!(stopped_line_words(""), "Stopped");
         assert_eq!(stopped_line_words("cancelled"), "Stopped");
         assert_eq!(stopped_line_words("stopped"), "Stopped");

@@ -4620,6 +4620,7 @@ impl Render for ChatView {
         forget_named("chat-send-now-");
         forget_named("chat-find-");
         forget_named("chat-retry");
+        forget_named("chat-error-");
         forget_named("msg-");
         forget_named("chat-copy-");
         forget_named("chat-footer-");
@@ -6838,7 +6839,7 @@ fn retry_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyEleme
         .active(theme.pill_active);
     named(
         Button::new("chat-retry")
-            .label("Try again")
+            .label(chat_states::words::TRY_AGAIN)
             .custom(look)
             .compact()
             .with_size(Size::XSmall)
@@ -6847,7 +6848,7 @@ fn retry_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyEleme
             .rounded(px(crate::design::R_SMALL))
             .text_size(px(META))
             .tab_stop(false)
-            .tooltip("Say it to the agent again")
+            .tooltip(chat_states::words::TRY_AGAIN_TIP)
             .on_click(move |_: &ClickEvent, _, cx| {
                 view.update(cx, |this, cx| this.retry(cx)).ok();
             }),
@@ -6856,10 +6857,28 @@ fn retry_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyEleme
     .into_any_element()
 }
 
-/// One quiet line in the transcript for a turn that failed: the error's own words in `theme.danger`
-/// clamped to two lines with `"more"`, and at most one category recovery action (`Switch model`,
-/// `Switch account`, or `Try again` plus `Copy Request ID` when a request ID is present).
-/// Nothing is red except the words of the error itself.
+/// A button of an error row as `retry_button` is: the same raised step of the pane, the same size, nothing that it does yet.
+fn error_button(button: Button, theme: Theme, cx: &App) -> Button {
+    let look = ButtonCustomVariant::new(cx)
+        .color(crate::design::fill(&theme, crate::design::Tone::Raised))
+        .foreground(theme.text)
+        .hover(theme.pill_hover)
+        .active(theme.pill_active);
+    button
+        .custom(look)
+        .compact()
+        .with_size(Size::XSmall)
+        .h(px(PILL - 2.0))
+        .px(px(S3))
+        .rounded(px(crate::design::R_SMALL))
+        .text_size(px(META))
+        .tab_stop(false)
+}
+
+/// One line in the transcript for a turn that failed: a mark of the danger tone, what happened in plain words (`chat_states::plain_error`)
+/// and, on the last turn only, the one thing to do about it (`Try again`, `Switch model`, `Switch account` or `Sign in`, and `Copy request ID`
+/// where the service gave one). What the program said is behind `more`. An older error keeps its line and has no button: the newest owns it.
+/// Nothing is red but the mark.
 #[allow(clippy::too_many_arguments)]
 fn turn_error_line(
     ix: usize,
@@ -6870,17 +6889,19 @@ fn turn_error_line(
     expanded: bool,
     actions: AnyElement,
     theme: Theme,
+    mono: &SharedString,
     view: &WeakEntity<ChatView>,
     cx: &App,
 ) -> AnyElement {
     let next_profile = crate::accounts::product_for_command(&[], who)
         .and_then(crate::accounts::another_ready_profile)
         .map(|p| p.profile);
-    let spec = chat_states::classify_turn_error(words, next_profile.as_deref());
-    let shown = if expanded { spec.full.clone() } else { spec.clamped.clone() };
-    let more = spec.truncated.then(|| {
+    let plain = chat_states::plain_error_with(words, next_profile.as_deref(), crate::limits::now());
+    let request_id = chat_states::extract_request_id(chat_states::clean_error_words(words));
+    let (icon, danger) = ended(How::Failed, theme);
+    let more = (!plain.details.is_empty()).then(|| {
         let view = view.clone();
-        let label = if expanded { "less" } else { "more" };
+        let label = if expanded { chat_states::words::LESS } else { chat_states::words::MORE };
         named(
             div()
                 .id(("chat-error-more", ix))
@@ -6897,84 +6918,70 @@ fn turn_error_line(
         )
         .into_any_element()
     });
-    let look = ButtonCustomVariant::new(cx)
-        .color(crate::design::fill(&theme, crate::design::Tone::Raised))
-        .foreground(theme.text)
-        .hover(theme.pill_hover)
-        .active(theme.pill_active);
     let mut action_els: Vec<AnyElement> = Vec::new();
     if again {
-        match spec.action {
-            Some(chat_states::ErrorAction::PickModel) => {
-                // The menu is the one of the chip of the model: the models that the agent has, without how much it thinks (an agent that
-                // has no model to choose has nothing to offer here).
-                let settings: Vec<chat::Setting> = model_setting.into_iter().collect();
-                if let Some(control) = chat_options::footer(who, &settings).model.filter(|control| !control.rows.is_empty()) {
-                    let chip = Button::new(("chat-error-model", ix))
-                        .label("Switch model")
-                        .custom(look)
-                        .compact()
-                        .with_size(Size::XSmall)
-                        .h(px(PILL - 2.0))
-                        .px(px(S3))
-                        .rounded(px(crate::design::R_SMALL))
-                        .text_size(px(META))
-                        .dropdown_caret(true)
-                        .tab_stop(false)
-                        .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu(&control, theme, view));
-                    action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
+        // A way to sign in that the agent has is its own screen; an agent that Cursio does not know has none, and says only what happened.
+        let action = match plain.action.clone() {
+            Some(chat_states::Action::SignIn) if crate::sessions::Product::named(who).is_none() => Some(chat_states::Action::TryAgain),
+            action => action,
+        };
+        if let Some(action) = action {
+            let label = action.label();
+            match action {
+                chat_states::Action::SwitchModel => {
+                    // The menu is the one of the chip of the model: the models that the agent has, without how much it thinks. An agent that
+                    // has no model to choose has nothing to pick from, and the line then offers what every line does.
+                    let settings: Vec<chat::Setting> = model_setting.into_iter().collect();
+                    match chat_options::footer(who, &settings).model.filter(|control| !control.rows.is_empty()) {
+                        Some(control) => {
+                            let chip = error_button(Button::new(("chat-error-model", ix)).label(label), theme, cx)
+                                .dropdown_caret(true)
+                                .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu(&control, theme, view));
+                            action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
+                        }
+                        None => action_els.push(retry_button(theme, view, cx)),
+                    }
                 }
-            }
-            Some(chat_states::ErrorAction::SwitchAccount { profile }) => {
-                let view = view.clone();
-                action_els.push(
-                    named(
-                        Button::new(("chat-error-switch-account", ix))
-                            .label("Switch account")
-                            .custom(look)
-                            .compact()
-                            .with_size(Size::XSmall)
-                            .h(px(PILL - 2.0))
-                            .px(px(S3))
-                            .rounded(px(crate::design::R_SMALL))
-                            .text_size(px(META))
-                            .tab_stop(false)
-                            .on_click(move |_: &ClickEvent, _, cx| {
-                                view.update(cx, |this, cx| this.switch_account_and_retry(profile.clone(), cx)).ok();
-                            }),
-                        || "chat-error-switch-account".to_string(),
-                    )
-                    .into_any_element(),
-                );
-            }
-            Some(chat_states::ErrorAction::TryAgain { request_id }) => {
-                action_els.push(retry_button(theme, view, cx));
-                if let Some(req_id) = request_id {
+                chat_states::Action::SwitchAccount { profile } => {
+                    let view = view.clone();
                     action_els.push(
                         named(
-                            Button::new(("chat-error-copy-id", ix))
-                                .label("Copy Request ID")
-                                .custom(look)
-                                .compact()
-                                .with_size(Size::XSmall)
-                                .h(px(PILL - 2.0))
-                                .px(px(S3))
-                                .rounded(px(crate::design::R_SMALL))
-                                .text_size(px(META))
-                                .tab_stop(false)
-                                .on_click(move |_: &ClickEvent, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(req_id.clone()));
-                                }),
-                            || "chat-error-copy-request-id".to_string(),
+                            error_button(Button::new(("chat-error-switch-account", ix)).label(label), theme, cx).on_click(move |_: &ClickEvent, _, cx| {
+                                view.update(cx, |this, cx| this.switch_account_and_retry(profile.clone(), cx)).ok();
+                            }),
+                            || "chat-error-switch-account".to_string(),
                         )
                         .into_any_element(),
                     );
                 }
+                chat_states::Action::SignIn => {
+                    let view = view.clone();
+                    action_els.push(
+                        named(
+                            error_button(Button::new(("chat-error-sign-in", ix)).label(label), theme, cx).on_click(move |_: &ClickEvent, _, cx| {
+                                view.update(cx, |_, cx| cx.emit(ChatEvent::OpenTerminal)).ok();
+                            }),
+                            || "chat-error-sign-in".to_string(),
+                        )
+                        .into_any_element(),
+                    );
+                }
+                chat_states::Action::TryAgain => action_els.push(retry_button(theme, view, cx)),
             }
-            None => {}
+        }
+        if let Some(req_id) = request_id {
+            action_els.push(
+                named(
+                    error_button(Button::new(("chat-error-copy-id", ix)).label(chat_states::words::COPY_REQUEST_ID), theme, cx).on_click(move |_: &ClickEvent, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(req_id.clone()));
+                    }),
+                    || "chat-error-copy-request-id".to_string(),
+                )
+                .into_any_element(),
+            );
         }
     }
-    named(
+    let line = named(
         div()
             .w_full()
             .min_h(px(24.0))
@@ -6983,13 +6990,27 @@ fn turn_error_line(
             .items_center()
             .gap(px(S2))
             .text_size(px(META))
-            .child(div().min_w_0().text_color(red(theme)).child(SharedString::from(shown)))
+            .child(glyph(icon, 12.0, danger))
+            .child(div().min_w_0().text_color(if again { theme.text } else { dim(theme) }).child(SharedString::from(plain.line)))
             .children(more)
             .children(action_els)
             .child(actions),
         move || format!("chat-error-line-{ix}"),
-    )
-    .into_any_element()
+    );
+    // What the program said, as it said it, under the line.
+    let said = (expanded && !plain.details.is_empty()).then(|| {
+        named(
+            div()
+                .w_full()
+                .pl(px(S4 + S1))
+                .text_size(px(META - 0.5))
+                .text_color(dim(theme))
+                .font_family(mono.clone())
+                .child(SharedString::from(plain.details)),
+            move || format!("chat-error-details-{ix}"),
+        )
+    });
+    div().w_full().flex().flex_col().gap(px(S1)).child(line).children(said).into_any_element()
 }
 
 /// How long a button that copied says so.
@@ -7858,7 +7879,7 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
         div().opacity(0.0).group_hover(group.clone(), |style| style.opacity(1.0)).child(actions).into_any_element()
     };
     let line = if how == How::Failed {
-        div().group(group).child(turn_error_line(ix, words, again, &who, model_setting, expanded, actions, theme, view, cx)).into_any_element()
+        div().group(group).child(turn_error_line(ix, words, again, &who, model_setting, expanded, actions, theme, mono, view, cx)).into_any_element()
     } else if how == How::Stopped {
         let stop_words = chat_states::stopped_line_words(words);
         named(
