@@ -71,6 +71,10 @@ pub const SETUP_PATIENCE: Duration = Duration::from_secs(600);
 const STOP_GRACE: Duration = Duration::from_millis(1500);
 /// What `make_files_unless` says when it was asked to stop before git was: nothing is made then.
 pub const STOPPED_FIRST: &str = "it was stopped before anything was made";
+/// What is said of a folder whose repository has no commit at all (it was begun with `git init`, and nothing was committed): a worktree
+/// is made from a commit, so there is nothing to make it from. In lower case as the rest of what `plan` says; the window says it as a
+/// sentence.
+pub const NO_COMMITS: &str = "this folder has no commits yet, so a worktree cannot be made";
 
 /// A request to stop the making of a task. Whoever holds a copy (the window's Cancel) asks, and the code that makes the task
 /// looks: before git is asked for the worktree (nothing is made then), before the setup is started (it is not run), and
@@ -374,6 +378,17 @@ pub struct Project {
     pub setup: Option<String>,
     /// What is wrong with the project's files, in words.
     pub trouble: Option<String>,
+    /// `HEAD` names no commit: the branch that is checked out was begun (`git init`) and nothing was committed to it. A branch like
+    /// that is not among `branches`, and a task cannot be made from it.
+    pub unborn: bool,
+}
+
+impl Project {
+    /// Whether there is nothing at all to make a task from: no commit is checked out, and no branch has one either. Where another
+    /// branch has commits, a task can be made from that one.
+    pub fn without_commits(&self) -> bool {
+        self.unborn && self.branches.is_empty()
+    }
 }
 
 /// Looks at the project that `dir` is in.
@@ -406,7 +421,9 @@ pub fn look(dir: &Path) -> Result<Project, String> {
         (Some(settings), Some(included)) => Some(format!("{settings}; {included}")),
         (one, other) => one.or(other),
     };
-    Ok(Project { carry, caches, include_folders, cow: settings.cow, setup: settings.setup, top, main, branch, branches, trouble })
+    // A repository that was begun and has had no commit: `HEAD` names a branch that is not there yet.
+    let unborn = !yes(&top, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
+    Ok(Project { carry, caches, include_folders, cow: settings.cow, setup: settings.setup, top, main, branch, branches, trouble, unborn })
 }
 
 /// What more is asked of a plan than the project and a name.
@@ -453,7 +470,9 @@ pub fn plan(project: &Project, name: &str, base: Option<&str>, options: &Options
         .iter()
         .find_map(|rev| ask(&project.top, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")]).ok())
         .filter(|commit| !commit.is_empty())
-        .ok_or_else(|| format!("there is no branch, tag or commit called {base}"))?;
+        .ok_or_else(|| {
+            if project.without_commits() { NO_COMMITS.to_string() } else { format!("there is no branch, tag or commit called {base}") }
+        })?;
     let branch = match options.branch.as_deref().map(str::trim).filter(|branch| !branch.is_empty()) {
         Some(branch) => branch.to_string(),
         None => format!("{BRANCH_PREFIX}{name}"),
@@ -2027,6 +2046,64 @@ mod tests {
 
     fn plan_with(project: &Project, name: &str, base: Option<&str>) -> Result<Plan, String> {
         plan(project, name, base, &Options::default())
+    }
+
+    #[test]
+    fn a_repository_with_no_commit_says_in_plain_words_that_it_has_nothing_to_make_a_worktree_from() {
+        if disk::git().is_none() {
+            println!("SKIPPED: no commit: there is no git here");
+            return;
+        }
+        // Begun with `git init`, and nothing committed: git itself has no branch yet, only the name `main` that HEAD points at.
+        let dir = folder("no-commit");
+        let init = git_of(&dir, &["init", "-q"]);
+        if !init.status.success() {
+            let said = String::from_utf8_lossy(&init.stderr);
+            if said.contains(".git/hooks") && said.contains("Operation not permitted") {
+                println!("SKIPPED: no commit: git is refused its hooks folder here (Operation not permitted)");
+                let _ = fs::remove_dir_all(&dir);
+                return;
+            }
+            panic!("init: {said}");
+        }
+        let project = look(&dir).unwrap();
+        assert!(project.unborn && project.without_commits(), "a repository with no commit says so");
+        assert_eq!((project.branch.as_deref(), project.branches.is_empty()), (Some("main"), true));
+        // Whatever is asked, the one thing said is why: not that there is no branch called main.
+        for base in [None, Some("main"), Some("HEAD")] {
+            let said = plan_with(&project, "try-it", base).unwrap_err();
+            assert_eq!(said, NO_COMMITS, "base {base:?}");
+        }
+        assert_eq!(NO_COMMITS, "this folder has no commits yet, so a worktree cannot be made");
+        assert!(!NO_COMMITS.contains("no branch"), "it does not blame a branch");
+        // The first commit ends it: the same folder is a project like any other.
+        fs::write(dir.join("file.txt"), "hello").unwrap();
+        git_ok(&dir, &["add", "."]);
+        git_ok(&dir, &["commit", "-q", "-m", "first"]);
+        let project = look(&dir).unwrap();
+        assert!(!project.unborn && !project.without_commits());
+        assert!(plan_with(&project, "try-it", None).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_branch_with_no_commit_is_a_project_without_commits_only_when_no_other_branch_has_one() {
+        let project = |unborn: bool, branches: &[&str]| Project {
+            top: PathBuf::from("/p"),
+            main: PathBuf::from("/p"),
+            branch: Some("new".to_string()),
+            branches: branches.iter().map(|branch| branch.to_string()).collect(),
+            carry: Vec::new(),
+            caches: Vec::new(),
+            include_folders: Vec::new(),
+            cow: None,
+            setup: None,
+            trouble: None,
+            unborn,
+        };
+        assert!(project(true, &[]).without_commits());
+        assert!(!project(true, &["main"]).without_commits(), "a task can be made from the branch that has commits");
+        assert!(!project(false, &[]).without_commits(), "a checked-out commit is something to make it from");
     }
 
     #[test]
