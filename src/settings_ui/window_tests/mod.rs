@@ -1,0 +1,199 @@
+//! The settings in GPUI's test context: where the cards, the pictures to choose a look by, the dots of the colour scheme, the pages
+//! down the side and the lines that open the advanced settings are drawn, and what a click on them does. Nothing is started and
+//! nothing is written: no pane, no agent, no computer is asked, and what a click chooses is only heard from the window.
+
+pub(super) use super::*;
+pub(super) use crate::config_edit::ScheduleFields;
+pub(super) use crate::theme::Appearance;
+pub(super) use gpui_kit::test::TestWindowExt as _;
+pub(super) use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext, WindowOptions};
+pub(super) use std::cell::RefCell;
+pub(super) use std::collections::BTreeMap;
+pub(super) use std::rc::Rc;
+
+/// The window's controls are known to one registry for the whole process: one window at a time reads it.
+pub(super) use crate::probe::{WindowGuard, lock_window};
+
+
+mod agents;
+mod automations;
+mod computers;
+mod keyboard;
+mod pages;
+mod plugins;
+/// Where a control was drawn, in points: its left and top edge, and its width and height.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Spot {
+    pub(super) x: f32,
+    pub(super) y: f32,
+    pub(super) w: f32,
+    pub(super) h: f32,
+}
+
+impl Spot {
+    pub(super) fn right(self) -> f32 {
+        self.x + self.w
+    }
+    pub(super) fn bottom(self) -> f32 {
+        self.y + self.h
+    }
+    /// Half way down.
+    pub(super) fn middle(self) -> f32 {
+        self.y + self.h / 2.0
+    }
+}
+
+/// Every control a frame drew, by name.
+pub(super) struct Drawn(pub(super) BTreeMap<String, Spot>);
+
+impl Drawn {
+    pub(super) fn at(&self, name: &str) -> Spot {
+        self.0.get(name).copied().unwrap_or_else(|| panic!("{name} is not drawn; what is: {:?}", self.0.keys().collect::<Vec<_>>()))
+    }
+    pub(super) fn has(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+}
+
+/// Two numbers that are the same to the eye: the layout rounds to a half point, and `probe::all` formats bounds with `{:.0}`.
+pub(super) fn same(a: f32, b: f32) -> bool {
+    (a - b).abs() <= 2.0
+}
+
+/// The settings on `page` with this config, in a window that is as GPUI's test platform gives it. The card is 680 points high there:
+/// the page under its head is 606.
+pub(super) fn settings_window(cx: &mut TestAppContext, page: Page, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+    let guard = lock_window();
+    LAST_PAGE.store(0, std::sync::atomic::Ordering::Relaxed);
+    let theme = Theme::new(Appearance::Dark);
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| SettingsView::new(config, theme, ThemeChoice::Auto, window, cx))
+        })
+        .expect("a window")
+    });
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.mono = Some(vec![
+                "Menlo".into(),
+                "Monaco".into(),
+                "SF Mono".into(),
+                "JetBrains Mono".into(),
+                "Fira Code".into(),
+                "Courier New".into(),
+                "Andale Mono".into(),
+                "Courier".into(),
+            ]);
+            view.go(page, window, cx);
+        })
+    })
+    .expect("the window is open");
+    (guard, handle, view)
+}
+
+/// A frame is drawn twice (a scrolled body knows its length one frame late), and the controls it drew are read.
+pub(super) fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
+    for _ in 0..4 {
+        let all = cx
+            .update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                window.render_frame(cx);
+                crate::probe::forget();
+                window.render_frame(cx);
+                crate::probe::all()
+            })
+            .expect("the window is open");
+        let map: BTreeMap<String, Spot> = all
+            .lines()
+            .filter_map(|line| {
+                let (name, rest) = line.split_once(": ")?;
+                let mut nums = rest.split_whitespace().filter_map(|n| n.parse::<f32>().ok());
+                Some((name.to_string(), Spot { x: nums.next()?, y: nums.next()?, w: nums.next()?, h: nums.next()? }))
+            })
+            .collect();
+        if !map.is_empty() {
+            return Drawn(map);
+        }
+    }
+    Drawn(BTreeMap::new())
+}
+
+pub(super) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &'static str) {
+    let (x, y) = (0..4)
+        .find_map(|_| {
+            crate::probe::centre(name).or_else(|| {
+                drawn(cx, handle);
+                crate::probe::centre(name)
+            })
+        })
+        .unwrap_or_else(|| panic!("{name} is not drawn"));
+    let position = gpui_kit::point(px(x), px(y));
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_event(
+            gpui_kit::MouseDownEvent {
+                button: gpui_kit::MouseButton::Left,
+                position,
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(
+            gpui_kit::MouseUpEvent {
+                button: gpui_kit::MouseButton::Left,
+                position,
+                modifiers: Default::default(),
+                click_count: 1,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+/// How long the page is, as the body that scrolls and how far it goes say.
+pub(super) fn page_length(cx: &mut TestAppContext, view: &Entity<SettingsView>, body: Spot) -> f32 {
+    body.h + cx.update(|cx| f32::from(view.read(cx).scroll.max_offset().y))
+}
+
+/// What a window is told of the choices made in it.
+pub(super) fn listen(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc<RefCell<Vec<Pick>>>, gpui_kit::Subscription) {
+    let picked = Rc::new(RefCell::new(Vec::<Pick>::new()));
+    let heard = picked.clone();
+    let listening = cx.update(|cx| {
+        cx.subscribe(view, move |_, event: &SettingsEvent, _| {
+            if let SettingsEvent::Pick(pick) = event {
+                heard.borrow_mut().push(pick.clone());
+            }
+        })
+    });
+    (picked, listening)
+}
+
+/// What the window says about itself, as a script reads it.
+pub(super) fn said(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> String {
+    cx.update(|cx| view.read(cx).describe(cx))
+}
+
+pub(super) fn type_schedule(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, field: &str, text: &str) {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_schedule(field, text, window, cx))).expect("the window is open");
+}
+
+pub(super) fn a_schedule() -> Config {
+    Config::parse("[[schedule]]\nname = \"nightly\"\nwhen = \"daily 03:00\"\ncommand = \"make\"\nproject = \"~/app\"\n").unwrap()
+}
+
+/// Three entries: one that is on, one that is off, and one that the reader of the config refused.
+pub(super) fn a_few_schedules() -> Config {
+    Config::parse(concat!(
+        "[[schedule]]\nname = \"nightly\"\nwhen = \"daily 03:00\"\ncommand = \"make\"\nproject = \"~/app\"\n",
+        "[[schedule]]\nname = \"idle\"\nwhen = \"every 1h\"\ncommand = \"make\"\nenabled = false\n",
+        "[[schedule]]\nname = \"bad\"\nwhen = \"sometimes\"\ncommand = \"make\"\n",
+    ))
+    .unwrap()
+}
