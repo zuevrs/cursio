@@ -2,6 +2,9 @@ use super::overview::{Alerts, Door};
 use super::*;
 use crate::design::{self, Surface, Tone};
 
+/// A name for each tab of the strip, and what follows it when something does (the folder of the tab, or where it is).
+type Names = Vec<(String, Option<String>)>;
+
 impl Workspace {
     /// The picture of a tab that was closed a moment ago, narrowing to nothing where its chip was; the tabs after it come to
     /// the gap as it goes. It is a picture and nothing else: it takes no click.
@@ -896,12 +899,8 @@ impl Workspace {
     /// What each tab is called (`tab_label`: its whole name and its folder) and what the strip says of it. A tab with no twin says
     /// its name, and that is all. Tabs of one name are told apart by what each is for (the task its agent was asked), else by where
     /// each is, and by that only when it is not the same for them all (`tabs::strip_words`).
-    fn strip_tab_words(
-        &self,
-        agents: &[rail::Agent],
-        cx: &gpui_kit::App,
-    ) -> (Vec<(String, Option<String>)>, Vec<(String, Option<String>)>) {
-        let labels: Vec<(String, Option<String>)> = (0..self.tabs.len()).map(|ix| self.tab_label(ix, cx)).collect();
+    fn strip_tab_words(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> (Names, Names) {
+        let labels: Names = (0..self.tabs.len()).map(|ix| self.tab_label(ix, cx)).collect();
         let tasks: Vec<Option<String>> = (0..self.tabs.len()).map(|ix| self.tab_task(ix, agents)).collect();
         let words = {
             let wordings: Vec<tabs::Wording> = (0..self.tabs.len())

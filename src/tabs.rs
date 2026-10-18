@@ -132,11 +132,14 @@ pub fn grouped_order(projects: &[Option<&Path>]) -> Vec<usize> {
     order
 }
 
-/// The least a tab is wide, while there are more of them than fit; and the
-/// gap between two. At 120 a tab keeps about nine letters of a name beside its tile and the room of the close: at 92 it
-/// kept two or three, so that twelve tabs of a project read `cl...` and could not be told apart without resting on each.
-pub const MIN_WIDTH: f32 = 120.0;
+/// The least a tab is wide, and the gap between two.
+pub const MIN_WIDTH: f32 = 92.0;
 pub const GAP: f32 = 4.0;
+/// The least a tab is wide once there are more of them than fit, so that they share the room and the strip moves (`cell_width`).
+/// At 92 a tab kept two or three letters of its name beside its tile and the room of the close, so that twelve tabs of a
+/// project read `cl...` and could not be told apart without resting on each; at 120 it keeps about nine. Tabs that all fit keep
+/// the width their names need, which for a short name is less.
+pub const CROWDED_WIDTH: f32 = 120.0;
 
 /// How high a tab is, and so is what else stands in the strip's row (the chip of folded tabs, the list of all
 /// tabs, the project's chip): a thing to click is never lower than this.
@@ -147,20 +150,20 @@ pub const PEEK: f32 = 6.0;
 
 /// How wide each tab is when there are more of them than the row shows, so
 /// that the row shows whole tabs and not a piece of one at its edge: as many
-/// as fit, each of the same width, which is at least `MIN_WIDTH`. A row that
+/// as fit, each of the same width, which is at least `CROWDED_WIDTH`. A row that
 /// is moved a tab at a time (by going to a tab) then stands at a place
 /// between two. The width is a whole number of points: the layout rounds each cell to one, and seven cells of
 /// 96.57 became seven of 97, which is three points more than the row, so the last tab was cut at its edge.
 /// `None` while they all fit, or when the room is not known yet.
 pub fn cell_width(room: f32, count: usize) -> Option<f32> {
-    if count < 2 || room < MIN_WIDTH {
+    if count < 2 || room < CROWDED_WIDTH {
         return None;
     }
-    let needed = count as f32 * MIN_WIDTH + (count - 1) as f32 * GAP;
+    let needed = count as f32 * CROWDED_WIDTH + (count - 1) as f32 * GAP;
     if needed <= room {
         return None;
     }
-    let shown = ((room + GAP) / (MIN_WIDTH + GAP)).floor().max(1.0);
+    let shown = ((room + GAP) / (CROWDED_WIDTH + GAP)).floor().max(1.0);
     Some(((room + GAP) / shown - GAP).floor())
 }
 
@@ -171,14 +174,14 @@ pub fn shown_in_strip(pinned: &[bool], front: usize, width: f32, scale: f32) -> 
     let count = pinned.len();
     let all: Vec<usize> = (0..count).collect();
     let room = width / scale.max(0.01);
-    if count < 2 || room < MIN_WIDTH {
+    if count < 2 || room < CROWDED_WIDTH {
         return all;
     }
-    let needed = count as f32 * MIN_WIDTH + (count - 1) as f32 * GAP;
+    let needed = count as f32 * CROWDED_WIDTH + (count - 1) as f32 * GAP;
     if needed <= room {
         return all;
     }
-    let fit = (((room + GAP) / (MIN_WIDTH + GAP)).floor().max(1.0) as usize).min(count);
+    let fit = (((room + GAP) / (CROWDED_WIDTH + GAP)).floor().max(1.0) as usize).min(count);
     let mut fold_away = count - fit;
     let mut kept = vec![true; count];
     for pass_pinned in [false, true] {
@@ -722,10 +725,10 @@ mod tests {
         for room in [300.0_f32, 517.0, 640.0, 901.0, 1180.0, 2000.0] {
             for count in 2..60 {
                 let Some(width) = cell_width(room, count) else {
-                    assert!(count as f32 * MIN_WIDTH + (count - 1) as f32 * GAP <= room, "{count} in {room}");
+                    assert!(count as f32 * CROWDED_WIDTH + (count - 1) as f32 * GAP <= room, "{count} in {room}");
                     continue;
                 };
-                assert!(width >= MIN_WIDTH - 0.001, "{width} in {room}");
+                assert!(width >= CROWDED_WIDTH - 0.001, "{width} in {room}");
                 // The layout rounds a cell to a whole point: the width is one already, so that nothing is rounded up.
                 assert_eq!(width, width.floor(), "{width} in {room}");
                 // A whole number of them fill the row, and never more than the row: not one point more, or the last is cut.
@@ -960,10 +963,11 @@ mod tests {
 
     #[test]
     fn twelve_tabs_in_a_window_are_at_least_120_wide_before_the_strip_moves() {
-        // Room for eleven of them is not room for twelve: they stay as wide as a name needs and the strip scrolls.
-        assert!(MIN_WIDTH >= 120.0);
+        // Room for eleven of them is not room for twelve: each keeps 120 and the strip scrolls.
         assert_eq!(cell_width(1100.0, 12), Some(134.0));
         assert_eq!(cell_width(1480.0, 12), Some(130.0));
+        // One point short of room for twelve at 120: eleven whole cells of 131 are shown and the strip moves for the twelfth.
+        assert_eq!(cell_width(1483.0, 12), Some(131.0));
         // Twelve at the least width, with their gaps, fit in 1484: no width is imposed, they stand as they are.
         assert_eq!(cell_width(1484.0, 12), None);
         // At the old least width the same room made the cells 96 wide: three letters of a name and an ellipsis.
