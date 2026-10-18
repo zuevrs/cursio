@@ -731,6 +731,14 @@ impl Terminal {
         self.chat_command.as_deref()
     }
 
+    /// Keeps the command that started a conversation on a pane that replaced it in its other form, so that switching back returns
+    /// to the same command.
+    pub fn remember_chat_command(&mut self, command: Option<String>) {
+        if self.chat_command.is_none() {
+            self.chat_command = command.and_then(|cmd| crate::agents::fresh_chat_command(&cmd));
+        }
+    }
+
     /// The grid and cell dimensions of the terminal, to carry them over when a pane is replaced in place.
     pub fn dimensions(&self) -> (u16, u16, f32, f32) {
         (self.cols, self.rows, self.cell_w, self.cell_h)

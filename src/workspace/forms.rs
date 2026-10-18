@@ -168,6 +168,18 @@ impl Workspace {
         self.switch_form_with(id, false, window, cx);
     }
 
+    /// What is typed in a shell to start or resume a conversation of `product`: the pane's own recorded chat command first, then
+    /// the configured `[[agent]]` in `self.config`, and `Product::chat` when neither names one.
+    pub(super) fn chat_command_for(
+        &self,
+        product: sessions::Product,
+        recorded: Option<&str>,
+        session: Option<&str>,
+    ) -> Option<String> {
+        let candidates = agents::candidates(&self.config);
+        chat_command_for_product(product, recorded, &candidates, session)
+    }
+
     /// The same, for a click that knows whether it is the second of a double click (`repeated`): that one is not the answer.
     pub(super) fn switch_form_with(&mut self, id: PaneId, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(switch) = self.switch_of(id, cx) else {
@@ -192,8 +204,9 @@ impl Workspace {
         // begin another conversation without a word.
         let back = self.back_of(id, &switch, cx);
         let session = back.session().map(str::to_string);
+        let recorded = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
         let command = match switch.from.other() {
-            Form::Chat => switch.product.chat(session.as_deref()),
+            Form::Chat => self.chat_command_for(switch.product, recorded.as_deref(), session.as_deref()),
             Form::Terminal => switch.product.terminal(session.as_deref()),
         };
         let Some(command) = command else {
@@ -202,7 +215,7 @@ impl Workspace {
         // What the pane wears now (its name, its tile) is kept for the one that takes its place, and the way back to this form is kept
         // with it, until the other form has drawn (`switch_cover`).
         let way_back = match switch.from {
-            Form::Chat => switch.product.chat(session.as_deref()),
+            Form::Chat => self.chat_command_for(switch.product, recorded.as_deref(), session.as_deref()),
             Form::Terminal => switch.product.terminal(session.as_deref()),
         }
         .map(|command| switch_cover::WayBack { command, cwd: switch.cwd.clone(), session: session.clone() });
@@ -233,7 +246,8 @@ impl Workspace {
         let Some(switch) = self.switch_of(id, cx) else {
             return;
         };
-        if let Some(command) = switch.product.chat(None) {
+        let recorded = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
+        if let Some(command) = self.chat_command_for(switch.product, recorded.as_deref(), None) {
             self.replace_pane(id, format!("{command}\r"), switch.cwd, None, window, cx);
         }
     }
@@ -286,8 +300,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<PaneId> {
         let ix = self.tabs.iter().position(|tab| tab.root.contains(id))?;
-        let (mark, project, dims) = match self.panes.get(&id) {
-            Some(pane) => (pane.mark, pane.project.clone(), pane.terminal.read(cx).dimensions()),
+        let (mark, project, dims, chat_command) = match self.panes.get(&id) {
+            Some(pane) => {
+                let terminal = pane.terminal.read(cx);
+                (pane.mark, pane.project.clone(), terminal.dimensions(), terminal.chat_command().map(str::to_string))
+            }
             None => return None,
         };
         // The old one goes first: a session is not to be in two agents at once.
@@ -298,6 +315,7 @@ impl Workspace {
             created.project = project;
             created.terminal.update(cx, |terminal, _| {
                 terminal.copy_dimensions(dims);
+                terminal.remember_chat_command(chat_command);
                 // It goes back to a session that is known, and the pane knows it before the agent says so: the way back
                 // to the other form is there from the first moment.
                 if let Some(session) = session {
@@ -353,6 +371,37 @@ pub(super) fn switchable_form(
 /// Whether the pane header (and its overflow menu) should show the `Thread | Terminal` form choice.
 pub(super) fn shows_form_switch(switch_to: Option<Form>) -> bool {
     switch_to.is_some()
+}
+
+/// What is typed in a shell to start or resume a conversation of `product`: the pane's own recorded chat command first, then the
+/// configured `[[agent]]` in `candidates`, and `Product::chat` when neither names one.
+pub(super) fn chat_command_for_product(
+    product: sessions::Product,
+    recorded: Option<&str>,
+    candidates: &[Agent],
+    session: Option<&str>,
+) -> Option<String> {
+    if let Some(id) = session {
+        product.resume(id)?;
+    }
+    let configured = || {
+        candidates
+            .iter()
+            .rev()
+            .filter(|agent| sessions::Product::named(agents::plain(&agent.name)) == Some(product))
+            .find_map(|agent| {
+                agents::fresh_chat_command(&agent.command)
+                    .or_else(|| agent.twin.as_deref().and_then(agents::fresh_chat_command))
+            })
+    };
+    let base = recorded
+        .and_then(agents::fresh_chat_command)
+        .or_else(configured)
+        .or_else(|| product.chat(None))?;
+    match session {
+        Some(id) => crate::asked::resume_command(&base, id),
+        None => Some(base),
+    }
 }
 
 #[cfg(test)]
@@ -444,5 +493,173 @@ mod tests {
         let remote_lost = to_switch(false, true, Some("Codex"), None, None);
         assert_eq!(remote_lost, None);
         assert!(!shows_form_switch(remote_lost));
+    }
+
+    #[test]
+    fn chat_command_for_product_prefers_recorded_then_configured_agent_before_product_chat() {
+        let mut config = Config::default();
+        config.agents.push(crate::config::AgentConfig {
+            name: "Claude Code".to_string(),
+            command: "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- /tmp/standin-claude-acp".to_string(),
+        });
+        let candidates = agents::candidates(&config);
+        assert_eq!(
+            chat_command_for_product(Product::Claude, None, &candidates, Some("sess-42")).as_deref(),
+            Some("\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-42 -- /tmp/standin-claude-acp")
+        );
+        assert_eq!(
+            chat_command_for_product(
+                Product::Claude,
+                Some("\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume old -- /tmp/recorded-acp"),
+                &candidates,
+                Some("sess-42"),
+            )
+            .as_deref(),
+            Some("\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-42 -- /tmp/recorded-acp")
+        );
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn reopen_closed_tab_and_switch_form_use_configured_agent_stand_in_instead_of_npx(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::workspace::popover_kit;
+
+        let (_guard, handle, workspace) = popover_kit::window(cx, |window, cx| {
+            let session = Session::connect(false).expect("test session");
+            session.close();
+            let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
+            let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+            let mut config = Config::default();
+            config.agents.push(crate::config::AgentConfig {
+                name: "Claude Code".to_string(),
+                command: "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- /tmp/standin-claude-acp".to_string(),
+            });
+            let mut ws = Workspace::new(scheme, config, session, State::default(), None, machines, window, cx);
+            ws._scan = None;
+            ws._quiet = None;
+            ws._news = None;
+            ws.files.watch = None;
+            ws.projects.watch = None;
+            let ids: Vec<PaneId> = ws.panes.keys().copied().collect();
+            for id in ids {
+                ws.session.unregister(id);
+            }
+            ws.tabs.clear();
+            ws.panes.clear();
+
+            // Tab 0: idle Claude Code Thread with session "sess-reopen"
+            let info0 = PaneInfo {
+                id: 10,
+                pid: 110,
+                cols: 80,
+                rows: 24,
+                scrollback: 100,
+                process: "cursio".to_string(),
+                cwd: Some("/tmp".to_string()),
+                title: None,
+                exited: None,
+                status: None,
+                name: None,
+                ports: Vec::new(),
+                parent: None,
+                children: Vec::new(),
+                manager: false,
+                tab: None,
+            };
+            let p0 = ws.attach_pane(&info0, window, cx);
+            ws.session.unregister(p0);
+            ws.panes[&p0].terminal.update(cx, |terminal, cx| {
+                terminal.hears(
+                    &[
+                        crate::chat::Event::Reset,
+                        crate::chat::Event::Hello {
+                            who: "Claude Code".into(),
+                            cwd: "/tmp".into(),
+                            ready: true,
+                            session: Some("sess-reopen".into()),
+                        },
+                    ],
+                    cx,
+                );
+            });
+            let t0 = ws.next_tab;
+            ws.next_tab += 1;
+            ws.tabs.push(Tab {
+                id: t0,
+                root: Node::Leaf(p0),
+                focused: p0,
+                name: None,
+                kept_with: None,
+                pinned: false,
+                zoomed: None,
+            });
+
+            // Tab 1: Claude Code terminal pane with session "sess-switch"
+            let info1 = PaneInfo {
+                id: 11,
+                pid: 111,
+                cols: 80,
+                rows: 24,
+                scrollback: 100,
+                process: "claude".to_string(),
+                cwd: Some("/tmp".to_string()),
+                title: None,
+                exited: None,
+                status: None,
+                name: None,
+                ports: Vec::new(),
+                parent: None,
+                children: Vec::new(),
+                manager: false,
+                tab: None,
+            };
+            let p1 = ws.attach_pane(&info1, window, cx);
+            ws.session.unregister(p1);
+            ws.panes[&p1].terminal.update(cx, |terminal, _| {
+                terminal.resumes("sess-switch".to_string());
+            });
+            let t1 = ws.next_tab;
+            ws.next_tab += 1;
+            ws.tabs.push(Tab {
+                id: t1,
+                root: Node::Leaf(p1),
+                focused: p1,
+                name: None,
+                kept_with: None,
+                pinned: false,
+                zoomed: None,
+            });
+            ws.active = 0;
+            ws
+        });
+
+        let _ = handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                // 1. Close Tab 0 and reopen it: must launch the configured stand-in, not npx.
+                ws.request_close_tab(0, window, cx);
+                assert_eq!(ws.tabs.len(), 1);
+                ws.reopen_closed_tab(0, window, cx);
+                assert_eq!(ws.tabs.len(), 2);
+                let reopened_pane = ws.tabs[ws.active].focused;
+                let reopened_cmd = ws.panes[&reopened_pane].terminal.read(cx).initial_command().unwrap_or_default().to_string();
+                assert_eq!(
+                    reopened_cmd,
+                    "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-reopen -- /tmp/standin-claude-acp\r"
+                );
+                assert!(!reopened_cmd.contains("npx"), "{reopened_cmd}");
+
+                // 2. Switch Tab 0 (pane 11, Terminal) to Thread: must launch the configured stand-in, not npx.
+                ws.switch_form_with(11, false, window, cx);
+                let switched_pane = ws.tabs[0].focused;
+                let switched_cmd = ws.panes[&switched_pane].terminal.read(cx).initial_command().unwrap_or_default().to_string();
+                assert_eq!(
+                    switched_cmd,
+                    "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-switch -- /tmp/standin-claude-acp\r"
+                );
+                assert!(!switched_cmd.contains("npx"), "{switched_cmd}");
+            });
+        });
     }
 }
