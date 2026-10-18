@@ -136,6 +136,9 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("catalogue-state-*", "the state word inside the row of an agent (catalogue-row-*), which takes the press"),
     ("font-fallback-yes-*", "a family that is installed, said with a tick: words, not a control"),
     ("font-fallback-no-*", "a family that is not installed, said with a cross: words, not a control"),
+    ("settings-row-*", "the title of a row, named for the scripts that read a page's type: words, and the row's own control or the row takes the press"),
+    ("settings-header-*", "the name of a section, named for the scripts: words, not a control"),
+    ("state-roots-empty-*", "the title and the hint of the empty block of the folders to look in: words, not a control"),
     // Pressed, under 24, and not one of the rows that this round was asked for (T12, S17, P15): left, and said in the report.
     ("account-switch-*", "a control, 20 high, left: the chip that switches the account is not in the rows of the audit this round mends"),
     ("catalogue-row-*", "a control, 22 high, left: the line of an agent that opens it is not in the rows of the audit this round mends"),

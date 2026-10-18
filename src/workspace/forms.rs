@@ -715,7 +715,7 @@ mod tests {
                 let reopened_cmd = ws.panes[&reopened_pane].terminal.read(cx).initial_command().unwrap_or_default().to_string();
                 assert_eq!(
                     reopened_cmd,
-                    "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-reopen -- /tmp/standin-claude-acp\r"
+                    "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-reopen --tools panes -- /tmp/standin-claude-acp\r"
                 );
                 assert!(!reopened_cmd.contains("npx"), "{reopened_cmd}");
 
@@ -725,7 +725,7 @@ mod tests {
                 let switched_cmd = ws.panes[&switched_pane].terminal.read(cx).initial_command().unwrap_or_default().to_string();
                 assert_eq!(
                     switched_cmd,
-                    "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-switch -- /tmp/standin-claude-acp\r"
+                    "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-switch --tools panes -- /tmp/standin-claude-acp\r"
                 );
                 assert!(!switched_cmd.contains("npx"), "{switched_cmd}");
             });
