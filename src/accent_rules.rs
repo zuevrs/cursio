@@ -49,7 +49,6 @@ const ALLOWED: &[(&str, usize, &str)] = &[
          edge of the other hits",
     ),
     ("src/chat_ui/view_find.rs", 1, "transient: the find bar's edge while it is open"),
-    ("src/chat_ui/view_strips.rs", 1, "press: the word button of a thread that resumes a goal"),
     (
         "src/chat_ui/visual.rs",
         3,
