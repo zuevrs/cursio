@@ -13,9 +13,9 @@
 //! that trust recorded, so that it takes one command rather than two steps,
 //! one of them in Codex. Nothing that is not Cursio's is touched.
 
-use crate::hooks::{CODEX_EVENTS, codex_hook};
 use crate::install;
 use crate::sha256;
+use crate::vendors::codex::{CODEX_EVENTS, codex_folder, codex_hook, codex_remove, notify_is_ours};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -24,7 +24,7 @@ const DEFAULT_TIMEOUT: u64 = 600;
 
 /// Where Codex keeps its hooks.
 pub fn hooks_path() -> PathBuf {
-    install::codex_folder().join("hooks.json")
+    codex_folder().join("hooks.json")
 }
 
 /// How many seconds Codex gives a hook, which is what it knows it by: the
@@ -214,7 +214,7 @@ pub fn standing(
         present,
         trusted: found.iter().filter(|one| trust_of(&config, one) == Trust::Trusted).count(),
         hooks: found.len(),
-        notify: install::notify_is_ours(&config) == Some(true),
+        notify: notify_is_ours(&config) == Some(true),
     })
 }
 
@@ -331,7 +331,7 @@ pub fn forget(text: Option<&str>, keys: &[String]) -> Result<Option<String>, Str
             taken = true;
         }
     }
-    let notify = install::notify_is_ours(&before) == Some(true);
+    let notify = notify_is_ours(&before) == Some(true);
     if !taken && !notify {
         return Ok(None);
     }
@@ -340,7 +340,7 @@ pub fn forget(text: Option<&str>, keys: &[String]) -> Result<Option<String>, Str
         changed.push('\n');
     }
     // The line of Cursio's comes out with the care that has always taken it out.
-    if notify && let Some(cut) = install::codex_remove(Some(&changed))? {
+    if notify && let Some(cut) = codex_remove(Some(&changed))? {
         changed = cut;
     }
     let after = parse_config(Some(&changed)).map_err(|problem| format!("would not be valid after the change ({problem})"))?;
@@ -358,7 +358,7 @@ pub fn forget(text: Option<&str>, keys: &[String]) -> Result<Option<String>, Str
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hooks::{CODEX_TIMEOUT, RUN_CODEX};
+    use crate::vendors::codex::{CODEX_TIMEOUT, RUN_CODEX};
 
     const HOOKS: &str = "/home/me/.codex/hooks.json";
 

@@ -38,6 +38,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     parent_dir_marks_presence: true,
     can_take_session_start_hint: false,
     prompt_folders: &[],
+    hooks: None,
 };
 
 /// Where omp keeps its things: in the folder `PI_CODING_AGENT_DIR` names, or

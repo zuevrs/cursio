@@ -1,6 +1,17 @@
 //! Vendor specification for Grok CLI.
 
-use super::{VendorId, VendorSpec};
+use super::{VendorHooks, VendorId, VendorSpec};
+use crate::hooks::{Told, Verdict, first_text, other_step, pretty_json, run_for, text};
+use crate::install::{
+    Hooked, agent_folder, hooks_add, hooks_has, hooks_remove, json_command, parse_json, read_for_status, shown,
+    status_json,
+};
+use crate::wire::{AgentState, SubagentNote};
+use serde_json::{Map, Value, json};
+use std::path::{Path, PathBuf};
+
+pub struct GrokHooks;
+pub static HOOKS: GrokHooks = GrokHooks;
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Grok,
@@ -36,4 +47,369 @@ pub const SPEC: VendorSpec = VendorSpec {
     parent_dir_marks_presence: false,
     can_take_session_start_hint: false,
     prompt_folders: &[],
+    hooks: Some(&HOOKS),
 };
+
+impl VendorHooks for GrokHooks {
+    fn parse_hook_stdin(&self, report: &Value) -> Verdict {
+        grok(report)
+    }
+
+    fn folder(&self) -> PathBuf {
+        grok_folder()
+    }
+
+    fn is_installed_in(&self, folder: &Path) -> (Hooked, String) {
+        let path = folder.join("hooks").join("cursio.json");
+        let place = shown(&path);
+        if !folder.exists() {
+            return (Hooked::NotHere, place);
+        }
+        let text = match read_for_status(&path) {
+            Ok(text) => text,
+            Err(problem) => return (Hooked::Unreadable(problem), place),
+        };
+        let state = match grok_has(text.as_deref()) {
+            Err(problem) => Hooked::Unreadable(format!("{place} {problem}")),
+            Ok(have) if have.is_empty() => Hooked::No,
+            Ok(have) if have.len() == GROK_EVENTS.len() => Hooked::Yes,
+            Ok(have) => Hooked::Partly(have.len(), GROK_EVENTS.len()),
+        };
+        (state, place)
+    }
+
+    fn install_or_remove(&self, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
+        grok_command(verb, dry)
+    }
+
+    fn install_or_remove_in(&self, folder: &Path, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
+        grok_command_at(&folder.join("hooks").join("cursio.json"), verb, dry)
+    }
+}
+
+/// What Grok is set to run: nothing at all outside a Cursio pane.
+pub const RUN_GROK: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook grok"#;
+
+/// The events of Grok that Cursio is told of: a session begins and ends, a
+/// turn begins and ends (done, failed, or stopped by the user), a tool is done,
+/// the user is asked, and a helper starts and stops.
+pub const GROK_EVENTS: [&str; 10] = [
+    "SessionStart",
+    "UserPromptSubmit",
+    "PostToolUse",
+    "Notification",
+    "Stop",
+    "StopFailure",
+    "StopCancelled",
+    "SubagentStart",
+    "SubagentStop",
+    "SessionEnd",
+];
+
+/// How many seconds Grok lets one of Cursio's hooks take (it gives five, and
+/// ten minutes to the ones that can hold a turn back).
+pub const GROK_TIMEOUT: u64 = 5;
+
+/// One of Cursio's hooks, as it stands in a file of Grok's `hooks` folder.
+pub fn grok_hook() -> Value {
+    json!({ "type": "command", "command": run_for("grok"), "timeout": GROK_TIMEOUT })
+}
+
+/// The file of Cursio's in Grok's `hooks` folder.
+pub fn grok_settings() -> String {
+    let hooks: Map<String, Value> = GROK_EVENTS
+        .into_iter()
+        .map(|event| (event.to_string(), json!([{ "hooks": [grok_hook()] }])))
+        .collect();
+    pretty_json(&json!({ "hooks": hooks }))
+}
+
+/// An event named the way Grok names it (`user_prompt_submit`) in Claude
+/// Code's words (`UserPromptSubmit`).
+fn pascal(snake: &str) -> String {
+    snake
+        .split('_')
+        .map(|word| {
+            let mut letters = word.chars();
+            letters.next().map(|first| first.to_uppercase().chain(letters).collect::<String>()).unwrap_or_default()
+        })
+        .collect()
+}
+
+/// What Grok's hooks are told: the events of Claude Code, by its names, and
+/// the fields in camelCase, with the tools it has of its own. What happens in a
+/// helper's session carries the kind of helper it is (`subagentType`).
+pub fn grok(report: &Value) -> Verdict {
+    let event = text(report, "hook_event_name")
+        .map(str::to_string)
+        .or_else(|| text(report, "hookEventName").map(pascal));
+    let Some(event) = event else {
+        return Verdict::Nothing;
+    };
+    let helper = first_text(report, &["subagentType", "subagent_type"]);
+    let said = first_text(report, &["lastAssistantMessage", "last_assistant_message"]).map(str::to_string);
+    let tool = || {
+        first_text(report, &["toolName", "tool_name"]).and_then(|tool| {
+            other_step(tool, report.get("toolInput").or_else(|| report.get("tool_input")).unwrap_or(&Value::Null))
+        })
+    };
+    // What a helper is known by, wherever it is told of: its kind, when it has
+    // no number of its own.
+    let note = |done: bool, activity: Option<String>| SubagentNote {
+        id: first_text(report, &["subagentId", "agentId"]).or(helper).unwrap_or("helper").to_string(),
+        name: helper.map(str::to_string),
+        task: None,
+        activity,
+        done,
+    };
+    let helper_says = |note: SubagentNote| Verdict::Say(Told { subagent: Some(note), ..Told::default() });
+    match event.as_str() {
+        "UserPromptSubmit" => Verdict::Say(Told {
+            state: Some(AgentState::Working),
+            task: text(report, "prompt").map(str::to_string),
+            ..Told::default()
+        }),
+        "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => {
+            let step = tool().filter(|_| event != "PreToolUse");
+            if helper.is_some() {
+                Verdict::Say(Told {
+                    state: Some(AgentState::Working),
+                    subagent: Some(note(false, step)),
+                    ..Told::default()
+                })
+            } else {
+                Verdict::Say(Told { state: Some(AgentState::Working), activity: step, ..Told::default() })
+            }
+        }
+        "SubagentStart" => helper_says(note(false, None)),
+        "SubagentStop" | "SubagentEnd" => helper_says(note(true, said)),
+        // Only what waits for the user is told of: `idle_prompt` and
+        // `task_complete` come after a turn is over, which `Stop` said.
+        "Notification" => {
+            let kind = first_text(report, &["notificationType", "notification_type", "type"]).unwrap_or("");
+            if ["permission", "approval", "question", "input", "elicit"].iter().any(|word| kind.contains(word)) {
+                Verdict::state(AgentState::Waiting, first_text(report, &["message", "body", "title"]).map(str::to_string))
+            } else {
+                Verdict::Nothing
+            }
+        }
+        // `Stop` is told once more as the session ends, with another reason.
+        "Stop" => match (helper, text(report, "reason")) {
+            (Some(_), _) => helper_says(note(true, said)),
+            (None, Some(reason)) if reason != "end_turn" => Verdict::Nothing,
+            (None, _) => Verdict::state(AgentState::Done, said),
+        },
+        "StopFailure" => Verdict::state(
+            AgentState::Error,
+            first_text(report, &["errorDetails", "error_details"])
+                .map(str::to_string)
+                .or(said)
+                .or_else(|| text(report, "error").map(str::to_string)),
+        ),
+        "StopCancelled" if helper.is_none() => Verdict::state(
+            AgentState::Done,
+            Some(
+                match text(report, "reason") {
+                    Some("permission_rejected") => "A tool was declined",
+                    Some("max_turns") => "Reached its turn limit",
+                    Some("no_progress") => "Gave up: no progress",
+                    Some("user_interrupt" | "permission_cancelled") => "Interrupted",
+                    _ => "Stopped",
+                }
+                .to_string(),
+            ),
+        ),
+        "SessionStart" => match text(report, "source") {
+            Some("startup" | "resume" | "clear") | None => Verdict::Clear,
+            Some(_) => Verdict::Nothing,
+        },
+        "SessionEnd" if helper.is_none() => Verdict::Clear,
+        _ => Verdict::Nothing,
+    }
+}
+
+/// Where Grok keeps its things.
+pub fn grok_folder() -> PathBuf {
+    agent_folder("GROK_HOME", ".grok")
+}
+
+/// Cursio's own file among the hooks of Grok, which reads every file of its
+/// `hooks` folder: what is there of other people's is never touched.
+pub fn grok_path() -> PathBuf {
+    grok_folder().join("hooks").join("cursio.json")
+}
+
+pub fn grok_add(text: Option<&str>) -> Result<Option<(String, Vec<&'static str>)>, String> {
+    hooks_add(text, "grok", &GROK_EVENTS, &grok_hook())
+}
+
+pub fn grok_remove(text: Option<&str>) -> Result<Option<(String, Vec<String>)>, String> {
+    hooks_remove(text, "grok")
+}
+
+pub fn grok_has(text: Option<&str>) -> Result<Vec<&'static str>, String> {
+    hooks_has(text, "grok", &GROK_EVENTS)
+}
+
+/// The same for Grok, whose file for Cursio is Cursio's own: when what is in it
+/// is gone, so is the file.
+pub(crate) fn grok_command(verb: &str, dry: bool) -> (Vec<String>, Option<String>) {
+    grok_command_at(&grok_path(), verb, dry)
+}
+
+pub(crate) fn grok_command_at(path: &Path, verb: &str, dry: bool) -> (Vec<String>, Option<String>) {
+    let told = json_command(
+        path,
+        verb,
+        dry,
+        |path| status_json(path, "grok", &GROK_EVENTS.len(), grok_has),
+        |text| grok_add(text).map(|done| done.map(|(text, _)| text)),
+        |text| grok_remove(text).map(|done| done.map(|(text, _)| text)),
+    );
+    let empty = std::fs::read_to_string(path).is_ok_and(|text| parse_json(Some(&text)).is_ok_and(|settings| settings.is_empty()));
+    if verb == "uninstall" && !dry && told.1.is_none() && empty {
+        let _ = std::fs::remove_file(path);
+    }
+    told
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(state: AgentState, message: Option<&str>) -> Verdict {
+        Verdict::state(state, message.map(str::to_string))
+    }
+
+    fn working_at(activity: &str) -> Verdict {
+        Verdict::Say(Told { state: Some(AgentState::Working), activity: Some(activity.into()), ..Told::default() })
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-grok-install-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn grok_works_waits_is_done_failed_or_stopped() {
+        let said = |report: Value| grok(&report);
+        let event = |snake: &str, pascal: &str, more: Value| {
+            let mut report = json!({"hookEventName": snake, "hook_event_name": pascal, "sessionId": "s", "cwd": "/w"});
+            for (key, value) in more.as_object().unwrap() {
+                report[key] = value.clone();
+            }
+            report
+        };
+        assert_eq!(
+            said(event("user_prompt_submit", "UserPromptSubmit", json!({"prompt": "fix it"}))),
+            Verdict::Say(Told { state: Some(AgentState::Working), task: Some("fix it".into()), ..Told::default() })
+        );
+        assert_eq!(
+            said(event("post_tool_use", "PostToolUse", json!({"toolName": "run_terminal_command", "toolInput": {"command": "npm test"}}))),
+            working_at("Ran npm test")
+        );
+        assert_eq!(
+            said(event("post_tool_use", "PostToolUse", json!({"toolName": "search_replace", "toolInput": {"file_path": "/a/x.rs"}}))),
+            working_at("Edited x.rs")
+        );
+        assert_eq!(
+            said(event("notification", "Notification", json!({"notificationType": "permission_prompt", "message": "Run rm?"}))),
+            state(AgentState::Waiting, Some("Run rm?"))
+        );
+        // A reminder after the turn is over is not news.
+        for kind in ["idle_prompt", "task_complete"] {
+            assert_eq!(said(event("notification", "Notification", json!({"notificationType": kind}))), Verdict::Nothing, "{kind}");
+        }
+        assert_eq!(
+            said(event("stop", "Stop", json!({"reason": "end_turn", "lastAssistantMessage": "All done."}))),
+            state(AgentState::Done, Some("All done."))
+        );
+        assert_eq!(said(event("stop", "Stop", json!({}))), state(AgentState::Done, None));
+        // The Stop that comes as the session ends is not a turn that ended.
+        assert_eq!(said(event("stop", "Stop", json!({"reason": "shutdown"}))), Verdict::Nothing);
+        assert_eq!(
+            said(event("stop_failure", "StopFailure", json!({"error": "rate_limit", "errorDetails": "Too many requests"}))),
+            state(AgentState::Error, Some("Too many requests"))
+        );
+        assert_eq!(said(event("stop_failure", "StopFailure", json!({"error": "unknown"}))), state(AgentState::Error, Some("unknown")));
+        for (reason, said_of_it) in [
+            ("user_interrupt", "Interrupted"),
+            ("permission_rejected", "A tool was declined"),
+            ("max_turns", "Reached its turn limit"),
+            ("something_new", "Stopped"),
+        ] {
+            assert_eq!(
+                said(event("stop_cancelled", "StopCancelled", json!({"reason": reason}))),
+                state(AgentState::Done, Some(said_of_it)),
+                "{reason}"
+            );
+        }
+        assert_eq!(said(event("session_start", "SessionStart", json!({"source": "startup"}))), Verdict::Clear);
+        assert_eq!(said(event("session_end", "SessionEnd", json!({}))), Verdict::Clear);
+        // Told by its own name for the event only, it is the same.
+        assert_eq!(
+            said(json!({"hookEventName": "user_prompt_submit", "prompt": "go"})),
+            Verdict::Say(Told { state: Some(AgentState::Working), task: Some("go".into()), ..Told::default() })
+        );
+        assert_eq!(said(json!({"hookEventName": "pre_compact"})), Verdict::Nothing);
+    }
+
+    #[test]
+    fn grok_tells_of_its_helpers_and_not_as_if_they_were_it() {
+        let said = |report: Value| grok(&report);
+        let (Verdict::Say(started), Verdict::Say(step), Verdict::Say(ended)) = (
+            said(json!({"hook_event_name": "SubagentStart", "subagentType": "explore"})),
+            said(json!({"hook_event_name": "PostToolUse", "subagentType": "explore", "toolName": "read_file", "toolInput": {"path": "/a/b.rs"}})),
+            said(json!({"hook_event_name": "SubagentStop", "subagentType": "explore", "lastAssistantMessage": "Found it"})),
+        ) else {
+            panic!()
+        };
+        assert_eq!(started.state, None, "a helper starting leaves the agent as it was");
+        assert_eq!(step.state, Some(AgentState::Working), "a step of a helper says the agent is at work");
+        assert_eq!(step.activity, None, "but it is the helper's step, not the agent's");
+        assert_eq!(step.subagent.as_ref().and_then(|note| note.activity.as_deref()), Some("Read b.rs"));
+        assert_eq!(ended.state, None);
+        let ended = ended.subagent.unwrap();
+        assert!(ended.done);
+        assert_eq!(ended.id, started.subagent.unwrap().id);
+        // What a helper's session ends with is not the end of the agent's turn.
+        assert!(matches!(
+            said(json!({"hook_event_name": "Stop", "subagentType": "explore", "lastAssistantMessage": "x"})),
+            Verdict::Say(Told { state: None, subagent: Some(_), .. })
+        ));
+        assert_eq!(said(json!({"hook_event_name": "SessionEnd", "subagentType": "explore"})), Verdict::Nothing);
+        assert_eq!(said(json!({"hook_event_name": "StopCancelled", "subagentType": "explore", "reason": "user_interrupt"})), Verdict::Nothing);
+    }
+
+    #[test]
+    fn grok_names_the_events_in_its_own_way() {
+        assert_eq!(pascal("user_prompt_submit"), "UserPromptSubmit");
+        assert_eq!(pascal("stop"), "Stop");
+        assert_eq!(pascal("StopFailure"), "StopFailure");
+        assert_eq!(pascal(""), "");
+    }
+
+    #[test]
+    fn grok_has_a_file_of_cursios_own() {
+        let (text, added) = grok_add(None).unwrap().unwrap();
+        assert_eq!(added, GROK_EVENTS);
+        assert_eq!(grok_has(Some(&text)).unwrap().len(), GROK_EVENTS.len());
+        assert!(grok_add(Some(&text)).unwrap().is_none());
+        let (gone, _) = grok_remove(Some(&text)).unwrap().unwrap();
+        assert!(parse_json(Some(&gone)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn grok_keeps_the_file_when_it_has_hooks_that_are_not_cursios() {
+        let dir = folder("grokmine");
+        let path = dir.join("cursio.json");
+        std::fs::write(&path, r#"{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "./mine.sh"}]}]}}"#).unwrap();
+        assert!(grok_command_at(&path, "install", false).1.is_none());
+        assert!(grok_command_at(&path, "uninstall", false).1.is_none());
+        let kept = std::fs::read_to_string(&path).unwrap();
+        assert!(kept.contains("mine.sh") && !kept.contains("CURSIO_BIN"), "{kept}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

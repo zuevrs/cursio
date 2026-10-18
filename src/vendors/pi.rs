@@ -1,6 +1,14 @@
 //! Vendor specification for pi.
 
-use super::{McpCliSetup, McpConfigShape, VendorId, VendorSpec};
+use super::{McpCliSetup, McpConfigShape, VendorHooks, VendorId, VendorSpec};
+use crate::hooks::{Verdict, warp};
+use crate::install::Hooked;
+use crate::plugins::{self, Which};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+pub struct PiHooks;
+pub static HOOKS: PiHooks = PiHooks;
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Pi,
@@ -40,4 +48,47 @@ pub const SPEC: VendorSpec = VendorSpec {
     parent_dir_marks_presence: true,
     can_take_session_start_hint: false,
     prompt_folders: &[("prompts", false)],
+    hooks: Some(&HOOKS),
 };
+
+impl VendorHooks for PiHooks {
+    fn parse_hook_stdin(&self, report: &Value) -> Verdict {
+        warp(report)
+    }
+
+    fn folder(&self) -> PathBuf {
+        Which::Pi.folder()
+    }
+
+    fn is_installed(&self) -> (Hooked, String) {
+        plugins::hooked(Which::Pi)
+    }
+
+    fn is_installed_in(&self, folder: &Path) -> (Hooked, String) {
+        plugins::hooked_in(Which::Pi, folder)
+    }
+
+    fn install_or_remove(&self, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
+        plugins::command(verb, Which::Pi, dry)
+    }
+
+    fn install_or_remove_in(&self, folder: &Path, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
+        let path = Which::Pi.file_in(folder);
+        match verb {
+            "install" if !dry => {
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                match std::fs::write(&path, Which::Pi.source()) {
+                    Ok(()) => (vec![format!("put Cursio's extension in {}", path.display())], None),
+                    Err(e) => (Vec::new(), Some(format!("cannot write {}: {e}", path.display()))),
+                }
+            }
+            "uninstall" if !dry => {
+                let _ = std::fs::remove_file(&path);
+                (vec![format!("took Cursio's extension out of {}", path.display())], None)
+            }
+            _ => plugins::command(verb, Which::Pi, dry),
+        }
+    }
+}

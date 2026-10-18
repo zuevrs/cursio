@@ -1,6 +1,17 @@
 //! Vendor specification for Codex.
 
-use super::{McpCliSetup, McpConfigShape, VendorId, VendorSpec};
+use super::{McpCliSetup, McpConfigShape, VendorHooks, VendorId, VendorSpec};
+use crate::codex_hooks;
+use crate::hooks::{Told, Verdict, run_for, text};
+use crate::install::{
+    ADDED, HAS, HAS_NONE, Hooked, TOOK, agent_folder, change, ours, read_for_status, shown,
+};
+use crate::wire::AgentState;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+pub struct CodexHooks;
+pub static HOOKS: CodexHooks = CodexHooks;
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Codex,
@@ -40,4 +51,704 @@ pub const SPEC: VendorSpec = VendorSpec {
     parent_dir_marks_presence: false,
     can_take_session_start_hint: true,
     prompt_folders: &[("prompts", false)],
+    hooks: Some(&HOOKS),
 };
+
+impl VendorHooks for CodexHooks {
+    fn parse_hook_stdin(&self, report: &Value) -> Verdict {
+        codex(report)
+    }
+
+    fn folder(&self) -> PathBuf {
+        codex_folder()
+    }
+
+    fn is_installed_in(&self, folder: &Path) -> (Hooked, String) {
+        let hooks = folder.join("hooks.json");
+        let config = folder.join("config.toml");
+        let place = shown(&hooks);
+        if !folder.exists() {
+            return (Hooked::NotHere, place);
+        }
+        let (hooks_text, config_text) = match (read_for_status(&hooks), read_for_status(&config)) {
+            (Ok(hooks_text), Ok(config_text)) => (hooks_text, config_text),
+            (Err(problem), _) | (_, Err(problem)) => return (Hooked::Unreadable(problem), place),
+        };
+        let state = match codex_hooks::standing(&hooks, hooks_text.as_deref(), &config, config_text.as_deref()) {
+            Err(problem) => Hooked::Unreadable(problem),
+            Ok(standing) if standing.present == 0 => Hooked::No,
+            Ok(standing) if standing.present < CODEX_EVENTS.len() => Hooked::Partly(standing.present, CODEX_EVENTS.len()),
+            Ok(standing) if standing.trusted < standing.hooks => Hooked::Untrusted(standing.hooks - standing.trusted),
+            Ok(_) => Hooked::Yes,
+        };
+        (state, place)
+    }
+
+    fn install_or_remove(&self, verb: &str, dry: bool, trust: bool) -> (Vec<String>, Option<String>) {
+        codex_command(verb, dry, trust)
+    }
+
+    fn install_or_remove_in(&self, folder: &Path, verb: &str, dry: bool, trust: bool) -> (Vec<String>, Option<String>) {
+        codex_command_at(&folder.join("hooks.json"), &folder.join("config.toml"), verb, dry, trust)
+    }
+
+    fn session_start_reply(&self, report: &Value, hint: &str) -> Option<String> {
+        if report.get("hookEventName").is_some() {
+            return None;
+        }
+        if text(report, "hook_event_name") != Some("SessionStart") {
+            return None;
+        }
+        if !matches!(text(report, "source"), None | Some("startup" | "resume" | "clear" | "compact" | "fork")) {
+            return None;
+        }
+        Some(hint.to_string())
+    }
+}
+
+/// What Codex is set to run: the same, for Codex.
+pub const RUN_CODEX: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook codex"#;
+
+/// The events of Codex that Cursio is told of: a session begins and ends, a turn
+/// starts and ends (or is stopped by the user, which `Stop` is not told of), a
+/// tool is done, and the user is asked. A Codex that does not know one of them
+/// goes by without it.
+pub const CODEX_EVENTS: [&str; 7] =
+    ["SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "Interrupt", "SessionEnd"];
+
+/// How many seconds Codex lets one of Cursio's hooks take. Each one tells a
+/// socket and is done; a hook that hangs would hang the agent with it. Three
+/// is the most that Codex gives the hooks of `SessionEnd` (it would say so, and
+/// use three, for any more), and the same for all is simplest.
+pub const CODEX_TIMEOUT: u64 = 3;
+
+/// One of Cursio's hooks, as it stands in Codex's `~/.codex/hooks.json`.
+pub fn codex_hook() -> Value {
+    json!({ "type": "command", "command": run_for("codex"), "timeout": CODEX_TIMEOUT })
+}
+
+/// Codex's `~/.codex/hooks.json`, with only what tells Cursio in it.
+pub fn codex_settings() -> String {
+    let hooks: serde_json::Map<String, Value> = CODEX_EVENTS
+        .into_iter()
+        .map(|event| (event.to_string(), json!([{ "hooks": [codex_hook()] }])))
+        .collect();
+    let mut text = serde_json::to_string_pretty(&json!({ "hooks": hooks })).unwrap_or_default();
+    text.push('\n');
+    text
+}
+
+/// What Codex tells, in either of the two ways it can. A hook (`hooks.json`)
+/// is told what happened on standard input, the way Claude Code's are, and
+/// says more; `notify` runs a program with one argument, once a turn is over.
+pub fn codex(report: &Value) -> Verdict {
+    if let Some(event) = text(report, "hook_event_name") {
+        return match event {
+            // What it wants to do, in the words it gives when it gives some.
+            "PermissionRequest" => {
+                let why = report.get("tool_input").and_then(|input| text(input, "description"));
+                Verdict::state(
+                    AgentState::Waiting,
+                    Some(match (why, text(report, "tool_name")) {
+                        (Some(why), _) => why.to_string(),
+                        (None, Some(tool)) => format!("Wants to use {tool}"),
+                        (None, None) => "Wants a permission".to_string(),
+                    }),
+                )
+            }
+            // The user stopped the turn (Escape): there is no `Stop` after that,
+            // and what is asked of it is done, as far as it will go.
+            "Interrupt" => Verdict::state(AgentState::Done, Some("Interrupted".to_string())),
+            // The rest are told the way Claude Code tells them.
+            _ => super::claude::claude(report),
+        };
+    }
+    match text(report, "type") {
+        Some("agent-turn-complete") => Verdict::Say(Told {
+            state: Some(AgentState::Done),
+            message: text(report, "last-assistant-message").map(str::to_string),
+            // What it was asked is the last of what it was given.
+            task: report
+                .get("input-messages")
+                .and_then(Value::as_array)
+                .and_then(|messages| messages.iter().rev().find_map(Value::as_str))
+                .filter(|text| !text.trim().is_empty())
+                .map(str::to_string),
+            activity: None,
+            agent: None,
+            subagent: None,
+            session: None,
+            act: None,
+        }),
+        Some(other) if other.contains("approval") || other.contains("input") => {
+            Verdict::state(AgentState::Waiting, text(report, "message").map(str::to_string))
+        }
+        _ => Verdict::Nothing,
+    }
+}
+
+/// Where Codex keeps its things, hooks included, by the name Codex knows it
+/// by. Given in `CODEX_HOME`, Codex has followed the links in it (on a Mac
+/// `/tmp` is `/private/tmp`) and made it absolute before it names a file in
+/// it, and it names a hook by where its file is; the default `~/.codex` it
+/// takes as it is, a link or not.
+pub fn codex_folder() -> PathBuf {
+    let given = std::env::var_os("CODEX_HOME").is_some_and(|path| !path.is_empty());
+    named_folder(agent_folder("CODEX_HOME", ".codex"), given)
+}
+
+pub(crate) fn named_folder(folder: PathBuf, given: bool) -> PathBuf {
+    if given { std::fs::canonicalize(&folder).unwrap_or(folder) } else { folder }
+}
+
+/// Where Codex keeps its settings.
+pub fn codex_path() -> PathBuf {
+    codex_folder().join("config.toml")
+}
+
+fn parse_codex(text: &str) -> Result<toml::Table, String> {
+    toml::from_str::<toml::Table>(text).map_err(|error| format!("is not valid TOML ({})", error.message()))
+}
+
+/// Whether the `notify` of a Codex config is Cursio's: an earlier Cursio put one
+/// there, before Codex had hooks. Cursio takes that out again, and adds no more.
+pub(crate) fn notify_is_ours(table: &toml::Table) -> Option<bool> {
+    let notify = table.get("notify")?;
+    let words: Vec<&str> = notify
+        .as_array()
+        .map(|words| words.iter().filter_map(toml::Value::as_str).collect())
+        .unwrap_or_default();
+    Some(words.iter().any(|word| ours(word, "codex")))
+}
+
+/// The settings without Cursio's `notify` line. `None` when there was none.
+pub fn codex_remove(text: Option<&str>) -> Result<Option<String>, String> {
+    let text = text.unwrap_or("");
+    let before = parse_codex(text)?;
+    if notify_is_ours(&before) != Some(true) {
+        return Ok(None);
+    }
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|line| {
+            let line = line.trim_start();
+            !(line.starts_with("notify") && ours(line, "codex"))
+        })
+        .collect();
+    let mut changed = kept.join("\n");
+    if !changed.is_empty() {
+        changed.push('\n');
+    }
+    let after = parse_codex(&changed).map_err(|error| format!("would not be valid after the change ({error})"))?;
+    let mut expected = before;
+    expected.remove("notify");
+    if after != expected {
+        // A `notify` that is written over several lines: not Cursio's to cut.
+        return Err("has a `notify` of Cursio's that is written in a way Cursio does not cut out; remove it by hand".into());
+    }
+    Ok(Some(changed))
+}
+
+/// What the verb comes to for Codex: its hooks are one file and what it was
+/// told to trust another.
+pub(crate) fn codex_command(verb: &str, dry: bool, trust: bool) -> (Vec<String>, Option<String>) {
+    let hooks = codex_hooks::hooks_path();
+    let config = codex_path();
+    codex_command_at(&hooks, &config, verb, dry, trust)
+}
+
+pub(crate) fn codex_command_at(hooks: &Path, config: &Path, verb: &str, dry: bool, trust: bool) -> (Vec<String>, Option<String>) {
+    match verb {
+        "status" => match status_codex(hooks, config) {
+            Ok(text) => (vec![text], None),
+            Err(problem) => (Vec::new(), Some(problem)),
+        },
+        "install" => codex_install(hooks, config, dry, trust),
+        _ => codex_uninstall(hooks, config, dry),
+    }
+}
+
+pub(crate) fn codex_install(hooks: &Path, config: &Path, dry: bool, trust: bool) -> (Vec<String>, Option<String>) {
+    let mut lines = Vec::new();
+    // What `hooks.json` comes to with Cursio's hooks in it: what Codex has to
+    // be told to trust.
+    let mut after = None;
+    let first = change(hooks, dry, |text| {
+        let added = codex_hooks::add(text)?;
+        after = Some(match &added {
+            Some((changed, _)) => changed.clone(),
+            None => text.unwrap_or("").to_string(),
+        });
+        Ok(added.map(|(changed, _)| changed))
+    });
+    let first = match first {
+        Ok(first) => first,
+        Err(problem) => return (lines, Some(problem)),
+    };
+    lines.push(first.says(hooks, ADDED, HAS));
+    if !trust {
+        lines.push(
+            "Codex runs a hook only once it was told to trust it: look at Cursio's in its /hooks, \
+             or run `cursio hooks install codex` without --no-trust"
+                .to_string(),
+        );
+        return (lines, None);
+    }
+    let hooks_of_ours = match codex_hooks::mine(hooks, after.as_deref()) {
+        Ok(found) => found,
+        Err(problem) => return (lines, Some(format!("{} {problem}", hooks.display()))),
+    };
+    match change(config, dry, |text| codex_hooks::trust(text, &hooks_of_ours)) {
+        Ok(done) => lines.push(done.says(config, "recorded that Codex trusts Cursio's hooks in", "already has Cursio's hooks trusted")),
+        Err(problem) => {
+            lines.push(
+                "the hooks are in, but Codex was not told to trust them; it skips them until it is \
+                 (look at them in its /hooks)"
+                    .to_string(),
+            );
+            return (lines, Some(problem));
+        }
+    }
+    if !dry && !first.nothing() {
+        lines.push("(a Codex that is running reads its hooks when it starts: they count from its next session)".to_string());
+    }
+    (lines, None)
+}
+
+pub(crate) fn codex_uninstall(hooks: &Path, config: &Path, dry: bool) -> (Vec<String>, Option<String>) {
+    let mut lines = Vec::new();
+    // What Codex was told of the hooks is kept under the name of each one;
+    // the names are read off `hooks.json` before the hooks are gone from it.
+    let keys = match read_for_status(hooks)
+        .and_then(|text| codex_hooks::mine(hooks, text.as_deref()).map_err(|problem| format!("{} {problem}", hooks.display())))
+    {
+        Ok(found) => found.into_iter().map(|one| one.key).collect::<Vec<_>>(),
+        Err(problem) => return (lines, Some(problem)),
+    };
+    match change(hooks, dry, |text| codex_hooks::remove(text).map(|done| done.map(|(changed, _)| changed))) {
+        Ok(done) => lines.push(done.says(hooks, TOOK, HAS_NONE)),
+        Err(problem) => return (lines, Some(problem)),
+    }
+    match change(config, dry, |text| codex_hooks::forget(text, &keys)) {
+        Ok(done) if done.nothing() => {}
+        Ok(done) => lines.push(done.says(config, "took what Codex was told about Cursio's hooks out of", "")),
+        Err(problem) => return (lines, Some(problem)),
+    }
+    (lines, None)
+}
+
+pub(crate) fn status_codex(hooks: &Path, config: &Path) -> Result<String, String> {
+    let hooks_text = read_for_status(hooks)?;
+    let config_text = read_for_status(config)?;
+    let standing = codex_hooks::standing(hooks, hooks_text.as_deref(), config, config_text.as_deref())?;
+    let old = if standing.notify {
+        format!(" (and a `notify` line of Cursio's from before there were hooks in {}; uninstall takes it out)", shown(config))
+    } else {
+        String::new()
+    };
+    Ok(if standing.present == 0 {
+        format!("no hooks in {}{old}", shown(hooks))
+    } else if standing.present < CODEX_EVENTS.len() {
+        format!(
+            "only some hooks in {} ({} of {}); `cursio hooks install codex` adds the rest{old}",
+            shown(hooks),
+            standing.present,
+            CODEX_EVENTS.len()
+        )
+    } else if standing.trusted < standing.hooks {
+        format!(
+            "installed in {}, but Codex skips {} of them until it is told to trust them: \
+             `cursio hooks install codex` records that (or look at them in Codex's /hooks){old}",
+            shown(hooks),
+            standing.hooks - standing.trusted
+        )
+    } else {
+        format!("installed in {}, and Codex trusts them{old}", shown(hooks))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::install::{backup_path, hooked_in_folder};
+
+    fn state(state: AgentState, message: Option<&str>) -> Verdict {
+        Verdict::state(state, message.map(str::to_string))
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-codex-install-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn read(path: &Path) -> String {
+        std::fs::read_to_string(path).unwrap()
+    }
+
+    // What Codex 0.160 really sent a hook, from a run of it: the same
+    // fields as Claude Code's, and its own names for what it uses.
+    fn real(event: &str) -> Value {
+        let mut report = json!({
+            "session_id": "01a116de-20ee-7c10-acd5-216bcb088237",
+            "transcript_path": "/tmp/codex/sessions/rollout.jsonl",
+            "cwd": "/private/tmp/work",
+            "model": "gpt-6.1-sol",
+            "permission_mode": "default",
+        });
+        // Only what happens in a turn says which turn.
+        if !matches!(event, "SessionStart" | "SessionEnd") {
+            report["turn_id"] = json!("01a116de-215e-7bc0-960c-ebfae1ca6082");
+        }
+        let extra = match event {
+            "SessionStart" => json!({ "hook_event_name": event, "source": "startup" }),
+            "UserPromptSubmit" => json!({
+                "hook_event_name": event,
+                "prompt": "Run the shell command: echo hello. Then reply with exactly: done",
+            }),
+            "PostToolUse" => json!({
+                "hook_event_name": event,
+                "tool_name": "Bash",
+                "tool_input": { "command": "echo hello" },
+                "tool_response": "hello\n",
+                "tool_use_id": "exec-193ab019-8524-4d52-b8e5-3150f829adea",
+            }),
+            "ApplyPatch" => json!({
+                "hook_event_name": "PostToolUse",
+                "tool_name": "apply_patch",
+                "tool_input": {
+                    "command": "*** Begin Patch\n*** Add File: /private/tmp/work/note.txt\n+hi\n*** End Patch",
+                },
+                "tool_response": "Exit code: 0\nOutput:\nSuccess. Updated the following files:\nA /private/tmp/work/note.txt\n",
+            }),
+            "Stop" => json!({ "hook_event_name": event, "stop_hook_active": false, "last_assistant_message": "done" }),
+            "SessionEnd" => json!({ "hook_event_name": event, "reason": "other" }),
+            other => panic!("{other}"),
+        };
+        for (key, value) in extra.as_object().unwrap() {
+            report[key] = value.clone();
+        }
+        report
+    }
+
+    #[test]
+    fn codex_turn_complete_is_done_with_what_it_said() {
+        assert_eq!(
+            codex(&json!({
+                "type": "agent-turn-complete",
+                "thread-id": "abc",
+                "turn-id": "1",
+                "cwd": "/tmp",
+                "input-messages": ["fix it"],
+                "last-assistant-message": "Fixed the test.",
+            })),
+            Verdict::Say(Told {
+                state: Some(AgentState::Done),
+                message: Some("Fixed the test.".into()),
+                task: Some("fix it".into()),
+                activity: None,
+                agent: None,
+                subagent: None,
+                session: None,
+                act: None,
+            })
+        );
+        assert_eq!(
+            codex(&json!({"type": "agent-turn-complete"})),
+            state(AgentState::Done, None)
+        );
+    }
+
+    #[test]
+    fn codex_hooks_say_what_claudes_say() {
+        assert_eq!(codex(&real("SessionStart")), Verdict::Clear);
+        assert_eq!(codex(&real("SessionEnd")), Verdict::Clear);
+        assert_eq!(
+            codex(&real("UserPromptSubmit")),
+            Verdict::Say(Told {
+                state: Some(AgentState::Working),
+                task: Some("Run the shell command: echo hello. Then reply with exactly: done".into()),
+                ..Told::default()
+            })
+        );
+        assert_eq!(
+            codex(&real("PostToolUse")),
+            Verdict::Say(Told {
+                state: Some(AgentState::Working),
+                activity: Some("Ran echo hello".into()),
+                ..Told::default()
+            })
+        );
+        assert_eq!(codex(&real("Stop")), state(AgentState::Done, Some("done")));
+        // Escape in the middle of a turn: no `Stop` comes, `Interrupt` does.
+        assert_eq!(
+            codex(&json!({ "hook_event_name": "Interrupt", "session_id": "x", "turn_id": "y" })),
+            state(AgentState::Done, Some("Interrupted"))
+        );
+    }
+
+    #[test]
+    fn codex_patches_are_told_by_the_files() {
+        let did = |patch: &str| match codex(&json!({
+            "hook_event_name": "PostToolUse",
+            "tool_name": "apply_patch",
+            "tool_input": { "command": patch },
+        })) {
+            Verdict::Say(told) => told.activity,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(did("*** Begin Patch\n*** Add File: /a/b/note.txt\n+hi\n*** End Patch").as_deref(), Some("Wrote note.txt"));
+        assert_eq!(did("*** Begin Patch\n*** Update File: src/lib.rs\n@@\n-a\n+b\n*** End Patch").as_deref(), Some("Edited lib.rs"));
+        assert_eq!(did("*** Begin Patch\n*** Delete File: old.rs\n*** End Patch").as_deref(), Some("Deleted old.rs"));
+        assert_eq!(
+            did("*** Begin Patch\n*** Update File: a.rs\n*** Add File: b.rs\n*** Delete File: c.rs\n*** End Patch").as_deref(),
+            Some("Edited 3 files")
+        );
+        assert_eq!(did("not a patch").as_deref(), Some("Edited files"));
+        assert_eq!(real("ApplyPatch")["tool_name"], "apply_patch");
+        assert_eq!(
+            codex(&real("ApplyPatch")),
+            Verdict::Say(Told {
+                state: Some(AgentState::Working),
+                activity: Some("Wrote note.txt".into()),
+                ..Told::default()
+            })
+        );
+    }
+
+    #[test]
+    fn codex_asking_is_waiting_with_its_reason_or_the_tool() {
+        assert_eq!(
+            codex(&json!({
+                "hook_event_name": "PermissionRequest",
+                "tool_name": "Bash",
+                "tool_input": { "command": "touch /etc/x", "description": "Do you want to allow writing outside the workspace?" },
+            })),
+            state(AgentState::Waiting, Some("Do you want to allow writing outside the workspace?"))
+        );
+        assert_eq!(
+            codex(&json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": {"command": "ls"}})),
+            state(AgentState::Waiting, Some("Wants to use Bash"))
+        );
+        assert_eq!(
+            codex(&json!({"hook_event_name": "PermissionRequest", "tool_name": "mcp__fs__read", "tool_input": {"description": " "}})),
+            state(AgentState::Waiting, Some("Wants to use mcp__fs__read"))
+        );
+        assert_eq!(
+            codex(&json!({"hook_event_name": "PermissionRequest"})),
+            state(AgentState::Waiting, Some("Wants a permission"))
+        );
+        // What a Codex of the future has, and this does not know, is left.
+        assert_eq!(codex(&json!({"hook_event_name": "SomethingNew"})), Verdict::Nothing);
+        assert_eq!(codex(&json!({"hook_event_name": "SubagentStop"})), Verdict::Nothing);
+    }
+
+    #[test]
+    fn the_folder_is_named_the_way_codex_names_it() {
+        let dir = std::env::temp_dir().join(format!("cursio-named-{}", std::process::id()));
+        let real = dir.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let resolved = std::fs::canonicalize(&real).unwrap();
+        // Given in CODEX_HOME: followed to where it is.
+        assert_eq!(named_folder(link.clone(), true), resolved);
+        assert_eq!(named_folder(real.clone(), true), resolved);
+        // The default is taken as it is, a link or not.
+        assert_eq!(named_folder(link.clone(), false), link);
+        // A folder that is not there yet is named as it was given.
+        assert_eq!(named_folder(dir.join("nowhere"), true), dir.join("nowhere"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn codex_has_cursio_hooks_trusted_or_not_or_none() {
+        let dir = folder("codex");
+        let hooks = dir.join("hooks.json");
+        let config = dir.join("config.toml");
+        assert_eq!(hooked_in_folder("codex", &dir.join("nowhere")).0, Hooked::NotHere);
+        assert_eq!(hooked_in_folder("codex", &dir).0, Hooked::No, "a folder and no files");
+        std::fs::write(&config, "model = \"o3\"\n").unwrap();
+        assert_eq!(hooked_in_folder("codex", &dir).0, Hooked::No);
+
+        // In hooks.json, and Codex has not been told to trust them.
+        let text = codex_hooks::add(None).unwrap().unwrap().0;
+        std::fs::write(&hooks, &text).unwrap();
+        let (state, place) = hooked_in_folder("codex", &dir);
+        assert_eq!(state, Hooked::Untrusted(CODEX_EVENTS.len()));
+        assert!(place.ends_with("hooks.json"), "{place}");
+
+        // Told.
+        let told = codex_hooks::trust(Some("model = \"o3\"\n"), &codex_hooks::mine(&hooks, Some(&text)).unwrap())
+            .unwrap()
+            .unwrap();
+        std::fs::write(&config, &told).unwrap();
+        assert_eq!(hooked_in_folder("codex", &dir).0, Hooked::Yes);
+
+        // Some of them: the others are what is missing.
+        let mut value: Value = serde_json::from_str(&text).unwrap();
+        value["hooks"].as_object_mut().unwrap().shift_remove("Stop");
+        std::fs::write(&hooks, serde_json::to_string(&value).unwrap()).unwrap();
+        assert_eq!(hooked_in_folder("codex", &dir).0, Hooked::Partly(CODEX_EVENTS.len() - 1, CODEX_EVENTS.len()));
+
+        // What cannot be read is said, and left as it was.
+        std::fs::write(&hooks, "{ not json").unwrap();
+        assert!(matches!(hooked_in_folder("codex", &dir).0, Hooked::Unreadable(problem) if problem.contains("not valid JSON")));
+        std::fs::write(&hooks, &text).unwrap();
+        std::fs::write(&config, "= broken").unwrap();
+        assert!(matches!(hooked_in_folder("codex", &dir).0, Hooked::Unreadable(problem) if problem.contains("not valid TOML")));
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), "= broken");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What an earlier Cursio put in Codex's config, before Codex had hooks.
+    const OLD_NOTIFY: &str = r#"notify = ["sh", "-c", "[ -z \"$CURSIO_BIN\" ] || \"$CURSIO_BIN\" hook codex \"$1\"", "cursio"]"#;
+
+    #[test]
+    fn the_notify_line_of_an_earlier_cursio_is_noticed_and_given_back() {
+        let before = "# my settings\nmodel = \"o3\"\n\n[profiles.fast]\nmodel = \"mini\"\n";
+        let with = format!("# my settings\nmodel = \"o3\"\n{OLD_NOTIFY}\n\n[profiles.fast]\nmodel = \"mini\"\n");
+        assert_eq!(notify_is_ours(&toml::from_str(&with).unwrap()), Some(true));
+        let removed = codex_remove(Some(&with)).unwrap().unwrap();
+        let table: toml::Table = toml::from_str(&removed).unwrap();
+        let original: toml::Table = toml::from_str(before).unwrap();
+        assert_eq!(table, original);
+        assert!(removed.starts_with("# my settings\nmodel"));
+        assert_eq!(codex_remove(Some(&removed)).unwrap(), None);
+        assert_eq!(codex_remove(None).unwrap(), None);
+    }
+
+    #[test]
+    fn a_notify_of_somebody_elses_is_left_alone() {
+        let before = "notify = [\"python3\", \"/home/me/notify.py\"]\n";
+        assert_eq!(notify_is_ours(&toml::from_str(before).unwrap()), Some(false));
+        assert_eq!(codex_remove(Some(before)).unwrap(), None);
+        assert_eq!(notify_is_ours(&toml::from_str("model = \"o3\"").unwrap()), None);
+        // A notify in a section is a different key.
+        let nested = format!("[tui]\n{OLD_NOTIFY}\n");
+        assert_eq!(codex_remove(Some(&nested)).unwrap(), None);
+        // One that is written over several lines is not Cursio's to cut.
+        let several = "notify = [\n  \"sh\", \"-c\",\n  \"[ -z $CURSIO_BIN ] || $CURSIO_BIN hook codex\",\n]\n";
+        let error = codex_remove(Some(several)).unwrap_err();
+        assert!(error.contains("remove it by hand"), "{error}");
+        assert!(codex_remove(Some("model = ")).unwrap_err().contains("not valid TOML"));
+    }
+
+    #[test]
+    fn codex_gets_its_hooks_and_the_trust_for_them_and_gives_both_back() {
+        let dir = folder("codex-flow");
+        let hooks = dir.join("hooks.json");
+        let config = dir.join("config.toml");
+        let mine = r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}}"#;
+        std::fs::write(&hooks, mine).unwrap();
+        std::fs::write(&config, "model = \"o3\"\n").unwrap();
+
+        // Saying what would be done changes nothing.
+        let (lines, problem) = codex_install(&hooks, &config, true, true);
+        assert_eq!(problem, None);
+        assert!(lines.len() == 2 && lines.iter().all(|line| line.starts_with("would change")), "{lines:?}");
+        assert_eq!(read(&hooks), mine);
+        assert_eq!(read(&config), "model = \"o3\"\n");
+        assert!(!backup_path(&hooks).exists());
+
+        // For real: both files, each kept as it was.
+        let (lines, problem) = codex_install(&hooks, &config, false, true);
+        assert_eq!(problem, None);
+        assert!(lines[0].starts_with("added Cursio's hooks to") && lines[0].contains("is kept in"), "{lines:?}");
+        assert!(lines[1].starts_with("recorded that Codex trusts Cursio's hooks in"), "{lines:?}");
+        assert!(lines[2].contains("from its next session"), "{lines:?}");
+        assert_eq!(read(&backup_path(&hooks)), mine);
+        assert_eq!(read(&backup_path(&config)), "model = \"o3\"\n");
+        assert_eq!(hooked_in_folder("codex", &dir).0, Hooked::Yes);
+        let value: Value = serde_json::from_str(&read(&hooks)).unwrap();
+        assert_eq!(value["hooks"]["Stop"][0]["hooks"][0]["command"], "say done", "the user's own is first");
+        assert_eq!(value["hooks"]["Stop"].as_array().unwrap().len(), 2);
+        let status = status_codex(&hooks, &config).unwrap();
+        assert!(status.contains("installed in") && status.contains("Codex trusts them"), "{status}");
+
+        // Again: nothing is left to do.
+        let (lines, problem) = codex_install(&hooks, &config, false, true);
+        assert_eq!(problem, None);
+        assert!(lines[0].contains("already has Cursio's hooks"), "{lines:?}");
+        assert!(lines[1].contains("already has Cursio's hooks trusted"), "{lines:?}");
+        assert_eq!(lines.len(), 2, "{lines:?}");
+
+        // Taking them out: both files are as they were, but for what they are.
+        let (lines, problem) = codex_uninstall(&hooks, &config, false);
+        assert_eq!(problem, None);
+        assert!(lines[0].starts_with("took Cursio's hooks out of"), "{lines:?}");
+        assert!(lines[1].starts_with("took what Codex was told about Cursio's hooks out of"), "{lines:?}");
+        assert_eq!(serde_json::from_str::<Value>(&read(&hooks)).unwrap(), serde_json::from_str::<Value>(mine).unwrap());
+        assert_eq!(read(&config), "model = \"o3\"\n");
+        assert_eq!(hooked_in_folder("codex", &dir).0, Hooked::No);
+        // And again: there is nothing, and the config is not even mentioned.
+        let (lines, problem) = codex_uninstall(&hooks, &config, false);
+        assert_eq!(problem, None);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("has none of Cursio's hooks"), "{lines:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn codex_can_be_given_the_hooks_and_left_to_trust_them_itself() {
+        let dir = folder("codex-notrust");
+        let hooks = dir.join("hooks.json");
+        let config = dir.join("config.toml");
+        std::fs::write(&config, "model = \"o3\"\n").unwrap();
+        let (lines, problem) = codex_install(&hooks, &config, false, false);
+        assert_eq!(problem, None);
+        assert!(lines[0].starts_with("added Cursio's hooks to") && lines[0].contains("a new file"), "{lines:?}");
+        assert!(lines[1].contains("/hooks"), "{lines:?}");
+        assert_eq!(read(&config), "model = \"o3\"\n", "the config is not touched");
+        assert!(!backup_path(&config).exists());
+        assert_eq!(hooked_in_folder("codex", &dir).0, Hooked::Untrusted(CODEX_EVENTS.len()));
+        let status = status_codex(&hooks, &config).unwrap();
+        assert!(status.contains(&format!("skips {} of them until it is told to trust them", CODEX_EVENTS.len())), "{status}");
+        assert!(status.contains("cursio hooks install codex"), "{status}");
+        // Later, with the trust: the hooks are there already, the trust is new.
+        let (lines, problem) = codex_install(&hooks, &config, false, true);
+        assert_eq!(problem, None);
+        assert!(lines[0].contains("already has Cursio's hooks"), "{lines:?}");
+        assert!(lines[1].starts_with("recorded that Codex trusts"), "{lines:?}");
+        assert_eq!(hooked_in_folder("codex", &dir).0, Hooked::Yes);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_config_codex_cannot_be_told_in_leaves_the_hooks_in_and_says_so() {
+        let dir = folder("codex-broken");
+        let hooks = dir.join("hooks.json");
+        let config = dir.join("config.toml");
+        std::fs::write(&config, "model = ").unwrap();
+        let (lines, problem) = codex_install(&hooks, &config, false, true);
+        assert!(problem.is_some_and(|problem| problem.contains("not valid TOML")));
+        assert!(lines[0].starts_with("added Cursio's hooks to"), "{lines:?}");
+        assert!(lines[1].contains("was not told to trust them"), "{lines:?}");
+        assert_eq!(read(&config), "model = ", "left as it was");
+        // A hooks.json that cannot be read is where it stops.
+        std::fs::write(&hooks, "{ nope").unwrap();
+        let (lines, problem) = codex_install(&hooks, &config, false, true);
+        assert!(lines.is_empty());
+        assert!(problem.is_some_and(|problem| problem.contains("not valid JSON")));
+        assert_eq!(read(&hooks), "{ nope");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_an_earlier_cursio_left_in_the_config_goes_when_the_hooks_do() {
+        let dir = folder("codex-old");
+        let hooks = dir.join("hooks.json");
+        let config = dir.join("config.toml");
+        std::fs::write(&config, format!("model = \"o3\"\n{OLD_NOTIFY}\n")).unwrap();
+        let status = status_codex(&hooks, &config).unwrap();
+        assert!(status.starts_with("no hooks in") && status.contains("`notify` line of Cursio's"), "{status}");
+        codex_install(&hooks, &config, false, true);
+        assert!(read(&config).contains("notify"), "installing adds, and takes nothing out");
+        codex_uninstall(&hooks, &config, false);
+        let after = read(&config);
+        assert!(!after.contains("notify") && !after.contains("hooks.state"), "{after}");
+        assert!(after.contains("model = \"o3\""));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

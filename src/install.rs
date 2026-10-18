@@ -8,81 +8,31 @@
 //! the file as it was is kept beside it, and a file that is a link to
 //! somewhere (a dotfiles repository) is written where it points.
 
-use crate::codex_hooks;
-use crate::hooks::{
-    CLAUDE_EVENTS, CODEX_EVENTS, CURSOR_EVENTS, GEMINI_EVENTS, GROK_EVENTS, cursor_hook, gemini_hook, grok_hook,
-};
 use crate::limits;
 use crate::plugins;
 use crate::procinfo;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
-/// Where Claude Code keeps its things.
-pub fn claude_folder() -> PathBuf {
-    agent_folder("CLAUDE_CONFIG_DIR", ".claude")
-}
+#[allow(unused_imports)]
+pub use crate::vendors::claude::{claude_add, claude_folder, claude_has, claude_path, claude_remove};
+#[allow(unused_imports)]
+pub use crate::vendors::codex::{codex_folder, codex_path, codex_remove};
+#[allow(unused_imports)]
+pub use crate::vendors::cursor::{cursor_add, cursor_folder, cursor_has, cursor_path, cursor_remove};
+#[allow(unused_imports)]
+pub use crate::vendors::gemini::{gemini_add, gemini_folder, gemini_has, gemini_path, gemini_remove};
+#[allow(unused_imports)]
+pub use crate::vendors::grok::{grok_add, grok_folder, grok_has, grok_path, grok_remove};
 
-/// Where Claude Code keeps its settings.
-pub fn claude_path() -> PathBuf {
-    claude_folder().join("settings.json")
-}
+#[cfg(test)]
+use crate::vendors::cursor::cursor_command_at;
+#[cfg(test)]
+use crate::vendors::gemini::gemini_command_at;
+#[cfg(test)]
+use crate::vendors::grok::grok_command_at;
 
-/// Where Codex keeps its things, hooks included, by the name Codex knows it
-/// by. Given in `CODEX_HOME`, Codex has followed the links in it (on a Mac
-/// `/tmp` is `/private/tmp`) and made it absolute before it names a file in
-/// it, and it names a hook by where its file is; the default `~/.codex` it
-/// takes as it is, a link or not.
-pub fn codex_folder() -> PathBuf {
-    let given = std::env::var_os("CODEX_HOME").is_some_and(|path| !path.is_empty());
-    named_folder(agent_folder("CODEX_HOME", ".codex"), given)
-}
-
-fn named_folder(folder: PathBuf, given: bool) -> PathBuf {
-    if given { std::fs::canonicalize(&folder).unwrap_or(folder) } else { folder }
-}
-
-/// Where Codex keeps its settings.
-pub fn codex_path() -> PathBuf {
-    codex_folder().join("config.toml")
-}
-
-/// Where Gemini CLI keeps its things: `.gemini` in the folder it is told to
-/// treat as home (`GEMINI_CLI_HOME`), or in the home of the user.
-pub fn gemini_folder() -> PathBuf {
-    match std::env::var_os("GEMINI_CLI_HOME").filter(|path| !path.is_empty()) {
-        Some(root) => PathBuf::from(root).join(".gemini"),
-        None => procinfo::home().unwrap_or_default().join(".gemini"),
-    }
-}
-
-/// Where Gemini CLI keeps its settings.
-pub fn gemini_path() -> PathBuf {
-    gemini_folder().join("settings.json")
-}
-
-/// Where Cursor keeps its things, the hooks it runs for the user among them.
-pub fn cursor_folder() -> PathBuf {
-    procinfo::home().unwrap_or_default().join(".cursor")
-}
-
-/// Where Cursor keeps the hooks of the user.
-pub fn cursor_path() -> PathBuf {
-    cursor_folder().join("hooks.json")
-}
-
-/// Where Grok keeps its things.
-pub fn grok_folder() -> PathBuf {
-    agent_folder("GROK_HOME", ".grok")
-}
-
-/// Cursio's own file among the hooks of Grok, which reads every file of its
-/// `hooks` folder: what is there of other people's is never touched.
-pub fn grok_path() -> PathBuf {
-    grok_folder().join("hooks").join("cursio.json")
-}
-
-fn agent_folder(variable: &str, default: &str) -> PathBuf {
+pub(crate) fn agent_folder(variable: &str, default: &str) -> PathBuf {
     std::env::var_os(variable)
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
@@ -90,7 +40,7 @@ fn agent_folder(variable: &str, default: &str) -> PathBuf {
 }
 
 /// Whether a hook command is Cursio's.
-fn ours(command: &str, agent: &str) -> bool {
+pub(crate) fn ours(command: &str, agent: &str) -> bool {
     command.contains("CURSIO_BIN") && command.contains(&format!("hook {agent}"))
 }
 
@@ -111,7 +61,7 @@ pub(crate) fn parse_json(text: Option<&str>) -> Result<Map<String, Value>, Strin
     }
 }
 
-fn pretty(settings: Map<String, Value>) -> String {
+pub(crate) fn pretty(settings: Map<String, Value>) -> String {
     let mut text = serde_json::to_string_pretty(&Value::Object(settings)).unwrap_or_default();
     text.push('\n');
     text
@@ -256,183 +206,6 @@ pub(crate) fn hooks_has(text: Option<&str>, agent: &str, events: &[&'static str]
         .collect())
 }
 
-// ---- Claude Code ---------------------------------------------------------------------
-
-fn claude_hook() -> Value {
-    json!({ "type": "command", "command": crate::hooks::run_for("claude") })
-}
-
-/// The settings with Cursio's hooks in them, and which events were added to.
-/// `None` when they were all there already.
-pub fn claude_add(text: Option<&str>) -> Result<Option<(String, Vec<&'static str>)>, String> {
-    hooks_add(text, "claude", &CLAUDE_EVENTS, &claude_hook())
-}
-
-/// The settings without Cursio's hooks, and which events had them. `None` when
-/// there were none.
-pub fn claude_remove(text: Option<&str>) -> Result<Option<(String, Vec<String>)>, String> {
-    hooks_remove(text, "claude")
-}
-
-/// Which of Cursio's hooks the settings have.
-pub fn claude_has(text: Option<&str>) -> Result<Vec<&'static str>, String> {
-    hooks_has(text, "claude", &CLAUDE_EVENTS)
-}
-
-// ---- Gemini CLI ----------------------------------------------------------------------
-
-/// The settings with Cursio's hooks in them, and which events were added to.
-/// Gemini CLI has them the way Claude Code does, for everything.
-pub fn gemini_add(text: Option<&str>) -> Result<Option<(String, Vec<&'static str>)>, String> {
-    hooks_add_matching(text, "gemini", &GEMINI_EVENTS, &gemini_hook(), Some("*"))
-}
-
-pub fn gemini_remove(text: Option<&str>) -> Result<Option<(String, Vec<String>)>, String> {
-    hooks_remove(text, "gemini")
-}
-
-pub fn gemini_has(text: Option<&str>) -> Result<Vec<&'static str>, String> {
-    hooks_has(text, "gemini", &GEMINI_EVENTS)
-}
-
-// ---- Cursor Agent --------------------------------------------------------------------
-//
-// Cursor's `hooks.json` has the hooks of an event in a list as they are, and
-// says which version of the file it is: `{ "version": 1, "hooks": { "<event>":
-// [ { "command": ... } ] } }`.
-
-/// The settings with Cursio's hooks in them, and which events were added to.
-pub fn cursor_add(text: Option<&str>) -> Result<Option<(String, Vec<&'static str>)>, String> {
-    let mut settings = parse_json(text)?;
-    settings.entry("version").or_insert_with(|| json!(1));
-    let hooks = settings
-        .entry("hooks")
-        .or_insert_with(|| Value::Object(Map::new()))
-        .as_object_mut()
-        .ok_or("has a \"hooks\" that is not an object")?;
-    let mut added = Vec::new();
-    for &event in &CURSOR_EVENTS {
-        let entries = hooks
-            .entry(event)
-            .or_insert_with(|| Value::Array(Vec::new()))
-            .as_array_mut()
-            .ok_or_else(|| format!("has hooks for {event} that are not a list"))?;
-        if entries.iter().any(|hook| is_ours(hook, "cursor")) {
-            continue;
-        }
-        entries.push(cursor_hook());
-        added.push(event);
-    }
-    Ok((!added.is_empty()).then(|| (pretty(settings), added)))
-}
-
-/// The settings without Cursio's hooks, and which events had them. `None` when
-/// there were none.
-pub fn cursor_remove(text: Option<&str>) -> Result<Option<(String, Vec<String>)>, String> {
-    let mut settings = parse_json(text)?;
-    let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) else {
-        return Ok(None);
-    };
-    let mut removed = Vec::new();
-    for (event, entries) in hooks.iter_mut() {
-        let Some(entries) = entries.as_array_mut() else {
-            continue;
-        };
-        let before = entries.len();
-        entries.retain(|hook| !is_ours(hook, "cursor"));
-        if entries.len() != before {
-            removed.push(event.clone());
-        }
-    }
-    for event in &removed {
-        if hooks.get(event).and_then(Value::as_array).is_some_and(Vec::is_empty) {
-            hooks.shift_remove(event);
-        }
-    }
-    if hooks.is_empty() && !removed.is_empty() {
-        settings.shift_remove("hooks");
-    }
-    Ok((!removed.is_empty()).then(|| (pretty(settings), removed)))
-}
-
-/// Which of the events the settings have a hook of Cursio's for.
-pub fn cursor_has(text: Option<&str>) -> Result<Vec<&'static str>, String> {
-    let settings = parse_json(text)?;
-    Ok(CURSOR_EVENTS
-        .iter()
-        .copied()
-        .filter(|event| {
-            settings
-                .get("hooks")
-                .and_then(|hooks| hooks.get(*event))
-                .and_then(Value::as_array)
-                .is_some_and(|entries| entries.iter().any(|hook| is_ours(hook, "cursor")))
-        })
-        .collect())
-}
-
-// ---- Grok ------------------------------------------------------------------------------
-//
-// Grok has the hooks the way Claude Code does, in as many files of its `hooks`
-// folder as there are: Cursio's is one of its own.
-
-pub fn grok_add(text: Option<&str>) -> Result<Option<(String, Vec<&'static str>)>, String> {
-    hooks_add(text, "grok", &GROK_EVENTS, &grok_hook())
-}
-
-pub fn grok_remove(text: Option<&str>) -> Result<Option<(String, Vec<String>)>, String> {
-    hooks_remove(text, "grok")
-}
-
-pub fn grok_has(text: Option<&str>) -> Result<Vec<&'static str>, String> {
-    hooks_has(text, "grok", &GROK_EVENTS)
-}
-
-// ---- Codex -----------------------------------------------------------------------------
-
-fn parse_codex(text: &str) -> Result<toml::Table, String> {
-    toml::from_str::<toml::Table>(text).map_err(|error| format!("is not valid TOML ({})", error.message()))
-}
-
-/// Whether the `notify` of a Codex config is Cursio's: an earlier Cursio put one
-/// there, before Codex had hooks. Cursio takes that out again, and adds no more.
-pub(crate) fn notify_is_ours(table: &toml::Table) -> Option<bool> {
-    let notify = table.get("notify")?;
-    let words: Vec<&str> = notify
-        .as_array()
-        .map(|words| words.iter().filter_map(toml::Value::as_str).collect())
-        .unwrap_or_default();
-    Some(words.iter().any(|word| ours(word, "codex")))
-}
-
-/// The settings without Cursio's `notify` line. `None` when there was none.
-pub fn codex_remove(text: Option<&str>) -> Result<Option<String>, String> {
-    let text = text.unwrap_or("");
-    let before = parse_codex(text)?;
-    if notify_is_ours(&before) != Some(true) {
-        return Ok(None);
-    }
-    let kept: Vec<&str> = text
-        .lines()
-        .filter(|line| {
-            let line = line.trim_start();
-            !(line.starts_with("notify") && ours(line, "codex"))
-        })
-        .collect();
-    let mut changed = kept.join("\n");
-    if !changed.is_empty() {
-        changed.push('\n');
-    }
-    let after = parse_codex(&changed).map_err(|error| format!("would not be valid after the change ({error})"))?;
-    let mut expected = before;
-    expected.remove("notify");
-    if after != expected {
-        // A `notify` that is written over several lines: not Cursio's to cut.
-        return Err("has a `notify` of Cursio's that is written in a way Cursio does not cut out; remove it by hand".into());
-    }
-    Ok(Some(changed))
-}
-
 // ---- the files -----------------------------------------------------------------------
 
 /// Where the copy of a file as it was is kept.
@@ -550,7 +323,7 @@ pub(crate) fn shown(path: &Path) -> String {
 }
 
 /// What was done to a file, in words.
-fn said(path: &Path, wrote: &Wrote, did: &str, nothing: &str) -> String {
+pub(crate) fn said(path: &Path, wrote: &Wrote, did: &str, nothing: &str) -> String {
     match wrote {
         Wrote::Nothing => format!("{} {nothing}", shown(path)),
         Wrote::Changed { backup: Some(backup) } => {
@@ -562,7 +335,7 @@ fn said(path: &Path, wrote: &Wrote, did: &str, nothing: &str) -> String {
 
 /// What was done to an agent's settings, line by line, and what went wrong if
 /// something did.
-type Told = (Vec<String>, Option<String>);
+pub(crate) type Told = (Vec<String>, Option<String>);
 
 /// `cursio hooks install|uninstall|status [claude|codex|gemini|cursor|grok|pi|opencode|dsh]`.
 /// Without an agent named, the ones that are installed on this computer.
@@ -591,17 +364,15 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
         return 2;
     }
     let mut failed = false;
-    for agent in ["claude", "codex", "gemini", "cursor", "grok"] {
+    for agent in ["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh"] {
         if which.is_some_and(|wanted| wanted != agent) {
             continue;
         }
-        let (name, folder) = match agent {
-            "claude" => ("Claude Code", claude_folder()),
-            "codex" => ("Codex", codex_folder()),
-            "gemini" => ("Gemini CLI", gemini_folder()),
-            "cursor" => ("Cursor Agent", cursor_folder()),
-            _ => ("Grok", grok_folder()),
-        };
+        let Some(vendor) = crate::vendors::by_key(agent) else { continue };
+        let spec = vendor.spec();
+        let Some(hooks) = spec.hooks else { continue };
+        let name = spec.display_name;
+        let folder = hooks.folder();
         // An agent that was not asked for by name, and is not here, is not
         // given a file to be created. (Cursor's folder is the editor's too:
         // there it is the program that says whether the agent is here.)
@@ -614,35 +385,8 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
             println!("{name}: not found ({} does not exist)", shown(&folder));
             continue;
         }
-        let (lines, problem) = match agent {
-            "claude" => claude_command(verb, dry),
-            "codex" => codex_command(verb, dry, trust),
-            "gemini" => gemini_command(verb, dry),
-            "cursor" => cursor_command(verb, dry),
-            _ => grok_command(verb, dry),
-        };
+        let (lines, problem) = hooks.install_or_remove(verb, dry, trust);
         failed |= tell(name, lines, problem);
-    }
-    for kind in plugins::Which::ALL {
-        if which.is_some_and(|wanted| wanted != kind.word()) {
-            continue;
-        }
-        let folder = kind.folder();
-        if which.is_none() && !folder.exists() {
-            println!("{}: not found ({} does not exist)", kind.title(), shown(&folder));
-            continue;
-        }
-        let (lines, problem) = plugins::command(verb, kind, dry);
-        failed |= tell(kind.title(), lines, problem);
-    }
-    if which.is_none_or(|wanted| wanted == "dsh") {
-        let folder = plugins::dsh::folder();
-        if which.is_none() && !folder.exists() {
-            println!("dsh: not found ({} does not exist)", shown(&folder));
-        } else {
-            let (lines, problem) = dsh_command_in(&folder, verb, dry);
-            failed |= tell("dsh", lines, problem);
-        }
     }
     if which == Some("omp") {
         println!("omp: nothing to {verb}: omp tells Cursio how it is by itself, in a pane of Cursio");
@@ -665,17 +409,10 @@ pub fn would_change_for(verb: &str, agent: &str) -> (Vec<String>, Option<String>
 }
 
 fn change_with(verb: &str, agent: &str, dry: bool) -> (Vec<String>, Option<String>) {
-    match agent {
-        "claude" => claude_command(verb, dry),
-        "codex" => codex_command(verb, dry, true),
-        "gemini" => gemini_command(verb, dry),
-        "cursor" | "cursor-agent" => cursor_command(verb, dry),
-        "grok" => grok_command(verb, dry),
-        "dsh" => dsh_command_in(&plugins::dsh::folder(), verb, dry),
-        other => match plugins::Which::from_word(other) {
-            Some(which) => plugins::command(verb, which, dry),
-            None => (Vec::new(), Some(format!("{other} has nothing to {verb}"))),
-        },
+    let key = if agent == "cursor-agent" { "cursor" } else { agent };
+    match crate::vendors::by_key(key).and_then(|v| v.spec().hooks) {
+        Some(hooks) => hooks.install_or_remove(verb, dry, true),
+        None => (Vec::new(), Some(format!("{agent} has nothing to {verb}"))),
     }
 }
 
@@ -692,7 +429,7 @@ fn tell(name: &str, lines: Vec<String>, problem: Option<String>) -> bool {
 }
 
 /// What was done to a file, as the settings of an agent have it done.
-enum Done {
+pub(crate) enum Done {
     Told(String),
     Wrote(Wrote),
     /// What would be done, as the lines of the file before and after; none
@@ -702,12 +439,12 @@ enum Done {
 
 impl Done {
     /// Whether nothing was, or would have been, changed.
-    fn nothing(&self) -> bool {
+    pub(crate) fn nothing(&self) -> bool {
         matches!(self, Done::Wrote(Wrote::Nothing) | Done::Would(None))
     }
 
     /// In words, for the file it was done to.
-    fn says(&self, path: &Path, did: &str, nothing: &str) -> String {
+    pub(crate) fn says(&self, path: &Path, did: &str, nothing: &str) -> String {
         match self {
             Done::Told(text) => text.clone(),
             Done::Wrote(wrote) => said(path, wrote, did, nothing),
@@ -720,7 +457,7 @@ impl Done {
     }
 }
 
-fn change(
+pub(crate) fn change(
     path: &Path,
     dry: bool,
     edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
@@ -740,7 +477,7 @@ fn change(
     rewrite(path, edit).map(Done::Wrote)
 }
 
-fn read_for_status(path: &Path) -> Result<Option<String>, String> {
+pub(crate) fn read_for_status(path: &Path) -> Result<Option<String>, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -750,7 +487,7 @@ fn read_for_status(path: &Path) -> Result<Option<String>, String> {
 
 /// What the verb comes to for an agent whose hooks are in one JSON file: what
 /// is said of the file, or what went wrong.
-fn json_command(
+pub(crate) fn json_command(
     path: &Path,
     verb: &str,
     dry: bool,
@@ -770,183 +507,27 @@ fn json_command(
     }
 }
 
-/// What the verb comes to for Claude Code: its settings are one file.
-fn claude_command(verb: &str, dry: bool) -> Told {
-    claude_command_at(&claude_path(), verb, dry)
-}
-
-fn claude_command_at(path: &Path, verb: &str, dry: bool) -> Told {
-    json_command(
-        path,
-        verb,
-        dry,
-        |path| status_json(path, "claude", &CLAUDE_EVENTS.len(), claude_has),
-        |text| claude_add(text).map(|done| done.map(|(text, _)| text)),
-        |text| claude_remove(text).map(|done| done.map(|(text, _)| text)),
-    )
-}
-
-/// The same for Gemini CLI: its settings are one file.
-fn gemini_command(verb: &str, dry: bool) -> Told {
-    gemini_command_at(&gemini_path(), verb, dry)
-}
-
-fn gemini_command_at(path: &Path, verb: &str, dry: bool) -> Told {
-    json_command(
-        path,
-        verb,
-        dry,
-        |path| status_json(path, "gemini", &GEMINI_EVENTS.len(), gemini_has),
-        |text| gemini_add(text).map(|done| done.map(|(text, _)| text)),
-        |text| gemini_remove(text).map(|done| done.map(|(text, _)| text)),
-    )
-}
-
-/// The same for Cursor Agent: the hooks of the user are one file.
-fn cursor_command(verb: &str, dry: bool) -> Told {
-    cursor_command_at(&cursor_path(), verb, dry)
-}
-
-fn cursor_command_at(path: &Path, verb: &str, dry: bool) -> Told {
-    json_command(
-        path,
-        verb,
-        dry,
-        |path| status_json(path, "cursor", &CURSOR_EVENTS.len(), cursor_has),
-        |text| cursor_add(text).map(|done| done.map(|(text, _)| text)),
-        |text| cursor_remove(text).map(|done| done.map(|(text, _)| text)),
-    )
-}
-
-/// The same for Grok, whose file for Cursio is Cursio's own: when what is in it
-/// is gone, so is the file.
-fn grok_command(verb: &str, dry: bool) -> Told {
-    grok_command_at(&grok_path(), verb, dry)
-}
-
-fn grok_command_at(path: &Path, verb: &str, dry: bool) -> Told {
-    let told = json_command(
-        path,
-        verb,
-        dry,
-        |path| status_json(path, "grok", &GROK_EVENTS.len(), grok_has),
-        |text| grok_add(text).map(|done| done.map(|(text, _)| text)),
-        |text| grok_remove(text).map(|done| done.map(|(text, _)| text)),
-    );
-    let empty = std::fs::read_to_string(path).is_ok_and(|text| parse_json(Some(&text)).is_ok_and(|settings| settings.is_empty()));
-    if verb == "uninstall" && !dry && told.1.is_none() && empty {
-        let _ = std::fs::remove_file(path);
-    }
-    told
-}
-
-const ADDED: &str = "added Cursio's hooks to";
-const HAS: &str = "already has Cursio's hooks";
-const TOOK: &str = "took Cursio's hooks out of";
-const HAS_NONE: &str = "has none of Cursio's hooks";
+pub(crate) const ADDED: &str = "added Cursio's hooks to";
+pub(crate) const HAS: &str = "already has Cursio's hooks";
+pub(crate) const TOOK: &str = "took Cursio's hooks out of";
+pub(crate) const HAS_NONE: &str = "has none of Cursio's hooks";
 
 /// What is said of a file that was changed, and of one that was not, by the
 /// verb that changed it (or would have: `status` says it itself).
-fn words_of(verb: &str) -> (&'static str, &'static str) {
-    if verb == "uninstall" { (TOOK, HAS_NONE) } else { (ADDED, HAS) }
+pub(crate) fn words_of(verb: &str) -> (&'static str, &'static str) {
+    if verb == "install" { (ADDED, HAS) } else { (TOOK, HAS_NONE) }
 }
 
-/// What the verb comes to for Codex: its hooks are one file and what it was
-/// told to trust another.
-fn codex_command(verb: &str, dry: bool, trust: bool) -> Told {
-    let hooks = codex_hooks::hooks_path();
-    let config = codex_path();
-    codex_command_at(&hooks, &config, verb, dry, trust)
-}
-
-fn codex_command_at(hooks: &Path, config: &Path, verb: &str, dry: bool, trust: bool) -> Told {
-    match verb {
-        "status" => match status_codex(hooks, config) {
-            Ok(text) => (vec![text], None),
-            Err(problem) => (Vec::new(), Some(problem)),
-        },
-        "install" => codex_install(hooks, config, dry, trust),
-        _ => codex_uninstall(hooks, config, dry),
-    }
-}
-
-fn codex_install(hooks: &Path, config: &Path, dry: bool, trust: bool) -> Told {
-    let mut lines = Vec::new();
-    // What `hooks.json` comes to with Cursio's hooks in it: what Codex has to
-    // be told to trust.
-    let mut after = None;
-    let first = change(hooks, dry, |text| {
-        let added = codex_hooks::add(text)?;
-        after = Some(match &added {
-            Some((changed, _)) => changed.clone(),
-            None => text.unwrap_or("").to_string(),
-        });
-        Ok(added.map(|(changed, _)| changed))
-    });
-    let first = match first {
-        Ok(first) => first,
-        Err(problem) => return (lines, Some(problem)),
-    };
-    lines.push(first.says(hooks, ADDED, HAS));
-    if !trust {
-        lines.push(
-            "Codex runs a hook only once it was told to trust it: look at Cursio's in its /hooks, \
-             or run `cursio hooks install codex` without --no-trust"
-                .to_string(),
-        );
-        return (lines, None);
-    }
-    let hooks_of_ours = match codex_hooks::mine(hooks, after.as_deref()) {
-        Ok(found) => found,
-        Err(problem) => return (lines, Some(format!("{} {problem}", hooks.display()))),
-    };
-    match change(config, dry, |text| codex_hooks::trust(text, &hooks_of_ours)) {
-        Ok(done) => lines.push(done.says(config, "recorded that Codex trusts Cursio's hooks in", "already has Cursio's hooks trusted")),
-        Err(problem) => {
-            lines.push(
-                "the hooks are in, but Codex was not told to trust them; it skips them until it is \
-                 (look at them in its /hooks)"
-                    .to_string(),
-            );
-            return (lines, Some(problem));
-        }
-    }
-    if !dry && !first.nothing() {
-        lines.push("(a Codex that is running reads its hooks when it starts: they count from its next session)".to_string());
-    }
-    (lines, None)
-}
-
-fn codex_uninstall(hooks: &Path, config: &Path, dry: bool) -> Told {
-    let mut lines = Vec::new();
-    // What Codex was told of the hooks is kept under the name of each one;
-    // the names are read off `hooks.json` before the hooks are gone from it.
-    let keys = match read_for_status(hooks)
-        .and_then(|text| codex_hooks::mine(hooks, text.as_deref()).map_err(|problem| format!("{} {problem}", hooks.display())))
-    {
-        Ok(found) => found.into_iter().map(|one| one.key).collect::<Vec<_>>(),
-        Err(problem) => return (lines, Some(problem)),
-    };
-    match change(hooks, dry, |text| codex_hooks::remove(text).map(|done| done.map(|(changed, _)| changed))) {
-        Ok(done) => lines.push(done.says(hooks, TOOK, HAS_NONE)),
-        Err(problem) => return (lines, Some(problem)),
-    }
-    match change(config, dry, |text| codex_hooks::forget(text, &keys)) {
-        Ok(done) if done.nothing() => {}
-        Ok(done) => lines.push(done.says(config, "took what Codex was told about Cursio's hooks out of", "")),
-        Err(problem) => return (lines, Some(problem)),
-    }
-    (lines, None)
-}
+// ---- how an agent stands, without printing -------------------------------------------
 
 /// How an agent stands with Cursio's hooks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hooked {
-    /// The agent has no folder on this computer: it has not been used here.
+    /// Its folder is not on this computer.
     NotHere,
     /// None of Cursio's hooks are in its settings.
     No,
-    /// Some are: so many of so many.
+    /// Some of them are (`have` of `total`).
     Partly(usize, usize),
     /// Codex has them, and has not been told to trust so many of them, which
     /// it does not run until it is.
@@ -961,93 +542,47 @@ pub enum Hooked {
 /// Whether Claude Code (`"claude"`) or Codex has Cursio's hooks, and where
 /// they are, as it is shown. Changes nothing.
 pub fn hooked(agent: &str) -> (Hooked, String) {
-    if agent == "dsh" {
-        return dsh_hooked_in(&plugins::dsh::folder());
-    }
-    let folder = match agent {
-        "claude" => claude_folder(),
-        "gemini" => gemini_folder(),
-        "cursor" => cursor_folder(),
-        "grok" => grok_folder(),
-        _ => codex_folder(),
+    let key = match agent {
+        "claude" | "gemini" | "cursor" | "grok" | "dsh" => agent,
+        _ => "codex",
     };
-    hooked_in(agent, &folder)
+    crate::vendors::by_key(key)
+        .and_then(|v| v.spec().hooks)
+        .map_or((Hooked::NotHere, String::new()), |h| h.is_installed())
 }
 
 /// How `agent` stands with Cursio's hooks inside `folder`, without changing anything.
 #[cfg(any(feature = "gui", test))]
 pub fn hooked_in_folder(agent: &str, folder: &Path) -> (Hooked, String) {
-    if agent == "dsh" {
-        return dsh_hooked_in(folder);
-    }
     hooked_in(agent, folder)
 }
 
 /// Installs or uninstalls Cursio's hooks for `agent` inside `folder`, backing up any existing settings file.
 #[cfg(any(feature = "gui", test))]
 pub fn change_in_folder(verb: &str, agent: &str, folder: &Path) -> (Vec<String>, Option<String>) {
-    match agent {
-        "claude" => claude_command_at(&folder.join("settings.json"), verb, false),
-        "codex" => codex_command_at(&folder.join("hooks.json"), &folder.join("config.toml"), verb, false, true),
-        "gemini" => gemini_command_at(&folder.join("settings.json"), verb, false),
-        "cursor" | "cursor-agent" => cursor_command_at(&folder.join("hooks.json"), verb, false),
-        "grok" => grok_command_at(&folder.join("hooks").join("cursio.json"), verb, false),
-        "dsh" => dsh_command_in(folder, verb, false),
+    let key = if agent == "cursor-agent" { "cursor" } else { agent };
+    match key {
+        "claude" | "codex" | "gemini" | "cursor" | "grok" | "dsh" => crate::vendors::by_key(key)
+            .and_then(|v| v.spec().hooks)
+            .map_or_else(
+                || (Vec::new(), Some(format!("{agent} has nothing to {verb}"))),
+                |h| h.install_or_remove_in(folder, verb, false, true),
+            ),
         other => (Vec::new(), Some(format!("{other} has nothing to {verb}"))),
     }
 }
 
-/// What tells which of the hooks of Cursio's are in the text of a file (none
-/// when there is no file).
-type Has = fn(Option<&str>) -> Result<Vec<&'static str>, String>;
-
-fn hooked_in(agent: &str, folder: &Path) -> (Hooked, String) {
-    // The agents whose hooks are in one JSON file: which, and how many there are.
-    let json: Option<(PathBuf, usize, Has)> = match agent {
-        "claude" => Some((folder.join("settings.json"), CLAUDE_EVENTS.len(), claude_has)),
-        "gemini" => Some((folder.join("settings.json"), GEMINI_EVENTS.len(), gemini_has)),
-        "cursor" => Some((folder.join("hooks.json"), CURSOR_EVENTS.len(), cursor_has)),
-        "grok" => Some((folder.join("hooks").join("cursio.json"), GROK_EVENTS.len(), grok_has)),
-        _ => None,
+pub(crate) fn hooked_in(agent: &str, folder: &Path) -> (Hooked, String) {
+    let key = match agent {
+        "claude" | "gemini" | "cursor" | "grok" | "dsh" => agent,
+        _ => "codex",
     };
-    if let Some((path, total, has)) = json {
-        let place = shown(&path);
-        if !folder.exists() {
-            return (Hooked::NotHere, place);
-        }
-        let text = match read_for_status(&path) {
-            Ok(text) => text,
-            Err(problem) => return (Hooked::Unreadable(problem), place),
-        };
-        let state = match has(text.as_deref()) {
-            Err(problem) => Hooked::Unreadable(format!("{place} {problem}")),
-            Ok(have) if have.is_empty() => Hooked::No,
-            Ok(have) if have.len() == total => Hooked::Yes,
-            Ok(have) => Hooked::Partly(have.len(), total),
-        };
-        return (state, place);
-    }
-    let hooks = folder.join("hooks.json");
-    let config = folder.join("config.toml");
-    let place = shown(&hooks);
-    if !folder.exists() {
-        return (Hooked::NotHere, place);
-    }
-    let (hooks_text, config_text) = match (read_for_status(&hooks), read_for_status(&config)) {
-        (Ok(hooks_text), Ok(config_text)) => (hooks_text, config_text),
-        (Err(problem), _) | (_, Err(problem)) => return (Hooked::Unreadable(problem), place),
-    };
-    let state = match codex_hooks::standing(&hooks, hooks_text.as_deref(), &config, config_text.as_deref()) {
-        Err(problem) => Hooked::Unreadable(problem),
-        Ok(standing) if standing.present == 0 => Hooked::No,
-        Ok(standing) if standing.present < CODEX_EVENTS.len() => Hooked::Partly(standing.present, CODEX_EVENTS.len()),
-        Ok(standing) if standing.trusted < standing.hooks => Hooked::Untrusted(standing.hooks - standing.trusted),
-        Ok(_) => Hooked::Yes,
-    };
-    (state, place)
+    crate::vendors::by_key(key)
+        .and_then(|v| v.spec().hooks)
+        .map_or((Hooked::NotHere, String::new()), |h| h.is_installed_in(folder))
 }
 
-fn status_json(
+pub(crate) fn status_json(
     path: &Path,
     word: &str,
     total: &usize,
@@ -1060,179 +595,6 @@ fn status_json(
         n if n == *total => format!("installed in {}", shown(path)),
         _ => format!("only some hooks in {} ({}); `cursio hooks install {word}` adds the rest", shown(path), have.join(", ")),
     }))
-}
-
-fn status_codex(hooks: &Path, config: &Path) -> Result<String, String> {
-    let hooks_text = read_for_status(hooks)?;
-    let config_text = read_for_status(config)?;
-    let standing = codex_hooks::standing(hooks, hooks_text.as_deref(), config, config_text.as_deref())?;
-    let old = if standing.notify {
-        format!(" (and a `notify` line of Cursio's from before there were hooks in {}; uninstall takes it out)", shown(config))
-    } else {
-        String::new()
-    };
-    Ok(if standing.present == 0 {
-        format!("no hooks in {}{old}", shown(hooks))
-    } else if standing.present < CODEX_EVENTS.len() {
-        format!(
-            "only some hooks in {} ({} of {}); `cursio hooks install codex` adds the rest{old}",
-            shown(hooks),
-            standing.present,
-            CODEX_EVENTS.len()
-        )
-    } else if standing.trusted < standing.hooks {
-        format!(
-            "installed in {}, but Codex skips {} of them until it is told to trust them: \
-             `cursio hooks install codex` records that (or look at them in Codex's /hooks){old}",
-            shown(hooks),
-            standing.hooks - standing.trusted
-        )
-    } else {
-        format!("installed in {}, and Codex trusts them{old}", shown(hooks))
-    })
-}
-
-// ---- dsh: a plugin file, and a block in the patch file that names it ----------------------
-
-/// How dsh stands with Cursio's plugin, and the file that names it: two things are in its home, the plugin and the
-/// block in `cordis.patch.yml` that names it, and one of the two is `Partly`.
-fn dsh_hooked_in(folder: &Path) -> (Hooked, String) {
-    let (patch, plugin) = (folder.join(plugins::dsh::PATCH_FILE), folder.join(plugins::dsh::PLUGIN_FILE));
-    let place = shown(&patch);
-    if !folder.exists() {
-        return (Hooked::NotHere, place);
-    }
-    let (patch_text, plugin_text) = match (read_for_status(&patch), read_for_status(&plugin)) {
-        (Ok(patch_text), Ok(plugin_text)) => (patch_text, plugin_text),
-        (Err(problem), _) | (_, Err(problem)) => return (Hooked::Unreadable(problem), place),
-    };
-    let named = match plugins::dsh::has(patch_text.as_deref()) {
-        Ok(named) => named,
-        Err(problem) => return (Hooked::Unreadable(format!("{place} {problem}")), place),
-    };
-    let state = match plugin_text.as_deref() {
-        None if !named => Hooked::No,
-        None => Hooked::Partly(1, 2),
-        Some(text) if !plugins::dsh::plugin_is_ours(text) => {
-            Hooked::Unreadable(format!("{} is somebody else's file, not Cursio's", shown(&plugin)))
-        }
-        Some(_) if !named => Hooked::Partly(1, 2),
-        Some(text) if text == plugins::dsh::PLUGIN => Hooked::Yes,
-        Some(_) => Hooked::Old,
-    };
-    (state, place)
-}
-
-/// What the verb comes to for dsh, whose home is `folder`.
-fn dsh_command_in(folder: &Path, verb: &str, dry: bool) -> Told {
-    let (patch, plugin) = (folder.join(plugins::dsh::PATCH_FILE), folder.join(plugins::dsh::PLUGIN_FILE));
-    match verb {
-        "status" => {
-            let (state, place) = dsh_hooked_in(folder);
-            let said = match state {
-                Hooked::NotHere | Hooked::No => format!("no plugin in {place}"),
-                Hooked::Yes => format!("installed in {place}, and the plugin is {}", shown(&plugin)),
-                Hooked::Old => format!(
-                    "{place} names an older Cursio's plugin ({}); `cursio hooks install dsh` brings it up to date",
-                    shown(&plugin)
-                ),
-                Hooked::Partly(..) | Hooked::Untrusted(_) => format!(
-                    "only half of it is there (the block in {place}, and the plugin file {}); `cursio hooks install dsh` puts the rest",
-                    shown(&plugin)
-                ),
-                Hooked::Unreadable(problem) => return (Vec::new(), Some(problem)),
-            };
-            (vec![said], None)
-        }
-        "install" => dsh_install(&patch, &plugin, dry),
-        _ => dsh_uninstall(&patch, &plugin, dry),
-    }
-}
-
-/// The plugin goes in first, so that the patch file never names a file that is not there (dsh does not start with a
-/// plugin it cannot load), and nothing is written at all when the patch file cannot be added to.
-fn dsh_install(patch: &Path, plugin: &Path, dry: bool) -> Told {
-    let fit = read_for_status(patch)
-        .and_then(|text| plugins::dsh::add(text.as_deref()).map_err(|problem| format!("{} {problem}", patch.display())));
-    if let Err(problem) = fit {
-        return (Vec::new(), Some(problem));
-    }
-    let plugin_done = change(plugin, dry, |text| match text {
-        Some(text) if !plugins::dsh::plugin_is_ours(text) => {
-            Err("is somebody else's file, not Cursio's; it is left as it is (move it away, and Cursio puts its own)".into())
-        }
-        Some(text) if text == plugins::dsh::PLUGIN => Ok(None),
-        _ => Ok(Some(plugins::dsh::PLUGIN.to_string())),
-    });
-    let plugin_done = match plugin_done {
-        Ok(done) => done,
-        Err(problem) => return (Vec::new(), Some(problem)),
-    };
-    let patch_done = match change(patch, dry, plugins::dsh::add) {
-        Ok(done) => done,
-        Err(problem) => return (Vec::new(), Some(problem)),
-    };
-    let mut lines = vec![
-        plugin_done.says(plugin, "put Cursio's plugin in", "has Cursio's plugin already"),
-        patch_done.says(patch, "added Cursio's plugin to", "already names Cursio's plugin"),
-    ];
-    let unchanged = plugin_done.nothing() && patch_done.nothing();
-    if !dry && !unchanged {
-        lines.push("(a dsh that is running reads its patches when it starts: it counts from its next start)".to_string());
-    }
-    (lines, None)
-}
-
-/// The block goes out of the patch file first, so that it never names a plugin that is gone. A plugin file that is
-/// not Cursio's is left where it is.
-fn dsh_uninstall(patch: &Path, plugin: &Path, dry: bool) -> Told {
-    let unpatched = match dsh_unpatch(patch, dry) {
-        Ok(said) => said,
-        Err(problem) => return (Vec::new(), Some(problem)),
-    };
-    let unplugged = match read_for_status(plugin) {
-        Err(problem) => return (vec![unpatched], Some(problem)),
-        Ok(None) => format!("{} has none of Cursio's plugin: no file", shown(plugin)),
-        Ok(Some(text)) if !plugins::dsh::plugin_is_ours(&text) => {
-            format!("{} is somebody else's file, not Cursio's; it is left as it is", shown(plugin))
-        }
-        Ok(Some(_)) if dry => format!("would remove {} (nothing was removed)", shown(plugin)),
-        Ok(Some(_)) => match std::fs::remove_file(plugin) {
-            Ok(()) => format!("took Cursio's plugin out of {}: the file is gone", shown(plugin)),
-            Err(error) => return (vec![unpatched], Some(format!("cannot remove {}: {error}", plugin.display()))),
-        },
-    };
-    (vec![unpatched, unplugged], None)
-}
-
-/// Takes Cursio's block out of the patch file. A file that has nothing else in it was Cursio's to make, and is removed
-/// (as it was, it is kept beside); a link is not removed, but left a list of nothing, which dsh starts with and an
-/// empty file it does not.
-fn dsh_unpatch(patch: &Path, dry: bool) -> Result<String, String> {
-    let is_link = std::fs::symlink_metadata(patch).is_ok_and(|metadata| metadata.file_type().is_symlink());
-    let before = read_for_status(patch)?;
-    let after = plugins::dsh::remove(before.as_deref()).map_err(|problem| format!("{} {problem}", patch.display()))?;
-    if !is_link && after.as_deref().is_some_and(|after| after.trim().is_empty()) {
-        if dry {
-            return Ok(format!(
-                "would take Cursio's plugin out of {}: nothing else is in it, so the file would go (nothing was removed)",
-                shown(patch)
-            ));
-        }
-        let backup = backup_path(patch);
-        std::fs::copy(patch, &backup)
-            .and_then(|_| std::fs::remove_file(patch))
-            .map_err(|error| format!("cannot remove {}: {error}", patch.display()))?;
-        return Ok(format!(
-            "took Cursio's plugin out of {}: nothing else was in it, so the file is gone (as it was, it is kept in {})",
-            shown(patch),
-            shown(&backup)
-        ));
-    }
-    let done = change(patch, dry, |text| {
-        plugins::dsh::remove(text).map(|after| after.map(|after| if after.trim().is_empty() { "[]\n".to_string() } else { after }))
-    })?;
-    Ok(done.says(patch, "took Cursio's plugin out of", "has none of Cursio's plugin"))
 }
 
 // ---- Claude Code's limits ------------------------------------------------------------------
@@ -1510,349 +872,8 @@ mod tests {
         assert!(said(path, &changed, ADDED, HAS).starts_with("added Cursio's hooks to "));
     }
 
-    fn events(settings: &str) -> Vec<String> {
-        let value: Value = serde_json::from_str(settings).unwrap();
-        value["hooks"].as_object().unwrap().keys().cloned().collect()
-    }
-
-    #[test]
-    fn the_folder_is_named_the_way_codex_names_it() {
-        let dir = std::env::temp_dir().join(format!("cursio-named-{}", std::process::id()));
-        let real = dir.join("real");
-        std::fs::create_dir_all(&real).unwrap();
-        let link = dir.join("link");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        let resolved = std::fs::canonicalize(&real).unwrap();
-        // Given in CODEX_HOME: followed to where it is.
-        assert_eq!(named_folder(link.clone(), true), resolved);
-        assert_eq!(named_folder(real.clone(), true), resolved);
-        // The default is taken as it is, a link or not.
-        assert_eq!(named_folder(link.clone(), false), link);
-        // A folder that is not there yet is named as it was given.
-        assert_eq!(named_folder(dir.join("nowhere"), true), dir.join("nowhere"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn what_an_agent_has_of_cursio_hooks_is_told_without_changing_anything() {
-        let dir = folder("claude");
-        let path = dir.join("settings.json");
-        assert_eq!(hooked_in("claude", &dir.join("nowhere")).0, Hooked::NotHere);
-        assert_eq!(hooked_in("claude", &dir).0, Hooked::No, "a folder and no file");
-        let (text, _) = claude_add(None).unwrap().unwrap();
-        std::fs::write(&path, &text).unwrap();
-        assert_eq!(hooked_in("claude", &dir).0, Hooked::Yes);
-        let mut value: Value = serde_json::from_str(&text).unwrap();
-        value["hooks"].as_object_mut().unwrap().shift_remove("Notification");
-        std::fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
-        assert_eq!(hooked_in("claude", &dir).0, Hooked::Partly(CLAUDE_EVENTS.len() - 1, CLAUDE_EVENTS.len()));
-        std::fs::write(&path, r#"{"model": "opus"}"#).unwrap();
-        assert_eq!(hooked_in("claude", &dir).0, Hooked::No);
-        std::fs::write(&path, "{ not json").unwrap();
-        let (state, place) = hooked_in("claude", &dir);
-        assert!(matches!(&state, Hooked::Unreadable(problem) if problem.contains("not valid JSON")), "{state:?}");
-        assert!(place.ends_with("settings.json"));
-        // Looking left it as it was.
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn codex_has_cursio_hooks_trusted_or_not_or_none() {
-        let dir = folder("codex");
-        let hooks = dir.join("hooks.json");
-        let config = dir.join("config.toml");
-        assert_eq!(hooked_in("codex", &dir.join("nowhere")).0, Hooked::NotHere);
-        assert_eq!(hooked_in("codex", &dir).0, Hooked::No, "a folder and no files");
-        std::fs::write(&config, "model = \"o3\"\n").unwrap();
-        assert_eq!(hooked_in("codex", &dir).0, Hooked::No);
-
-        // In hooks.json, and Codex has not been told to trust them.
-        let text = codex_hooks::add(None).unwrap().unwrap().0;
-        std::fs::write(&hooks, &text).unwrap();
-        let (state, place) = hooked_in("codex", &dir);
-        assert_eq!(state, Hooked::Untrusted(CODEX_EVENTS.len()));
-        assert!(place.ends_with("hooks.json"), "{place}");
-
-        // Told.
-        let told = codex_hooks::trust(Some("model = \"o3\"\n"), &codex_hooks::mine(&hooks, Some(&text)).unwrap())
-            .unwrap()
-            .unwrap();
-        std::fs::write(&config, &told).unwrap();
-        assert_eq!(hooked_in("codex", &dir).0, Hooked::Yes);
-
-        // Some of them: the others are what is missing.
-        let mut value: Value = serde_json::from_str(&text).unwrap();
-        value["hooks"].as_object_mut().unwrap().shift_remove("Stop");
-        std::fs::write(&hooks, serde_json::to_string(&value).unwrap()).unwrap();
-        assert_eq!(hooked_in("codex", &dir).0, Hooked::Partly(CODEX_EVENTS.len() - 1, CODEX_EVENTS.len()));
-
-        // What cannot be read is said, and left as it was.
-        std::fs::write(&hooks, "{ not json").unwrap();
-        assert!(matches!(hooked_in("codex", &dir).0, Hooked::Unreadable(problem) if problem.contains("not valid JSON")));
-        std::fs::write(&hooks, &text).unwrap();
-        std::fs::write(&config, "= broken").unwrap();
-        assert!(matches!(hooked_in("codex", &dir).0, Hooked::Unreadable(problem) if problem.contains("not valid TOML")));
-        assert_eq!(std::fs::read_to_string(&config).unwrap(), "= broken");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn hooks_are_added_to_settings_that_have_none() {
-        let (text, added) = claude_add(None).unwrap().unwrap();
-        assert_eq!(added, CLAUDE_EVENTS);
-        assert_eq!(events(&text), CLAUDE_EVENTS);
-        assert!(text.ends_with("}\n"));
-        // What it says is what `cursio hooks` prints.
-        let printed: Value = serde_json::from_str(&crate::hooks::claude_settings()).unwrap();
-        let written: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(printed, written);
-        // An empty file is the same as none.
-        assert_eq!(claude_add(Some("  \n")).unwrap().unwrap().1, CLAUDE_EVENTS);
-    }
-
-    #[test]
-    fn what_was_there_stays_where_it_was() {
-        let before = r#"{
-  "model": "opus",
-  "permissions": { "allow": ["Bash(ls)"], "deny": [] },
-  "hooks": {
-    "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }] }],
-    "PreCompact": [{ "hooks": [{ "type": "command", "command": "echo compacting" }] }]
-  },
-  "env": { "A": "1" }
-}"#;
-        let (text, added) = claude_add(Some(before)).unwrap().unwrap();
-        assert_eq!(added, CLAUDE_EVENTS);
-        let value: Value = serde_json::from_str(&text).unwrap();
-        // The order of the keys is the order they had.
-        let keys: Vec<&String> = value.as_object().unwrap().keys().collect();
-        assert_eq!(keys, ["model", "permissions", "hooks", "env"]);
-        let hooks = value["hooks"].as_object().unwrap();
-        let order: Vec<&String> = hooks.keys().collect();
-        assert_eq!(&order[..2], ["Stop", "PreCompact"]);
-        assert_eq!(value["permissions"]["allow"][0], "Bash(ls)");
-        assert_eq!(value["env"]["A"], "1");
-        // The user's own hook for the same event is still first.
-        assert_eq!(value["hooks"]["Stop"][0]["hooks"][0]["command"], "say done");
-        assert_eq!(value["hooks"]["Stop"].as_array().unwrap().len(), 2);
-        assert_eq!(value["hooks"]["PreCompact"].as_array().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn hooks_are_not_added_twice() {
-        let (text, _) = claude_add(None).unwrap().unwrap();
-        assert_eq!(claude_add(Some(&text)).unwrap(), None);
-        // Some are there: the rest are added.
-        let mut value: Value = serde_json::from_str(&text).unwrap();
-        value["hooks"].as_object_mut().unwrap().shift_remove("Notification");
-        let partial = serde_json::to_string(&value).unwrap();
-        let (_, added) = claude_add(Some(&partial)).unwrap().unwrap();
-        assert_eq!(added, ["Notification"]);
-        assert_eq!(claude_has(Some(&partial)).unwrap().len(), CLAUDE_EVENTS.len() - 1);
-        assert_eq!(claude_has(Some(&text)).unwrap(), CLAUDE_EVENTS);
-        assert_eq!(claude_has(None).unwrap(), Vec::<&str>::new());
-    }
-
-    #[test]
-    fn settings_that_cannot_be_understood_are_not_touched() {
-        assert!(claude_add(Some("{ not json")).unwrap_err().contains("not valid JSON"));
-        assert!(claude_add(Some("[1, 2]")).unwrap_err().contains("not a JSON object"));
-        assert!(claude_add(Some(r#"{"hooks": 3}"#)).unwrap_err().contains("not an object"));
-        assert!(claude_add(Some(r#"{"hooks": {"Stop": {}}}"#)).unwrap_err().contains("not a list"));
-        assert!(claude_remove(Some("{ not json")).is_err());
-    }
-
-    #[test]
-    fn taking_the_hooks_out_leaves_the_rest() {
-        let before = r#"{
-  "model": "opus",
-  "hooks": {
-    "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }] }]
-  }
-}"#;
-        let (added, _) = claude_add(Some(before)).unwrap().unwrap();
-        let (removed, events) = claude_remove(Some(&added)).unwrap().unwrap();
-        assert_eq!(events.len(), CLAUDE_EVENTS.len());
-        let value: Value = serde_json::from_str(&removed).unwrap();
-        let original: Value = serde_json::from_str(before).unwrap();
-        // As if it had never been: the user's hook, and the key order.
-        assert_eq!(value, original);
-        // Nothing more to take out.
-        assert_eq!(claude_remove(Some(&removed)).unwrap(), None);
-
-        // From a file that was only Cursio's, the hooks go and so does the key.
-        let (only, _) = claude_add(None).unwrap().unwrap();
-        let (empty, _) = claude_remove(Some(&only)).unwrap().unwrap();
-        assert_eq!(serde_json::from_str::<Value>(&empty).unwrap(), json!({}));
-
-        // A hook of the user's beside Cursio's in one entry stays.
-        let mixed = json!({"hooks": {"Stop": [{"hooks": [
-            {"type": "command", "command": "say done"},
-            {"type": "command", "command": crate::hooks::RUN_CLAUDE},
-        ]}]}})
-        .to_string();
-        let (left, _) = claude_remove(Some(&mixed)).unwrap().unwrap();
-        let value: Value = serde_json::from_str(&left).unwrap();
-        assert_eq!(value["hooks"]["Stop"][0]["hooks"].as_array().unwrap().len(), 1);
-        assert_eq!(value["hooks"]["Stop"][0]["hooks"][0]["command"], "say done");
-        // Settings with no hooks at all: nothing to do.
-        assert_eq!(claude_remove(Some(r#"{"model": "x"}"#)).unwrap(), None);
-        assert_eq!(claude_remove(None).unwrap(), None);
-    }
-
-    /// What an earlier Cursio put in Codex's config, before Codex had hooks.
-    const OLD_NOTIFY: &str = r#"notify = ["sh", "-c", "[ -z \"$CURSIO_BIN\" ] || \"$CURSIO_BIN\" hook codex \"$1\"", "cursio"]"#;
-
-    #[test]
-    fn the_notify_line_of_an_earlier_cursio_is_noticed_and_given_back() {
-        let before = "# my settings\nmodel = \"o3\"\n\n[profiles.fast]\nmodel = \"mini\"\n";
-        let with = format!("# my settings\nmodel = \"o3\"\n{OLD_NOTIFY}\n\n[profiles.fast]\nmodel = \"mini\"\n");
-        assert_eq!(notify_is_ours(&toml::from_str(&with).unwrap()), Some(true));
-        let removed = codex_remove(Some(&with)).unwrap().unwrap();
-        let table: toml::Table = toml::from_str(&removed).unwrap();
-        let original: toml::Table = toml::from_str(before).unwrap();
-        assert_eq!(table, original);
-        assert!(removed.starts_with("# my settings\nmodel"));
-        assert_eq!(codex_remove(Some(&removed)).unwrap(), None);
-        assert_eq!(codex_remove(None).unwrap(), None);
-    }
-
-    #[test]
-    fn a_notify_of_somebody_elses_is_left_alone() {
-        let before = "notify = [\"python3\", \"/home/me/notify.py\"]\n";
-        assert_eq!(notify_is_ours(&toml::from_str(before).unwrap()), Some(false));
-        assert_eq!(codex_remove(Some(before)).unwrap(), None);
-        assert_eq!(notify_is_ours(&toml::from_str("model = \"o3\"").unwrap()), None);
-        // A notify in a section is a different key.
-        let nested = format!("[tui]\n{OLD_NOTIFY}\n");
-        assert_eq!(codex_remove(Some(&nested)).unwrap(), None);
-        // One that is written over several lines is not Cursio's to cut.
-        let several = "notify = [\n  \"sh\", \"-c\",\n  \"[ -z $CURSIO_BIN ] || $CURSIO_BIN hook codex\",\n]\n";
-        let error = codex_remove(Some(several)).unwrap_err();
-        assert!(error.contains("remove it by hand"), "{error}");
-        assert!(codex_remove(Some("model = ")).unwrap_err().contains("not valid TOML"));
-    }
-
     fn read(path: &Path) -> String {
         std::fs::read_to_string(path).unwrap()
-    }
-
-    #[test]
-    fn codex_gets_its_hooks_and_the_trust_for_them_and_gives_both_back() {
-        let dir = folder("codex-flow");
-        let hooks = dir.join("hooks.json");
-        let config = dir.join("config.toml");
-        let mine = r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}}"#;
-        std::fs::write(&hooks, mine).unwrap();
-        std::fs::write(&config, "model = \"o3\"\n").unwrap();
-
-        // Saying what would be done changes nothing.
-        let (lines, problem) = codex_install(&hooks, &config, true, true);
-        assert_eq!(problem, None);
-        assert!(lines.len() == 2 && lines.iter().all(|line| line.starts_with("would change")), "{lines:?}");
-        assert_eq!(read(&hooks), mine);
-        assert_eq!(read(&config), "model = \"o3\"\n");
-        assert!(!backup_path(&hooks).exists());
-
-        // For real: both files, each kept as it was.
-        let (lines, problem) = codex_install(&hooks, &config, false, true);
-        assert_eq!(problem, None);
-        assert!(lines[0].starts_with("added Cursio's hooks to") && lines[0].contains("is kept in"), "{lines:?}");
-        assert!(lines[1].starts_with("recorded that Codex trusts Cursio's hooks in"), "{lines:?}");
-        assert!(lines[2].contains("from its next session"), "{lines:?}");
-        assert_eq!(read(&backup_path(&hooks)), mine);
-        assert_eq!(read(&backup_path(&config)), "model = \"o3\"\n");
-        assert_eq!(hooked_in("codex", &dir).0, Hooked::Yes);
-        let value: Value = serde_json::from_str(&read(&hooks)).unwrap();
-        assert_eq!(value["hooks"]["Stop"][0]["hooks"][0]["command"], "say done", "the user's own is first");
-        assert_eq!(value["hooks"]["Stop"].as_array().unwrap().len(), 2);
-        let status = status_codex(&hooks, &config).unwrap();
-        assert!(status.contains("installed in") && status.contains("Codex trusts them"), "{status}");
-
-        // Again: nothing is left to do.
-        let (lines, problem) = codex_install(&hooks, &config, false, true);
-        assert_eq!(problem, None);
-        assert!(lines[0].contains("already has Cursio's hooks"), "{lines:?}");
-        assert!(lines[1].contains("already has Cursio's hooks trusted"), "{lines:?}");
-        assert_eq!(lines.len(), 2, "{lines:?}");
-
-        // Taking them out: both files are as they were, but for what they are.
-        let (lines, problem) = codex_uninstall(&hooks, &config, false);
-        assert_eq!(problem, None);
-        assert!(lines[0].starts_with("took Cursio's hooks out of"), "{lines:?}");
-        assert!(lines[1].starts_with("took what Codex was told about Cursio's hooks out of"), "{lines:?}");
-        assert_eq!(serde_json::from_str::<Value>(&read(&hooks)).unwrap(), serde_json::from_str::<Value>(mine).unwrap());
-        assert_eq!(read(&config), "model = \"o3\"\n");
-        assert_eq!(hooked_in("codex", &dir).0, Hooked::No);
-        // And again: there is nothing, and the config is not even mentioned.
-        let (lines, problem) = codex_uninstall(&hooks, &config, false);
-        assert_eq!(problem, None);
-        assert_eq!(lines.len(), 1, "{lines:?}");
-        assert!(lines[0].contains("has none of Cursio's hooks"), "{lines:?}");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn codex_can_be_given_the_hooks_and_left_to_trust_them_itself() {
-        let dir = folder("codex-notrust");
-        let hooks = dir.join("hooks.json");
-        let config = dir.join("config.toml");
-        std::fs::write(&config, "model = \"o3\"\n").unwrap();
-        let (lines, problem) = codex_install(&hooks, &config, false, false);
-        assert_eq!(problem, None);
-        assert!(lines[0].starts_with("added Cursio's hooks to") && lines[0].contains("a new file"), "{lines:?}");
-        assert!(lines[1].contains("/hooks"), "{lines:?}");
-        assert_eq!(read(&config), "model = \"o3\"\n", "the config is not touched");
-        assert!(!backup_path(&config).exists());
-        assert_eq!(hooked_in("codex", &dir).0, Hooked::Untrusted(CODEX_EVENTS.len()));
-        let status = status_codex(&hooks, &config).unwrap();
-        assert!(status.contains(&format!("skips {} of them until it is told to trust them", CODEX_EVENTS.len())), "{status}");
-        assert!(status.contains("cursio hooks install codex"), "{status}");
-        // Later, with the trust: the hooks are there already, the trust is new.
-        let (lines, problem) = codex_install(&hooks, &config, false, true);
-        assert_eq!(problem, None);
-        assert!(lines[0].contains("already has Cursio's hooks"), "{lines:?}");
-        assert!(lines[1].starts_with("recorded that Codex trusts"), "{lines:?}");
-        assert_eq!(hooked_in("codex", &dir).0, Hooked::Yes);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_config_codex_cannot_be_told_in_leaves_the_hooks_in_and_says_so() {
-        let dir = folder("codex-broken");
-        let hooks = dir.join("hooks.json");
-        let config = dir.join("config.toml");
-        std::fs::write(&config, "model = ").unwrap();
-        let (lines, problem) = codex_install(&hooks, &config, false, true);
-        assert!(problem.is_some_and(|problem| problem.contains("not valid TOML")));
-        assert!(lines[0].starts_with("added Cursio's hooks to"), "{lines:?}");
-        assert!(lines[1].contains("was not told to trust them"), "{lines:?}");
-        assert_eq!(read(&config), "model = ", "left as it was");
-        // A hooks.json that cannot be read is where it stops.
-        std::fs::write(&hooks, "{ nope").unwrap();
-        let (lines, problem) = codex_install(&hooks, &config, false, true);
-        assert!(lines.is_empty());
-        assert!(problem.is_some_and(|problem| problem.contains("not valid JSON")));
-        assert_eq!(read(&hooks), "{ nope");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn what_an_earlier_cursio_left_in_the_config_goes_when_the_hooks_do() {
-        let dir = folder("codex-old");
-        let hooks = dir.join("hooks.json");
-        let config = dir.join("config.toml");
-        std::fs::write(&config, format!("model = \"o3\"\n{OLD_NOTIFY}\n")).unwrap();
-        let status = status_codex(&hooks, &config).unwrap();
-        assert!(status.starts_with("no hooks in") && status.contains("`notify` line of Cursio's"), "{status}");
-        codex_install(&hooks, &config, false, true);
-        assert!(read(&config).contains("notify"), "installing adds, and takes nothing out");
-        codex_uninstall(&hooks, &config, false);
-        let after = read(&config);
-        assert!(!after.contains("notify") && !after.contains("hooks.state"), "{after}");
-        assert!(after.contains("model = \"o3\""));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn folder(name: &str) -> PathBuf {
@@ -1953,71 +974,6 @@ mod tests {
     // ---- Gemini CLI, Cursor Agent and Grok ---------------------------------------------
 
     #[test]
-    fn gemini_has_entries_that_match_everything_and_the_rest_of_its_settings_stay() {
-        let before = r#"{"ui": {"theme": "dark"}, "hooks": {"AfterAgent": [{"matcher": "*", "hooks": [{"name": "mine", "type": "command", "command": "./log.sh"}]}]}}"#;
-        let (after, added) = gemini_add(Some(before)).unwrap().unwrap();
-        assert_eq!(added, GEMINI_EVENTS);
-        let value: Value = serde_json::from_str(&after).unwrap();
-        assert_eq!(value["ui"]["theme"], "dark");
-        let after_agent = value["hooks"]["AfterAgent"].as_array().unwrap();
-        assert_eq!(after_agent.len(), 2, "his entry is kept, and ours is beside it");
-        assert_eq!(after_agent[0]["hooks"][0]["name"], "mine");
-        assert_eq!(after_agent[1]["matcher"], "*");
-        assert_eq!(after_agent[1]["hooks"][0]["name"], "cursio");
-        // Not added twice.
-        assert!(gemini_add(Some(&after)).unwrap().is_none());
-        assert_eq!(gemini_has(Some(&after)).unwrap().len(), GEMINI_EVENTS.len());
-        // Taken out, his are left.
-        let (gone, removed) = gemini_remove(Some(&after)).unwrap().unwrap();
-        assert_eq!(removed.len(), GEMINI_EVENTS.len());
-        let value: Value = serde_json::from_str(&gone).unwrap();
-        assert_eq!(value["hooks"]["AfterAgent"].as_array().unwrap().len(), 1);
-        assert_eq!(value["hooks"].as_object().unwrap().len(), 1, "the lists that were only ours are gone");
-        assert_eq!(value["ui"]["theme"], "dark");
-        assert!(gemini_remove(Some(&gone)).unwrap().is_none());
-    }
-
-    #[test]
-    fn cursor_gets_its_hooks_as_they_are_listed_and_the_version_of_the_file() {
-        let (text, added) = cursor_add(None).unwrap().unwrap();
-        assert_eq!(added, CURSOR_EVENTS);
-        let value: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(value["version"], 1);
-        assert_eq!(value["hooks"]["stop"][0]["command"], crate::hooks::run_for("cursor"));
-        // What is his stays where it was, whatever the version he gave.
-        let before = r#"{"version": 2, "hooks": {"stop": [{"command": "./audit.sh", "loop_limit": 3}], "preToolUse": [{"command": "./guard.sh"}]}}"#;
-        let (after, _) = cursor_add(Some(before)).unwrap().unwrap();
-        let value: Value = serde_json::from_str(&after).unwrap();
-        assert_eq!(value["version"], 2);
-        let stop = value["hooks"]["stop"].as_array().unwrap();
-        assert_eq!((stop.len(), stop[0]["command"].as_str(), stop[0]["loop_limit"].as_u64()), (2, Some("./audit.sh"), Some(3)));
-        assert_eq!(value["hooks"]["preToolUse"].as_array().unwrap().len(), 1, "what Cursio does not listen to is not touched");
-        assert!(cursor_add(Some(&after)).unwrap().is_none(), "not added twice");
-        assert_eq!(cursor_has(Some(&after)).unwrap().len(), CURSOR_EVENTS.len());
-        // Taken out, his are left.
-        let (gone, removed) = cursor_remove(Some(&after)).unwrap().unwrap();
-        assert_eq!(removed.len(), CURSOR_EVENTS.len());
-        let value: Value = serde_json::from_str(&gone).unwrap();
-        assert_eq!(value["hooks"]["stop"].as_array().unwrap().len(), 1);
-        assert_eq!(value["hooks"].as_object().unwrap().len(), 2, "his two events, and no more");
-        assert!(cursor_remove(Some(&gone)).unwrap().is_none());
-        // What cannot be understood is not touched.
-        assert!(cursor_add(Some(r#"{"hooks": []}"#)).unwrap_err().contains("not an object"));
-        assert!(cursor_add(Some(r#"{"hooks": {"stop": {}}}"#)).unwrap_err().contains("not a list"));
-        assert!(cursor_add(Some("[1]")).is_err());
-    }
-
-    #[test]
-    fn grok_has_a_file_of_cursios_own() {
-        let (text, added) = grok_add(None).unwrap().unwrap();
-        assert_eq!(added, GROK_EVENTS);
-        assert_eq!(grok_has(Some(&text)).unwrap().len(), GROK_EVENTS.len());
-        assert!(grok_add(Some(&text)).unwrap().is_none());
-        let (gone, _) = grok_remove(Some(&text)).unwrap().unwrap();
-        assert!(parse_json(Some(&gone)).unwrap().is_empty());
-    }
-
-    #[test]
     fn how_gemini_cursor_and_grok_stand_is_told_without_changing_anything() {
         type Adding = fn(Option<&str>) -> Result<Option<(String, Vec<&'static str>)>, String>;
         let cases: [(&str, &[&str], Adding); 3] = [
@@ -2088,74 +1044,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn grok_keeps_the_file_when_it_has_hooks_that_are_not_cursios() {
-        let dir = folder("grokmine");
-        let path = dir.join("cursio.json");
-        std::fs::write(&path, r#"{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "./mine.sh"}]}]}}"#).unwrap();
-        assert!(grok_command_at(&path, "install", false).1.is_none());
-        assert!(grok_command_at(&path, "uninstall", false).1.is_none());
-        let kept = std::fs::read_to_string(&path).unwrap();
-        assert!(kept.contains("mine.sh") && !kept.contains("CURSIO_BIN"), "{kept}");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    // ---- dsh -----------------------------------------------------------------------------
-
-    const DSH_THEIRS: &str = "# my patches\n- insert:\n    - id: mine\n      name: ./mine.mjs\n\n# and this\n- remove: [other]\n";
-
-    #[test]
-    fn dsh_gets_a_plugin_and_a_block_in_its_patch_file_and_loses_both_again() {
-        let dir = folder("dsh-cycle");
-        let (patch, plugin) = (dir.join("cordis.patch.yml"), dir.join("cursio-status.mjs"));
-        std::fs::write(&patch, DSH_THEIRS).unwrap();
-        let (lines, problem) = dsh_command_in(&dir, "status", false);
-        assert!(problem.is_none() && lines[0].starts_with("no plugin in "), "{lines:?}");
-        assert_eq!(dsh_hooked_in(&dir).0, Hooked::No);
-
-        // A dry run says what would be done to each of the two, and does nothing.
-        let (lines, problem) = dsh_command_in(&dir, "install", true);
-        assert!(problem.is_none(), "{problem:?}");
-        assert!(lines[0].starts_with("would change ") && lines[0].contains("cursio-status.mjs"), "{lines:?}");
-        assert!(lines[1].starts_with("would change ") && lines[1].contains("cordis.patch.yml: 7 lines become 13"), "{lines:?}");
-        assert_eq!(lines.len(), 2, "nothing to count from next start: nothing was written");
-        assert_eq!(read(&patch), DSH_THEIRS);
-        assert!(!plugin.exists());
-
-        // It goes in: the plugin whole, and the patch file as it was with a block after it; his file is kept beside.
-        let (lines, problem) = dsh_command_in(&dir, "install", false);
-        assert!(problem.is_none(), "{problem:?}");
-        assert!(lines[0].starts_with("put Cursio's plugin in ") && lines[0].ends_with("(a new file)"), "{lines:?}");
-        assert!(lines[1].starts_with("added Cursio's plugin to ") && lines[1].contains("it is kept in"), "{lines:?}");
-        assert!(lines[2].contains("next start"), "{lines:?}");
-        assert_eq!(read(&plugin), plugins::dsh::PLUGIN);
-        let patched = read(&patch);
-        assert!(patched.starts_with(DSH_THEIRS), "what he wrote is kept to the byte: {patched}");
-        assert!(patched.contains("- id: cursio-status") && patched.contains("name: ./cursio-status.mjs"), "{patched}");
-        assert_eq!(read(&backup_path(&patch)), DSH_THEIRS);
-        assert_eq!(dsh_hooked_in(&dir).0, Hooked::Yes);
-        assert!(dsh_command_in(&dir, "status", false).0[0].starts_with("installed in "));
-
-        // Again: nothing is changed.
-        let (lines, _) = dsh_command_in(&dir, "install", false);
-        assert!(lines[0].ends_with("has Cursio's plugin already") && lines[1].ends_with("already names Cursio's plugin"), "{lines:?}");
-        assert_eq!(lines.len(), 2);
-        assert_eq!(read(&patch), patched);
-
-        // A dry uninstall leaves both; the real one gives him his file back as it was.
-        let (lines, _) = dsh_command_in(&dir, "uninstall", true);
-        assert!(lines[0].starts_with("would change ") && lines[1].starts_with("would remove "), "{lines:?}");
-        assert!(plugin.exists() && read(&patch) == patched);
-        let (lines, problem) = dsh_command_in(&dir, "uninstall", false);
-        assert!(problem.is_none(), "{problem:?}");
-        assert!(lines[0].starts_with("took Cursio's plugin out of ") && lines[1].contains("the file is gone"), "{lines:?}");
-        assert_eq!(read(&patch), DSH_THEIRS, "the file is as he had it");
-        assert!(!plugin.exists());
-        let (lines, _) = dsh_command_in(&dir, "uninstall", false);
-        assert!(lines[0].ends_with("has none of Cursio's plugin") && lines[1].contains("no file"), "{lines:?}");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     // ---- Claude Code's limits ---------------------------------------------------------------
     //
     // (All of these are about copies of a settings file in a folder of their own: not the settings of anybody.)
@@ -2212,37 +1100,6 @@ mod tests {
     }
 
     #[test]
-    fn dsh_with_no_patch_file_is_given_one_and_it_goes_again_when_nothing_else_is_in_it() {
-        let dir = folder("dsh-fresh");
-        let patch = dir.join("cordis.patch.yml");
-        let (lines, problem) = dsh_command_in(&dir, "install", false);
-        assert!(problem.is_none(), "{problem:?}");
-        assert!(lines[1].starts_with("added Cursio's plugin to ") && lines[1].ends_with("(a new file)"), "{lines:?}");
-        assert_eq!(read(&patch), plugins::dsh::block());
-        // Taking it out leaves no file dsh could not start with (an empty one is not a list): the file is gone, and kept.
-        let (lines, _) = dsh_command_in(&dir, "uninstall", false);
-        assert!(lines[0].contains("nothing else was in it, so the file is gone"), "{lines:?}");
-        assert!(!patch.exists());
-        assert_eq!(read(&backup_path(&patch)), plugins::dsh::block());
-        // A dry one says so too.
-        dsh_command_in(&dir, "install", false);
-        let (lines, _) = dsh_command_in(&dir, "uninstall", true);
-        assert!(lines[0].contains("so the file would go"), "{lines:?}");
-        assert!(patch.exists());
-        // A link is not removed: it is left a list of nothing.
-        std::fs::remove_file(&patch).unwrap();
-        let real = dir.join("dotfiles/dsh.yml");
-        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
-        std::fs::write(&real, plugins::dsh::block()).unwrap();
-        std::os::unix::fs::symlink(&real, &patch).unwrap();
-        let (_, problem) = dsh_command_in(&dir, "uninstall", false);
-        assert!(problem.is_none(), "{problem:?}");
-        assert!(std::fs::symlink_metadata(&patch).unwrap().file_type().is_symlink());
-        assert_eq!(read(&real), "[]\n");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn with_no_status_line_of_his_there_is_none_to_set_aside_and_none_is_left_after() {
         let before = "{\n  \"model\": \"opus\"\n}\n";
         let (dir, settings, original) = claude_copy("usage-none", Some(before));
@@ -2284,32 +1141,6 @@ mod tests {
         assert_eq!(keys(&after), ["//", "model", "env", "statusLine"]);
         // (What is kept beside it is the file as it was before the last change: the one with Cursio's in it.)
         assert!(read(&backup_path(&settings)).contains(OURS));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn dsh_leaves_a_patch_file_it_cannot_add_to_and_a_plugin_that_is_not_cursios_alone() {
-        let dir = folder("dsh-odd");
-        let (patch, plugin) = (dir.join("cordis.patch.yml"), dir.join("cursio-status.mjs"));
-        // Not a list: nothing is written, not even the plugin, and what to do is said.
-        std::fs::write(&patch, "insert: []\n").unwrap();
-        let (lines, problem) = dsh_command_in(&dir, "install", false);
-        assert!(lines.is_empty() && problem.as_deref().is_some_and(|problem| problem.contains("cordis.patch.yml") && problem.contains("cursio hooks dsh")), "{problem:?}");
-        assert!(!plugin.exists());
-        assert_eq!(read(&patch), "insert: []\n");
-        assert!(matches!(dsh_hooked_in(&dir).0, Hooked::No), "no block, no plugin: not yet");
-        // Somebody else's plugin of that name: neither file is touched.
-        std::fs::write(&patch, DSH_THEIRS).unwrap();
-        std::fs::write(&plugin, "export const name = 'mine'\n").unwrap();
-        let (lines, problem) = dsh_command_in(&dir, "install", false);
-        assert!(lines.is_empty() && problem.is_some_and(|problem| problem.contains("somebody else's")));
-        assert_eq!(read(&patch), DSH_THEIRS);
-        assert!(matches!(dsh_hooked_in(&dir).0, Hooked::Unreadable(why) if why.contains("somebody else's")));
-        assert!(dsh_command_in(&dir, "status", false).1.is_some());
-        // Uninstalling leaves it where it is, and says so, though the block (there is none here) goes.
-        let (lines, problem) = dsh_command_in(&dir, "uninstall", false);
-        assert!(problem.is_none() && lines[1].contains("somebody else's file"), "{lines:?}");
-        assert_eq!(read(&plugin), "export const name = 'mine'\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2362,33 +1193,6 @@ mod tests {
         // And one uninstall brings his back, however many installs there were.
         assert!(put(&settings, &original, "uninstall").1.is_none());
         assert_eq!(serde_json::from_str::<Value>(&read(&settings)).unwrap(), serde_json::from_str::<Value>(before).unwrap());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn dsh_that_is_half_set_up_is_said_and_finished() {
-        let dir = folder("dsh-half");
-        let (patch, plugin) = (dir.join("cordis.patch.yml"), dir.join("cursio-status.mjs"));
-        // The block with no plugin (somebody removed the file): dsh would not start, which is what to fix.
-        std::fs::write(&patch, plugins::dsh::add(Some(DSH_THEIRS)).unwrap().unwrap()).unwrap();
-        assert_eq!(dsh_hooked_in(&dir).0, Hooked::Partly(1, 2));
-        assert!(dsh_command_in(&dir, "status", false).0[0].starts_with("only half of it is there"));
-        let (lines, problem) = dsh_command_in(&dir, "install", false);
-        assert!(problem.is_none() && lines[0].starts_with("put Cursio's plugin in ") && lines[1].ends_with("already names Cursio's plugin"), "{lines:?}");
-        assert_eq!(dsh_hooked_in(&dir).0, Hooked::Yes);
-        // An older Cursio's plugin is brought up to date.
-        std::fs::write(&plugin, "// cursio-extension: dsh 0\nold\n").unwrap();
-        assert_eq!(dsh_hooked_in(&dir).0, Hooked::Old);
-        let (lines, _) = dsh_command_in(&dir, "install", false);
-        assert!(lines[0].starts_with("put Cursio's plugin in "), "{lines:?}");
-        assert_eq!(read(&plugin), plugins::dsh::PLUGIN);
-        // The plugin with no block.
-        std::fs::write(&patch, DSH_THEIRS).unwrap();
-        assert_eq!(dsh_hooked_in(&dir).0, Hooked::Partly(1, 2));
-        // No home at all is not given one by looking.
-        let nowhere = dir.join("none");
-        assert_eq!(dsh_hooked_in(&nowhere).0, Hooked::NotHere);
-        assert!(!nowhere.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
