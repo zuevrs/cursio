@@ -1050,7 +1050,7 @@ impl SettingsView {
             + &self.describe_quick_entry()
             + &self.describe_computers()
             + &self.library_describe()
-            + &self.plugins_describe()
+            + &self.plugins_describe(cx)
             + &self.describe_schedules(cx)
             + &self.describe_browser()
             + &self.catalogue_describe(cx)
