@@ -392,7 +392,7 @@ impl Command {
             Command::NextTab => "Next Tab",
             Command::PreviousTab => "Previous Tab",
             Command::GoToTab => "Go to a Tab",
-            Command::AskAgent => "Ask an Agent About the Selection",
+            Command::AskAgent => "Ask Agent",
             Command::NextPane => "Next Pane",
             Command::PreviousPane => "Previous Pane",
             Command::NextAttention => "Next Pane That Needs You",
