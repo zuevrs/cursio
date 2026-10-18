@@ -20,3 +20,4 @@ src/palette/goto.rs	"cmd:New Chat with...",	The key that the one search kept a p
 src/palette/goto.rs	"cmd:Add a Chat Agent...",	The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
 src/palette/goto.rs	"cmd:Run a Schedule...",	The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
 src/palette/goto.rs	"cmd:Show Schedule Runs",	The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
+src/chat_ui.rs	.key_context(if self.ask.permit { "Chat Permit" } else { "Chat" })	A key context of the keymap (a permission waits for Tab), never read as words; the bindings name it
