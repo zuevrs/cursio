@@ -149,11 +149,12 @@ pub fn lines(panes: &[Pane]) -> Vec<Line> {
     families.into_iter().flat_map(|(_, lines)| lines).collect()
 }
 
-/// What the bar over a chat's field says of the panes that the chat started.
+/// What the bar over a chat's field says of the panes that the chat started: how many, with no need to say from where (the bar is over
+/// the field of the thread that started them), so that the counts after it stay in sight when the bar is narrow.
 pub fn chat_words(count: usize) -> String {
     match count {
-        1 => "1 agent started from this thread".to_string(),
-        count => format!("{count} agents started from this thread"),
+        1 => "1 agent started".to_string(),
+        count => format!("{count} agents started"),
     }
 }
 
@@ -165,6 +166,16 @@ pub struct Kin {
     pub look: Look,
     /// What it asks while it waits (the question itself), else what it does.
     pub said: Option<String>,
+}
+
+/// What each pane did last, from the lines that the feed of a manager has (`lines` are newest first, as `manager::lines` gives them): the first
+/// line of a pane is its latest event.
+pub fn latest_events(lines: &[crate::manager::Line]) -> std::collections::HashMap<u32, FeedKind> {
+    let mut latest = std::collections::HashMap::new();
+    for line in lines {
+        latest.entry(line.pane).or_insert(line.kind);
+    }
+    latest
 }
 
 /// What the window tells a chat of the panes it started: who they are, most pressing first, and the line of a start that the caps
@@ -188,13 +199,15 @@ impl Bar {
         self.kids.is_empty() && self.refused.is_none()
     }
 
-    /// The head of the roster: how many the chat started and what of them wants the person; with none started, the refusal is the head.
+    /// The head of the roster: how many the chat started and how they stand (`2 working, 1 needs you`); with none started, the refusal is
+    /// the head. A roster of panes that none of which works, asks, failed or finished says only how many.
     pub fn head(&self) -> String {
         if self.kids.is_empty() {
             return self.refused.clone().unwrap_or_default();
         }
         let looks: Vec<Look> = self.kids.iter().map(|kin| kin.look).collect();
-        with_standing(chat_words(looks.len()), &looks)
+        let count = counted(&looks);
+        if count.panes() == 0 { chat_words(looks.len()) } else { format!("{} \u{b7} {}", chat_words(looks.len()), count.words()) }
     }
 
     /// How many of the panes ask the person something.
@@ -221,12 +234,82 @@ pub fn feed_look(kind: FeedKind) -> Look {
     }
 }
 
-/// What a row of the roster says between the name of a pane and its buttons: what it does, or how it stands when it says nothing; a pane
-/// that asks says that it does (the question stands under its row, with the place to answer it).
-pub fn kin_words(kin: &Kin) -> String {
-    match (kin.look, kin.said.as_deref().map(str::trim).filter(|said| !said.is_empty())) {
-        (Look::Waiting, _) | (_, None) => kin.look.word().to_string(),
-        (_, Some(said)) => said.to_string(),
+/// How the panes with these looks stand, counted as the feed of a manager says it (`manager::Count`): a pane that said nothing is not at
+/// work and has finished nothing, so it is not counted.
+pub fn counted(looks: &[Look]) -> crate::manager::Count {
+    let of = |wanted: Look| looks.iter().filter(|look| **look == wanted).count();
+    crate::manager::Count { working: of(Look::Working), asking: of(Look::Waiting), failed: of(Look::Error), done: of(Look::Done) }
+}
+
+/// The latest thing that happened to a child of a chat, as its row says it next to its name. A row says one of these and nothing else, so a
+/// person reads the state of each child down one column; what it asks, and what it did when it finished, is for the line under it or for
+/// the tip that it is rested on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// It asks the person something: the question stands under its row, with the place to answer it.
+    Asking,
+    /// It failed, and said why when it did.
+    Failed(Option<String>),
+    Finished,
+    /// It is at work, and says at what when it does.
+    Working(Option<String>),
+    /// It was begun and has said nothing since.
+    Started,
+    /// Its program ended and the pane is still there.
+    Stopped,
+    /// It has said nothing, and nothing is known of it.
+    Idle,
+    /// A start of the chat that the caps refused (`refusal_note`), which is no child's: it has no name.
+    Refused(String),
+}
+
+impl Event {
+    /// What the row says: `Needs you`, `Failed: Build failed: missing semicolon`, `Finished`, what it is at (`Writing the settings page`)
+    /// or `Working`, `Started`, `Stopped`, `Idle`, and the refusal as it was put.
+    pub fn words(&self) -> String {
+        match self {
+            Event::Asking => Look::Waiting.word().to_string(),
+            // A reason that begins with the word already (`Failed to build`) is not said after it a second time.
+            Event::Failed(Some(why)) if why.to_ascii_lowercase().starts_with("failed") => why.clone(),
+            Event::Failed(Some(why)) => format!("{}: {why}", Look::Error.word()),
+            Event::Failed(None) => Look::Error.word().to_string(),
+            Event::Finished => "Finished".to_string(),
+            Event::Working(Some(doing)) => doing.clone(),
+            Event::Working(None) => Look::Working.word().to_string(),
+            Event::Started => "Started".to_string(),
+            Event::Stopped => "Stopped".to_string(),
+            Event::Idle => Look::Idle.word().to_string(),
+            Event::Refused(note) => note.clone(),
+        }
+    }
+
+    /// How the dot and the ink of its row stand: the look of what it became, so that it has the colour that the same state has in every
+    /// list of agents. A refusal is the colour of what went wrong.
+    pub fn look(&self) -> Look {
+        match self {
+            Event::Asking => Look::Waiting,
+            Event::Failed(_) | Event::Refused(_) => Look::Error,
+            Event::Finished => Look::Done,
+            Event::Working(_) | Event::Started => Look::Working,
+            Event::Stopped | Event::Idle => Look::Idle,
+        }
+    }
+}
+
+impl Kin {
+    /// The latest thing that happened to this child: how it stands now says it (what asks, failed, finished or works, as every list of agents
+    /// does), and when it stands as nothing, the newest line of the feed of its manager says why (`latest`: it began, or its program ended).
+    pub fn event(&self, latest: Option<FeedKind>) -> Event {
+        let said = self.said.as_deref().map(str::trim).filter(|said| !said.is_empty()).map(str::to_string);
+        match (self.look, latest) {
+            (Look::Waiting, _) => Event::Asking,
+            (Look::Error, _) => Event::Failed(said),
+            (Look::Done, _) => Event::Finished,
+            (Look::Working, _) => Event::Working(said),
+            (Look::Idle, Some(FeedKind::Started)) => Event::Started,
+            (Look::Idle, Some(FeedKind::Ended)) => Event::Stopped,
+            (Look::Idle, _) => Event::Idle,
+        }
     }
 }
 
@@ -507,8 +590,8 @@ mod tests {
 
     #[test]
     fn the_bar_of_a_chat_says_how_many_agents_it_started() {
-        assert_eq!(chat_words(1), "1 agent started from this thread");
-        assert_eq!(chat_words(2), "2 agents started from this thread");
+        assert_eq!(chat_words(1), "1 agent started");
+        assert_eq!(chat_words(2), "2 agents started");
     }
 
     #[test]
@@ -591,11 +674,13 @@ mod tests {
     fn the_roster_of_a_chat_has_what_asks_first_and_says_how_many_were_started_and_what_wants_the_person() {
         let bar = Bar::new(vec![kin(7, Look::Working, None), kin(8, Look::Waiting, Some("Run it?")), kin(9, Look::Done, None)], None);
         assert_eq!(bar.kids.iter().map(|kin| kin.pane).collect::<Vec<_>>(), vec![8, 9, 7], "asking, then done (unread), then at work");
-        assert_eq!(bar.head(), "3 agents started from this thread \u{b7} 1 needs you");
+        assert_eq!(bar.head(), "3 agents started \u{b7} 1 working, 1 needs you, 1 done");
         assert_eq!(bar.asking(), 1);
         let one = Bar::new(vec![kin(7, Look::Working, None)], None);
-        assert_eq!(one.head(), "1 agent started from this thread");
+        assert_eq!(one.head(), "1 agent started \u{b7} 1 working");
         assert_eq!(one.asking(), 0);
+        // Panes that have said nothing are counted as started and as nothing else.
+        assert_eq!(Bar::new(vec![kin(7, Look::Idle, None), kin(8, Look::Idle, None)], None).head(), "2 agents started");
     }
 
     #[test]
@@ -606,7 +691,7 @@ mod tests {
         assert_eq!(refused.head(), "refused: 6 agents already; Settings, Agents");
         // With panes started, the head counts them: the refusal is a line of its own under it.
         let both = Bar::new(vec![kin(7, Look::Working, None)], refused.refused.clone());
-        assert_eq!(both.head(), "1 agent started from this thread");
+        assert_eq!(both.head(), "1 agent started \u{b7} 1 working");
     }
 
     #[test]
@@ -618,12 +703,58 @@ mod tests {
         assert_eq!(feed_look(FeedKind::Ended), Look::Idle);
     }
 
+    /// What the row of a child says for each state it can be in, as a table: the look it has now, what it said, the newest line that the feed
+    /// of its manager has of it, and the words that come out. The owner's example rows are the first three.
     #[test]
-    fn a_row_of_the_roster_says_what_the_pane_does_and_for_a_pane_that_asks_only_that_it_does() {
-        assert_eq!(kin_words(&kin(7, Look::Working, Some("Writing the settings page"))), "Writing the settings page");
-        assert_eq!(kin_words(&kin(7, Look::Working, Some("   "))), Look::Working.word());
-        assert_eq!(kin_words(&kin(7, Look::Done, None)), Look::Done.word());
-        // The question is what stands under the row; the row itself says that the pane needs the person.
-        assert_eq!(kin_words(&kin(8, Look::Waiting, Some("Run the tests first?"))), Look::Waiting.word());
+    fn a_row_of_the_roster_says_the_latest_event_of_its_child_in_words_for_each_state() {
+        let began = Some(FeedKind::Started);
+        let ended = Some(FeedKind::Ended);
+        let table: [(&str, Look, Option<&str>, Option<FeedKind>, &str); 14] = [
+            // asking: only that it does (the question stands under the row)
+            ("asking", Look::Waiting, Some("Run the tests first?"), None, "Needs you"),
+            ("asking, nothing said", Look::Waiting, None, began, "Needs you"),
+            ("failed", Look::Error, Some("Build failed: missing semicolon in settings.rs"), None, "Failed: Build failed: missing semicolon in settings.rs"),
+            ("failed, no reason", Look::Error, None, None, "Failed"),
+            ("failed, the reason has the word", Look::Error, Some("Failed to build the crate"), None, "Failed to build the crate"),
+            ("finished", Look::Done, Some("Settings page written"), None, "Finished"),
+            ("finished, nothing said", Look::Done, None, None, "Finished"),
+            ("working, says what at", Look::Working, Some("Writing the settings page"), began, "Writing the settings page"),
+            ("working, says nothing", Look::Working, None, began, "Working"),
+            ("working, a blank is nothing", Look::Working, Some("   "), None, "Working"),
+            // stopped: its program ended and the pane is still there
+            ("stopped", Look::Idle, None, ended, "Stopped"),
+            ("began, said nothing yet", Look::Idle, None, began, "Started"),
+            ("said nothing, nothing known", Look::Idle, None, None, "Idle"),
+            // what the feed said once is not what stands now: asked, answered, at work again
+            ("asked once, at work now", Look::Working, Some("Running the tests"), Some(FeedKind::Waiting), "Running the tests"),
+        ];
+        for (state, look, said, latest, words) in table {
+            assert_eq!(kin(7, look, said).event(latest).words(), words, "{state}");
+        }
+        // The dot of a row is the look of its event: what began is at work, as the feed has it, and nothing else changes the colour of a pane.
+        let dots = [
+            (Event::Asking, Look::Waiting),
+            (Event::Failed(None), Look::Error),
+            (Event::Finished, Look::Done),
+            (Event::Working(None), Look::Working),
+            (Event::Started, Look::Working),
+            (Event::Stopped, Look::Idle),
+            (Event::Idle, Look::Idle),
+        ];
+        for (event, look) in dots {
+            assert_eq!(event.look(), look, "{event:?}");
+        }
+        // refused: a start that the caps refused is no child's, and is said as the note was put, in the colour of what went wrong
+        let refused = Event::Refused("refused: 6 agents already; Settings, Agents".to_string());
+        assert_eq!(refused.words(), "refused: 6 agents already; Settings, Agents");
+        assert_eq!(refused.look(), Look::Error);
+    }
+
+    #[test]
+    fn the_panes_with_looks_are_counted_as_the_feed_of_a_manager_counts_them() {
+        let count = counted(&[Look::Working, Look::Waiting, Look::Error, Look::Done, Look::Done, Look::Idle]);
+        assert_eq!((count.working, count.asking, count.failed, count.done), (1, 1, 1, 2), "a pane that said nothing is not counted");
+        assert_eq!(count.words(), "1 working, 1 needs you, 1 failed, 2 done");
+        assert_eq!(counted(&[Look::Idle]).panes(), 0);
     }
 }

@@ -1,24 +1,33 @@
-//! The roster over a chat's field of the panes that the chat started (`cursio agent start` from its agent): a head that says how many were
-//! started and what of them wants the person, and a row for each pane with how it stands, what it does, the way to it (Open) and the way
-//! to stop it (Stop). A pane that asks has its question under its row and a place to answer it where it stands; what is written there is
-//! typed into that pane, as an answer in the rail is. A start that the caps refused is one line over the list.
+//! The one bar over a chat's field for the panes that the chat started (`cursio agent start` from its agent): a head that says how many were
+//! started and how they stand (`3 agents started · 1 working, 1 needs you`), and a row for each pane with its name, its latest event in words
+//! (`reviewer · Needs you`, `fixer · Failed: Build failed`, `builder · Finished`, what a working one is at), the way to it (Open) and the
+//! way to stop it (Stop). A pane that asks has its question under its row and a place to answer it where it stands (`Answer...`, Send): what
+//! is written there is typed into that pane, as an answer in the rail is. A start that the caps refused is one row over the others.
 //!
-//! What the panes are, and who started them, is the window's to say (`family::Source`): the chat knows no panes. It draws what it is
-//! told and tells the window what the person pressed (`ChatEvent::FamilyOpen|FamilyStop|FamilyAnswer`).
+//! The bar took over what the feed over the field said (a second card with a line for each thing the panes did, newest first, and an Open on
+//! each line: every pane twice, and a pane that did five things five times). What happened over time is in the Sessions panel, which keeps the
+//! feed; here each pane is one row that says its latest event. With many panes the list has a most height and scrolls inside itself.
+//!
+//! What the panes are, who started them and what they did last is the window's to say (`family::Source`, `family::FeedSource`): the chat knows
+//! no panes. It draws what it is told and tells the window what the person pressed (`ChatEvent::FamilyOpen|FamilyStop|FamilyAnswer`).
 
 use super::*;
 use crate::controls::{self, FieldState};
-use crate::family::{self, Bar, Kin};
+use crate::family::{self, Bar, Event, FeedSource, Kin};
 use crate::rail::Look;
 
-/// How tall the list is at most before it scrolls: six panes fit when one of them asks.
+/// How tall the list is at most before it scrolls inside itself: six rows fit when one of them asks (a head over it of one line makes the
+/// bar about 260 points). Twelve panes, which were two lists of 230 and 168 points under two heads, are this one.
 const MOST_HEIGHT: f32 = 230.0;
 
-/// What the chat keeps of the roster between frames.
+/// What the chat keeps of the bar between frames.
 #[derive(Default)]
 pub(super) struct Roster {
     /// What the window tells of the panes that the chat started.
     source: Option<family::Source>,
+    /// What the window tells of what those panes did last, when the chat is a manager's: the newest line of the feed of each pane says it
+    /// when it began or ended and its row has nothing else to say.
+    feed: Option<FeedSource>,
     /// Whether the person shut the list under the head. It stands open until then.
     shut: bool,
     /// The field of the answer to each pane that asks: made when the pane begins to ask, let go of when it does not.
@@ -33,9 +42,14 @@ fn names(pane: u32) -> [String; 5] {
 }
 
 impl ChatView {
-    /// What the roster lists is given by the window, which knows the panes and who started them.
+    /// What the bar lists is given by the window, which knows the panes and who started them.
     pub fn set_family_source(&mut self, source: family::Source) {
         self.family.source = Some(source);
+    }
+
+    /// What the panes did last is given by the window, which keeps the feed of a manager (nothing for a pane that is none).
+    pub fn set_feed_source(&mut self, source: FeedSource) {
+        self.family.feed = Some(source);
     }
 
     /// The place to answer a pane that has the keyboard, if one has it: what is typed is for it, and not for the message.
@@ -62,9 +76,41 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The roster over the field: the panes that this chat started, when it started any (or a start was refused).
+    /// The latest event of each pane that the window has a line of in its feed (see `family::latest_events`).
+    fn family_latest(&self, cx: &App) -> HashMap<u32, crate::wire::FeedKind> {
+        let feed = self.family.feed.as_ref().map(|source| source(cx)).unwrap_or_default();
+        family::latest_events(&feed.lines)
+    }
+
+    /// What the bar says, in words, for the `chat` step of a script: its head, whether the list stands open, the refusal when there is one, and
+    /// a row for each pane (its name and its latest event; what it asks, for a pane that does). Nothing when the bar is not drawn.
+    pub fn family_describe(&self, cx: &App) -> Vec<String> {
+        let bar = self.family.source.as_ref().map(|source| source(cx)).unwrap_or_default();
+        if bar.is_empty() {
+            return Vec::new();
+        }
+        // A question that the thread asks is the one card over the field: the bar gives way to it (see `calm` where the field is built).
+        if self.terminal.read(cx).chat().is_some_and(|log| log.asked().is_some()) {
+            return vec!["family bar: put away while the thread asks".to_string()];
+        }
+        let latest = self.family_latest(cx);
+        let mut out = vec![format!("family bar: {}", bar.head())];
+        out.push(format!("family bar list: {}", if !self.family.shut && !bar.kids.is_empty() { "open" } else { "shut" }));
+        if let Some(note) = bar.refused.as_ref().filter(|_| !bar.kids.is_empty()) {
+            out.push(format!("family bar row: {}", Event::Refused(note.clone()).words()));
+        }
+        for kin in &bar.kids {
+            let event = kin.event(latest.get(&kin.pane).copied());
+            let asks = kin.said.as_deref().filter(|_| event == Event::Asking).map(|said| format!(" | asks: {said}")).unwrap_or_default();
+            out.push(format!("family bar row: {} | {}{asks}", kin.name, event.words()));
+        }
+        out
+    }
+
+    /// The bar over the field: the panes that this chat started, when it started any (or a start was refused).
     pub(super) fn family_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let bar = self.family.source.as_ref().map(|source| source(cx)).unwrap_or_default();
+        let latest = self.family_latest(cx);
         let shown: Vec<u32> = bar.kids.iter().map(|kin| kin.pane).collect();
         for gone in self.family.shown.iter().filter(|pane| !shown.contains(pane)) {
             names(*gone).iter().for_each(|name| forget_named(name));
@@ -95,7 +141,7 @@ impl ChatView {
                 .iter()
                 .map(|(pane, field)| (*pane, field.clone(), field.read(cx).focus.is_focused(window)))
                 .collect();
-            let refusal = bar.refused.as_ref().filter(|_| !bar.kids.is_empty()).map(|note| refusal_line(note, theme));
+            let refusal = bar.refused.as_ref().filter(|_| !bar.kids.is_empty()).map(|note| refusal_line(&Event::Refused(note.clone()), theme));
             let list = div()
                 .id("chat-family-list")
                 .w_full()
@@ -109,7 +155,7 @@ impl ChatView {
                 .children(refusal)
                 .children(bar.kids.iter().map(|kin| {
                     let answer = answers.iter().find(|(pane, ..)| *pane == kin.pane).map(|(_, field, focused)| (field.clone(), *focused));
-                    kin_row(kin, answer, theme, &view)
+                    kin_row(kin, kin.event(latest.get(&kin.pane).copied()), answer, theme, &view)
                 }));
             named(list, || "chat-family-list".to_string())
         });
@@ -134,20 +180,22 @@ impl ChatView {
     }
 }
 
-/// The head: a branch, how many panes the chat started and what of them wants the person, and the chevron that opens or shuts the list.
-/// With no pane started and a start refused, it is the refusal.
+/// The head: a branch, how many panes the chat started and how they stand, and the chevron that opens or shuts the list. With no pane
+/// started and a start refused, it is the refusal.
 fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let toggle = view.clone();
     let dim = dim(theme);
     let refused_only = bar.kids.is_empty();
-    let ink = if refused_only {
-        legible(theme.danger, theme)
+    let failed = bar.kids.iter().any(|kin| kin.look == Look::Error);
+    let (ink, lead) = if refused_only {
+        (legible(theme.danger, theme), theme.danger)
     } else if bar.asking() > 0 {
-        legible(theme.waiting, theme)
+        (legible(theme.waiting, theme), theme.waiting)
+    } else if failed {
+        (legible(theme.danger, theme), theme.danger)
     } else {
-        theme.text
+        (theme.text, dim)
     };
-    let lead = if refused_only { theme.danger } else if bar.asking() > 0 { theme.waiting } else { dim };
     let head = div()
         .id("chat-family-pill")
         .w_full()
@@ -176,15 +224,15 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>) -> 
     named(head, || "chat-family-pill".to_string()).into_any_element()
 }
 
-/// The line of a start that was refused, over the list, in the colour of what went wrong.
-fn refusal_line(note: &str, theme: Theme) -> AnyElement {
+/// The row of a start that was refused, over the others, in the colour of what went wrong.
+fn refusal_line(refusal: &Event, theme: Theme) -> AnyElement {
     div()
         .w_full()
         .min_w_0()
         .truncate()
         .text_size(px(META))
         .text_color(legible(theme.danger, theme))
-        .child(SharedString::from(note.to_string()))
+        .child(SharedString::from(refusal.words()))
         .into_any_element()
 }
 
@@ -215,19 +263,22 @@ pub(super) fn word_button(
     named(button, move || format!("{what}-{pane}")).into_any_element()
 }
 
-/// The row of a pane: how it stands, its name, what it does, and Open and Stop; under it, for a pane that asks, the question and the
-/// place to answer it (`answer` is the field, and whether the keyboard is in it).
-fn kin_row(kin: &Kin, answer: Option<(Entity<Field>, bool)>, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+/// The row of a pane: how it stands (the dot), its name, its latest event in words, and Open and Stop; under it, for a pane that asks, the
+/// question and the place to answer it (`answer` is the field, and whether the keyboard is in it). What the pane said when it finished or why
+/// it failed is the whole of its words when the row is rested on, for a row that cuts them short.
+fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let pane = kin.pane;
     let dim = dim(theme);
-    let tone = crate::rail_ui::tone(kin.look, &theme);
-    let asking = kin.look == Look::Waiting;
+    let tone = crate::rail_ui::tone(event.look(), &theme);
+    let asking = event == Event::Asking;
     let live = matches!(kin.look, Look::Working | Look::Waiting);
-    let words_ink = match kin.look {
+    let words = event.words();
+    let words_ink = match event.look() {
         Look::Waiting => legible(theme.waiting, theme),
         Look::Error => legible(theme.danger, theme),
         _ => dim,
     };
+    let more = kin.said.as_deref().map(str::trim).filter(|said| !said.is_empty() && !asking && *said != words).map(str::to_string);
     let (go, stop) = (view.clone(), view.clone());
     let open = word_button("chat-family-open", pane, "Open", legible(theme.accent, theme), theme.accent.opacity(0.6), theme, move |_, cx| {
         go.update(cx, |_, cx| cx.emit(ChatEvent::FamilyOpen(pane))).ok();
@@ -238,11 +289,13 @@ fn kin_row(kin: &Kin, answer: Option<(Entity<Field>, bool)>, theme: Theme, view:
         })
     });
     let line = div()
+        .id(("chat-family-line", pane as usize))
         .w_full()
         .flex()
         .items_center()
         .gap(px(S2))
         .text_size(px(META))
+        .when_some(more, |line, more| line.tooltip(widgets::tip_with(words.clone(), more, theme)))
         .child(div().w(px(14.0)).flex_none().flex().items_center().justify_center().child(widgets::dot(tone, 6.0)))
         .child(
             div()
@@ -253,7 +306,7 @@ fn kin_row(kin: &Kin, answer: Option<(Entity<Field>, bool)>, theme: Theme, view:
                 .text_color(if live { theme.text } else { dim })
                 .child(SharedString::from(kin.name.clone())),
         )
-        .child(div().flex_1().min_w_0().truncate().text_color(words_ink).child(SharedString::from(family::kin_words(kin))))
+        .child(div().flex_1().min_w_0().truncate().text_color(words_ink).child(SharedString::from(words)))
         .child(open)
         .children(stop);
     let under = asking.then(|| ask_under(kin, answer, theme, view));

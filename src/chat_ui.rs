@@ -64,7 +64,6 @@ mod context;
 mod cursor;
 mod edit_box;
 mod family_bar;
-mod feed_bar;
 mod field;
 mod find;
 mod glide;
@@ -777,8 +776,6 @@ pub struct ChatView {
     cancelled_subagents: HashSet<String>,
     /// The roster of the panes that this chat started (see `family_bar`).
     family: family_bar::Roster,
-    /// The feed of what those panes did, when this chat's agent is a manager (see `feed_bar`).
-    feed: feed_bar::Strip,
     /// Cached `(cwd, branch)` for `header_bar` so rendering does not hit the filesystem on every frame.
     cached_branch: Option<(String, Option<String>)>,
     /// Cached `(items_len, mcp_servers)` for `header_bar` so rendering only scans new items.
@@ -1211,7 +1208,6 @@ impl ChatView {
             subagents_open: true,
             cancelled_subagents: HashSet::new(),
             family: family_bar::Roster::default(),
-            feed: feed_bar::Strip::default(),
             cached_branch: None,
             cached_mcp_servers: (0, Vec::new()),
             tools: initial_chat_tools().0,
