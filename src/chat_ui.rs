@@ -9750,7 +9750,7 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
     // Where it has more to show than is shown (a change of many lines, or an output that was cut), it has a way to all of it, and back.
     let (kept, left) = if tool.whole.is_empty() { chat::count_lines(lines) } else { tool.whole_lines() };
     let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
-    let can_open = !tool.whole.is_empty() || kept + left > cut;
+    let can_open = opens_to_more(lines, &tool.whole, cut);
     let all = can_open && view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
     if open || moving.is_some() {
         let whole: &[Detail] = if tool.whole.is_empty() { lines } else { &tool.whole };
@@ -9937,6 +9937,16 @@ fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString,
         })
 }
 
+/// Whether the full view of a tool card (`whole` when told, else `shown`) has at least one line that the card at rest
+/// (the first `cut` entries of `shown`) does not already show.
+pub(super) fn opens_to_more(shown: &[Detail], whole: &[Detail], cut: usize) -> bool {
+    let shown = lines_of(shown);
+    let full = if whole.is_empty() { shown } else { lines_of(whole) };
+    let at_rest = chat::count_lines(&shown[..shown.len().min(cut)]).0;
+    let in_full = chat::count_lines(full).0;
+    in_full > at_rest
+}
+
 /// What the way to the whole of what a tool printed says: how many lines it opens to, of how many that were printed
 /// when it cannot hold them all.
 fn all_words(kept: usize, left: usize) -> String {
@@ -10073,6 +10083,43 @@ mod tests {
         assert_ne!(signature(&tool(vec![])), signature(&tool(vec![Detail::Output("x".into())])));
         assert_eq!(all_words(60, 0), "Show all 60 lines");
         assert_eq!(all_words(240, 4760), "Show 240 of 5000 lines");
+    }
+
+    #[test]
+    fn opens_to_more_is_only_true_when_the_full_view_has_a_line_not_in_the_card_at_rest() {
+        let out = |n: usize| (0..n).map(|i| Detail::Output(format!("line {i}"))).collect::<Vec<_>>();
+        let add = |n: usize| (0..n).map(|i| Detail::Added(format!("line {i}"))).collect::<Vec<_>>();
+        let capped = |head: usize, left: usize, tail: usize| {
+            let mut lines = out(head);
+            lines.push(Detail::Left(left));
+            lines.extend(out(tail));
+            lines
+        };
+        let cases: &[(&str, Vec<Detail>, Vec<Detail>, usize, bool)] = &[
+            // 1. Empty.
+            ("empty", vec![], vec![], MOST_DETAIL, false),
+            // 2. No whole: shorter and longer than the cut.
+            ("no whole shorter than cut", out(7), vec![], MOST_DETAIL, false),
+            ("no whole at cut", out(MOST_DETAIL), vec![], MOST_DETAIL, false),
+            ("no whole longer than cut", out(60), vec![], MOST_DETAIL, true),
+            // 3. Whole equal to the card (e.g. 7-line command where whole has the same 7 lines).
+            ("whole equal to card", out(7), out(7), MOST_DETAIL, false),
+            // 4. Whole longer than the card (capped at 16 lines with 4 left out, whole has 20 lines).
+            ("whole longer than card", capped(6, 4, 10), out(20), MOST_DETAIL, true),
+            // 5. Whole longer than the cut.
+            ("whole longer than cut", capped(6, 44, 10), out(60), MOST_DETAIL, true),
+            // 6. Change shorter and longer than CUT_DIFF (12).
+            ("change shorter than CUT_DIFF with equal whole", add(8), add(8), CUT_DIFF, false),
+            ("change at CUT_DIFF with no whole", add(CUT_DIFF), vec![], CUT_DIFF, false),
+            ("change longer than CUT_DIFF with no whole", add(30), vec![], CUT_DIFF, true),
+            ("change longer than CUT_DIFF with whole", add(CUT_DIFF), add(30), CUT_DIFF, true),
+            // 7. Left markers with no extra lines in whole (cannot reveal the omitted lines).
+            ("Left marker with empty whole", capped(6, 50, 10), vec![], MOST_DETAIL, false),
+            ("Left marker with identical whole", capped(6, 50, 10), capped(6, 50, 10), MOST_DETAIL, false),
+        ];
+        for (name, shown, whole, cut, expected) in cases {
+            assert_eq!(opens_to_more(shown, whole, *cut), *expected, "{name}");
+        }
     }
 
     #[test]
