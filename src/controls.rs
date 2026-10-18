@@ -1218,9 +1218,8 @@ mod tests {
 
     #[test]
     fn the_name_of_a_section_is_fifteen_points_over_twenty_two_and_a_setting_is_named_in_thirteen() {
+        // The ladder: a section's name is the larger step (15 over 13) and its line is room to read it in (22 is over 1.4 times 15).
         assert_eq!((SECTION_TITLE, SECTION_LINE, SETTING_TITLE), (15.0, 22.0, 13.0));
-        assert!(SECTION_TITLE > SETTING_TITLE, "a section is named in a larger type than the settings in it, or the page is flat");
-        assert!(SECTION_LINE >= SECTION_TITLE * 1.4, "the line is room to read the name, not a squeeze");
     }
 
     #[test]
