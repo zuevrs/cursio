@@ -731,7 +731,14 @@ impl Workspace {
             .as_deref()
             .and_then(crate::sessions::Product::named)
             .zip(closed.session.as_deref())
-            .and_then(|(product, session)| product.resume_pane(session, closed.chat));
+            .and_then(|(product, session)| {
+                let command = if closed.chat {
+                    self.chat_command_for(product, None, Some(session))?
+                } else {
+                    product.resume(session)?
+                };
+                Some((command, session.to_string()))
+            });
         let input = resume.as_ref().map(|(command, _)| format!("{command}\r"));
         self.open_tab(cwd, input, window, cx);
         let id = self.next_tab - 1;
