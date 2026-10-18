@@ -286,7 +286,7 @@ impl Engine {
                 // A turn that is being stopped for a message sent now is not yet one that the person stopped: this Stop is their first,
                 // and drops what waits (that message too). The next one leaves, as it does.
                 if self.hurry.cutting() {
-                    let dropped = self.drop_queue(out);
+                    let dropped = self.drop_queue_to_composer(out);
                     self.hurry = Hurry::default();
                     self.dropped_note(dropped, out);
                 } else {
@@ -297,7 +297,7 @@ impl Engine {
         }
         self.cancelling = Some(self.now);
         // What waited for its turn is not wanted after a Stop: the turn that ends is not followed by the next at once.
-        let dropped = if drop_waiting { self.drop_queue(out) } else { 0 };
+        let dropped = if drop_waiting { self.drop_queue_to_composer(out) } else { 0 };
         // What was asked of the user is answered: with nothing.
         if let Some(pending) = self.asks.front() {
             let erase = pending.choice.erase();
@@ -318,6 +318,16 @@ impl Engine {
         let shown = self.look.dim("\u{25a0} cancelling\u{2026}");
         self.line(out, Block::Tool, &shown);
         self.dropped_note(dropped, out);
+    }
+
+    /// Drops the waiting queue on Stop and tells the window the texts that waited so it can return them to the composer.
+    fn drop_queue_to_composer(&mut self, out: &mut Vec<Out>) -> usize {
+        let texts: Vec<String> = self.queue.iter().map(|queued| queued.text.clone()).collect();
+        let dropped = self.drop_queue(out);
+        if !texts.is_empty() {
+            self.window(out, chat::Event::QueueDropped { texts });
+        }
+        dropped
     }
 
     /// What the screen says of the messages that waited and were dropped by a Stop.
@@ -1076,5 +1086,39 @@ mod tests {
             o,
             Out::Chat(chat::Event::User { text, queued: true, .. }) if text == report3
         )));
+    }
+
+    #[test]
+    fn stop_emits_dropped_queue_texts_in_order_once() {
+        let mut opts = parse_args(&["claude".to_string()], false, false, 80).unwrap();
+        opts.chat = true;
+        let mut engine = Engine::new(opts);
+        engine.session = Some("s-stop-queue".into());
+        engine.enter(Phase::Turn(1));
+
+        let mut out = Vec::new();
+        engine.said("first waiting".into(), Vec::new(), &mut out);
+        engine.said("second waiting".into(), Vec::new(), &mut out);
+        assert_eq!(engine.queue.len(), 2);
+
+        out.clear();
+        engine.cancel(&mut out);
+        assert!(engine.queue.is_empty());
+        let dropped_events: Vec<Vec<String>> = out
+            .iter()
+            .filter_map(|o| match o {
+                Out::Chat(chat::Event::QueueDropped { texts }) => Some(texts.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            dropped_events,
+            vec![vec!["first waiting".to_string(), "second waiting".to_string()]],
+            "Stop must emit QueueDropped once with both waiting texts in order"
+        );
+        let unqueued = out.iter().filter(|o| matches!(o, Out::Chat(chat::Event::Unqueued { at: 0 }))).count();
+        assert_eq!(unqueued, 2);
+        assert!(out.iter().any(|o| matches!(o, Out::Screen(s) if s.contains("2 messages that waited were dropped"))));
+        crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine.queue_keys());
     }
 }

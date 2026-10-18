@@ -3476,11 +3476,13 @@ fn a_close_within_300ms_of_the_last_key_keeps_the_last_key(cx: &mut TestAppConte
     cx.update_window(handle, |_, window, cx| {
         view1.update(cx, |view, cx| {
             view.type_text("almost done", window, cx);
-            // Type one more character through the input without waiting for the 300 ms debounce timer.
+            // Simulate a keystroke that updated the composer and started the 300 ms debounce timer (`draft_touch`)
+            // without yet flushing the last character to disk.
             view.composer.update(cx, |input, cx| {
-                input.set_cursor_position(end_of("almost done"), window, cx);
-                input.insert("!", window, cx);
+                input.set_value("almost done!", window, cx);
             });
+            view.draft_edited = true;
+            view.draft_touch(cx);
             assert!(view.draft_task.is_some(), "the 300 ms debounce timer is still pending");
         });
         // Flush on pane close / quit before 300 ms elapses.
@@ -6250,4 +6252,58 @@ fn a_thread_whose_agent_ended_has_its_band_where_the_field_was_and_the_list_abov
     let (band, line) = (after["chat-ended"], after["chat-ended-line"]);
     assert!(line.0 >= band.0 && line.1 >= band.1 && line.0 + line.2 <= band.0 + band.2 && line.1 + line.3 <= band.1 + band.3, "{line:?} in {band:?}");
     cx.update_window(handle, |_, _, cx| assert_eq!(view.read(cx).state_line(cx), "ended: Claude stopped (exit code 3)")).unwrap();
+}
+
+#[gpui_kit::test]
+fn stop_returns_waiting_messages_to_composer_after_existing_text(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(
+        cx,
+        true,
+        vec![
+            Event::User { text: "running turn".into(), queued: false, files: Vec::new() },
+            Event::Working { doing: Some("thinking".into()), secs: 0 },
+            Event::User { text: "first waiting".into(), queued: true, files: Vec::new() },
+            Event::User { text: "second waiting".into(), queued: true, files: Vec::new() },
+        ],
+    );
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.composer.update(cx, |input, cx| input.set_value("already typed", window, cx));
+            v.empty = false;
+        });
+        terminal.update(cx, |t, cx| {
+            t.hears(
+                &[
+                    Event::Unqueued { at: 0 },
+                    Event::Unqueued { at: 0 },
+                    Event::QueueDropped {
+                        texts: vec!["first waiting".into(), "second waiting".into()],
+                    },
+                    Event::Working { doing: None, secs: 0 },
+                ],
+                cx,
+            );
+            cx.notify();
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, _window, cx| {
+        view.read_with(cx, |v, cx| {
+            let expected = "already typed\n\nfirst waiting\n\nsecond waiting";
+            assert_eq!(v.draft(cx), expected);
+            assert_eq!(v.composer.read(cx).cursor_position(), super::end_of(expected));
+        });
+        terminal.read_with(cx, |t, _| {
+            let queued = t
+                .chat()
+                .unwrap()
+                .items
+                .iter()
+                .filter(|item| matches!(item, crate::chat::Item::User { queued: true, .. }))
+                .count();
+            assert_eq!(queued, 0, "waiting strip must be empty after Stop");
+        });
+    })
+    .unwrap();
 }
