@@ -12,7 +12,7 @@ pub mod omp;
 pub mod opencode;
 pub mod pi;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Every first-class coding-agent vendor Cursio knows, in the order shown on the Settings Agents page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -26,6 +26,39 @@ pub enum VendorId {
     Gemini,
     Grok,
     Dsh,
+}
+
+/// The serialization shape of an agent's MCP server configuration file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum McpConfigShape {
+    /// Standard JSON object under `top_key` (`"mcpServers"`): `{"mcpServers": {"name": {"command": "...", "args": [...]}}}`.
+    StandardMcpServers { top_key: &'static str },
+    /// OpenCode JSON/JSONC object under `"mcp"`: `{"mcp": {"name": {"type": "local", "command": ["cmd", "arg"], "environment": {...}}}}`.
+    OpenCodeMcp,
+    /// Codex TOML `[mcp_servers.<name>]` table in `config.toml`.
+    CodexToml,
+}
+
+impl McpConfigShape {
+    /// The top-level key or table name under which MCP servers are listed.
+    pub const fn top_key(self) -> &'static str {
+        match self {
+            McpConfigShape::StandardMcpServers { top_key } => top_key,
+            McpConfigShape::OpenCodeMcp => "mcp",
+            McpConfigShape::CodexToml => "mcp_servers",
+        }
+    }
+}
+
+/// CLI arguments used by `cursio mcp install` / `uninstall` when an agent provides its own `mcp add` / `mcp remove` subcommand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct McpCliSetup {
+    /// Prefix words before `<exe> mcp <serve...>` (or before `<description> -- <exe> mcp <serve...>` when `deferred_description` is true).
+    pub add_prefix: &'static [&'static str],
+    /// Words passed to the agent's binary to remove Cursio's MCP server.
+    pub remove_args: &'static [&'static str],
+    /// Whether `add_prefix` takes a dynamic description string followed by `"--"` (`pi mcp add`).
+    pub deferred_description: bool,
 }
 
 /// Static facts about a coding-agent vendor: its identity, binaries, launch defaults, and home folder.
@@ -66,6 +99,104 @@ pub struct VendorSpec {
     pub elicit_other_suffix: Option<&'static str>,
     /// Built-in SVG asset path for the vendor's mark.
     pub logo: &'static str,
+    /// Relative path to the agent's primary MCP configuration file (relative to `default_home_rel`, or to the home root when `mcp_config_in_home_root` is true).
+    pub mcp_config_rel: Option<&'static str>,
+    /// Candidate filenames checked in order when the agent accepts more than one filename (`["opencode.json", "opencode.jsonc"]`).
+    pub mcp_config_alt_rels: &'static [&'static str],
+    /// Whether `mcp_config_rel` sits directly in the user's home root (or `$CLAUDE_CONFIG_DIR`) rather than inside `default_home_rel`.
+    pub mcp_config_in_home_root: bool,
+    /// Serialization shape of the agent's MCP configuration file.
+    pub mcp_shape: Option<McpConfigShape>,
+    /// Whether stdio/http entries in `StandardMcpServers` include `"type": "stdio"` / `"type": "http"` (`Claude`, `Omp`).
+    pub mcp_entry_has_type: bool,
+    /// JSON key used for a remote server's URL in `StandardMcpServers` or `CodexToml` (`"httpUrl"` for Gemini, `"url"` for the rest).
+    pub mcp_remote_url_key: &'static str,
+    /// Optional CLI subcommand specification for registering `cursio mcp` via the agent's own binary (`mcp_setup.rs`).
+    pub mcp_cli_setup: Option<McpCliSetup>,
+    /// Project-relative MCP config paths scanned by `acp::tools::discover_native_agent_mcp`.
+    pub mcp_project_discovery_rels: &'static [&'static str],
+    /// Home-relative MCP config paths scanned by `acp::tools::discover_native_agent_mcp`.
+    pub mcp_home_discovery_rels: &'static [&'static str],
+    /// Whether the user-level MCP config file contains an embedded `"projects": { "<root>": { "mcpServers": ... } }` map (`Claude`).
+    pub mcp_has_embedded_projects_table: bool,
+    /// Subdirectory under the agent's home folder where skills (`<name>/SKILL.md`) are linked (`Some("skills")` or `None`).
+    pub skills_subdir: Option<&'static str>,
+    /// Explanation shown when the agent is in the Library list but is not offered skills (`Gemini`).
+    pub no_skills_reason: Option<&'static str>,
+    /// Whether the parent of `default_home_rel` existing on disk (`~/.omp`, `~/.pi`) counts as the agent having been run here.
+    pub parent_dir_marks_presence: bool,
+    /// Whether the agent has a start-of-session hook that can take Cursio's Teach hint (`library::Agent::can_take_hint`).
+    pub can_take_session_start_hint: bool,
+    /// Subdirectories under the agent's home folder where slash commands / prompts live (`(subdir, is_toml)`), used by `library_import`.
+    pub prompt_folders: &'static [(&'static str, bool)],
+}
+
+impl VendorSpec {
+    /// Default configuration/session directory under a given home directory (`home.join(self.default_home_rel)`).
+    pub fn default_home_in(&self, home: &Path) -> PathBuf {
+        home.join(self.default_home_rel)
+    }
+
+    /// Resolves the vendor's active configuration/session directory in the current process environment.
+    pub fn current_home(&self) -> PathBuf {
+        match self.id {
+            VendorId::Claude => crate::install::claude_folder(),
+            VendorId::Codex => crate::install::codex_folder(),
+            VendorId::Cursor => crate::install::cursor_folder(),
+            VendorId::Gemini => crate::install::gemini_folder(),
+            VendorId::Grok => crate::install::grok_folder(),
+            VendorId::OpenCode => crate::plugins::Which::OpenCode.folder(),
+            VendorId::Omp => omp::omp_folder(),
+            VendorId::Pi => crate::plugins::Which::Pi.folder(),
+            VendorId::Dsh => crate::procinfo::home().unwrap_or_default().join(self.default_home_rel),
+        }
+    }
+
+    /// Resolves the vendor's MCP configuration file inside an already-resolved agent folder.
+    pub fn mcp_file_in_folder(&self, agent_folder: &Path) -> Option<PathBuf> {
+        let rel = self.mcp_config_rel?;
+        if !self.mcp_config_alt_rels.is_empty() {
+            return Some(
+                self.mcp_config_alt_rels
+                    .iter()
+                    .map(|name| agent_folder.join(name))
+                    .find(|file| file.exists())
+                    .unwrap_or_else(|| agent_folder.join(rel)),
+            );
+        }
+        Some(agent_folder.join(rel))
+    }
+
+    /// Resolves the vendor's MCP configuration file under a given home root (ignoring process environment overrides).
+    pub fn mcp_file_under_home(&self, home: &Path) -> Option<PathBuf> {
+        if self.mcp_config_in_home_root {
+            return self.mcp_config_rel.map(|rel| home.join(rel));
+        }
+        self.mcp_file_in_folder(&self.default_home_in(home))
+    }
+
+    /// Resolves the vendor's active MCP configuration file in the current process environment.
+    pub fn current_mcp_file(&self) -> Option<PathBuf> {
+        if self.mcp_config_in_home_root {
+            let rel = self.mcp_config_rel?;
+            let base = self
+                .config_env_var
+                .and_then(std::env::var_os)
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| crate::procinfo::home().unwrap_or_default());
+            return Some(base.join(rel));
+        }
+        self.mcp_file_in_folder(&self.current_home())
+    }
+
+    /// Top-level JSON key or TOML table name for this vendor's MCP server map.
+    pub const fn mcp_top_key(&self) -> &'static str {
+        match self.mcp_shape {
+            Some(shape) => shape.top_key(),
+            None => "mcpServers",
+        }
+    }
 }
 
 impl VendorId {

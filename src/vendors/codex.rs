@@ -1,6 +1,6 @@
 //! Vendor specification for Codex.
 
-use super::{VendorId, VendorSpec};
+use super::{McpCliSetup, McpConfigShape, VendorId, VendorSpec};
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Codex,
@@ -21,4 +21,23 @@ pub const SPEC: VendorSpec = VendorSpec {
     link_keeps_address: true,
     elicit_other_suffix: Some("_note"),
     logo: "cursio/logo-codex.svg",
+    mcp_config_rel: Some("config.toml"),
+    mcp_config_alt_rels: &[],
+    mcp_config_in_home_root: false,
+    mcp_shape: Some(McpConfigShape::CodexToml),
+    mcp_entry_has_type: false,
+    mcp_remote_url_key: "url",
+    mcp_cli_setup: Some(McpCliSetup {
+        add_prefix: &["mcp", "add", "cursio", "--"],
+        remove_args: &["mcp", "remove", "cursio"],
+        deferred_description: false,
+    }),
+    mcp_project_discovery_rels: &[".codex/config.toml"],
+    mcp_home_discovery_rels: &[".codex/config.toml"],
+    mcp_has_embedded_projects_table: false,
+    skills_subdir: Some("skills"),
+    no_skills_reason: None,
+    parent_dir_marks_presence: false,
+    can_take_session_start_hint: true,
+    prompt_folders: &[("prompts", false)],
 };
