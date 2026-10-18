@@ -75,6 +75,16 @@ impl<K: PartialEq> Confirm<K> {
     pub(super) fn forget(&mut self) {
         self.asked = None;
     }
+
+    #[cfg(test)]
+    pub(super) fn age_for_test(&mut self, by: Duration) {
+        if let Some((_, at)) = &mut self.asked {
+            *at -= by;
+        }
+        if let Some(last) = &mut self.last {
+            *last -= by;
+        }
+    }
 }
 
 #[cfg(test)]

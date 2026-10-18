@@ -19,12 +19,95 @@ pub(super) struct Leaving {
     pub above: Option<u64>,
 }
 
-/// Whether closing a pane is the closing of a pinned tab, which asks: the tab is pinned and this is the pane that is left.
-fn closing_asks(pinned: bool, panes: usize) -> bool {
-    pinned && panes == 1
+/// How an agent in a pane is busy when the pane or its tab is asked to close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Busy {
+    Working,
+    Waiting,
+}
+
+/// What closing a tab or a pane asks first, when it would close the last pane of a pinned tab or any pane where an
+/// agent is working or waiting for an answer.
+fn closing_asks(pinned: bool, panes: usize, busy: &[(Busy, &str)]) -> Option<String> {
+    match busy {
+        [] if pinned && panes == 1 => Some("Close pinned tab? Close it again to confirm".to_string()),
+        [] => None,
+        [(Busy::Waiting, who)] => Some(format!("{who} is waiting for your answer. Close it again to confirm")),
+        [(Busy::Working, who)] => Some(format!("{who} is working. Close it again to confirm")),
+        many => {
+            let count = many.len();
+            if many.iter().any(|(state, _)| *state == Busy::Waiting) {
+                Some(format!("{count} agents are waiting for your answer. Close it again to confirm"))
+            } else {
+                Some(format!("{count} agents are working. Close it again to confirm"))
+            }
+        }
+    }
+}
+
+fn pane_confirm_key(id: PaneId) -> u64 {
+    u64::from(id) | (1_u64 << 62)
+}
+
+fn bulk_confirm_key(keep: u64, after_only: bool) -> u64 {
+    keep | (1_u64 << 61) | ((after_only as u64) << 60)
 }
 
 impl Workspace {
+    /// The panes among `panes` where an agent is working or waiting for an answer, with what each agent is called.
+    fn busy_in(&self, panes: &[PaneId], cx: &gpui_kit::App) -> Vec<(Busy, String)> {
+        let agents = self.agents(cx);
+        let mut out = Vec::new();
+        for id in panes {
+            let Some(pane) = self.panes.get(id) else {
+                continue;
+            };
+            let terminal = pane.terminal.read(cx);
+            if terminal.exited.is_some() || terminal.lost || terminal.chat().is_some_and(|log| log.over) {
+                continue;
+            }
+            let chat_busy = terminal.chat().and_then(|log| {
+                if log.asked().is_some() {
+                    Some(Busy::Waiting)
+                } else if log.working.is_some() {
+                    Some(Busy::Working)
+                } else {
+                    None
+                }
+            });
+            let agent = agents.iter().find(|agent| agent.key.1 == *id);
+            let look_busy = agent.and_then(|agent| match agent.look {
+                rail::Look::Waiting => Some(Busy::Waiting),
+                rail::Look::Working => Some(Busy::Working),
+                _ => None,
+            });
+            let state = match (chat_busy, look_busy) {
+                (Some(Busy::Waiting), _) | (_, Some(Busy::Waiting)) => Some(Busy::Waiting),
+                (Some(Busy::Working), _) | (_, Some(Busy::Working)) => Some(Busy::Working),
+                (None, None) => None,
+            };
+            let Some(state) = state else {
+                continue;
+            };
+            let name = agent.map(|agent| agent.name.clone()).unwrap_or_else(|| {
+                let status_agent = terminal.status.as_ref().and_then(|status| tabs::non_empty(status.agent.as_deref()));
+                let told_by = terminal.chat().and_then(|chat| tabs::non_empty(Some(chat.who.as_str())));
+                let prog = terminal
+                    .process
+                    .as_deref()
+                    .and_then(|process| tabs::non_empty(Some(process)))
+                    .filter(|process| !is_shell(process))
+                    .map(|process| self.program_name(process));
+                tabs::first_non_empty(
+                    [status_agent, told_by, prog.as_deref(), terminal.is_tsp_active().then_some("omp")],
+                    "Agent",
+                )
+            });
+            out.push((state, name));
+        }
+        out
+    }
+
     pub(super) fn split(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
         self.split_with(axis, None, window, cx);
     }
@@ -58,17 +141,35 @@ impl Workspace {
     }
 
     /// A pane is asked to be closed, by the button in its header or by the key (not because its program ended: that is
-    /// `close_pane_by_id`). The last pane of a pinned tab is the tab, so closing it asks as closing the tab does.
+    /// `close_pane_by_id`). The last pane of a pinned tab is the tab, and a pane where an agent works or waits asks first.
     pub(super) fn request_close_pane(&mut self, id: PaneId, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let ask = self.tabs.iter().position(|tab| tab.root.contains(id)).filter(|ix| {
-            let tab = &self.tabs[*ix];
-            closing_asks(tab.pinned, tab.root.leaves().len())
-        });
-        match ask {
-            Some(ix) => self.request_close_tab_with(ix, repeated, window, cx),
-            None if self.tmux_close_pane(id, repeated, cx) => {}
-            None => self.close_pane_by_id(id, window, cx),
+        let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(id)) else {
+            return;
+        };
+        let panes = self.tabs[ix].root.leaves().len();
+        let tab_id = self.tabs[ix].id;
+        let pinned = self.tabs[ix].pinned;
+        let busy = self.busy_in(&[id], cx);
+        let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
+        if let Some(words) = closing_asks(pinned, panes, &borrowed) {
+            let key = if panes == 1 { tab_id } else { pane_confirm_key(id) };
+            if !self.closing_pinned.press(key, Instant::now(), repeated) {
+                self.say_here(words, false, cx);
+                return;
+            }
+            self.closing_pinned.forget();
+            if panes == 1 {
+                if self.tmux_close_tab(ix, repeated, cx) {
+                    return;
+                }
+                self.close_tab_at(ix, window, cx);
+                return;
+            }
         }
+        if self.tmux_close_pane(id, repeated, cx) {
+            return;
+        }
+        self.close_pane_by_id(id, window, cx);
     }
 
     pub(super) fn close_pane_by_id(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
@@ -429,8 +530,14 @@ impl Workspace {
             return;
         };
         let id = tab.id;
-        if tab.pinned && !self.closing_pinned.press(id, Instant::now(), repeated) {
-            self.say_here("Close pinned tab? Close it again to confirm".to_string(), false, cx);
+        let pinned = tab.pinned;
+        let leaves = tab.root.leaves();
+        let busy = self.busy_in(&leaves, cx);
+        let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
+        if let Some(words) = closing_asks(pinned, 1, &borrowed)
+            && !self.closing_pinned.press(id, Instant::now(), repeated)
+        {
+            self.say_here(words, false, cx);
             return;
         }
         self.closing_pinned.forget();
@@ -453,6 +560,21 @@ impl Workspace {
         if doomed.is_empty() {
             self.say_here("There is no tab to close".to_string(), true, cx);
             return;
+        }
+        let panes: Vec<PaneId> = doomed
+            .iter()
+            .filter_map(|id| self.tabs.iter().find(|tab| tab.id == *id))
+            .flat_map(|tab| tab.root.leaves())
+            .collect();
+        let busy = self.busy_in(&panes, cx);
+        let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
+        if let Some(words) = closing_asks(false, 1, &borrowed) {
+            let key = bulk_confirm_key(keep, after_only);
+            if !self.closing_pinned.press(key, Instant::now(), false) {
+                self.say_here(words, false, cx);
+                return;
+            }
+            self.closing_pinned.forget();
         }
         for id in doomed {
             if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
@@ -668,10 +790,214 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_last_pane_of_a_pinned_tab_asks_before_it_is_closed_and_a_pane_of_a_split_does_not() {
-        assert!(closing_asks(true, 1), "closing it is closing the pinned tab");
-        assert!(!closing_asks(true, 2), "a pane of a split goes, and the tab stays");
-        assert!(!closing_asks(false, 1), "a tab that is not pinned closes at once");
-        assert!(!closing_asks(false, 4));
+    fn closing_asks_table_for_pinned_and_busy_panes() {
+        let cases: &[(bool, usize, &[(Busy, &str)], Option<&str>)] = &[
+            (true, 1, &[], Some("Close pinned tab? Close it again to confirm")),
+            (true, 2, &[], None),
+            (false, 1, &[], None),
+            (false, 4, &[], None),
+            (false, 1, &[(Busy::Working, "Claude Code")], Some("Claude Code is working. Close it again to confirm")),
+            (false, 2, &[(Busy::Working, "Claude Code")], Some("Claude Code is working. Close it again to confirm")),
+            (true, 1, &[(Busy::Working, "Claude Code")], Some("Claude Code is working. Close it again to confirm")),
+            (
+                false,
+                1,
+                &[(Busy::Waiting, "Cursor Agent")],
+                Some("Cursor Agent is waiting for your answer. Close it again to confirm"),
+            ),
+            (
+                true,
+                1,
+                &[(Busy::Waiting, "Cursor Agent")],
+                Some("Cursor Agent is waiting for your answer. Close it again to confirm"),
+            ),
+            (
+                false,
+                2,
+                &[(Busy::Working, "Claude Code"), (Busy::Working, "Codex")],
+                Some("2 agents are working. Close it again to confirm"),
+            ),
+            (
+                false,
+                2,
+                &[(Busy::Working, "Claude Code"), (Busy::Waiting, "Codex")],
+                Some("2 agents are waiting for your answer. Close it again to confirm"),
+            ),
+        ];
+        for (pinned, panes, busy, expected) in cases {
+            assert_eq!(closing_asks(*pinned, *panes, busy).as_deref(), *expected, "case ({pinned}, {panes}, {busy:?})");
+        }
+    }
+
+    #[cfg(feature = "offscreen")]
+    fn test_pane_info(id: PaneId, process: &str) -> PaneInfo {
+        PaneInfo {
+            id,
+            pid: id + 100,
+            cols: 80,
+            rows: 24,
+            scrollback: 100,
+            process: process.to_string(),
+            cwd: Some("/tmp".to_string()),
+            title: None,
+            exited: None,
+            status: None,
+            name: None,
+            ports: Vec::new(),
+            parent: None,
+            children: Vec::new(),
+            manager: false,
+            tab: None,
+        }
+    }
+
+    #[cfg(feature = "offscreen")]
+    fn attach_tab(
+        ws: &mut Workspace,
+        id: PaneId,
+        pinned: bool,
+        events: &[crate::chat::Event],
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let info = test_pane_info(id, "cursio");
+        let attached = ws.attach_pane(&info, window, cx);
+        ws.session.unregister(attached);
+        if !events.is_empty() {
+            let terminal = ws.panes[&attached].terminal.clone();
+            terminal.update(cx, |terminal, cx| terminal.hears(events, cx));
+        }
+        let tab_id = ws.next_tab;
+        ws.next_tab += 1;
+        ws.tabs.push(Tab {
+            id: tab_id,
+            root: Node::Leaf(attached),
+            focused: attached,
+            name: None,
+            kept_with: None,
+            pinned,
+            zoomed: None,
+        });
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn working_and_waiting_thread_tabs_and_pinned_tabs_need_two_presses_while_idle_tabs_close_on_one(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::workspace::popover_kit;
+
+        let (_guard, handle, workspace) = popover_kit::window(cx, |window, cx| {
+            let session = Session::connect(false).expect("test session");
+            session.close();
+            let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
+            let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+            let mut ws = Workspace::new(scheme, Config::default(), session, State::default(), None, machines, window, cx);
+            ws._scan = None;
+            ws._quiet = None;
+            ws._news = None;
+            ws.files.watch = None;
+            ws.projects.watch = None;
+            let ids: Vec<PaneId> = ws.panes.keys().copied().collect();
+            for id in ids {
+                ws.session.unregister(id);
+            }
+            ws.tabs.clear();
+            ws.panes.clear();
+
+            // Tab 0: working Thread
+            attach_tab(
+                &mut ws,
+                1,
+                false,
+                &[
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: "Claude Code".into(), cwd: "/tmp".into(), ready: true, session: None },
+                    crate::chat::Event::Started,
+                ],
+                window,
+                cx,
+            );
+            // Tab 1: waiting Thread
+            attach_tab(
+                &mut ws,
+                2,
+                false,
+                &[
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: "Cursor Agent".into(), cwd: "/tmp".into(), ready: true, session: None },
+                    crate::chat::Event::Started,
+                    crate::chat::Event::Ask {
+                        id: 1,
+                        what: crate::chat::AskKind::Permission,
+                        title: "Allow?".into(),
+                        details: Vec::new(),
+                        offers: vec!["Yes".into(), "No".into()],
+                        shape: crate::chat::Shape::default(),
+                    },
+                ],
+                window,
+                cx,
+            );
+            // Tab 2: idle Thread
+            attach_tab(
+                &mut ws,
+                3,
+                false,
+                &[
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: "Codex".into(), cwd: "/tmp".into(), ready: true, session: None },
+                ],
+                window,
+                cx,
+            );
+            // Tab 3: pinned idle tab
+            attach_tab(&mut ws, 4, true, &[], window, cx);
+            // Tab 4: anchor tab so closing all others does not empty the window
+            attach_tab(&mut ws, 5, false, &[], window, cx);
+            ws.active = 0;
+            ws
+        });
+
+        let _ = handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                // Working Thread (tab 0, pane 1): first press asks, second press after pause closes.
+                ws.request_close_pane(1, false, window, cx);
+                assert_eq!(ws.tabs.len(), 5);
+                assert_eq!(
+                    ws.panes[&1].note.as_ref().map(|note| note.text.as_str()),
+                    Some("Claude Code is working. Close it again to confirm")
+                );
+                ws.closing_pinned.age_for_test(Duration::from_secs(1));
+                ws.request_close_pane(1, false, window, cx);
+                assert_eq!(ws.tabs.len(), 4);
+
+                // Waiting Thread (now tab 0, pane 2): first press on tab asks, second press after pause closes.
+                ws.request_close_tab(0, window, cx);
+                assert_eq!(ws.tabs.len(), 4);
+                assert_eq!(
+                    ws.panes[&2].note.as_ref().map(|note| note.text.as_str()),
+                    Some("Cursor Agent is waiting for your answer. Close it again to confirm")
+                );
+                ws.closing_pinned.age_for_test(Duration::from_secs(1));
+                ws.request_close_tab(0, window, cx);
+                assert_eq!(ws.tabs.len(), 3);
+
+                // Idle Thread (now tab 0, pane 3): closes on one press.
+                ws.request_close_tab(0, window, cx);
+                assert_eq!(ws.tabs.len(), 2);
+
+                // Pinned idle tab (now tab 0, pane 4): needs two presses.
+                ws.request_close_tab(0, window, cx);
+                assert_eq!(ws.tabs.len(), 2);
+                assert_eq!(
+                    ws.panes[&4].note.as_ref().map(|note| note.text.as_str()),
+                    Some("Close pinned tab? Close it again to confirm")
+                );
+                ws.closing_pinned.age_for_test(Duration::from_secs(1));
+                ws.request_close_tab(0, window, cx);
+                assert_eq!(ws.tabs.len(), 1);
+            });
+        });
     }
 }
