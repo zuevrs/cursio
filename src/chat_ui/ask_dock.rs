@@ -1317,4 +1317,58 @@ mod in_a_window {
         }
         assert!(heights[0] > heights[1], "the picture is smaller in the shorter window: {heights:?}");
     }
+
+    /// A picture whose file is gone, and whose bytes did not come.
+    fn gone_picture() -> chat::AskPicture {
+        chat::AskPicture { alt: "The gone picture".into(), uri: "file:///no/such/place/gone.png".into(), data_uri: None }
+    }
+
+    /// A file of this computer that is no picture, named as one, as an agent's ask may give it.
+    fn not_a_picture(name: &str) -> chat::AskPicture {
+        let dir = std::env::temp_dir().join(format!("cursio-ask-pictures-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{name}.png"));
+        std::fs::write(&path, b"these words are no picture").unwrap();
+        chat::AskPicture { alt: format!("The {name} picture"), uri: format!("file://{}", path.display()), data_uri: None }
+    }
+
+    /// The boxes that a question with these pictures is drawn in, in a window of 900 x 760.
+    fn boxes_with(pictures: Vec<chat::AskPicture>, cx: &mut TestAppContext) -> BTreeMap<String, [f32; 4]> {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), which_looks_right(pictures)]);
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(900.0), px(760.0)));
+            window.bounds_changed(cx);
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+            });
+            drawn(window, cx)
+        })
+        .unwrap()
+    }
+
+    #[gpui_kit::test]
+    fn a_picture_that_is_gone_is_quiet_words_in_a_low_box_and_the_rows_stay_close_under_it(cx: &mut TestAppContext) {
+        let boxes = boxes_with(vec![gone_picture()], cx);
+        let (well, picture, first) = (boxed(&boxes, "chat-ask-12-pictures"), boxed(&boxes, "chat-ask-12-pic-0"), boxed(&boxes, "chat-ask-12-0"));
+        assert!((picture[3] - 48.0).abs() <= 0.5, "the words need a line, not the room of a picture: {picture:?}");
+        assert!(boxes.contains_key("chat-ask-12-pic-0-unavailable"), "the words stand in its place: {:?}", boxes.keys().collect::<Vec<_>>());
+        assert!(well[3] < 100.0, "a well that is not the size of a picture: {well:?}");
+        assert!(well[1] + well[3] <= first[1], "the rows are under the well: {well:?} over {first:?}");
+    }
+
+    #[gpui_kit::test]
+    fn a_file_that_is_no_picture_is_a_low_box_too(cx: &mut TestAppContext) {
+        let boxes = boxes_with(vec![not_a_picture("text")], cx);
+        let picture = boxed(&boxes, "chat-ask-12-pic-0");
+        assert!((picture[3] - 48.0).abs() <= 0.5, "a file that says nothing of itself is not given the room of a picture: {picture:?}");
+    }
+
+    #[gpui_kit::test]
+    fn a_row_with_one_picture_that_is_gone_keeps_its_tiles_equal(cx: &mut TestAppContext) {
+        let boxes = boxes_with(vec![picture_of("here", 160, 100), gone_picture()], cx);
+        let (first, second) = (boxed(&boxes, "chat-ask-12-pic-0"), boxed(&boxes, "chat-ask-12-pic-1"));
+        assert!((first[3] - 140.0).abs() <= 0.5 && (second[3] - 140.0).abs() <= 0.5, "tiles of one height: {first:?} {second:?}");
+        assert!(boxes.contains_key("chat-ask-12-pic-1-unavailable"), "the words are in the box of the one that is gone");
+    }
 }
