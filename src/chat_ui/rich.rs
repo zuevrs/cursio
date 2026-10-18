@@ -7,9 +7,7 @@ use super::*;
 use crate::chat_tools as tools;
 use crate::design::{self, Tone};
 
-/// How many lines of what a command printed its card shows, from the end, before the way to all of them, and how tall that card is at
-/// most (what is more is scrolled, as Cursor's shell card does).
-const TAIL: usize = turn::PREVIEW;
+/// How tall a command card is at most (what is more is scrolled, as Cursor's shell card does).
 const SHELL_MOST: f32 = 200.0;
 /// How many lines of a file a read shows, from its first, before the way to all of them.
 const HEAD: usize = 12;
@@ -344,7 +342,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     }
     let object = shell_el(&if more { format!("{line} \u{2026}") } else { line }, look.theme, look.mono, failed);
     let (kept, left) = counted(tool, lines);
-    let all = Some((!tool.whole.is_empty() || kept + left > TAIL, all_words(kept, left)));
+    let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left)));
     let (details, whole) = (plain(lines), plain(&tool.whole));
     let (tail, _) = turn::command_preview(&details);
     let preview = (!tail.is_empty()).then(|| lit(&tail.into_iter().map(Detail::Output).collect::<Vec<_>>(), usize::MAX, look, None));
@@ -355,7 +353,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
         parts,
         |all_open| {
             let source = if all_open && !whole.is_empty() { &whole } else { &details };
-            Some(scrolled(lit(source, usize::MAX, look, None), ix))
+            Some(scrolled(lit(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None), ix))
         },
         all,
         cx,
@@ -388,7 +386,7 @@ fn read(look: &Look, cx: &App) -> AnyElement {
         .when(!rest.is_empty(), |this| this.child(div().flex_none().text_size(px(META)).text_color(dim(look.theme)).child(SharedString::from(rest.to_string()))))
         .into_any_element();
     let (kept, left) = counted(tool, lines);
-    let all = Some((!tool.whole.is_empty() || kept + left > HEAD, all_words(kept, left)));
+    let all = Some((opens_to_more(lines, &tool.whole, HEAD), all_words(kept, left)));
     let lang = read_lang(tool);
     let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(false), preview: None, line: None };
     let whole = tool.whole.clone();
@@ -435,7 +433,7 @@ fn change(look: &Look, cx: &App) -> AnyElement {
     }
     let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
     let (kept, left) = counted(tool, lines);
-    let all = Some((!tool.whole.is_empty() || kept + left > cut, all_words(kept, left)));
+    let all = Some((opens_to_more(lines, &tool.whole, cut), all_words(kept, left)));
     // An edit is a line (the file, `+18 −3`) that is shut: the diff is one press away and the end-of-turn line is where the changes of the
     // turn are looked at together.
     let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(false), preview: None, line: None };
@@ -471,12 +469,15 @@ fn hunk_cards(
     let dim = dim(theme);
     let mono = look.mono.clone();
     let id_prefix = if tool_id.is_empty() { look.ix.to_string() } else { tool_id.to_string() };
+    let mut remaining = most.min(MOST_CARD);
     div()
         .w_full()
         .flex()
         .flex_col()
         .gap(px(S2))
         .children(hunks.iter().map(|hunk| {
+            let take = remaining;
+            remaining = remaining.saturating_sub(hunk.lines.len());
             let h = hunk.index;
             let state = look.view.read_with(cx, |this, _| this.hunk_state(&id_prefix, h)).unwrap_or_default();
             let (accept_view, reject_view) = (look.view.clone(), look.view.clone());
@@ -565,7 +566,7 @@ fn hunk_cards(
                 })
                 .child(accept_btn)
                 .child(reject_btn);
-            let body = details_lit(&hunk.lines, most.min(MOST_CARD), theme, &mono, None).rounded(px(0.0));
+            let body = details_lit(&hunk.lines, take, theme, &mono, None).rounded(px(0.0));
             div().w_full().flex().flex_col().rounded(px(CARD)).overflow_hidden().bg(well).child(bar).child(body)
         }))
         .into_any_element()
@@ -595,7 +596,7 @@ fn search(look: &Look, cx: &App) -> AnyElement {
         ));
     }
     let object = code_el(&said, look.theme, look.mono, look.state == ToolState::Failed);
-    let can_all = found.len() > PLACES || left > 0;
+    let can_all = found.len() > PLACES;
     let all = Some((can_all, if left > 0 { format!("Show {} of {}", found.len().min(MOST_PLACES), found.len() + left) } else { format!("Show all {}", found.len()) }));
     let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(false), preview: None, line: None };
     let (theme, mono) = (look.theme, look.mono.clone());
@@ -680,7 +681,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
         chips.push(chip(tools::size_words(bytes), dim(theme), None));
     }
     let (kept, left) = counted(tool, lines);
-    let all = Some((!tool.whole.is_empty() || kept + left > HEAD, all_words(kept, left)));
+    let all = Some((opens_to_more(lines, &tool.whole, HEAD), all_words(kept, left)));
     let parts = Parts { verb, object, chips, usual: (!lines.is_empty() || page.is_some()).then_some(false), preview: None, line: None };
     let (whole, ix) = (tool.whole.clone(), look.ix);
     frame(
@@ -762,7 +763,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
         chips.push(exit_chip(code, look.ix, theme, look.mono).into_any_element());
     }
     let (kept, left) = counted(tool, lines);
-    let all = Some((!tool.whole.is_empty() || kept + left > MOST_DETAIL, all_words(kept, left)));
+    let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left)));
     let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(false), line: None, preview: None };
     let whole = tool.whole.clone();
     frame(
