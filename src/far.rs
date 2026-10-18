@@ -153,6 +153,9 @@ pub enum Question {
     /// What a file of a project looks like to read it, by its path from the root: its size and the first part of it (when it
     /// is text), bounded the way `disk::glance` bounds it: `glance`. A path that is not down from the root is not answered.
     Glance { root: String, path: String },
+    /// What this computer's CPU, memory and disk meters read right now: `load`.
+    /// The first question in a session has `cpu: None` because CPU is a delta between two tick readings.
+    Load,
 }
 
 /// A question and what it is to be answered by.
@@ -216,6 +219,8 @@ pub struct Told {
     /// the main project root).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_copy: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load: Option<crate::loadmeter::Reading>,
 }
 
 /// Whether what a far end gave is the name of one thing in a folder: not a path (`../..`, `/etc`, `a/b`), and with no character
@@ -338,6 +343,13 @@ pub fn answer_in(question: &Question, place: &dyn Fn() -> asked::Place) -> Told 
                 Err(problem) => told.error = Some(problem),
             }
         }
+        Question::Load => {
+            let mut sampler = crate::loadmeter::Sampler::far();
+            match sampler.sample() {
+                Some(reading) => told.load = Some(reading),
+                None => told.error = Some("could not read system load".to_string()),
+            }
+        }
     }
     told
 }
@@ -385,6 +397,7 @@ pub fn serve_in(
         output.flush()?;
     }
     let busy = Arc::new(AtomicUsize::new(0));
+    let load_sampler = Arc::new(Mutex::new(crate::loadmeter::Sampler::far()));
     for line in BufReader::new(input).lines() {
         let line = line?;
         if line.trim().is_empty() {
@@ -403,6 +416,19 @@ pub fn serve_in(
             say(&Told { id, error: Some("this program does not know that question".to_string()), ..Told::default() });
             continue;
         };
+        if matches!(asked.question, Question::Load) {
+            let mut told = Told { id: asked.id, ..Told::default() };
+            let sampled = load_sampler
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .sample();
+            match sampled {
+                Some(reading) => told.load = Some(reading),
+                None => told.error = Some("could not read system load".to_string()),
+            }
+            say(&told);
+            continue;
+        }
         let reply = {
             let say = say.clone();
             let place = place.clone();
@@ -1805,5 +1831,44 @@ mod tests {
             Some((PathBuf::from("/work/app"), PathBuf::from("/work/app-worktrees/feat-x")))
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_question_round_trips_in_json_and_tracks_delta_across_served_requests() {
+        let asked = Asked { id: 17, question: Question::Load };
+        let wire = serde_json::to_string(&asked).unwrap();
+        assert_eq!(wire, r#"{"id":17,"op":"load"}"#);
+        let back: Asked = serde_json::from_str(&wire).unwrap();
+        assert_eq!(back, asked);
+
+        let told = Told {
+            id: 17,
+            load: Some(crate::loadmeter::Reading { cpu: Some(42.5), memory: 61.0, disk: 78.0, at: 1_700_000_000 }),
+            ..Told::default()
+        };
+        let told_wire = serde_json::to_string(&told).unwrap();
+        let told_back: Told = serde_json::from_str(&told_wire).unwrap();
+        assert_eq!(told_back, told);
+
+        // Over a live far session, the first Load has cpu: None and the second has a CPU delta.
+        let dials = Arc::new(AtomicUsize::new(0));
+        let far = Far::over("box".into(), Duration::from_secs(1), there("", dials));
+        let first = far.ask(Question::Load).expect("first load");
+        let r1 = first.load.expect("first reading");
+        assert_eq!(r1.cpu, None);
+        let second = far.ask(Question::Load).expect("second load");
+        let r2 = second.load.expect("second reading");
+        assert!(r2.cpu.is_some());
+
+        // An older far server that does not know `op: "load"` replies with the unknown-question error,
+        // which `is_older` recognises and maps to `MeterState::Update` ("Update Cursio there for meters").
+        let old_reply: Told = serde_json::from_str(r#"{"id":17,"error":"this program does not know that question"}"#).unwrap();
+        let err = old_reply.error.unwrap();
+        assert!(is_older(&err));
+        let mut ring = crate::loadmeter::Ring::new();
+        if is_older(&err) {
+            ring.mark_update();
+        }
+        assert_eq!(ring.state_at(1000).words(), "Update Cursio there for meters");
     }
 }

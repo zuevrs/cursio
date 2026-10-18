@@ -679,6 +679,9 @@ impl SettingsView {
         if view.page == Page::Agents {
             view.catalogue_open(cx);
         }
+        if view.page == Page::Computers {
+            view.sync_meters_polling(cx);
+        }
         view.library_refresh(cx);
         view.look_at_ssh_hosts(cx);
         view
@@ -785,6 +788,7 @@ impl SettingsView {
         if page == Page::Library {
             self.library_open(cx);
         }
+        self.sync_meters_polling(cx);
         self.open_what_is_set(page);
         self.search.update(cx, |field, cx| field.clear(window, cx));
         self.scroll.set_offset(point(px(0.0), px(0.0)));
@@ -1403,6 +1407,9 @@ impl SettingsView {
                     };
                     this.computers.learned(&name, kept.as_ref());
                     this.standing.insert(name, standing);
+                    if this.page == Page::Computers {
+                        this.poll_meters_once(cx);
+                    }
                     cx.notify();
                 }
             });
