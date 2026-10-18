@@ -195,9 +195,9 @@ pub const VERBS: &[Verb] = &[
     verb("close", "end a pane", &[], &["--subtree"], More::Nothing),
     verb(
         "tab",
-        "open one tab with a pane for each command, list tab groups, or end one",
-        &["new", "ls", "close"],
-        &["--name", "--cwd", "--layout", "--ratio", "--idem", "--json", "--subtree"],
+        "open one tab with a pane for each command, list tab groups, bring one forward, or end one",
+        &["new", "ls", "go", "close"],
+        &["--name", "--cwd", "--layout", "--ratio", "--idem", "--json", "--subtree", "--focus"],
         More::Paths,
     ),
     verb(
