@@ -1248,10 +1248,13 @@ mod window_tests {
         let (first, last) = (boxes[Column::NeedsInput.head_name()], boxes[Column::IdleDone.head_name()]);
         let (new_task, switch) = (boxes["overview-new-task"], boxes["overview-timeline"]);
         assert!(first[0] > 400.0, "the window is wide and the trays are centred in it: {first:?}");
-        assert!((new_task[0] - first[0]).abs() < 1.0, "New task is over the first tray: {new_task:?} and {first:?}");
-        // The pill has a little room inside its track, after the last of its words.
+        // What a name marks is inside the padding of the control that has it (14 pt of the button, 12 of a word of the pill, 2 of its
+        // track): the controls begin and end at the edges of the first tray and the last, and not at the edges of the window, which are
+        // hundreds of points away.
+        let gap = new_task[0] - first[0];
+        assert!((0.0..=16.0).contains(&gap), "New task is over the first tray: {new_task:?} and {first:?}");
         let (tray_end, switch_end) = (last[0] + last[2], switch[0] + switch[2]);
-        assert!(tray_end - switch_end >= 0.0 && tray_end - switch_end < 10.0, "the switch ends at {switch_end}, the last tray at {tray_end}");
+        assert!((0.0..=24.0).contains(&(tray_end - switch_end)), "the switch ends at {switch_end}, the last tray at {tray_end}");
     }
 
     #[gpui_kit::test]
