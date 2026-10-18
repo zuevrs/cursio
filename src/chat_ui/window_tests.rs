@@ -2735,6 +2735,26 @@ fn the_strip_under_the_field_has_the_checkpoints_of_a_project_on_a_branch_and_a_
         }
         crate::probe::forget();
         window.render_frame(cx);
+        let plain = boxes_drawn();
+        assert!(
+            !plain.contains_key("chat-footer-checkpoints") && !plain.contains_key("chat-footer-bar"),
+            "a thread on a branch that has changed nothing has nothing under its field: {:?}",
+            plain.keys().filter(|name| name.starts_with("chat-footer")).collect::<Vec<_>>()
+        );
+        // A turn that changed files is kept: there is something to put back, and the chip is there.
+        let turn = [
+            Event::User { text: "fix it".into(), queued: false, files: Vec::new() },
+            Event::Said { text: "Done.".into(), fresh: true },
+            Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+            Event::Checkpoint { turn: 1, scope: "chat".into(), root: dir.to_string_lossy().into_owned(), files: 1 },
+        ];
+        terminal.update(cx, |terminal, cx| terminal.hears(&turn, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+        crate::probe::forget();
+        window.render_frame(cx);
         let boxes = boxes_drawn();
         assert!(!boxes.contains_key("chat-footer-branch"), "the branch chip is gone from the strip");
         assert!(!boxes.contains_key("chat-footer-env"), "a local chat does not draw chat-footer-env");

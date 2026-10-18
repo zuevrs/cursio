@@ -1,9 +1,11 @@
 //! The strip under the message field: what it shows, and when it is not there at all.
 //!
-//! A chat that runs on this Mac with no tools and nothing allowed for the session has nothing to say under the field, so the strip is
-//! empty (`None`, 0 pt). A chat on another computer names that computer and how the link stands (`Up`, `Reconnecting…`, `Disconnected`);
-//! a local chat whose link is down says so on the pane's veil and state chip (`pane_view.rs`), never a second time here. The branch is
-//! in the pane header already and never in the strip.
+//! A chat that runs on this Mac with no tools, nothing allowed for the session and nothing to put back has nothing to say under the
+//! field, so the strip is empty (`None`, 0 pt). A chat on another computer names that computer and how the link stands (`Up`,
+//! `Reconnecting…`, `Disconnected`); a local chat whose link is down says so on the pane's veil and state chip (`pane_view.rs`), never a
+//! second time here. The branch is in the pane header already and never in the strip. The Checkpoints chip comes when the person asked
+//! for checkpoints, or when the thread has a turn that changed files (so that there is something to put back): a thread that began and
+//! changed nothing has no line under its field, whatever the folder is.
 
 /// How the link to the session stands, read from the terminal (`lost`, `reconnecting`) and the chat log (`over`, `working`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +42,11 @@ pub(super) struct StripFacts {
     pub(super) tools: Option<String>,
     pub(super) allowed: usize,
     pub(super) on_branch: bool,
+    /// The config says yes to checkpoints (`checkpoints = true`). Not said is not this: a thread keeps checkpoints unless the config says
+    /// no, and a chip in every thread for what is on by itself is what the strip under the field is not for.
+    pub(super) checkpoints_on: bool,
+    /// A turn of the thread was kept and changed files: there is something that can be put back.
+    pub(super) changed_files: bool,
 }
 
 /// One chip in the strip under the message field, in left-to-right order.
@@ -77,7 +84,7 @@ pub(super) fn strip_items(facts: &StripFacts) -> Vec<StripItem> {
     if facts.allowed > 0 {
         items.push(StripItem::Allowing(facts.allowed));
     }
-    if facts.on_branch {
+    if facts.on_branch && (facts.checkpoints_on || facts.changed_files) {
         items.push(StripItem::Checkpoints);
     }
     items
@@ -95,6 +102,8 @@ mod tests {
             tools: None,
             allowed: 0,
             on_branch: false,
+            checkpoints_on: false,
+            changed_files: false,
         }
     }
 
@@ -227,6 +236,26 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_thread_on_a_branch_has_no_checkpoints_chip_until_checkpoints_are_asked_for_or_a_turn_changed_files() {
+        // (on a branch, checkpoints asked for, a turn changed files, the chip comes)
+        let table = [
+            (false, false, false, false),
+            (false, true, false, false),
+            (false, false, true, false),
+            (false, true, true, false),
+            (true, false, false, false),
+            (true, true, false, true),
+            (true, false, true, true),
+            (true, true, true, true),
+        ];
+        for (on_branch, checkpoints_on, changed_files, comes) in table {
+            let facts = StripFacts { on_branch, checkpoints_on, changed_files, ..local_facts() };
+            let expected = if comes { vec![StripItem::Checkpoints] } else { Vec::new() };
+            assert_eq!(strip_items(&facts), expected, "on a branch {on_branch}, checkpoints asked for {checkpoints_on}, files changed {changed_files}");
+        }
+    }
+
+    #[test]
     fn checkpoints_item_when_on_branch_and_no_branch_item_for_any_input() {
         let all = StripFacts {
             local: false,
@@ -235,6 +264,8 @@ mod tests {
             tools: Some("All".into()),
             allowed: 2,
             on_branch: true,
+            checkpoints_on: true,
+            changed_files: true,
         };
         let items = strip_items(&all);
         assert_eq!(
