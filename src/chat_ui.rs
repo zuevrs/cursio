@@ -3729,7 +3729,7 @@ impl ChatView {
                 ModeLead::Mark => parts.push(chip_mark(&setting.id, theme).into_any_element()),
                 ModeLead::Nothing => {}
             }
-            parts.push(chip_words(control.chip.clone()).text_color(ink).into_any_element());
+            parts.push(chip_words(control.bar.clone()).text_color(ink).into_any_element());
             let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, fill, hover, mode_menu(control, theme, &view));
             // The mode has no title in its menu (the chip says what it is), and in a list among others it needs one.
             let rows = mode_menu(control, theme, &view);

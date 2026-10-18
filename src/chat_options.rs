@@ -95,7 +95,10 @@ pub struct LevelRow {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModeControl {
     pub id: String,
+    /// The agent's name for the mode that is on: what a line that tells where things stand says (`/mode`).
     pub chip: String,
+    /// What the chip in the bar says (`mode_bar_words`): the same, except for a mode that is only called `Default`.
+    pub bar: String,
     pub rows: Vec<ModeRow>,
 }
 
@@ -308,6 +311,16 @@ fn other_of(setting: &chat::Setting) -> OtherControl {
     }
 }
 
+/// What the chip of the mode says in the bar: the agent's own name for the mode that is on (`Accept Edits`, `Plan Mode`, `Read Only`,
+/// `Ask`), and where that name is only `Default` (it says nothing of what the mode is, and in Claude Code it stands beside the model's own
+/// `Default (recommended)`), the agent's own name for the setting (`Mode`, `Approval Preset`): the chip then says what it is, and its
+/// menu says which mode is on. The one rule of every agent that has modes.
+pub fn mode_bar_words(setting: &chat::Setting) -> String {
+    let (mode, name) = (setting.current_name(), setting.name.trim());
+    let words = if is_usual(mode) && !name.is_empty() && !is_usual(name) { name } else { mode };
+    short(words, CHIP_WORDS)
+}
+
 /// Builds the pure model of the composer footer controls from the agent's name (`who`) and session `settings`.
 pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
     let at_of = |cat: &str| settings.iter().position(|s| s.category == cat || s.id == cat);
@@ -419,6 +432,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
         ModeControl {
             id: setting.id.clone(),
             chip: short(setting.current_name(), CHIP_WORDS),
+            bar: mode_bar_words(setting),
             rows,
         }
     });
@@ -1150,6 +1164,7 @@ mod tests {
                 mode: Some(ModeControl {
                     id: "mode".into(),
                     chip: "Default".into(),
+                    bar: "Mode".into(),
                     rows: vec![
                         ModeRow {
                             value: "default".into(),
@@ -1447,6 +1462,48 @@ mod tests {
             footer("Codex", &with(&fixtures::codex_new(), "fast-mode", "true")).mode.is_some_and(|mode| mode.chip == "Auto review"),
             "the other chips do not change"
         );
+    }
+
+    #[test]
+    fn the_chip_of_the_mode_says_the_agents_own_name_for_it_and_for_a_bare_default_what_the_setting_is_called() {
+        use super::*;
+        // The one rule for every agent, and the words each gives for the mode it starts in.
+        let cases = [
+            ("omp", "omp (not reasoning)", fixtures::omp_non_reasoning(), Some("Mode")),
+            ("omp", "omp (reasoning)", fixtures::omp_reasoning(), Some("Mode")),
+            ("Claude", "Claude Code", fixtures::claude_code(), Some("Mode")),
+            ("Codex", "Codex (the older payload)", fixtures::codex(), Some("Approval Preset")),
+            ("Codex", "Codex 2.2.2", fixtures::codex_new(), Some("Auto review")),
+            ("Cursor Agent", "Cursor (select)", fixtures::cursor_select(), Some("Agent")),
+            ("OpenCode", "OpenCode", fixtures::opencode(), Some("build")),
+            ("Pi", "Pi", fixtures::pi(), None),
+            ("dsh", "dsh", fixtures::dsh(), Some("Agent")),
+            ("Gemini", "Gemini", fixtures::gemini(), Some("Mode")),
+        ];
+        for (who, label, payload, bar) in cases {
+            let said = footer(who, &fixtures::learned(&payload));
+            assert_eq!(said.mode.as_ref().map(|mode| mode.bar.as_str()), bar, "{label}: the mode chip");
+            // Beside the model the two chips never say the same first word (Claude's model is `Default (recommended)`).
+            if let (Some(mode), Some(model)) = (&said.mode, &said.model) {
+                let first = model.chip.split_whitespace().next().unwrap_or_default();
+                assert!(!mode.bar.eq_ignore_ascii_case(first), "{label}: the mode chip says {:?} and the model chip {:?}", mode.bar, model.chip);
+            }
+        }
+        // The line that tells where things stand (`/mode`) keeps the agent's own word, `Default` among them.
+        let claude = footer("Claude", &fixtures::learned(&fixtures::claude_code()));
+        assert_eq!(claude.mode.as_ref().map(|mode| mode.chip.as_str()), Some("Default"));
+        // A mode that has a name of its own keeps it, whichever it is.
+        let mode_bar = |who: &str, payload: &serde_json::Value, value: &str| footer(who, &with(payload, "mode", value)).mode.map(|mode| mode.bar);
+        assert_eq!(mode_bar("Claude", &fixtures::claude_code(), "acceptEdits").as_deref(), Some("Accept Edits"));
+        assert_eq!(mode_bar("Claude", &fixtures::claude_code(), "plan").as_deref(), Some("Plan Mode"));
+        assert_eq!(mode_bar("Claude", &fixtures::claude_code(), "bypassPermissions").as_deref(), Some("Bypass Permissions"));
+        assert_eq!(mode_bar("Codex", &fixtures::codex(), "read-only").as_deref(), Some("Read Only"));
+        assert_eq!(mode_bar("Codex", &fixtures::codex(), "full-access").as_deref(), Some("Full Access"));
+        assert_eq!(mode_bar("Cursor Agent", &fixtures::cursor_select(), "ask").as_deref(), Some("Ask"));
+        // A mode that is named `Default` and a setting that has no name of its own for itself say what they have.
+        let mut nameless = fixtures::learned(&fixtures::claude_code());
+        nameless.iter_mut().find(|setting| setting.id == "mode").expect("a mode").name = String::new();
+        assert_eq!(footer("Claude", &nameless).mode.map(|mode| mode.bar).as_deref(), Some("Default"));
     }
 
     #[test]
