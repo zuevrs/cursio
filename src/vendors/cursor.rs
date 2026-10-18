@@ -1,15 +1,18 @@
 //! Vendor specification for Cursor Agent.
 
-use super::{McpConfigShape, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::{McpConfigShape, VendorAcpQuirks, VendorAskedStore, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, first_text, other_step, pretty_json, run_for, step, text};
 use crate::install::{Hooked, is_ours, json_command, parse_json, pretty, read_for_status, shown, status_json};
 use crate::procinfo;
+use crate::sessions::{Past, Product, Reach};
 use crate::wire::{AgentState, SubagentNote};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 pub struct CursorHooks;
 pub static HOOKS: CursorHooks = CursorHooks;
+pub struct CursorSessions;
+pub static SESSIONS: CursorSessions = CursorSessions;
 
 pub struct CursorQuirks;
 pub static QUIRKS: CursorQuirks = CursorQuirks;
@@ -51,7 +54,18 @@ pub const SPEC: VendorSpec = VendorSpec {
     hooks: Some(&HOOKS),
     sessions: None,
     acp_quirks: &QUIRKS,
+    asked_sessions: Some(&SESSIONS),
 };
+
+impl VendorAskedStore for CursorSessions {
+    fn sessions(&self, roots: &[PathBuf], dir: &Path, reach: Reach<'_>) -> Vec<Past> {
+        crate::asked::sessions_in(Product::Cursor, dir, roots, reach)
+    }
+
+    fn has_content(&self, dir: &Path, who: &str, cwd: &Path, id: &str) -> bool {
+        crate::asked::has_content(dir, who, cwd, id)
+    }
+}
 
 impl VendorHooks for CursorHooks {
     fn parse_hook_stdin(&self, report: &Value) -> Verdict {

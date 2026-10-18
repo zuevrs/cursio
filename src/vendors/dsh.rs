@@ -51,6 +51,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     hooks: Some(&HOOKS),
     sessions: None,
     acp_quirks: &QUIRKS,
+    asked_sessions: None,
 };
 
 impl VendorAcpQuirks for DshQuirks {

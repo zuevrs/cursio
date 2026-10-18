@@ -266,8 +266,14 @@ impl Workspace {
     fn back_of(&self, id: PaneId, switch: &Switch, cx: &gpui_kit::App) -> sessions::Back {
         sessions::back_to(switch.session.as_deref(), || {
             let cwd = switch.cwd.as_deref().filter(|_| self.machine.is_none())?;
+            let program_began = self.panes.get(&id)?.terminal.read(cx).program_began();
+            if switch.product.spec().asked_sessions.is_some()
+                && crate::asked::older_than_pane(&crate::config::data_dir(), switch.product.name(), cwd, program_began)
+            {
+                return None;
+            }
             // The agent began a moment before the pane noticed it, and a file is written as it begins.
-            let since = self.panes.get(&id)?.terminal.read(cx).program_began().checked_sub(SWITCH_FOUND_SLACK)?;
+            let since = program_began.checked_sub(SWITCH_FOUND_SLACK)?;
             let held: Vec<String> = self
                 .panes
                 .iter()
@@ -316,6 +322,28 @@ impl Workspace {
             }
             None => return None,
         };
+        let lookup = if session.is_none()
+            && self.machine.is_none()
+            && crate::agents::form_of(input.trim()) == crate::agents::Form::Chat
+            && let Some(switch) = self
+                .switch_of(id, cx)
+                .filter(|switch| switch.from == Form::Terminal && switch.product.spec().asked_sessions.is_some())
+            && let Some(lookup_cwd) = cwd.clone().or(switch.cwd)
+            && let Some(since) = self
+                .panes
+                .get(&id)
+                .and_then(|pane| pane.terminal.read(cx).program_began().checked_sub(SWITCH_FOUND_SLACK))
+        {
+            let held: Vec<String> = self
+                .panes
+                .iter()
+                .filter(|(other, _)| **other != id)
+                .filter_map(|(_, pane)| pane.terminal.read(cx).session().map(str::to_string))
+                .collect();
+            Some((switch.product, lookup_cwd, since, held))
+        } else {
+            None
+        };
         // The old one goes first: a session is not to be in two agents at once.
         self.drop_pane(id, cx);
         let new = self.spawn_pane(cwd, Some(input), window, cx);
@@ -330,6 +358,9 @@ impl Workspace {
                 if let Some(session) = session {
                     terminal.resumes(session);
                 }
+                if lookup.is_some() {
+                    terminal.hold_for_switch_lookup();
+                }
             });
         }
         let tab = &mut self.tabs[ix];
@@ -341,8 +372,66 @@ impl Workspace {
         self.close_peek(window, cx);
         self.focus_current(window, cx);
         self.touch(cx);
+        if let Some((product, lookup_cwd, since, held)) = lookup {
+            self.lookup_switched_session(new, product, lookup_cwd, since, held, cx);
+        }
         cx.notify();
         Some(new)
+    }
+
+    /// Refreshes `session/list` in the background (up to [`crate::asked::WITHIN_SWITCH`]) when a Terminal pane of an agent
+    /// whose sessions live in `VendorSpec::asked_sessions` is switched to a Thread without a known session, and then releases
+    /// the held pane either resuming the discovered session or starting a new Thread.
+    fn lookup_switched_session(
+        &mut self,
+        id: PaneId,
+        product: sessions::Product,
+        cwd: PathBuf,
+        since: std::time::SystemTime,
+        held: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let recorded = self
+            .panes
+            .get(&id)
+            .and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
+        let asker = self
+            .chat_command_for(product, recorded.as_deref(), None)
+            .and_then(|chat| crate::asked::asker_of(product.name(), &chat));
+        let dir = crate::config::data_dir();
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    if let Some(asker) = &asker {
+                        let _ = crate::asked::refresh_direct(&dir, &cwd, asker, crate::asked::WITHIN_SWITCH);
+                    }
+                    sessions::live_of(product, None, &dir, &cwd, since, &held)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let resume_input = found.as_ref().and_then(|past| {
+                    this.chat_command_for(product, recorded.as_deref(), Some(&past.id))
+                        .map(|cmd| format!("{}\r", crate::agents::with_chat_tools(&cmd, this.config.chat_tools)))
+                });
+                let session = found.map(|past| past.id);
+                let Some(pane) = this.panes.get_mut(&id) else {
+                    return;
+                };
+                if let Some(id) = session.as_deref()
+                    && let Some(back) = pane.switching.as_mut().and_then(|switching| switching.back.as_mut())
+                    && let Some(command) = product.terminal(Some(id))
+                {
+                    back.command = command;
+                    back.session = Some(id.to_string());
+                }
+                pane.terminal.update(cx, |terminal, cx| {
+                    terminal.finish_switch_lookup(resume_input, session, cx);
+                });
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 
@@ -866,5 +955,166 @@ mod tests {
                 assert!(ws.files.card.peek.is_none(), "opening a tab must close an open peek");
             });
         });
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn switching_cursor_and_opencode_terminal_panes_queries_session_list_and_falls_back_to_began_anew_when_empty(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::wire::PaneInfo;
+        use crate::workspace::popover_kit;
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("cursio-switch-pickup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let root = dir.join("proj");
+        let empty_root = dir.join("empty-proj");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&empty_root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let empty_root = empty_root.canonicalize().unwrap();
+        let root_str = root.to_str().unwrap().to_string();
+        let empty_root_str = empty_root.to_str().unwrap().to_string();
+
+        // Atomic staging of the stand-in script so concurrent fork+exec never hits ETXTBSY.
+        let stand_in = dir.join("standin-acp.sh");
+        let part = dir.join("standin-acp.sh.part");
+        let body = format!(
+            "#!/bin/sh\n\
+             PREFIX=\"$1\"\n\
+             while IFS= read -r line; do\n\
+               case \"$line\" in\n\
+                 *'\"method\":\"initialize\"'*)\n\
+                   printf '{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{{\"protocolVersion\":1,\"agentCapabilities\":{{\"loadSession\":true,\"sessionCapabilities\":{{\"list\":{{}},\"resume\":{{}}}}}}}}}}\\n'\n\
+                   ;;\n\
+                 *'\"method\":\"session/list\"'*)\n\
+                   if [ \"$PREFIX\" = \"none\" ]; then\n\
+                     printf '{{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{{\"sessions\":[]}}}}\\n'\n\
+                   else\n\
+                     printf '{{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{{\"sessions\":[{{\"sessionId\":\"%s-live-sess\",\"cwd\":\"%s\",\"title\":\"Picked up from TUI\",\"updatedAt\":\"2099-01-01T00:00:00Z\"}}]}}}}\\n' \"$PREFIX\" \"{root_str}\"\n\
+                   fi\n\
+                   ;;\n\
+               esac\n\
+             done\n"
+        );
+        std::fs::write(&part, body).unwrap();
+        std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::rename(&part, &stand_in).unwrap();
+        let stand_in_str = stand_in.to_str().unwrap().to_string();
+
+        let ( root_for_ws, empty_for_ws, stand_in_for_ws ) = (root_str.clone(), empty_root_str.clone(), stand_in_str.clone());
+        let (_guard, handle, workspace) = popover_kit::window(cx, move |window, cx| {
+            let session = Session::connect(false).expect("test session");
+            session.close();
+            let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
+            let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+            let mut config = Config::default();
+            config.agents.push(crate::config::AgentConfig {
+                name: "Cursor Agent".to_string(),
+                command: format!("\"$CURSIO_BIN\" acp --name \"Cursor Agent\" -- {stand_in_for_ws} cursor"),
+            });
+            config.agents.push(crate::config::AgentConfig {
+                name: "OpenCode".to_string(),
+                command: format!("\"$CURSIO_BIN\" acp --name \"OpenCode\" -- {stand_in_for_ws} opencode"),
+            });
+            let mut ws = Workspace::new(scheme, config, session, State::default(), None, machines, window, cx);
+            ws._scan = None;
+            ws._quiet = None;
+            ws._news = None;
+            ws.files.watch = None;
+            ws.projects.watch = None;
+            let ids: Vec<PaneId> = ws.panes.keys().copied().collect();
+            for id in ids {
+                ws.session.unregister(id);
+            }
+            ws.tabs.clear();
+            ws.panes.clear();
+            ws.persist = false;
+
+            for (id, pid, process, cwd) in [
+                (30u32, 300u32, "cursor-agent", root_for_ws.as_str()),
+                (31u32, 301u32, "opencode", root_for_ws.as_str()),
+                (32u32, 302u32, "cursor-agent", empty_for_ws.as_str()),
+            ] {
+                let info = PaneInfo {
+                    id,
+                    pid,
+                    cols: 80,
+                    rows: 24,
+                    scrollback: 100,
+                    process: process.to_string(),
+                    cwd: Some(cwd.to_string()),
+                    title: None,
+                    exited: None,
+                    status: None,
+                    name: None,
+                    ports: Vec::new(),
+                    parent: None,
+                    children: Vec::new(),
+                    manager: false,
+                    tab: None,
+                };
+                let pane_id = ws.attach_pane(&info, window, cx);
+                ws.session.unregister(pane_id);
+                let tab_id = ws.next_tab;
+                ws.next_tab += 1;
+                ws.tabs.push(Tab {
+                    id: tab_id,
+                    root: Node::Leaf(pane_id),
+                    focused: pane_id,
+                    name: None,
+                    kept_with: None,
+                    pinned: false,
+                    zoomed: None,
+                });
+            }
+            // Pane 32 uses a recorded chat command whose stand-in returns an empty session list.
+            ws.panes[&32].terminal.update(cx, |terminal, _| {
+                terminal.remember_chat_command(Some(format!(
+                    "\"$CURSIO_BIN\" acp --name \"Cursor Agent\" -- {stand_in_for_ws} none"
+                )));
+            });
+            ws.active = 0;
+            ws
+        });
+
+        let _ = handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.switch_form_with(30, false, window, cx);
+                ws.switch_form_with(31, false, window, cx);
+                ws.switch_form_with(32, false, window, cx);
+            });
+        });
+        cx.run_until_parked();
+
+        workspace.read_with(cx, |ws, cx| {
+            let p_cursor = ws.tabs[0].focused;
+            let t_cursor = ws.panes[&p_cursor].terminal.read(cx);
+            assert_eq!(t_cursor.session(), Some("cursor-live-sess"));
+            assert!(!t_cursor.began_anew(), "Cursor Agent pane found a live session and must not say began_anew");
+            assert_eq!(
+                t_cursor.initial_command(),
+                Some(format!("\"$CURSIO_BIN\" acp --name \"Cursor Agent\" --resume cursor-live-sess -- {stand_in_str} cursor\r").as_str())
+            );
+
+            let p_opencode = ws.tabs[1].focused;
+            let t_opencode = ws.panes[&p_opencode].terminal.read(cx);
+            assert_eq!(t_opencode.session(), Some("opencode-live-sess"));
+            assert!(!t_opencode.began_anew(), "OpenCode pane found a live session and must not say began_anew");
+            assert_eq!(
+                t_opencode.initial_command(),
+                Some(format!("\"$CURSIO_BIN\" acp --name \"OpenCode\" --resume opencode-live-sess -- {stand_in_str} opencode\r").as_str())
+            );
+
+            let p_empty = ws.tabs[2].focused;
+            let t_empty = ws.panes[&p_empty].terminal.read(cx);
+            assert_eq!(t_empty.session(), None);
+            assert!(t_empty.began_anew(), "When session/list returns no session for the folder, the Thread begins anew");
+            let empty_cmd = t_empty.initial_command().unwrap_or_default();
+            assert!(!empty_cmd.contains("--resume"), "{empty_cmd}");
+        });
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

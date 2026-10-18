@@ -13,12 +13,47 @@ pub fn live_in(product: Product, homes: &Homes, cwd: &Path, since: SystemTime, n
     let roots = roots_of(cwd);
     // Only the files written since the agent began can be its session, and only the newest of them are looked into: this is asked on
     // the thread that draws, and what is not looked into would be filtered out below.
-    listed(product, homes, &roots, Reach { files: LIVE_FILES, since: Some(since), only: None })
+    choose_live(
+        listed(product, homes, &roots, Reach { files: LIVE_FILES, since: Some(since), only: None }),
+        &roots,
+        since,
+        not,
+    )
+}
+
+/// The same, with both the homes of the agents whose files are read and the folder of what agents said they had (`dir`,
+/// see [`crate::asked`]).
+pub fn live_of(
+    product: Product,
+    homes: Option<&Homes>,
+    dir: &Path,
+    cwd: &Path,
+    since: SystemTime,
+    not: &[String],
+) -> Option<Past> {
+    if product.spec().asked_sessions.is_some() {
+        let roots = roots_of(cwd);
+        let reach = Reach { files: LIVE_FILES, since: Some(since), only: None };
+        choose_live(listed_of(product, homes, dir, &roots, reach), &roots, since, not)
+    } else {
+        live_in(product, homes?, cwd, since, not)
+    }
+}
+
+/// Pure selection over candidate [`Past`] records: keeps only sessions in `roots` (not a subfolder or another folder),
+/// with a valid timestamp (`past.at > UNIX_EPOCH`) at or after `since`, not held in `not`, and picks the newest.
+pub(crate) fn choose_live(
+    candidates: impl IntoIterator<Item = Past>,
+    roots: &[PathBuf],
+    since: SystemTime,
+    not: &[String],
+) -> Option<Past> {
+    candidates
         .into_iter()
         // In this folder and not in one inside it: that is another place, where another agent may have been.
         .filter(|past| roots.contains(&past.cwd) || past.cwd.canonicalize().is_ok_and(|real| roots.contains(&real)))
-        .filter(|past| past.at >= since && !not.contains(&past.id))
-        .max_by_key(|past| past.at)
+        .filter(|past| past.at > UNIX_EPOCH && past.at >= since && !not.contains(&past.id))
+        .max_by(|a, b| a.at.cmp(&b.at).then_with(|| b.id.cmp(&a.id)))
 }
 
 /// The folder as the agents say it: as the system tells it (never through a link), and as the shell may have said it.
@@ -43,6 +78,16 @@ fn listed(product: Product, homes: &Homes, roots: &[PathBuf], reach: Reach) -> V
     store.sessions(roots, store.home_in(homes), SystemTime::now(), true, reach)
 }
 
+/// The sessions of `product` in `roots`, routing through `VendorSpec::asked_sessions` when the vendor keeps its sessions
+/// where only it can read them (discovered via `session/list` in `dir`), or through `VendorSpec::sessions` when the vendor
+/// keeps local session files under `homes`.
+fn listed_of(product: Product, homes: Option<&Homes>, dir: &Path, roots: &[PathBuf], reach: Reach) -> Vec<Past> {
+    if let Some(store) = product.spec().asked_sessions {
+        return store.sessions(roots, dir, reach);
+    }
+    homes.map(|homes| listed(product, homes, roots, reach)).unwrap_or_default()
+}
+
 /// Whether the session `id` of `product`, which was in `cwd`, has something in it: it is one that its agent keeps, and something
 /// was asked in it (a session that was begun and not used is no more than a header). It is for a window that was told by an
 /// agent that it went back to a session and has nothing of it to show. The one session is looked up by its id, where its file is
@@ -59,10 +104,12 @@ pub fn has_content_here(product: Product, who: &str, cwd: &Path, id: &str) -> bo
 
 /// The same with the places to look given: the homes of the agents whose files are read, and the folder of what agents said they
 /// had. Cursor Agent and OpenCode keep their sessions where only they can read them, so there is no file of theirs to look into:
-/// for them it is what they said when they were asked (`asked::has_content`). The agents whose files are read are looked into as
-/// they were, and what an agent said of one of them is not what is believed.
+/// for them it is what they said when they were asked (`VendorAskedStore::has_content`). The agents whose files are read are looked
+/// into as they were, and what an agent said of one of them is not what is believed.
 pub fn has_content_of(product: Product, who: &str, homes: Option<&Homes>, dir: &Path, cwd: &Path, id: &str) -> bool {
-    if product.keeps_files() {
+    if let Some(store) = product.spec().asked_sessions {
+        store.has_content(dir, who, cwd, id)
+    } else if product.keeps_files() {
         homes.is_some_and(|homes| has_content(product, homes, cwd, id))
     } else {
         crate::asked::has_content(dir, who, cwd, id)
@@ -71,7 +118,7 @@ pub fn has_content_of(product: Product, who: &str, homes: Option<&Homes>, dir: &
 
 /// The same, among the agents of this computer.
 pub fn live_here(product: Product, cwd: &Path, since: SystemTime, not: &[String]) -> Option<Past> {
-    live_in(product, &Homes::here()?, cwd, since, not)
+    live_of(product, Homes::here().as_ref(), &crate::config::data_dir(), cwd, since, not)
 }
 
 /// What the other form of an agent goes back to when a pane is switched to it.
@@ -432,6 +479,210 @@ mod tests {
         let same = Homes { pi: homes.omp.clone(), ..homes.clone() };
         assert_eq!(live_in(Product::Pi, &same, &root, since, &[]), None);
         assert_eq!(live_in(Product::Omp, &same, &root, since, &[]).map(|past| past.id).as_deref(), Some("mine"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn choose_live_table_covers_empty_older_newer_multiple_held_subfolder_and_timeless_entries() {
+        let now = UNIX_EPOCH + Duration::from_secs(10_000);
+        let since = now - Duration::from_secs(300);
+        let root = PathBuf::from("/work/proj");
+        let roots = vec![root.clone()];
+        let mk = |id: &str, cwd: &str, at: SystemTime| Past {
+            product: Product::Cursor,
+            id: id.to_string(),
+            title: id.to_string(),
+            cwd: PathBuf::from(cwd),
+            at,
+            file: None,
+            archived: false,
+            named: false,
+        };
+        let older = now - Duration::from_secs(600);
+        let newer_1 = now - Duration::from_secs(120);
+        let newer_2 = now - Duration::from_secs(20);
+
+        let cases = vec![
+            ("none", Vec::new(), Vec::new(), None),
+            ("one older", vec![mk("old", "/work/proj", older)], Vec::new(), None),
+            ("one newer", vec![mk("new-1", "/work/proj", newer_1)], Vec::new(), Some("new-1")),
+            (
+                "two newer picks newest",
+                vec![mk("new-1", "/work/proj", newer_1), mk("new-2", "/work/proj", newer_2)],
+                Vec::new(),
+                Some("new-2"),
+            ),
+            (
+                "newest held picks next newest",
+                vec![mk("new-1", "/work/proj", newer_1), mk("new-2", "/work/proj", newer_2)],
+                vec!["new-2".to_string()],
+                Some("new-1"),
+            ),
+            (
+                "only newer held",
+                vec![mk("new-1", "/work/proj", newer_1)],
+                vec!["new-1".to_string()],
+                None,
+            ),
+            (
+                "other folder and subfolder ignored",
+                vec![
+                    mk("other", "/work/other", newer_2),
+                    mk("sub", "/work/proj/sub", newer_2),
+                ],
+                Vec::new(),
+                None,
+            ),
+            (
+                "entry with no time is never chosen",
+                vec![mk("timeless", "/work/proj", UNIX_EPOCH)],
+                Vec::new(),
+                None,
+            ),
+        ];
+
+        for (label, candidates, held, expected) in cases {
+            let got = choose_live(candidates, &roots, since, &held);
+            assert_eq!(got.as_ref().map(|p| p.id.as_str()), expected, "{label}");
+        }
+    }
+
+    #[test]
+    fn cursor_and_opencode_vendor_asked_stores_return_live_session_in_cwd_since_began() {
+        let dir = folder("asked-stores");
+        let (now, root, data) = (SystemTime::now(), dir.join("proj"), dir.join("data"));
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        let cwd = root.to_str().unwrap();
+        let sub = root.join("sub");
+        let sub_cwd = sub.to_str().unwrap();
+        let now_secs = now.duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let since = now - Duration::from_secs(300);
+
+        for (product, prefix) in [(Product::Cursor, "cur"), (Product::OpenCode, "oc")] {
+            assert!(product.spec().asked_sessions.is_some(), "{product:?} must provide asked_sessions");
+            let said = |id: &str, folder: &str, at: Option<u64>| crate::asked::Said {
+                agent: String::new(),
+                id: format!("{prefix}-{id}"),
+                cwd: folder.to_string(),
+                title: Some(format!("Title {id}")),
+                at,
+            };
+            crate::asked::save(
+                &data,
+                &crate::asked::Cache {
+                    agent: product.name().to_string(),
+                    root: cwd.to_string(),
+                    machine: None,
+                    when: now_secs,
+                    sessions: vec![
+                        said("old", cwd, Some(now_secs - 600)),
+                        said("first", cwd, Some(now_secs - 120)),
+                        said("second", cwd, Some(now_secs - 20)),
+                        said("sub", sub_cwd, Some(now_secs - 5)),
+                        said("other", "/elsewhere/other", Some(now_secs - 5)),
+                        said("bare", cwd, None),
+                    ],
+                },
+            )
+            .unwrap();
+
+            // Picks newest in `root` written since `since`.
+            let found = live_of(product, None, &data, &root, since, &[]).expect("live session");
+            assert_eq!(found.id, format!("{prefix}-second"), "{product:?}");
+            assert_eq!(found.cwd, root, "{product:?}");
+
+            // When the newest is held by another pane, picks the next newest in `root`.
+            let held = [format!("{prefix}-second")];
+            let found = live_of(product, None, &data, &root, since, &held).expect("fallback live session");
+            assert_eq!(found.id, format!("{prefix}-first"), "{product:?}");
+
+            // When all newer sessions in `root` are held, returns None (ignores `sub`, `other`, `old`, and `bare`).
+            let held_both = [format!("{prefix}-second"), format!("{prefix}-first")];
+            assert_eq!(live_of(product, None, &data, &root, since, &held_both), None, "{product:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn back_table_covers_all_six_products_for_known_found_and_new() {
+        let dir = folder("back-all-six");
+        let (now, root, data) = (SystemTime::now(), dir.join("proj"), dir.join("data"));
+        std::fs::create_dir_all(&root).unwrap();
+        let (homes, cwd) = (homes_in(&dir), root.to_str().unwrap());
+        let now_secs = now.duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let since = now - Duration::from_secs(300);
+
+        // Seed all 6 products: 4 file-backed (`Claude`, `Codex`, `Omp`, `Pi`) and 2 `asked`-backed (`Cursor`, `OpenCode`).
+        claude_file(&homes, &root, "claude-live", cwd, "claude prompt", 20, now);
+        let rollout = [
+            format!(r#"{{"type":"session_meta","payload":{{"id":"codex-live","cwd":"{cwd}"}}}}"#),
+            r#"{"type":"event_msg","payload":{"type":"user_message","message":"codex prompt"}}"#.to_string(),
+        ];
+        write(
+            &homes.codex.join("sessions/2026/10/12/rollout-2026-10-12T10-00-00-codex-live.jsonl"),
+            &rollout,
+            20,
+            now,
+        );
+        omp_file(&homes, &root, "omp-live", cwd, "omp prompt", 20, now);
+        let pi_lines = [
+            format!(r#"{{"type":"session","version":3,"id":"pi-live","timestamp":"2026-09-20T10:00:00Z","cwd":"{cwd}"}}"#),
+            r#"{"type":"message","id":"m1","message":{"role":"user","content":[{"type":"text","text":"pi prompt"}]}}"#.to_string(),
+        ];
+        write(
+            &homes.pi.join("sessions").join(omp_folder(&root)).join("2026-10-12T10-00-00-000Z_pi-live.jsonl"),
+            &pi_lines,
+            20,
+            now,
+        );
+        for (product, id) in [(Product::Cursor, "cursor-live"), (Product::OpenCode, "opencode-live")] {
+            crate::asked::save(
+                &data,
+                &crate::asked::Cache {
+                    agent: product.name().to_string(),
+                    root: cwd.to_string(),
+                    machine: None,
+                    when: now_secs,
+                    sessions: vec![crate::asked::Said {
+                        agent: String::new(),
+                        id: id.to_string(),
+                        cwd: cwd.to_string(),
+                        title: Some("Asked prompt".to_string()),
+                        at: Some(now_secs - 20),
+                    }],
+                },
+            )
+            .unwrap();
+        }
+
+        let products = [
+            (Product::Claude, "claude-live"),
+            (Product::Codex, "codex-live"),
+            (Product::Omp, "omp-live"),
+            (Product::Pi, "pi-live"),
+            (Product::Cursor, "cursor-live"),
+            (Product::OpenCode, "opencode-live"),
+        ];
+
+        let empty_dir = dir.join("empty-data");
+        let empty_homes = homes_in(&dir.join("empty-homes"));
+        for (product, expected_id) in products {
+            // 1. Known: returns Back::Known without needing the store.
+            let known = back_to(Some("already-known"), || {
+                live_of(product, Some(&homes), &data, &root, since, &[])
+            });
+            assert_eq!(known, Back::Known("already-known".to_string()), "{product:?} known");
+
+            // 2. Found: returns Back::Found(expected_id) when the store has a newer session in `root`.
+            let found = back_to(None, || live_of(product, Some(&homes), &data, &root, since, &[]));
+            assert_eq!(found, Back::Found(expected_id.to_string()), "{product:?} found");
+
+            // 3. New: returns Back::New when the store has no newer session in `root`.
+            let new = back_to(None, || {
+                live_of(product, Some(&empty_homes), &empty_dir, &root, since, &[])
+            });
+            assert_eq!(new, Back::New, "{product:?} new");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

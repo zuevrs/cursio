@@ -1,10 +1,11 @@
 //! Vendor specification for OpenCode.
 
-use super::{McpConfigShape, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::{McpConfigShape, VendorAcpQuirks, VendorAskedStore, VendorHooks, VendorId, VendorSpec};
 use crate::acp::plan;
 use crate::hooks::{Verdict, warp};
 use crate::install::Hooked;
 use crate::plugins::{self, Which};
+use crate::sessions::{Past, Product, Reach};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -18,6 +19,8 @@ fn some(words: Option<&str>) -> Option<&str> {
 
 pub struct OpenCodeHooks;
 pub static HOOKS: OpenCodeHooks = OpenCodeHooks;
+pub struct OpenCodeSessions;
+pub static SESSIONS: OpenCodeSessions = OpenCodeSessions;
 
 pub struct OpenCodeQuirks;
 pub static QUIRKS: OpenCodeQuirks = OpenCodeQuirks;
@@ -59,6 +62,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     hooks: Some(&HOOKS),
     sessions: None,
     acp_quirks: &QUIRKS,
+    asked_sessions: Some(&SESSIONS),
 };
 
 impl VendorAcpQuirks for OpenCodeQuirks {
@@ -106,6 +110,16 @@ pub(crate) fn subagent_from_task(update: &Value, raw: Option<&Value>) -> Option<
         detached: false,
         glance: None,
     }])
+}
+
+impl VendorAskedStore for OpenCodeSessions {
+    fn sessions(&self, roots: &[PathBuf], dir: &Path, reach: Reach<'_>) -> Vec<Past> {
+        crate::asked::sessions_in(Product::OpenCode, dir, roots, reach)
+    }
+
+    fn has_content(&self, dir: &Path, who: &str, cwd: &Path, id: &str) -> bool {
+        crate::asked::has_content(dir, who, cwd, id)
+    }
 }
 
 impl VendorHooks for OpenCodeHooks {

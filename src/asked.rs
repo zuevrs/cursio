@@ -29,6 +29,8 @@ pub const EVERY: Duration = Duration::from_secs(600);
 /// (it may have to be fetched first).
 pub const WITHIN_AUTO: Duration = Duration::from_secs(30);
 pub const WITHIN_CLICK: Duration = Duration::from_secs(120);
+/// How long an agent has to answer `session/list` while a pane is switching from Terminal to Thread.
+pub const WITHIN_SWITCH: Duration = Duration::from_secs(3);
 /// How many agents are asked at the same time.
 pub const AT_ONCE: usize = 3;
 /// The most that is read of what an agent printed.
@@ -242,6 +244,18 @@ pub fn askers(candidates: &[Agent], found: &HashSet<String>) -> Vec<Asker> {
     askers
 }
 
+/// Builds an [`Asker`] for a single chat command `chat` (`"$CURSIO_BIN" acp --name "…" -- <argv>`) named `name`.
+pub fn asker_of(name: &str, chat: &str) -> Option<Asker> {
+    let argv = agents::acp_command_of(chat).and_then(words_of)?;
+    let program = agents::needs_of(chat)?;
+    Some(Asker {
+        name: name.to_string(),
+        chat: chat.to_string(),
+        argv,
+        on_click: fetches(program),
+    })
+}
+
 // ---- what is kept -----------------------------------------------------------------------------------
 
 /// What an agent and a project are called in a file name: the letters and digits of the agent, and a hash of both (and of
@@ -299,6 +313,60 @@ pub fn has_content(dir: &Path, agent: &str, cwd: &Path, id: &str) -> bool {
         .flatten()
         .flat_map(|folder| folder.ancestors().take(MOST_UP))
         .any(|root| load(dir, None, agent, root).is_some_and(|cache| cache.sessions.iter().any(|said| said.id == id && said.titled().is_some())))
+}
+
+/// Whether what is kept for `agent` in `cwd` (or a folder above it) is missing or was answered in an earlier second than
+/// `program_began`, so that a Terminal -> Thread switch should ask the agent again before deciding whether a session was
+/// started in that pane.
+pub fn older_than_pane(dir: &Path, agent: &str, cwd: &Path, program_began: SystemTime) -> bool {
+    let began_secs = program_began.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let real = cwd.canonicalize().ok();
+    let newest = [Some(cwd), real.as_deref()]
+        .into_iter()
+        .flatten()
+        .flat_map(|folder| folder.ancestors().take(MOST_UP))
+        .filter_map(|root| load(dir, None, agent, root).map(|cache| cache.when))
+        .max();
+    newest.is_none_or(|when| when < began_secs)
+}
+
+/// The sessions of `product` that were kept in `dir` for `roots` (or a project folder above them), filtered by `reach`.
+/// Entries with no timestamp (`at: None`) are skipped so they are never mistaken for live candidates.
+pub fn sessions_in(
+    product: Product,
+    dir: &Path,
+    roots: &[PathBuf],
+    reach: crate::sessions::Reach<'_>,
+) -> Vec<crate::sessions::Past> {
+    let agent = product.spec().display_name;
+    let mut seen: Vec<crate::sessions::Past> = Vec::new();
+    for root in roots.iter().flat_map(|folder| folder.ancestors().take(MOST_UP)) {
+        let Some(cache) = load(dir, None, agent, root) else { continue };
+        for said in cache.sessions {
+            let Some(at) = said.when() else { continue };
+            if reach.only.is_some_and(|only| said.id != only) || !reach.takes(at) {
+                continue;
+            }
+            let said_cwd = Path::new(&said.cwd);
+            if !crate::sessions::within(roots, said_cwd)
+                && !said_cwd.canonicalize().is_ok_and(|real| crate::sessions::within(roots, &real))
+            {
+                continue;
+            }
+            let past = said.past(product);
+            if let Some(existing) = seen.iter_mut().find(|existing| existing.id == past.id) {
+                if past.at > existing.at {
+                    *existing = past;
+                }
+            } else {
+                seen.push(past);
+                if seen.len() >= reach.files {
+                    return seen;
+                }
+            }
+        }
+    }
+    seen
 }
 
 /// Keeps an answer: the file is written whole and put in its place, so that one that is read meanwhile is never half.
@@ -449,6 +517,19 @@ fn keep(dir: &Path, machine: Option<&str>, root: &Path, asker: &Asker, said: Res
 /// `dir`. What went wrong is the error, and what was kept stays as it was.
 pub fn refresh(dir: &Path, command: Command, root: &Path, asker: &Asker, within: Duration) -> Result<Cache, String> {
     let mut said = ask_with(command, within);
+    if asker.name == DSH
+        && let Ok(said) = &mut said
+    {
+        dsh_times(&dsh_sessions(), said);
+    }
+    keep(dir, None, root, asker, said)
+}
+
+/// Asks `asker.argv` directly in `root` via [`acp::list_within`] (without spawning an intermediate `cursio` process) and
+/// keeps what it says in `dir`.
+pub fn refresh_direct(dir: &Path, root: &Path, asker: &Asker, within: Duration) -> Result<Cache, String> {
+    let mut said = acp::list_within(&asker.argv, root, within)
+        .map(|listed| listed.into_iter().map(said_of).collect::<Vec<_>>());
     if asker.name == DSH
         && let Ok(said) = &mut said
     {

@@ -31,7 +31,7 @@ mod codex_fixture;
 mod live;
 // The window's side of going back to a session: a build with no window has no use for them.
 #[cfg(feature = "gui")]
-pub use live::{Back, back_to, has_content_here, live_here};
+pub use live::{Back, back_to, has_content_here, live_here, live_of};
 // The sessions of every folder, for the window's list of "All folders".
 #[cfg(feature = "gui")]
 mod everywhere;

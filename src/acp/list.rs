@@ -378,6 +378,45 @@ pub(super) fn run(options: Options) -> i32 {
     0
 }
 
+/// Runs `command` in `cwd` directly (without spawning an intermediate `cursio acp --list` binary) and returns the sessions it
+/// reports over ACP `session/list` within `within`.
+pub fn list_within(command: &[String], cwd: &Path, within: Duration) -> Result<Vec<Listed>, String> {
+    if command.is_empty() {
+        return Err("missing agent command".to_string());
+    }
+    let mut command = command.to_vec();
+    if !command[0].contains('/')
+        && let Some(path) = crate::agents::find(&command[0], &crate::agents::search_dirs())
+    {
+        command[0] = path.to_string_lossy().into_owned();
+    }
+    let (tx, rx) = mpsc::channel::<Ev>();
+    let backlog = std::sync::Arc::new(Backlog::new(MOST_QUEUED));
+    let deadline = Instant::now() + within;
+    let agent = loop {
+        match start_agent(&command, cwd, &tx, &backlog) {
+            Ok(agent) => break agent,
+            Err(error)
+                if matches!(
+                    error.raw_os_error(),
+                    Some(libc::ETXTBSY | libc::EMFILE | libc::ENFILE | libc::EAGAIN | libc::ENOMEM | libc::EINTR)
+                ) && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => return Err(format!("cannot run {}: {error}", command[0])),
+        }
+    };
+    let rest = deadline.saturating_duration_since(Instant::now());
+    let (sessions, why) = gather(cwd, agent, &rx, &backlog, rest);
+    if sessions.is_empty()
+        && let Some(why) = why
+    {
+        return Err(why);
+    }
+    Ok(sessions)
+}
+
 /// Asks the agent that runs for the sessions of the folder, until it has said which it has, it has ended, or `within` is over,
 /// and ends it. What is said to it is written from a thread of its own (`Agent::to`): an agent that sends thousands of
 /// requests and never reads what it is answered with fills its pipe, and a write that waited for room would hold up the

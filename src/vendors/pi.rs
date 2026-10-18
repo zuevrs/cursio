@@ -59,6 +59,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     hooks: Some(&HOOKS),
     sessions: Some(&SESSIONS),
     acp_quirks: &QUIRKS,
+    asked_sessions: None,
 };
 
 impl VendorSessionStore for PiSessions {
