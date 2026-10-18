@@ -16,6 +16,9 @@ mod sheet;
 /// The branches that the sheet offers to make a task from: the rest are a word away on the command line.
 const MOST_BASES: usize = 12;
 
+/// What is said when a task was cancelled after its worktree was made: the worktree is there, and that is all that changed.
+const CANCELLED: &str = "Task cancelled. Its worktree is still there";
+
 /// How wide the sheet and the question are. The busy row (agent, "A new worktree | This folder", "Making the worktree", Cancel) is about 580
 /// points of words and must stay on the one line the form has before it starts, or the card grows by a row at the press of Start.
 const TASK_WIDTH: f32 = 640.0;
@@ -78,6 +81,68 @@ pub(super) struct NewTask {
     problem: Option<String>,
     work: Option<Task<()>>,
     _typing: Vec<Subscription>,
+    /// The project the form was opened in, which is what its words are kept by when it is put away (`Drafts`). It does not change when
+    /// another project is picked in the list.
+    key: PathBuf,
+    /// The branch that a form put away had chosen, to be chosen again once git has said which there are.
+    want_base: Option<String>,
+}
+
+/// What a form of a new task had in it when it was put away without making the task: what was typed, and what was chosen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Draft {
+    prompt: String,
+    name: String,
+    /// The agent by its name, and the project by its folder: the lists they were picked from may be in another order the next time.
+    agent: Option<String>,
+    repo: Option<PathBuf>,
+    base: Option<String>,
+    copy: bool,
+    copy_chosen: bool,
+    details: bool,
+}
+
+/// How many projects a window keeps a form for: the one that was put away last of each, and the newest first.
+const DRAFTS_KEPT: usize = 8;
+
+/// The forms of new tasks that were put away without making the task, one for each project. They are in memory and nowhere else: a
+/// window that is closed has none, and no file holds what was typed in them. A form that is opened takes its own back, so that one that
+/// is started (and so makes a task) leaves nothing behind to come up again.
+#[derive(Default)]
+pub(super) struct Drafts(Vec<(PathBuf, Draft)>);
+
+impl Drafts {
+    /// A form was put away: what it had is kept for the project, in the place of what was kept before. A form with nothing typed in it
+    /// has nothing worth keeping, and that is what a person who cleared it and put it away meant.
+    fn keep(&mut self, project: PathBuf, draft: Draft) {
+        self.0.retain(|(kept, _)| *kept != project);
+        if draft.prompt.trim().is_empty() && draft.name.trim().is_empty() {
+            return;
+        }
+        self.0.insert(0, (project, draft));
+        self.0.truncate(DRAFTS_KEPT);
+    }
+
+    /// A form is opened in the project: what was kept for it comes back, once.
+    fn take(&mut self, project: &Path) -> Option<Draft> {
+        let at = self.0.iter().position(|(kept, _)| kept == project)?;
+        Some(self.0.remove(at).1)
+    }
+}
+
+/// What a form has in it, as it would be kept.
+fn draft_of(form: &NewTask, cx: &gpui_kit::App) -> Draft {
+    Draft {
+        prompt: form.prompt.read(cx).value().to_string(),
+        name: form.name.read(cx).text().to_string(),
+        agent: form.agent.and_then(|ix| form.agents.get(ix)).map(|agent| agent.name.clone()),
+        repo: form.repo.and_then(|ix| form.repos.get(ix)).cloned(),
+        // A form that is put away before git has said which branches there are still has the one it was to choose.
+        base: form.bases.get(form.base).cloned().or_else(|| form.want_base.clone()),
+        copy: form.copy,
+        copy_chosen: form.copy_chosen,
+        details: form.details,
+    }
 }
 
 /// The question that comes before a task is taken away.
@@ -242,11 +307,20 @@ impl Workspace {
         }
     }
 
+    /// A form of a new task that goes without a task being made (put away, or ended by a Cancel) keeps what it had for the next one of
+    /// its project: what was typed in it is not thrown away by an Esc or a click beside it.
+    fn keep_draft(&mut self, cx: &gpui_kit::App) {
+        if let Some(Dialog::New(form)) = &self.task {
+            self.projects.drafts.keep(form.key.clone(), draft_of(form, cx));
+        }
+    }
+
     /// Puts the form away (not while a task is being made).
     pub(super) fn close_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.task_busy() || self.task.is_none() {
             return;
         }
+        self.keep_draft(cx);
         self.task = None;
         probe::forget_named("task-");
         self.focus_current(window, cx);
@@ -277,8 +351,15 @@ impl Workspace {
     // ---- a new task ---------------------------------------------------------
 
     /// Opens the sheet: what the agent is to do, with the keyboard in it, and one row of what else is chosen. The project is
-    /// looked at away from the window, and the sheet is there while that is done.
+    /// looked at away from the window, and the sheet is there while that is done. When a sheet of this project was put away without
+    /// making the task, what it had comes back.
     pub(super) fn open_new_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_new_task_as(true, window, cx);
+    }
+
+    /// The sheet, with what a sheet of this project had when it was put away if `restore` (a sheet that is opened for words that were
+    /// handed over starts clean, and leaves what was kept as it was).
+    fn open_new_task_as(&mut self, restore: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.machine.is_some() {
             cx.emit(WorkspaceEvent::Tell("A task is made on this Mac, from a tab of this Mac: this tab is on another computer.".to_string()));
             return;
@@ -287,6 +368,9 @@ impl Workspace {
             cx.emit(WorkspaceEvent::Tell("There is no folder to make a task from.".to_string()));
             return;
         };
+        // A sheet that is open is put away first: asking again for a new task must not throw away what was typed (it comes back in
+        // the sheet that takes its place, when that is for the same project).
+        self.keep_draft(cx);
         let theme = self.theme;
         let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 9).placeholder("What should the agent do?"));
         let name = cx.new(|cx| Field::new("Named from the prompt", theme, 13.0, window, cx));
@@ -340,6 +424,14 @@ impl Workspace {
         } else {
             (from, None)
         };
+        // What a sheet had when it was put away is kept by the project it was opened in: the repository of the tab, or the folder when
+        // it is in none. The project it had picked in the list is picked again when it is still there.
+        let key = current_repo.clone().unwrap_or_else(|| look_from.clone());
+        let draft = if restore { self.projects.drafts.take(&key) } else { None };
+        let (look_from, repo) = match draft.as_ref().and_then(|draft| draft.repo.as_ref()).and_then(|picked| repos.iter().position(|known| known == picked)) {
+            Some(ix) if repo != Some(ix) => (repos[ix].clone(), Some(ix)),
+            _ => (look_from, repo),
+        };
         let folder = look_from.clone();
         let work = cx.spawn(async move |this, cx| {
             let project = cx.background_executor().spawn(async move { worktree::look(&look_from) }).await;
@@ -367,8 +459,28 @@ impl Workspace {
             problem: None,
             work: Some(work),
             _typing: typing,
+            key,
+            want_base: draft.as_ref().and_then(|draft| draft.base.clone()),
         })));
+        if let Some(draft) = draft {
+            self.task_restore(&draft, window, cx);
+        }
         cx.notify();
+    }
+
+    /// The sheet has what a sheet of its project had when it was put away: the words, the agent, "A new worktree" or "This folder",
+    /// and Details open when the name is typed there. The branch is chosen once git has said which there are (`task_looked`).
+    fn task_restore(&mut self, draft: &Draft, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Dialog::New(form)) = &mut self.task else { return };
+        form.agent = draft.agent.as_ref().and_then(|name| form.agents.iter().position(|agent| agent.name == *name)).or(form.agent);
+        form.copy_chosen = draft.copy_chosen;
+        if draft.copy_chosen {
+            form.copy = draft.copy;
+        }
+        form.details = draft.details || !draft.name.trim().is_empty();
+        let (prompt, name) = (form.prompt.clone(), form.name.clone());
+        prompt.update(cx, |prompt, cx| prompt.set_value(draft.prompt.as_str(), window, cx));
+        name.update(cx, |name, cx| name.preset(&draft.name, window, cx));
     }
 
     /// The sheet of a new task, with these words already as what the agent is to do (the quick-entry bar): the person reads them there and
@@ -377,7 +489,7 @@ impl Workspace {
         if self.machine.is_some() {
             return Err("A task is made on this Mac, from a tab of this Mac: this tab is on another computer".to_string());
         }
-        self.open_new_task(window, cx);
+        self.open_new_task_as(false, window, cx);
         match &self.task {
             Some(Dialog::New(form)) => {
                 let prompt = form.prompt.clone();
@@ -415,6 +527,8 @@ impl Workspace {
         form.project = None;
         form.bases.clear();
         form.base = 0;
+        // The branch that a form put away had chosen was a branch of the project it had then.
+        form.want_base = None;
         form.problem = None;
         probe::forget_named("task-base-");
         form.work = Some(cx.spawn(async move |this, cx| {
@@ -439,7 +553,8 @@ impl Workspace {
             }
             bases.truncate(MOST_BASES);
             form.bases = bases;
-            form.base = 0;
+            // The branch that a form put away had chosen is chosen again when it is still one of them.
+            form.base = form.want_base.take().and_then(|wanted| form.bases.iter().position(|base| *base == wanted)).unwrap_or(0);
         }
         // A folder that is no repository has nothing to make a copy of: the agent starts in the folder. A person's own choice stays.
         if project.is_err() && !form.copy_chosen {
@@ -660,6 +775,7 @@ impl Workspace {
     /// stay (the person asked to be out of it): the reason is said in a note.
     fn task_failed(&mut self, problem: String, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(&self.task, Some(Dialog::New(form)) if form.stop.asked()) {
+            self.keep_draft(cx);
             self.task = None;
             probe::forget_named("task-");
             self.focus_current(window, cx);
@@ -677,16 +793,14 @@ impl Workspace {
     }
 
     /// The person cancelled and git had made the worktree, or the setup was ended: no tab is opened and no agent started. What
-    /// is made is kept (nothing of a person's is taken away by a Cancel), and the note says where it is and how it goes.
+    /// is made is kept (nothing of a person's is taken away by a Cancel), and the line at the foot of the window says so, with the
+    /// button that takes it away under the guard of Archive Task: Archive Task asks from a tab in the worktree, and a Cancel
+    /// opened none. The line stays until the person answers it. The banner says the same words, which the window takes for the
+    /// line it has (a Tell of other words would replace it).
     fn task_stopped(&mut self, made: &worktree::Made, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_current(window, cx);
-        let began = matches!(made.setup, worktree::Setup::Stopped { .. });
-        let home = crate::procinfo::home();
-        cx.emit(WorkspaceEvent::Tell(format!(
-            "{} The worktree is kept at {}; Archive Task removes it.",
-            if began { "Setup stopped." } else { "Stopped before the setup." },
-            worktree::shown(&made.path, home.as_deref())
-        )));
+        self.notice_asking(CANCELLED, notice::Action::RemoveWorktree(made.path.clone()), window, cx);
+        cx.emit(WorkspaceEvent::Tell(CANCELLED.to_string()));
         cx.notify();
     }
 
@@ -694,6 +808,9 @@ impl Workspace {
     fn task_made(&mut self, plan: &worktree::Plan, made: worktree::Made, agent: Option<Agent>, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
         // A Cancel that came before the tab was opened is the last word, also when the setup had just ended.
         let stopped = matches!(&self.task, Some(Dialog::New(form)) if form.stop.asked());
+        if stopped {
+            self.keep_draft(cx);
+        }
         self.task = None;
         probe::forget_named("task-");
         if stopped {
@@ -755,6 +872,8 @@ impl Workspace {
             cx.emit(WorkspaceEvent::Tell("This tab is not in a task that Cursio made.".to_string()));
             return;
         };
+        // The question takes the place of a sheet that is open: what was typed in the sheet is kept for the next one.
+        self.keep_draft(cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let root = here.root.clone();
@@ -842,6 +961,29 @@ impl Workspace {
             ask.problem = Some(sentence(&problem));
         }
         cx.notify();
+    }
+
+    // ---- the worktree that a cancelled task leaves --------------------------
+
+    /// Remove worktree, on the line that says a cancelled task left one: the removal that Archive Task makes, with the same guard (the
+    /// backend looks first, and what would be lost is not taken away), made away from the window. The line says that it is being done,
+    /// and then what came of it.
+    pub(super) fn remove_kept_worktree(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.notice("Removing the worktree\u{2026}", false, cx);
+        cx.spawn(async move |this, cx| {
+            let done = cx.background_executor().spawn(async move { worktree::archive(&path, &path, Mode::Remove) }).await;
+            let _ = this.update(cx, |this, cx| this.kept_worktree_removed(done, cx));
+        })
+        .detach();
+    }
+
+    /// The removal is over: the worktree is gone, or it stays and the line says why.
+    fn kept_worktree_removed(&mut self, done: Result<worktree::Archived, String>, cx: &mut Context<Self>) {
+        match done {
+            Ok(done) if done.removed => self.notice("Worktree removed", false, cx),
+            Ok(done) => self.notice(kept_words(&done.state, done.kept.as_deref()), true, cx),
+            Err(problem) => self.notice(format!("The worktree was not removed: {problem}"), true, cx),
+        }
     }
 
     /// The panes that have their shell in the folder that is gone are closed, and a tab goes when none of its panes is
@@ -1032,6 +1174,33 @@ fn closing_in(tabs: &[(u64, bool, Vec<PaneId>)], inside: &HashSet<PaneId>) -> Cl
     closing
 }
 
+/// What stays of a worktree that was not taken away, and why, in one line: the files that are not committed are named (the first few,
+/// the rest counted), and the commits that only the worktree has are counted. When neither is the reason (a worktree that is locked),
+/// what the backend said is said as it was.
+fn kept_words(state: &worktree::State, why: Option<&str>) -> String {
+    let mut reasons: Vec<String> = Vec::new();
+    if state.changed > 0 {
+        let shown: Vec<&str> = state.files.iter().take(3).map(String::as_str).collect();
+        let more = state.changed.saturating_sub(shown.len());
+        let names = match (shown.as_slice(), more) {
+            ([], _) => format!("{} files", state.changed),
+            ([one], 0) => (*one).to_string(),
+            ([first, last], 0) => format!("{first} and {last}"),
+            ([first, second, last], 0) => format!("{first}, {second} and {last}"),
+            (shown, more) => format!("{} and {more} more", shown.join(", ")),
+        };
+        reasons.push(format!("{names} {} not committed", if state.changed == 1 { "is" } else { "are" }));
+    }
+    if state.alone > 0 {
+        let commits = if state.alone == 1 { "1 commit".to_string() } else { format!("{} commits", state.alone) };
+        reasons.push(format!("it has {commits} that no other branch has"));
+    }
+    if reasons.is_empty() {
+        reasons.push(why.unwrap_or("it was not taken away").to_string());
+    }
+    format!("Worktree kept: {}", reasons.join(", and "))
+}
+
 /// How a line of a dialog is to be read.
 #[derive(Clone, Copy)]
 enum Line {
@@ -1110,6 +1279,107 @@ mod tests {
         assert_eq!(sentence("a task needs a name"), "A task needs a name.");
         assert_eq!(sentence("é"), "É.");
         assert_eq!(sentence(""), "");
+    }
+
+    /// How a worktree stands that has this much in it: the files not committed (named as the backend names them) and the commits that
+    /// no other branch has.
+    fn left(changed: usize, files: &[&str], alone: usize) -> worktree::State {
+        worktree::State { changed, files: files.iter().map(|name| name.to_string()).collect(), alone, ..Default::default() }
+    }
+
+    /// A form with these words in it, and nothing else chosen.
+    fn draft(prompt: &str, name: &str) -> Draft {
+        Draft {
+            prompt: prompt.to_string(),
+            name: name.to_string(),
+            agent: None,
+            repo: None,
+            base: None,
+            copy: true,
+            copy_chosen: false,
+            details: false,
+        }
+    }
+
+    #[test]
+    fn a_form_that_was_put_away_comes_back_once_in_the_project_it_was_opened_in_and_not_in_another() {
+        let mut drafts = Drafts::default();
+        let (alpha, beta) = (PathBuf::from("/p/alpha"), PathBuf::from("/p/beta"));
+        let typed = Draft { agent: Some("Codex".to_string()), base: Some("dev".to_string()), details: true, ..draft("Implement the retry state machine", "retry") };
+        drafts.keep(alpha.clone(), typed.clone());
+        assert_eq!(drafts.take(&beta), None, "another project has none of it");
+        assert_eq!(drafts.take(&alpha), Some(typed), "the words and what was chosen come back as they were");
+        assert_eq!(drafts.take(&alpha), None, "it was taken: a form that is opened and started leaves nothing behind to come up again");
+    }
+
+    #[test]
+    fn each_project_keeps_its_own_form_and_the_last_one_put_away_is_the_one_kept() {
+        let mut drafts = Drafts::default();
+        let (alpha, beta) = (PathBuf::from("/p/alpha"), PathBuf::from("/p/beta"));
+        drafts.keep(alpha.clone(), draft("first words", ""));
+        drafts.keep(beta.clone(), draft("words for beta", "beta-name"));
+        drafts.keep(alpha.clone(), draft("second words", ""));
+        assert_eq!(drafts.take(&alpha).map(|kept| kept.prompt), Some("second words".to_string()));
+        assert_eq!(drafts.take(&beta).map(|kept| (kept.prompt, kept.name)), Some(("words for beta".to_string(), "beta-name".to_string())));
+    }
+
+    #[test]
+    fn a_form_with_nothing_typed_keeps_nothing_and_clears_what_was_kept() {
+        let mut drafts = Drafts::default();
+        let alpha = PathBuf::from("/p/alpha");
+        drafts.keep(alpha.clone(), draft("   \n ", " "));
+        assert_eq!(drafts.take(&alpha), None, "blanks are nothing typed");
+        // A person who cleared the words and put the form away meant to have none: what was kept before is not brought back.
+        drafts.keep(alpha.clone(), draft("words", ""));
+        drafts.keep(alpha.clone(), draft("", ""));
+        assert_eq!(drafts.take(&alpha), None);
+        // A name alone is something typed.
+        drafts.keep(alpha.clone(), draft("", "only-a-name"));
+        assert_eq!(drafts.take(&alpha).map(|kept| kept.name), Some("only-a-name".to_string()));
+    }
+
+    #[test]
+    fn a_window_keeps_the_forms_of_the_last_few_projects_and_lets_the_oldest_go() {
+        let mut drafts = Drafts::default();
+        let project = |n: usize| PathBuf::from(format!("/p/{n}"));
+        for n in 0..DRAFTS_KEPT + 3 {
+            drafts.keep(project(n), draft(&format!("words {n}"), ""));
+        }
+        assert_eq!(drafts.0.len(), DRAFTS_KEPT);
+        assert_eq!(drafts.take(&project(0)), None, "the oldest went");
+        assert_eq!(drafts.take(&project(2)), None);
+        assert_eq!(drafts.take(&project(3)).map(|kept| kept.prompt), Some("words 3".to_string()));
+        assert_eq!(drafts.take(&project(DRAFTS_KEPT + 2)).map(|kept| kept.prompt), Some(format!("words {}", DRAFTS_KEPT + 2)));
+    }
+
+    #[test]
+    fn a_worktree_that_stays_says_what_is_in_the_way_by_name_in_one_line() {
+        assert_eq!(kept_words(&left(1, &["notes.txt"], 0), None), "Worktree kept: notes.txt is not committed");
+        assert_eq!(kept_words(&left(2, &["a.txt", "b.txt"], 0), None), "Worktree kept: a.txt and b.txt are not committed");
+        assert_eq!(kept_words(&left(3, &["a", "b", "c"], 0), None), "Worktree kept: a, b and c are not committed");
+        // More than three: the first three are named and the rest counted, whatever the backend kept by name.
+        let many: Vec<String> = (0..8).map(|n| format!("f{n}.rs")).collect();
+        let names: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert_eq!(kept_words(&left(4, &names[..4], 0), None), "Worktree kept: f0.rs, f1.rs, f2.rs and 1 more are not committed");
+        assert_eq!(kept_words(&left(11, &names, 0), None), "Worktree kept: f0.rs, f1.rs, f2.rs and 8 more are not committed");
+        // A folder that is all new is one name, as git says it.
+        assert_eq!(kept_words(&left(1, &["scratch/"], 0), None), "Worktree kept: scratch/ is not committed");
+        // Commits that only the worktree has, with or without files.
+        assert_eq!(kept_words(&left(0, &[], 1), None), "Worktree kept: it has 1 commit that no other branch has");
+        assert_eq!(kept_words(&left(0, &[], 3), None), "Worktree kept: it has 3 commits that no other branch has");
+        assert_eq!(
+            kept_words(&left(1, &["notes.txt"], 2), None),
+            "Worktree kept: notes.txt is not committed, and it has 2 commits that no other branch has"
+        );
+    }
+
+    #[test]
+    fn what_the_backend_said_is_said_when_no_file_or_commit_is_the_reason() {
+        let locked = "it is locked: unlock it with git first";
+        assert_eq!(kept_words(&left(0, &[], 0), Some(locked)), format!("Worktree kept: {locked}"));
+        assert_eq!(kept_words(&left(0, &[], 0), None), "Worktree kept: it was not taken away");
+        // With a file in the way, that is the reason, and not what git added to it.
+        assert_eq!(kept_words(&left(1, &["a"], 0), Some(locked)), "Worktree kept: a is not committed");
     }
 
     #[test]

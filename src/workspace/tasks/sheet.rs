@@ -500,7 +500,7 @@ mod tests {
     use super::*;
 
     fn state(changed: usize, alone: usize, ahead: usize, merged: bool) -> worktree::State {
-        worktree::State { branch: Some("cursio/fix".to_string()), base: "main".to_string(), changed, ahead, alone, merged }
+        worktree::State { branch: Some("cursio/fix".to_string()), base: "main".to_string(), changed, ahead, alone, merged, ..Default::default() }
     }
 
     #[test]
