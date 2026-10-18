@@ -62,6 +62,23 @@ const TEXT_ROOM: f32 = 14.0;
 /// What was drawn of one pill: the pane that it goes to (none where that pane is not in this window) and where its middle lay along the track.
 type Drawn = (Option<PaneId>, f32);
 
+/// What `State` remembers about a lane's latest pill so a state turn blends from its previous state.
+struct TurnSlot {
+    key: data::Key,
+    current: Pill,
+    from: Pill,
+    at: Instant,
+}
+
+/// What `State` remembers about a lane's chip ("Needs you" / "Idle") so it fades in and out.
+struct ChipSlot {
+    key: data::Key,
+    current: Option<Pill>,
+    shown: Option<Pill>,
+    going_out: bool,
+    at: Instant,
+}
+
 /// What the Timeline remembers of its last frame.
 #[derive(Default)]
 pub(super) struct State {
@@ -73,9 +90,9 @@ pub(super) struct State {
     /// How many minutes the last frame's track held.
     window: Cell<u32>,
     /// For each lane (`key`), the last state of its latest pill and the `(from, at)` of any state turn on it.
-    turns: RefCell<Vec<(data::Key, Pill, Pill, Instant)>>,
+    turns: RefCell<Vec<TurnSlot>>,
     /// For each lane (`key`), `(current_chip, shown_chip, going_out, changed_at)` for the lane chip ("Needs you" / "Idle").
-    chips: RefCell<Vec<(data::Key, Option<Pill>, Option<Pill>, bool, Instant)>>,
+    chips: RefCell<Vec<ChipSlot>>,
     /// For each lane (`key`), the arrival instant of each run on it (so a new pill and its link fade in together).
     arrivals: RefCell<Vec<(data::Key, Vec<Instant>)>>,
 }
@@ -101,10 +118,11 @@ impl State {
                 let is_last = run_idx + 1 == lane.runs.len();
                 let since_default = run.state_since.unwrap_or(raw_now);
                 let model_from = if run.state == Pill::Running
-                    && !run.whole
-                    && run_idx > 0
-                    && lane.runs[run_idx - 1].state == Pill::Needs
-                    && lane.runs[run_idx - 1].ended == run.began
+                    && ((!run.whole
+                        && run_idx > 0
+                        && lane.runs[run_idx - 1].state == Pill::Needs
+                        && lane.runs[run_idx - 1].ended == run.began)
+                        || run.state_since == Some(raw_now))
                 {
                     Pill::Needs
                 } else {
@@ -114,17 +132,17 @@ impl State {
                     lane_turns.push((model_from, since_default));
                     continue;
                 }
-                if let Some(entry) = stored.iter_mut().find(|(key, _, _, _)| *key == lane.key) {
-                    if entry.1 != run.state {
-                        let from = entry.1;
+                if let Some(entry) = stored.iter_mut().find(|slot| slot.key == lane.key) {
+                    if entry.current != run.state {
+                        let from = entry.current;
                         let span = turn_span(from, run.state);
                         let at = run
                             .state_since
                             .filter(|&sc| raw_now.saturating_duration_since(sc) < span)
                             .unwrap_or(raw_now);
-                        *entry = (lane.key.clone(), run.state, from, at);
+                        *entry = TurnSlot { key: lane.key.clone(), current: run.state, from, at };
                     }
-                    lane_turns.push((entry.2, entry.3));
+                    lane_turns.push((entry.from, entry.at));
                 } else {
                     let span = turn_span(model_from, run.state);
                     let (from, at) = if model_from != run.state
@@ -134,13 +152,13 @@ impl State {
                     } else {
                         (run.state, since_default)
                     };
-                    stored.push((lane.key.clone(), run.state, from, at));
+                    stored.push(TurnSlot { key: lane.key.clone(), current: run.state, from, at });
                     lane_turns.push((from, at));
                 }
             }
             out.push(lane_turns);
         }
-        stored.retain(|(key, _, _, _)| lanes.iter().any(|lane| lane.key == *key));
+        stored.retain(|slot| lanes.iter().any(|lane| lane.key == slot.key));
         out
     }
 
@@ -151,20 +169,24 @@ impl State {
         let mut out = Vec::with_capacity(lanes.len());
         for lane in lanes {
             let current = lane_chip(lane.state).map(|_| lane.state);
-            if let Some(entry) = stored.iter_mut().find(|(key, _, _, _, _)| *key == lane.key) {
-                if entry.1 != current {
+            if let Some(entry) = stored.iter_mut().find(|slot| slot.key == lane.key) {
+                if entry.current != current {
                     match current {
-                        Some(state) => *entry = (lane.key.clone(), Some(state), Some(state), false, raw_now),
-                        None => *entry = (lane.key.clone(), None, entry.1, true, raw_now),
+                        Some(state) => {
+                            *entry = ChipSlot { key: lane.key.clone(), current: Some(state), shown: Some(state), going_out: false, at: raw_now };
+                        }
+                        None => {
+                            *entry = ChipSlot { key: lane.key.clone(), current: None, shown: entry.current, going_out: true, at: raw_now };
+                        }
                     }
                 }
-                out.push((entry.2, entry.3, entry.4));
+                out.push((entry.shown, entry.going_out, entry.at));
             } else {
-                stored.push((lane.key.clone(), current, current, false, settled));
+                stored.push(ChipSlot { key: lane.key.clone(), current, shown: current, going_out: false, at: settled });
                 out.push((current, false, settled));
             }
         }
-        stored.retain(|(key, _, _, _, _)| lanes.iter().any(|lane| lane.key == *key));
+        stored.retain(|slot| lanes.iter().any(|lane| lane.key == slot.key));
         out
     }
 
@@ -686,6 +708,12 @@ impl Workspace {
             story.window = window;
             if word == "kept" {
                 story.memory_from = now.checked_sub(Duration::from_secs(30 * 60));
+            } else if word == "answer" {
+                static ANSWERED_AT: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+                let at = *ANSWERED_AT.get_or_init(|| raw_now);
+                if let Some(run) = story.lanes.get_mut(0).and_then(|lane| lane.runs.get_mut(1)) {
+                    run.state_since = Some(at);
+                }
             }
             return (story, true);
         }
@@ -830,7 +858,16 @@ impl Workspace {
         let hand_offs = div().absolute().top_0().left_0().size_full().children(
             links
                 .flat_map(|(path, alpha)| dashes(&path).into_iter().map(move |dash| (dash, alpha)))
-                .map(|((x, y, w, h), alpha)| div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).bg(dash_colour).opacity(alpha)),
+                .map(|((x, y, w, h), alpha)| {
+                    div()
+                        .absolute()
+                        .left(px(x))
+                        .top(px(y))
+                        .w(px(w))
+                        .h(px(h))
+                        .bg(dash_colour)
+                        .when(alpha < 1.0, |dash| dash.opacity(alpha))
+                }),
         );
         let lanes = div()
             .relative()
@@ -999,7 +1036,7 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(ink)
-                .opacity(chip_alpha)
+                .when(chip_alpha < 1.0, |chip| chip.opacity(chip_alpha))
                 .child(word)
         });
         div()
@@ -1042,7 +1079,6 @@ impl Workspace {
         let theme = self.theme;
         let run: &Run = &lane.runs[place.run];
         let raised = design::fill(&theme, Tone::Raised);
-        let tone = crate::rail_ui::tone(look_of(Pill::Running), &theme);
         let (from, since_at) = frame
             .turns
             .get(i)
@@ -1051,8 +1087,10 @@ impl Workspace {
             .unwrap_or((run.state, frame.raw_now));
         let blend = turn_of(from, run.state, frame.raw_now.saturating_duration_since(since_at), frame.moves, &theme);
         let (fill, ink) = (blend.fill, blend.ink);
-        // A pill of a pane that is not here is dim, and goes nowhere.
+        // A pill of a pane that is not here is dim, and goes nowhere; a running pill's still dot and live edge stand in its ink (`theme.text`
+        // when settled, whether motion is on or off).
         let ink = if there { ink } else { theme.text_faint };
+        let tone = ink;
         let verbs = self.timeline_verbs(i, lane, place.run, run, frame.story);
         let width = place.x1 - place.x0;
         let shown = parts_of(width, place.text_fits, run.state == Pill::Running, verbs.len());
@@ -1135,7 +1173,9 @@ impl Workspace {
             .copied()
             .unwrap_or(frame.raw_now);
         let pill_alpha = pill_in(frame.raw_now.saturating_duration_since(arrived_at), frame.moves);
-        pill = pill.opacity(pill_alpha).children(masks.iter().filter(|mask| !mask.4).map(|&mask| mask_of(mask)));
+        pill = pill
+            .when(pill_alpha < 1.0, |pill| pill.opacity(pill_alpha))
+            .children(masks.iter().filter(|mask| mask.4).map(|&mask| mask_of(mask)));
         probe::named(pill, move || format!("timeline-pill-{}-{}", lane_at + 1, run_at + 1)).into_any_element()
     }
 
