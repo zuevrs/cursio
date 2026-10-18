@@ -594,7 +594,10 @@ mod window_tests {
         }
     }
 
-    fn stage(cx: &mut TestAppContext, tabs: &[(u64, &str)]) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Stage>, Rc<Cell<u32>>, Rc<RefCell<Vec<bool>>>) {
+    /// What `stage` gives back: the window, its stage, how often Go was pressed, and what the pointer said while it was over the note.
+    type Staged = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Stage>, Rc<Cell<u32>>, Rc<RefCell<Vec<bool>>>);
+
+    fn stage(cx: &mut TestAppContext, tabs: &[(u64, &str)]) -> Staged {
         let (went, over) = (Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
         let (heard_went, heard_over) = (went.clone(), over.clone());
         let tabs: Vec<(u64, String)> = tabs.iter().map(|(tab, name)| (*tab, name.to_string())).collect();
