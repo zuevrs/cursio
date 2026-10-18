@@ -101,6 +101,8 @@ impl Workspace {
                             rail::Look::Waiting => asked::subagent_question_of(pane).or(said),
                             _ => said,
                         };
+                        // A pane's own words are read by the person, but a key in them is taken out here as it is in the lines of the feed.
+                        let said = said.map(|said| crate::report::redact(&said));
                         family::Kin { pane, name, look: agent.look, said }
                     }
                     None => family::Kin { pane, name: self.name_of(pane, &shown.terminal.read(cx).heading()), look: rail::Look::Idle, said: None },
