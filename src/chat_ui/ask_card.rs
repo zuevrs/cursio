@@ -29,10 +29,10 @@ const LETTERS: usize = 26;
 /// The most lines of a question that are read before `more`.
 const QUESTION_LINES: usize = 3;
 /// How many lines of a command or a change the sunken block shows before `show all`.
-const CODE_LINES: usize = 6;
+pub(super) const CODE_LINES: usize = 6;
 
 /// How tall a row of the card is.
-const ROW_HEIGHT: f32 = controls::ROW;
+pub(super) const ROW_HEIGHT: f32 = controls::ROW;
 /// One line of what a row says: the label of a choice, and a line of the words that are written in the last row. A row is this and the
 /// padding above and below it.
 pub(super) const LINE_HEIGHT: f32 = ROW_HEIGHT - 10.0;
