@@ -673,7 +673,8 @@ impl Terminal {
     /// The conversation is not thrown away with it. It stays where it is, read-only, with what it said, and `ended` says how it ended (a
     /// band in the place of the field, see `chat_states`). `shell_exit` is the exit code that the shell gave the command, when it said one:
     /// the engine's word for the agent's own code is the better one, and the shell's is what is left where the engine said nothing
-    /// (it was killed, or it was never there). Whether a conversation is kept.
+    /// (it was killed, or it was never there). It answers whether a conversation is kept: false where the pane never had one and was not
+    /// started with a command for one.
     fn thread_ended(&mut self, shell_exit: Option<i32>, cx: &mut Context<Self>) -> bool {
         let heard = self.heard_chat;
         let command = self.chat_command.clone();
@@ -684,10 +685,11 @@ impl Terminal {
             let Some(command) = command.as_deref().filter(|_| !heard) else {
                 return false;
             };
-            let mut log = ChatLog::default();
-            log.who = crate::chat_states::who_of_command(command).unwrap_or_default();
-            log.cwd = self.cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
-            self.chat = Some(log);
+            self.chat = Some(ChatLog {
+                who: crate::chat_states::who_of_command(command).unwrap_or_default(),
+                cwd: self.cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default(),
+                ..ChatLog::default()
+            });
         }
         let Some(log) = self.chat.as_mut() else {
             return false;
