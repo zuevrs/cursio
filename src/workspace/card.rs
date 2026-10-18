@@ -829,6 +829,10 @@ const USAGE_GAP: f32 = 1.0;
 /// How far the block of the usage is from the sides and the foot of the panel: as far as the list of sessions above it is from the sides,
 /// so that the rows and the block have one edge.
 const USAGE_INSET: f32 = 6.0;
+/// How far in from the left and from the right of the column the sessions' rows stand when they are a section of it (the tabs' rows are
+/// inset by 8 and have 8 of their own: the pictures of the two stand over each other), and the foot of the usage under them.
+const SIDE_ROWS_LEFT: f32 = 10.0;
+const SIDE_ROWS_RIGHT: f32 = 3.0;
 
 /// How tall the bar of a day is: the day that used the most reaches the top of the room the chart has for bars (so that it never
 /// rises into the head above the chart), and a day that used nothing is still a stub, so that it is a day in the row.
@@ -1913,7 +1917,10 @@ impl Workspace {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.files.card.scroll_sessions)
-            .px(px(6.0))
+            // In the column of the tabs the rows begin where the tabs' own do (their pictures stand over each other), and end
+            // where the times of the tabs would.
+            .pl(px(if in_sidebar { SIDE_ROWS_LEFT } else { 6.0 }))
+            .pr(px(if in_sidebar { SIDE_ROWS_RIGHT } else { 6.0 }))
             .pb(px(8.0))
             .flex()
             .flex_col();
@@ -1937,7 +1944,7 @@ impl Workspace {
         let head = self.sessions_head(&items, in_sidebar, window, cx);
         let list = widgets::scrolling(list, &self.files.card.scroll_sessions);
         let mut column = div().flex_1().min_h_0().flex().flex_col().child(head).child(list);
-        if let Some(foot) = self.usage_foot(rect, cx) {
+        if let Some(foot) = self.usage_foot(rect, in_sidebar, cx) {
             column = column.child(foot);
         }
         column.into_any_element()
@@ -1957,8 +1964,39 @@ impl Workspace {
     /// with a ground of its own, a well one step under the panel, inset like the list above it and ending 6 above the panel's foot,
     /// whether the fold is open or shut: the rows of sessions end over it and none touches it, and the chart is inside it with room
     /// round. What it says begins where the words over the groups of the list begin (14 in from the panel).
-    fn usage_foot(&self, rect: Rect, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        Self::usage_block(self.theme, self.limits_foot(), self.spend_foot(rect.h, cx))
+    fn usage_foot(&self, rect: Rect, in_sidebar: bool, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let (limits, spend) = (self.limits_foot(), self.spend_foot(rect.h, cx));
+        if in_sidebar {
+            return Self::usage_flat(limits, spend);
+        }
+        Self::usage_block(self.theme, limits, spend)
+    }
+
+    /// The same two parts in the section under the tabs: the column has one ground, so the block has none of its own and no corners,
+    /// and the words of the foot begin where the words over the groups of the list above it begin and end where its times end
+    /// (the plus of New Tab is under it, in the foot of the column). It keeps the probe name of the block.
+    fn usage_flat(limits: Option<gpui_kit::AnyElement>, spend: Option<gpui_kit::AnyElement>) -> Option<gpui_kit::AnyElement> {
+        if limits.is_none() && spend.is_none() {
+            return None;
+        }
+        Some(
+            probe::named(
+                div()
+                    .flex_none()
+                    .ml(px(SIDE_ROWS_LEFT))
+                    .mr(px(SIDE_ROWS_RIGHT))
+                    .mt(px(design::XS))
+                    .mb(px(design::SM))
+                    .px(px(design::XS))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .children(limits)
+                    .children(spend),
+                || "card-usage-block".to_string(),
+            )
+            .into_any_element(),
+        )
     }
 
     /// The block itself, of the two parts that there are (`usage_foot`); a function of its own so that a test can lay it out.
