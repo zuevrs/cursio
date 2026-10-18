@@ -49,6 +49,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     prompt_folders: &[],
     hooks: Some(&HOOKS),
     sessions: None,
+    acp_quirks: &super::NO_QUIRKS,
 };
 
 impl VendorHooks for GrokHooks {

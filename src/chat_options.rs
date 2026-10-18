@@ -8,10 +8,8 @@ use crate::chat;
 /// Maximum character count on a footer setting chip before truncation with an ellipsis.
 pub const CHIP_WORDS: usize = 22;
 
-/// Plain-language replacement for omp's internal `"Standard ACP headless mode"` description
-/// on the `"default"` mode (`@oh-my-pi/pi-coding-agent/src/modes/acp/acp-agent.ts:1830,1846-1868`,
-/// where `"default"` disables read-only plan mode and leaves normal editing and tool execution on).
-pub const OMP_DEFAULT_MODE_NOTE: &str = "Full tool access to edit files and run commands";
+#[allow(unused_imports)]
+pub use crate::vendors::omp::OMP_DEFAULT_MODE_NOTE;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Footer {
@@ -341,8 +339,10 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
                     current: choice.value == effort.current,
                 })
                 .collect();
-            let levels_note = (who.eq_ignore_ascii_case("omp") && levels.len() == 2)
-                .then(|| "This model is marked non-reasoning in omp's catalogue".to_string());
+            let levels_note = crate::vendors::by_key(&who.to_ascii_lowercase())
+                .map(crate::vendors::VendorId::spec)
+                .and_then(|v| v.acp_quirks.effort_levels_note(levels.len()))
+                .map(str::to_string);
             let title = if effort.name.trim().is_empty() {
                 "Thinking".to_string()
             } else {
@@ -414,7 +414,9 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             .choices
             .iter()
             .map(|choice| {
-                let note = if choice.note == "Standard ACP headless mode" { OMP_DEFAULT_MODE_NOTE.to_string() } else { choice.note.clone() };
+                let note = crate::vendors::default_mode_note(&choice.note)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| choice.note.clone());
                 chat::Choose { note, ..choice.clone() }
             })
             .collect();
@@ -457,17 +459,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
 /// option (`pi-acp 0.0.25` `dist/index.js:2735-2791` puts thinking levels in `modes` while also
 /// advertising `thought_level` in `configOptions`).
 pub fn modes_repeat_thinking(modes: &[chat::Choose], thinking: Option<&chat::Setting>) -> bool {
-    let Some(thinking) = thinking else {
-        return false;
-    };
-    !modes.is_empty()
-        && !thinking.choices.is_empty()
-        && modes.iter().all(|mode| {
-            thinking
-                .choices
-                .iter()
-                .any(|choice| choice.value.eq_ignore_ascii_case(&mode.value))
-        })
+    crate::vendors::modes_repeat_thinking(modes, thinking)
 }
 
 #[cfg(test)]

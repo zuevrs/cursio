@@ -353,86 +353,9 @@ impl From<Picked> for Given {
     }
 }
 
-/// One of the questions that Cursor's agent asks: what it asks, and the
-/// answers that it gives to choose from (their ids, and their words).
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct Query {
-    pub(super) id: String,
-    pub(super) prompt: String,
-    pub(super) options: Vec<(String, String)>,
-    pub(super) multi: bool,
-    pub(super) title: Option<String>,
-}
-
-/// What the person gave to one question of a set: the rows they chose, in the order they gave them, and the words of their own that went
-/// with them.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub(super) struct Kept {
-    pub(super) chosen: Vec<usize>,
-    pub(super) text: Option<String>,
-}
-
-impl Query {
-    /// What came of rows and words that were given to this question: the rows it has, each once, and the words trimmed. Nothing when
-    /// there is neither, which is no answer.
-    pub(super) fn given(&self, chosen: &[usize], text: Option<&str>) -> Option<Kept> {
-        let mut rows: Vec<usize> = Vec::new();
-        for &row in chosen {
-            if row < self.options.len() && !rows.contains(&row) {
-                rows.push(row);
-            }
-        }
-        let text = text.map(str::trim).filter(|words| !words.is_empty()).map(str::to_string);
-        (!rows.is_empty() || text.is_some()).then_some(Kept { chosen: rows, text })
-    }
-
-    /// What the agent is told of it: the ids of the rows, and the words of the person's own as `freeformText`.
-    pub(super) fn answer(&self, kept: &Kept) -> Value {
-        let ids: Vec<&String> = kept.chosen.iter().map(|&row| &self.options[row].0).collect();
-        let mut entry = json!({"questionId": self.id, "selectedOptionIds": ids});
-        if let Some(words) = &kept.text {
-            entry["freeformText"] = json!(words);
-        }
-        entry
-    }
-
-    /// What is said of it, to the window and on the screen: the words of the rows, then the words of the person's own.
-    pub(super) fn said(&self, kept: &Kept) -> String {
-        let mut parts: Vec<&str> = kept.chosen.iter().map(|&row| self.options[row].1.as_str()).collect();
-        parts.extend(kept.text.as_deref());
-        parts.join(", ")
-    }
-}
-
-/// The questions that a `cursor/ask_question` asks. One that has nothing to
-/// choose from is no question.
-pub(super) fn queries_of(params: &Value) -> Vec<Query> {
-    let Some(list) = params.get("questions").and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    let title = text(params, "title").map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
-    list.iter()
-        .filter_map(|question| {
-            let options: Vec<(String, String)> = question
-                .get("options")?
-                .as_array()?
-                .iter()
-                .filter_map(|option| {
-                    let id = text(option, "id")?;
-                    Some((id.to_string(), text(option, "label").unwrap_or(id).to_string()))
-                })
-                .collect();
-            let multi = question.get("allowMultiple").and_then(Value::as_bool).unwrap_or(false);
-            (!options.is_empty()).then(|| Query {
-                id: text(question, "id").unwrap_or_default().to_string(),
-                prompt: text(question, "prompt").unwrap_or("?").to_string(),
-                options,
-                multi,
-                title: title.clone(),
-            })
-        })
-        .collect()
-}
+pub(super) use crate::vendors::cursor::{Kept, Query};
+#[cfg(test)]
+pub(super) use crate::vendors::cursor::queries_of;
 
 /// A value that a setting may have, as the agent says it: by which of its fields.
 fn choose_of(value: &Value, id: &str, name: &str) -> Option<chat::Choose> {
@@ -519,29 +442,6 @@ fn standing_in(call: &str, title: &str) -> Ask {
         offers: Vec::new(),
         pictures: Vec::new(),
     }
-}
-
-/// The steps that Cursor's todos are: what is cancelled is done with.
-fn steps_of(params: &Value) -> Vec<Step> {
-    params
-        .get("todos")
-        .and_then(Value::as_array)
-        .map(|todos| {
-            todos
-                .iter()
-                .take(MOST_STEPS)
-                .filter_map(|todo| {
-                    let what = cut(text(todo, "content")?, MOST_STEP);
-                    Some(match text(todo, "status") {
-                        Some("completed") => Step { what, status: StepStatus::Done },
-                        Some("cancelled") => Step { what: format!("{what} (cancelled)"), status: StepStatus::Done },
-                        Some("in_progress") => Step { what, status: StepStatus::Doing },
-                        _ => Step { what, status: StepStatus::Pending },
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 pub(super) struct Look {

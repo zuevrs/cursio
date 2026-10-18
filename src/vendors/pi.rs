@@ -1,6 +1,6 @@
 //! Vendor specification for pi.
 
-use super::{McpCliSetup, McpConfigShape, SessionFold, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
+use super::{McpCliSetup, McpConfigShape, SessionFold, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
 use crate::hooks::{Verdict, warp};
 use crate::install::Hooked;
 use crate::plugins::{self, Which};
@@ -14,6 +14,9 @@ pub static HOOKS: PiHooks = PiHooks;
 
 pub struct PiSessions;
 pub static SESSIONS: PiSessions = PiSessions;
+
+pub struct PiQuirks;
+pub static QUIRKS: PiQuirks = PiQuirks;
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Pi,
@@ -55,6 +58,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     prompt_folders: &[("prompts", false)],
     hooks: Some(&HOOKS),
     sessions: Some(&SESSIONS),
+    acp_quirks: &QUIRKS,
 };
 
 impl VendorSessionStore for PiSessions {
@@ -122,5 +126,92 @@ impl VendorHooks for PiHooks {
             }
             _ => plugins::command(verb, Which::Pi, dry),
         }
+    }
+}
+
+impl VendorAcpQuirks for PiQuirks {
+    fn permission_ask_shape(
+        &self,
+        call: &str,
+        offer_names: &[String],
+        allow_once_count: usize,
+    ) -> Option<(Vec<String>, crate::chat::Shape)> {
+        if call.starts_with("pi-ui-") && allow_once_count > 1 {
+            let shape = crate::chat::Shape { head: Some("Extension UI".to_string()), ..crate::chat::Shape::default() };
+            Some((offer_names.to_vec(), shape))
+        } else {
+            None
+        }
+    }
+
+    fn pre_turn_notify(&self, update: &Value) -> Option<Option<(String, bool)>> {
+        let level = update.pointer("/_meta/piAcp/notify")?;
+        let note_text = update
+            .get("content")
+            .and_then(|c| c.get("text"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let Some(note_text) = note_text else {
+            return Some(None);
+        };
+        let bad = matches!(level.as_str(), Some("error" | "fatal" | "warning" | "warn"));
+        Some(Some((note_text.to_string(), bad)))
+    }
+
+    fn should_retry_without_mcp_servers(&self, err_message: &str, err_data: Option<&Value>) -> bool {
+        let data = err_data.map(Value::to_string).unwrap_or_default();
+        let said = format!("{err_message} {data}").to_lowercase();
+        ["mcpservers", "mcp_servers", "mcp servers"].iter().any(|words| said.contains(words))
+    }
+
+    fn modes_repeat_thinking(&self, modes: &[crate::chat::Choose], thinking: Option<&crate::chat::Setting>) -> bool {
+        let Some(thinking) = thinking else {
+            return false;
+        };
+        !modes.is_empty()
+            && !thinking.choices.is_empty()
+            && modes.iter().all(|mode| {
+                thinking
+                    .choices
+                    .iter()
+                    .any(|choice| choice.value.eq_ignore_ascii_case(&mode.value))
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::{Choose, Setting};
+    use serde_json::json;
+
+    #[test]
+    fn pi_ui_permission_asks_and_pre_turn_notify_and_modes_repeat_thinking() {
+        let offer_names = vec!["Alpha".to_string(), "Beta".to_string(), "Cancel".to_string()];
+        let (labels, shape) = QUIRKS.permission_ask_shape("pi-ui-select-1", &offer_names, 2).unwrap();
+        assert_eq!(labels, vec!["Alpha".to_string(), "Beta".to_string(), "Cancel".to_string()]);
+        assert_eq!(shape.head.as_deref(), Some("Extension UI"));
+        assert!(QUIRKS.permission_ask_shape("tool-1", &offer_names, 2).is_none());
+
+        let warn_chunk = json!({
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "Extension warning"},
+            "_meta": {"piAcp": {"notify": "warn"}}
+        });
+        assert_eq!(QUIRKS.pre_turn_notify(&warn_chunk), Some(Some(("Extension warning".into(), true))));
+
+        assert!(QUIRKS.should_retry_without_mcp_servers("Invalid params: mcpServers is not supported", None));
+
+        let modes = vec![Choose { value: "high".into(), name: "High".into(), note: String::new(), group: String::new() }];
+        let thinking = Setting {
+            id: "thought_level".into(),
+            name: "Thinking".into(),
+            category: "thought_level".into(),
+            current: "high".into(),
+            choices: modes.clone(),
+            note: String::new(),
+        };
+        assert!(QUIRKS.modes_repeat_thinking(&modes, Some(&thinking)));
     }
 }

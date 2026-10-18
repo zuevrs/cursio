@@ -624,9 +624,7 @@ pub fn resolve_session_mcp_servers(
 /// Whether an agent that did not take a request says that it is the list of tool servers it does not take (pi-acp has none,
 /// and says so): the request is then made again without them. Whatever else an agent refuses for is not this.
 pub(super) fn names_servers(failure: &Failure) -> bool {
-    let data = failure.data.as_ref().map(Value::to_string).unwrap_or_default();
-    let said = format!("{} {data}", failure.said()).to_lowercase();
-    ["mcpservers", "mcp_servers", "mcp servers"].iter().any(|words| said.contains(words))
+    crate::vendors::should_retry_without_mcp_servers(&failure.said(), failure.data.as_ref())
 }
 
 #[cfg(test)]

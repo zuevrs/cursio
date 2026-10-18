@@ -1,6 +1,6 @@
 //! Vendor specification for DeepSeek CLI (`dsh`).
 
-use super::{VendorHooks, VendorId, VendorSpec};
+use super::{VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, other_step, text};
 use crate::install::{Hooked, backup_path, change, read_for_status, shown};
 use crate::plugins;
@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 
 pub struct DshHooks;
 pub static HOOKS: DshHooks = DshHooks;
+
+pub struct DshQuirks;
+pub static QUIRKS: DshQuirks = DshQuirks;
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Dsh,
@@ -47,7 +50,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     prompt_folders: &[],
     hooks: Some(&HOOKS),
     sessions: None,
+    acp_quirks: &QUIRKS,
 };
+
+impl VendorAcpQuirks for DshQuirks {
+    fn local_history(&self, session: &str, cwd: &Path) -> Option<Vec<Value>> {
+        crate::acp::dsh_history::load(session, cwd).map(|h| h.updates)
+    }
+}
 
 impl VendorHooks for DshHooks {
     fn parse_hook_stdin(&self, report: &Value) -> Verdict {
@@ -596,6 +606,13 @@ mod tests {
         let nowhere = dir.join("none");
         assert_eq!(dsh_hooked_in(&nowhere).0, Hooked::NotHere);
         assert!(!nowhere.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dsh_quirks_returns_none_when_no_local_history_exists() {
+        let dir = folder("dsh-no-hist");
+        assert!(QUIRKS.local_history("nonexistent-session-id", &dir).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

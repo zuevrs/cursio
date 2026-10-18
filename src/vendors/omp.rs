@@ -3,9 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use super::{McpConfigShape, SessionFold, VendorId, VendorSessionStore, VendorSpec};
+use super::{McpConfigShape, SessionFold, VendorAcpQuirks, VendorId, VendorSessionStore, VendorSpec};
 use crate::sessions::{
     ByModel, HEAD, Homes, LIVE, Past, Product, Reach, Usage, add_part, asked, count, head_lines, last_words,
     model_named, parts_of, title_of, within,
@@ -13,6 +13,17 @@ use crate::sessions::{
 
 pub struct OmpSessions;
 pub static SESSIONS: OmpSessions = OmpSessions;
+
+pub struct OmpQuirks;
+pub static QUIRKS: OmpQuirks = OmpQuirks;
+
+/// Plain-language replacement for omp's internal `"Standard ACP headless mode"` description
+/// on the `"default"` mode (`@oh-my-pi/pi-coding-agent/src/modes/acp/acp-agent.ts:1830,1846-1868`,
+/// where `"default"` disables read-only plan mode and leaves normal editing and tool execution on).
+pub const OMP_DEFAULT_MODE_NOTE: &str = "Full tool access to edit files and run commands";
+
+/// Explanatory note shown in the effort menu when `omp acp` reports only 2 thinking levels (`Off` and `Auto`).
+pub const OMP_NON_REASONING_NOTE: &str = "This model is marked non-reasoning in omp's catalogue";
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Omp,
@@ -50,6 +61,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     prompt_folders: &[],
     hooks: None,
     sessions: Some(&SESSIONS),
+    acp_quirks: &QUIRKS,
 };
 
 impl VendorSessionStore for OmpSessions {
@@ -322,5 +334,383 @@ pub(crate) fn omp_handoff_line(line: &Value, into: &mut crate::handoff::Builder)
             }
         }
         _ => {}
+    }
+}
+
+// ---- omp ACP quirks (echo/wall-time/exit stripping, sign-in detection, presets, roles, mid-turn steer/follow-up)
+
+use super::VendorSlashOutcome;
+use crate::chat;
+
+const INTERNAL_ERROR: i64 = -32603;
+
+fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key)?.as_str()
+}
+
+fn words_of(block: &Value) -> Option<&str> {
+    match text(block, "type") {
+        Some("content") => block.get("content").and_then(|inner| text(inner, "text")),
+        Some("text") => text(block, "text"),
+        _ => None,
+    }
+}
+
+fn text_block(words: &str) -> Value {
+    json!({"type": "content", "content": {"type": "text", "text": words}})
+}
+
+fn whole(value: &Value) -> Option<i32> {
+    let number = value.as_i64().or_else(|| value.as_f64().filter(|number| number.fract() == 0.0).map(|number| number as i64))?;
+    i32::try_from(number).ok()
+}
+
+fn shared(raw: &Value) -> bool {
+    ["exitCode", "exit_code", "stdout", "stderr", "output_for_prompt"].iter().any(|key| raw.get(key).is_some())
+        || raw.get("signal").is_some_and(|signal| !signal.is_null())
+        || raw.get("timed_out") == Some(&Value::Bool(true))
+}
+
+/// The words with which omp, when nothing is signed in, begins what it says is wrong with a prompt (in `data.details` of an
+/// internal error): no model is chosen, or the provider of the one that is has no key.
+const SIGNED_OUT: [&str; 2] = ["No model selected.\n\nUse /login", "No API key found for "];
+
+/// Whether an agent's refusal of a prompt says that nothing is signed in (omp's way of saying it).
+pub(crate) fn signed_out(code: i64, data: Option<&Value>) -> bool {
+    code == INTERNAL_ERROR
+        && data
+            .and_then(|data| text(data, "details"))
+            .is_some_and(|details| SIGNED_OUT.iter().any(|prefix| details.starts_with(prefix)))
+}
+
+/// What omp wrote behind a command's output: the line of how it exited (where the result says the same code, so that output that
+/// only looks like it is left alone) and the line of how long it took (omp times what it runs in the foreground).
+fn without_notices(printed: &str, exit: Option<i32>, timed: bool) -> String {
+    let mut rest = printed;
+    loop {
+        if let Some(code) = exit
+            && let Some(before) = rest.strip_suffix(&format!("\n\nCommand exited with code {code}"))
+        {
+            rest = before;
+        } else if timed && let Some(before) = before_wall_time(rest) {
+            rest = before;
+        } else {
+            return rest.to_string();
+        }
+    }
+}
+
+/// The text up to a closing `\n\nWall time: 0.4 seconds`, if it has one.
+fn before_wall_time(printed: &str) -> Option<&str> {
+    const MARK: &str = "\n\nWall time: ";
+    let at = printed.rfind(MARK)?;
+    let number = printed[at + MARK.len()..].strip_suffix(" seconds")?;
+    let (whole, fraction) = match number.split_once('.') {
+        Some((whole, fraction)) => (whole, Some(fraction)),
+        None => (number, None),
+    };
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    (digits(whole) && fraction.is_none_or(digits)).then(|| &printed[..at])
+}
+
+/// omp says a command in `content` as an echo of it (`$ ./run`) and then what it printed; the same text is in `rawOutput.content`,
+/// with the code in `rawOutput.details`, where a zero is left out. The echo and the notices are not what it printed.
+pub(crate) fn omp_shell_output(content: &[Value], raw: &Value, input: Option<&Value>, status: &str) -> Option<(Vec<Value>, Option<i32>)> {
+    let echo = content.first().and_then(words_of).filter(|echo| echo.starts_with("$ "))?;
+    let results: Vec<&str> = raw
+        .get("content")?
+        .as_array()?
+        .iter()
+        .filter(|block| text(block, "type") == Some("text"))
+        .filter_map(|block| text(block, "text"))
+        .collect();
+    // A result that begins with "$ " itself has no echo before it, and one in the shared words is as its agent said it.
+    if results.contains(&echo) || shared(raw) {
+        return None;
+    }
+    let detail = |key: &str| raw.get("details").and_then(|details| details.get(key));
+    let exit = detail("exitCode").and_then(whole);
+    let timed = detail("wallTimeMs").and_then(Value::as_f64).is_some_and(|millis| millis >= 0.0);
+    let printed = without_notices(&results.join("\n"), exit, timed);
+    // What else came with it stays; its own text is the one block that has what was printed.
+    let mut kept: Vec<Value> = content[1..]
+        .iter()
+        .filter(|block| words_of(block).is_none_or(|words| !results.contains(&words)))
+        .cloned()
+        .collect();
+    if !printed.trim().is_empty() {
+        kept.push(text_block(&printed));
+    }
+    // A command that ran to its end in the foreground and says no code ended with 0. One that is still at it, was cut short, was
+    // left running or is no process (a service that was started) says nothing of how it ended.
+    let ended = status == "completed"
+        && timed
+        && detail("timedOut") != Some(&Value::Bool(true))
+        && detail("signal").is_none_or(Value::is_null)
+        && detail("async").is_none()
+        && detail("service").is_none()
+        && input.and_then(|input| input.get("async")) != Some(&Value::Bool(true));
+    Some((kept, exit.or(ended.then_some(0))))
+}
+
+pub(crate) fn ensure_omp_role_commands(items: &mut Vec<chat::Command>) {
+    const OMP_ROLE_COMMANDS: &[(&str, &str, &str)] = &[
+        ("modelpreset", "Switch model role preset", "preset"),
+        ("smol", "Set smol (fast/cheap) model role", "model"),
+        ("slow", "Set slow (deep reasoning) model role", "model"),
+        ("role", "Set a model role (default, smol, slow, plan, commit)", "role model"),
+    ];
+    for &(name, about, hint) in OMP_ROLE_COMMANDS {
+        if !items.iter().any(|c| c.name == name) {
+            items.push(chat::Command {
+                name: name.to_string(),
+                about: about.to_string(),
+                hint: Some(hint.to_string()),
+            });
+        }
+    }
+}
+
+pub(crate) fn apply_omp_preset(value: &str) -> VendorSlashOutcome {
+    match crate::acp::omp_rpc::OmpModelConfig::apply_preset(value) {
+        Ok(Some(preset)) => VendorSlashOutcome {
+            set_model: preset.default_model().map(str::to_string),
+            set_preset: Some(preset.name.clone()),
+            force_tell_settings: true,
+            note: preset.note_summary(),
+            bad: false,
+        },
+        Ok(None) => VendorSlashOutcome {
+            set_model: None,
+            set_preset: None,
+            force_tell_settings: false,
+            note: format!("Unknown omp model preset: {value}"),
+            bad: true,
+        },
+        Err(err) => VendorSlashOutcome {
+            set_model: None,
+            set_preset: None,
+            force_tell_settings: false,
+            note: format!("Could not update omp config.yml: {err}"),
+            bad: true,
+        },
+    }
+}
+
+pub(crate) fn apply_omp_role(role: &str, model: &str) -> VendorSlashOutcome {
+    match crate::acp::omp_rpc::OmpModelConfig::set_role(role, model) {
+        Ok(cfg) => VendorSlashOutcome {
+            set_model: (role == "default").then(|| model.to_string()),
+            set_preset: cfg.active_preset(None).map(str::to_string),
+            force_tell_settings: false,
+            note: format!("Model role {role}: {model}"),
+            bad: false,
+        },
+        Err(err) => VendorSlashOutcome {
+            set_model: None,
+            set_preset: None,
+            force_tell_settings: false,
+            note: format!("Could not update omp role {role}: {err}"),
+            bad: true,
+        },
+    }
+}
+
+pub(crate) fn try_omp_role_slash(line: &str) -> Option<VendorSlashOutcome> {
+    let trimmed = line.trim();
+    if !trimmed.starts_with('/') {
+        return None;
+    }
+    let (cmd, rest) = match trimmed.find(char::is_whitespace) {
+        Some(idx) => (&trimmed[..idx], trimmed[idx..].trim()),
+        None => (trimmed, ""),
+    };
+    match cmd {
+        "/modelpreset" => {
+            if rest.is_empty() {
+                let cfg = crate::acp::omp_rpc::OmpModelConfig::load();
+                let note = if cfg.presets.is_empty() {
+                    "No omp modelPresets defined in config.yml.".to_string()
+                } else {
+                    let names: Vec<&str> = cfg.presets.iter().map(|p| p.name.as_str()).collect();
+                    let roles = crate::acp::omp_rpc::format_roles_map(&cfg.roles);
+                    if roles.is_empty() {
+                        format!("Available presets: {}", names.join(", "))
+                    } else {
+                        format!("Available presets: {} (current: {roles})", names.join(", "))
+                    }
+                };
+                Some(VendorSlashOutcome {
+                    set_model: None,
+                    set_preset: None,
+                    force_tell_settings: false,
+                    note,
+                    bad: false,
+                })
+            } else {
+                Some(apply_omp_preset(rest))
+            }
+        }
+        "/smol" | "/slow" => {
+            let role = &cmd[1..];
+            if rest.is_empty() {
+                let cfg = crate::acp::omp_rpc::OmpModelConfig::load();
+                let current = cfg.roles.get(role).map(String::as_str).unwrap_or("unset");
+                Some(VendorSlashOutcome {
+                    set_model: None,
+                    set_preset: None,
+                    force_tell_settings: false,
+                    note: format!("Model role {role}: {current}"),
+                    bad: false,
+                })
+            } else {
+                Some(apply_omp_role(role, rest))
+            }
+        }
+        "/role" => {
+            if rest.is_empty() {
+                let cfg = crate::acp::omp_rpc::OmpModelConfig::load();
+                let roles = crate::acp::omp_rpc::format_roles_map(&cfg.roles);
+                let note = if roles.is_empty() {
+                    "No omp modelRoles configured.".to_string()
+                } else {
+                    format!("Model roles: {roles}")
+                };
+                Some(VendorSlashOutcome {
+                    set_model: None,
+                    set_preset: None,
+                    force_tell_settings: false,
+                    note,
+                    bad: false,
+                })
+            } else {
+                let (role, model) = match rest.find(char::is_whitespace) {
+                    Some(idx) => (&rest[..idx], rest[idx..].trim()),
+                    None => (rest, ""),
+                };
+                if model.is_empty() {
+                    let cfg = crate::acp::omp_rpc::OmpModelConfig::load();
+                    let current = cfg.roles.get(role).map(String::as_str).unwrap_or("unset");
+                    Some(VendorSlashOutcome {
+                        set_model: None,
+                        set_preset: None,
+                        force_tell_settings: false,
+                        note: format!("Model role {role}: {current}"),
+                        bad: false,
+                    })
+                } else {
+                    Some(apply_omp_role(role, model))
+                }
+            }
+        }
+        _ => None,
+    }
+}
+
+impl VendorAcpQuirks for OmpQuirks {
+    fn is_signed_out_error(&self, code: i64, data: Option<&Value>) -> bool {
+        signed_out(code, data)
+    }
+
+    fn normalize_shell_output(
+        &self,
+        content: &[Value],
+        raw: &Value,
+        input: Option<&Value>,
+        status: &str,
+    ) -> Option<(Vec<Value>, Option<i32>)> {
+        omp_shell_output(content, raw, input, status)
+    }
+
+    fn learn_vendor_settings(
+        &self,
+        settings: &mut Vec<chat::Setting>,
+        commands: &mut Vec<chat::Command>,
+    ) -> bool {
+        let omp_cfg = crate::acp::omp_rpc::OmpModelConfig::load();
+        if omp_cfg.presets.len() >= 2 && !settings.iter().any(|s| s.id == "omp_preset") {
+            let session_model = settings
+                .iter()
+                .find(|s| s.id == "model" || s.category == "model")
+                .map(|s| s.current.as_str());
+            let current = omp_cfg
+                .active_preset(session_model)
+                .unwrap_or_else(|| omp_cfg.presets[0].name.as_str())
+                .to_string();
+            let choices = omp_cfg
+                .presets
+                .iter()
+                .map(|p| chat::Choose {
+                    value: p.name.clone(),
+                    name: p.name.clone(),
+                    note: p.summary(),
+                    group: String::new(),
+                })
+                .collect();
+            settings.push(chat::Setting {
+                id: "omp_preset".into(),
+                name: "Preset".into(),
+                category: "model_config".into(),
+                current,
+                choices,
+                note: String::new(),
+            });
+        }
+        if omp_cfg.presets.len() >= 2 || !omp_cfg.roles.is_empty() {
+            let before_len = commands.len();
+            ensure_omp_role_commands(commands);
+            return commands.len() != before_len;
+        }
+        false
+    }
+
+    fn learn_vendor_commands(&self, items: &mut Vec<chat::Command>) {
+        ensure_omp_role_commands(items);
+    }
+
+    fn change_vendor_setting(&self, id: &str, value: &str) -> Option<VendorSlashOutcome> {
+        (id == "omp_preset").then(|| apply_omp_preset(value))
+    }
+
+    fn try_slash_command(&self, line: &str) -> Option<VendorSlashOutcome> {
+        try_omp_role_slash(line)
+    }
+
+    fn promote_queued_notice(&self, omp_rpc: bool, text: &str) -> Option<(&'static str, Value)> {
+        (omp_rpc && !text.trim().is_empty()).then(|| ("omp/promote_queued_message", json!({"message": text})))
+    }
+
+    fn follow_up_notice(&self, omp_rpc: bool, text: &str) -> Option<(&'static str, Value)> {
+        (omp_rpc && !text.trim().is_empty()).then(|| ("omp/follow_up", json!({"message": text})))
+    }
+
+    fn default_mode_note(&self, raw_note: &str) -> Option<&'static str> {
+        (raw_note == "Standard ACP headless mode").then_some(OMP_DEFAULT_MODE_NOTE)
+    }
+
+    fn effort_levels_note(&self, levels_len: usize) -> Option<&'static str> {
+        (levels_len == 2).then_some(OMP_NON_REASONING_NOTE)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn omp_quirks_notes_sign_in_and_shell_output_normalization() {
+        assert_eq!(QUIRKS.default_mode_note("Standard ACP headless mode"), Some(OMP_DEFAULT_MODE_NOTE));
+        assert_eq!(QUIRKS.default_mode_note("Other mode"), None);
+        assert_eq!(QUIRKS.effort_levels_note(2), Some(OMP_NON_REASONING_NOTE));
+        assert_eq!(QUIRKS.effort_levels_note(4), None);
+
+        assert!(QUIRKS.is_signed_out_error(INTERNAL_ERROR, Some(&json!({"details": "No API key found for anthropic."}))));
+        assert!(!QUIRKS.is_signed_out_error(-32600, Some(&json!({"details": "No API key found for anthropic."}))));
+
+        let content = [text_block("$ ./run"), text_block("ok\n\nWall time: 0.2 seconds\n\nCommand exited with code 2")];
+        let raw = json!({"content": [{"type": "text", "text": "ok\n\nWall time: 0.2 seconds\n\nCommand exited with code 2"}], "details": {"exitCode": 2, "wallTimeMs": 200}});
+        let (kept, exit) = QUIRKS.normalize_shell_output(&content, &raw, None, "failed").unwrap();
+        assert_eq!(exit, Some(2));
+        assert_eq!(kept, vec![text_block("ok")]);
     }
 }

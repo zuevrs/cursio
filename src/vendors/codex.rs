@@ -58,6 +58,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     prompt_folders: &[("prompts", false)],
     hooks: Some(&HOOKS),
     sessions: Some(&SESSIONS),
+    acp_quirks: &super::NO_QUIRKS,
 };
 
 impl VendorHooks for CodexHooks {

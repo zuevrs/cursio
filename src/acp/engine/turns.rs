@@ -44,7 +44,8 @@ impl Engine {
             Edit::Submit(prompt) => {
                 // The line stays as it was typed, and what follows is below.
                 self.put(out, "\n");
-                if self.try_omp_role_slash(&prompt, out) {
+                if let Some(outcome) = self.vendor().and_then(|v| v.acp_quirks.try_slash_command(&prompt)) {
+                    self.apply_vendor_slash_outcome(outcome, out);
                     if self.opts.interactive {
                         self.draw_prompt(out);
                     }
@@ -152,7 +153,7 @@ impl Engine {
         };
         let (mark, words, state, said) = match (&result, reason.as_str()) {
             // omp, with nothing signed in, says it in a few lines of its own: what to do about it is the line.
-            (Err(failure), _) if dialect::signed_out(failure) => {
+            (Err(failure), _) if crate::vendors::is_signed_out_error(failure.code, failure.data.as_ref()) => {
                 let who = self.opts.command.first().map(|program| base_name(program)).unwrap_or_default();
                 let line = format!("{who} is not signed in: start {who} in a pane and use /login, or set the provider's key");
                 (self.look.red("\u{2717}"), line.clone(), AgentState::Error, line)
@@ -380,9 +381,9 @@ impl Engine {
     /// False, which it is for every other agent, is the way that every ACP agent has: the turn is cancelled (`session/cancel`)
     /// and the message goes first when it ends.
     fn steer_in_agent(&mut self, place: usize, out: &mut Vec<Out>) -> bool {
-        if !self.opts.omp_rpc || place >= self.queue.len() {
+        let Some(vendor) = self.vendor().filter(|_| self.opts.omp_rpc && place < self.queue.len()) else {
             return false;
-        }
+        };
         // It goes first, as the window has the queue, and then it leaves it, as the agent has it.
         for i in (1..=place).rev() {
             self.queue.swap(i, i - 1);
@@ -390,9 +391,9 @@ impl Engine {
         }
         let Some(saying) = self.queue.pop_front() else { return false };
         self.save_queue();
-        if !saying.text.trim().is_empty() {
+        if let Some((method, params)) = vendor.acp_quirks.promote_queued_notice(self.opts.omp_rpc, &saying.text) {
             self.steered.push(saying.text.clone());
-            out.push(Out::Agent(notice("omp/promote_queued_message", json!({"message": saying.text}))));
+            out.push(Out::Agent(notice(method, params)));
         }
         self.window(out, chat::Event::Started);
         self.window_works(out, self.doing.clone());
@@ -527,7 +528,10 @@ impl Engine {
         if line.trim().is_empty() && files.is_empty() {
             return;
         }
-        if files.is_empty() && self.try_omp_role_slash(&line, out) {
+        if files.is_empty()
+            && let Some(outcome) = self.vendor().and_then(|v| v.acp_quirks.try_slash_command(&line))
+        {
+            self.apply_vendor_slash_outcome(outcome, out);
             return;
         }
         // A window is told of it as it is said: what has to wait is shown waiting.
@@ -537,8 +541,10 @@ impl Engine {
         if !waits {
             self.begin_turn(message, true, false, out);
         } else {
-            if self.opts.omp_rpc && matches!(self.phase, Phase::Turn(_)) && !message.text.trim().is_empty() {
-                out.push(Out::Agent(notice("omp/follow_up", json!({"message": message.text}))));
+            if matches!(self.phase, Phase::Turn(_))
+                && let Some((method, params)) = self.vendor().and_then(|v| v.acp_quirks.follow_up_notice(self.opts.omp_rpc, &message.text))
+            {
+                out.push(Out::Agent(notice(method, params)));
             }
             self.queue.push_back(message);
             self.save_queue();
@@ -684,7 +690,7 @@ const SEND_NOW_WITHIN: Duration = Duration::from_secs(10);
 /// queue and in the order they were asked, and since when the turn is being stopped for them. The place in the queue is what says
 /// which messages they are, so one that the person moves or takes back is simply where it is, and there is no second queue.
 #[derive(Debug, Default)]
-pub(super) struct Hurry {
+pub(crate) struct Hurry {
     first: usize,
     since: Option<Duration>,
     told_late: bool,
