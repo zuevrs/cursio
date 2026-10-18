@@ -55,7 +55,7 @@ pub use self::cli::command;
 pub use self::dialect::subagent_args_of;
 #[cfg(test)]
 pub(crate) use self::engine::learned_settings;
-pub use self::list::{Listed, seconds_of, usable_id};
+pub use self::list::{Listed, list_within, seconds_of, usable_id};
 pub use self::transcript::{Detail, Step, StepStatus};
 
 use self::ask::*;

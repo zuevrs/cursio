@@ -927,6 +927,33 @@ impl Terminal {
         self.began_anew
     }
 
+    /// Holds the pane's initial server spawn until [`Self::finish_switch_lookup`] is called (`workspace/forms`).
+    pub fn hold_for_switch_lookup(&mut self) {
+        self.hold_launch = true;
+    }
+
+    /// Releases a pane held by [`Self::hold_for_switch_lookup`], optionally replacing its initial command with a resume
+    /// command and clearing `began_anew` when a live session was found.
+    pub fn finish_switch_lookup(&mut self, input: Option<String>, session: Option<String>, cx: &mut Context<Self>) {
+        if !self.hold_launch {
+            return;
+        }
+        self.hold_launch = false;
+        if let Some(input) = input {
+            self.chat_command = crate::agents::fresh_chat_command(&input);
+            self.initial_command = Some(input.clone());
+            if let Link::Waiting { input: waiting_input, .. } = &mut self.link {
+                *waiting_input = Some(input);
+            }
+        }
+        if let Some(session) = session {
+            self.began_anew = false;
+            self.resumed_from = Some(session);
+        }
+        self.launch();
+        cx.notify();
+    }
+
     /// When the program that is in front began, as a time of the clock (the pane's own beginning, for a shell): what an
     /// agent that never says which session it is in is looked for by, among the files it wrote since.
     pub fn program_began(&self) -> std::time::SystemTime {

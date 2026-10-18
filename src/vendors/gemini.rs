@@ -50,6 +50,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     hooks: Some(&HOOKS),
     sessions: None,
     acp_quirks: &super::NO_QUIRKS,
+    asked_sessions: None,
 };
 
 impl VendorHooks for GeminiHooks {

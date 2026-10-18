@@ -135,6 +135,8 @@ pub struct VendorSpec {
     pub sessions: Option<&'static dyn VendorSessionStore>,
     /// Single-agent ACP wire quirks, custom JSON-RPC methods, settings synthesis, and option-label overrides.
     pub acp_quirks: &'static dyn VendorAcpQuirks,
+    /// Session listing and content lookup for vendors whose sessions are kept by the agent itself and discovered via ACP `session/list` (`crate::asked`).
+    pub asked_sessions: Option<&'static dyn VendorAskedStore>,
 }
 
 /// What the ACP engine must do for a vendor-specific incoming JSON-RPC request or notification.
@@ -420,6 +422,35 @@ pub(crate) fn default_mode_note(raw_note: &str) -> Option<&'static str> {
 pub(crate) fn modes_repeat_thinking(modes: &[crate::chat::Choose], thinking: Option<&crate::chat::Setting>) -> bool {
     all().iter().any(|&id| id.spec().acp_quirks.modes_repeat_thinking(modes, thinking))
 }
+
+/// How a vendor whose sessions are kept by the agent itself (and discovered via ACP `session/list`, stored by `crate::asked`)
+/// lists its sessions and checks whether a session has content.
+pub trait VendorAskedStore: Send + Sync {
+    /// Lists the sessions this vendor said it had in `roots` from the kept `asked` store in `dir`.
+    fn sessions(
+        &self,
+        roots: &[PathBuf],
+        dir: &Path,
+        reach: crate::sessions::Reach<'_>,
+    ) -> Vec<crate::sessions::Past>;
+
+    /// Whether the session `id` in `cwd` was listed by this vendor with a non-empty title in `dir`.
+    fn has_content(&self, dir: &Path, who: &str, cwd: &Path, id: &str) -> bool;
+}
+
+impl std::fmt::Debug for &'static dyn VendorAskedStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("VendorAskedStore")
+    }
+}
+
+impl PartialEq for &'static dyn VendorAskedStore {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(*self, *other)
+    }
+}
+
+impl Eq for &'static dyn VendorAskedStore {}
 
 /// Stateful per-file line folder for [`crate::sessions::Digest`].
 pub trait SessionFold: Send {
@@ -1199,6 +1230,19 @@ mod tests {
                 assert!(models.is_empty(), "{vendor:?}");
                 assert!(recap.is_none(), "{vendor:?}");
             }
+            assert_eq!(
+                spec.asked_sessions.is_some(),
+                matches!(vendor, VendorId::Cursor | VendorId::OpenCode),
+                "{vendor:?} asked_sessions presence"
+            );
+        }
+        for product in Product::ALL {
+            let spec = product.spec();
+            assert_ne!(
+                spec.sessions.is_some(),
+                spec.asked_sessions.is_some(),
+                "{product:?} must have exactly one of sessions or asked_sessions"
+            );
         }
     }
 
