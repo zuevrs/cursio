@@ -1,6 +1,6 @@
 //! Vendor specification for Gemini CLI.
 
-use super::{VendorId, VendorSpec};
+use super::{McpConfigShape, VendorId, VendorSpec};
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Gemini,
@@ -21,4 +21,19 @@ pub const SPEC: VendorSpec = VendorSpec {
     link_keeps_address: true,
     elicit_other_suffix: None,
     logo: "cursio/logo-gemini.svg",
+    mcp_config_rel: Some("settings.json"),
+    mcp_config_alt_rels: &[],
+    mcp_config_in_home_root: false,
+    mcp_shape: Some(McpConfigShape::StandardMcpServers { top_key: "mcpServers" }),
+    mcp_entry_has_type: false,
+    mcp_remote_url_key: "httpUrl",
+    mcp_cli_setup: None,
+    mcp_project_discovery_rels: &[],
+    mcp_home_discovery_rels: &[".gemini/settings.json"],
+    mcp_has_embedded_projects_table: false,
+    skills_subdir: None,
+    no_skills_reason: Some("its skills are behind an experimental flag and have no settled folder"),
+    parent_dir_marks_presence: false,
+    can_take_session_start_hint: true,
+    prompt_folders: &[("commands", true)],
 };

@@ -1,6 +1,6 @@
 //! Vendor specification for OpenCode.
 
-use super::{VendorId, VendorSpec};
+use super::{McpConfigShape, VendorId, VendorSpec};
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::OpenCode,
@@ -21,4 +21,19 @@ pub const SPEC: VendorSpec = VendorSpec {
     link_keeps_address: true,
     elicit_other_suffix: None,
     logo: "cursio/logo-opencode.svg",
+    mcp_config_rel: Some("opencode.json"),
+    mcp_config_alt_rels: &["opencode.json", "opencode.jsonc"],
+    mcp_config_in_home_root: false,
+    mcp_shape: Some(McpConfigShape::OpenCodeMcp),
+    mcp_entry_has_type: false,
+    mcp_remote_url_key: "url",
+    mcp_cli_setup: None,
+    mcp_project_discovery_rels: &["opencode.json"],
+    mcp_home_discovery_rels: &[".config/opencode/opencode.json"],
+    mcp_has_embedded_projects_table: false,
+    skills_subdir: Some("skills"),
+    no_skills_reason: None,
+    parent_dir_marks_presence: false,
+    can_take_session_start_hint: false,
+    prompt_folders: &[("command", false), ("commands", false)],
 };
