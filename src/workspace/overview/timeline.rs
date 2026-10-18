@@ -317,6 +317,12 @@ fn window_in(window_w: f32) -> u32 {
     data::window_for(card, label_for(card))
 }
 
+/// What the header's count says of the panes that ask: `1 needs you`, `3 need you`. They are the words of every other count in the window
+/// (`manager::Count`), so that the one place that knows when it is "needs" and when "need" is the one that says it.
+fn asking_words(asking: usize) -> String {
+    crate::manager::Count { asking, ..Default::default() }.words()
+}
+
 /// How many minutes lie between two words of the axis: five, and ten where five would be under 44 points apart.
 fn tick_step(per_min: f32) -> u32 {
     if 5.0 * per_min < 44.0 { 10 } else { 5 }
@@ -947,7 +953,7 @@ impl Workspace {
         let counts_el = if asking > 0 {
             let rest = crate::manager::Count { asking: 0, ..model.counts };
             let rest_words = (rest.panes() > 0).then(|| SharedString::from(format!("{},", rest.words())));
-            let needs_words = SharedString::from(format!("{asking} need you"));
+            let needs_words = SharedString::from(asking_words(asking));
             let dot_colour = if any_asking_there { theme.waiting } else { theme.text_faint };
             let text_colour = if any_asking_there { theme.warn } else { theme.text_faint };
             let hover_bg = mix(raised, theme.waiting, 0.14);
@@ -1528,6 +1534,13 @@ mod tests {
         assert_eq!(card_width(520.0), 472.0);
         assert_eq!(card_width(100.0), CARD_LEAST, "a window too narrow for it still gets a card of the least");
         assert!(card_width(520.0) < WIDE_FROM && card_width(960.0) >= WIDE_FROM);
+    }
+
+    #[test]
+    fn the_count_of_the_header_says_needs_for_one_pane_and_need_for_more() {
+        assert_eq!(asking_words(1), "1 needs you");
+        assert_eq!(asking_words(2), "2 need you");
+        assert_eq!(asking_words(12), "12 need you");
     }
 
     #[test]
