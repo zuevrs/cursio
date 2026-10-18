@@ -222,6 +222,33 @@ struct Frame {
     arrivals: Vec<Vec<Instant>>,
 }
 
+impl Frame {
+    /// Whether any pill state blend, lane chip fade, or new pill/link arrival is still in flight on this frame.
+    fn moving(&self, lanes: &[Lane]) -> bool {
+        if !self.moves {
+            return false;
+        }
+        let turn_active = lanes.iter().enumerate().any(|(i, lane)| {
+            lane.runs.iter().enumerate().any(|(j, run)| {
+                self.turns
+                    .get(i)
+                    .and_then(|lt| lt.get(j))
+                    .is_some_and(|&(from, at)| from != run.state && self.raw_now.saturating_duration_since(at) < turn_span(from, run.state))
+            })
+        });
+        let chip_active = self.chips.iter().any(|&(shown, going_out, at)| {
+            let span = if going_out { widgets::Dur::FAST } else { widgets::Tempo::LEAVE.time };
+            shown.is_some() && self.raw_now.saturating_duration_since(at) < span
+        });
+        let arrival_active = self.arrivals.iter().any(|lane_arrivals| {
+            lane_arrivals
+                .iter()
+                .any(|&at| self.raw_now.saturating_duration_since(at) < widgets::Tempo::ARRIVE.time)
+        });
+        turn_active || chip_active || arrival_active
+    }
+}
+
 // ---- the plain functions ------------------------------------------------------------------------------------------------
 
 /// The moment the Timeline draws for: `now` as it is when motion is wanted, and `now` stepped by `STILL_STEP_SECS` (15 s, or 4.5 pt at 18
@@ -693,6 +720,7 @@ impl Workspace {
         let chips = overview.timeline.record_chips(&model.lanes, raw_now);
         let arrivals = overview.timeline.record_arrivals(&model.lanes, &turns, raw_now);
         let frame = Frame { now: model.now, raw_now, moves, story, keyed: overview.timeline.at.get(), turns, chips, arrivals };
+        let moving = frame.moving(&model.lanes);
 
         // Where each pill lies and which pane it takes the person to, for the keys.
         let mut drawn: Vec<Vec<Drawn>> = vec![Vec::new(); model.lanes.len()];
@@ -920,6 +948,9 @@ impl Workspace {
                     .text_color(theme.text_faint)
                     .child("Each pill is a run, from when the turn began to now or to when it ended. Click one to go to its thread."),
             )
+            .when(moving && !widgets::step_mode(), |wrap| {
+                wrap.child(gpui_kit::canvas(|_, window, _| window.request_animation_frame(), |_, _, _, _| {}).size(px(0.0)))
+            })
             .into_any_element()
     }
 
@@ -1504,5 +1535,80 @@ mod tests {
         assert!(pill_half > 0.5 && pill_half < 1.0, "out-quint is past half at 75 ms: {pill_half}");
         assert_eq!(pill_in(widgets::Tempo::ARRIVE.time, true), 1.0);
         assert_eq!(pill_in(Duration::ZERO, false), 1.0, "moves false gives the end at 0 ms");
+    }
+
+    #[test]
+    fn where_motion_is_not_wanted_the_timeline_is_whole_at_once_and_asks_for_no_frame() {
+        let now = widgets::now();
+        let settled = now.checked_sub(Duration::from_secs(10)).unwrap_or(now);
+        let lanes = vec![Lane {
+            key: (None, 1),
+            name: "Researcher".into(),
+            mark: "claude".into(),
+            seat: None,
+            place: None,
+            model: None,
+            state: Pill::Running,
+            runs: vec![Run {
+                began: Some(now),
+                ended: None,
+                state: Pill::Running,
+                title: "Trace session restore".into(),
+                said: None,
+                whole: false,
+                state_since: Some(now),
+            }],
+        }];
+
+        // With `moves` false, even at `0 ms` after a turn, a chip change, and a pill arrival, no animation frame is asked for.
+        let still_frame = Frame {
+            now,
+            raw_now: now,
+            moves: false,
+            story: false,
+            keyed: None,
+            turns: vec![vec![(Pill::Needs, now)]],
+            chips: vec![(Some(Pill::Needs), true, now)],
+            arrivals: vec![vec![now]],
+        };
+        assert!(!still_frame.moving(&lanes));
+
+        // With `moves` true, while a turn, a chip, or an arrival is under its duration, `moving` is true.
+        let turn_in_flight = Frame {
+            moves: true,
+            chips: vec![(None, false, settled)],
+            arrivals: vec![vec![settled]],
+            ..still_frame
+        };
+        assert!(turn_in_flight.moving(&lanes));
+
+        let chip_in_flight = Frame {
+            moves: true,
+            turns: vec![vec![(Pill::Running, settled)]],
+            chips: vec![(Some(Pill::Needs), false, now)],
+            arrivals: vec![vec![settled]],
+            ..still_frame
+        };
+        assert!(chip_in_flight.moving(&lanes));
+
+        let arrival_in_flight = Frame {
+            moves: true,
+            turns: vec![vec![(Pill::Running, settled)]],
+            chips: vec![(None, false, settled)],
+            arrivals: vec![vec![now]],
+            ..still_frame
+        };
+        assert!(arrival_in_flight.moving(&lanes));
+
+        // Once every transition has reached its duration, `moving` is false again (zero frames until the next 500 ms repaint).
+        let at_rest = Frame {
+            raw_now: now + widgets::Dur::SLOWER,
+            moves: true,
+            turns: vec![vec![(Pill::Needs, now)]],
+            chips: vec![(Some(Pill::Needs), false, now)],
+            arrivals: vec![vec![now]],
+            ..still_frame
+        };
+        assert!(!at_rest.moving(&lanes));
     }
 }
