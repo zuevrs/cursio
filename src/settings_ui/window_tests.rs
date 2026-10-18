@@ -458,11 +458,11 @@ fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_a
     for (field, text) in [("name", "again"), ("when", "sometimes"), ("agent", "claude")] {
         type_schedule(cx, handle, &view, field, text);
     }
-    assert!(said(cx, &view).contains("when is wrong: column 1: `sometimes` does not start a schedule"));
+    assert!(said(cx, &view).contains("when is wrong: \"sometimes\" is not a time. Try every 30m or weekdays 09:00."));
     drawn(cx, handle);
     click(cx, handle, "schedule-form-save");
     assert_eq!(picked.borrow().len(), 1, "nothing more was picked");
-    assert!(said(cx, &view).contains("note: The time is not one that Cursio can read: column 1:"));
+    assert!(said(cx, &view).contains("note: Not read: \"sometimes\" is not a time. Try every 30m or weekdays 09:00."));
 
     // A name that is another schedule's is refused, whatever the time.
     for (field, text) in [("name", "Nightly"), ("when", "daily 09:00")] {
@@ -564,7 +564,7 @@ fn the_empty_schedules_page_keeps_its_words_and_offers_four_templates_that_open_
     assert!(changelog.bottom() <= page.at("settings-body").bottom(), "all of it in the first screen");
     let told = said(cx, &view);
     assert!(told.contains("schedules: 0, refused 0"), "{told}");
-    assert!(told.contains("templates: Morning Triage, Nightly Test Sweep, Repo Health Check, Weekly Changelog"), "{told}");
+    assert!(told.contains("templates: Morning triage, Nightly test sweep, Repo health check, Weekly changelog"), "{told}");
 
     // A command: the form opens with the name, the time and the command, and the cards are put away while it is open.
     click(cx, handle, "schedule-tpl-tests");
@@ -672,7 +672,9 @@ fn a_page_with_schedules_has_a_strip_of_three_figures_between_the_form_and_the_l
     assert!(page.has("schedule-switch-1") && page.has("schedule-switch-2") && page.has("schedule-refused-1") && page.has("schedules-open-config"));
     let told = said(cx, &view);
     assert!(told.contains("schedules: 2, refused 1") && !told.contains("templates:"), "{told}");
-    assert!(told.contains("glance: Active Automations 1 of 2 (1 off, 1 refused) | Runs "), "{told}");
+    assert!(told.contains("glance: Active automations 1 of 2 (1 off, 1 refused) | Runs "), "{told}");
+    assert!(told.contains("refused: bad | Not read: \"sometimes\" is not a time. Try every 30m or weekdays 09:00.\n"), "{told}");
+    assert!(!told.contains("column 1") && !told.contains("schedule \"bad\""), "the reader's own sentence is not what the page says: {told}");
 
     // The form opens above the strip, which stays where it was under it.
     click(cx, handle, "schedule-new");

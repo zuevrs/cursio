@@ -2,7 +2,7 @@
 //! made, changed and taken out here as a `[[schedule]]` of the config file, with what else the file says left as it is.
 //!
 //! What is typed is checked as it is typed. Under the field for the time (`when`) the next times it comes are told on the
-//! clock of the schedule, or what is wrong with it and where, in the reader's own words (`schedule::Spec::parse`); a
+//! clock of the schedule, or what is wrong with it in one sentence (`unread_time`, from what `schedule::Spec::parse` says); a
 //! schedule that the config's reader would leave out is not saved (the form says why, and `config_edit` refuses it again if
 //! this check and the reader ever differ). Nothing here starts anything: Save only writes the file.
 //!
@@ -59,6 +59,14 @@ impl Aim {
     pub(super) fn words(self) -> &'static str {
         match self {
             Aim::Agent(words) | Aim::Command(words) => words,
+        }
+    }
+
+    /// What it does, in a sentence: `Starts claude`, `Runs cargo test`.
+    pub(super) fn starts(self) -> String {
+        match self {
+            Aim::Agent(agent) => format!("Starts {agent}"),
+            Aim::Command(command) => format!("Runs {command}"),
         }
     }
 }
@@ -173,7 +181,7 @@ impl Draft {
             return Some("It needs a time".to_string());
         }
         if let Err(error) = Spec::parse(&self.when) {
-            return Some(format!("The time is not one that Cursio can read: {error}"));
+            return Some(format!("Not read: {}", unread_time(&self.when, &error)));
         }
         match self.starts {
             Starts::Agent if self.agent.trim().is_empty() => Some("It needs an agent to start".to_string()),
@@ -219,7 +227,7 @@ pub(super) struct Template {
 pub(super) const TEMPLATES: [Template; 4] = [
     Template {
         id: "triage",
-        title: "Morning Triage",
+        title: "Morning triage",
         name: "morning-triage",
         when: "weekdays 09:00",
         aim: Aim::Agent("claude"),
@@ -227,7 +235,7 @@ pub(super) const TEMPLATES: [Template; 4] = [
     },
     Template {
         id: "tests",
-        title: "Nightly Test Sweep",
+        title: "Nightly test sweep",
         name: "nightly-test-sweep",
         when: "daily 02:00",
         aim: Aim::Command("cargo test"),
@@ -235,7 +243,7 @@ pub(super) const TEMPLATES: [Template; 4] = [
     },
     Template {
         id: "health",
-        title: "Repo Health Check",
+        title: "Repo health check",
         name: "repo-health-check",
         when: "every 2h",
         aim: Aim::Command("git status -sb"),
@@ -243,7 +251,7 @@ pub(super) const TEMPLATES: [Template; 4] = [
     },
     Template {
         id: "changelog",
-        title: "Weekly Changelog",
+        title: "Weekly changelog",
         name: "weekly-changelog",
         when: "weekly fri 17:00",
         aim: Aim::Agent("claude"),
@@ -271,8 +279,21 @@ pub(super) enum WhenCheck {
     Times(Vec<String>),
     /// An event has no time: this says what starts it.
     Event(String),
-    /// It is not a schedule: where, and why.
+    /// It is not a time: what to try, or what is wrong with it (`unread_time`).
     Wrong(String),
+}
+
+/// What a time that cannot be read is told as, in one sentence that says what to try. The reader's own (`column 1: `sometimes` does not
+/// start a schedule: every, daily, weekdays, weekly, on, or the five fields of a cron line`) names a column and lists the whole
+/// grammar. A time that no kind of time starts is what a person meets, so it is told with two to copy; any other mistake keeps the
+/// reader's words, which say what is wrong, without the column.
+pub(super) fn unread_time(when: &str, error: &schedule::SpecError) -> String {
+    let when = when.trim();
+    if error.message.contains("does not start a schedule") {
+        format!("\"{when}\" is not a time. Try every 30m or weekdays 09:00.")
+    } else {
+        format!("\"{when}\": {}.", error.message.trim_end_matches('.'))
+    }
 }
 
 /// What a `when` says, on the clock of `zone`, as of `now`.
@@ -281,7 +302,7 @@ pub(super) fn check_when(text: &str, zone: &Zone, now: i64) -> WhenCheck {
         return WhenCheck::Empty;
     }
     match Spec::parse(text) {
-        Err(error) => WhenCheck::Wrong(error.to_string()),
+        Err(error) => WhenCheck::Wrong(unread_time(text, &error)),
         Ok(spec) if spec.is_event() => WhenCheck::Event(when_words(text)),
         Ok(spec) => WhenCheck::Times(
             schedule::upcoming(&spec, now, zone, NEXT_TIMES).into_iter().map(|at| format!("{}  (in {})", zone.show(at), span(at - now))).collect(),
@@ -819,13 +840,13 @@ mod tests {
     }
 
     #[test]
-    fn what_is_not_a_time_is_said_with_its_place_and_an_event_has_no_time() {
+    fn what_is_not_a_time_is_said_in_a_sentence_that_says_what_to_try_and_an_event_has_no_time() {
         assert_eq!(check_when("", &msk(), NOW), WhenCheck::Empty);
         assert_eq!(check_when("   ", &msk(), NOW), WhenCheck::Empty);
         let WhenCheck::Wrong(why) = check_when("sometimes", &msk(), NOW) else { panic!("not a schedule") };
-        assert!(why.starts_with("column 1: `sometimes` does not start a schedule"), "{why}");
+        assert_eq!(why, "\"sometimes\" is not a time. Try every 30m or weekdays 09:00.");
         let WhenCheck::Wrong(why) = check_when("every 30x", &msk(), NOW) else { panic!("not a schedule") };
-        assert!(why.starts_with("column 9: ") && why.contains("is not a unit"), "the mistake is at the unit of the second word: {why}");
+        assert!(why.starts_with("\"every 30x\": ") && why.contains("is not a unit") && !why.contains("column"), "the reader's words, without its column: {why}");
         let WhenCheck::Wrong(why) = check_when("every", &msk(), NOW) else { panic!("not a schedule") };
         assert!(why.contains("how often"), "{why}");
         assert_eq!(
@@ -836,6 +857,26 @@ mod tests {
             check_when("on agent_done \"duo/builder\"", &msk(), NOW),
             WhenCheck::Event("When builder of the rig duo is done".to_string())
         );
+    }
+
+    /// What the reader says of a time it cannot read, and what a person is told in its place: the time as it was typed, and what to try.
+    #[test]
+    fn a_time_that_cannot_be_read_is_told_in_one_sentence_with_two_to_try_and_without_the_readers_column() {
+        let told = |when: &str| unread_time(when, &Spec::parse(when).expect_err("not a time"));
+        // The reader's own sentence names a column and lists the whole grammar: that is what was on the page.
+        assert!(Spec::parse("sometimes").unwrap_err().to_string().starts_with("column 1: `sometimes` does not start a schedule: every, daily"));
+        for (typed, said) in [
+            ("sometimes", "\"sometimes\" is not a time. Try every 30m or weekdays 09:00."),
+            ("  sometimes soon ", "\"sometimes soon\" is not a time. Try every 30m or weekdays 09:00."),
+            ("tomorrow", "\"tomorrow\" is not a time. Try every 30m or weekdays 09:00."),
+        ] {
+            assert_eq!(told(typed), said);
+        }
+        // Any other mistake keeps the reader's words, which say what is wrong: the time before them, and no column.
+        for (typed, part) in [("every 30x", "is not a unit"), ("daily 9am", "is not a time of day"), ("every 30", "a unit is missing")] {
+            let said = told(typed);
+            assert!(said.starts_with(&format!("\"{typed}\": ")) && said.contains(part) && said.ends_with('.') && !said.contains("column"), "{said}");
+        }
     }
 
     #[test]
@@ -850,7 +891,10 @@ mod tests {
         assert_eq!(draft(" Docs ", "daily 09:00").problem(&others).as_deref(), Some("An automation called Docs is there already"));
         assert_eq!(draft("tidy up", "daily 09:00").problem(&["tidy-up".to_string()]).as_deref(), Some("An automation called tidy-up is there already"));
         assert_eq!(draft("tidy", "").problem(&others).as_deref(), Some("It needs a time"));
-        assert!(draft("tidy", "sometimes").problem(&others).is_some_and(|why| why.starts_with("The time is not one that Cursio can read: column 1:")));
+        assert_eq!(
+            draft("tidy", "sometimes").problem(&others).as_deref(),
+            Some("Not read: \"sometimes\" is not a time. Try every 30m or weekdays 09:00.")
+        );
         let agent = Draft { starts: Starts::Agent, ..draft("tidy", "daily 09:00") };
         assert_eq!(agent.problem(&others).as_deref(), Some("It needs an agent to start"));
         let command = Draft { command: " ".into(), ..draft("tidy", "daily 09:00") };
