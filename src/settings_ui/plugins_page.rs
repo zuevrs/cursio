@@ -48,6 +48,8 @@ pub(super) struct PluginsPage {
     pub(super) asking: Option<String>,
     /// The fields of the settings that are text, by plugin and key: what is typed is sent with Enter.
     pub(super) fields: HashMap<(String, String), Entity<Field>>,
+    /// The plugins that have a log to show, as of the last list: a card offers Logs for a plugin that is off only when it has one.
+    pub(super) logged: HashSet<String>,
     /// The text field in `Get plugins` (`plugins-install-field`).
     pub(super) install_field: Option<Entity<Field>>,
     /// Whether `install_field` should be cleared on the next prepare pass after a completed install.
@@ -106,6 +108,10 @@ impl SettingsView {
             self.plugins.asking = None;
         }
         self.plugins.open.retain(|id| list.iter().any(|plugin| &plugin.id == id));
+        // The same file that Logs shows (`Workspace::show_plugin_log`): a stat for each plugin when the list is another, not for each frame.
+        let data = crate::config::data_dir();
+        self.plugins.logged =
+            list.iter().filter(|plugin| crate::plugin_host::plugin_log_path(&data, &plugin.id).is_file()).map(|plugin| plugin.id.clone()).collect();
         self.plugins.list = list;
         self.plugins.known = known;
         cx.notify();
@@ -184,7 +190,7 @@ impl SettingsView {
     }
 
     /// What the page says, for tests and scripts.
-    pub(super) fn plugins_describe(&self) -> String {
+    pub(super) fn plugins_describe(&self, cx: &gpui_kit::App) -> String {
         if self.page != Page::Plugins {
             return String::new();
         }
@@ -197,11 +203,25 @@ impl SettingsView {
                 if self.plugins.open.contains(&plugin.id) { " (open)" } else { "" },
                 plugin.settings.iter().map(|setting| format!(" [{}={}]", setting.key, setting.value)).collect::<String>(),
             ));
+            // What the card draws, so that a script can say that a plugin that is off has no Reload and a failure is said once.
+            let (reload, logs) = plugin_words::offers(&plugin.status, self.plugins.logged.contains(&plugin.id));
+            out.push_str(&format!(
+                "  plugin {} card: pill {:?}, reason {:?}, buttons {}\n",
+                plugin.id,
+                plugin_words::card_says(&plugin.status).map_or("none".to_string(), |(words, _)| words),
+                plugin_words::failure_line(&plugin.status).unwrap_or_else(|| "none".to_string()),
+                match (reload, logs) {
+                    (true, true) => "reload logs",
+                    (true, false) => "reload",
+                    (false, true) => "logs",
+                    (false, false) => "none",
+                },
+            ));
         }
         if let Some(asking) = &self.plugins.asking {
             out.push_str(&format!("  plugins asking: turn on {asking}\n"));
         }
-        out.push_str(&self.plugins_get_describe());
+        out.push_str(&self.plugins_get_describe(cx));
         out
     }
 
@@ -354,7 +374,7 @@ impl SettingsView {
     fn plugin_card(&self, plugin: &PluginSummary, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let id = plugin.id.clone();
-        let (words, mood) = plugin_words::standing(&plugin.status);
+        let (_, mood) = plugin_words::standing(&plugin.status);
         let ink = match mood {
             Mood::Calm => theme.text_dim,
             Mood::Good => theme.done,
@@ -365,7 +385,7 @@ impl SettingsView {
         let failed = matches!(plugin.status, PluginStatus::Failed(_));
         let on = matches!(plugin.status, PluginStatus::Running | PluginStatus::Building | PluginStatus::Failed(_));
         let can_flip = !matches!(plugin.status, PluginStatus::Invalid(_) | PluginStatus::SafeMode);
-        let can_reload = matches!(plugin.status, PluginStatus::Running | PluginStatus::Failed(_));
+        let (offers_reload, offers_logs) = plugin_words::offers(&plugin.status, self.plugins.logged.contains(&plugin.id));
         let open = self.plugins.open.contains(&plugin.id);
         let has_settings = !plugin.settings.is_empty();
         let name = plugin_words::shown_name(plugin).to_string();
@@ -383,18 +403,21 @@ impl SettingsView {
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(ink)
             .child(SharedString::from(initial));
-        let pill = div()
-            .flex_none()
-            .h(px(20.0))
-            .px(px(8.0))
-            .rounded_full()
-            .flex()
-            .items_center()
-            .text_size(px(11.5))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
-            .text_color(ink)
-            .bg(ink.opacity(0.14))
-            .child(SharedString::from(words));
+        // A plugin that is off has no pill (its switch says it) and a failure's reason is the line under the name, so each is said once.
+        let pill = plugin_words::card_says(&plugin.status).map(|(words, _)| {
+            div()
+                .flex_none()
+                .h(px(20.0))
+                .px(px(8.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .text_size(px(11.5))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(ink)
+                .bg(ink.opacity(0.14))
+                .child(SharedString::from(words))
+        });
         let title = div()
             .flex()
             .items_center()
@@ -403,7 +426,7 @@ impl SettingsView {
             .when(!plugin.version.is_empty(), |row| {
                 row.child(div().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(plugin.version.clone())))
             })
-            .child(pill);
+            .children(pill);
         let head_id = id.clone();
         let head = named(
             div()
@@ -440,7 +463,6 @@ impl SettingsView {
         let reload_id = id.clone();
         let reload = named(
             widgets::button(SharedString::from(format!("plugin-reload-btn-{id}")), "Reload", Kind::Quiet, theme)
-                .disabled(!can_reload)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::Reload(reload_id.clone()), cx))),
             {
                 let name = format!("plugin-reload-{id}");
@@ -483,15 +505,22 @@ impl SettingsView {
                     .items_center()
                     .gap(px(controls::MD))
                     .child(head)
-                    .child(div().flex_none().flex().items_center().gap(px(controls::XS)).child(reload).child(logs))
+                    .when(offers_reload || offers_logs, |row| {
+                        row.child(
+                            div()
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .gap(px(controls::XS))
+                                .when(offers_reload, |buttons| buttons.child(reload))
+                                .when(offers_logs, |buttons| buttons.child(logs)),
+                        )
+                    })
                     .child(toggle),
             );
-        // What went wrong, whole, under the name; what a plugin that changed has to say.
-        if let PluginStatus::Failed(reason) | PluginStatus::Invalid(reason) = &plugin.status {
-            let line = plugin_words::cut(reason, 160);
-            if !line.is_empty() {
-                card = card.child(div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.danger).child(SharedString::from(line)));
-            }
+        // What went wrong, whole, under the name (the pill says only that it did); what a plugin that changed has to say.
+        if let Some(line) = plugin_words::failure_line(&plugin.status) {
+            card = card.child(div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.danger).child(SharedString::from(line)));
         }
         if matches!(plugin.status, PluginStatus::NeedsApproval) {
             card = card.child(

@@ -92,8 +92,14 @@ impl SettingsView {
     }
 
     /// Extra lines for `plugins_describe` reporting source, behind, rollback, progress, and catalog entries.
-    pub(super) fn plugins_get_describe(&self) -> String {
+    pub(super) fn plugins_get_describe(&self, cx: &gpui_kit::App) -> String {
         let mut out = String::new();
+        let busy = self.plugins.progress.as_ref().is_some_and(|p| !p.done && p.what.starts_with("install:"));
+        let typed = self.plugins.install_field.as_ref().is_some_and(|field| !field.read(cx).text().trim().is_empty());
+        out.push_str(&format!(
+            "  plugins install: {}\n",
+            if busy { "installing" } else if typed { "ready" } else { "dim, nothing typed" }
+        ));
         for plugin in &self.plugins.list {
             if let Some(ref src) = plugin.source {
                 out.push_str(&format!(

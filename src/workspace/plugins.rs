@@ -75,6 +75,37 @@ pub(crate) fn standing(status: &PluginStatus) -> (String, Mood) {
     }
 }
 
+/// What the pill of a card says, if it says anything. A plugin that is off has none: the switch beside it says so, and a pill that
+/// repeats the switch is a second word for one fact. A failure is the state only (`Failed`): what went wrong is the line under the name
+/// (`failure_line`), so that it is read in one place and not twice. `standing` is the whole of it, for the places that have one line.
+pub(crate) fn card_says(status: &PluginStatus) -> Option<(String, Mood)> {
+    match status {
+        PluginStatus::Off => None,
+        PluginStatus::Failed(_) => Some(("Failed".to_string(), Mood::Bad)),
+        PluginStatus::Invalid(_) => Some(("Invalid".to_string(), Mood::Bad)),
+        other => Some(standing(other)),
+    }
+}
+
+/// What went wrong, whole, on the line under a card's name, in plain words: the one place a failure's reason is said. None when the
+/// plugin has not failed, or the host gave no reason.
+pub(crate) fn failure_line(status: &PluginStatus) -> Option<String> {
+    match status {
+        PluginStatus::Failed(reason) | PluginStatus::Invalid(reason) => Some(plain(&cut(reason, 160))).filter(|line| !line.is_empty()),
+        _ => None,
+    }
+}
+
+/// What a card offers beside its switch, as (Reload, Logs). Reload is there where it can do something, that is when the plugin runs or
+/// has failed: for one that is off, building, invalid or waiting for approval it would be a dim button that says "not now" to a person
+/// who did not ask. Logs is there when the plugin is at work and may write one, or when there is a log to show: a plugin that is off and
+/// never wrote a line has none, and a click on it would only say that there is nothing.
+pub(crate) fn offers(status: &PluginStatus, has_log: bool) -> (bool, bool) {
+    let reload = matches!(status, PluginStatus::Running | PluginStatus::Failed(_));
+    let at_work = matches!(status, PluginStatus::Running | PluginStatus::Building | PluginStatus::Failed(_));
+    (reload, at_work || has_log)
+}
+
 fn reason_of(word: &str, reason: &str) -> String {
     match cut(reason, REASON_SHOWN) {
         short if short.is_empty() => word.to_string(),
@@ -1131,6 +1162,52 @@ mod tests {
         assert!(words.starts_with("Failed \u{b7} a reason that goes on"));
         assert!(words.ends_with('\u{2026}') && !words.contains("second") && words.chars().count() <= 8 + REASON_SHOWN);
         assert_eq!(say(PluginStatus::Failed(String::new())).0, "Failed");
+    }
+
+    /// Beside its switch a card offers Reload only where a reload can do something, and Logs where the plugin is at work or has a log:
+    /// a plugin that is off, and never wrote a line, has neither (the card showed a dim Reload and a Logs that only said "no log").
+    #[test]
+    fn a_plugin_that_is_off_has_no_reload_and_logs_only_when_it_has_one() {
+        let failed = || PluginStatus::Failed("exited with code 1".into());
+        let table = [
+            (PluginStatus::Running, false, (true, true)),
+            (failed(), false, (true, true)),
+            (PluginStatus::Building, false, (false, true)),
+            (PluginStatus::Off, false, (false, false)),
+            (PluginStatus::Off, true, (false, true)),
+            (PluginStatus::NeedsApproval, false, (false, false)),
+            (PluginStatus::NeedsApproval, true, (false, true)),
+            (PluginStatus::Invalid("line 3: no id".into()), false, (false, false)),
+            (PluginStatus::SafeMode, false, (false, false)),
+            (PluginStatus::SafeMode, true, (false, true)),
+        ];
+        for (status, has_log, offered) in table {
+            assert_eq!(offers(&status, has_log), offered, "{status:?}, log {has_log}");
+        }
+    }
+
+    /// A plugin that is off has no pill, as its switch says it, and a failure is the state on the pill and the reason on one line under
+    /// the name: "exited with code 1" was on the pill and again in red below it.
+    #[test]
+    fn a_failure_is_said_once_and_an_off_plugin_has_no_pill() {
+        assert_eq!(card_says(&PluginStatus::Off), None);
+        assert_eq!(card_says(&PluginStatus::Running), Some(("Running".to_string(), Mood::Good)));
+        assert_eq!(card_says(&PluginStatus::SafeMode), Some(("Off (safe mode)".to_string(), Mood::Calm)));
+        let failed = PluginStatus::Failed("exited with code 1".into());
+        assert_eq!(card_says(&failed), Some(("Failed".to_string(), Mood::Bad)));
+        assert_eq!(failure_line(&failed).as_deref(), Some("exited with code 1"));
+        let invalid = PluginStatus::Invalid("line 3: no id".into());
+        assert_eq!(card_says(&invalid), Some(("Invalid".to_string(), Mood::Bad)));
+        assert_eq!(failure_line(&invalid).as_deref(), Some("line 3: no id"));
+        // The reason is in one place: never on the pill, and the line is the whole of the first line, in plain words.
+        let long = format!("refused: file `big.bin` is 2.0 MiB\nsecond line {}", "x".repeat(200));
+        let says = card_says(&PluginStatus::Failed(long.clone())).unwrap().0;
+        assert_eq!(says, "Failed");
+        assert_eq!(failure_line(&PluginStatus::Failed(long)).as_deref(), Some("refused: file \u{201c}big.bin\u{201d} is 2.0 MiB"));
+        // A failure with no reason has the pill and no line; a plugin that did not fail has no line.
+        assert_eq!(failure_line(&PluginStatus::Failed(String::new())), None);
+        assert_eq!(failure_line(&PluginStatus::Running), None);
+        assert_eq!(failure_line(&PluginStatus::Off), None);
     }
 
     /// A message the install or a plugin's program sends with backticks in it reaches the page without them: a quoted word is in curly
