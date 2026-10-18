@@ -38,6 +38,8 @@ const MIN_TRACK: f32 = 90.0;
 /// How wide the edge at "now" of a run that is going on is, and how far it stands in from the pill's top and bottom.
 const EDGE_W: f32 = 2.2;
 const EDGE_IN: f32 = 3.0;
+/// The least width of a veil that says why it is there: under it, with its soft edge, a veil has no room for even a word of it.
+const VEIL_WORDS_FROM: f32 = 72.0;
 /// How far an open left edge of a run (its start is not known) fades out, at the most (a pill that is narrower has a fade of two fifths of
 /// itself, or it would be all fade), and the dashes of a hand-off: a point thick, as long as the gap.
 const OPEN_FADE: f32 = 24.0;
@@ -411,7 +413,7 @@ impl Workspace {
             let mut story = Timeline::sample(now);
             story.window = window;
             if word == "kept" {
-                story.memory_from = now.checked_sub(std::time::Duration::from_secs(31 * 60));
+                story.memory_from = now.checked_sub(std::time::Duration::from_secs(24 * 60));
             }
             return (story, true);
         }
@@ -501,6 +503,7 @@ impl Workspace {
                 .bottom_0()
                 .left(px(track_x))
                 .w(px(edge))
+                .overflow_hidden()
                 .child(div().absolute().top_0().bottom_0().left_0().w(px(edge - soft)).bg(shade))
                 .child(
                     div()
@@ -511,20 +514,24 @@ impl Workspace {
                         .w(px(soft))
                         .bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(shade, 0.0), gpui_kit::linear_color_stop(clear, 1.0))),
                 )
-                .child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .h(px(LANE_H))
-                        .px(px(design::SM))
-                        .flex()
-                        .items_center()
-                        .truncate()
-                        .text_size(px(11.0))
-                        .text_color(theme.text_faint)
-                        .child("older runs are not kept"),
-                )
+                // The words are only said where there is room for some of them: a veil of a few minutes is a shade.
+                .when(edge >= VEIL_WORDS_FROM, |veil| {
+                    veil.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .w(px(edge - OPEN_FADE))
+                            .h(px(LANE_H))
+                            .px(px(design::SM))
+                            .flex()
+                            .items_center()
+                            .truncate()
+                            .text_size(px(11.0))
+                            .text_color(theme.text_faint)
+                            .child("older runs are not kept"),
+                    )
+                })
         });
         let links = model.links.iter().filter_map(|link| {
             let from = placed.iter().find(|place| (place.lane, place.run) == link.from)?;
