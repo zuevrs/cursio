@@ -651,7 +651,7 @@ impl Workspace {
         self.focus_current(window, cx);
         match what {
             HeaderMenuDo::SwitchForm(want) => {
-                if self.form_to_switch_to(id, cx) == Some(want) {
+                if forms::form_switch_request(self.switching_in_flight(id, cx), self.form_to_switch_to(id, cx), Some(want)).is_some() {
                     self.switch_form_with(id, false, window, cx);
                 }
             }
@@ -1341,7 +1341,7 @@ impl Workspace {
                 // The two forms as one choice of two, raised where it is: the same control as the other choices of the app.
                 let choose = |want: Form| {
                     cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        if this.form_to_switch_to(id, cx) == Some(want) {
+                        if forms::form_switch_request(this.switching_in_flight(id, cx), this.form_to_switch_to(id, cx), Some(want)).is_some() {
                             this.switch_form_with(id, event.click_count() > 1, window, cx);
                         }
                     })

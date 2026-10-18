@@ -585,6 +585,7 @@ impl Workspace {
         self.active = at;
         self.arrived = Some(id);
         self.scroll_to_tab(self.active);
+        self.close_peek(window, cx);
         self.focus_current(window, cx);
         self.touch(cx);
         cx.notify();

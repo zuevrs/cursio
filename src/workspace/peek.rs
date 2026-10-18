@@ -439,7 +439,9 @@ impl Workspace {
     }
 
     pub(super) fn close_peek(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.files.card.peek.take().is_some() {
+        let had_preview = self.previewing();
+        self.files.card.close_preview();
+        if self.files.card.peek.take().is_some() || had_preview {
             self.focus_current(window, cx);
             cx.notify();
         }

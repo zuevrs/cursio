@@ -183,7 +183,7 @@ impl Live {
     pub(super) fn wrap(self, id: PaneId, body: impl IntoElement + 'static) -> AnyElement {
         match self {
             Live::Whole => body.into_any_element(),
-            Live::Hidden => div().size_full().invisible().child(body).into_any_element(),
+            Live::Hidden => div().size_full().opacity(0.0).invisible().child(body).into_any_element(),
             Live::Arriving => widgets::eased(true, div().size_full().child(body), ("switch-live-in", id), GOES_OUT, |live, done| {
                 live.opacity(widgets::settle(done))
             }),
@@ -206,6 +206,14 @@ impl Pane {
 }
 
 impl Workspace {
+    /// Whether `id` has an in-flight form switch whose target form has not yet drawn.
+    pub(super) fn switching_in_flight(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        let Some(held) = self.panes.get(&id).and_then(|pane| pane.switching.as_ref()) else {
+            return false;
+        };
+        held.left.is_none() && !self.switch_seen(id, cx).0
+    }
+
     /// What the head and the tab of the pane `id` call it: the name it had while it is switched, else the program's.
     pub(super) fn head_name(&self, id: PaneId, cx: &gpui_kit::App) -> String {
         match self.panes.get(&id) {
