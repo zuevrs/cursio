@@ -1,5 +1,6 @@
 //! The one way a popover or a menu of the window is made. It floats: an opaque tone of its own, the corners of a control, six points
-//! of room inside and no line round it, and it mounts (100 ms, fades in and slides two points into its place, unless motion is not wanted).
+//! of room inside and the edge of the design round it (`design::edge`), and it mounts (100 ms, fades in and slides two points into its
+//! place, unless motion is not wanted).
 //! A menu of rows of our own, a menu of the component library (`PopupMenu`) and a popover that a view draws in its own place all
 //! take their surface from here, so that what floats looks like one thing and is changed in one place. Under `test` it also holds
 //! what the tests of the popovers that hang from the bar share (`harness`).
@@ -11,9 +12,10 @@ use gpui_kit::{AnyElement, Div};
 /// The room kept inside a popover or a menu, between its edge and its rows.
 pub(in crate::workspace) const PAD: f32 = 6.0;
 
-/// The surface of a popover or a menu: a floating tone, the corners of a control, the room inside it. Nothing is drawn round it.
+/// The surface of a popover or a menu: a floating tone, the corners of a control, the room inside it, and the edge of the design round
+/// it (a point inside the outline that takes no room: the rows stand where they stood).
 pub(in crate::workspace) fn surface(theme: Theme) -> Div {
-    widgets::card(theme).rounded(px(design::R_CONTROL)).p(px(PAD))
+    widgets::card(theme).rounded(px(design::R_CONTROL)).edge(&theme, Tone::Floating).p(px(PAD))
 }
 
 /// A surface that mounts in its place (`design::motion::MENU_IN`: 100 ms `outQuint` and 2 points of slide). Where motion is not wanted it
@@ -47,9 +49,10 @@ pub(in crate::workspace) fn choice(id: impl Into<ElementId>, on: bool, theme: Th
         .when(on, |row| row.selected_tone(&theme, Tone::Floating))
 }
 
-/// The well a popover is asked a line in: sunken in the surface, with no line round it. The field goes in it bare.
+/// The well a popover is asked a line in: sunken in the surface, with the edge of the design round it as every field has. The field goes
+/// in it bare.
 pub(in crate::workspace) fn well(theme: Theme) -> Div {
-    div().flex_none().px(px(design::SM)).py(px(design::XS)).rounded(px(design::R_SMALL)).tone(&theme, Tone::Sunken)
+    div().flex_none().px(px(design::SM)).py(px(design::XS)).rounded(px(design::R_SMALL)).tone(&theme, Tone::Sunken).edge(&theme, Tone::Sunken)
 }
 
 /// A quiet heading inside a popover: a few words in the faintest ink.

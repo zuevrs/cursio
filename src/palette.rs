@@ -3065,6 +3065,7 @@ impl Render for Palette {
                     .overflow_hidden()
                     .rounded(px(controls::RADIUS_SHEET))
                     .tone(&theme, Tone::Floating)
+                    .edge(&theme, Tone::Floating)
                     // A click inside is not a click on the scrim.
                     .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| {
                         cx.stop_propagation()

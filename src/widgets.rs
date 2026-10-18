@@ -668,8 +668,10 @@ pub fn menu_overlay(
                 crate::probe::named(
                     card(theme)
                         .w(px(width))
-                        // A menu has the corners of a control, and its rows the small ones: they are 6 points in from its edge.
+                        // A menu has the corners of a control, and its rows the small ones: they are 6 points in from its edge, and the
+                        // edge of the design (one point inside the outline) is in that room.
                         .rounded(px(design::R_CONTROL))
+                        .edge(&theme, Tone::Floating)
                         // What is inside is not "anywhere else".
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
