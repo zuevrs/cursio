@@ -34,6 +34,9 @@ const HEAD_H: f32 = 28.0;
 /// The pill beside a heading that says how many cards the tray has: this high, and no narrower than it is high, so that one digit is a
 /// round dot and two are a short pill.
 const CHIP_H: f32 = 18.0;
+/// The room between the parts of a head (the word, its pill, the manager's words): the most that lets `Needs you`, its pill and
+/// `+2 manager's` stand whole in a tray at its narrowest (200 points, 176 of them for the head).
+const HEAD_GAP: f32 = 6.0;
 /// The head of a tray on the Board: the room over its heading and the line of the heading. It is the top of the tray and stays where it
 /// is when the cards scroll (`board_heads`); the first card begins `CARD_GAP_Y` under it, as it always did.
 const TRAY_HEAD_H: f32 = TRAY_PAD + HEAD_H - design::XS;
@@ -115,6 +118,13 @@ fn empty_line(column: Column) -> &'static str {
         Column::ReviewReady => "Nothing to review",
         Column::IdleDone => "Nothing is done yet",
     }
+}
+
+/// What a head says after its pill about the cards that travel with a manager's family: the words of `along_words` without the dot that
+/// parts the number from them in the plain line (`head_words`). Here the pill parts them, and the dot costs the room that lets `Needs
+/// you`, its pill and `+2 manager's` stand whole in a tray at its narrowest.
+fn along_beside_pill(along: usize) -> Option<String> {
+    along_words(along).map(|words| words.trim_start_matches('\u{b7}').trim_start().to_string())
 }
 
 /// What a column is called in the names that a script knows the parts of its head by (`overview-word-needs-input`,
@@ -834,11 +844,12 @@ impl Workspace {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(design::SM))
+            .gap(px(HEAD_GAP))
             .child(probe::named(word, move || format!("overview-word-{slug}")))
             .child(probe::named(count_chip(&theme, count), move || format!("overview-count-{slug}")))
-            .children(along_words(along).map(|more| {
-                div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(more))
+            .children(along_beside_pill(along).map(|more| {
+                let words = div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(more));
+                probe::named(words, move || format!("overview-along-{slug}"))
             }))
     }
 
@@ -1166,6 +1177,15 @@ mod tests {
     }
 
     #[test]
+    fn beside_its_pill_a_head_says_the_managers_words_without_the_dot_that_parts_them_from_the_number_in_a_plain_line() {
+        assert_eq!(along_beside_pill(0), None);
+        assert_eq!(along_beside_pill(2).as_deref(), Some("+2 manager's"));
+        assert_eq!(along_beside_pill(14).as_deref(), Some("+14 manager's"));
+        // A script's line has no pill to part the number from the words: it keeps its dot.
+        assert_eq!(head_words(Column::NeedsInput, 2, 2), "Needs you 2 \u{b7} +2 manager's");
+    }
+
+    #[test]
     fn a_section_of_the_list_with_nothing_in_it_says_so_in_one_quiet_line() {
         let lines: Vec<&str> = Column::ALL.into_iter().map(empty_line).collect();
         assert_eq!(lines, ["Nothing needs you", "Nothing is running", "Nothing to review", "Nothing is done yet"]);
@@ -1489,12 +1509,12 @@ mod window_tests {
         (get(format!("overview-word-{slug}")), get(format!("overview-count-{slug}")))
     }
 
-    /// The pill of a head stands one step after its word, on the line of it, and is as high as the pill is.
+    /// The pill of a head stands `HEAD_GAP` after its word, on the line of it, and is as high as the pill is.
     fn assert_a_pill_after_its_word(word: [f32; 4], chip: [f32; 4], what: &str) {
         assert!((chip[3] - CHIP_H).abs() < 0.5, "{what}: the pill is {} high, not {CHIP_H}", chip[3]);
         assert!(chip[2] >= CHIP_H - 0.5, "{what}: the pill is {} wide and is never narrower than it is high", chip[2]);
         let gap = chip[0] - (word[0] + word[2]);
-        assert!((gap - design::SM).abs() < 1.0, "{what}: the pill stands {gap} after its word, a step is {}", design::SM);
+        assert!((gap - HEAD_GAP).abs() < 1.0, "{what}: the pill stands {gap} after its word, the room of a head is {HEAD_GAP}");
         let (on_word, on_chip) = (word[1] + word[3] / 2.0, chip[1] + chip[3] / 2.0);
         assert!((on_word - on_chip).abs() < 1.5, "{what}: the word is centred on {on_word} and the pill on {on_chip}");
     }
