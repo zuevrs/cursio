@@ -181,17 +181,13 @@ fn plain(size: &str) -> String {
 fn sizes_of_pictures(text: &str) -> Vec<(usize, &'static str, String)> {
     let mut found = Vec::new();
     for (at, _) in text.match_indices("glyph(") {
-        if is_a_call(text, at) {
-            if let Some(size) = argument(text, at + "glyph".len(), 1) {
-                found.push((line_of(text, at), "glyph", size));
-            }
+        if is_a_call(text, at) && let Some(size) = argument(text, at + "glyph".len(), 1) {
+            found.push((line_of(text, at), "glyph", size));
         }
     }
     for (at, _) in text.match_indices("spinner(") {
-        if is_a_call(text, at) {
-            if let Some(size) = argument(text, at + "spinner".len(), 0) {
-                found.push((line_of(text, at), "spinner", size));
-            }
+        if is_a_call(text, at) && let Some(size) = argument(text, at + "spinner".len(), 0) {
+            found.push((line_of(text, at), "spinner", size));
         }
     }
     for (at, _) in text.match_indices("svg()") {
@@ -199,7 +195,7 @@ fn sizes_of_pictures(text: &str) -> Vec<(usize, &'static str, String)> {
             continue;
         }
         // The chain `svg().path(..).size(px(..))`: the size is the first `.size(px(` before the chain ends (a `;` or the next `svg()`).
-        let chain_end = text[at + 5..].find(|c: char| c == ';').map_or(text.len(), |end| at + 5 + end);
+        let chain_end = text[at + 5..].find(';').map_or(text.len(), |end| at + 5 + end);
         let chain = &text[at..chain_end.min(at + 400)];
         if let Some(size_at) = chain[5..].find(".size(px(") {
             let open = at + 5 + size_at + ".size(px".len();
@@ -538,10 +534,10 @@ fn worth(expr: &str, file: &str, at: usize, all: &[(String, String)], depth: usi
         for line in text.lines() {
             let bare = line.trim_start();
             let bare = if bare.starts_with("pub") { bare.split_once(' ').map_or(bare, |(_, rest)| rest) } else { bare };
-            if let Some(rest) = bare.strip_prefix(&wanted) {
-                if let (Some(equals), Some(end)) = (rest.find('='), rest.find(';')) {
-                    places.push((path.as_str(), &rest[equals + 1..end]));
-                }
+            if let Some(rest) = bare.strip_prefix(&wanted)
+                && let (Some(equals), Some(end)) = (rest.find('='), rest.find(';'))
+            {
+                places.push((path.as_str(), &rest[equals + 1..end]));
             }
         }
     }
