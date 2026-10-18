@@ -23,6 +23,9 @@ pub(super) mod steps;
 mod trays;
 /// The Timeline drawn: a lane for each agent and a pill for each run along the last half hour (`crate::timeline` works out where).
 mod timeline;
+/// A form that comes up over the overview and goes, in a window of GPUI's test platform.
+#[cfg(all(test, feature = "offscreen"))]
+mod form_over;
 
 /// How wide a card is let be: the grid has as many columns as fit at the least, and the cards fill the width up to the
 /// most.
@@ -89,6 +92,14 @@ pub(super) fn is_moving(on: bool, entered: Duration, leaving: Option<Duration>) 
         Some(gone) => gone < EXIT,
         None => entered < widgets::stagger_total(ENTER_STAGGERED, ENTER_STEP, widgets::FADE),
     }
+}
+
+/// Whether the overview is over by itself, asked before each frame: the palette is up (it has the keyboard), another tab is in front than the
+/// one it was opened over (a click on the strip), or the keyboard is somewhere that is not the overview, which means the person has moved on.
+/// The form of a task that came up over it (`form_open`) is the one place the keyboard may be besides the overview: it is where the person
+/// went on purpose, over the overview and not away from it, and the form gives the keyboard back when it goes (`keyboard_after_form`).
+pub(super) fn overview_left(palette_open: bool, front_is_active: bool, focused: bool, form_open: bool) -> bool {
+    palette_open || !front_is_active || !(focused || form_open)
 }
 
 /// How many cards lie in a row of a panel `width` wide, and how wide each is: as many as fit at the least width, filling
@@ -782,6 +793,56 @@ impl Workspace {
         }
     }
 
+    /// The keyboard goes back into the overview, when one is open: what a form that came up over it does when it goes, so that the keys of the
+    /// overview work at once and the frame that follows does not take the keyboard being in a pane for the person having moved on (the
+    /// settling asks before each frame, so this is done in the same step that puts the form away). Whether there was one to go back to.
+    pub(super) fn focus_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(overview) = self.overview.as_ref().filter(|overview| overview.closing.is_none()) else {
+            return false;
+        };
+        let focus = overview.focus.clone();
+        window.focus(&focus, cx);
+        true
+    }
+
+    /// The tab that the overview is open over, while it is open and not on its way out: by its number, which does not change when tabs are put in.
+    pub(super) fn overview_front(&self) -> Option<u64> {
+        self.overview.as_ref().filter(|overview| overview.closing.is_none())?;
+        self.tabs.get(self.active).map(|tab| tab.id)
+    }
+
+    /// A tab was opened (`open_tab`, which takes the front) while the overview is open, and the person is not to be taken to it: the tab that was
+    /// in front (`front`, from `overview_front` before the opening) is brought back, whatever place it has now, the keys are on the card of the
+    /// new tab, which is how it is found (the Board grows the card the keys are on, the grid rings it and scrolls to it), and the keyboard is the
+    /// overview's again. False, and nothing changed, when there is no new tab, or the overview or the tab that was in front is gone.
+    pub(super) fn stay_in_overview(&mut self, front: u64, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(opened) = self.tabs.get(self.active).map(|tab| tab.id).filter(|opened| *opened != front) else {
+            return false;
+        };
+        let (Some(was), Some(at)) = (self.tabs.iter().position(|tab| tab.id == front), self.tabs.iter().position(|tab| tab.id == opened)) else {
+            return false;
+        };
+        let cards = self.tabs.len() + 1;
+        let Some(overview) = self.overview.as_mut().filter(|overview| overview.closing.is_none()) else {
+            return false;
+        };
+        self.active = was;
+        overview.front = was;
+        overview.cursor = at;
+        overview.inbox.keyed.set(true);
+        if overview.mode == ViewMode::Grid {
+            overview.reveal(cards);
+        }
+        let focus = overview.focus.clone();
+        window.focus(&focus, cx);
+        // What `open_tab` did for a tab that is in front, undone for the one that is: the visited order, the strip, the history it holds.
+        self.goto.visit(front);
+        self.scroll_to_tab(was);
+        self.tune_history(cx);
+        cx.notify();
+        true
+    }
+
     /// The overview is laid out another way, for as long as it is open: the next opening is the one a door asks for. The keys stay in it.
     fn set_overview_mode(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
         let tabs = self.tabs.len();
@@ -927,8 +988,8 @@ impl Workspace {
             return;
         }
         // The palette has the keyboard when it is open; the keyboard gone somewhere else, or another tab in front by
-        // a click on the strip, means the person has moved on.
-        let moved_on = self.palette.is_some() || overview.front != self.active || !overview.focus.is_focused(window);
+        // a click on the strip, means the person has moved on. A form of a task over the overview has the keyboard by right.
+        let moved_on = overview_left(self.palette.is_some(), overview.front == self.active, overview.focus.is_focused(window), self.task.is_some());
         if moved_on {
             self.overview = None;
             if self.palette.is_none() {
@@ -2043,6 +2104,34 @@ mod tests {
                 assert_eq!(door.lit(open), door.pressed(open) == Pressed::Close, "{door:?} with {open:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_keyboard_in_the_form_of_a_task_over_the_overview_is_not_the_person_moving_on() {
+        // The old rule was `palette || !front_is_active || !focused`: the form's own place for the keyboard (a prompt, not the overview) was
+        // the person having left, and the Board went the moment New Task was pressed.
+        let old = |palette: bool, front: bool, focused: bool| palette || !front || !focused;
+        // Of the sixteen ways the four can be, these are the ones where the person is still in the overview: the keyboard is in it, or in
+        // the form that is over it, and no palette is up and no other tab is in front.
+        let stays = [(false, true, true, false), (false, true, true, true), (false, true, false, true)];
+        for palette in [false, true] {
+            for front in [false, true] {
+                for focused in [false, true] {
+                    for form in [false, true] {
+                        let left = overview_left(palette, front, focused, form);
+                        assert_eq!(left, !stays.contains(&(palette, front, focused, form)), "palette {palette}, front is active {front}, keyboard {focused}, form {form}");
+                        // The form is the only thing that changed: with none up, the rule is the old one.
+                        if !form {
+                            assert_eq!(left, old(palette, front, focused), "no form: palette {palette}, front is active {front}, keyboard {focused}");
+                        }
+                    }
+                }
+            }
+        }
+        // The one that was the bug: the Board, no palette, the same tab in front, the keyboard in the form.
+        assert!(old(false, true, false) && !overview_left(false, true, false, true));
+        // A palette or another tab in front is still the person going on, form or no form.
+        assert!(overview_left(true, true, false, true) && overview_left(false, false, false, true));
     }
 
     #[test]
