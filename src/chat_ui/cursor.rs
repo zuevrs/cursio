@@ -198,6 +198,9 @@ pub(super) struct Spans {
     /// The card that a line over the field stands in for (its item) and whether it was in sight when the window last decided what that
     /// line says (`watch`): when the list has been drawn and the card is not as it was, one more frame is asked for (`card_moved`).
     card: Option<(usize, bool)>,
+    /// The same for the line that ends a turn that was stopped (`watch_line`): the head of the pane says `Stopped` itself only while this
+    /// line cannot be seen.
+    line: Option<(usize, bool)>,
 }
 
 /// How much of a card must be over the list for the card to be in sight: this many points, or all of it where it is lower.
@@ -277,23 +280,35 @@ impl Spans {
         })
     }
 
+    /// Whether the item `ix` is in sight, and where nothing was drawn yet that it is: what is not known is taken as seen, so that
+    /// something that is said instead of it is not said for a frame that has no rows yet.
+    pub(super) fn sighted(&self, ix: usize) -> bool {
+        self.rows.is_empty() || self.in_sight(ix)
+    }
+
     /// The window is deciding what a line over the field says, and it stands in for the card of the item `ix`: whether that card is in
-    /// sight, as the last frame drew the list. Nothing drawn yet is not known, and a line is not shown for what is not known.
+    /// sight, as the last frame drew the list (`sighted`: a line is not shown for what is not known).
     pub(super) fn watch(&mut self, ix: usize) -> bool {
-        let seen = self.rows.is_empty() || self.in_sight(ix);
+        let seen = self.sighted(ix);
         self.card = Some((ix, seen));
         seen
     }
 
-    /// No line over the field stands in for a card on this frame.
-    pub(super) fn unwatch(&mut self) {
-        self.card = None;
+    /// The head of the pane leaves the word `Stopped` to the line that ends the turn at the item `ix` while it is in sight.
+    pub(super) fn watch_line(&mut self, ix: usize) {
+        self.line = Some((ix, self.sighted(ix)));
     }
 
-    /// The rows of the list have all said where they are: whether the card that was watched is in sight otherwise than the window took it
-    /// to be, so that one more frame is wanted (once for a frame).
+    /// Nothing stands in for a card, and no line is watched, on this frame.
+    pub(super) fn unwatch(&mut self) {
+        self.card = None;
+        self.line = None;
+    }
+
+    /// The rows of the list have all said where they are: whether what was watched is in sight otherwise than the window took it to be,
+    /// so that one more frame is wanted (once for a frame).
     fn card_moved(&mut self) -> bool {
-        let moved = self.card.is_some_and(|(ix, was)| (self.rows.is_empty() || self.in_sight(ix)) != was);
+        let moved = [self.card, self.line].into_iter().flatten().any(|(ix, was)| self.sighted(ix) != was);
         let fire = moved && !self.asked;
         self.asked |= fire;
         fire
@@ -1203,6 +1218,33 @@ impl ChatView {
         Some(Surroundings { branch, mcp_servers: self.cached_mcp_servers.1.clone(), link })
     }
 
+    /// The footer of the last turn when that turn was stopped and nothing has been said since: its line (`chat-stopped-line`) is the one
+    /// place that says `Stopped` while it can be seen.
+    fn stopped_footer(&self, cx: &App) -> Option<usize> {
+        let log = self.terminal.read(cx).chat()?;
+        if log.working.is_some() {
+            return None;
+        }
+        let start = log.turn_start();
+        let at = start + log.items[start..].iter().rposition(|item| matches!(item, Item::Footer { .. }))?;
+        matches!(log.items[at], Item::Footer { how: chat::How::Stopped, .. }).then_some(at)
+    }
+
+    /// The window is about to say what it says: the line that ends a stopped turn is watched, so that one more frame is asked for when it
+    /// goes out of sight or comes back, and the head of the pane (which says `Stopped` only while the line cannot be seen) is made again.
+    pub(super) fn watch_end(&mut self, cx: &App) {
+        if let Some(footer) = self.stopped_footer(cx) {
+            self.spans.borrow_mut().watch_line(footer);
+        }
+    }
+
+    /// Whether the line that ends the last turn is in sight, as the last frame drew the list. The head of the pane asks: it says
+    /// `Stopped` only for a thread whose line that says it is not in sight. Where the turn was not stopped, or nothing is known yet,
+    /// it is taken to be (the head has nothing to say for it).
+    pub(crate) fn end_in_sight(&self, cx: &App) -> bool {
+        self.stopped_footer(cx).is_none_or(|footer| self.spans.borrow().sighted(footer))
+    }
+
     /// What is over the top left of the field once the agent has ended: `Create branch and commit`, a menu of what to ask the agent, when the
     /// conversation has changed files that nothing has been asked to commit and the card of the changes is out of sight (the card has the
     /// files, the numbers and the way to look at them, and is not said a second time here; `strip_wants`), and the pill of a server that
@@ -1681,6 +1723,36 @@ mod tests {
         // No line stands in for a card on a frame: a card that moves says nothing.
         spans.unwatch();
         frame(&mut spans, &[(3, 101.0, 200.0)]);
+        assert!(!spans.card_moved());
+    }
+
+    #[test]
+    fn the_line_that_ends_a_stopped_turn_asks_for_a_frame_when_it_goes_out_of_sight_so_that_the_head_can_say_the_word() {
+        let frame = |spans: &mut Spans, rows: &[(usize, f32, f32)]| {
+            spans.begin(100.0, 500.0);
+            for (ix, top, bottom) in rows {
+                spans.note(*ix, *top, *bottom);
+            }
+        };
+        let mut spans = Spans::default();
+        frame(&mut spans, &[(8, 101.0, 140.0)]);
+        spans.first_shown();
+        // The line is the last row and it is in sight: the head leaves the word to it.
+        frame(&mut spans, &[(8, 101.0, 140.0), (9, 440.0, 480.0)]);
+        spans.watch_line(9);
+        assert!(spans.sighted(9));
+        frame(&mut spans, &[(8, 101.0, 140.0), (9, 440.0, 480.0)]);
+        assert!(!spans.card_moved(), "the line is where the head took it to be");
+        // The list is scrolled to the start of the thread: the line is not drawn, and the head is to say the word.
+        frame(&mut spans, &[(8, 101.0, 140.0)]);
+        assert!(spans.card_moved(), "the line went out of sight");
+        spans.watch_line(9);
+        assert!(!spans.sighted(9), "the head says Stopped now");
+        frame(&mut spans, &[(8, 101.0, 140.0)]);
+        assert!(!spans.card_moved());
+        // A thread whose last turn was not stopped watches nothing.
+        spans.unwatch();
+        frame(&mut spans, &[(8, 101.0, 140.0), (9, 440.0, 480.0)]);
         assert!(!spans.card_moved());
     }
 
