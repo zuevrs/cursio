@@ -35,7 +35,7 @@ const SIZES: &[&str] = &["ICON_SMALL", "ICON", "ICON_LARGE", "12.0", "16.0", "20
 /// gets when it names `stop`, and no place of the window draws it.
 const STOP_PLACES: &[(&str, &str, usize, &str)] = &[
     ("src/controls.rs", "assets::SQUARE", 2, "the two functions that make the stop square: the mark and the button"),
-    ("src/chat_ui.rs", "assets::SQUARE", 1, "the footer of a turn that was stopped says which mark it is for, and `stop_mark` draws it"),
+    ("src/chat_ui/rows.rs", "assets::SQUARE", 1, "the footer of a turn that was stopped says which mark it is for, and `stop_mark` draws it"),
     ("src/tsp_view.rs", "assets::STOP", 1, "the picture a plugin gets when its surface names the icon `stop`"),
     ("src/workspace/plugins.rs", "assets::STOP", 1, "the picture a plugin gets when its manifest names the icon `stop`"),
     ("src/workspace/plugins.rs", "assets::SQUARE", 1, "the picture a plugin gets when its manifest names the icon `square`"),
