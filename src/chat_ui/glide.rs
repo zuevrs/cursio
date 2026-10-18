@@ -80,7 +80,7 @@ impl Height {
 
 /// The clock of a glide: the window's own, which a script steps by hand; a test of this file sets its own.
 fn clock() -> Instant {
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     if let Some(now) = tests::STEPPED.with(|stepped| stepped.get()) {
         return now;
     }
@@ -249,7 +249,8 @@ pub(super) fn tail(row: AnyElement, entry: RowEntry, at: usize, view: &WeakEntit
     wrap(row, entry, came, end)
 }
 
-#[cfg(test)]
+// These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
+#[cfg(all(test, feature = "offscreen"))]
 mod tests {
     use super::super::window_tests::chat_window;
     use super::*;
