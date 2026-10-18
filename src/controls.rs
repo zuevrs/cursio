@@ -1477,8 +1477,6 @@ pub enum AgentKind {
     Thread,
     /// An agent that reads skills.
     ReadsSkills,
-    /// Any coding agent (what the first run looks for).
-    Coding,
 }
 
 /// Where they were looked for: the Mac that the window is on, or a computer by the name that the person gave it.
@@ -1512,7 +1510,6 @@ pub fn no_agent_found(kind: AgentKind, on: Host) -> String {
     let which = match kind {
         AgentKind::Thread => "thread agent",
         AgentKind::ReadsSkills => "agent that reads skills",
-        AgentKind::Coding => "coding agent",
     };
     format!("No {which} found on {}", on.in_a_sentence())
 }
@@ -1630,9 +1627,7 @@ mod state_block_tests {
         let table = [
             (AgentKind::Thread, Host::ThisMac, "No thread agent found on this Mac"),
             (AgentKind::ReadsSkills, Host::ThisMac, "No agent that reads skills found on this Mac"),
-            (AgentKind::Coding, Host::ThisMac, "No coding agent found on this Mac"),
             (AgentKind::Thread, Host::Computer("devbox"), "No thread agent found on devbox"),
-            (AgentKind::Coding, Host::Computer("Mac mini"), "No coding agent found on Mac mini"),
         ];
         for (kind, on, said) in table {
             assert_eq!(no_agent_found(kind, on), said);

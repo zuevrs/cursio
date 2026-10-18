@@ -968,13 +968,7 @@ impl SettingsView {
                     .justify_between()
                     .rounded(px(design::R_SMALL))
                     .text_size(px(12.5))
-                    .text_color(if disabled {
-                        theme.text_faint
-                    } else if active {
-                        theme.accent
-                    } else {
-                        theme.text
-                    })
+                    .text_color(if disabled { theme.text_faint } else { theme.text })
                     .when(!disabled, |row| {
                         row.cursor_pointer()
                             .hover_tone(&theme, Tone::Floating)
