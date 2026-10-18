@@ -80,8 +80,14 @@ pub enum Header {
     Tabs { tabs: Vec<TabInfo> },
     /// Where the page is, what it is called and whether it is loading, when that changes between two frames.
     State { tab: usize, url: String, title: String, loading: bool },
-    /// The agent is at work (`busy`), what it did last (the newest last), and where it last clicked.
-    Agent { busy: bool, lines: Vec<AgentLine>, ring: Option<Ring> },
+    /// The agent is at work (`busy`), what it did last (the newest last), where it last clicked, and whether the person holds control.
+    Agent {
+        busy: bool,
+        lines: Vec<AgentLine>,
+        ring: Option<Ring>,
+        #[serde(default)]
+        taken_over: bool,
+    },
     /// What a thing the person did came to, when it did not come to anything: the page did not open.
     Said { ok: bool, text: String },
     /// The text the page had selected, when it was asked for (to go on the clipboard).
@@ -987,6 +993,9 @@ mod tests {
         assert_eq!(parsed.len(), 2);
         assert_eq!(parsed[0].header, inspected);
         assert_eq!(parsed[1].header, errors);
+
+        let old_agent: Header = serde_json::from_str(r#"{"kind":"agent","busy":true,"lines":[],"ring":null}"#).expect("old header parses");
+        assert_eq!(old_agent, Header::Agent { busy: true, lines: Vec::new(), ring: None, taken_over: false });
     }
 
     #[test]

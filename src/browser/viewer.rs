@@ -40,6 +40,8 @@ pub struct AgentLog {
     errors: VecDeque<String>,
     /// Counts every new console error or runtime exception.
     pub errors_seq: u64,
+    /// Who holds control of the browser (the agent by default, or a view of the person).
+    pub lease: Lease,
 }
 
 impl AgentLog {
@@ -59,6 +61,71 @@ impl AgentLog {
             }
         }
         self.seq += 1;
+    }
+
+    /// Appends one line to the strip's list of what happened, keeping the last `NOTES`.
+    pub fn push_line(&mut self, words: impl Into<String>, now: Instant) {
+        self.lines.push_back((words.into(), now));
+        while self.lines.len() > NOTES {
+            self.lines.pop_front();
+        }
+        self.seq += 1;
+    }
+
+    /// Expires a forgotten control lease after `LEASE_TIMEOUT` of silence, recording `LEASE_EXPIRED_LINE` in the strip.
+    pub fn expire_lease(&mut self, now: Instant) -> bool {
+        if self.lease.expire(now) {
+            self.push_line(LEASE_EXPIRED_LINE, now);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Gives control of the browser to `view`, or refuses if another view holds it.
+    pub fn take_over(&mut self, view: u64, now: Instant) -> Result<(), String> {
+        self.expire_lease(now);
+        if self.lease.take_over(view, now)? {
+            self.seq += 1;
+        }
+        Ok(())
+    }
+
+    /// Hands control back to the agent when `view` holds the lease.
+    pub fn hand_back(&mut self, view: u64, now: Instant) -> bool {
+        self.expire_lease(now);
+        if self.lease.hand_back(view, now) {
+            self.seq += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Renews the lease when `view` holds it and the person sends input.
+    pub fn renew_lease(&mut self, view: u64, now: Instant) -> bool {
+        self.expire_lease(now);
+        self.lease.renew(view, now)
+    }
+
+    /// Releases the lease if the view that held it closed.
+    pub fn close_view(&mut self, view: u64) -> bool {
+        if self.lease.close_view(view) {
+            self.seq += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Checks whether an agent command may proceed, recording `WAITED_LINE` in the strip when refused by a person's lease.
+    pub fn check_agent(&mut self, cmd: &Cmd, now: Instant) -> Result<(), String> {
+        self.expire_lease(now);
+        if let Err(err) = self.lease.check_agent(cmd, now) {
+            self.push_line(WAITED_LINE, now);
+            return Err(err);
+        }
+        Ok(())
     }
 
     /// The agent clicked at a point of the page.
@@ -98,6 +165,7 @@ impl AgentLog {
                 .map(|(text, at)| AgentLine { text: text.clone(), age_ms: now.saturating_duration_since(*at).as_millis() as u64 })
                 .collect(),
             ring: self.ring,
+            taken_over: self.lease.is_person(now),
         }
     }
 }
@@ -663,9 +731,20 @@ fn finite(value: f64) -> f64 {
 impl Host {
     /// Runs a command of the agent, and writes down what it was, for the panel.
     pub(super) fn run_as_agent(&self, cmd: Cmd) -> Result<String, String> {
+        let now = Instant::now();
+        lock(&self.log).check_agent(&cmd, now)?;
         let said = !matches!(
             cmd,
-            Cmd::Ping | Cmd::Status | Cmd::Stop | Cmd::Tabs | Cmd::ViewStart { .. } | Cmd::ViewStop | Cmd::ViewFrameAck { .. } | Cmd::ViewResize { .. }
+            Cmd::Ping
+                | Cmd::Status
+                | Cmd::Stop
+                | Cmd::Tabs
+                | Cmd::ViewStart { .. }
+                | Cmd::ViewStop
+                | Cmd::ViewFrameAck { .. }
+                | Cmd::ViewResize { .. }
+                | Cmd::TakeOver
+                | Cmd::HandBack
         );
         if !said {
             return self.run(cmd);
@@ -674,7 +753,7 @@ impl Host {
         let names = lock(&self.state).names.clone();
         let words = words(&cmd, &names);
         let opens = matches!(cmd, Cmd::Open { .. } | Cmd::NewTab { url: Some(_) });
-        let result = self.run(cmd);
+        let result = self.run_unchecked(cmd);
         if opens && result.is_ok() {
             self.mark_opened();
         }
@@ -943,7 +1022,11 @@ impl Host {
     /// Shows the page to a window until it goes. `stream` is the connection it came on (already answered).
     pub(super) fn view(self: &Arc<Host>, stream: UnixStream, tab: Option<usize>, size: (u32, u32), quality: u8) {
         let _watching = Watching::begin(&self.watching);
-        let Ok(reading) = stream.try_clone() else { return };
+        let view_id = self.open_view();
+        let Ok(reading) = stream.try_clone() else {
+            self.close_view_lease(view_id);
+            return;
+        };
         let out = Arc::new(Mutex::new(stream));
         let _ = lock(&out).set_write_timeout(Some(Duration::from_secs(5)));
         // What the browser says and what the window says wake the same pump, so that an acknowledgement is not left waiting for
@@ -963,13 +1046,14 @@ impl Host {
         };
         let reader = {
             let (host, out) = (self.clone(), out.clone());
-            std::thread::spawn(move || host.hear_window(reading, &out, &wake))
+            std::thread::spawn(move || host.hear_window(view_id, reading, &out, &wake))
         };
-        let why = self.pump(&out, &woken, tab, size, quality.clamp(30, 90));
+        let why = self.pump(&out, &woken, view_id, tab, size, quality.clamp(30, 90));
         self.cdp.unlisten(listener_id);
         let _ = tell(&out, &Header::Bye { text: why });
         let _ = lock(&out).shutdown(std::net::Shutdown::Both);
         let _ = reader.join();
+        self.close_view_lease(view_id);
         drop(woken);
         let _ = forwarder.join();
         self.touch();
@@ -978,7 +1062,7 @@ impl Host {
     /// What the window says, until it has nothing more to say: the acknowledgements and the size go straight to the pump, while
     /// everything that changes the tab or acts on the page goes to one worker queue in the order it arrived so that an input or a
     /// navigation right after a tab switch reaches the new tab without holding up frame acknowledgements.
-    fn hear_window(self: &Arc<Host>, mut stream: UnixStream, out: &Arc<Mutex<UnixStream>>, wake: &mpsc::Sender<Wake>) {
+    fn hear_window(self: &Arc<Host>, view_id: u64, mut stream: UnixStream, out: &Arc<Mutex<UnixStream>>, wake: &mpsc::Sender<Wake>) {
         let (actions, work) = mpsc::channel::<Cmd>();
         let worker = {
             let (host, out, wake) = (self.clone(), out.clone(), wake.clone());
@@ -1002,7 +1086,7 @@ impl Host {
                     {
                         continue;
                     }
-                    host.run_window_cmd(cmd, &out, &wake);
+                    host.run_window_cmd(view_id, cmd, &out, &wake);
                 }
             })
         };
@@ -1026,7 +1110,9 @@ impl Host {
                 }
                 Cmd::ViewStop => break,
                 Cmd::Ping => {}
-                Cmd::InputMouse { .. }
+                Cmd::TakeOver
+                | Cmd::HandBack
+                | Cmd::InputMouse { .. }
                 | Cmd::InputWheel { .. }
                 | Cmd::InputKey { .. }
                 | Cmd::InputText { .. }
@@ -1051,16 +1137,31 @@ impl Host {
         drop(actions);
         let _ = wake.send(Wake::Stop);
         let _ = worker.join();
+        self.close_view_lease(view_id);
     }
 
-    fn run_window_cmd(&self, cmd: Cmd, out: &Arc<Mutex<UnixStream>>, wake: &mpsc::Sender<Wake>) {
+    fn run_window_cmd(&self, view_id: u64, cmd: Cmd, out: &Arc<Mutex<UnixStream>>, wake: &mpsc::Sender<Wake>) {
+        let now = Instant::now();
         match cmd {
+            Cmd::TakeOver => {
+                if let Err(error) = lock(&self.log).take_over(view_id, now) {
+                    let _ = tell(out, &Header::Said { ok: false, text: error });
+                }
+                let _ = wake.send(Wake::Look);
+                self.touch();
+            }
+            Cmd::HandBack => {
+                lock(&self.log).hand_back(view_id, now);
+                let _ = wake.send(Wake::Look);
+                self.touch();
+            }
             Cmd::InputMouse { .. }
             | Cmd::InputWheel { .. }
             | Cmd::InputKey { .. }
             | Cmd::InputText { .. }
             | Cmd::Navigate { .. }
             | Cmd::InputStop => {
+                lock(&self.log).renew_lease(view_id, now);
                 let hover_at = match &cmd {
                     Cmd::InputMouse { kind, x, y, button, .. } if kind == "moved" && button == "none" => Some((*x, *y)),
                     _ => None,
@@ -1080,6 +1181,7 @@ impl Host {
                 self.touch();
             }
             Cmd::InputCopy { .. } => {
+                lock(&self.log).renew_lease(view_id, now);
                 match self.input(cmd) {
                     Ok(text) => {
                         let _ = tell(out, &Header::Copied { text });
@@ -1091,6 +1193,7 @@ impl Host {
                 self.touch();
             }
             Cmd::InspectAt { x, y } => {
+                lock(&self.log).renew_lease(view_id, now);
                 match self.inspect_at(x, y) {
                     Ok((summary, rect)) => {
                         let _ = tell(out, &Header::Inspected { summary, rect });
@@ -1102,10 +1205,12 @@ impl Host {
                 self.touch();
             }
             Cmd::InspectHover { x, y } => {
+                lock(&self.log).renew_lease(view_id, now);
                 let rect = self.inspect_hover(x, y);
                 let _ = tell(out, &Header::InspectHover { rect });
             }
             Cmd::Back | Cmd::Forward | Cmd::Reload => {
+                lock(&self.log).renew_lease(view_id, now);
                 if let Err(error) = self.input(cmd) {
                     let _ = tell(out, &Header::Said { ok: false, text: error });
                 }
@@ -1113,7 +1218,7 @@ impl Host {
                 self.touch();
             }
             Cmd::Tab { .. } | Cmd::NewTab { .. } | Cmd::CloseTab { .. } => {
-                if let Err(error) = self.run(cmd) {
+                if let Err(error) = self.run_from_at(Some(view_id), cmd, now) {
                     let _ = tell(out, &Header::Said { ok: false, text: error });
                 }
                 let _ = wake.send(Wake::Look);
@@ -1140,10 +1245,10 @@ impl Host {
     }
 
     /// Frames, tabs and the agent's words, to the window, until it goes or the browser does. What it ended for is the result.
-    fn pump(&self, out: &Arc<Mutex<UnixStream>>, woken: &mpsc::Receiver<Wake>, tab: Option<usize>, first_size: (u32, u32), quality: u8) -> String {
+    fn pump(&self, out: &Arc<Mutex<UnixStream>>, woken: &mpsc::Receiver<Wake>, view_id: u64, tab: Option<usize>, first_size: (u32, u32), quality: u8) -> String {
         let mut size = (first_size.0.clamp(100, 4000), first_size.1.clamp(100, 4000));
         if let Some(index) = tab
-            && let Err(error) = self.run(Cmd::Tab { index })
+            && let Err(error) = self.run_from_at(Some(view_id), Cmd::Tab { index }, Instant::now())
         {
             let _ = tell(out, &Header::Said { ok: false, text: error });
         }
@@ -1451,8 +1556,10 @@ impl Host {
             }
             // What the agent did.
             let (seen, header) = {
-                let log = lock(&self.log);
-                (log.seq, log.header(Instant::now()))
+                let now = Instant::now();
+                let mut log = lock(&self.log);
+                log.expire_lease(now);
+                (log.seq, log.header(now))
             };
             if seen != told_agent {
                 told_agent = seen;
@@ -1610,7 +1717,7 @@ mod tests {
         let mut log = AgentLog::default();
         let began = Instant::now();
         log.begin();
-        let Header::Agent { busy, lines, ring } = log.header(began) else { panic!("an agent header") };
+        let Header::Agent { busy, lines, ring, .. } = log.header(began) else { panic!("an agent header") };
         assert!(busy && lines.is_empty() && ring.is_none());
         for (at, what) in ["one", "two", "three", "four"].iter().enumerate() {
             log.end(Some((*what).to_string()), began + Duration::from_secs(at as u64));
@@ -1618,7 +1725,7 @@ mod tests {
         }
         log.clicked(120.0, 80.0);
         log.clicked(130.0, 90.0);
-        let Header::Agent { busy, lines, ring } = log.header(began + Duration::from_secs(10)) else { panic!("an agent header") };
+        let Header::Agent { busy, lines, ring, .. } = log.header(began + Duration::from_secs(10)) else { panic!("an agent header") };
         assert!(busy, "one begun and not ended");
         assert_eq!(lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>(), vec!["two", "three", "four"]);
         assert_eq!(lines[2].age_ms, 7000);
@@ -1873,7 +1980,7 @@ mod tests {
         let agent = |window: &Window, want_busy: bool| {
             let until = Instant::now() + Duration::from_secs(5);
             while Instant::now() < until {
-                if let Ok(Message { header: Header::Agent { busy, lines, ring }, .. }) = window.messages.recv_timeout(Duration::from_millis(100))
+                if let Ok(Message { header: Header::Agent { busy, lines, ring, .. }, .. }) = window.messages.recv_timeout(Duration::from_millis(100))
                     && busy == want_busy
                 {
                     return (lines, ring);

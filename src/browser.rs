@@ -1056,6 +1056,140 @@ pub enum Cmd {
     InspectAt { x: f64, y: f64 },
     /// Queries the bounding box and selector of the DOM element under the pointer at `(x, y)` CSS pixels during Inspect mode.
     InspectHover { x: f64, y: f64 },
+    /// The person takes control of the browser: the agent's acting verbs wait until control is handed back.
+    TakeOver,
+    /// The person hands control of the browser back to the agent.
+    HandBack,
+}
+
+/// How long a forgotten control lease lasts without any input from the person before control goes back to the agent.
+pub const LEASE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+/// What an agent is told when it tries to act on the browser while the person holds the control lease.
+pub const PERSON_HAS_CONTROL: &str = "The person has taken control of this browser. Wait, or ask them to hand it back.";
+
+/// What the strip records when an agent's acting command is refused because the person holds the lease.
+pub const WAITED_LINE: &str = "waited: you have control";
+
+/// What the strip records when a forgotten lease expires after thirty minutes of silence.
+pub const LEASE_EXPIRED_LINE: &str = "Control went back to the agent";
+
+/// Who holds control of the browser: the agent by default (`holder` is `None`), or a view of the person (`Some((view, last_input))`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lease {
+    holder: Option<(u64, Instant)>,
+    next_view: u64,
+}
+
+impl Lease {
+    pub fn open_view(&mut self) -> u64 {
+        self.next_view = self.next_view.wrapping_add(1).max(1);
+        self.next_view
+    }
+
+    pub fn expire(&mut self, now: Instant) -> bool {
+        if let Some((_, at)) = self.holder
+            && now.saturating_duration_since(at) >= LEASE_TIMEOUT
+        {
+            self.holder = None;
+            return true;
+        }
+        false
+    }
+
+    pub fn is_person(&self, now: Instant) -> bool {
+        self.holder
+            .is_some_and(|(_, at)| now.saturating_duration_since(at) < LEASE_TIMEOUT)
+    }
+
+    pub fn take_over(&mut self, view: u64, now: Instant) -> Result<bool, String> {
+        self.expire(now);
+        if let Some((holder, _)) = self.holder
+            && holder != 0
+            && view != 0
+            && holder != view
+        {
+            return Err(PERSON_HAS_CONTROL.to_string());
+        }
+        let changed = self.holder.map(|(v, _)| v) != Some(view);
+        self.holder = Some((view, now));
+        Ok(changed)
+    }
+
+    pub fn hand_back(&mut self, view: u64, now: Instant) -> bool {
+        self.expire(now);
+        if let Some((holder, _)) = self.holder
+            && (view == 0 || holder == 0 || holder == view)
+        {
+            self.holder = None;
+            return true;
+        }
+        false
+    }
+
+    pub fn renew(&mut self, view: u64, now: Instant) -> bool {
+        self.expire(now);
+        if let Some((holder, ref mut at)) = self.holder
+            && (view == 0 || holder == 0 || holder == view)
+        {
+            *at = now;
+            return true;
+        }
+        false
+    }
+
+    pub fn close_view(&mut self, view: u64) -> bool {
+        if self.holder.is_some_and(|(holder, _)| holder == view) {
+            self.holder = None;
+            return true;
+        }
+        false
+    }
+
+    pub fn check_agent(&mut self, cmd: &Cmd, now: Instant) -> Result<(), String> {
+        if cmd.is_agent_action() && self.is_person(now) {
+            return Err(PERSON_HAS_CONTROL.to_string());
+        }
+        Ok(())
+    }
+}
+
+impl Cmd {
+    /// Whether this command is one of the agent's acting verbs that must wait while the person holds control.
+    pub fn is_agent_action(&self) -> bool {
+        matches!(
+            self,
+            Cmd::Open { .. }
+                | Cmd::Click { .. }
+                | Cmd::Type { .. }
+                | Cmd::Select { .. }
+                | Cmd::Press { .. }
+                | Cmd::Scroll { .. }
+                | Cmd::Eval { .. }
+                | Cmd::Tab { .. }
+                | Cmd::NewTab { .. }
+                | Cmd::CloseTab { .. }
+                | Cmd::Back
+                | Cmd::Forward
+                | Cmd::Reload
+        )
+    }
+
+    /// Whether this command is input from the person watching the browser, which renews a held control lease.
+    pub fn is_person_input(&self) -> bool {
+        matches!(
+            self,
+            Cmd::InputMouse { .. }
+                | Cmd::InputWheel { .. }
+                | Cmd::InputKey { .. }
+                | Cmd::InputText { .. }
+                | Cmd::InputCopy { .. }
+                | Cmd::InputStop
+                | Cmd::Navigate { .. }
+                | Cmd::InspectAt { .. }
+                | Cmd::InspectHover { .. }
+        )
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1441,7 +1575,55 @@ impl Host {
 
     // ---- the commands
 
+    pub(super) fn open_view(&self) -> u64 {
+        lock(&self.log).lease.open_view()
+    }
+
+    pub(super) fn close_view_lease(&self, view: u64) -> bool {
+        lock(&self.log).close_view(view)
+    }
+
     fn run(&self, cmd: Cmd) -> Result<String, String> {
+        self.run_at(cmd, Instant::now())
+    }
+
+    fn run_at(&self, cmd: Cmd, now: Instant) -> Result<String, String> {
+        self.run_from_at(None, cmd, now)
+    }
+
+    pub(super) fn run_from_at(&self, view: Option<u64>, cmd: Cmd, now: Instant) -> Result<String, String> {
+        let view_id = view.unwrap_or(0);
+        match &cmd {
+            Cmd::TakeOver => {
+                lock(&self.log).take_over(view_id, now)?;
+                return Ok("you have control".to_string());
+            }
+            Cmd::HandBack => {
+                lock(&self.log).hand_back(view_id, now);
+                return Ok("control handed back".to_string());
+            }
+            _ if cmd.is_person_input()
+                || (view.is_some()
+                    && matches!(
+                        cmd,
+                        Cmd::Tab { .. }
+                            | Cmd::NewTab { .. }
+                            | Cmd::CloseTab { .. }
+                            | Cmd::Back
+                            | Cmd::Forward
+                            | Cmd::Reload
+                    )) =>
+            {
+                lock(&self.log).renew_lease(view_id, now);
+            }
+            _ => {
+                lock(&self.log).check_agent(&cmd, now)?;
+            }
+        }
+        self.run_unchecked(cmd)
+    }
+
+    pub(super) fn run_unchecked(&self, cmd: Cmd) -> Result<String, String> {
         if cmd == Cmd::Ping {
             return Ok("here".to_string());
         }
@@ -1466,6 +1648,9 @@ impl Host {
                 | Cmd::InputStop
                 | Cmd::Navigate { .. }
                 | Cmd::InspectAt { .. }
+                | Cmd::InspectHover { .. }
+                | Cmd::TakeOver
+                | Cmd::HandBack
         ) {
             let _ = self.tab();
             self.follow_new_tabs();
@@ -1495,6 +1680,8 @@ impl Host {
             Cmd::ViewStart { .. } | Cmd::ViewStop | Cmd::ViewFrameAck { .. } | Cmd::ViewResize { .. } => {
                 Err("a view is opened by a window, and not by a command".to_string())
             }
+            Cmd::TakeOver => Ok("taken over".to_string()),
+            Cmd::HandBack => Ok("handed back".to_string()),
             input @ (Cmd::InputMouse { .. }
             | Cmd::InputWheel { .. }
             | Cmd::InputKey { .. }
@@ -3157,5 +3344,231 @@ mod tests {
         assert_eq!(candidates_in(Some(named), Some(&home), Some(&path), true), [PathBuf::from("/mine/chromium")]);
         assert_eq!(candidates_in(Some(std::ffi::OsString::new()), Some(&home), Some(&path), true), all);
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    // ---- the control lease
+
+    fn lease_test_host() -> Arc<Host> {
+        let (cdp, _thread) = pretend_browser(|asked| {
+            let id = asked["id"].clone();
+            match asked["method"].as_str() {
+                Some("Target.getTargets") => vec![json!({
+                    "id": id,
+                    "result": {
+                        "targetInfos": [
+                            {"targetId": "T1", "type": "page", "title": "Sign in", "url": "https://example.com/login"},
+                            {"targetId": "T2", "type": "page", "title": "Second", "url": "https://example.com/two"}
+                        ]
+                    }
+                })],
+                Some("Target.attachToTarget") => vec![json!({"id": id, "result": {"sessionId": "S1"}})],
+                Some("Target.createTarget") => vec![json!({"id": id, "result": {"targetId": "T3"}})],
+                Some("Accessibility.getFullAXTree") => vec![json!({
+                    "id": id,
+                    "result": {
+                        "nodes": tree(vec![
+                            n("1", "RootWebArea", "Sign in", &["2"]),
+                            n("2", "button", "Continue", &[]),
+                        ])
+                    }
+                })],
+                Some("DOM.getContentQuads") => vec![json!({
+                    "id": id,
+                    "result": {"quads": [[10.0, 20.0, 50.0, 20.0, 50.0, 40.0, 10.0, 40.0]]}
+                })],
+                Some("Page.getNavigationHistory") => vec![json!({
+                    "id": id,
+                    "result": {
+                        "currentIndex": 1,
+                        "entries": [
+                            {"id": 1, "url": "https://example.com/"},
+                            {"id": 2, "url": "https://example.com/login"},
+                            {"id": 3, "url": "https://example.com/next"}
+                        ]
+                    }
+                })],
+                Some("Page.captureScreenshot") => vec![json!({
+                    "id": id,
+                    "result": {"data": "iVBORw0KGgo="}
+                })],
+                Some("Runtime.evaluate") => vec![json!({
+                    "id": id,
+                    "result": {"result": {"type": "string", "value": "Sign in — Continue"}}
+                })],
+                _ => vec![json!({"id": id, "result": {}})],
+            }
+        });
+        Arc::new(Host {
+            cdp,
+            state: Mutex::new(State {
+                tab: Some(Tab { target: "T1".into(), session: "S1".into() }),
+                refs: vec![102],
+                names: vec!["Continue".into()],
+                seen: vec!["T1".into(), "T2".into()],
+                notes: Vec::new(),
+            }),
+            order: Mutex::new(vec!["T1".into(), "T2".into()]),
+            profile: "test".to_string(),
+            pid: 0,
+            headed: false,
+            product: "Pretend/1".to_string(),
+            turn: Mutex::new(()),
+            log: Mutex::new(viewer::AgentLog::default()),
+            watching: std::sync::atomic::AtomicUsize::new(0),
+            working: std::sync::atomic::AtomicUsize::new(0),
+            stopping: AtomicBool::new(false),
+            used: Mutex::new(Instant::now()),
+        })
+    }
+
+    #[test]
+    fn the_control_lease_is_the_agents_by_default_blocks_acting_verbs_renews_on_input_expires_at_thirty_minutes_and_ends_with_the_view_that_took_it() {
+        let host = lease_test_host();
+        let began = Instant::now();
+        let at = |mins: u64| began + Duration::from_secs(mins * 60);
+
+        // 1. Default is the agent's: acting verbs work.
+        assert_eq!(
+            lock(&host.log).header(at(0)),
+            stream::Header::Agent { busy: false, lines: Vec::new(), ring: None, taken_over: false }
+        );
+        assert!(host.run_at(Cmd::Click { target: 1, double: false }, at(0)).is_ok());
+
+        // 2. TakeOver from view 1 gives control to the person.
+        assert!(host.run_from_at(Some(1), Cmd::TakeOver, at(0)).is_ok());
+        assert!(matches!(lock(&host.log).header(at(0)), stream::Header::Agent { taken_over: true, .. }));
+
+        // Acting verbs are refused with the exact words.
+        let acting = [
+            Cmd::Click { target: 1, double: false },
+            Cmd::Type { target: 1, text: "secret".into(), enter: false, append: false },
+            Cmd::Eval { js: "1 + 1".into() },
+            Cmd::Open { url: "https://example.com".into() },
+            Cmd::Back,
+            Cmd::Forward,
+            Cmd::Reload,
+            Cmd::Select { target: 1, value: "a".into() },
+            Cmd::Press { key: "Enter".into() },
+            Cmd::Scroll { to: "down".into() },
+            Cmd::Tab { index: 1 },
+            Cmd::NewTab { url: None },
+            Cmd::CloseTab { index: None },
+        ];
+        for cmd in acting {
+            assert_eq!(
+                host.run_at(cmd.clone(), at(1)),
+                Err(PERSON_HAS_CONTROL.to_string()),
+                "expected {cmd:?} to be refused while the person has control"
+            );
+        }
+
+        // Reading verbs and Stop go on while the person holds the lease.
+        let out_shot = std::env::temp_dir().join(format!("cursio-lease-shot-{}.png", std::process::id()));
+        let reading = [
+            Cmd::Snapshot { max: 4000 },
+            Cmd::Shot { out: Some(out_shot.display().to_string()), full: false },
+            Cmd::Text { max: 4000 },
+            Cmd::Tabs,
+            Cmd::Wait { text: Some("Continue".into()), gone: None, seconds: 1 },
+            Cmd::Status,
+            Cmd::Ping,
+            Cmd::Stop,
+        ];
+        for cmd in reading {
+            assert!(
+                host.run_at(cmd.clone(), at(1)).is_ok(),
+                "expected reading/stop verb {cmd:?} to succeed while the person has control"
+            );
+        }
+        let _ = std::fs::remove_file(&out_shot);
+
+        // 3. InputMouse renews the lease: a silence of 29 minutes after renewal does not end it, and one of 30 minutes does.
+        let mouse = Cmd::InputMouse {
+            kind: "pressed".into(),
+            x: 15.0,
+            y: 25.0,
+            button: "left".into(),
+            buttons: 1,
+            clicks: 1,
+            modifiers: 0,
+        };
+        assert!(host.run_from_at(Some(1), mouse, at(10)).is_ok());
+        // At 10 + 29 = 39 minutes (29 minutes of silence since InputMouse): still the person's.
+        assert_eq!(
+            host.run_at(Cmd::Click { target: 1, double: false }, at(39)),
+            Err(PERSON_HAS_CONTROL.to_string())
+        );
+        // At 10 + 30 = 40 minutes (30 minutes of silence since InputMouse): lease expires, strip says "Control went back to the agent", Click works.
+        assert!(host.run_at(Cmd::Click { target: 1, double: false }, at(40)).is_ok());
+        let stream::Header::Agent { lines, taken_over, .. } = lock(&host.log).header(at(40)) else { panic!("agent header") };
+        assert!(!taken_over);
+        assert!(
+            lines.iter().any(|l| l.text == LEASE_EXPIRED_LINE),
+            "expected expiry notice in strip lines, got {lines:?}"
+        );
+
+        // 4. HandBack ends the lease immediately.
+        assert!(host.run_from_at(Some(1), Cmd::TakeOver, at(41)).is_ok());
+        assert_eq!(host.run_at(Cmd::Click { target: 1, double: false }, at(41)), Err(PERSON_HAS_CONTROL.to_string()));
+        assert!(host.run_from_at(Some(1), Cmd::HandBack, at(41)).is_ok());
+        assert!(host.run_at(Cmd::Click { target: 1, double: false }, at(41)).is_ok());
+
+        // 5. TakeOver from a second view while the first holds it is refused; another view ending does not end it; the holder view ending does.
+        assert!(host.run_from_at(Some(1), Cmd::TakeOver, at(42)).is_ok());
+        assert!(host.run_from_at(Some(2), Cmd::TakeOver, at(42)).is_err(), "second view TakeOver must be refused while view 1 holds the lease");
+        host.close_view_lease(2);
+        assert_eq!(
+            host.run_at(Cmd::Click { target: 1, double: false }, at(42)),
+            Err(PERSON_HAS_CONTROL.to_string()),
+            "another view ending must not end view 1's lease"
+        );
+        host.close_view_lease(1);
+        assert!(
+            host.run_at(Cmd::Click { target: 1, double: false }, at(42)).is_ok(),
+            "the view that took the lease ending must end the lease"
+        );
+    }
+
+    #[test]
+    fn a_refused_click_surfaces_in_the_mcp_tool_output_and_records_waited_in_the_strip() {
+        struct HostRunner(Arc<Host>);
+        impl crate::mcp::Runner for HostRunner {
+            fn run(&self, call: &crate::mcp::Call, _cancel: &crate::mcp::Cancel) -> crate::mcp::Outcome {
+                let args: Vec<String> = call.argv.iter().skip(1).cloned().collect();
+                let planned = plan(&args).expect("valid browser plan");
+                let Job::Run(cmd) = planned.job else { panic!("expected Job::Run") };
+                match self.0.run_as_agent(cmd) {
+                    Ok(out) => crate::mcp::Outcome { code: 0, out, err: String::new(), end: crate::mcp::End::Done },
+                    Err(err) => crate::mcp::Outcome {
+                        code: 1,
+                        out: String::new(),
+                        err: format!("cursio browser: {err}\n"),
+                        end: crate::mcp::End::Done,
+                    },
+                }
+            }
+        }
+
+        let host = lease_test_host();
+        assert!(host.run_at(Cmd::TakeOver, Instant::now()).is_ok());
+
+        let server = crate::mcp::Server::new(&crate::mcp::Options::default(), Box::new(HostRunner(host.clone())));
+        let reply = server
+            .answer(
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": 7,
+                    "method": "tools/call",
+                    "params": { "name": "browser_click", "arguments": { "ref": 1 } }
+                }),
+                &crate::mcp::Cancel::default(),
+            )
+            .expect("an mcp reply");
+        assert_eq!(reply["result"]["isError"], json!(true));
+        assert_eq!(reply["result"]["content"][0]["text"], json!(PERSON_HAS_CONTROL));
+
+        let stream::Header::Agent { lines, taken_over, .. } = lock(&host.log).header(Instant::now()) else { panic!("agent header") };
+        assert!(taken_over);
+        assert_eq!(lines.last().map(|l| l.text.as_str()), Some(WAITED_LINE));
     }
 }
