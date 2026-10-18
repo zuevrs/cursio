@@ -1,0 +1,1399 @@
+use super::*;
+
+/// A project folder of this run's own, with a source file that has one function in it.
+pub(super) fn a_project(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cursio-chat-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/lib.rs"), "/// Offers.\npub fn offer_me() {\n}\n").unwrap();
+    std::fs::write(dir.join("README.md"), "hello").unwrap();
+    dir
+}
+
+#[gpui_kit::test]
+fn an_at_offers_more_than_files_and_what_is_chosen_goes_along_with_the_message_as_a_pill(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let dir = a_project("mentions");
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(dir.clone()));
+    view.update(cx, |view, _| view.set_terminal_source(std::rc::Rc::new(|_, _| Some(("zsh".to_string(), "$ cargo test\nok\n".to_string())))));
+    let write = |cx: &mut TestAppContext, text: &str| {
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text(text, window, cx))).unwrap();
+        cx.run_until_parked();
+    };
+    let offered = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).offers().map(|(rows, _)| rows));
+    write(cx, "see @");
+    // The files are read away from the keys; the offers are made again when they are there.
+    assert_eq!(offered(cx).unwrap(), ["@terminal", "@folder:", "@symbol:", "@url:", "README.md", "lib.rs"]);
+    // The terminal that is nearest goes along as a pill with its name, and the words stay in the field.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let view = view.read(cx);
+        assert_eq!(view.draft(cx), "see @terminal ");
+        assert_eq!(view.files.len(), 1);
+        let pill = view.files[0].pill.clone().expect("a pill");
+        assert_eq!((pill.kind, pill.label.as_str()), (context::Kind::Terminal, "zsh"));
+        let kept = std::fs::read_to_string(&view.files[0].path).unwrap();
+        assert!(kept.starts_with("# Terminal: zsh\n") && kept.ends_with("$ cargo test\nok\n"), "{kept}");
+        assert!(view.files[0].path.contains("cursio-context/terminal-"), "{}", view.files[0].path);
+    });
+    // A function is named by `@symbol:`: the source is read once, and what is chosen is the function with its comment.
+    write(cx, "and @symbol:offer");
+    assert_eq!(offered(cx).unwrap(), ["offer_me"]);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let view = view.read(cx);
+        assert_eq!(view.files.len(), 2);
+        assert_eq!(view.files[1].pill.as_ref().map(|pill| (pill.kind, pill.label.as_str())), Some((context::Kind::Symbol, "offer_me")));
+        assert_eq!(std::fs::read_to_string(&view.files[1].path).unwrap(), "// src/lib.rs:1-3  (fn offer_me)\n/// Offers.\npub fn offer_me() {\n}\n");
+        assert!(view.mentions.reading.is_empty(), "nothing is waited for any more");
+    });
+    // A folder is named by what is typed of it; the files that it has go along as a list.
+    write(cx, " and @folder:sr");
+    assert_eq!(offered(cx).unwrap(), ["src/"]);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let view = view.read(cx);
+        let folder = view.files.iter().find_map(|file| file.pill.as_ref().filter(|pill| pill.kind == context::Kind::Folder)).expect("a pill for the folder");
+        assert_eq!(folder.label, "src/");
+    });
+    // The pills are drawn as controls of their own, each with a way to take it back.
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let drawn = crate::probe::all();
+        for name in ["chat-context-0:", "chat-context-1:", "chat-context-2:"] {
+            assert!(drawn.contains(name), "{name} is drawn:\n{drawn}");
+        }
+        assert!(!drawn.contains("chat-file-0:"), "a mention is not a file");
+        view.update(cx, |view, cx| view.detach(0, cx));
+        assert_eq!(view.read(cx).files.len(), 2, "the pill is taken back");
+    })
+    .unwrap();
+    // A message goes along with what its mentions named.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.send(window, cx))).unwrap();
+    cx.update(|cx| assert!(view.read(cx).files.is_empty() && view.read(cx).draft(cx).is_empty()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn what_a_mention_could_not_read_is_said_in_the_chat_and_a_message_waits_for_what_is_read(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let dir = a_project("mentions-failed");
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(dir.clone()));
+    // No terminal is near: it is not offered, and asking for it by hand says so.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.add_text("see @", window, cx);
+        })
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| assert!(!view.read(cx).offers().unwrap().0.contains(&"@terminal".to_string())));
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.read_terminal(cx))).unwrap();
+    cx.update(|cx| assert_eq!(notes(&terminal, cx), ["@terminal: there is no terminal beside this thread"]));
+    // A message is held back while what a mention names is read, and goes when it is.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.mentions.reading.push((context::Kind::Url, "https://example.com".into()));
+            view.composer.update(cx, |input, cx| input.set_value("summarise it", window, cx));
+            view.send(window, cx);
+            assert_eq!(view.draft(cx), "summarise it", "it waits");
+        });
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        assert!(crate::probe::all().contains("chat-context-reading-0:"), "the pill that waits is drawn");
+        view.update(cx, |view, cx| {
+            view.mentions.reading.clear();
+            view.send(window, cx);
+            assert_eq!(view.draft(cx), "", "and goes once there is nothing to wait for");
+        });
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn a_slash_offers_the_skills_of_every_agent_with_whose_they_are_and_a_foreign_one_goes_along_as_its_file(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let dir = a_project("skills");
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(dir.clone()));
+    // The folders of the agents are read from the home of whoever runs this, which is not what a test is about: the skills are put where
+    // they would have been read into.
+    let skill = dir.join("ship.md");
+    std::fs::write(&skill, "Ship it").unwrap();
+    view.update(cx, |view, _| {
+        view.mentions.skilling = false;
+        view.mentions.skills = Some(Arc::new(vec![
+            chat_offer::Skill { name: "ship".into(), about: "Ship it".into(), badge: "Cursor".into(), path: skill.clone(), foreign: true },
+            chat_offer::Skill { name: "review".into(), about: "Review a change".into(), badge: "Claude".into(), path: dir.join("review.md"), foreign: false },
+        ]));
+    });
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text("/", window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        // What the window does for the thread comes first (a thread with no settings and no message yet has these four), then the skills.
+        assert_eq!(view.read(cx).offers().unwrap().0, ["/compact", "/new", "/diff", "/checkpoint", "/ship", "/review"]);
+        let mut drawn = false;
+        for _ in 0..4 {
+            window.render_frame(cx);
+            crate::probe::forget();
+            window.render_frame(cx);
+            if crate::probe::all().contains("offer-0:") {
+                drawn = true;
+                break;
+            }
+        }
+        assert!(drawn, "the rows are drawn");
+        // The one of another agent's goes along as its file; the one of this agent's is only a word.
+        view.update(cx, |view, cx| view.offer_accept(Some(4), window, cx));
+        assert_eq!(view.read(cx).draft(cx), "/ship ");
+        assert_eq!(view.read(cx).attached(), [skill.to_str().unwrap()]);
+        view.update(cx, |view, cx| {
+            view.detach(0, cx);
+            view.composer.update(cx, |input, cx| input.set_value("", window, cx));
+            view.add_text("/rev", window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(view.read(cx).offers().unwrap().0, ["/review"]);
+        view.update(cx, |view, cx| view.offer_accept(Some(0), window, cx));
+        assert_eq!(view.read(cx).draft(cx), "/review ");
+        assert!(view.read(cx).attached().is_empty(), "this agent knows its own skill by its name");
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn the_strip_under_the_field_has_the_checkpoints_of_a_project_on_a_branch_and_a_click_on_it_is_told_to_the_window(cx: &mut TestAppContext) {
+    // A folder that has a branch as git keeps one: the branch is read from its HEAD, and no program is started for it.
+    let dir = std::env::temp_dir().join(format!("cursio-chat-footer-checkpoints-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    std::fs::write(dir.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    let hello = |cwd: String| Event::Hello { who: "Claude".into(), cwd, ready: true, session: Some("s-footer".into()) };
+    let said = vec![hello(dir.to_string_lossy().into_owned()), Event::Usage { used: 42_000, size: 100_000, cost: None }];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    let asked = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    let counted = asked.clone();
+    let _listening = cx.update(|cx| {
+        cx.subscribe(&view, move |_, event: &ChatEvent, _| {
+            if matches!(event, ChatEvent::Checkpoints) {
+                counted.set(counted.get() + 1);
+            }
+        })
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(600.0)));
+        window.bounds_changed(cx);
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+        crate::probe::forget();
+        window.render_frame(cx);
+        let plain = boxes_drawn();
+        assert!(
+            !plain.contains_key("chat-footer-checkpoints") && !plain.contains_key("chat-footer-bar"),
+            "a thread on a branch that has changed nothing has nothing under its field: {:?}",
+            plain.keys().filter(|name| name.starts_with("chat-footer")).collect::<Vec<_>>()
+        );
+        // A turn that changed files is kept: there is something to put back, and the chip is there.
+        let turn = [
+            Event::User { text: "fix it".into(), queued: false, files: Vec::new() },
+            Event::Said { text: "Done.".into(), fresh: true },
+            Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+            Event::Checkpoint { turn: 1, scope: "chat".into(), root: dir.to_string_lossy().into_owned(), files: 1 },
+        ];
+        terminal.update(cx, |terminal, cx| terminal.hears(&turn, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+        crate::probe::forget();
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        assert!(!boxes.contains_key("chat-footer-branch"), "the branch chip is gone from the strip");
+        assert!(!boxes.contains_key("chat-footer-env"), "a local chat does not draw chat-footer-env");
+        let footer: Vec<&String> = boxes.keys().filter(|name| name.starts_with("chat-footer")).collect();
+        let named = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is not drawn; the strip has {footer:?}"));
+        let (chip, strip, ring) = (named("chat-footer-checkpoints"), named("chat-footer-bar"), named("chat-usage"));
+        assert!(chip.0 >= strip.0 - 1.0 && chip.0 + chip.2 <= strip.0 + strip.2 + 1.0, "it is inside the strip: {chip:?} {strip:?}");
+        assert!(ring.1 + ring.3 <= strip.1, "the ring is in the bar of the card, over the strip and not in it: {ring:?} {strip:?}");
+        assert!((chip.1 + chip.3 / 2.0 - (strip.1 + strip.3 / 2.0)).abs() <= 2.0, "it is on the line of the strip: {chip:?} {strip:?}");
+
+        let (x, y) = crate::probe::centre("chat-footer-checkpoints").expect("the chip is drawn");
+        let position = gpui_kit::point(px(x), px(y));
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+                button: gpui_kit::MouseButton::Left,
+                position,
+                modifiers: gpui_kit::Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1 }),
+            cx,
+        );
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert_eq!(asked.get(), 1, "one click tells the window once");
+
+    // The session goes on in a folder that is in no repository: there is nothing to keep checkpoints of, and the chip is gone.
+    cx.update_window(handle, |_, window, cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&[hello("/w".to_string())], cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        for _ in 0..2 {
+            window.render_frame(cx);
+        }
+        crate::probe::forget();
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        assert!(!boxes.contains_key("chat-footer-env"), "a local chat has no chat-footer-env: {:?}", boxes.keys().filter(|name| name.starts_with("chat-footer")).collect::<Vec<_>>());
+        assert!(!boxes.contains_key("chat-footer-checkpoints"), "a folder with no branch has no checkpoints to open");
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A click on the control that a script knows by this name, through the window's real input path.
+pub(super) fn click_on(window: &mut Window, cx: &mut App, name: &str) {
+    let (x, y) = (0..4)
+        .find_map(|_| {
+            crate::probe::centre(name).or_else(|| {
+                window.render_frame(cx);
+                crate::probe::centre(name)
+            })
+        })
+        .unwrap_or_else(|| panic!("{name} is drawn"));
+    let position = gpui_kit::point(px(x), px(y));
+    window.dispatch_event(
+        gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+            button: gpui_kit::MouseButton::Left,
+            position,
+            modifiers: gpui_kit::Modifiers::none(),
+            click_count: 1,
+            first_mouse: false,
+        }),
+        cx,
+    );
+    window.dispatch_event(
+        gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1 }),
+        cx,
+    );
+    window.render_frame(cx);
+}
+
+/// The window at the width a chat is read at, drawn until it settles, and the boxes of what is named in it.
+pub(super) fn drawn_boxes(window: &mut Window, cx: &mut App) -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
+    window.resize(gpui_kit::size(px(860.0), px(760.0)));
+    window.bounds_changed(cx);
+    for _ in 0..3 {
+        window.render_frame(cx);
+    }
+    crate::probe::forget();
+    window.render_frame(cx);
+    boxes_drawn()
+}
+
+/// What the agent says when it asks leave for a call: that it began, and the question.
+pub(super) fn permission(id: u64, title: &str, kind: &str, details: Vec<Detail>) -> Vec<Event> {
+    vec![
+        Event::ToolBegan { id: format!("call-{id}"), title: title.into(), kind: kind.into(), parent: None, agent: None, args: None },
+        Event::Ask {
+            id,
+            what: AskKind::Permission,
+            title: title.into(),
+            details,
+            offers: vec!["Allow once".into(), "Allow always".into(), "Reject".into()],
+            shape: chat::Shape::default(),
+        },
+    ]
+}
+
+#[gpui_kit::test]
+fn always_allow_answers_the_ask_and_the_later_ones_of_its_kind_and_nothing_that_could_do_more(cx: &mut TestAppContext) {
+    let mut said = vec![Event::User { text: "run the tests".into(), queued: false, files: Vec::new() }];
+    said.extend(permission(1, "cargo test", "execute", vec![Detail::Output("$ cargo test --release".into())]));
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    // The ask has the button, named by its number, and there is no chip before anything was allowed.
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_boxes(window, cx);
+        assert!(boxes.contains_key("chat-ask-session-1"), "{:?}", boxes.keys().collect::<Vec<_>>());
+        assert!(boxes.contains_key("chat-ask-1-0") && boxes.contains_key("chat-ask-1-2"), "the agent's own buttons are as they were");
+        assert!(!boxes.contains_key("chat-footer-allow-reset"), "nothing is allowed yet");
+        click_on(window, cx, "chat-ask-session-1");
+        let view = view.read(cx);
+        assert!(view.session_allowed_tools.contains("execute:cargo test"), "{:?}", view.session_allowed_tools);
+        assert!(view.govern.answered.contains(&1), "its own ask was answered");
+    })
+    .unwrap();
+    // The agent heard it. Of the asks that come together, the one for the same program is answered at once and the other is not.
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            let mut told = vec![Event::Answered { id: 1, label: Some("Allow once".into()), ok: true }];
+            told.extend(permission(2, "cargo test -p cursio", "execute", vec![Detail::Output("$ cargo test -p cursio".into())]));
+            told.extend(permission(3, "rm -rf target", "execute", vec![Detail::Output("$ rm -rf target".into())]));
+            terminal.hears(&told, cx);
+            // What the pane does at the end of what it heard.
+            cx.notify();
+        });
+    });
+    cx.update(|cx| {
+        let view = view.read(cx);
+        assert!(view.govern.answered.contains(&2), "the same program is answered for the user");
+        assert!(!view.govern.answered.contains(&3), "another command is asked about");
+        assert_eq!(view.govern.auto, 1);
+    });
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_boxes(window, cx);
+        assert!(boxes.contains_key("chat-footer-allow-reset"), "the chip says that something is allowed: {:?}", boxes.keys().collect::<Vec<_>>());
+        assert!(!boxes.contains_key("chat-ask-session-3"), "a command that deletes has no such button");
+        let (chip, strip) = (boxes["chat-footer-allow-reset"], boxes["chat-footer-bar"]);
+        assert!(chip.0 >= strip.0 - 1.0 && chip.0 + chip.2 <= strip.0 + strip.2 + 1.0, "the chip is in the strip: {chip:?} {strip:?}");
+        // One click on the chip and everything is asked about again.
+        click_on(window, cx, "chat-footer-allow-reset");
+        assert!(view.read(cx).session_allowed_tools.is_empty());
+    })
+    .unwrap();
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&permission(4, "cargo test", "execute", vec![Detail::Output("$ cargo test".into())]), cx);
+            cx.notify();
+        });
+    });
+    cx.update(|cx| assert!(!view.read(cx).govern.answered.contains(&4), "after the reset it is asked again"));
+}
+
+#[gpui_kit::test]
+fn always_allow_is_not_offered_for_a_call_that_names_a_private_file_or_goes_outside_the_project(cx: &mut TestAppContext) {
+    let mut said = vec![Event::User { text: "tidy up".into(), queued: false, files: Vec::new() }];
+    said.extend(permission(1, "Read .env", "read", Vec::new()));
+    said.extend(permission(2, "rm -rf target", "execute", vec![Detail::Output("$ rm -rf target".into())]));
+    said.extend(permission(3, "Edit /etc/hosts", "edit", vec![Detail::File("/etc/hosts".into()), Detail::Added("x".into())]));
+    said.extend(permission(4, "Edit src/a.rs", "edit", vec![Detail::File("/w/src/a.rs".into()), Detail::Added("x".into())]));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        // Four asks do not fit in the window: what is in the log is asked, and the last, which is in sight, is drawn.
+        let place = |id: u64, cx: &App| {
+            view.read(cx).terminal.read(cx).chat().unwrap().items.iter().position(|item| matches!(item, Item::Ask(ask) if ask.id == id)).unwrap()
+        };
+        for id in 1..=3 {
+            assert_eq!(view.read(cx).allowance(place(id, cx), cx), None, "ask {id} is not safe to give for a session");
+        }
+        assert_eq!(view.read(cx).allowance(place(4, cx), cx), Some(("edit".to_string(), 0)), "a change inside the project is");
+        let boxes = drawn_boxes(window, cx);
+        assert!(boxes.contains_key("chat-ask-session-4") && boxes.contains_key("chat-ask-4-0"), "{:?}", boxes.keys().filter(|name| name.starts_with("chat-ask")).collect::<Vec<_>>());
+        for id in 1..=3 {
+            assert!(!boxes.contains_key(&format!("chat-ask-session-{id}")), "ask {id} has no such button, where it is drawn");
+        }
+        // What is not allowed for the session is never answered for the user, whatever else is.
+        view.update(cx, |view, cx| {
+            view.session_allowed_tools.insert("edit".to_string());
+            view.auto_allow(cx);
+        });
+        let view = view.read(cx);
+        assert!(view.govern.answered.contains(&4) && !view.govern.answered.contains(&1) && !view.govern.answered.contains(&2) && !view.govern.answered.contains(&3));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_turn_that_changed_files_its_plan_does_not_speak_of_says_so_and_a_click_accepts_them_into_the_plan(cx: &mut TestAppContext) {
+    let edit = |id: &str, path: &str| {
+        vec![
+            Event::ToolBegan { id: id.into(), title: format!("Edit {path}"), kind: "edit".into(), parent: None, agent: None, args: None },
+            Event::ToolEnded { id: id.into(), title: format!("Edit {path}"), ok: true, details: vec![Detail::File(path.into()), Detail::Added("x".into())], stopped: false },
+        ]
+    };
+    let step = |what: &str| Step { what: what.into(), status: StepStatus::Done };
+    let mut said = vec![
+        Event::User { text: "split the parser".into(), queued: false, files: Vec::new() },
+        Event::Plan { steps: vec![step("Move the lexer into src/lexer.rs"), step("Fix its tests")] },
+    ];
+    said.extend(edit("e1", "/w/src/lexer.rs"));
+    said.extend(edit("e2", "/w/src/network.rs"));
+    said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 2 });
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    let reviewed = std::rc::Rc::new(std::cell::Cell::new(0));
+    let heard = reviewed.clone();
+    cx.update(|cx| cx.subscribe(&view, move |_, event: &ChatEvent, _| if matches!(event, ChatEvent::Review) { heard.set(heard.get() + 1) }).detach());
+    let footer = cx.update(|cx| view.read(cx).terminal.read(cx).chat().unwrap().items.iter().position(|item| matches!(item, Item::Footer { .. })).unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        let strays = view.read(cx).strays_of(footer, cx).expect("a file went outside the plan");
+        assert_eq!(strays.pending, ["/w/src/network.rs"], "the lexer is the plan's, the network is not");
+        let boxes = drawn_boxes(window, cx);
+        let banner = boxes["chat-drift-banner"];
+        for name in ["chat-drift-accept", "chat-drift-changes"] {
+            let button = boxes[name];
+            assert!(button.0 >= banner.0 - 1.0 && button.0 + button.2 <= banner.0 + banner.2 + 1.0, "{name} is in the banner: {button:?} {banner:?}");
+        }
+        assert!(boxes.contains_key(&format!("chat-footer-{footer}")), "it is in the row of the footer");
+        // Open in Changes asks the window for the list of changes (heard once the click is over) and leaves the banner as it is.
+        click_on(window, cx, "chat-drift-changes");
+        assert!(crate::probe::all().contains("chat-drift-banner:"));
+    })
+    .unwrap();
+    assert_eq!(reviewed.get(), 1, "the list of changes was asked for");
+    cx.update_window(handle, |_, window, cx| {
+        // Accept into Plan: the banner is a quiet line that says how many files were accepted.
+        click_on(window, cx, "chat-drift-accept");
+        let boxes = drawn_boxes(window, cx);
+        assert!(!boxes.contains_key("chat-drift-banner") && !boxes.contains_key("chat-drift-accept"), "the banner is gone");
+        assert!(boxes.contains_key("chat-drift-accepted"), "a line says what was accepted");
+        let strays = view.read(cx).strays_of(footer, cx).expect("what was accepted is remembered");
+        assert!(strays.pending.is_empty() && strays.accepted == 1);
+    })
+    .unwrap();
+    assert_eq!(reviewed.get(), 1, "and accepting is not a review");
+}
+
+#[gpui_kit::test]
+fn a_turn_with_no_plan_has_nothing_to_drift_from(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::User { text: "fix it".into(), queued: false, files: Vec::new() },
+        Event::ToolBegan { id: "e1".into(), title: "Edit /w/src/a.rs".into(), kind: "edit".into(), parent: None, agent: None, args: None },
+        Event::ToolEnded { id: "e1".into(), title: "Edit /w/src/a.rs".into(), ok: true, details: vec![Detail::File("/w/src/a.rs".into()), Detail::Added("x".into())], stopped: false },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 2 },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        let footer = view.read(cx).terminal.read(cx).chat().unwrap().items.iter().position(|item| matches!(item, Item::Footer { .. })).unwrap();
+        let boxes = drawn_boxes(window, cx);
+        assert!(boxes.contains_key(&format!("turn-changes-{footer}")), "the card of the changes is there: {:?}", boxes.keys().collect::<Vec<_>>());
+        assert!(!boxes.keys().any(|name| name.starts_with("chat-drift-")), "but no banner");
+        assert!(view.read(cx).strays_of(footer, cx).is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_mode_a_chat_holds_is_what_handoff_choice_says_and_no_handoff_pill_or_bar_is_drawn(cx: &mut TestAppContext) {
+    use crate::acp::plan::{Phase, Todo, TodoStatus};
+    use crate::handoff::HandoffMode;
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_boxes(window, cx);
+        assert!(!boxes.keys().any(|name| name.starts_with("chat-handoff") || name == "chat-footer-handoff"), "{:?}", boxes.keys().collect::<Vec<_>>());
+    })
+    .unwrap();
+    let todo = Todo { content: "Split the lexer".into(), status: TodoStatus::InProgress, blocker: None, notes: Vec::new(), details: None };
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    Event::User { text: "split the parser".into(), queued: false, files: Vec::new() },
+                    Event::Said { text: "Starting with the lexer.".into(), fresh: true },
+                    Event::Todos { phases: vec![Phase { name: "Parser".into(), tasks: vec![todo] }] },
+                    Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+                ],
+                cx,
+            );
+            cx.notify();
+        });
+    });
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_boxes(window, cx);
+        assert!(
+            !boxes.keys().any(|name| name.starts_with("chat-handoff") || name == "chat-footer-handoff"),
+            "a chat with a message in it draws no hand-off pill or bar: {:?}",
+            boxes.keys().collect::<Vec<_>>()
+        );
+        assert_eq!(view.read(cx).handoff_choice(cx).0, HandoffMode::Full, "what nobody chose carries all of it, as it always did");
+        // Plan & To-dos Only: the to-dos go along, the changes do not, and still no pill or bar is drawn.
+        view.update(cx, |view, cx| view.set_handoff_mode(HandoffMode::PlanOnly, cx));
+        let (mode, extras) = view.read(cx).handoff_choice(cx);
+        assert_eq!(mode, HandoffMode::PlanOnly);
+        assert_eq!(extras.todos.len(), 1);
+        assert_eq!(extras.diff, None);
+        let boxes = drawn_boxes(window, cx);
+        assert!(!boxes.keys().any(|name| name.starts_with("chat-handoff") || name == "chat-footer-handoff"), "{:?}", boxes.keys().collect::<Vec<_>>());
+        view.update(cx, |view, cx| view.set_handoff_mode(HandoffMode::Full, cx));
+        assert_eq!(view.read(cx).handoff_choice(cx).0, HandoffMode::Full);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_model_menu_lists_its_models_and_has_no_rows_to_switch_agent(cx: &mut TestAppContext) {
+    let model = chat::Setting {
+        id: "model".into(),
+        name: "Model".into(),
+        category: "model".into(),
+        current: "sonnet".into(),
+        choices: vec![
+            chat::Choose { value: "sonnet".into(), name: "Claude Sonnet".into(), note: String::new(), group: String::new() },
+            chat::Choose { value: "opus".into(), name: "Claude Opus".into(), note: String::new(), group: String::new() },
+        ],
+        note: String::new(),
+    };
+    let (_guard, handle, _terminal, _view) = chat_window(
+        cx,
+        true,
+        vec![
+            Event::Settings { items: vec![model] },
+            Event::User { text: "split the parser".into(), queued: false, files: Vec::new() },
+        ],
+    );
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+        window.click(("setting", 0usize), cx);
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        assert!(boxes.contains_key("chat-setting-model-sonnet") && boxes.contains_key("chat-setting-model-opus"), "the models are in the menu: {boxes:?}");
+        assert!(
+            !boxes.keys().any(|name| name.starts_with("chat-setting-agent-")),
+            "the model menu has no rows to switch agent: {:?}",
+            boxes.keys().collect::<Vec<_>>()
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn summary_and_git_diff_reads_the_changes_of_the_folder_away_from_the_keys_and_again_when_a_turn_has_ended(cx: &mut TestAppContext) {
+    use crate::handoff::HandoffMode;
+    let said = vec![
+        Event::User { text: "change the readme".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Changed it.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, _handle, terminal, view) = chat_window(cx, true, said);
+    let dir = a_project("handoff-changes");
+    let git = |args: &[&str]| {
+        let ran = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .expect("git runs");
+        assert!(ran.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&ran.stderr));
+    };
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "first"]);
+    std::fs::write(dir.join("README.md"), "hello again").unwrap();
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(dir.clone()));
+    // The whole of it carries no changes, and nothing is read for it.
+    cx.update(|cx| assert_eq!(view.read(cx).handoff_choice(cx).1.diff, None));
+    cx.update(|cx| view.update(cx, |view, cx| view.set_handoff_mode(HandoffMode::SummaryAndDiff, cx)));
+    cx.run_until_parked();
+    let diff = cx.update(|cx| view.read(cx).handoff_choice(cx).1.diff).expect("the changes were read");
+    assert!(diff.contains("+hello again") && diff.contains("README.md"), "{diff}");
+    // A turn that ends after it was read has it read again, and it is what the next turn left.
+    std::fs::write(dir.join("src/lib.rs"), "pub fn changed() {}\n").unwrap();
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    Event::User { text: "and the library".into(), queued: false, files: Vec::new() },
+                    Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+                ],
+                cx,
+            );
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    let diff = cx.update(|cx| view.read(cx).handoff_choice(cx).1.diff).expect("they were read again");
+    assert!(diff.contains("+pub fn changed() {}"), "{diff}");
+    // Getting ready for the door reads the changes again; a mode that does not carry the changes has none of them.
+    std::fs::write(dir.join("src/lib.rs"), "pub fn changed_again() {}\n").unwrap();
+    cx.update(|cx| view.update(cx, |view, cx| view.prepare_handoff(cx)));
+    cx.run_until_parked();
+    let diff = cx.update(|cx| view.read(cx).handoff_choice(cx).1.diff).expect("prepare_handoff read them");
+    assert!(diff.contains("+pub fn changed_again() {}"), "{diff}");
+    cx.update(|cx| {
+        view.update(cx, |view, cx| view.set_handoff_mode(HandoffMode::PlanOnly, cx));
+        assert_eq!(view.read(cx).handoff_choice(cx).1.diff, None);
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn a_chat_on_another_computer_does_not_read_a_folder_of_this_one_for_its_changes(cx: &mut TestAppContext) {
+    use crate::handoff::HandoffMode;
+    let (_guard, _handle, terminal, view) = chat_window(cx, true, vec![Event::User { text: "go".into(), queued: false, files: Vec::new() }]);
+    let dir = a_project("handoff-far");
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(dir.clone()));
+    view.update(cx, |view, _| view.local = false);
+    cx.update(|cx| view.update(cx, |view, cx| view.set_handoff_mode(HandoffMode::SummaryAndDiff, cx)));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let (mode, extras) = view.read(cx).handoff_choice(cx);
+        assert_eq!((mode, extras.diff), (HandoffMode::SummaryAndDiff, None), "the brief says that they could not be read, and says nothing of another folder");
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn stop_resolves_open_ask_as_not_answered_and_ends_with_stopped_and_try_again_keeps_recall(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s-stop".into()) },
+        Event::User { text: "run the migration".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Ask {
+            id: 42,
+            what: chat::AskKind::Permission,
+            title: "Run migration".into(),
+            details: vec![Detail::Output("sqlx migrate run".into())],
+            offers: vec!["Allow once".into(), "Reject".into()],
+            shape: chat::Shape::default(),
+        },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        // Initial prompt from replay is in Recall.
+        view.update(cx, |view, _| {
+            assert_eq!(view.recall.said, ["run the migration"]);
+        });
+        // Stopping the turn resolves the open ask with `label: None, ok: false` and renders `chat-stopped-line-2`.
+        let stopped = [Event::Done { how: How::Stopped, words: "cancelled".into(), secs: 2 }];
+        terminal.update(cx, |terminal, cx| terminal.hears(&stopped, cx));
+        view.update(cx, |view, cx| {
+            view.sync(cx);
+            let log = view.terminal.read(cx).chat().unwrap();
+            match &log.items[1] {
+                Item::Ask(ask) => assert_eq!(ask.answer, Some(chat::Answer { label: None, ok: false })),
+                other => panic!("expected Item::Ask, got {other:?}"),
+            }
+        });
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(all.contains("chat-stopped-line-2:"), "missing chat-stopped-line-2 in:\n{all}");
+        assert!(all.contains("chat-retry:"), "stopped turn offers Try again in:\n{all}");
+
+        // Now fail a turn with a long error and verify `chat-error-more-4` and `Try again` preserving `Recall`.
+        let failed = [
+            Event::User { text: "deploy to staging".into(), queued: false, files: Vec::new() },
+            Event::Started,
+            Event::Done {
+                how: How::Failed,
+                words: format!("it failed: Connection reset by peer [request_id: req_019abcdef01] {}", "detail ".repeat(40)),
+                secs: 1,
+            },
+        ];
+        terminal.update(cx, |terminal, cx| terminal.hears(&failed, cx));
+        view.update(cx, |view, cx| {
+            view.sync(cx);
+            assert_eq!(view.recall.said, ["run the migration", "deploy to staging"]);
+            assert_eq!(view.recall.older("", 0).as_deref(), Some("deploy to staging"));
+        });
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(all.contains("chat-error-line-4:"), "missing chat-error-line-4 in:\n{all}");
+        assert!(all.contains("chat-error-more-4:"), "missing chat-error-more-4 in:\n{all}");
+        assert!(all.contains("chat-retry:"), "missing chat-retry in:\n{all}");
+        assert!(all.contains("chat-error-copy-request-id:"), "missing chat-error-copy-request-id in:\n{all}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_picture_for_an_agent_that_takes_none_is_offered_as_its_path_and_a_large_file_is_refused(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::Hello { who: "Cursor Agent".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-pics".into()) },
+        Event::Takes { image: false },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    let dir = std::env::temp_dir().join(format!("cursio-attach-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (shot, huge, note) = (dir.join("shot.png"), dir.join("huge.bin"), dir.join("note.txt"));
+    std::fs::write(&shot, [0x89, b'P', b'N', b'G']).unwrap();
+    std::fs::write(&note, "hello").unwrap();
+    std::fs::File::create(&huge).unwrap().set_len(crate::chat::MOST_FILE + 1).unwrap();
+    let text = |path: &std::path::Path| path.to_string_lossy().into_owned();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.attach(&[shot.clone(), huge.clone(), note.clone()], cx));
+        view.update(cx, |view, _| {
+            // Only the file goes along; the picture is offered as its path, and the large one is refused.
+            assert_eq!(view.attached(), vec![text(&note)]);
+            assert_eq!(view.path_offers, vec![text(&shot)]);
+        });
+        {
+            let log = terminal.read(cx).chat().unwrap();
+            let said: Vec<&str> = log.items.iter().filter_map(|item| if let Item::Note { text, .. } = item { Some(text.as_str()) } else { None }).collect();
+            assert!(said.contains(&"Cursor Agent takes no pictures, so shot.png was not attached"), "{said:?}");
+            assert!(said.contains(&"huge.bin is larger than 50 MB, so it was not attached"), "{said:?}");
+        }
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        assert!(crate::probe::all().contains("chat-path-offer-0:"), "the offer is a pill over the field:\n{}", crate::probe::all());
+        // Taking the offer puts the path in the words, and the offer is gone.
+        view.update(cx, |view, cx| {
+            view.use_path_offer(0, window, cx);
+            assert_eq!(view.composer.read(cx).value().as_ref(), text(&shot));
+            assert!(view.path_offers.is_empty());
+        });
+        // An agent that takes pictures is given the picture as any file.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Takes { image: true }], cx));
+        view.update(cx, |view, cx| {
+            view.attach(std::slice::from_ref(&shot), cx);
+            assert_eq!(view.attached(), vec![text(&note), text(&shot)]);
+            assert!(view.path_offers.is_empty());
+        });
+    })
+    .unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[gpui_kit::test]
+fn composer_draft_persists_across_chat_view_reopen_with_caret_at_end_and_clears_on_send(cx: &mut TestAppContext) {
+    let sess_id = format!("s-draft-restore-{}", std::process::id());
+    let (_guard, handle, terminal, view) = chat_window(
+        cx,
+        true,
+        vec![Event::Hello {
+            who: "Claude".into(),
+            cwd: "/w-draft".into(),
+            ready: true,
+            session: Some(sess_id.clone()),
+        }],
+    );
+
+    // 1. Type a draft in the first ChatView and save on blur/type.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.type_text("half-typed prompt\nsecond line", window, cx);
+            assert_eq!(view.draft(cx), "half-typed prompt\nsecond line");
+        });
+    })
+    .unwrap();
+
+    // 2. Open a fresh ChatView over the same session/terminal (as after a window crash and reopen):
+    //    the draft is restored into the composer with the caret at the end.
+    let theme = Theme::new(Appearance::Dark);
+    let view2 = cx
+        .update_window(handle, |_, window, cx| {
+            cx.new(|cx| ChatView::new(terminal.clone(), theme, "Menlo".into(), true, window, cx))
+        })
+        .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        view2.update(cx, |view2, cx| {
+            assert_eq!(view2.draft(cx), "half-typed prompt\nsecond line");
+            let cursor = view2.composer.read(cx).cursor();
+            assert_eq!(
+                cursor,
+                "half-typed prompt\nsecond line".len(),
+                "caret is placed at the end of the restored draft"
+            );
+            // 3. Sending the message clears the draft both in the composer and on disk.
+            view2.send(window, cx);
+            assert_eq!(view2.draft(cx), "");
+        });
+    })
+    .unwrap();
+
+    // 4. Reopening a third ChatView now starts with an empty composer.
+    let view3 = cx
+        .update_window(handle, |_, window, cx| {
+            cx.new(|cx| ChatView::new(terminal.clone(), theme, "Menlo".into(), true, window, cx))
+        })
+        .unwrap();
+    cx.update(|cx| {
+        assert_eq!(view3.read(cx).draft(cx), "");
+    });
+}
+
+#[gpui_kit::test]
+fn two_threads_in_one_folder_never_share_a_draft(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal1, view1) = chat_window(
+        cx,
+        true,
+        vec![Event::Hello {
+            who: "Claude".into(),
+            cwd: "/w-same-folder".into(),
+            ready: true,
+            session: Some("s-thread-1".into()),
+        }],
+    );
+    cx.update_window(handle, |_, window, cx| {
+        view1.update(cx, |view, cx| {
+            view.type_text("unsent draft in thread one", window, cx);
+            assert_eq!(view.draft(cx), "unsent draft in thread one");
+        });
+    })
+    .unwrap();
+
+    let session = Session::connect(false).expect("a server inside the test");
+    session.close();
+    let info2 = PaneInfo {
+        id: 4,
+        pid: 1,
+        cols: 80,
+        rows: 24,
+        scrollback: 100,
+        process: "cursio".into(),
+        cwd: Some("/w-same-folder".into()),
+        title: None,
+        exited: None,
+        status: None,
+        name: None,
+        ports: Vec::new(),
+        parent: None,
+        children: Vec::new(),
+        manager: false,
+        tab: None,
+    };
+    let theme = Theme::new(Appearance::Dark);
+    let view2 = cx
+        .update_window(handle, |_, window, cx| {
+            let terminal2 = cx.new(|cx| Terminal::attach(&session, &info2, theme.term, cx));
+            terminal2.update(cx, |terminal, cx| {
+                terminal.hears(
+                    &[
+                        Event::Reset,
+                        Event::Hello {
+                            who: "Claude".into(),
+                            cwd: "/w-same-folder".into(),
+                            ready: true,
+                            session: Some("s-thread-2".into()),
+                        },
+                    ],
+                    cx,
+                );
+            });
+            cx.new(|cx| ChatView::new(terminal2, theme, "Menlo".into(), true, window, cx))
+        })
+        .unwrap();
+    cx.update(|cx| {
+        assert_eq!(view2.read(cx).draft(cx), "", "a second Thread in the same folder starts empty");
+        assert_eq!(view1.read(cx).draft(cx), "unsent draft in thread one");
+    });
+}
+
+#[gpui_kit::test]
+fn a_restart_with_the_old_pane_id_restores_the_old_draft(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal1, view1) = chat_window(
+        cx,
+        true,
+        vec![Event::Hello {
+            who: "Claude".into(),
+            cwd: "/w-revive".into(),
+            ready: true,
+            session: None,
+        }],
+    );
+    cx.update_window(handle, |_, window, cx| {
+        view1.update(cx, |view, cx| {
+            view.type_text("draft before server restart", window, cx);
+            assert_eq!(view.draft(cx), "draft before server restart");
+        });
+    })
+    .unwrap();
+
+    // After a restart, the new Terminal gets a fresh pane id (19) and `revive: Some(3)`, and `Terminal::new`
+    // launches the shell before `ChatView::new` reads `term.revive`.
+    let session = Session::connect(false).expect("a server inside the test");
+    session.close();
+    let theme = Theme::new(Appearance::Dark);
+    let view2 = cx
+        .update_window(handle, |_, window, cx| {
+            let terminal2 = cx.new(|cx| {
+                let mut t = Terminal::spawn(&session, 19, Some(PathBuf::from("/w-revive")), None, 100, theme.term, cx);
+                t.revive = Some(3);
+                t.set_size(80, 24, 8.0, 16.0);
+                t.hears(
+                    &[
+                        Event::Reset,
+                        Event::Hello {
+                            who: "Claude".into(),
+                            cwd: "/w-revive".into(),
+                            ready: true,
+                            session: None,
+                        },
+                    ],
+                    cx,
+                );
+                t
+            });
+            assert_eq!(terminal2.read(cx).revive, Some(3), "launch keeps revive readable for ChatView::new");
+            cx.new(|cx| ChatView::new(terminal2, theme, "Menlo".into(), true, window, cx))
+        })
+        .unwrap();
+    cx.update(|cx| {
+        assert_eq!(view2.read(cx).draft(cx), "draft before server restart");
+    });
+}
+
+#[gpui_kit::test]
+fn draft_and_attached_files_survive_a_switch(cx: &mut TestAppContext) {
+    let first = a_file("first_switch.rs");
+    let second = a_file("second_switch.txt");
+    let (_guard, handle, terminal1, view1) = chat_window(
+        cx,
+        true,
+        vec![Event::Hello {
+            who: "Claude".into(),
+            cwd: "/w-switch".into(),
+            ready: true,
+            session: Some("s-switch-1".into()),
+        }],
+    );
+    cx.update_window(handle, |_, window, cx| {
+        view1.update(cx, |view, cx| {
+            view.attach(&[first.clone(), second.clone()], cx);
+            view.type_text("review these two attached files", window, cx);
+            assert_eq!(view.draft(cx), "review these two attached files");
+            assert_eq!(view.attached(), [first.to_str().unwrap(), second.to_str().unwrap()]);
+        });
+        // As `Workspace::drop_pane` does when switching Thread -> Terminal: flush draft, then close the old pane.
+        view1.read(cx).draft_save_now(cx);
+        terminal1.read(cx).close();
+    })
+    .unwrap();
+
+    // Switching back Terminal -> Thread spawns a new pane (id 24) resuming the same session.
+    let session = Session::connect(false).expect("a server inside the test");
+    session.close();
+    let theme = Theme::new(Appearance::Dark);
+    let view2 = cx
+        .update_window(handle, |_, window, cx| {
+            let terminal2 = cx.new(|cx| {
+                let mut t = Terminal::spawn(&session, 24, Some(PathBuf::from("/w-switch")), None, 100, theme.term, cx);
+                t.resumes("s-switch-1".into());
+                t.hears(
+                    &[
+                        Event::Reset,
+                        Event::Hello {
+                            who: "Claude".into(),
+                            cwd: "/w-switch".into(),
+                            ready: true,
+                            session: Some("s-switch-1".into()),
+                        },
+                        Event::Resumed { loaded: true, told: 0 },
+                    ],
+                    cx,
+                );
+                t
+            });
+            cx.new(|cx| ChatView::new(terminal2, theme, "Menlo".into(), true, window, cx))
+        })
+        .unwrap();
+    cx.update(|cx| {
+        assert_eq!(view2.read(cx).draft(cx), "review these two attached files");
+        assert_eq!(
+            view2.read(cx).attached(),
+            [first.to_str().unwrap(), second.to_str().unwrap()],
+            "attached files survive the Thread -> Terminal -> Thread switch"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn a_close_within_300ms_of_the_last_key_keeps_the_last_key(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal1, view1) = chat_window(
+        cx,
+        true,
+        vec![Event::Hello {
+            who: "Claude".into(),
+            cwd: "/w-fast-close".into(),
+            ready: true,
+            session: Some("s-fast-close".into()),
+        }],
+    );
+    cx.update_window(handle, |_, window, cx| {
+        view1.update(cx, |view, cx| {
+            view.type_text("almost done", window, cx);
+            // Simulate a keystroke that updated the composer and started the 300 ms debounce timer (`draft_touch`)
+            // without yet flushing the last character to disk.
+            view.composer.update(cx, |input, cx| {
+                input.set_value("almost done!", window, cx);
+            });
+            view.draft_edited = true;
+            view.draft_touch(cx);
+            assert!(view.draft_task.is_some(), "the 300 ms debounce timer is still pending");
+        });
+        // Flush on pane close / quit before 300 ms elapses.
+        view1.read(cx).draft_save_now(cx);
+        terminal1.read(cx).close();
+    })
+    .unwrap();
+
+    let theme = Theme::new(Appearance::Dark);
+    let view2 = cx
+        .update_window(handle, |_, window, cx| {
+            cx.new(|cx| ChatView::new(terminal1.clone(), theme, "Menlo".into(), true, window, cx))
+        })
+        .unwrap();
+    cx.update(|cx| {
+        assert_eq!(view2.read(cx).draft(cx), "almost done!", "the last key before close is kept");
+    });
+}
+
+#[gpui_kit::test]
+fn header_bar_has_no_pins_chip_even_when_a_pins_file_for_the_session_exists(cx: &mut TestAppContext) {
+    let pins_dir = crate::config::data_dir().join("pins");
+    std::fs::create_dir_all(&pins_dir).unwrap();
+    let hash = crate::sha256::hex(b"Claude\ns1");
+    let pins_file = pins_dir.join(format!("claude-{}.json", &hash[..16]));
+    std::fs::write(
+        &pins_file,
+        r#"{"agent":"Claude","session":"s1","pins":[{"key":"u85944171f73967e8.0","first":"Pinned item","at":1}]}"#,
+    )
+    .unwrap();
+    let said = vec![
+        Event::User { text: "Pinned item".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Reply to it.".into(), fresh: true },
+        Event::Done { how: crate::chat::How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(all.contains("chat-find-open:"), "expected the header_bar's Find button in:\n{all}");
+        assert!(!all.contains("chat-pins:"), "unexpected chat-pins chip in:\n{all}");
+        assert!(!all.contains("msg-pin-0:"), "unexpected msg-pin-0 in:\n{all}");
+    })
+    .unwrap();
+    let _ = std::fs::remove_file(&pins_file);
+}
+
+#[gpui_kit::test]
+fn message_strip_has_one_copy_button_and_no_copy_more_caret(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::User { text: "What is in app.rs?".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "## Summary\n\nTake **care** of `app.rs`.".into(), fresh: true },
+        Event::Done { how: crate::chat::How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let all = crate::probe::all();
+        assert!(all.contains("msg-copy-0:"), "missing msg-copy-0 on user message in:\n{all}");
+        assert!(!all.contains("msg-copy-more-0:"), "unexpected msg-copy-more-0 on user message in:\n{all}");
+        assert!(all.contains("msg-copy-1:"), "missing msg-copy-1 on answer in:\n{all}");
+        assert!(all.contains("chat-copy-1:"), "missing chat-copy-1 on answer in:\n{all}");
+        assert!(!all.contains("msg-copy-more-1:"), "unexpected msg-copy-more-1 on answer in:\n{all}");
+    })
+    .unwrap();
+}
+
+/// What the row of the footer draws for each of the agents, as the pure model of it (`chat_options::footer`) says it: ONE chip for the
+/// model, with how much it thinks inside it (after its name, and only where the agent has a level to say) and the caret always; a chip
+/// for the mode only where the agent has modes; a chip of its own for every other setting; and no chip for how much it thinks.
+#[gpui_kit::test]
+fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAppContext) {
+    // Each entry is `(agent_label, who, settings_after_learn_settings, says_level, has_mode)`: whether the chip of the model has how much it
+    // thinks after its name, and whether the agent has a chip for its mode (one that has no modes has none, and no gap where it would be).
+    // The words are `level_words`' to say: see `the_chip_of_the_model_says_how_much_it_thinks_...` in `chat_ui.rs`.
+    use crate::chat_options::fixtures;
+    let mut claude_low = fixtures::learned(&fixtures::claude_code());
+    claude_low.iter_mut().find(|setting| setting.id == "effort").expect("Claude Code has an effort").current = "low".into();
+    let cases = vec![
+        ("omp (DeepSeek-V4.1-Flash, non-reasoning)", "omp", fixtures::learned(&fixtures::omp_non_reasoning()), false, true),
+        ("omp (GLM-5.3-FlashX, reasoning)", "omp", fixtures::learned(&fixtures::omp_reasoning()), true, true),
+        ("Claude Code (claude-agent-acp), Default effort", "Claude", fixtures::learned(&fixtures::claude_code()), false, true),
+        ("Claude Code (claude-agent-acp), Low effort", "Claude", claude_low, true, true),
+        ("Codex (codex-acp)", "Codex", fixtures::learned(&fixtures::codex()), true, true),
+        ("Cursor Agent (parameterized select effort)", "Cursor", fixtures::learned(&fixtures::cursor_select()), true, true),
+        ("OpenCode (opencode acp)", "OpenCode", fixtures::learned(&fixtures::opencode()), false, true),
+        ("Pi (pi-acp without duplicate thinking mode)", "Pi", fixtures::learned(&fixtures::pi()), true, false),
+        ("dsh (@deepseek-ai/dsh-acp after flattened groups)", "dsh", fixtures::learned(&fixtures::dsh()), false, true),
+    ];
+
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        for (agent, who, items, says_level, has_mode) in cases {
+            terminal.update(cx, |terminal, cx| {
+                let hello = Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
+                terminal.hears(&[hello, Event::Settings { items: items.clone() }], cx);
+            });
+            let footer = crate::chat_options::footer(who, &items);
+            let entries = view.update(cx, |view, cx| {
+                cx.notify();
+                view.settings_row(cx).expect("settings_row returns Some for non-empty settings")
+            });
+            let picks = entries.iter().filter(|entry| matches!(entry.slot(), Slot::Model | Slot::Mode)).count();
+            let chips = entries.iter().filter(|entry| matches!(entry.slot(), Slot::Other(_))).count();
+            assert_eq!(picks, 1 + usize::from(has_mode), "{agent}: the model, and the mode where the agent has modes");
+            assert_eq!(chips, footer.others.len(), "{agent}: a chip for each of the other settings, and for no other");
+            drop(entries);
+
+            window.render_frame(cx);
+            crate::probe::forget();
+            window.render_frame(cx);
+            let boxes = boxes_drawn();
+            let chip = *boxes.get("chat-setting-model").unwrap_or_else(|| panic!("{agent}: no chip of the model in {boxes:?}"));
+            // The name of the model, then how much it thinks where there is a level to say, then the caret: all inside the one chip.
+            let name = *boxes.get("chat-model-name").unwrap_or_else(|| panic!("{agent}: the chip of the model has no name in {boxes:?}"));
+            assert!(chip.0 <= name.0 + 0.5 && name.0 + name.2 <= chip.0 + chip.2, "{agent}: the name is inside the chip: {name:?} {chip:?}");
+            assert_eq!(boxes.contains_key("chat-model-level"), says_level, "{agent}: how much it thinks is said after the name where it has a level: {boxes:?}");
+            let words_end = match boxes.get("chat-model-level") {
+                Some(level) => {
+                    assert!(level.0 >= name.0 + name.2 - 0.5 && level.0 + level.2 <= chip.0 + chip.2, "{agent}: the level is after the name, inside the chip: {level:?} {name:?} {chip:?}");
+                    level.0 + level.2
+                }
+                None => name.0 + name.2,
+            };
+            assert!(chip.0 + chip.2 - words_end >= 12.0, "{agent}: the caret is always there, after the words: the chip ends {} after them", chip.0 + chip.2 - words_end);
+            // How much it thinks is not a chip of its own, under whatever id the agent gives it.
+            if let Some(id) = footer.model.as_ref().and_then(|model| model.levels_id.as_ref()) {
+                assert!(!boxes.contains_key(&format!("chat-setting-{id}")), "{agent}: how much it thinks (`{id}`) has no chip of its own: {boxes:?}");
+            }
+            // The mode is a chip where the agent has modes, and is nothing where it has none.
+            assert_eq!(boxes.contains_key("chat-opt-mode"), has_mode, "{agent}: the mode has a chip only where the agent has modes: {boxes:?}");
+            assert_eq!(boxes.contains_key("chat-setting-mode"), has_mode, "{agent}: and the chip is named by its setting: {boxes:?}");
+            // On the screen: the model, then the mode, then the others, each after the one before.
+            let mut order = vec![("model".to_string(), chip)];
+            if has_mode {
+                order.push(("mode".to_string(), boxes["chat-opt-mode"]));
+            }
+            for other in &footer.others {
+                let name = format!("chat-setting-{}", other.id);
+                let there = *boxes.get(&name).unwrap_or_else(|| panic!("{agent}: no chip {name} in {boxes:?}"));
+                order.push((name, there));
+            }
+            for pair in order.windows(2) {
+                assert!(pair[0].1.0 + pair[0].1.2 <= pair[1].1.0 + 1.0, "{agent}: {} stands before {}: {:?} {:?}", pair[0].0, pair[1].0, pair[0].1, pair[1].1);
+            }
+        }
+    })
+    .unwrap();
+}
+
+/// How much of the plan is left, as the chip after the model says it: there for an agent that has told (after the model and before the mode,
+/// the first thing the bar gives up where the room is short), and nowhere for one that has not, or when nothing was told.
+#[gpui_kit::test]
+fn the_chip_of_how_much_is_left_is_after_the_model_where_the_agent_has_told_and_is_not_there_where_it_has_not(cx: &mut TestAppContext) {
+    use crate::chat_options::fixtures;
+    let part = |percent: u32| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace: crate::limits::Pace::On, resets_in: "31m".into(), at: "13:29".into() };
+    let told = crate::limits::Said { five: Some(part(8)), week: Some(part(45)), resets: Some("13:29".into()), old: None };
+    let hello = |who: &str| Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    cx.update_window(handle, |_, window, cx| {
+        let drawn = |window: &mut Window, cx: &mut App| {
+            view.update(cx, |_, cx| cx.notify());
+            window.render_frame(cx);
+            crate::probe::forget();
+            window.render_frame(cx);
+            boxes_drawn()
+        };
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        terminal.update(cx, |terminal, cx| terminal.hears(&[hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }], cx));
+
+        // Nothing was told: no chip, and the model and the mode are as they were.
+        let none = drawn(window, cx);
+        assert!(!none.contains_key("chat-plan-left"), "an agent that has told nothing has no chip: {none:?}");
+        assert!(none.contains_key("chat-model-picker") && none.contains_key("chat-opt-mode"), "{none:?}");
+
+        // Claude Code has told: the chip stands after the model's chip and before the mode's, in the same row, as high as they are.
+        let told_now = crate::limits::told_in_test("Claude Code", told.clone());
+        let all = drawn(window, cx);
+        let at = |name: &str| all.get(name).copied().unwrap_or_else(|| panic!("`{name}` is drawn: {all:?}"));
+        let (chip, model, mode) = (at("chat-plan-left"), at("chat-model-picker"), at("chat-opt-mode"));
+        assert!(model.0 + model.2 <= chip.0 + 1.0, "after the model: {model:?} {chip:?}");
+        assert!(chip.0 + chip.2 <= mode.0 + 1.0, "and before the mode: {chip:?} {mode:?}");
+        assert!(((chip.1 + chip.3 / 2.0) - (model.1 + model.3 / 2.0)).abs() <= 1.0, "in the row of the model: {chip:?} {model:?}");
+        assert!((chip.3 - model.3).abs() <= 1.0, "as high as a chip of the bar: {chip:?} {model:?}");
+        assert!((40.0..110.0).contains(&chip.2), "as wide as `55% left` and a chip's padding: {chip:?}");
+
+        // Where the room is short the chip is the first to go and the model stays.
+        window.resize(gpui_kit::size(px(340.0), px(760.0)));
+        window.bounds_changed(cx);
+        let narrow = drawn(window, cx);
+        assert!(narrow.contains_key("chat-model-picker"), "the model stays: {narrow:?}");
+        assert!(!narrow.contains_key("chat-plan-left"), "the chip has given way to it: {narrow:?}");
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+
+        // An agent that tells nothing has no chip, whatever another has told.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[hello("Cursor Agent"), Event::Settings { items: fixtures::learned(&fixtures::cursor_select()) }], cx));
+        let other = drawn(window, cx);
+        assert!(other.contains_key("chat-model-picker"), "{other:?}");
+        assert!(!other.contains_key("chat-plan-left"), "Cursor Agent tells nothing of its plan: {other:?}");
+        terminal.update(cx, |terminal, cx| terminal.hears(&[hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }], cx));
+        assert!(drawn(window, cx).contains_key("chat-plan-left"), "Claude Code again has it");
+
+        // What was told is no more: the chip is gone.
+        drop(told_now);
+        assert!(!drawn(window, cx).contains_key("chat-plan-left"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn pi_footer_does_not_duplicate_thinking_level_as_a_mode_chip(cx: &mut TestAppContext) {
+    let items = crate::chat_options::fixtures::learned(&crate::chat_options::fixtures::pi());
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![Event::Settings { items }]);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        // What pi calls its modes are its thinking levels: the agent has no mode, so no chip and no gap where one would be, and the level
+        // is where it belongs, in the chip of the model.
+        assert!(!boxes.contains_key("chat-opt-mode") && !boxes.contains_key("chat-setting-mode"), "the thinking levels of pi are not a mode: {boxes:?}");
+        assert!(boxes.contains_key("chat-model-level"), "the thinking level of pi is in the chip of the model: {boxes:?}");
+        assert!(!boxes.contains_key("chat-setting-thought_level"), "and has no chip of its own: {boxes:?}");
+    })
+    .unwrap();
+}
+
+/// What the probe knows is what is drawn: a level that the chip stops saying (the agent is back at its own Default) and the chip of a mode that
+/// the agent stops having (the next agent has none) are not found where they were. The tests above clear the probe before they look; a scripted
+/// run does not, and found `chat-model-level` still there after the level had gone.
+#[gpui_kit::test]
+fn a_level_or_a_mode_that_the_footer_no_longer_has_is_not_known_to_the_probe_any_more(cx: &mut TestAppContext) {
+    use crate::chat_options::fixtures;
+    let mut low = fixtures::learned(&fixtures::claude_code());
+    low.iter_mut().find(|setting| setting.id == "effort").expect("Claude Code has an effort").current = "low".into();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![Event::Settings { items: low }]);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        assert!(boxes.contains_key("chat-model-level") && boxes.contains_key("chat-opt-mode"), "Claude Code at Low has a level and a mode: {boxes:?}");
+        // The agent goes back to its own Default: nothing is said after the name, and nothing says it is still there.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }], cx));
+        view.update(cx, |_, cx| cx.notify());
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        assert!(!boxes.contains_key("chat-model-level"), "a level that is not said any more is not known: {boxes:?}");
+        assert!(boxes.contains_key("chat-model-name") && boxes.contains_key("chat-opt-mode"), "the name and the mode stay: {boxes:?}");
+        // The next agent is Pi, which has no mode: its chip and its setting are gone, and its level is in the chip of the model.
+        terminal.update(cx, |terminal, cx| {
+            let hello = Event::Hello { who: "Pi".into(), cwd: "/w".into(), ready: true, session: Some("s2".into()) };
+            terminal.hears(&[hello, Event::Settings { items: fixtures::learned(&fixtures::pi()) }], cx);
+        });
+        view.update(cx, |_, cx| cx.notify());
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        assert!(!boxes.contains_key("chat-opt-mode") && !boxes.contains_key("chat-setting-mode"), "a mode that the agent has no more is not known: {boxes:?}");
+        assert!(!boxes.contains_key("chat-setting-effort-default"), "the rows of a menu that is not open are not known: {boxes:?}");
+        assert!(boxes.contains_key("chat-model-level"), "Pi has its level in the chip of the model: {boxes:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_chip_of_the_model_that_is_wider_than_the_row_gives_up_its_name_and_never_how_much_it_thinks(cx: &mut TestAppContext) {
+    // The longest names that agents have: an omp model with its notes, and one of forty characters; each with a level that the agent says.
+    let names = [("llm-router/deepseek", "DeepSeek-V4.1-Flash (auto, off-peak)"), ("a-40-character-model-name-from-a-gateway", "a-40-character-model-name-from-a-gateway")];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    for (value, name) in names {
+        let items = vec![
+            setting("mode", "Mode", "mode", "default", "Default"),
+            setting("model", "Model", "model", value, name),
+            setting("thinking", "Thinking", "thought_level", "medium", "Medium"),
+        ];
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items }], cx));
+        let mut natural = None;
+        // The widest pane first: what the words need is what the chip is there. 240 is narrower than any pane there is, and is there to make
+        // the row too narrow for the chip (the row has room for the mark, the level and the caret there, and for little of the name).
+        for width in [900.0f32, 480.0, 360.0, 300.0, 240.0] {
+            cx.update_window(handle, |_, window, cx| {
+                window.resize(gpui_kit::size(px(width), px(760.0)));
+                window.bounds_changed(cx);
+                view.update(cx, |_, cx| cx.notify());
+                window.render_frame(cx);
+                crate::probe::forget();
+                window.render_frame(cx);
+                let boxes = boxes_drawn();
+                let (field, chip) = (boxes["chat-field"], boxes["chat-setting-model"]);
+                let (words, level) = (boxes["chat-model-name"], boxes["chat-model-level"]);
+                let (natural_words, natural_level, natural_chip) = *natural.get_or_insert((words.2, level.2, chip.2));
+                assert!(chip.0 >= field.0 - 1.0 && chip.0 + chip.2 <= field.0 + field.2 + 1.0, "{name}: the chip sticks out of the card at {width}px: {chip:?} {field:?}");
+                assert!(level.0 + level.2 <= chip.0 + chip.2 + 0.5 && level.0 >= words.0 + words.2 - 0.5, "{name}: the level is after the name and inside the chip at {width}px: {level:?} {words:?} {chip:?}");
+                // How much it thinks is never cut: it is as wide as its words are in a wide pane.
+                assert!((level.2 - natural_level).abs() <= 1.0, "{name}: the level is cut at {width}px: {} wide where its words need {natural_level}", level.2);
+                // The chip is as wide as its words, unless the row is narrower than they are: then it is the whole of what is left of the
+                // row (the overflow and the send are after it, 4 apart, and end the row) and the name is what gave way.
+                let (more, send) = (boxes.get("chat-more").copied().unwrap_or_default(), boxes["chat-send"]);
+                let whole_row = boxes.contains_key("chat-more")
+                    && (more.0 - (chip.0 + chip.2) - slots::GAP).abs() <= 0.5
+                    && (send.0 - (more.0 + more.2) - slots::GAP).abs() <= 0.5;
+                if chip.2 + 1.0 < natural_chip {
+                    assert!(whole_row, "{name}: the chip is squeezed at {width}px, and is not the whole of its row: {chip:?} where its words need {natural_chip}");
+                    assert!(words.2 + 1.0 < natural_words, "{name}: it is the name that gives way at {width}px: {} against {natural_words}", words.2);
+                } else {
+                    assert!((words.2 - natural_words).abs() <= 1.0, "{name}: the name is cut at {width}px where the row has room for the chip: {} against {natural_words}", words.2);
+                }
+                if width >= 480.0 {
+                    assert!(chip.2 + 1.0 >= natural_chip, "{name}: a pane of {width}px has room for the whole chip: {} against {natural_chip}", chip.2);
+                }
+                if width <= 300.0 {
+                    assert!(words.2 + 1.0 < natural_words, "{name}: the name has given way in a pane of {width}px: {} against {natural_words}", words.2);
+                }
+            })
+            .unwrap();
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_menu_of_the_chip_of_the_model_has_the_models_then_how_much_it_thinks_and_no_agents(cx: &mut TestAppContext) {
+    use crate::chat_options::fixtures;
+    // The menu of every other chip is the menu of its setting; the model's is the one that has the level in it.
+    let items = fixtures::learned(&fixtures::claude_code());
+    let at = items.iter().position(|setting| setting.id == "model").expect("Claude Code has a model");
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![Event::Settings { items: items.clone() }]);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+        window.click(("setting", at), cx);
+        window.render_frame(cx);
+        crate::probe::forget();
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        let top = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("no {name} in the open menu: {boxes:?}")).1;
+        // Every model, the one in use checked; every level, named by the id of its setting; and nothing after them (going on with another
+        // agent is the door of the head's name).
+        let (first_model, last_model) = (top("chat-setting-model-default"), top("chat-setting-model-haiku"));
+        let (first_level, last_level) = (top("chat-setting-effort-default"), top("chat-setting-effort-max"));
+        assert!(first_model < last_model && last_model < first_level, "the models, then the levels: {first_model} {last_model} {first_level}");
+        assert!(first_level < last_level, "the levels are in their order: {first_level} {last_level}");
+        assert!(!boxes.keys().any(|name| name.starts_with("chat-setting-agent-")), "the model's menu has no rows to switch agent: {boxes:?}");
+        assert!(!boxes.contains_key("chat-model-levels-note"), "an agent that has levels to choose says nothing of them: {boxes:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn an_agent_with_nothing_to_choose_has_its_name_in_the_chip_of_the_model_as_a_label_that_opens_nothing(cx: &mut TestAppContext) {
+    // An agent that says nothing of its models or of how much it thinks: the chip has its name, and a press on it opens no menu, since
+    // the agents are not in it any more (the door of the head's name is the way to another one).
+    let items: Vec<chat::Setting> = Vec::new();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    let boxes = menu_boxes(cx, handle, &terminal, &view, "Claude", &items, 0);
+    let (picker, name) = (boxes.get("chat-model-picker").expect("the chip is there"), boxes.get("chat-model-name").expect("with the agent's name"));
+    assert!(name.0 >= picker.0 && name.0 + name.2 <= picker.0 + picker.2 + 0.5, "the name is inside the chip: {name:?} {picker:?}");
+    assert!(picker.0 + picker.2 - (name.0 + name.2) <= S2 + 1.0, "no caret after the name, only the room of the chip: {name:?} {picker:?}");
+    assert!(!boxes.contains_key("chat-model-level"), "and nothing after it: the agent says nothing of thinking: {boxes:?}");
+    assert!(names_with(&boxes, "chat-setting-model-").is_empty() && names_with(&boxes, "chat-setting-agent-").is_empty(), "the press opened no row: {boxes:?}");
+    assert!(!boxes.contains_key("chat-model-thinking") && !boxes.contains_key("chat-model-search"), "and no part of a menu: {boxes:?}");
+}

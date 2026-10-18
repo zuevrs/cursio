@@ -1,0 +1,130 @@
+//! The chat window over a real pane and a real session, in GPUI's test context: what the field, the files and the picks do when what
+//! was said could not be sent, and when a message is taken back into the field. No agent runs: the program of the pane is told by hand.
+
+use super::slots::Slot;
+use super::*;
+use crate::chat::Event;
+use crate::session::Session;
+use crate::wire::PaneInfo;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, TestAppContext, WindowOptions};
+
+/// A file that goes along with a message, in a folder of this run's own.
+fn a_file(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cursio-chat-window-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    std::fs::write(&path, name).unwrap();
+    path
+}
+
+pub(super) use crate::probe::WindowGuard;
+use crate::probe::lock_window;
+
+/// A chat window over the pane of an agent that is ready and has said `said` (the conversation is told from its beginning). The
+/// session is one of this process; when `up` is false it is let go of at once, so that it is down as a far computer's is when its link
+/// drops, and what is said to it goes nowhere.
+pub(super) fn chat_window(
+    cx: &mut TestAppContext,
+    up: bool,
+    said: Vec<Event>,
+) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let guard = lock_window();
+    let _ = std::fs::remove_dir_all(crate::scrollsave::drafts_folder(&crate::config::data_dir()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let ctx_dir = crate::chat::context_dir();
+        let _ = std::fs::create_dir_all(&ctx_dir);
+        let _ = std::fs::set_permissions(&ctx_dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let session = Session::connect(false).expect("a server inside the test");
+    if !up {
+        session.close();
+    }
+    let info = PaneInfo {
+        id: 3,
+        pid: 1,
+        cols: 80,
+        rows: 24,
+        scrollback: 100,
+        process: "cursio".into(),
+        cwd: None,
+        title: None,
+        exited: None,
+        status: None,
+        name: None,
+        ports: Vec::new(),
+        parent: None,
+        children: Vec::new(),
+        manager: false,
+        tab: None,
+    };
+    let theme = Theme::new(Appearance::Dark);
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        let terminal = cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx));
+        // The stand-in session has no pane 3 on its server: unregistering the sink before the server's
+        // "no such pane" reply arrives keeps the "session reads" OS thread from waking GPUI's test scheduler.
+        session.unregister(info.id);
+        let mut events = vec![Event::Reset, Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }];
+        events.extend(said);
+        terminal.update(cx, |terminal, cx| terminal.hears(&events, cx));
+        let (handle, view) = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| {
+                let mut view = ChatView::new(terminal.clone(), theme, "Menlo".into(), true, window, cx);
+                view.draft_task = None;
+                if !view.draft(cx).is_empty() {
+                    view.composer.update(cx, |input, cx| input.set_value("", window, cx));
+                }
+                view.mentions = Default::default();
+                view
+            })
+        })
+        .expect("a window");
+        (guard, handle, terminal, view)
+    })
+}
+
+/// The notes of the window's own that the conversation holds.
+fn notes(terminal: &Entity<Terminal>, cx: &App) -> Vec<String> {
+    let log = terminal.read(cx).chat().expect("a conversation");
+    log.items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Note { text, bad: true } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+// ---- R43: the commands of the window's own after a `/` ----
+
+thread_local! {
+    /// What `ChatView::tell` was asked to say to the agent, in order: no agent runs here, and nothing else shows what the window said.
+    static TOLD: std::cell::RefCell<Vec<chat::Input>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Called by `ChatView::tell` itself, before it sends.
+pub(super) fn told(input: &chat::Input) {
+    TOLD.with(|told| told.borrow_mut().push(input.clone()));
+}
+
+/// What was said to the agent since `forget_told`.
+pub(super) fn said_so() -> Vec<chat::Input> {
+    TOLD.with(|told| told.borrow().clone())
+}
+
+pub(super) fn forget_told() {
+    TOLD.with(|told| told.borrow_mut().clear());
+}
+
+mod composer_and_bar;
+mod timeline_and_rows;
+mod mentions_and_drafts;
+mod edit_and_revert;
+mod menus_and_slash;
+use composer_and_bar::*;
+use mentions_and_drafts::*;
+use edit_and_revert::*;
+use menus_and_slash::*;
