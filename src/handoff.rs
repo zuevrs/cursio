@@ -672,7 +672,11 @@ pub fn shell_word(word: &str) -> String {
 /// agent takes it as its first message when it starts, so nothing is typed into its screen before its prompt is there.
 pub fn terminal_with_prompt(product: Product, command: &str, prompt: &str) -> String {
     let word = shell_word(prompt);
-    let flag = crate::agents::first_words_flag(product.key()).unwrap_or_default();
+    let flag = product
+        .spec()
+        .initial_prompt_flag
+        .or_else(|| crate::agents::first_words_flag(product.key()))
+        .unwrap_or_default();
     format!("{command} {flag}{word}")
 }
 

@@ -594,14 +594,7 @@ pub fn brief_words() -> String {
 }
 
 fn agent_command_for_product(product: Product) -> &'static str {
-    match product {
-        Product::Claude => "claude",
-        Product::Codex => "codex",
-        Product::Cursor => "cursor-agent",
-        Product::Omp => "omp",
-        Product::Pi => "pi",
-        Product::OpenCode => "opencode",
-    }
+    product.key()
 }
 
 // ---- CLI (`cursio manager`) ---------------------------------------------------------------------

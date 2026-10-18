@@ -325,17 +325,10 @@ fn compact_duration(word: &str) -> Option<i64> {
     }
 }
 
-/// Resolves an agent name or slug (`claude`, `claude-code`, `codex`, `cursor`, `cursor-agent`, `opencode`, `omp`) to its `Product`.
+/// Resolves an agent name or slug (`claude`, `claude-code`, `codex`, `cursor`, `cursor-agent`, `opencode`, `omp`, `pi`) to its `Product`.
 pub fn product_named(word: &str) -> Option<Product> {
-    match word.trim().to_ascii_lowercase().as_str() {
-        "claude" | "claude-code" | "claude code" | "claude-agent-acp" | "claude-code-acp" => Some(Product::Claude),
-        "codex" | "codex-acp" => Some(Product::Codex),
-        "cursor" | "cursor-agent" | "cursor agent" | "cursor-acp" => Some(Product::Cursor),
-        "opencode" | "open-code" | "open code" | "opencode-acp" => Some(Product::OpenCode),
-        "omp" | "oh-my-pi" => Some(Product::Omp),
-        "pi" => Some(Product::Pi),
-        _ => None,
-    }
+    let vendor = crate::vendors::by_key(word).or_else(|| crate::vendors::by_binary(word))?;
+    Product::try_from(vendor).ok()
 }
 
 /// Infers the `Product` from a command vector and/or display name (`who`).
@@ -356,26 +349,12 @@ pub fn product_for_command(command: &[String], who: &str) -> Option<Product> {
 
 /// The canonical slug for `<product>` in `~/.config/cursio/accounts/<product>/<profile>/` and `account-switch-{product}`.
 pub fn product_slug(product: Product) -> &'static str {
-    match product {
-        Product::Claude => "claude",
-        Product::Codex => "codex",
-        Product::Cursor => "cursor",
-        Product::OpenCode => "opencode",
-        Product::Omp => "omp",
-        Product::Pi => "pi",
-    }
+    product.spec().key
 }
 
 /// The environment variable that overrides the agent's config and credential directory.
 pub fn env_var(product: Product) -> Option<&'static str> {
-    match product {
-        Product::Claude => Some("CLAUDE_CONFIG_DIR"),
-        Product::Codex => Some("CODEX_HOME"),
-        Product::Cursor => Some("CURSOR_CONFIG_DIR"),
-        Product::OpenCode => Some("OPENCODE_CONFIG_DIR"),
-        Product::Omp => Some("PI_CODING_AGENT_DIR"),
-        Product::Pi => None,
-    }
+    product.spec().config_env_var
 }
 
 /// Where named account profiles live (`~/.config/cursio/accounts` by default, or `CURSIO_ACCOUNTS_DIR`).

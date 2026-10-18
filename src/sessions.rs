@@ -256,7 +256,7 @@ impl Product {
 
     /// What the agent is called in what is kept of the user's choices: also the program that runs it in its own screen.
     pub fn key(self) -> &'static str {
-        self.spec().tui_binary
+        self.binary()
     }
 
     /// The binary that runs the agent in its own screen (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`).

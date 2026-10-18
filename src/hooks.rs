@@ -402,12 +402,10 @@ pub fn codex(report: &Value) -> Verdict {
 /// What an agent that says its name in Warp's way is called, for the ones
 /// whose name is not how they are called.
 fn agent_name(id: &str) -> String {
+    if let Some(vendor) = crate::vendors::by_key(id) {
+        return vendor.spec().display_name.to_string();
+    }
     match id {
-        "claude" => "Claude Code",
-        "codex" => "Codex",
-        "gemini" => "Gemini CLI",
-        "cursor" => "Cursor Agent",
-        "opencode" => "OpenCode",
         "auggie" => "Auggie",
         "amp" => "Amp",
         "droid" => "Droid",
