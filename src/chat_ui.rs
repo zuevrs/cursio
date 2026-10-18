@@ -10126,7 +10126,7 @@ mod tests {
             lines.extend(out(tail));
             lines
         };
-        let cases: &[(&str, Vec<Detail>, Vec<Detail>, usize, bool)] = &[
+        let cases = [
             // 1. Empty.
             ("empty", vec![], vec![], MOST_DETAIL, false),
             // 2. No whole: shorter and longer than the cut.
@@ -10148,7 +10148,7 @@ mod tests {
             ("Left marker with empty whole", capped(6, 50, 10), vec![], MOST_DETAIL, false),
             ("Left marker with identical whole", capped(6, 50, 10), capped(6, 50, 10), MOST_DETAIL, false),
         ];
-        for (name, shown, whole, cut, expected) in cases {
+        for (name, shown, whole, cut, expected) in &cases {
             assert_eq!(opens_to_more(shown, whole, *cut), *expected, "{name}");
         }
     }
