@@ -447,6 +447,11 @@ pub enum Event {
         #[serde(default)]
         texts: Vec<String>,
     },
+    /// Whether the agent takes the steering and the cancelling of one of its subagents that a window sends (`omp --mode rpc`:
+    /// `steer_subagent`, `cancel_subagent`). An agent that does not say so is taken not to: no button is offered that would do nothing.
+    Steerable {
+        can: bool,
+    },
 }
 
 /// A goal that the agent works towards across turns (`omp --mode rpc`: `goal` command, `goal_updated`, `get_state.goal`).
@@ -972,6 +977,9 @@ pub struct ChatLog {
     pub title: Option<String>,
     /// Waiting messages dropped by Stop (`(seq, texts)` from `Event::QueueDropped`) to be returned to the composer.
     pub dropped_queue: Option<(u64, Vec<String>)>,
+    /// The agent takes the window's steering and cancelling of a subagent (`Event::Steerable`): the roster has Steer and Cancel for a
+    /// subagent that runs only when it does. It stays false for an agent that does not say so.
+    pub can_steer_subagents: bool,
 }
 
 impl ChatLog {
@@ -1034,12 +1042,14 @@ impl ChatLog {
                     told: self.told,
                     can_fork: self.can_fork,
                     can_rewind: self.can_rewind,
+                    can_steer_subagents: self.can_steer_subagents,
                     no_images: self.no_images,
                     ..ChatLog::default()
                 };
             }
             Event::Forkable { can } => self.set_can_fork(can),
             Event::Rewindable { can } => self.set_can_rewind(can),
+            Event::Steerable { can } => self.can_steer_subagents = can,
             Event::Takes { image } => self.no_images = !image,
             Event::Hello { who, cwd, ready, session } => {
                 // What was said about how it goes with starting (that it waits for a session to be let go of) is not of

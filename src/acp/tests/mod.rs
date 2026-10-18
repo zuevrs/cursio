@@ -7,6 +7,7 @@ mod dialects;
 mod options;
 mod plans;
 pub(crate) mod sessions;
+mod steering;
 mod tools;
 mod turns;
 

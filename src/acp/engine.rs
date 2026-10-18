@@ -90,6 +90,8 @@ pub(super) struct Telling {
     working: Option<chat::Event>,
     /// When a beat was last told.
     beat: Duration,
+    /// Whether the agent takes the window's steering and cancelling of a subagent (`omp --mode rpc`).
+    steerable: Option<chat::Event>,
 }
 
 /// How often a window is told that the program is there, which is how a window that comes later knows that it
@@ -898,6 +900,7 @@ impl Engine {
             chat::Event::Todos { .. } => self.chat.todos = Some(event.clone()),
             chat::Event::Forkable { .. } => self.chat.forkable = Some(event.clone()),
             chat::Event::Rewindable { .. } => self.chat.rewindable = Some(event.clone()),
+            chat::Event::Steerable { .. } => self.chat.steerable = Some(event.clone()),
             chat::Event::Goal { .. } => self.chat.goal = Some(event.clone()),
             chat::Event::Takes { .. } => self.chat.takes = Some(event.clone()),
             chat::Event::Titled { .. } => self.chat.titled = Some(event.clone()),
@@ -921,6 +924,11 @@ impl Engine {
             let rev = chat::Event::Rewindable { can: true };
             self.chat.rewindable = Some(rev.clone());
             out.push(Out::Chat(rev));
+            // The bridge that rewinds is the one that takes `steer_subagent` and `cancel_subagent`: a plain ACP agent has neither, and
+            // its window offers no Steer or Cancel for a subagent.
+            let steer = chat::Event::Steerable { can: true };
+            self.chat.steerable = Some(steer.clone());
+            out.push(Out::Chat(steer));
         }
     }
 
@@ -1000,6 +1008,9 @@ impl Engine {
         }
         if let Some(rewindable) = self.chat.rewindable.clone() {
             out.push(Out::Chat(rewindable));
+        }
+        if let Some(steerable) = self.chat.steerable.clone() {
+            out.push(Out::Chat(steerable));
         }
         if let Some(goal) = self.chat.goal.clone() {
             out.push(Out::Chat(goal));
