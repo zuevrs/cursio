@@ -689,15 +689,12 @@ impl Workspace {
         let home = crate::procinfo::home();
         let arranged = arrange(&items, &card.marks, &filter, home.as_deref());
         if let Some(trouble) = self.earlier_trouble(root) {
-            // One line and one action: why it failed is in the tooltip of the line.
-            let why = controls::reason_line(&trouble);
-            list = list.child(heading("Earlier", theme)).child(
-                div().id("sessions-failed-note").when(!why.is_empty(), |note| note.tooltip(widgets::tip_of(why, None, theme))).child(
-                    state_block(Phase::Failed, Room::Panel, "Could not read the earlier sessions", &theme)
-                        .retry("sessions-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.card_again(cx)))
-                        .named("state-sessions-failed"),
-                ),
-            );
+            // What the reading said is the line under the sentence, and the button asks again.
+            let why = Why::said(&trouble, SharedString::from(self.config.font.family.clone()));
+            let again = Way::retry("sessions-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.card_again(cx)));
+            list = list
+                .child(heading("Earlier", theme))
+                .child(StateBlock::failed(Room::Panel, "Could not read the earlier sessions", why, again, &theme).named("state-sessions-failed"));
         } else if rows.is_empty() && !card.asking.iter().any(|asking| asking.root == root) {
             let others = !self.card_askers().is_empty();
             list = list.child(heading("Earlier", theme)).child(quiet(

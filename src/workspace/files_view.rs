@@ -1,5 +1,5 @@
 use super::*;
-use crate::controls::{Phase, Room, state_block};
+use crate::controls::{Phase, Room, StateBlock, Way, Why, state_block};
 use crate::design::{self, Surface as _, Tone};
 
 /// How tall the head of the panel at the right is: it holds the switch between the files and the changes.
@@ -282,25 +282,27 @@ impl Workspace {
                     None => text.to_string(),
                 }))
         };
-        // What went wrong in reaching the other computer: what it is, and a way to ask again now.
+        // What went wrong in reaching the other computer: what it is, what the computer said in a line under it, and the button that
+        // mends it (to ask again now, or to update the Cursio over there).
+        let mono = SharedString::from(self.config.font.family.clone());
         let trouble = self.files.trouble.as_ref().map(|trouble| {
-            let title = match &self.machine {
-                Some(machine) => format!("Could not read the files on {machine}"),
-                None => "Could not read the files".to_string(),
-            };
-            // One line and one action, and what the computer said is in the tooltip of the line.
-            let why = controls::reason_line(trouble);
+            let why = Why::said(trouble, mono.clone());
             let failed = if self.machine.is_some() && crate::far::is_older(trouble) {
                 // It answered: it is the Cursio there that is older, and no asking again mends that. Putting this one there does.
-                block(Phase::Failed, format!("The Cursio on {} is older than this one", self.machine.as_deref().unwrap_or("that computer")))
-                    .action("files-update-there", "Update there", cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.computer_do(crate::settings_ui::Computing::Update, cx)
-                    }))
+                let title = format!("The Cursio on {} is older than this one", self.machine.as_deref().unwrap_or("that computer"));
+                let update = Way::new("files-update-there", "Update there", cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.computer_do(crate::settings_ui::Computing::Update, cx)
+                }));
+                StateBlock::failed(Room::Panel, title, why, update, &theme)
             } else {
-                block(Phase::Failed, title)
-                    .retry("files-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.files_again(cx)))
+                let title = match &self.machine {
+                    Some(machine) => format!("Could not read the files on {machine}"),
+                    None => "Could not read the files".to_string(),
+                };
+                let again = Way::retry("files-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.files_again(cx)));
+                StateBlock::failed(Room::Panel, title, why, again, &theme)
             };
-            div().id("state-files-failed").when(!why.is_empty(), |note| note.tooltip(widgets::tip_of(why, None, theme))).child(failed)
+            failed.named("state-files-failed")
         });
         let body = match tree {
             _ if view == card::View::Plugin => self.plugin_body(cx),
@@ -309,7 +311,7 @@ impl Workspace {
                 (Some(machine), None) if self.far.is_some() => {
                     block(Phase::Loading, format!("Looking at {machine}\u{2026}")).into_any_element()
                 }
-                (Some(machine), None) => block(Phase::Failed, format!("{machine} is not in the config any more")).into_any_element(),
+                (Some(machine), None) => card::computer_gone(machine, "files", "files-open-computers", theme, cx).into_any_element(),
                 (Some(_), Some(_)) => div().flex_1().min_h_0().children(trouble).into_any_element(),
                 (None, _) => block(Phase::Empty, "Open a folder to see its files".to_string()).icon(assets::FOLDER).into_any_element(),
             },

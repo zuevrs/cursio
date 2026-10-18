@@ -1777,14 +1777,13 @@ impl SettingsView {
             }
             Some(There::Unsaid(why)) => {
                 let (again, mono) = (name.to_string(), SharedString::from(self.config.font.family.clone()));
+                let retry = controls::Way::retry(
+                    format!("there-try-again-{}", probe::slug(name, || "computer".to_string())),
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.look_there(&again, cx)),
+                );
                 block = block.child(
-                    controls::state_block(controls::Phase::Failed, controls::Room::Panel, "Could not ask the agents there", &theme)
-                        .hint("Check that Cursio answers on that computer.")
-                        .reason(why, mono)
-                        .retry(
-                            format!("there-try-again-{}", probe::slug(name, || "computer".to_string())),
-                            cx.listener(move |this, _: &ClickEvent, _, cx| this.look_there(&again, cx)),
-                        ),
+                    controls::StateBlock::failed(controls::Room::Panel, "Could not ask the agents there", controls::Why::said(why, mono), retry, &theme)
+                        .hint("Check that Cursio answers on that computer"),
                 );
             }
             Some(There::Seen(entries)) => {

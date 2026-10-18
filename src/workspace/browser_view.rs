@@ -8,7 +8,7 @@ use super::*;
 use crate::browser::stream::{self, Header, Link, Ring, Strike, TabInfo, Typing};
 use crate::browser::{self, Cmd};
 use crate::config::BrowserPanel;
-use crate::controls::{FieldState, Phase, Room, state_block};
+use crate::controls::{FieldState, Phase, Room, StateBlock, Way, Why, state_block};
 use crate::design::{self, Surface as _, Tone};
 use futures::StreamExt as _;
 use gpui_kit::{ImageSource, MouseUpEvent, ObjectFit, RenderImage, ScrollDelta, ScrollWheelEvent, StyledImage as _, img};
@@ -44,8 +44,14 @@ const LINE_FADES: Duration = Duration::from_secs(30);
 /// What a line of a mouse wheel is worth in the page's pixels.
 const WHEEL_LINE: f32 = 40.0;
 
-/// What the tooltip of "No browser to show" tells to do: the line says only that there is none.
-const NO_BROWSER_NEEDS: &str = "Install Google Chrome, Chromium, Brave or Edge, or name one with CURSIO_BROWSER=/path/to/it.";
+/// What "No browser to show" says under its sentence, in view: what to install, and then to try again.
+const NO_BROWSER_LINE: &str = "Install Google Chrome, Chromium, Brave or Edge, then try again";
+
+/// The other way out of "No browser to show", for a person who has a browser that is not looked for: a second quiet line under the first.
+const NO_BROWSER_NAMED: &str = "Or name one with CURSIO_BROWSER=/path/to/it";
+
+/// What the browser says when its process ended or closed its connection: it is the line under "The browser stopped".
+const BROWSER_STOPPED: &str = "The browser process ended or closed its connection";
 
 /// How the panel stands with the browser.
 enum Conn {
@@ -1855,6 +1861,11 @@ impl Workspace {
         // above the line of how things stand, and has its words in the middle of it.
         let block = |phase: Phase, title: String| state_block(phase, Room::Page, title, &theme);
         let page = |block: controls::StateBlock| div().flex_1().min_h_0().flex().flex_col().child(block);
+        // A failure of the browser always has the line that says why under its sentence, and the button that asks again.
+        let again = |start: bool, cx: &mut Context<Self>| {
+            Way::retry("browser-try-again", cx.listener(move |this, _: &ClickEvent, _, cx| this.browser_begin(start, cx)))
+        };
+        let mono = SharedString::from(self.config.font.family.clone());
         self.browser.keys.set(self.browser.focus.is_focused(window));
         let live = matches!(self.browser.conn, Conn::Live(_));
         let driving = self.browser.agent.busy
@@ -1903,14 +1914,11 @@ impl Workspace {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(
-                    page(
-                        block(Phase::Failed, "No browser to show".to_string())
-                            .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(false, cx))),
-                    )
-                    .id("browser-window-nobrowser")
-                    .tooltip(widgets::tip_of(NO_BROWSER_NEEDS.to_string(), None, theme)),
-                )
+                .child(page(
+                    StateBlock::failed(Room::Page, "No browser to show", Why::plain(NO_BROWSER_LINE), again(false, cx), &theme)
+                        .hint(NO_BROWSER_NAMED)
+                        .named("state-browser-nobrowser"),
+                ))
                 .child(self.browser_status(area.w, window, cx))
                 .into_any_element(),
             Conn::Failed(why) => div()
@@ -1920,14 +1928,10 @@ impl Workspace {
                 .flex_col()
                 .children(self.browser_remote_ports_bar(cx))
                 .children(self.browser_local_ports_bar(cx))
-                .child(
-                    page(
-                        block(Phase::Failed, "The browser could not be shown".to_string())
-                            .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(true, cx))),
-                    )
-                    .id("browser-window-failed")
-                    .tooltip(widgets::tip_of(controls::reason_line(why), None, theme)),
-                )
+                .child(page(
+                    StateBlock::failed(Room::Page, "The browser could not be shown", Why::said(why, mono), again(true, cx), &theme)
+                        .named("state-browser-failed"),
+                ))
                 .child(self.browser_status(area.w, window, cx))
                 .into_any_element(),
             Conn::Disconnected => div()
@@ -1937,14 +1941,10 @@ impl Workspace {
                 .flex_col()
                 .children(self.browser_remote_ports_bar(cx))
                 .children(self.browser_local_ports_bar(cx))
-                .child(
-                    page(
-                        block(Phase::Failed, "The browser stopped".to_string())
-                            .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(true, cx))),
-                    )
-                    .id("browser-window-stopped")
-                    .tooltip(widgets::tip_of("The browser process ended or closed its connection.".to_string(), None, theme)),
-                )
+                .child(page(
+                    StateBlock::failed(Room::Page, "The browser stopped", Why::plain(BROWSER_STOPPED), again(true, cx), &theme)
+                        .named("state-browser-stopped"),
+                ))
                 .child(self.browser_status(area.w, window, cx))
                 .into_any_element(),
             Conn::Starting => div()
@@ -1971,11 +1971,7 @@ impl Workspace {
                     .flex_col()
                     .children(self.browser_remote_ports_bar(cx))
                     .children(self.browser_local_ports_bar(cx))
-                    .child(
-                        page(block(Phase::Empty, "Open a page".to_string()).icon(assets::GLOBE))
-                            .id("browser-window-idle")
-                            .tooltip(widgets::tip_of(how.to_string(), None, theme)),
-                    )
+                    .child(page(block(Phase::Empty, "Open a page".to_string()).icon(assets::GLOBE).hint(how).named("state-browser-idle")))
                     .child(self.browser_status(area.w, window, cx))
                     .into_any_element()
             }

@@ -7,7 +7,7 @@
 //! with tests of their own; the rest is thin.
 
 use super::*;
-use crate::controls::{Phase, Room, state_block};
+use crate::controls::{Phase, Room, StateBlock, Way, Why, state_block};
 use crate::plugin_proto::{PluginStatus, PluginSummary};
 use crate::settings_ui::plugins_page::PluginDo;
 use crate::tsp;
@@ -338,10 +338,13 @@ impl Workspace {
         let body: AnyElement = match summary.map(|known| &known.status) {
             Some(PluginStatus::Failed(reason)) => {
                 let id = plugin.clone();
-                state_block(Phase::Failed, Room::Panel, format!("{name} stopped"), &theme)
-                    .reason(reason, SharedString::from(self.config.font.family.clone()))
-                    .action("plugin-panel-reload", "Reload", cx.listener(move |this, _: &ClickEvent, window, cx| this.plugin_do(PluginDo::Reload(id.clone()), window, cx)))
-                    .into_any_element()
+                let why = Why::said(reason, SharedString::from(self.config.font.family.clone()));
+                let reload = Way::new(
+                    "plugin-panel-reload",
+                    "Reload",
+                    cx.listener(move |this, _: &ClickEvent, window, cx| this.plugin_do(PluginDo::Reload(id.clone()), window, cx)),
+                );
+                StateBlock::failed(Room::Panel, format!("{name} stopped"), why, reload, &theme).into_any_element()
             }
             _ => match self.plugin_state.panels.shown.get(&(plugin.clone(), panel.clone())) {
                 Some(held) => div().size_full().child(held.view.clone()).into_any_element(),
