@@ -186,6 +186,34 @@ fn what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it(cx: &
     assert!(boxes.0.iter().filter(|(name, _)| !name.starts_with("page-") && !name.starts_with("settings-")).all(|(_, spot)| spot.y <= last.y + 0.5));
 }
 
+/// The families that the Terminal page offers are what the Mac has: SF Mono, where its text system lists it, is the first of them, and the
+/// one that is set stays on offer. (The window of a test lists the families it is given, SF Mono among them.)
+#[gpui_kit::test]
+fn the_terminal_page_offers_sf_mono_first_where_the_mac_has_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    let mut chips: Vec<(String, Spot)> = drawn(cx, handle)
+        .0
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("font-family-"))
+        .collect();
+    assert!(chips.len() >= 4, "the families are offered: {:?}", chips.iter().map(|(name, _)| name).collect::<Vec<_>>());
+    chips.sort_by(|a, b| a.1.y.total_cmp(&b.1.y).then(a.1.x.total_cmp(&b.1.x)));
+    assert_eq!(chips[0].0, "font-family-sf-mono", "SF Mono is the first of what is offered: {:?}", chips.iter().map(|(name, _)| name).collect::<Vec<_>>());
+    assert!(chips.iter().any(|(name, _)| name == "font-family-menlo"), "the family that is set is on offer");
+    // A Mac whose list has no SF Mono is not offered one.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.mono = Some(vec!["Menlo".into(), "Monaco".into(), "Courier New".into()]);
+            cx.notify();
+            let _ = window;
+        })
+    })
+    .expect("the window is open");
+    let without = drawn(cx, handle);
+    assert!(!without.has("font-family-sf-mono"), "a font the Mac lacks is not offered");
+    assert!(without.has("font-family-menlo") && without.has("font-family-monaco"));
+}
+
 #[gpui_kit::test]
 fn the_advanced_line_opens_and_shuts_what_is_under_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());

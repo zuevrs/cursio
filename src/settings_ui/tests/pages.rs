@@ -81,6 +81,19 @@ fn sf_mono_is_offered_first_where_the_mac_has_it_and_never_where_it_has_not() {
 }
 
 #[test]
+fn sf_mono_goes_to_the_front_of_a_list_that_has_it_and_a_list_that_has_not_is_left_alone() {
+    let mut with: Vec<String> = ["Andale Mono", "Menlo", "Monaco", "sf mono", "Courier New"].map(String::from).to_vec();
+    sf_mono_first(&mut with);
+    assert_eq!(with, ["sf mono", "Andale Mono", "Menlo", "Monaco", "Courier New"], "as the system writes it, once");
+    let mut without: Vec<String> = ["Andale Mono", "Menlo", "Monaco"].map(String::from).to_vec();
+    sf_mono_first(&mut without);
+    assert_eq!(without, ["Andale Mono", "Menlo", "Monaco"], "nothing is added where the Mac lacks it");
+    let mut none: Vec<String> = Vec::new();
+    sf_mono_first(&mut none);
+    assert!(none.is_empty());
+}
+
+#[test]
 fn the_pages_are_listed_in_groups_that_stay_together_and_each_page_is_in_the_list_once() {
     let mut titles: Vec<&str> = Page::ALL.iter().map(|page| page.title()).collect();
     titles.sort_unstable();

@@ -266,6 +266,7 @@ impl SettingsView {
         if !set.is_empty() && !names.iter().any(|name| name.eq_ignore_ascii_case(set)) {
             names.insert(0, set.to_string());
         }
+        sf_mono_first(&mut names);
         names
     }
 
