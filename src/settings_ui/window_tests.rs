@@ -698,6 +698,27 @@ fn the_old_word_finds_the_row_that_has_the_new_one_in_the_settings(cx: &mut Test
     }
 }
 
+/// The first row that a search finds is the one the keyboard is on, and its page is the first page of the results: "chat" goes to the
+/// rows about threads, and not to Density (the words it keeps out of sight have "changes", a letter from "chat") on the page that
+/// stands highest in the list.
+#[gpui_kit::test]
+fn the_best_row_of_a_search_is_the_first_and_so_is_its_page(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.search.update(cx, |field, cx| field.clear(window, cx));
+            view.type_search("chat", window, cx);
+        })
+    })
+    .expect("the window is open");
+    drawn(cx, handle);
+    let seen = said(cx, &view);
+    let results = seen.lines().find_map(|line| line.trim_start().strip_prefix("results: ")).expect("a search lists what it found");
+    let first = results.split(';').next().unwrap_or_default();
+    assert!(first.to_lowercase().contains("thread"), "the first of the results is about threads: {results}");
+    assert!(!results.contains("Density"), "a near miss of a hidden word is not a result: {results}");
+}
+
 #[gpui_kit::test]
 fn the_browser_section_picks_when_the_panel_opens_and_asks_twice_before_it_resets_the_profile(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Tools, &Config::default());

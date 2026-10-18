@@ -2593,7 +2593,7 @@ impl SettingsView {
             Page::Projects => {
                 let mut items = vec![Item::Block {
                     label: "Project folders",
-                    words: "projects folders roots where code repos repositories git look find known directory list palette",
+                    words: "projects folders roots where code repos repositories git look find known directory list palette workspace workspaces",
                     body: self.roots_block(window, cx).into_any_element(),
                 }];
                 items.extend(self.editor_items(cx));
@@ -3224,8 +3224,8 @@ impl SettingsView {
         items
     }
 
-    /// The rows of every page that go with what is typed, grouped under the pages in the order of the pages, the best first
-    /// in each. A row that two pages have is told once. A block (a list, a form) is looked for by what it is called.
+    /// The rows of every page that go with what is typed, grouped under the pages, the page of the best row first and the best
+    /// first in each. A row that two pages have is told once. A block (a list, a form) is looked for by what it is called.
     fn found_rows(&self, query: &str, window: &Window, cx: &mut Context<Self>) -> Vec<Found> {
         struct Known {
             page: Page,
@@ -3249,7 +3249,7 @@ impl SettingsView {
             .iter()
             .map(|one| settings_search::Entry { page: one.page.title(), label: one.title, detail: &one.detail, keywords: one.words })
             .collect();
-        let mut found: Vec<Found> = settings_search::rank(query, &entries)
+        let found: Vec<Found> = settings_search::rank(query, &entries)
             .into_iter()
             .map(|hit| {
                 let one = &known[hit.index];
@@ -3262,9 +3262,9 @@ impl SettingsView {
                 }
             })
             .collect();
-        // Under the names of the pages, in their order; a stable sort keeps the best first within each.
-        found.sort_by_key(|hit| Page::ALL.iter().position(|page| *page == hit.page));
-        found
+        // Under the names of the pages, the page of the best hit first and the best first within each: what a person looks for is
+        // under the first name, and not under whichever page stands highest in the list.
+        settings_search::best_page_first(found, |hit| hit.page)
     }
 
     /// What was found, as lines to pick from: the name of each page that has some, its number, and under it the rows with the
