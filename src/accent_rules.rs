@@ -96,7 +96,6 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "own-colour: the miniature of a tab draws the person's lines in the accent; owed: the chip that says \
          how an agent stands (B6)",
     ),
-    ("src/workspace/overview/trays.rs", 2, "transient: the dot of an agent that asks for you, in a tray"),
     ("src/workspace/pane_view.rs", 2, "transient: the edge and tint of the drop zone over a pane"),
     ("src/workspace/panes.rs", 1, "press: the label of the button that is the way on"),
     (
