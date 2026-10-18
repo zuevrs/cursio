@@ -1,0 +1,1868 @@
+use super::*;
+
+/// What the conversation shows before anything is said: who it is with (its face, its name, the folder it works in), and the two
+/// things that are worth knowing about the field.
+pub(super) fn greeting(who: &str, cwd: &str, (commands, files): (bool, bool), theme: Theme) -> AnyElement {
+    let dim = dim(theme);
+    let name = if who.is_empty() { "The agent".to_string() } else { who.to_string() };
+    let face = match crate::mark::auto_logo(who) {
+        Some(logo) => widgets::Face::Logo(logo),
+        None => widgets::Face::Initials(crate::rail::monogram(who)),
+    };
+    let home = std::env::var_os("HOME").map(|home| home.to_string_lossy().into_owned()).filter(|home| !home.is_empty());
+    let folder = match home {
+        Some(home) if cwd == home => "~".to_string(),
+        Some(home) if cwd.starts_with(&format!("{home}/")) => format!("~{}", &cwd[home.len()..]),
+        _ => cwd.to_string(),
+    };
+    let reach = match (commands, files) {
+        (true, true) => Some("/ for commands, @ for files"),
+        (true, false) => Some("/ for commands"),
+        (false, true) => Some("@ for files"),
+        (false, false) => None,
+    };
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(S2))
+        .px(px(S5))
+        .child(widgets::disc(36.0, crate::mark::auto_rgb(who), face, None, theme))
+        .child(div().text_size(px(16.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(name)))
+        .when(!folder.is_empty(), |this| {
+            this.child(div().max_w_full().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(folder)))
+        })
+        .child(
+            div()
+                .mt(px(S2))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(S1))
+                .text_size(px(META))
+                .text_color(dim)
+                .child("Write below.")
+                .children(reach),
+        )
+        .into_any_element()
+}
+
+/// A value that is cut where it is long, with an ellipsis, for a chip.
+pub(super) fn short(value: &str, most: usize) -> String {
+    if value.chars().count() > most {
+        let mut cut: String = value.chars().take(most.saturating_sub(1)).collect();
+        cut.push('\u{2026}');
+        cut
+    } else {
+        value.to_string()
+    }
+}
+
+/// What the conversation shows while the agent is starting and nothing is said yet: its mark, and that it is on its way up.
+pub(super) fn starting_view(who: &str, theme: Theme) -> AnyElement {
+    let name = if who.is_empty() { "the agent".to_string() } else { who.to_string() };
+    let (face, tint) = if who.is_empty() { (widgets::Face::Glyph(assets::BOT), 0x6b7280) } else { (agent_face(who), crate::mark::auto_rgb(who)) };
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(S3))
+        .px(px(S5))
+        .child(widgets::disc(36.0, tint, face, None, theme))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .text_size(px(ROW))
+                .text_color(dim(theme))
+                .child(widgets::spinner(12.0, theme.working(), "chat-starting"))
+                .child(SharedString::from(format!("Starting {name}\u{2026}"))),
+        )
+        .into_any_element()
+}
+
+/// The words on a chip. They give way before the chip is pushed out of its row: where it has become narrower than they are they are cut
+/// with an ellipsis, on the one line that they are on.
+pub(super) fn chip_words(text: impl Into<SharedString>) -> Div {
+    div().min_w_0().truncate().child(text.into())
+}
+
+/// The command of a failed run as the chip of its suggestion says it: the one line that it begins with (a heredoc is many), cut at
+/// `SUGGESTION_COMMAND` characters, and an ellipsis where there was more than that line.
+pub(super) fn suggestion_command(cmd: &str) -> String {
+    let cmd = cmd.trim();
+    let first = cmd.lines().next().unwrap_or_default().trim();
+    let cut = short(first, SUGGESTION_COMMAND);
+    if cut.ends_with('\u{2026}') || cmd.lines().count() < 2 { cut } else { format!("{cut}\u{2026}") }
+}
+
+/// What each of the suggested files is called on its chip: the name of the file, and where another has the same name as much of the
+/// folders before it as tells them apart (`src/chat.rs` and `docs/chat.rs`), which is the shortest tail of the path that no other path
+/// has too. A file that stands at the root next to one of the same name in a folder is the bare name, and the other has its folder.
+pub(super) fn chip_labels(paths: &[String]) -> Vec<String> {
+    use std::path::Component;
+    let parts: Vec<Vec<&str>> = paths
+        .iter()
+        .map(|path| {
+            Path::new(path)
+                .components()
+                .filter_map(|part| match part {
+                    Component::Normal(name) => name.to_str(),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect();
+    let tail = |at: usize, count: usize| parts[at][parts[at].len().saturating_sub(count)..].join("/");
+    (0..paths.len())
+        .map(|at| {
+            if parts[at].is_empty() {
+                return paths[at].clone();
+            }
+            let most = parts[at].len();
+            let count = (1..=most).find(|&count| (0..paths.len()).all(|other| other == at || tail(other, count) != tail(at, count)));
+            tail(at, count.unwrap_or(most))
+        })
+        .collect()
+}
+
+/// A suggestion above the field, as a quiet chip of the family of the bar: no outline and no colour of its own, a tone under the pointer,
+/// what it would add in short words (`parts`), and at its end a cross to turn it away. Two parts side by side and not one in the other, so
+/// that a click on the cross is not also a click on the chip: the body takes the suggestion (`id`, which is the id a script clicks) and
+/// the cross turns it away (`dismiss`, known as `{name}-dismiss`). The whole chip is known as `name`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn suggestion_chip(
+    id: impl Into<gpui_kit::ElementId>,
+    name: String,
+    parts: Vec<AnyElement>,
+    title: &str,
+    tip: String,
+    accept: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    dismiss: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    theme: Theme,
+) -> AnyElement {
+    let id: gpui_kit::ElementId = id.into();
+    let body = div()
+        .id(id.clone())
+        .min_w_0()
+        .h_full()
+        .flex()
+        .items_center()
+        .gap(px(S1))
+        .pl(px(S2))
+        .cursor_pointer()
+        .tooltip(widgets::tip_with(title.to_string(), tip, theme))
+        .on_click(accept)
+        .children(parts);
+    let cross = named(
+        div()
+            .id((id.clone(), "dismiss"))
+            .flex_none()
+            .size(px(PILL))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.0))
+            .cursor_pointer()
+            .hover_tone(&theme, Tone::Raised)
+            .on_click(dismiss)
+            .child(glyph(assets::CLOSE, 10.0, theme.text_faint)),
+        {
+            let name = name.clone();
+            move || format!("{name}-dismiss")
+        },
+    );
+    let chip = div()
+        .id((id, "chip"))
+        .flex_none()
+        .h(px(PILL))
+        .max_w(px(SUGGESTION_MAX))
+        .flex()
+        .items_center()
+        .rounded(px(6.0))
+        .hover_tone(&theme, Tone::Sunken)
+        .child(body)
+        .child(cross);
+    named(div().flex_none().child(chip), move || name.clone()).into_any_element()
+}
+
+/// The small marker that says of a chip that what it names is on, or that the mode edits without asking: a quiet dot before the words, in
+/// the colour of the words under it, and no fill of another colour. Named `chat-opt-{id}-mark`.
+pub(super) fn chip_mark(id: &str, theme: Theme) -> Div {
+    let id = id.to_string();
+    named(widgets::dot(theme.text_dim, CHIP_MARK), move || format!("chat-opt-{id}-mark"))
+}
+
+/// What stands before the words of the chip of the mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ModeLead {
+    /// Nothing: a mode that asks before it changes anything, or cannot, is plain words like any other chip.
+    Nothing,
+    /// The small quiet marker: it makes the edits that are asked of it without asking about each.
+    Mark,
+    /// The shield, with the colour of a warning on the chip (`mode_chip_look`): it does what it likes.
+    Shield,
+}
+
+/// What the chip of the mode with this value and this name wears before its words, by how freely the agent acts in it (`risk_of`).
+pub(super) fn mode_lead(value: &str, name: &str) -> ModeLead {
+    match risk_of(value, name) {
+        Risk::Careful => ModeLead::Nothing,
+        Risk::Edits => ModeLead::Mark,
+        Risk::Free => ModeLead::Shield,
+    }
+}
+
+/// How much the model thinks, as the chip of the model says it after the model's name: the agent's own word for the level with a
+/// capital, and nothing where the menu says there is no level to choose (an omp model that is not marked as reasoning has an Off and an
+/// Auto and no more: the chip must not say `Thinking off` of a model that does not think).
+pub(super) fn level_words(control: &chat_options::ModelControl) -> Option<String> {
+    if control.levels_note.is_some() {
+        return None;
+    }
+    let mut level = control.level.as_deref()?.chars();
+    let first = level.next()?;
+    Some(first.to_uppercase().chain(level).collect())
+}
+
+/// How freely the agent acts in a mode, as the chip of the mode says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Risk {
+    /// It asks before it changes anything, or it cannot: the way of the default, of planning and of reading only.
+    Careful,
+    /// It makes the edits that are asked of it, and asks for the rest.
+    Edits,
+    /// It does what it likes without asking.
+    Free,
+}
+
+/// How freely the agent acts in the mode with this value and this name. The agents word it as they like (`bypassPermissions`,
+/// `acceptEdits`, `plan`, `read-only`, `workspace-write`, `full-access`), so it is the words that tell; a mode that is not known by
+/// them is taken to be careful, which is what a chip that says nothing alarming should mean when nothing is known.
+pub(super) fn risk_of(value: &str, name: &str) -> Risk {
+    let words = format!("{value} {name}").to_lowercase().replace(['-', '_'], " ");
+    let has = |any: &[&str]| any.iter().any(|word| words.contains(word));
+    if has(&["bypass", "full access", "danger", "yolo", "dont ask", "dontask", "don't ask", "auto approve", "accept all", "allow all", "never ask", "no approval"]) {
+        Risk::Free
+    } else if has(&["accept edits", "acceptedits", "auto edit", "autoedit", "workspace write", "auto accept"])
+        || words.split(|ch: char| !ch.is_ascii_alphanumeric()).any(|word| word == "auto")
+    {
+        Risk::Edits
+    } else {
+        Risk::Careful
+    }
+}
+
+/// What kind the active mode setting of the composer is, by its words. Only one kind has a colour on its chip, the one that says risk
+/// (`Free`); every other is the one neutral look of the chips of the bar (`mode_chip_look`), and `mode_lead` says what else a chip wears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ModeTone {
+    /// A mode that none of the others names (`Default`).
+    Quiet,
+    /// Asking, chatting, reading.
+    Ask,
+    /// Planning, or an architect.
+    Plan,
+    /// Writing a spec.
+    Spec,
+    /// Debugging.
+    Debug,
+    /// Editing, or the agent that does what it is asked.
+    Edit,
+    /// Leave to do what it likes without asking (see `Risk::Free`): the colour of a warning, filled, so that it is not missed.
+    Free,
+}
+
+impl ModeTone {
+    /// Every tone, for a test to go through them.
+    #[cfg(test)]
+    pub(super) const ALL: [ModeTone; 7] = [ModeTone::Quiet, ModeTone::Ask, ModeTone::Plan, ModeTone::Spec, ModeTone::Debug, ModeTone::Edit, ModeTone::Free];
+
+    /// The colour of the tone, which its chip is tinted with: the colour of a warning for the mode that does what it likes, and none for
+    /// every other, which are plain words like any chip of the bar (the hues that told the kinds apart, Ask green, Plan yellow, Spec cyan,
+    /// Debug red and Edit in the accent, were five colours on one chip for what the words say already).
+    pub(super) fn hue(self, theme: Theme) -> Option<gpui_kit::Hsla> {
+        match self {
+            ModeTone::Free => Some(theme.warn),
+            ModeTone::Quiet | ModeTone::Ask | ModeTone::Plan | ModeTone::Spec | ModeTone::Debug | ModeTone::Edit => None,
+        }
+    }
+}
+
+/// What a mode is, by the words of its value and its name (the agents word them as they like: `plan`, `Plan Mode`, `acceptEdits`,
+/// `read-only`, `bypassPermissions`). Leave to act without asking is told first, as the chip has always told it: what is dangerous
+/// is not given the colour of a calm kind because of one of its words.
+pub(crate) fn mode_tone_of(value: &str, name: &str) -> ModeTone {
+    let words = format!("{value} {name}").to_lowercase();
+    let has = |any: &[&str]| words.split(|ch: char| !ch.is_ascii_alphanumeric()).any(|word| any.contains(&word));
+    let risk = risk_of(value, name);
+    if risk == Risk::Free {
+        ModeTone::Free
+    } else if has(&["plan", "planning", "architect"]) {
+        ModeTone::Plan
+    } else if has(&["spec"]) {
+        ModeTone::Spec
+    } else if has(&["debug"]) {
+        ModeTone::Debug
+    } else if has(&["ask", "chat", "read", "readonly"]) {
+        ModeTone::Ask
+    } else if risk == Risk::Edits || has(&["edit", "edits", "agent", "code", "build", "auto"]) {
+        ModeTone::Edit
+    } else {
+        ModeTone::Quiet
+    }
+}
+
+/// How the chip of a mode looks: the ink of its words, its fill, and its fill when it is pointed at. It is the look of every chip of the
+/// bar (no fill, the same ink and the same hover) except the mode that does what it likes, which has the colour of a warning. The words
+/// are fitted to the stronger of the two fills that can lie under them (`legible_on`), so that they are read in every scheme, at rest and
+/// when pointed at.
+pub(super) fn mode_chip_look(tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla, gpui_kit::Hsla) {
+    let ground = field_ground(theme);
+    match tone.hue(theme) {
+        None => (dim(theme), theme.pill_hover.opacity(0.0), theme.pill_hover),
+        Some(hue) => (legible_on(hue, over(hue.opacity(0.24), ground), theme), hue.opacity(0.14), hue.opacity(0.24)),
+    }
+}
+
+/// What the chip after the model says of the plan: the words (`limits::left_words`), what resting the pointer on it says
+/// (`limits::left_tip`), and whether it is in the tone of a warning, which it is from nine in ten used: the rail's `Level::Danger`, the
+/// one level of its colours that this takes (the chip is quiet until the plan is nearly gone).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct LeftChip {
+    pub(super) words: String,
+    pub(super) tip: String,
+    pub(super) danger: bool,
+}
+
+/// The chip for what an agent has told of its plan, which is none where it has told nothing.
+pub(super) fn left_chip(said: Option<&crate::limits::Said>) -> Option<LeftChip> {
+    let said = said?;
+    let danger = crate::rail::Level::of(crate::limits::tightest(said)?) == crate::rail::Level::Danger;
+    Some(LeftChip { words: crate::limits::left_words(said)?, tip: crate::limits::left_tip(said)?, danger })
+}
+
+/// The ink and the fill of that chip: quiet words on no fill, as a label of the bar is, and where the plan is nearly gone the colour that
+/// the bars of the rail have for that (`limit_tone`) on a faint fill of the same, with the words fitted to be read on it.
+pub(super) fn left_chip_look(danger: bool, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+    if !danger {
+        return (dim(theme), theme.pill_hover.opacity(0.0));
+    }
+    let fill = theme.danger.opacity(0.14);
+    (legible_on(theme.danger, over(fill, field_ground(theme)), theme), fill)
+}
+
+/// Returns `(hidden, shown)`: the colours of the ring round the composer card, as it is before the keyboard has the field and while it
+/// has it. The answer is the same for every tone of the mode, on purpose: the mode is said by its chip (`mode_chip_look`), and a card that
+/// changed its edge with the mode too would say it twice. The ring is `Theme::focus`, the text's own colour at the alpha that reads 3 : 1
+/// on the field (the accent is for what you can press); `hidden` is the same with no opacity, so that the ring comes and goes without
+/// another colour passing through it.
+pub(crate) fn composer_border_colors(_tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+    (gpui_kit::Hsla { a: 0.0, ..theme.focus }, theme.focus)
+}
+
+/// A command that failed, as the field offers to add it: the words of the command, and the code it ended with where the tool said one.
+pub(super) type FailedRun = (String, Option<i32>);
+
+/// What the field remembers of a failed command that was turned away or taken, so that it is not offered again: the command and its code.
+pub(super) fn error_key(cmd: &str, code: Option<i32>) -> String {
+    format!("err:{cmd}:{}", code.map_or_else(String::new, |code| code.to_string()))
+}
+
+/// The failed command that the field offers to add to the message, which is the latest one that nothing has mended. The tools are read from
+/// the last: the first that did not fail (it is done, still at work, or was stopped) ends the search, because the agent went on from whatever
+/// broke before it and that is old news. A call that was refused before it ran (it failed with no code and printed nothing: a wrong argument,
+/// an unknown tool) never was a command that ended, so it is not offered, and a tool that failed and is no command (a read) is no error to
+/// add; the search goes past both, since the command before them is still the last that broke. The code is the tool's own, or none.
+pub(super) fn offered_error(items: &[Item]) -> Option<FailedRun> {
+    for tool in items.iter().rev().filter_map(|item| if let Item::Tool(tool) = item { Some(tool) } else { None }) {
+        if tool.state != chat::ToolState::Failed {
+            return None;
+        }
+        let code = tool.details.iter().find_map(|detail| if let chat::Detail::Exit(code) = detail { Some(*code) } else { None });
+        let printed = tool.details.iter().chain(&tool.whole).any(|detail| matches!(detail, chat::Detail::Output(_)));
+        let ran = code.is_some() || printed;
+        if !ran || (tool.kind != "execute" && code.is_none()) {
+            continue;
+        }
+        let (_, said) = chat_tools::words(tool, tool.state);
+        let command = if said.trim().is_empty() { tool.title.trim() } else { said.trim() };
+        if !command.is_empty() {
+            return Some((command.to_string(), code));
+        }
+    }
+    None
+}
+
+/// Extracts up to 3 recent file paths from the chat transcript, and the failed command that is still worth adding (`offered_error`).
+pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<FailedRun>) {
+    let mut files = Vec::new();
+    for item in log.items.iter().rev() {
+        let Item::Tool(tool) = item else { continue };
+        for detail in &tool.details {
+            if let Detail::File(path) = detail {
+                let p = path.trim();
+                if !p.is_empty() && !files.iter().any(|existing| existing == p) && files.len() < 3 {
+                    files.push(p.to_string());
+                }
+            }
+        }
+        if matches!(tool.kind.as_str(), "read" | "edit" | "write") && files.len() < 3 {
+            let (_, said) = chat_tools::words(tool, tool.state);
+            let token = said
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .trim_matches(|c: char| matches!(c, '`' | '\'' | '"' | ',' | ';'));
+            let clean = token.split(':').next().unwrap_or(token).trim();
+            if !clean.is_empty()
+                && (clean.contains('.') || clean.contains('/'))
+                && !files.iter().any(|existing| existing == clean)
+            {
+                files.push(clean.to_string());
+            }
+        }
+        if files.len() >= 3 {
+            break;
+        }
+    }
+    (files, offered_error(&log.items))
+}
+
+/// What the field says before anything is written in it: what it is for, and what can be asked for while writing (the files of the
+/// project, where the agent is on this computer; the commands that the agent has).
+pub(super) fn hint_words(commands: bool, files: bool) -> String {
+    let mut words = "Ask anything".to_string();
+    if files {
+        words.push_str(", @ for files");
+    }
+    if commands {
+        words.push_str(", / for commands");
+    }
+    words
+}
+
+/// The face of an agent: its logo when it is a program that is known, else its letters.
+pub(super) fn agent_face(who: &str) -> widgets::Face {
+    match crate::mark::auto_logo(who) {
+        Some(logo) => widgets::Face::Logo(logo),
+        None => widgets::Face::Initials(crate::rail::monogram(who)),
+    }
+}
+
+/// The menu of an option that has none of its own (the sandbox, how the agent asks, Fast mode, what an agent adds), which says each thing
+/// once. A choice among values has its name at the head and, under it, what the option is for in the agent's words (`OtherControl::note`,
+/// the one head note); then its values, the one that is in use checked, each with a note of its own only where the agent gave it one that
+/// is not the option's and not another row's (`chat_options::notes_of`), on one line and cut short where it is long. A plain on/off is one
+/// row, a switch with the option's own words and what it is for under them. A value is named `chat-setting-{id}-{value}` for a script to
+/// choose it by, and the row of a switch `chat-setting-{id}-switch`. (The model has a menu of its own with how much it thinks in it,
+/// `model_menu`, and the mode has the one of its kind, `mode_menu`.)
+pub(super) fn other_menu(
+    control: &chat_options::OtherControl,
+    theme: Theme,
+    view: &WeakEntity<ChatView>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let control = control.clone();
+    let view = view.clone();
+    move |mut menu, _, _| {
+        menu = menu.min_w(px(260.0)).max_w(px(OTHER_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+        match &control.kind {
+            chat_options::OtherKind::Switch { on, on_value, off_value } => {
+                let next = if *on { off_value } else { on_value };
+                menu = menu.item(switch_item(&view, &control, *on, next, theme));
+            }
+            chat_options::OtherKind::Values if !control.rows.is_empty() => {
+                menu = menu.item(PopupMenuItem::label(SharedString::from(control.name.clone())));
+                if let Some(note) = &control.note {
+                    menu = menu.item(head_note(&control.id, note, theme));
+                }
+                for row in &control.rows {
+                    menu = menu.item(value_item(&view, &control.id, &row.value, &row.title, row.note.as_deref().unwrap_or(""), row.current));
+                }
+            }
+            chat_options::OtherKind::Values => {}
+        }
+        menu
+    }
+}
+
+/// What an option is for, under its name at the head of its menu: small, in the faint colour, as long as it is on as many lines, and no
+/// row (it cannot be chosen). It is told how wide it may be, as the notes of the other menus are (`note_item`). Named
+/// `chat-menu-{id}-note`.
+pub(super) fn head_note(id: &str, note: &str, theme: Theme) -> PopupMenuItem {
+    let (key, note) = (format!("chat-menu-{id}-note"), SharedString::from(note.to_string()));
+    PopupMenuItem::element(move |_, _| {
+        let words = div()
+            .w_full()
+            .min_w_0()
+            .max_w(px(OTHER_MENU_MAX - MENU_ROW_AROUND))
+            .text_size(px(META))
+            .line_height(px(MENU_SMALL_LINE))
+            .text_color(theme.text_faint)
+            .child(note.clone());
+        named(words, {
+            let key = key.clone();
+            move || key.clone()
+        })
+    })
+    .disabled(true)
+}
+
+/// The row of an option that is a plain on/off: its name on one line and, under it, what it is for in the agent's words (said here once,
+/// and not again by an On and an Off), and at the right a switch that shows how it is now. A click on the row sends the other value
+/// (`next`) and shuts the menu, as a click on any row does. Named `chat-setting-{id}-switch`, its parts `chat-menu-{id}-switch-title`,
+/// `-note` and `-track`.
+pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::OtherControl, on: bool, next: &str, theme: Theme) -> PopupMenuItem {
+    let key = format!("chat-setting-{}-switch", control.id);
+    let stem = format!("chat-menu-{}-switch", control.id);
+    let (view, id, next) = (view.clone(), control.id.clone(), next.to_string());
+    let (title, note) = (SharedString::from(control.name.clone()), control.note.clone().map(SharedString::from));
+    PopupMenuItem::element(move |_, _| {
+        let title = named(div().text_size(px(MENU_WORDS)).line_height(px(MENU_WORDS_LINE)).child(title.clone()), {
+            let stem = stem.clone();
+            move || format!("{stem}-title")
+        });
+        let note = note.clone().map(|note| {
+            let stem = stem.clone();
+            named(
+                div().max_w(px(OTHER_MENU_MAX - MENU_ROW_AROUND - SWITCH_W - S2)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_dim).child(note),
+                move || format!("{stem}-note"),
+            )
+        });
+        let track = named(switch_look(on, theme).mt(px((MENU_WORDS_LINE - SWITCH_H) / 2.0)), {
+            let stem = stem.clone();
+            move || format!("{stem}-track")
+        });
+        let row = div()
+            .w_full()
+            .min_h(px(MENU_ROW))
+            .py(px(S1))
+            .flex()
+            .items_start()
+            .gap(px(S2))
+            .child(div().flex_1().min_w_0().flex().flex_col().child(title).children(note))
+            .child(track);
+        named(row, {
+            let key = key.clone();
+            move || key.clone()
+        })
+    })
+    .on_click(move |_, _, cx| {
+        view.update(cx, |this, cx| this.set(id.clone(), next.clone(), cx)).ok();
+    })
+}
+
+/// A switch as Settings draws the small one, for a row that is clicked as a whole: a well with a lit thumb at its left where it is off, the
+/// deep accent with a white thumb at its right where it is on (`design` and `theme::library_colors`: what is on is the accent made deep).
+pub(super) fn switch_look(on: bool, theme: Theme) -> Div {
+    let thumb = SWITCH_H - 2.0 * SWITCH_INSET;
+    let track = div().flex_none().w(px(SWITCH_W)).h(px(SWITCH_H)).rounded_full().p(px(SWITCH_INSET)).flex().items_center();
+    if on {
+        track.bg(theme.pick).justify_end().child(widgets::dot(theme.on_pick, thumb))
+    } else {
+        track.bg(theme.sunken).child(widgets::dot(theme.text_faint, thumb))
+    }
+}
+
+/// The menu of the chip of the model, which is the menu of how much it thinks as well. It has no title: the chip says what it is. A
+/// model is ONE line (its name, and a brain after the name where the agent says that it thinks), in groups where the agent has them,
+/// each told by a quiet label; what the agent says of a model is the tooltip of its row and never a line under it. Then, set apart,
+/// the levels of how much it thinks (and the agent's note where it has none to choose). A part that the agent has nothing for is not there.
+/// A list of more than eight models has a field at its head to search it with (`model_search`). A value is named
+/// `chat-setting-{id}-{value}`, as it is in every menu of a setting. (Going on with another agent is the door of the head's name.)
+pub(super) fn model_menu(
+    control: &chat_options::ModelControl,
+    theme: Theme,
+    view: &WeakEntity<ChatView>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let control = Arc::new(control.clone());
+    let view = view.clone();
+    move |menu, window, cx| {
+        // A menu that is searched is as wide as it may be from the start, so that it does not narrow and widen as words are typed.
+        let least = if control.searchable { MODEL_MENU_MAX } else { MODEL_MENU_MIN };
+        let menu = menu.min_w(px(least)).max_w(px(MODEL_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+        let fill = {
+            let (control, view) = (control.clone(), view.clone());
+            move |menu: PopupMenu, query: &str| model_items(menu, &control, query, theme, &view)
+        };
+        if control.searchable { model_search::with_field(menu, window, cx, theme, view.clone(), fill) } else { fill(menu, "") }
+    }
+}
+
+/// What the menu of the model lists for what is typed in its field (`model_search::plan` says what that is), as the rows of the menu.
+pub(super) fn model_items(
+    mut menu: PopupMenu,
+    control: &chat_options::ModelControl,
+    query: &str,
+    theme: Theme,
+    view: &WeakEntity<ChatView>,
+) -> PopupMenu {
+    use model_search::Line;
+    let lines = model_search::plan(control, query);
+    let levels_id = control.levels_id.as_deref().unwrap_or("effort");
+    for line in &lines {
+        menu = menu.item(match line {
+            Line::Group(name) => quiet_label(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), theme),
+            Line::Model(row) => choice_item(view, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, theme),
+            Line::Rule => PopupMenuItem::separator(),
+            Line::Thinking => quiet_label("Thinking", "chat-model-thinking".to_string(), theme),
+            Line::Level(level) => choice_item(view, levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, theme),
+            Line::Note(note) => note_item(note, theme),
+            Line::Nothing => quiet_label("No model has these words", "chat-model-nothing".to_string(), theme),
+        });
+    }
+    menu
+}
+
+/// The menu of the mode. Each value is the dot of its kind's colour (`ModeTone`) and its name on one line, and under the name, as far
+/// as the agent has words for it, what it means, in small print on as many lines as it takes, which are two for the longest of the notes
+/// that the agents have: the menu is as wide as that takes (`MODE_MENU_MIN` to `MODE_MENU_MAX`) and a note is never cut with an ellipsis.
+/// It has no title: the chip says what it is. A value is named `chat-setting-{id}-{value}`, as it is in every menu of a setting.
+pub(super) fn mode_menu(
+    control: &chat_options::ModeControl,
+    theme: Theme,
+    view: &WeakEntity<ChatView>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let control = control.clone();
+    let view = view.clone();
+    move |mut menu, _, _| {
+        menu = menu.min_w(px(MODE_MENU_MIN)).max_w(px(MODE_MENU_MAX)).max_h(px(360.0)).scrollable(true);
+        for row in &control.rows {
+            menu = menu.item(mode_item(&view, &control.id, row, theme));
+        }
+        menu
+    }
+}
+
+/// The colour of the dot before a mode in its menu: what the chip of the mode says by its lead (`mode_lead`). A mode that asks has a dot
+/// that is not seen (its place is kept, so that the names stand in one line), one that edits without asking has the quiet marker of its
+/// chip, and one that does what it likes the colour of a warning.
+pub(super) fn mode_dot(value: &str, name: &str, theme: Theme) -> gpui_kit::Hsla {
+    match mode_lead(value, name) {
+        ModeLead::Nothing => gpui_kit::transparent_black(),
+        ModeLead::Mark => theme.text_dim,
+        ModeLead::Shield => theme.warn,
+    }
+}
+
+/// A value of the mode: a dot before its name, which is one line, and under the name what it means. The dot is in the middle of the line
+/// of the name, not of the row; the note begins where the name does and is as wide as the menu lets it be (it is told how wide, as the
+/// note under the levels is: see `note_item`). The parts are `chat-menu-{id}-{value}-dot`, `-title` and `-note`: under `chat-menu-`, which the
+/// chat forgets when it is drawn (see `render`), so that a shut menu leaves no box of its parts, and not under `chat-setting-`, which is the
+/// rows' (a script counts the rows of a menu by that beginning).
+pub(super) fn mode_item(view: &WeakEntity<ChatView>, id: &str, row: &chat_options::ModeRow, theme: Theme) -> PopupMenuItem {
+    let slug = crate::probe::slug(&row.value, || "value".to_string());
+    let hue = mode_dot(&row.value, &row.title, theme);
+    let key = format!("chat-setting-{id}-{slug}");
+    let stem = format!("chat-menu-{id}-{slug}");
+    let (view, id, value) = (view.clone(), id.to_string(), row.value.clone());
+    let (title, note) = (SharedString::from(row.title.clone()), SharedString::from(row.note.clone()));
+    PopupMenuItem::element(move |_, _| {
+        let title = named(div().text_size(px(MENU_WORDS)).line_height(px(MENU_WORDS_LINE)).child(title.clone()), {
+            let stem = stem.clone();
+            move || format!("{stem}-title")
+        });
+        let note = (!note.is_empty()).then(|| {
+            let stem = stem.clone();
+            named(
+                div().max_w(px(MODE_NOTE_MAX)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_dim).child(note.clone()),
+                move || format!("{stem}-note"),
+            )
+        });
+        let dot = named(widgets::dot(hue, MODE_DOT).mt(px((MENU_WORDS_LINE - MODE_DOT) / 2.0)), {
+            let stem = stem.clone();
+            move || format!("{stem}-dot")
+        });
+        let row = div()
+            .w_full()
+            .min_h(px(MENU_ROW))
+            .py(px(S1))
+            .flex()
+            .items_start()
+            .gap(px(S2))
+            .child(dot)
+            .child(div().flex_1().min_w_0().flex().flex_col().child(title).children(note));
+        named(row, {
+            let key = key.clone();
+            move || key.clone()
+        })
+    })
+    .checked(row.current)
+    .on_click(move |_, _, cx| {
+        view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
+    })
+}
+
+/// A value in the menu of a setting that has none of its own: its words, and in small print under them what the agent says it means (one
+/// line, cut short where it is long: it never runs against the edge of the menu), a check where it is the one in use, and
+/// `chat-setting-{id}-{value}` for a script to choose it by. A click asks the agent to change the setting `id` to it.
+pub(super) fn value_item(view: &WeakEntity<ChatView>, id: &str, value: &str, title: &str, note: &str, current: bool) -> PopupMenuItem {
+    let key = format!("chat-setting-{}-{}", id, crate::probe::slug(value, || "value".to_string()));
+    let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
+    let (title, note) = (title.to_string(), note.to_string());
+    PopupMenuItem::element(move |_, _| {
+        let column = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(1.0))
+            .child(div().text_size(px(12.5)).truncate().child(SharedString::from(title.clone())))
+            .when(!note.is_empty() && note != title, |this| {
+                this.child(div().w_full().min_w_0().text_size(px(11.0)).opacity(0.62).truncate().child(SharedString::from(short(&note, MENU_NOTE_WORDS))))
+            });
+        named(column, {
+            let key = key.clone();
+            move || key.clone()
+        })
+    })
+    .checked(current)
+    .on_click(move |_, _, cx| {
+        view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
+    })
+}
+
+/// A value in the menu of the model or of how much it thinks, on ONE line: its name at 12.5, a brain after it where the model thinks
+/// (the agent's own say, `ModelRow::thinks`), a check where it is the one in use, and what the agent says it means as the tooltip of the
+/// row, never a second line. The row is as high as every row of a menu is, whatever is said of it. Named `chat-setting-{id}-{value}`, and
+/// its parts `chat-menu-{id}-{value}-title` and `-brain` (forgotten with the menu: see `mode_item`), for a script to choose it by. A click
+/// asks the agent to change the setting `id` to it.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn choice_item(
+    view: &WeakEntity<ChatView>,
+    id: &str,
+    value: &str,
+    title: &str,
+    tip: Option<&str>,
+    current: bool,
+    thinks: bool,
+    theme: Theme,
+) -> PopupMenuItem {
+    let slug = crate::probe::slug(value, || "value".to_string());
+    let key = format!("chat-setting-{id}-{slug}");
+    // The parts are named for the setting they are in as well as for the value: a level of `default` is not the model `default`.
+    let stem = format!("chat-menu-{id}-{slug}");
+    let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
+    let (title, tip) = (SharedString::from(title.to_string()), tip.map(str::to_string));
+    PopupMenuItem::element(move |_, _| {
+        let words = named(div().min_w_0().text_size(px(MENU_WORDS)).truncate().child(title.clone()), {
+            let stem = stem.clone();
+            move || format!("{stem}-title")
+        });
+        let brain = named(div().flex_none().size(px(BRAIN_SIZE)).child(glyph(BRAIN, BRAIN_SIZE, theme.text_faint)), {
+            let stem = stem.clone();
+            move || format!("{stem}-brain")
+        });
+        let row = div()
+            .id(SharedString::from(key.clone()))
+            .w_full()
+            .min_h(px(MENU_ROW))
+            .flex()
+            .items_center()
+            .gap(px(S2 - 2.0))
+            .child(words)
+            .when(thinks, |this| this.child(brain))
+            .when_some(tip.clone(), |this, tip| this.tooltip(widgets::tip_of(tip, None, theme)));
+        named(row, {
+            let key = key.clone();
+            move || key.clone()
+        })
+    })
+    .checked(current)
+    .on_click(move |_, _, cx| {
+        view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
+    })
+}
+
+/// A label among the rows of a menu (the name of a group of models, the label of the levels): small, in the faint colour, on the line of a
+/// row, and no row: it is not lit when it is pointed at, the arrows go over it and a click on it does nothing. Named `key`.
+pub(super) fn quiet_label(words: &str, key: String, theme: Theme) -> PopupMenuItem {
+    let words = SharedString::from(words.to_string());
+    PopupMenuItem::element(move |_, _| {
+        named(div().w_full().text_size(px(META)).text_color(theme.text_faint).child(words.clone()), {
+            let key = key.clone();
+            move || key.clone()
+        })
+    })
+    .disabled(true)
+}
+
+/// A line of small print among the values of a menu that is not one of them and cannot be chosen: what the agent does not say, in
+/// Cursio's words. It is as long as it is, on as many lines: the menu is at most 340 pt wide and its rows keep 44 pt of that for their
+/// padding and the place of a check, so the words are told how wide they may be, or a line that is a little too long for the menu is
+/// not wrapped but cut off at its edge.
+pub(super) fn note_item(note: &str, theme: Theme) -> PopupMenuItem {
+    let note = note.to_string();
+    PopupMenuItem::element(move |_, _| {
+        let words = div()
+            .w_full()
+            .min_w_0()
+            .max_w(px(MODEL_MENU_MAX - MENU_ROW_AROUND))
+            .text_size(px(META))
+            .line_height(px(MENU_SMALL_LINE))
+            .text_color(theme.text_faint)
+            .child(SharedString::from(note.clone()));
+        named(words, || "chat-model-levels-note".to_string())
+    })
+    .disabled(true)
+}
+
+/// A file that a turn changed, as the card at the end of the turn lists it: where it is, how many lines went in and how many came out of
+/// it in all the changes of the turn, and what the changes were.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Edited {
+    pub(super) path: String,
+    pub(super) added: usize,
+    pub(super) removed: usize,
+    pub(super) lines: Vec<Detail>,
+}
+
+/// The files that the turn which the footer at `footer` ends changed, in the order they were first changed: a file that was changed
+/// more than once is one, with the lines of all the changes. What a change shows of itself is what the agent told (a long change is cut,
+/// see `Detail::More`), so the counts are of the lines that were told.
+pub(super) fn turn_edits(items: &[Item], footer: usize) -> Vec<Edited> {
+    let end = footer.min(items.len());
+    let start = items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
+    let mut files: Vec<Edited> = Vec::new();
+    for item in &items[start..end] {
+        let Item::Tool(tool) = item else { continue };
+        let mut at: Option<usize> = None;
+        for detail in &tool.details {
+            match detail {
+                Detail::File(path) => {
+                    at = Some(files.iter().position(|file| &file.path == path).unwrap_or_else(|| {
+                        files.push(Edited { path: path.clone(), added: 0, removed: 0, lines: Vec::new() });
+                        files.len() - 1
+                    }));
+                    files[at.unwrap()].lines.push(detail.clone());
+                }
+                Detail::Added(_) | Detail::Removed(_) | Detail::Same(_) | Detail::Skip(_) | Detail::More(_) => {
+                    if let Some(file) = at.and_then(|at| files.get_mut(at)) {
+                        match detail {
+                            Detail::Added(_) => file.added += 1,
+                            Detail::Removed(_) => file.removed += 1,
+                            _ => {}
+                        }
+                        file.lines.push(detail.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    files
+}
+
+/// What `turn_edits` tells of each file without the lines that it copies: where the file is, how many lines went in and how many came
+/// out, the same files in the same order. It is what tells, at every change of the conversation, whether the card at the end of a
+/// turn is as it was: a look at the turn, and no copy of what a long diff shows.
+pub(super) fn turn_counts(items: &[Item], footer: usize) -> Vec<(&str, usize, usize)> {
+    let end = footer.min(items.len());
+    let start = items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
+    let mut files: Vec<(&str, usize, usize)> = Vec::new();
+    let mut place: HashMap<&str, usize> = HashMap::new();
+    for item in &items[start..end] {
+        let Item::Tool(tool) = item else { continue };
+        let mut at: Option<usize> = None;
+        for detail in &tool.details {
+            match detail {
+                Detail::File(path) => {
+                    at = Some(*place.entry(path.as_str()).or_insert_with(|| {
+                        files.push((path.as_str(), 0, 0));
+                        files.len() - 1
+                    }));
+                }
+                Detail::Added(_) => {
+                    if let Some(at) = at {
+                        files[at].1 += 1;
+                    }
+                }
+                Detail::Removed(_) => {
+                    if let Some(at) = at {
+                        files[at].2 += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    files
+}
+/// What is done about a turn that did not end well: the same message is said again.
+pub(super) fn retry_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let view = view.clone();
+    let look = ButtonCustomVariant::new(cx)
+        .color(crate::design::fill(&theme, crate::design::Tone::Raised))
+        .foreground(theme.text)
+        .hover(theme.pill_hover)
+        .active(theme.pill_active);
+    named(
+        Button::new("chat-retry")
+            .label(chat_states::words::TRY_AGAIN)
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(PILL - 2.0))
+            .px(px(S3))
+            .rounded(px(crate::design::R_SMALL))
+            .text_size(px(META))
+            .tab_stop(false)
+            .tooltip(chat_states::words::TRY_AGAIN_TIP)
+            .on_click(move |_: &ClickEvent, _, cx| {
+                view.update(cx, |this, cx| this.retry(cx)).ok();
+            }),
+        || "chat-retry".to_string(),
+    )
+    .into_any_element()
+}
+
+/// A button of an error row as `retry_button` is: the same raised step of the pane, the same size, nothing that it does yet.
+pub(super) fn error_button(button: Button, theme: Theme, cx: &App) -> Button {
+    let look = ButtonCustomVariant::new(cx)
+        .color(crate::design::fill(&theme, crate::design::Tone::Raised))
+        .foreground(theme.text)
+        .hover(theme.pill_hover)
+        .active(theme.pill_active);
+    button
+        .custom(look)
+        .compact()
+        .with_size(Size::XSmall)
+        .h(px(PILL - 2.0))
+        .px(px(S3))
+        .rounded(px(crate::design::R_SMALL))
+        .text_size(px(META))
+        .tab_stop(false)
+}
+
+/// One line in the transcript for a turn that failed: a mark of the danger tone, what happened in plain words (`chat_states::plain_error`)
+/// and, on the last turn only, the one thing to do about it (`Try again`, `Switch model`, `Switch account` or `Sign in`, and `Copy request ID`
+/// where the service gave one). What the program said is behind `more`. An older error keeps its line and has no button: the newest owns it.
+/// Nothing is red but the mark.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn turn_error_line(
+    ix: usize,
+    words: &str,
+    again: bool,
+    who: &str,
+    model_setting: Option<chat::Setting>,
+    expanded: bool,
+    actions: AnyElement,
+    theme: Theme,
+    mono: &SharedString,
+    view: &WeakEntity<ChatView>,
+    cx: &App,
+) -> AnyElement {
+    let next_profile = crate::accounts::product_for_command(&[], who)
+        .and_then(crate::accounts::another_ready_profile)
+        .map(|p| p.profile);
+    let plain = chat_states::plain_error_with(words, next_profile.as_deref(), crate::limits::now());
+    let request_id = chat_states::extract_request_id(chat_states::clean_error_words(words));
+    let (icon, danger) = ended(How::Failed, theme);
+    let more = (!plain.details.is_empty()).then(|| {
+        let view = view.clone();
+        let label = if expanded { chat_states::words::LESS } else { chat_states::words::MORE };
+        named(
+            div()
+                .id(("chat-error-more", ix))
+                .flex_none()
+                .cursor_pointer()
+                .text_size(px(META))
+                .text_color(dim(theme))
+                .hover(move |style| style.text_color(theme.text))
+                .child(label)
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    view.update(cx, |this, cx| this.toggle(&format!("err-{ix}"), ix, cx)).ok();
+                }),
+            move || format!("chat-error-more-{ix}"),
+        )
+        .into_any_element()
+    });
+    let mut action_els: Vec<AnyElement> = Vec::new();
+    if again {
+        // A way to sign in that the agent has is its own screen; an agent that Cursio does not know has none, and says only what happened.
+        let action = match plain.action.clone() {
+            Some(chat_states::Action::SignIn) if crate::sessions::Product::named(who).is_none() => Some(chat_states::Action::TryAgain),
+            action => action,
+        };
+        if let Some(action) = action {
+            let label = action.label();
+            match action {
+                chat_states::Action::SwitchModel => {
+                    // The menu is the one of the chip of the model: the models that the agent has, without how much it thinks. An agent that
+                    // has no model to choose has nothing to pick from, and the line then offers what every line does.
+                    let settings: Vec<chat::Setting> = model_setting.into_iter().collect();
+                    match chat_options::footer(who, &settings).model.filter(|control| !control.rows.is_empty()) {
+                        Some(control) => {
+                            let chip = error_button(Button::new(("chat-error-model", ix)).label(label), theme, cx)
+                                .dropdown_caret(true)
+                                .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu(&control, theme, view));
+                            action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
+                        }
+                        None => action_els.push(retry_button(theme, view, cx)),
+                    }
+                }
+                chat_states::Action::SwitchAccount { profile } => {
+                    let view = view.clone();
+                    action_els.push(
+                        named(
+                            error_button(Button::new(("chat-error-switch-account", ix)).label(label), theme, cx).on_click(move |_: &ClickEvent, _, cx| {
+                                view.update(cx, |this, cx| this.switch_account_and_retry(profile.clone(), cx)).ok();
+                            }),
+                            || "chat-error-switch-account".to_string(),
+                        )
+                        .into_any_element(),
+                    );
+                }
+                chat_states::Action::SignIn => {
+                    let view = view.clone();
+                    action_els.push(
+                        named(
+                            error_button(Button::new(("chat-error-sign-in", ix)).label(label), theme, cx).on_click(move |_: &ClickEvent, _, cx| {
+                                view.update(cx, |_, cx| cx.emit(ChatEvent::OpenTerminal)).ok();
+                            }),
+                            || "chat-error-sign-in".to_string(),
+                        )
+                        .into_any_element(),
+                    );
+                }
+                chat_states::Action::TryAgain => action_els.push(retry_button(theme, view, cx)),
+            }
+        }
+        if let Some(req_id) = request_id {
+            action_els.push(
+                named(
+                    error_button(Button::new(("chat-error-copy-id", ix)).label(chat_states::words::COPY_REQUEST_ID), theme, cx).on_click(move |_: &ClickEvent, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(req_id.clone()));
+                    }),
+                    || "chat-error-copy-request-id".to_string(),
+                )
+                .into_any_element(),
+            );
+        }
+    }
+    let line = named(
+        div()
+            .w_full()
+            .min_h(px(24.0))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(S2))
+            .text_size(px(META))
+            // The mark and the sentence wrap as one: a sentence longer than the room goes on under its own first line, beside the mark, and
+            // the mark is never left alone on a line (a long first sentence in a narrow pane).
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .child(div().flex_none().child(glyph(icon, 12.0, danger)))
+                    .child(div().min_w_0().text_color(if again { theme.text } else { dim(theme) }).child(SharedString::from(plain.line))),
+            )
+            .children(more)
+            .children(action_els)
+            .child(actions),
+        move || format!("chat-error-line-{ix}"),
+    );
+    // What the program said, as it said it, under the line.
+    let said = (expanded && !plain.details.is_empty()).then(|| {
+        named(
+            div()
+                .w_full()
+                .pl(px(S4 + S1))
+                .text_size(px(META - 0.5))
+                .text_color(dim(theme))
+                .font_family(mono.clone())
+                .child(SharedString::from(plain.details)),
+            move || format!("chat-error-details-{ix}"),
+        )
+    });
+    div().w_full().flex().flex_col().gap(px(S1)).child(line).children(said).into_any_element()
+}
+
+/// How long a button that copied says so.
+pub(super) const COPIED: Duration = widgets::Dur::CONFIRM;
+/// How big the buttons under a message are.
+pub(super) const STRIP: f32 = 24.0;
+/// How big the button that sends or stops is, and how much of that it is at the moment that it becomes the other.
+pub(super) const SEND: f32 = 28.0;
+pub(super) const STOP_TARGET: f32 = 24.0;
+pub(super) const SEND_FROM: f32 = 0.92;
+
+/// The place of the footer that ends the turn which the message at `ix` is the last answer of: the first footer after it, with no
+/// other answer and no message that was sent in between. None for what is not an answer, for an answer that the agent goes on from, and
+/// for one whose turn is not over.
+pub(super) fn turn_end(items: &[Item], ix: usize) -> Option<usize> {
+    if !matches!(items.get(ix), Some(Item::Said(_))) {
+        return None;
+    }
+    for (at, item) in items.iter().enumerate().skip(ix + 1) {
+        match item {
+            Item::Footer { .. } => return Some(at),
+            Item::Said(_) | Item::User { queued: false, .. } => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether the message at `ix` is the last that the agent said in the last turn that is over. The buttons under it are shown there
+/// all the time, as the copy and the time of day are at the end of that turn, where they are most wanted.
+#[cfg(test)]
+pub(super) fn closes_last_turn(items: &[Item], ix: usize) -> bool {
+    turn_end(items, ix).is_some_and(|end| items.iter().rposition(|item| matches!(item, Item::Footer { .. })) == Some(end))
+}
+
+/// What the buttons of a message need to know of the conversation, read once for the buttons under an answer (`message_strip`) and
+/// for the corner of his box (`message_corner`).
+pub(super) struct StripFacts {
+    pub(super) actions: Vec<Action>,
+    pub(super) copied: bool,
+    /// The buttons are shown whether or not the pointer is on the message: it is the last answer of the last turn that is over, or
+    /// the message that began that turn.
+    pub(super) for_good: bool,
+    pub(super) focus: FocusHandle,
+    pub(super) confirm: Option<Vec<String>>,
+    pub(super) stamp: Option<String>,
+    pub(super) asking: Option<Preview>,
+    /// What the question under the message goes on to do: the arrow back, or the edit box that is open on it.
+    pub(super) then: Then,
+    /// A press on his message opens the box that edits it (`edit_box::editable`).
+    pub(super) can_edit: bool,
+}
+
+/// What the conversation says of the message at `ix` for its buttons; None where there is no conversation to read.
+pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, cx: &App) -> Option<StripFacts> {
+    let by_user = matches!(item, Item::User { .. });
+    view.read_with(cx, |this, cx| {
+        let log = this.terminal.read(cx).chat()?;
+        let actual = log.items.get(ix).unwrap_or(item);
+        let actions = chat_msgs::actions(actual, chat_msgs::in_flight(log, ix), chat_msgs::Now::of(log));
+        let copied = this.copied.is_some_and(|(at, since)| at == ix && widgets::now().saturating_duration_since(since) < COPIED);
+        let focus = this.strips.borrow_mut().entry(ix).or_insert_with(|| cx.focus_handle()).clone();
+        let confirm = this.revert_confirm.as_ref().and_then(|(at, _, conflicts)| (*at == ix).then(|| conflicts.clone()));
+        // What the user said is stamped with the time it was sent; what the agent said, with the time its turn ended.
+        let end_of_turn = turn_end(&log.items, ix);
+        let stamped = if by_user { Some(ix) } else { end_of_turn };
+        let stamp = stamped.and_then(|at| this.stamps.get(&at)).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
+        let asking = this.revert_ask.as_ref().filter(|ask| ask.ix == ix).map(|ask| ask.preview.clone());
+        let then = match this.revert_ask.as_ref().filter(|ask| ask.ix == ix) {
+            Some(ask) => ask.then,
+            None if this.editing.as_ref().is_some_and(|edit| edit.ix == ix) => Then::Send,
+            None => Then::Revert,
+        };
+        let can_edit = by_user && edit_box::editable(actual, &chat_msgs::Now::of(log));
+        let last_footer = if this.render_summary.told == log.told && this.render_summary.len == log.items.len() {
+            this.render_summary.last_footer
+        } else {
+            log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }))
+        };
+        let for_good = if by_user { user_box::begins_last_turn(&log.items, ix) } else { end_of_turn.is_some() && end_of_turn == last_footer };
+        Some(StripFacts { actions, copied, for_good, focus, confirm, stamp, asking, then, can_edit })
+    })
+    .ok()
+    .flatten()
+}
+
+/// The picture on the button of an action: Copy shows a tick for a moment after it copied.
+pub(super) fn action_icon(action: Action, copied: bool) -> &'static str {
+    match action {
+        Action::Copy if copied => assets::CHECK,
+        Action::Copy => "icons/copy.svg",
+        Action::Revert => assets::UNDO,
+        Action::Fork => assets::GIT_BRANCH,
+        Action::SendNow => assets::PLAY,
+    }
+}
+
+/// What the button of an action does when it is pressed, for the message at `ix`.
+pub(super) fn do_action(view: &WeakEntity<ChatView>, action: Action, ix: usize, window: &mut Window, cx: &mut App) {
+    view.update(cx, |this, cx| match action {
+        Action::Copy => this.copy_message(ix, cx),
+        Action::Revert => this.begin_revert(ix, window, cx),
+        Action::Fork => this.fork_message(ix, cx),
+        Action::SendNow => this.send_now_message(ix, cx),
+    })
+    .ok();
+}
+
+/// What shows where the pointer is on the message (`group` is its column) or the keyboard is among its buttons. It stays in the layout
+/// and in the tab order, so that nothing moves when it shows and the keyboard can reach it (an element that is not drawn is no stop of the
+/// keyboard): it is faded in, and not drawn late.
+pub(super) fn when_pointed(element: gpui_kit::Stateful<Div>, group: SharedString) -> gpui_kit::Stateful<Div> {
+    element.opacity(0.0).group_hover(group, |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0))
+}
+
+/// The buttons under what the agent said: copy and fork (`chat_msgs::actions` says which a message has now). They are in the
+/// row all the time, so that nothing moves when they show: they are faded in while the pointer is over the message (`group` is its
+/// column) or the keyboard is among them, and are there for good under the last answer of a turn that is over. A script knows each as
+/// `msg-NAME-N`, N being the place of the message among the items; the copy is also `chat-copy-N`, the name that the copy at the end of a
+/// turn had. The copy is the first of the buttons and the strip starts at the column, so that the buttons of every message stand at one x;
+/// the time that its turn ended is quiet at the other end. What the user said has its buttons in the corner of its box instead (`user_row`).
+pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> Option<AnyElement> {
+    let StripFacts { actions, copied, for_good, focus, confirm, stamp, asking, then, .. } = strip_facts(ix, item, view, cx)?;
+    if actions.is_empty() {
+        return None;
+    }
+    let buttons: Vec<AnyElement> = actions
+        .into_iter()
+        .enumerate()
+        .map(|(n, action)| {
+            let (name, label, about) = (action.name(), action.label(), action.about());
+            let on = view.clone();
+            let button = round_button(("msg-action", ix * 8 + n), action_icon(action, copied), theme, STRIP)
+                .tab_stop(true)
+                .tooltip(widgets::tip(label, about, None, theme))
+                .on_click(move |_: &ClickEvent, window, cx| do_action(&on, action, ix, window, cx));
+            let button = named(button, move || format!("msg-{name}-{ix}"));
+            // The copy under an answer is the one copy that there is for it now, and has the name of the one at the end of the turn.
+            let button = if action == Action::Copy { named(button, move || format!("chat-copy-{ix}")) } else { button };
+            let lit = action == Action::Copy && copied;
+            div().flex_none().rounded_full().when(lit, |this| this.bg(theme.pill_active)).child(button).into_any_element()
+        })
+        .collect();
+    // The time is quiet words, and no button: at the far end of the strip.
+    let time = stamp.map(|stamp| {
+        let at = div().flex_none().ml_auto().text_size(px(META)).text_color(theme.text_faint).child(SharedString::from(stamp));
+        named(at, move || format!("msg-time-{ix}")).into_any_element()
+    });
+    // While a question is under the message, its buttons stay in sight.
+    let questions = revert_questions(ix, confirm, asking, then, theme, view);
+    let line = div()
+        .id(("msg-strip", ix))
+        .track_focus(&focus)
+        .w_full()
+        .h(px(STRIP))
+        .mt(px(-S2))
+        .flex()
+        .items_center()
+        .gap(px(2.0))
+        .when(!for_good && questions.is_none(), |this| when_pointed(this, group))
+        .children(buttons)
+        .when(copied, |this| this.child(div().px(px(S1)).text_size(px(META)).text_color(theme.text_faint).child("Copied")))
+        .children(time);
+    match questions {
+        Some(questions) => Some(div().w_full().flex().flex_col().child(line).child(questions).into_any_element()),
+        None => Some(line.into_any_element()),
+    }
+}
+
+/// Where the corner of his box stands: the box's own padding is `S3` at the right and `S2` at the bottom, and a button is round and holds
+/// a picture of half its size, so the picture ends where the words end (the button is 6 points from the box's edge) and the middle of the
+/// button is the middle of the last line of the words.
+pub(super) const CORNER_RIGHT: f32 = S3 - (STRIP - STRIP / 2.0) / 2.0;
+pub(super) const CORNER_BOTTOM: f32 = S2 - (STRIP - PROSE * PROSE_LINE) / 2.0;
+
+/// A round button of the corner of his box: what `widgets::round_button` is, but on the lit tone of the box and not of the pane's, so
+/// the tone it takes while it is pointed at is the one more step (`design::pressed`) that the arrow of the sticky card takes. It is a
+/// stop of the keyboard: the corner is shown when the keyboard is among its buttons.
+pub(super) fn corner_button(id: (&'static str, usize), icon: &'static str, theme: Theme, cx: &App) -> Button {
+    let pointed = user_box::pointed(&theme);
+    let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(dim(theme)).hover(pointed).active(pointed);
+    Button::new(id)
+        .icon(Icon::empty().path(icon))
+        // The library draws the picture at three quarters of the size it is given: this makes it half of the button.
+        .with_size(Size::Size(px(STRIP * 2.0 / 3.0)))
+        .rounded(px(STRIP / 2.0))
+        .size(px(STRIP))
+        .p_0()
+        .cursor_pointer()
+        .tab_stop(true)
+        .custom(look)
+}
+
+/// The corner of his box: the time that he said it, quiet, and the buttons of his message (`chat_msgs::actions`), at the right, as wide as
+/// `user_box::CORNER_ROOM` at the most. It is in the layout all the time, so that the box keeps its height with or without it: it is
+/// faded in while the pointer is over the message or the keyboard is among its buttons, and is there for good under the last turn that is
+/// over (`StripFacts::for_good`). No frame and no fill but the tone that a button takes while it is pointed at. A press on a button is its
+/// own: it does not open or cut the box under it.
+pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> gpui_kit::Stateful<Div> {
+    // The corner is on the box, which is a lit step of its own in every scheme: its quiet words and the tone of a lit button follow it.
+    let theme = user_box::corner_theme(theme);
+    let pointed = user_box::pointed(&theme);
+    let buttons = facts.actions.iter().copied().enumerate().map(|(n, action)| {
+        let (name, label, about) = (action.name(), action.label(), action.about());
+        let on = view.clone();
+        let mut button = corner_button(("msg-action", ix * 8 + n), action_icon(action, facts.copied), theme, cx).on_click(move |_: &ClickEvent, window, cx| {
+            cx.stop_propagation();
+            do_action(&on, action, ix, window, cx);
+        });
+        button.interactivity().tooltip(widgets::tip(label, about, None, theme));
+        let button = named(button, move || format!("msg-{name}-{ix}"));
+        let lit = action == Action::Copy && facts.copied;
+        div().flex_none().rounded_full().when(lit, |this| this.bg(pointed)).child(button).into_any_element()
+    });
+    let time = facts.stamp.clone().map(|stamp| {
+        let at = div().flex_none().mr(px(S1)).text_size(px(META)).text_color(dim(theme)).child(SharedString::from(stamp));
+        named(at, move || format!("msg-time-{ix}")).into_any_element()
+    });
+    let corner = div()
+        .id(("msg-corner", ix))
+        .track_focus(&facts.focus)
+        .h(px(STRIP))
+        .flex()
+        .items_center()
+        .justify_end()
+        .gap(px(2.0))
+        .children(time)
+        .children(buttons);
+    if facts.for_good || has_questions { corner } else { when_pointed(corner, group) }
+}
+
+/// What stands under a message while taking it back is asked about or is in the way: what git says that putting the files back would
+/// change (`revert_bar`) and, where dirty files would be overwritten, the pill that asks whether to go on. None when nothing is asked.
+pub(super) fn revert_questions(ix: usize, confirm: Option<Vec<String>>, asking: Option<Preview>, then: Then, theme: Theme, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
+    let bar = asking.map(|preview| revert_bar(ix, &preview, then, theme, view));
+    let pill = confirm.map(|conflicts| revert_pill(ix, &conflicts, then, theme, view));
+    (bar.is_some() || pill.is_some()).then(|| div().w_full().flex().flex_col().children(bar).children(pill).into_any_element())
+}
+
+/// The pill that says which dirty files would be overwritten by taking the conversation back (`revert-confirm-N` goes on and overwrites
+/// them, `revert-cancel-N` lets it be). Under the edit box (`then` is `Then::Send`) going on says the edited words after it.
+pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let on_confirm = view.clone();
+    let on_cancel = view.clone();
+    let summary = if conflicts.len() == 1 {
+        format!("Dirty file conflicts: {}", conflicts[0])
+    } else {
+        format!("{} dirty files would be overwritten", conflicts.len())
+    };
+    div()
+        .mt(px(S1))
+        .px(px(S2))
+        .py(px(S1))
+        .rounded(px(CARD))
+        .bg(theme.warn.opacity(0.12))
+        .border_1()
+        .border_color(theme.warn.opacity(0.32))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(S2))
+        .text_size(px(META))
+        .child(div().min_w_0().truncate().text_color(theme.warn).child(SharedString::from(summary)))
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(S1))
+                .child(named(
+                    div()
+                        .id(("revert-confirm", ix))
+                        .px(px(S2))
+                        .py(px(2.0))
+                        .rounded(px(4.0))
+                        .bg(theme.warn.opacity(0.22))
+                        .text_color(theme.text)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(theme.warn.opacity(0.34)))
+                        .on_click(move |_: &ClickEvent, window, cx| {
+                            on_confirm
+                                .update(cx, |this, cx| match then {
+                                    Then::Revert => this.revert_to_here(ix, true, window, cx),
+                                    Then::Send => this.edit_answer(ix, true, true, window, cx),
+                                })
+                                .ok();
+                        })
+                        .child(if then == Then::Send { "Overwrite & send" } else { "Overwrite & Revert" }),
+                    move || format!("revert-confirm-{ix}"),
+                ))
+                .child(named(
+                    div()
+                        .id(("revert-cancel", ix))
+                        .px(px(S2))
+                        .py(px(2.0))
+                        .rounded(px(4.0))
+                        .bg(theme.pill_hover)
+                        .text_color(theme.text_dim)
+                        .cursor_pointer()
+                        .on_click(move |_: &ClickEvent, _, cx| {
+                            on_cancel
+                                .update(cx, |this, cx| {
+                                    this.revert_confirm = None;
+                                    cx.notify();
+                                })
+                                .ok();
+                        })
+                        .child("Cancel"),
+                    move || format!("revert-cancel-{ix}"),
+                )),
+        )
+        .into_any_element()
+}
+
+/// The question under a message whose revert was asked for (`msg-revert-confirm-N`): what putting the files back would change as git said it
+/// ("Revert 3 files (+12 -5)", or "Files already match this checkpoint"), the first of the files with the lines each would take and give,
+/// the way to go on (`msg-revert-yes-N`, once git has said) and the way to let it be (`msg-revert-cancel-N`). Under the edit box
+/// (`then` is `Then::Send`) it has a button between the two, which says the words and leaves the files (`msg-revert-keep-N`), and the way on
+/// says what it does in its words: "Revert files and send".
+pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let (words, tone, files, ready) = match preview {
+        Preview::Reading => ("Checking what would change\u{2026}".to_string(), dim(theme), &[][..], false),
+        Preview::Ready(files) if files.is_empty() => (crate::chat_checkpoint::preview_words(files), dim(theme), &[][..], true),
+        Preview::Ready(files) => (crate::chat_checkpoint::preview_words(files), theme.warn, &files[..], true),
+        Preview::Failed(why) => (format!("Could not tell which files would change: {why}"), theme.warn, &[][..], true),
+    };
+    let button = |id: &'static str, label: &'static str, fill: gpui_kit::Hsla, hover: gpui_kit::Hsla, ink: gpui_kit::Hsla, live: bool| {
+        let on = view.clone();
+        let button = div()
+            .id((id, ix))
+            .px(px(S2))
+            .py(px(2.0))
+            .rounded(px(4.0))
+            .bg(fill)
+            .text_color(ink)
+            .when(!live, |this| this.opacity(0.45))
+            .when(live, |this| {
+                this.cursor_pointer().hover(move |style| style.bg(hover)).on_click(move |_: &ClickEvent, window, cx| {
+                    on.update(cx, |this, cx| match id {
+                        "msg-revert-yes" => this.confirm_revert(window, cx),
+                        "msg-revert-keep" => this.keep_files_and_send(window, cx),
+                        _ => this.cancel_revert(cx),
+                    })
+                    .ok();
+                })
+            })
+            .child(label);
+        named(button, move || format!("{id}-{ix}"))
+    };
+    let shown = files.iter().take(REVERT_FILES_SHOWN);
+    let more = files.len().saturating_sub(REVERT_FILES_SHOWN);
+    let list = (!files.is_empty()).then(|| {
+        div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .text_size(px(META))
+            .text_color(dim(theme))
+            .children(shown.map(|(path, added, removed)| {
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .child(div().min_w_0().flex_1().truncate().child(SharedString::from(path.clone())))
+                    .child(div().flex_none().text_color(green(theme)).child(SharedString::from(format!("+{added}"))))
+                    .child(div().flex_none().text_color(red(theme)).child(SharedString::from(format!("\u{2212}{removed}"))))
+            }))
+            .when(more > 0, |this| this.child(div().child(SharedString::from(format!("and {more} more")))))
+    });
+    let bar = div()
+        .mt(px(S1))
+        .px(px(S2))
+        .py(px(S1))
+        .rounded(px(CARD))
+        .bg(theme.warn.opacity(0.12))
+        .border_1()
+        .border_color(theme.warn.opacity(0.32))
+        .flex()
+        .flex_col()
+        .gap(px(S1))
+        .text_size(px(META))
+        .child(
+            div()
+                .w_full()
+                .flex()
+                // Three buttons do not fit beside the words in a narrow pane, and a row of buttons that has no room does not wrap them: they
+                // go under the words, at the right.
+                .when(then == Then::Send, |row| row.flex_col().gap(px(S1)))
+                .when(then == Then::Revert, |row| row.items_center().justify_between().gap(px(S2)))
+                .child(div().min_w_0().truncate().text_color(tone).child(SharedString::from(words)))
+                .child(
+                    div()
+                        .flex_none()
+                        .when(then == Then::Send, |buttons| buttons.self_end())
+                        .flex()
+                        .items_center()
+                        .gap(px(S1))
+                        .child(button(
+                            "msg-revert-yes",
+                            if then == Then::Send { "Revert files and send" } else { "Confirm revert" },
+                            theme.warn.opacity(0.22),
+                            theme.warn.opacity(0.34),
+                            theme.text,
+                            ready,
+                        ))
+                        .children((then == Then::Send).then(|| button("msg-revert-keep", "Keep files and send", theme.pill_hover, theme.pill_active, theme.text, true)))
+                        .child(button("msg-revert-cancel", "Cancel", theme.pill_hover, theme.pill_active, theme.text_dim, true)),
+                ),
+        )
+        .children(list);
+    named(bar, move || format!("msg-revert-confirm-{ix}")).into_any_element()
+}
+
+/// How many of the files that a revert would change are named in its question before the rest are counted.
+pub(super) const REVERT_FILES_SHOWN: usize = 5;
+
+/// The small round button that opens a menu: three dots, no outline, a tone under it while the pointer is on it.
+pub(super) fn more_button(id: (&'static str, usize), theme: Theme, cx: &App) -> Button {
+    let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(theme.text_faint).hover(theme.pill_hover).active(theme.pill_active);
+    Button::new(id).custom(look).compact().with_size(Size::XSmall).h(px(20.0)).w(px(20.0)).px(px(0.0)).rounded(px(10.0)).tab_stop(false).child(glyph(assets::MORE, 14.0, theme.text_faint))
+}
+
+/// The one thing that a message that waits offers: to be said now. The agent is asked to stop what it is doing, and this goes first;
+/// the other messages stay where they are. A quiet word that is drawn when the pointer is on the message, not a button with an outline.
+pub(super) fn send_now_button(id: (&'static str, usize), place: usize, text: String, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let (view, n) = (view.clone(), id.1);
+    named(
+        Button::new(id)
+            .label("Send now")
+            .ghost()
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(PILL - 2.0))
+            .px(px(S2))
+            .rounded(px(PILL / 2.0))
+            .text_size(px(META))
+            .text_color(theme.text)
+            .tab_stop(false)
+            .on_click(move |_: &ClickEvent, _, cx| {
+                view.update(cx, |this, cx| this.queue_send_now(place, text.clone(), cx)).ok();
+            }),
+        move || format!("{}-{n}", id.0),
+    )
+    .into_any_element()
+}
+
+/// What the menu on a row of the queue offers besides "Send now": to change the words (they go back to the field), to go before the
+/// message above or after the one below, or to be taken back out of the queue. `n` is the row, `place` its place among those that wait.
+pub(super) fn queue_menu(
+    n: usize,
+    place: usize,
+    total: usize,
+    text: String,
+    files: Vec<String>,
+    view: &WeakEntity<ChatView>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let view = view.clone();
+    move |mut menu, _, _| {
+        let mut rows = vec![("Edit", "queue-edit")];
+        if place > 0 {
+            rows.push(("Move up", "queue-up"));
+        }
+        if place + 1 < total {
+            rows.push(("Move down", "queue-down"));
+        }
+        rows.push(("Take it back", "queue-remove"));
+        for (label, name) in rows {
+            let (view, text, files) = (view.clone(), text.clone(), files.clone());
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(12.5)).child(label), move || format!("{name}-{n}")))
+                    .on_click(move |_, window, cx| {
+                        view.update(cx, |this, cx| match name {
+                            "queue-edit" => this.queue_edit(place, text.clone(), files.clone(), window, cx),
+                            "queue-up" => this.queue_move(place, place - 1, cx),
+                            "queue-down" => this.queue_move(place, place + 1, cx),
+                            _ => {
+                                this.unqueue(place, text.clone(), cx);
+                            }
+                        })
+                        .ok();
+                    }),
+            );
+        }
+        menu
+    }
+}
+
+/// The one line at the end of a turn that changed files: `3 Files Changed +19 −3`, which a press opens to a row for each file (the badge
+/// of its language, its bare name, plain counts, and a press on it shows what was changed in it), and at its right the three things to
+/// do with the changes: `Review` them in the list of the window, `Undo All` (take the turn's changes back) and `Keep All`. It is one lit
+/// step of the pane, with no frame, and open: what the turn did is in sight and a press on the title shuts it (and what a person shut
+/// stays shut). With more than five files only four have a row and the fifth row, `Show 2 more`, looks like theirs and lists the rest
+/// where they are (`turn::card_rows`); a card opened up to `MOST_EDITED` ends with words that say where the others are. `Undo All` is
+/// what `Revert Turn` was and what the checkpoint line's `Undo` was (`turn::checkpoint_yields`): one way back, not two.
+pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let dim = dim(theme);
+    let (added, removed) = files.iter().fold((0, 0), |(added, removed), file| (added + file.added, removed + file.removed));
+    let key = format!("edits-{ix}");
+    let open = view.read_with(cx, |this, _| this.is_open(&key, true)).unwrap_or(true);
+    let more_key = format!("edits-more-{ix}");
+    let more_open = view.read_with(cx, |this, _| this.is_open(&more_key, false)).unwrap_or(false);
+    let turn_state = view.read_with(cx, |this, _| this.turn_change_state(ix)).unwrap_or_default();
+    let title = turn::changed_words(files.len());
+    let chevron = |open: bool| glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint);
+    let (shut, keep_view, revert_view, review) = (view.clone(), view.clone(), view.clone(), view.clone());
+    let kept = turn_state == chat_tools::HunkState::Accepted;
+    let reverted = turn_state == chat_tools::HunkState::Rejected;
+    let card = card_ground(theme);
+    // What can be done is words that are buttons: a tone under `Review`, the other two with nothing round them until they are pointed at.
+    let word = |id: (&'static str, usize), label: &'static str, kind: widgets::Kind, ink: Option<gpui_kit::Hsla>| {
+        let button = widgets::button(id, label, kind, theme).h(px(24.0)).px(px(S3)).rounded(px(design::R_SMALL)).text_size(px(META)).tab_stop(false);
+        match ink {
+            Some(ink) => button.text_color(ink),
+            None => button,
+        }
+    };
+    let header = div()
+        .w_full()
+        .min_h(px(32.0))
+        .px(px(S3))
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(S2))
+        .text_size(px(ROW))
+        .child(named(
+            div()
+                .id(("edits", ix))
+                .flex_1()
+                .min_w(px(140.0))
+                .h(px(32.0))
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .cursor_pointer()
+                .on_click({
+                    let key = key.clone();
+                    move |_: &ClickEvent, _, cx| {
+                        let key = key.clone();
+                        shut.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+                    }
+                })
+                .child(div().w(px(12.0)).flex_none().child(chevron(open)))
+                .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(title)))
+                .child(counts_chip((added, removed), theme, mono)),
+            move || format!("turn-changes-{ix}"),
+        ))
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(S1))
+                .child(named(
+                    named(
+                        named(
+                            word(("review", ix), "Review", widgets::Kind::Secondary, None).on_click(move |_: &ClickEvent, _, cx| {
+                                review.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
+                            }),
+                            move || format!("chat-review-{ix}"),
+                        ),
+                        move || format!("turn-open-changes-{ix}"),
+                    ),
+                    move || format!("turn-edits-open-{ix}"),
+                ))
+                .child(named(
+                    named(
+                        word(("turn-revert", ix), if reverted { "Undone" } else { "Undo All" }, widgets::Kind::Quiet, Some(if reverted { red(theme) } else { dim }))
+                            .on_click(move |_: &ClickEvent, window, cx| {
+                                revert_view.update(cx, |this, cx| this.revert_turn_changes(ix, window, cx)).ok();
+                            }),
+                        move || format!("turn-revert-{ix}"),
+                    ),
+                    move || format!("turn-edits-revert-{ix}"),
+                ))
+                .child(named(
+                    named(
+                        word(("turn-keep", ix), if kept { "Kept" } else { "Keep All" }, widgets::Kind::Quiet, Some(if kept { green(theme) } else { theme.text }))
+                            .on_click(move |_: &ClickEvent, _, cx| {
+                                keep_view.update(cx, |this, cx| this.keep_turn_changes(ix, cx)).ok();
+                            }),
+                        move || format!("turn-keep-all-{ix}"),
+                    ),
+                    move || format!("turn-edits-keep-{ix}"),
+                )),
+        );
+    let rows = open.then(|| {
+        let dirs = cursor::dirs_shown(&files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>());
+        let plan = turn::card_rows(files.len(), more_open, MOST_EDITED);
+        let shown = files.iter().take(plan.shown).enumerate().map(|(at, file)| {
+            let key = format!("edit-{ix}-{at}");
+            let diff = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
+            let name = file.path.rsplit('/').next().unwrap_or(&file.path).to_string();
+            // A badge for the languages that have one; the others keep the picture of a file.
+            let lead: AnyElement = match cursor::kind_of(&file.path) {
+                Some(kind) => cursor::file_badge(kind, theme, card).into_any_element(),
+                None => {
+                    let icon = if highlight::Lang::from_path(std::path::Path::new(&file.path)).is_some() { assets::FILE_CODE } else { assets::FILE };
+                    glyph(icon, 13.0, dim).into_any_element()
+                }
+            };
+            let toggle = view.clone();
+            // The row is lit one step more than the card is, when it is pointed at: the card is itself one step up from the pane.
+            let on = design::pressed(&theme, Tone::Raised);
+            let line = div()
+                .id(("edited", ix * 1000 + at))
+                .w_full()
+                .h(px(28.0))
+                .px(px(S3))
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .rounded(px(design::R_SMALL))
+                .cursor_pointer()
+                .hover(move |style| style.bg(on))
+                .text_size(px(ROW))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    let key = key.clone();
+                    toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+                })
+                .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(lead))
+                // The name is always in sight; the folder, which is only there where two files have the same name, gives way to it.
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .overflow_hidden()
+                        .child(div().min_w_0().truncate().text_color(dim).child(SharedString::from(dirs[at].clone())))
+                        .child(div().flex_none().text_color(theme.text).child(SharedString::from(name))),
+                )
+                .child(cursor::plain_counts((file.added, file.removed), theme, mono))
+                .child(chevron(diff));
+            let line = named(line, move || format!("chat-edit-{ix}-{at}"));
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .child(line)
+                .when(diff, |this| {
+                    let body = div().w_full().px(px(S2)).pb(px(S2)).child(details_most(&file.lines, MOST_DETAIL, theme, mono));
+                    this.child(named(body, move || format!("chat-edit-diff-{ix}-{at}")))
+                })
+        });
+        // The last row is the one that lists the rest, which has the look of a file's row (its height, its tone under the pointer, a quiet
+        // picture where the file's badge is); once the rest is listed, what is left past the cap is words, since only `Review` has them.
+        let more = plan.more.map(|more| {
+            if more_open {
+                return div().w_full().px(px(S3)).py(px(S1)).text_size(px(META)).text_color(dim).child(SharedString::from(turn::more_words(more))).into_any_element();
+            }
+            let toggle = view.clone();
+            let key = more_key.clone();
+            let on = design::pressed(&theme, Tone::Raised);
+            let line = div()
+                .id(("edits-more", ix))
+                .w_full()
+                .h(px(28.0))
+                .px(px(S3))
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .rounded(px(design::R_SMALL))
+                .cursor_pointer()
+                .hover(move |style| style.bg(on))
+                .text_size(px(ROW))
+                .text_color(dim)
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    let key = key.clone();
+                    toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+                })
+                .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::MORE, 13.0, theme.text_faint)))
+                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(turn::show_more_words(more))));
+            named(line, move || format!("chat-edits-more-{ix}")).into_any_element()
+        });
+        div().w_full().flex().flex_col().pb(px(S1)).children(shown).children(more)
+    });
+    named(
+        div().w_full().flex().flex_col().rounded(px(design::R_CONTROL)).bg(card).overflow_hidden().child(header).children(rows),
+        move || format!("chat-turn-edits-{ix}"),
+    )
+    .into_any_element()
+}
+/// The chip of a file in a box that is no wider than it: a picture's chip shows the picture, larger, where the pointer rests on it.
+pub(super) fn with_preview(card: Attachment, path: &str, id: (&'static str, usize), theme: Theme) -> gpui_kit::Stateful<Div> {
+    let chip = div().id(id).flex_none().child(card);
+    // A picture that was pasted is called by what it is on its chip, and its tooltip says the name that its file has.
+    let caption = is_pasted(path, &pasted_dir()).then(|| Path::new(path).file_name().map(|name| name.to_string_lossy().into_owned())).flatten();
+    if is_picture(Path::new(path)) { chip.tooltip(picture_tip(PathBuf::from(path), caption, theme)) } else { chip }
+}
+
+/// A file, as a card: a picture of it when it is one, else what kind it is. What it weighs in the message that it goes along with is a
+/// badge beside its name (see `weight_words`), so that the weight is seen before the message is sent.
+pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
+    // What a mention read for a message that was sent is still a pill of its kind, under the message, and not a file with a made-up name.
+    if let Some(kind) = context::kind_of_file(path, &context_dir()) {
+        return context_card(&context::Pill { kind, label: kind.title().to_string() }, path, size, lines, id, theme);
+    }
+    // A pasted picture is called by what it is (`pasted_names`) and not by the name that the window made for its file.
+    let name = called
+        .map(str::to_string)
+        .unwrap_or_else(|| Path::new(path).file_name().map_or_else(|| path.to_string(), |name| name.to_string_lossy().into_owned()));
+    let extension = Path::new(path).extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let image = matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp");
+    let media = if image {
+        AttachmentMedia::new().src(PathBuf::from(path))
+    } else {
+        AttachmentMedia::new().child(glyph(assets::FILE, 14.0, theme.text_dim))
+    };
+    let kind = if extension.is_empty() { "File".to_string() } else { extension.to_ascii_uppercase() };
+    // A picture shows itself where it is rested on (see `with_preview`), instead of saying where it is.
+    attachment_card(name, if image { String::new() } else { path.to_string() }, media, kind, size, lines, id, theme)
+}
+
+/// What an `@` mention read for the message (the changes, the terminal, a folder, a page, a symbol), as a card like a file's: the
+/// picture of its kind, its name, and what it weighs. It is the file that was written for it that goes along.
+pub(super) fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
+    let media = AttachmentMedia::new().child(glyph(pill.kind.icon(), 14.0, theme.text_dim));
+    attachment_card(pill.label.clone(), format!("{} \u{b7} {path}", pill.kind.title()), media, pill.kind.title().to_string(), size, lines, id, theme)
+}
+
+/// The card of anything that goes along with a message: its media, its name, and under it what kind it is and what it weighs.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn attachment_card(name: String, tip: String, media: AttachmentMedia, kind: String, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
+    // Known to a script by its card's name and `-weight-` and its place.
+    let badge = weight_words(size, lines).map(|words| {
+        named(
+            div()
+                .flex_none()
+                .px(px(S1 + 1.0))
+                .rounded(px(S1))
+                .bg(theme.pill_active)
+                .text_size(px(10.0))
+                .line_height(relative(1.5))
+                .text_color(dim(theme))
+                .child(SharedString::from(words)),
+            move || format!("{}-weight-{}", id.0, id.1),
+        )
+    });
+    let title = div().max_w_full().min_w_0().flex().items_center().gap(px(S1)).child(AttachmentTitle::new(SharedString::from(name))).children(badge);
+    Attachment::new()
+        .id(id)
+        .with_size(Size::XSmall)
+        .when(!tip.is_empty(), |card| card.tooltip(SharedString::from(tip)))
+        .media(media)
+        .content(
+            AttachmentContent::new()
+                .child(title)
+                .description(AttachmentDescription::new(SharedString::from(about_words(&kind, size, lines)))),
+        )
+}
+
+/// What a file weighs in the message that it goes along with, as the badge beside its name says it: its lines, when they were counted
+/// (`140 lines`), else its size (`12 KB`); nothing when neither is known (a file that was sent a while ago is not looked at again).
+pub(super) fn weight_words(size: Option<u64>, lines: Option<usize>) -> Option<String> {
+    match (lines, size) {
+        (Some(1), _) => Some("1 line".to_string()),
+        (Some(lines), _) => Some(format!("{lines} lines")),
+        (None, Some(bytes)) => Some(bytes_shown(bytes)),
+        (None, None) => None,
+    }
+}
+
+/// The small print under the name of a file: what kind it is, and its size where the badge says its lines instead.
+pub(super) fn about_words(kind: &str, size: Option<u64>, lines: Option<usize>) -> String {
+    match (size, lines) {
+        (Some(bytes), Some(_)) => format!("{kind} \u{b7} {}", bytes_shown(bytes)),
+        _ => kind.to_string(),
+    }
+}
+
+/// How big a file is, in the words of the one who looks at it.
+pub(super) fn bytes_shown(bytes: u64) -> String {
+    match bytes {
+        0..=1023 => format!("{bytes} B"),
+        1024..=1_048_575 => format!("{:.0} KB", bytes as f64 / 1024.0),
+        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
+    }
+}
