@@ -108,17 +108,8 @@ impl AskField {
         }
     }
 
-    /// Empties the field, saying so to whoever listens.
-    pub(super) fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.text.is_empty() {
-            self.input.update(cx, |input, cx| input.set_value("", window, cx));
-            self.read_words("", cx);
-        }
-        cx.notify();
-    }
-
     /// Puts these words in the field in place of what is there, saying so to whoever listens: what a question that was gone back to was
-    /// given.
+    /// given, or none at all for a question that comes new.
     pub(super) fn fill(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.text != words {
             self.input.update(cx, |input, cx| input.set_value(words.to_string(), window, cx));
@@ -1000,7 +991,7 @@ mod in_a_window {
             let write = |window: &mut Window, cx: &mut App, words: &str| {
                 view.update(cx, |view, cx| {
                     view.ask.field.update(cx, |field, cx| {
-                        field.clear(window, cx);
+                        field.fill("", window, cx);
                         field.type_text(words, window, cx);
                     })
                 });
