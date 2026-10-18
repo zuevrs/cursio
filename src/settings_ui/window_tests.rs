@@ -319,17 +319,33 @@ fn a_computer_has_its_name_and_what_to_do_first_on_one_line_and_its_tools_under_
         ssh_args: Vec::new(),
         watch: false,
     });
-    let (_guard, handle, _view) = settings_window(cx, Page::Computers, &config);
+    let (_guard, handle, view) = settings_window(cx, Page::Computers, &config);
     let boxes = drawn(cx, handle);
     let body = boxes.at("settings-body");
     let (check, remove) = (boxes.at("try-machine-0"), boxes.at("forget-machine-0"));
     assert!((check.middle() - remove.middle()).abs() <= 1.5, "{check:?} and {remove:?} are not on one line");
     assert!(check.right() <= remove.x && remove.right() <= body.right());
-    // It has not answered: there is no Open yet, and the tools are the line under.
-    assert!(!boxes.has("open-machine-0") && !boxes.has("agents-machine-0"));
-    let (watch, ports, files) = (boxes.at("watch-machine-0"), boxes.at("ports-machine-0"), boxes.at("files-machine-0"));
-    assert!(watch.y >= check.bottom() && ports.y >= check.bottom());
-    assert!(same(ports.middle(), files.middle()) && ports.right() <= files.x);
+    // It has not answered: there is no Open, Watch, Ports or Files yet.
+    for gone in ["open-machine-0", "more-machine-0", "watch-machine-0", "agents-machine-0", "ports-machine-0", "files-machine-0"] {
+        assert!(!boxes.has(gone), "{gone} should not be drawn before the computer is reached");
+    }
+    // Once reached, Open, the row menu button, and Remove sit on one line, and the menu offers Watch, Agents, Update there, Ports and Files.
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.standing.insert("box".into(), Standing::Reached(None));
+            cx.notify();
+        });
+    })
+    .unwrap();
+    let reached = drawn(cx, handle);
+    let (open, more, remove) = (reached.at("open-machine-0"), reached.at("more-machine-0"), reached.at("forget-machine-0"));
+    assert!((open.middle() - more.middle()).abs() <= 1.5 && (more.middle() - remove.middle()).abs() <= 1.5);
+    assert!(open.right() <= more.x && more.right() <= remove.x && remove.right() <= body.right());
+    click(cx, handle, "more-machine-0");
+    let menu = drawn(cx, handle);
+    for in_menu in ["watch-machine-0", "agents-machine-0", "update-machine-0", "ports-machine-0", "files-machine-0"] {
+        assert!(menu.has(in_menu), "{in_menu} should be drawn when the row menu is open");
+    }
 }
 
 #[gpui_kit::test]
@@ -1134,7 +1150,7 @@ fn computer_meter_line_shows_each_of_the_five_state_words_and_spark_bars(cx: &mu
             stale_ring.push(Reading { cpu: Some(41.0), memory: 59.0, disk: 73.0, at: stale_at });
             view.computers.meters.insert("stalebox".into(), stale_ring);
 
-            // 4. Computer offline
+            // 4. Computer offline (unreached computer does not draw meter line in the row)
             let mut off_ring = Ring::new();
             off_ring.mark_offline();
             view.computers.meters.insert("offbox".into(), off_ring);
@@ -1156,11 +1172,11 @@ fn computer_meter_line_shows_each_of_the_five_state_words_and_spark_bars(cx: &mu
         "computer-meters-livebox",
         "computer-meters-waitbox",
         "computer-meters-stalebox",
-        "computer-meters-offbox",
         "computer-meters-oldbox",
     ] {
         assert!(boxes.has(probe_id), "{probe_id} is not drawn; drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
+    assert!(!boxes.has("computer-meters-offbox"), "unreached computer should not draw a meter line");
 
     let told = said(cx, &view);
     assert!(told.contains("meters This Mac (computer-meters-this-mac): CPU 18%, Memory 62%, Disk 71% | Live 12:58:47"), "{told}");
@@ -1433,3 +1449,92 @@ fn the_line_under_the_automations_ends_where_the_switches_of_their_rows_do(cx: &
     let (link, switch) = (boxes.at("schedules-open-config"), boxes.at("schedule-switch-1"));
     assert!(one_edge(link.right(), switch.right()), "the link ends at {}, the switch at {}", link.right(), switch.right());
 }
+
+#[gpui_kit::test]
+fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfolds(cx: &mut TestAppContext) {
+    use crate::remote::Build;
+
+    let cfg = Config {
+        machines: vec![
+            config::MachineConfig { name: "denied".into(), host: "me@denied".into(), command: None, ssh_args: Vec::new(), watch: false },
+            config::MachineConfig { name: "changed".into(), host: "me@changed".into(), command: None, ssh_args: Vec::new(), watch: false },
+            config::MachineConfig { name: "good".into(), host: "me@good".into(), command: None, ssh_args: Vec::new(), watch: false },
+        ],
+        ..Config::default()
+    };
+    let (_guard, handle, view) = settings_window(cx, Page::Computers, &cfg);
+
+    let before = drawn(cx, handle);
+    let y1_before = before.at("forget-machine-1").y;
+    let y2_before = before.at("forget-machine-2").y;
+    let y_add_before = before.at("add-machine").y;
+
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.standing.insert(
+                "denied".into(),
+                Standing::Failed(
+                    "me@denied: Permission denied (publickey).\n\nssh could not sign in to me@denied without a password. Put your ssh key on that computer (`ssh-copy-id me@denied`), or start your ssh agent (`ssh-add`) if the key has a passphrase.".into(),
+                ),
+            );
+            view.standing.insert(
+                "changed".into(),
+                Standing::Failed(
+                    "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nOffending ECDSA key in /Users/me/.ssh/known_hosts:7\nHost key verification failed.\n\nThe host key of me@changed has changed since ssh last went there. Someone may be in the middle, or the computer was rebuilt: check in a terminal (`ssh me@changed`) before trusting the new key.".into(),
+                ),
+            );
+            view.standing.insert("good".into(), Standing::Reached(None));
+            view.builds.insert("good".into(), Build::Same);
+            cx.notify();
+        });
+    })
+    .unwrap();
+
+    let after = drawn(cx, handle);
+    assert_eq!(after.at("forget-machine-1").y, y1_before, "forget-machine-1 moved when row 0 answered");
+    assert_eq!(after.at("forget-machine-2").y, y2_before, "forget-machine-2 moved when rows 0 and 1 answered");
+    assert_eq!(after.at("add-machine").y, y_add_before, "add-machine moved when rows 0, 1 and 2 answered");
+
+    // Unreached computers do not have watch, ports, files or meter controls; reached computer has Open, menu button and Remove, with secondary actions tucked in the menu.
+    for gone in [
+        "watch-machine-0",
+        "ports-machine-0",
+        "files-machine-0",
+        "computer-meters-denied",
+        "watch-machine-2",
+        "agents-machine-2",
+        "update-machine-2",
+        "ports-machine-2",
+        "files-machine-2",
+    ] {
+        assert!(!after.has(gone), "{gone} should not be in controls before opening the menu");
+    }
+    for present in [
+        "how-machine-0",
+        "how-machine-1",
+        "details-machine-1",
+        "open-machine-2",
+        "more-machine-2",
+        "menu-machine-2",
+        "forget-machine-2",
+        "computer-meters-good",
+    ] {
+        assert!(after.has(present), "{present} should be in controls");
+    }
+
+    // Opening the menu on the reached computer reveals Watch, Agents, Update there, Ports and Files without moving add-machine.
+    click(cx, handle, "more-machine-2");
+    let with_menu = drawn(cx, handle);
+    for in_menu in [
+        "try-machine-2",
+        "watch-machine-2",
+        "agents-machine-2",
+        "update-machine-2",
+        "ports-machine-2",
+        "files-machine-2",
+    ] {
+        assert!(with_menu.has(in_menu), "{in_menu} should be in controls when the row menu is open");
+    }
+    assert_eq!(with_menu.at("add-machine").y, y_add_before, "opening the floating row menu should not move add-machine");
+}
+

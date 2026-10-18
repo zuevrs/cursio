@@ -854,17 +854,15 @@ impl SettingsView {
 
     // ---- what is drawn -----------------------------------------------------------------------------------------
 
-    /// What goes under a computer's row besides what it says of itself: the update status, the menu (when open), and the block that is open.
+    /// What goes under a computer's row besides what it says of itself: the update status and the block that is open.
     pub(super) fn computers_under(&self, name: &str, ix: usize, window: &Window, cx: &mut Context<Self>) -> Div {
         let shown = self.computers.open.as_ref().filter(|(open, _)| open == name).map(|(_, block)| *block);
-        let menu_at = self.computers.menu.as_ref().filter(|(open, _)| open == name).map(|(_, at)| *at);
         let update_row = self.update_status_row(name, ix, cx);
         div()
             .flex()
             .flex_col()
             .gap(px(6.0))
             .when_some(update_row, |column, row| column.child(row))
-            .when_some(menu_at, |column, at| column.child(self.computer_menu_layer(name, ix, at, cx)))
             .when(shown == Some(Block::Ports), |column| column.child(self.ports_block(name, ix, window, cx)))
             .when(shown == Some(Block::Files), |column| column.child(self.files_block(name, ix, window, cx)))
     }
@@ -1680,7 +1678,7 @@ impl SettingsView {
                 if reached {
                     crate::wake::clear_sent(&name);
                     crate::tailscale::clear_episode(&name);
-                } else if failed && !missing {
+                } else if failed && !missing && !cfg!(test) {
                     let (tx, rx) = futures::channel::oneshot::channel();
                     crate::tailscale::ask_once(&name, &machine.host, move |note| {
                         let _ = tx.send(note);
@@ -1709,7 +1707,8 @@ impl SettingsView {
                 let agents_open = reached && self.agents_there.as_deref() == Some(name.as_str());
                 let open_block = self.computers.open.as_ref().is_some_and(|(open, _)| open == &name);
                 let has_update = self.computers.updates.contains_key(&name);
-                let menu_open = self.computers.menu.as_ref().is_some_and(|(open, _)| open == &name);
+                let menu_at = self.computers.menu.as_ref().filter(|(open, _)| open == &name).map(|(_, at)| *at);
+                let menu_open = menu_at.is_some();
                 div()
                     .flex_none()
                     .px(px(controls::MD))
@@ -1826,125 +1825,135 @@ impl SettingsView {
                                 move || format!("forget-machine-{ix}"),
                             )),
                     )
-                    .when(!told.is_empty(), |column| {
-                        column.child(
-                            div()
-                                .pl(px(18.0))
-                                .flex()
-                                .flex_col()
-                                .gap(px(1.0))
-                                .text_size(px(12.0))
-                                .line_height(px(17.0))
-                                .text_color(if failed && !missing { theme.danger } else { theme.text_dim })
-                                .children(told.into_iter().map(|line| div().child(SharedString::from(line)))),
-                        )
-                    })
-                    .when(how_text.is_some() || details_text.is_some(), |column| {
-                        let has_how = how_text.is_some();
-                        let has_details = details_text.is_some();
-                        column.child(
-                            div()
-                                .pl(px(18.0))
-                                .flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap(px(controls::XS))
-                                .when(has_how, |row| {
-                                    row.child(named(
-                                        widgets::chip(("how-machine", ix), if how_open { "Hide how" } else { "Show how" }, how_open, theme)
-                                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                                if !this.computers.how_open.remove(&how_name) {
-                                                    this.computers.how_open.insert(how_name.clone());
-                                                }
-                                                cx.notify();
-                                            })),
-                                        move || format!("how-machine-{ix}"),
-                                    ))
-                                })
-                                .when(has_details, |row| {
-                                    row.child(named(
-                                        widgets::chip(
-                                            ("details-machine", ix),
-                                            if details_open { "Hide details" } else { "Show details" },
-                                            details_open,
-                                            theme,
-                                        )
-                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                            if !this.computers.details_open.remove(&details_name) {
-                                                this.computers.details_open.insert(details_name.clone());
+                    .child(
+                        div()
+                            .min_h(px(45.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(controls::XS))
+                            .when(!told.is_empty(), |column| {
+                                column.child(
+                                    div()
+                                        .pl(px(18.0))
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(1.0))
+                                        .text_size(px(12.0))
+                                        .line_height(px(17.0))
+                                        .text_color(if failed && !missing { theme.danger } else { theme.text_dim })
+                                        .children(told.into_iter().map(|line| div().truncate().child(SharedString::from(line)))),
+                                )
+                            })
+                            .when(how_text.is_some() || details_text.is_some(), |column| {
+                                let has_how = how_text.is_some();
+                                let has_details = details_text.is_some();
+                                column.child(
+                                    div()
+                                        .pl(px(18.0))
+                                        .flex()
+                                        .flex_wrap()
+                                        .items_center()
+                                        .gap(px(controls::XS))
+                                        .when(has_how, |row| {
+                                            row.child(named(
+                                                widgets::chip(("how-machine", ix), if how_open { "Hide how" } else { "Show how" }, how_open, theme)
+                                                    .h(px(22.0))
+                                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                                        if !this.computers.how_open.remove(&how_name) {
+                                                            this.computers.how_open.insert(how_name.clone());
+                                                        }
+                                                        cx.notify();
+                                                    })),
+                                                move || format!("how-machine-{ix}"),
+                                            ))
+                                        })
+                                        .when(has_details, |row| {
+                                            row.child(named(
+                                                widgets::chip(
+                                                    ("details-machine", ix),
+                                                    if details_open { "Hide details" } else { "Show details" },
+                                                    details_open,
+                                                    theme,
+                                                )
+                                                .h(px(22.0))
+                                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                                    if !this.computers.details_open.remove(&details_name) {
+                                                        this.computers.details_open.insert(details_name.clone());
+                                                    }
+                                                    cx.notify();
+                                                })),
+                                                move || format!("details-machine-{ix}"),
+                                            ))
+                                        }),
+                                )
+                            })
+                            .when_some(how_text.filter(|_| how_open), |column, how| {
+                                column.child(
+                                    div()
+                                        .pl(px(18.0))
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(1.0))
+                                        .text_size(px(12.0))
+                                        .line_height(px(17.0))
+                                        .text_color(theme.text_dim)
+                                        .children(how.lines().map(|line| div().child(SharedString::from(line.to_string())))),
+                                )
+                            })
+                            .when_some(details_text.filter(|_| details_open), |column, details| {
+                                column.child(
+                                    div()
+                                        .pl(px(18.0))
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(1.0))
+                                        .font_family(mono.clone())
+                                        .text_size(px(11.5))
+                                        .line_height(px(16.0))
+                                        .text_color(theme.text_dim)
+                                        .children(details.lines().map(|line| div().child(SharedString::from(line.to_string())))),
+                                )
+                            })
+                            .when_some(ts_note, |column, ts| {
+                                column.child(
+                                    div()
+                                        .pl(px(18.0))
+                                        .text_size(px(12.0))
+                                        .line_height(px(17.0))
+                                        .text_color(theme.text_dim)
+                                        .child(SharedString::from(ts)),
+                                )
+                            })
+                            .when(wake_sent, |column| {
+                                column.child(
+                                    div()
+                                        .pl(px(18.0))
+                                        .text_size(px(12.0))
+                                        .line_height(px(17.0))
+                                        .text_color(theme.text_dim)
+                                        .child(crate::wake::WAKE_SENT_MESSAGE),
+                                )
+                            })
+                            .when_some(build, |column, build| {
+                                column.child(
+                                    div()
+                                        .pl(px(18.0))
+                                        .text_size(px(12.0))
+                                        .line_height(px(17.0))
+                                        .text_color(if behind { theme.warn } else { theme.text_dim })
+                                        .child(SharedString::from(match build {
+                                            remote::Build::Same => "Same version as this Mac".to_string(),
+                                            remote::Build::Other(id) => {
+                                                format!("A different build is there ({id}; this is {}). Update there installs this one", crate::BUILD)
                                             }
-                                            cx.notify();
+                                            remote::Build::Older => "An older Cursio is there. Update there installs this one".to_string(),
                                         })),
-                                        move || format!("details-machine-{ix}"),
-                                    ))
-                                }),
-                        )
-                    })
-                    .when_some(how_text.filter(|_| how_open), |column, how| {
-                        column.child(
-                            div()
-                                .pl(px(18.0))
-                                .flex()
-                                .flex_col()
-                                .gap(px(1.0))
-                                .text_size(px(12.0))
-                                .line_height(px(17.0))
-                                .text_color(theme.text_dim)
-                                .children(how.lines().map(|line| div().child(SharedString::from(line.to_string())))),
-                        )
-                    })
-                    .when_some(details_text.filter(|_| details_open), |column, details| {
-                        column.child(
-                            div()
-                                .pl(px(18.0))
-                                .flex()
-                                .flex_col()
-                                .gap(px(1.0))
-                                .font_family(mono.clone())
-                                .text_size(px(11.5))
-                                .line_height(px(16.0))
-                                .text_color(theme.text_dim)
-                                .children(details.lines().map(|line| div().child(SharedString::from(line.to_string())))),
-                        )
-                    })
-                    .when_some(ts_note, |column, ts| {
-                        column.child(
-                            div()
-                                .pl(px(18.0))
-                                .text_size(px(12.0))
-                                .line_height(px(17.0))
-                                .text_color(theme.text_dim)
-                                .child(SharedString::from(ts)),
-                        )
-                    })
-                    .when(wake_sent, |column| {
-                        column.child(
-                            div()
-                                .pl(px(18.0))
-                                .text_size(px(12.0))
-                                .line_height(px(17.0))
-                                .text_color(theme.text_dim)
-                                .child(crate::wake::WAKE_SENT_MESSAGE),
-                        )
-                    })
-                    .when_some(build, |column, build| {
-                        column.child(
-                            div()
-                                .pl(px(18.0))
-                                .text_size(px(12.0))
-                                .line_height(px(17.0))
-                                .text_color(if behind { theme.warn } else { theme.text_dim })
-                                .child(SharedString::from(match build {
-                                    remote::Build::Same => "Same version as this Mac".to_string(),
-                                    remote::Build::Other(id) => {
-                                        format!("A different build is there ({id}; this is {}). Update there installs this one", crate::BUILD)
-                                    }
-                                    remote::Build::Older => "An older Cursio is there. Update there installs this one".to_string(),
-                                })),
-                        )
-                    })
-                    .when(reached, |column| column.child(self.meter_line(&name, &name)))
-                    .when(reached || open_block || has_update || menu_open, |column| {
+                                )
+                            })
+                            .when(reached, |column| column.child(self.meter_line(&name, &name)))
+                            .when_some(menu_at, |column, at| column.child(self.computer_menu_layer(&name, ix, at, cx))),
+                    )
+                    .when(open_block || has_update, |column| {
                         column.child(self.computers_under(&name, ix, window, cx))
                     })
                     .when(agents_open, |column| column.child(self.agents_block(&name, cx)))
@@ -2027,7 +2036,6 @@ impl SettingsView {
             })
             .child(div().flex().items_center().gap(px(8.0)).child(name).child(host).child(named(
                 widgets::button("add-machine", "Connect", if ready { Kind::Primary } else { Kind::Secondary }, theme)
-                    .disabled(!ready)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_machine(window, cx))),
                 || "add-machine".to_string(),
             )))
