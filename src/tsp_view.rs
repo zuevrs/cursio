@@ -660,7 +660,7 @@ enum Shape {
 fn card_tone(on: Tone) -> Tone {
     match on {
         Tone::Ground | Tone::Sunken => Tone::Raised,
-        Tone::Raised | Tone::Floating => Tone::Sunken,
+        Tone::Raised | Tone::Floating | Tone::Card => Tone::Sunken,
     }
 }
 
