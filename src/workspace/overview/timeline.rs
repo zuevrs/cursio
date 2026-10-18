@@ -451,6 +451,16 @@ fn lane_chip(state: Pill) -> Option<&'static str> {
     }
 }
 
+/// The line of a lane once its chip has said how the lane stands: under a `Failed` chip, `Failed: lint: 14 errors` is `lint: 14 errors`, as
+/// the room under a name is two dozen letters and the word is not said twice. A line that begins with another word, or says nothing but
+/// that word, is as it was.
+fn under_its_chip(line: String, chip: Option<&str>) -> String {
+    match chip.and_then(|word| line.strip_prefix(word)).and_then(|rest| rest.strip_prefix(": ")) {
+        Some(rest) if !rest.trim().is_empty() => rest.to_string(),
+        _ => line,
+    }
+}
+
 /// The glyph of what a call is.
 fn verb_icon(verb: Verb) -> &'static str {
     match verb {
@@ -735,8 +745,8 @@ impl Workspace {
     }
 
     /// What a lane says under its name (`data::lane_second_line`): for a lane whose tab was never named, the line that the Board's card
-    /// tells of its agent (`pane_told`), else the folder it works in; for one that was named, what the agent is. A lane that is no pane of
-    /// this window (the story, an agent that is gone) has no card to tell it.
+    /// tells of its agent (`pane_told`, without the word that the chip has said: `under_its_chip`), else the folder it works in; for one
+    /// that was named, what the agent is. A lane that is no pane of this window (the story, an agent that is gone) has no card to tell it.
     fn lane_second(
         &self,
         lane: &Lane,
@@ -747,7 +757,7 @@ impl Workspace {
         cx: &gpui_kit::App,
     ) -> String {
         let product = lane.model.clone().unwrap_or_else(|| agent.map_or_else(|| product_words(&lane.mark), |agent| agent.name.clone()));
-        let told = pane.and_then(|pane| self.pane_told(pane, agents, overview, cx));
+        let told = pane.and_then(|pane| self.pane_told(pane, agents, overview, cx)).map(|line| under_its_chip(line, lane_chip(lane.state)));
         data::lane_second_line(&lane.name, &product, told.as_deref(), lane.place.as_deref())
     }
 
@@ -1619,6 +1629,20 @@ mod tests {
         let (fill, ink) = pill_colours(Pill::Failed, &theme);
         assert_eq!(ink, theme.danger, "in the danger tone, as the pill of a run that failed");
         assert_ne!(fill, theme.chip, "and not in the grey of a lane at rest");
+    }
+
+    #[test]
+    fn a_lane_does_not_say_under_its_name_the_word_that_its_chip_has_just_said() {
+        let said = |line: &str, chip| under_its_chip(line.to_string(), chip);
+        assert_eq!(said("Failed: lint: 14 errors", lane_chip(Pill::Failed)), "lint: 14 errors");
+        assert_eq!(said("Needs you: Drop the legacy table?", lane_chip(Pill::Needs)), "Drop the legacy table?");
+        // Another word than the chip's, no chip, or nothing after the word: as the card of the Board says it.
+        assert_eq!(said("Failed: lint: 14 errors", lane_chip(Pill::Needs)), "Failed: lint: 14 errors");
+        assert_eq!(said("Refactoring the parser", lane_chip(Pill::Running)), "Refactoring the parser");
+        assert_eq!(said("Updated the docs", lane_chip(Pill::Idle)), "Updated the docs");
+        assert_eq!(said("Failed: ", lane_chip(Pill::Failed)), "Failed: ");
+        assert_eq!(said("Failed", lane_chip(Pill::Failed)), "Failed");
+        assert_eq!(said("Failed to start: no key", lane_chip(Pill::Failed)), "Failed to start: no key", "only the word and its colon");
     }
 
     #[test]
