@@ -9,6 +9,32 @@
 /// notice was cut.
 pub const LIMIT: usize = 12_000;
 
+/// What a person asks an agent about. The three ways in (the bar over a
+/// selection, the menu's row with its keys, the chip of a failed command) all
+/// come to one of these, and [`text_for`] is the one place that makes the words
+/// that go on the agent's line from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Matter<'a> {
+    /// What was selected on a screen.
+    Selection(&'a str),
+    /// A command that failed: what it was, how it ended, where it ran, and what it printed last.
+    Failed { command: &'a str, exit_code: i32, folder: Option<&'a str>, output: Option<&'a str> },
+}
+
+/// The words that go on the agent's line for `matter`; nothing when there is nothing in it that can be read.
+///
+/// What was selected goes as [`for_agent`] makes it and nothing is put before it: the person writes the question, and
+/// a screen's words are all there is of the screen. A failed command goes as `cmdblocks::format_diagnostic_for_agent`
+/// words it. The clipboard has no part in it: whatever is on it stays.
+pub fn text_for(matter: Matter<'_>) -> Option<String> {
+    match matter {
+        Matter::Selection(selected) => for_agent(selected),
+        Matter::Failed { command, exit_code, folder, output } => {
+            Some(crate::cmdblocks::format_diagnostic_for_agent(command, exit_code, folder, output))
+        }
+    }
+}
+
 /// What is put on the agent's line for this selection; nothing when nothing
 /// that can be read was selected.
 ///
@@ -146,5 +172,42 @@ mod tests {
         let text = for_agent(&long).unwrap();
         assert!(text.chars().count() <= LIMIT + 8, "{}", text.chars().count());
         assert!(text.contains('\u{2026}'));
+    }
+
+    #[test]
+    fn the_words_that_go_on_the_line_are_the_selection_as_it_is_and_the_failed_command_as_its_block_says() {
+        let failed = |output| Matter::Failed { command: "cargo test", exit_code: 101, folder: Some("/work/app"), output };
+        let cases: [(Matter, Option<&str>); 8] = [
+            // A word or a line, a block of lines: as `for_agent` makes them, with nothing before them (no "Fix this terminal error:").
+            (Matter::Selection("ENOENT"), Some("ENOENT")),
+            (Matter::Selection("error[E0308]: mismatched types\n"), Some("error[E0308]: mismatched types")),
+            (Matter::Selection("a\nb\n"), Some("```\na\nb\n```\n")),
+            (Matter::Selection("error: boom\n  --> src/main.rs:3:5"), Some("```\nerror: boom\n  --> src/main.rs:3:5\n```\n")),
+            // Nothing that can be read is nothing.
+            (Matter::Selection("  \n\t\n"), None),
+            // A failed command: the words of its block, the folder before the exit code, the output in a fence.
+            (
+                failed(Some("error: boom\n")),
+                Some("Fix this failed terminal command:\n- Command: `cargo test`\n- Folder: `/work/app`\n- Exit code: 101\n\nOutput (last 60 lines / 4 KB):\n```\nerror: boom\n```"),
+            ),
+            (failed(None), Some("Fix this failed terminal command:\n- Command: `cargo test`\n- Folder: `/work/app`\n- Exit code: 101\n")),
+            (
+                Matter::Failed { command: "  ", exit_code: 2, folder: None, output: Some("  \n") },
+                Some("Fix this failed terminal command:\n- Command: `(unknown)`\n- Exit code: 2\n"),
+            ),
+        ];
+        for (matter, want) in cases {
+            assert_eq!(text_for(matter).as_deref(), want, "{matter:?}");
+        }
+    }
+
+    #[test]
+    fn a_selection_is_made_the_same_whatever_door_it_came_through() {
+        // The bar over the selection, the row of the menu and its keys all ask for this, and for nothing else.
+        for selected in ["ENOENT", "one\ntwo\n", "a\n```\nb\n```\nc", &"x".repeat(LIMIT * 2)] {
+            assert_eq!(text_for(Matter::Selection(selected)), for_agent(selected), "{selected:?}");
+        }
+        let wrapper = text_for(Matter::Selection("error[E0308]: mismatched types")).unwrap();
+        assert!(!wrapper.contains("Fix this terminal error"), "{wrapper:?}");
     }
 }

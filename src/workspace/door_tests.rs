@@ -1,0 +1,203 @@
+//! The window-level tests of the door that puts what is on a terminal's screen on an agent's line (`send.rs`), and of the short menu of a
+//! pane that has it as a row (`menus.rs`). A window of GPUI's test platform holds a workspace whose panes are stand-ins (a closed session,
+//! nothing is spawned): a shell beside a thread, a selection made in the shell, and what the thread's field says after each way in.
+
+use super::popover_kit::window;
+use super::send::Taker;
+use super::*;
+use crate::theme::Appearance;
+use crate::wire::PaneInfo;
+use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+use gpui_kit::TestAppContext;
+
+/// The words of the selection that the tests make, and what the door is to put on the line for them.
+const SELECTED: &str = "alpha line\nbeta line";
+
+pub(super) fn pane_info(id: PaneId) -> PaneInfo {
+    PaneInfo {
+        id,
+        pid: id + 100,
+        cols: 80,
+        rows: 24,
+        scrollback: 100,
+        process: "zsh".to_string(),
+        cwd: Some("/tmp/project".to_string()),
+        title: None,
+        exited: None,
+        status: None,
+        name: None,
+        ports: Vec::new(),
+        parent: None,
+        children: Vec::new(),
+        manager: false,
+        tab: None,
+    }
+}
+
+/// A workspace that has no tab, no scanner and no server that is not closed: the stand-in the tests of the window use.
+pub(super) fn quiet_workspace(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
+    let session = Session::connect(false).expect("test session");
+    session.close();
+    let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
+    let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+    let mut ws = Workspace::new(scheme, Config::default(), session, crate::config::State::default(), None, machines, window, cx);
+    ws._scan = None;
+    ws._quiet = None;
+    ws._news = None;
+    ws.files.watch = None;
+    ws.projects.watch = None;
+    ws.browser = super::browser_view::Browser::new(cx);
+    ws.runs = super::schedules::Runs::default();
+    let ids: Vec<PaneId> = ws.panes.keys().copied().collect();
+    for id in ids {
+        ws.session.unregister(id);
+    }
+    ws.tabs.clear();
+    ws.panes.clear();
+    ws
+}
+
+/// A tab of the panes `ids` in a row, named `name`: each is a stand-in pane that the server does not know.
+pub(super) fn tab_of(ws: &mut Workspace, ids: &[PaneId], name: &str, window: &mut Window, cx: &mut Context<Workspace>) {
+    fn row(ids: &[PaneId]) -> Node {
+        match ids {
+            [only] => Node::Leaf(*only),
+            [first, rest @ ..] => Node::Split { axis: Axis::Columns, ratio: 0.5, first: Box::new(Node::Leaf(*first)), second: Box::new(row(rest)) },
+            [] => unreachable!("a tab has a pane"),
+        }
+    }
+    for id in ids {
+        let attached = ws.attach_pane(&pane_info(*id), window, cx);
+        ws.session.unregister(attached);
+    }
+    let id = ws.next_tab;
+    ws.next_tab += 1;
+    ws.tabs.push(Tab { id, root: row(ids), focused: ids[0], name: Some(name.to_string()), kept_with: None, pinned: false, zoomed: None });
+}
+
+/// What a program that began a conversation would have told: the pane shows a thread. What a thread has written is kept under its
+/// session, its pane and its folder (and by the whole test process), so each has its own: the tests do not read each other's words.
+fn a_conversation(pane: PaneId) -> [crate::chat::Event; 2] {
+    [
+        crate::chat::Event::Reset,
+        crate::chat::Event::Hello { who: "Claude".into(), cwd: format!("/w/{pane}"), ready: true, session: Some(format!("door-test-{pane}")) },
+    ]
+}
+
+/// Makes the screen of the pane say two lines and selects them.
+fn select_two_lines(terminal: &Entity<Terminal>, cx: &mut gpui_kit::App) {
+    terminal.update(cx, |terminal, _| {
+        let mut term = terminal.term.lock();
+        Processor::<StdSyncHandler>::new().advance(&mut *term, b"alpha line\r\nbeta line\r\n");
+        let mut selection = Selection::new(SelectionType::Simple, Point::new(Line(0), Column(0)), Side::Left);
+        selection.update(Point::new(Line(1), Column(9)), Side::Right);
+        term.selection = Some(selection);
+    });
+}
+
+/// What is written on the line of the thread in `pane`.
+fn line_of(ws: &Workspace, pane: PaneId, cx: &gpui_kit::App) -> String {
+    ws.panes[&pane].chat.as_ref().map(|chat| chat.read(cx).draft(cx)).unwrap_or_else(|| "(no thread)".to_string())
+}
+
+/// What the foot line of a pane says.
+fn note_of(ws: &Workspace, pane: PaneId) -> Option<String> {
+    ws.panes[&pane].note.as_ref().map(|note| note.text.clone())
+}
+
+/// The panes of `three_tabs`: a shell and the thread beside it, for each of the three tabs.
+struct Three {
+    shells: [PaneId; 3],
+    threads: [PaneId; 3],
+}
+
+/// Three tabs, each a shell beside a thread, with the two lines selected in each shell. `base` keeps the panes of one test from another's.
+fn three_tabs(cx: &mut TestAppContext, base: PaneId) -> (crate::probe::WindowGuard, gpui_kit::AnyWindowHandle, Entity<Workspace>, Three) {
+    let ids = Three { shells: [base + 1, base + 3, base + 5], threads: [base + 2, base + 4, base + 6] };
+    let (guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        for (ix, name) in ["one", "two", "three"].into_iter().enumerate() {
+            tab_of(&mut ws, &[ids.shells[ix], ids.threads[ix]], name, window, cx);
+        }
+        ws
+    });
+    // The threads: the program in each pane tells a conversation, and the window shows it (it makes the field the words go to).
+    cx.update(|cx| {
+        for pane in ids.threads {
+            let terminal = workspace.read(cx).panes[&pane].terminal.clone();
+            terminal.update(cx, |terminal, cx| terminal.hears(&a_conversation(pane), cx));
+        }
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let shells: Vec<Entity<Terminal>> = ids.shells.iter().map(|shell| workspace.read(cx).panes[shell].terminal.clone()).collect();
+        for terminal in &shells {
+            select_two_lines(terminal, cx);
+        }
+    });
+    (guard, handle, workspace, ids)
+}
+
+#[gpui_kit::test]
+fn the_bar_and_the_row_of_the_menu_put_the_same_text_on_the_line_of_the_thread_beside_the_shell(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, ids) = three_tabs(cx, 10);
+    let want = ask::for_agent(SELECTED).expect("something to ask about");
+    assert_eq!(want, "```\nalpha line\nbeta line\n```\n");
+    // The bar over the selection, pressed in the first tab.
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| assert!(ws.ask_agent_in(ids.shells[0], window, cx)));
+    })
+    .unwrap();
+    // The row of the menu, chosen in the second.
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.pane_menu_do(PaneDo::Ask, ids.shells[1], window, cx));
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        let (bar, row) = (line_of(ws, ids.threads[0], cx), line_of(ws, ids.threads[1], cx));
+        assert_eq!(bar, want, "the bar");
+        assert_eq!(row, want, "the row of the menu");
+        // Nothing was put before the text: it is not a request to fix anything, the person says what is wanted.
+        assert!(!bar.contains("Fix this terminal error"));
+        // Both said the one sentence, in the pane of the thread.
+        assert_eq!(note_of(ws, ids.threads[0]).as_deref(), Some(Send::Ask(String::new()).said()));
+        assert_eq!(note_of(ws, ids.threads[1]), note_of(ws, ids.threads[0]));
+    });
+}
+
+#[gpui_kit::test]
+fn asking_an_agent_leaves_the_clipboard_as_it_was(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, ids) = three_tabs(cx, 20);
+    let failed = ask::text_for(ask::Matter::Failed { command: "cargo test", exit_code: 101, folder: Some("/tmp/project"), output: Some("error: boom\n") })
+        .expect("the words of a failed command");
+    // Something the person copied a moment ago.
+    cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("what I copied".to_string())));
+    let kept = |cx: &mut TestAppContext| cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    // The three doors: the bar over the selection, the row of the menu, and the chip of a failed command.
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| {
+            assert!(ws.ask_agent_in(ids.shells[0], window, cx));
+            ws.pane_menu_do(PaneDo::Ask, ids.shells[1], window, cx);
+            assert!(ws.ask_agent_with(ids.shells[2], failed.clone(), window, cx));
+        });
+    })
+    .unwrap();
+    assert_eq!(kept(cx).as_deref(), Some("what I copied"), "asking puts nothing on the clipboard");
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        assert!(line_of(ws, ids.threads[0], cx).contains("alpha line"));
+        let chip = line_of(ws, ids.threads[2], cx);
+        assert!(chip.starts_with("Fix this failed terminal command:"), "{chip}");
+        assert!(chip.contains("- Exit code: 101"));
+    });
+    // Nobody to take the words: the foot line of the pane that asked says so, and the clipboard is still what it was.
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| assert!(!ws.hand_to(Taker::Nobody, ids.shells[0], failed.clone(), window, cx)));
+    })
+    .unwrap();
+    cx.update(|cx| assert_eq!(note_of(workspace.read(cx), ids.shells[0]).as_deref(), Some(ask::NO_AGENT)));
+    assert_eq!(kept(cx).as_deref(), Some("what I copied"));
+}

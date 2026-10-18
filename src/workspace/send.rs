@@ -1,5 +1,42 @@
 use super::*;
 
+/// Who takes the words of an ask made in a pane. It is decided from plain facts (`taker`), and the door and the row of the pane's menu
+/// read the same answer: the row says "Ask Agent" or "Ask Agent…" by it, and is greyed when nobody can take the words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Taker {
+    /// This agent: the nearest one in the pane's own tab, else the one the keyboard is in or the only one there is.
+    Pane(PaneId),
+    /// Several agents and none in the tab: one is picked from a list.
+    Pick,
+    /// No agent at all, and a thread can be started: it is, and the words go on its line.
+    NewThread,
+    /// Nobody can take them.
+    Nobody,
+}
+
+/// Who takes the words: `near` is the agent nearest the pane in its own tab, `who` and `first` are what `Workspace::who` says of all
+/// the agents (and the first of them), and `can_start` says whether a thread can be started where there is none.
+pub(super) fn taker(near: Option<PaneId>, who: &Who, first: Option<PaneId>, can_start: impl FnOnce() -> bool) -> Taker {
+    if let Some(pane) = near {
+        return Taker::Pane(pane);
+    }
+    match (who, first) {
+        (Who::Here(_) | Who::One(_), Some(pane)) => Taker::Pane(pane),
+        (Who::Many, _) => Taker::Pick,
+        _ if can_start() => Taker::NewThread,
+        _ => Taker::Nobody,
+    }
+}
+
+/// How long the words of an ask wait for the thread that was started for them to be up.
+const THREAD_UP_WITHIN: Duration = Duration::from_secs(90);
+
+/// A step of that wait.
+enum Waited {
+    On,
+    Done,
+}
+
 impl Workspace {
     // ---- asking an agent, and the menu of a pane ---------------------------
 
@@ -275,53 +312,125 @@ impl Workspace {
         }
     }
 
-    /// Puts what is selected in the pane in front on the line of an agent, for
-    /// the person to ask about it: the question is typed after it, and sent
-    /// from there. The agent is brought in front. Nothing is sent.
+    /// Asks an agent about what is selected in the pane in front: the keys and the palette's command come here. The door is `ask_agent_in`.
     pub fn ask_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(text) = self.selection_text(cx).and_then(|selected| ask::for_agent(&selected)) else {
-            self.say_here(ask::NOTHING_SELECTED.to_string(), true, cx);
-            return;
-        };
-        self.send_to_agent(Send::Ask(text), window, cx);
+        let Some(from) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        self.ask_agent_in(from, window, cx);
     }
 
-    /// Sends a packaged error block or prompt to the active agent or chat pane, or opens a new chat when none is open.
-    pub(super) fn fix_in_chat(&mut self, from_pane: PaneId, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
-        let (who, _) = self.who(cx);
-        if who != Who::Nobody {
-            self.send_to_agent(Send::Ask(prompt), window, cx);
-            return;
-        }
-        let chat_pane = self
-            .tabs
-            .get(self.active)
-            .and_then(|tab| tab.root.leaves().into_iter().find(|id| self.panes.get(id).is_some_and(|p| p.chat.is_some())))
-            .or_else(|| self.panes.iter().find_map(|(&id, p)| p.chat.is_some().then_some(id)));
-        if let Some(target) = chat_pane {
-            self.deliver(target, Send::Ask(prompt), window, cx);
-            return;
-        }
-        Self::copy_prompt_to_clipboard(&prompt, cx);
-        if std::env::var_os("CURSIO_SCRIPT").is_none() {
-            let merged = crate::catalogue::merged(&self.config);
-            let dirs = agents::search_dirs();
-            let state_of = |entry: &crate::catalogue::Entry| crate::catalogue::standing(entry, &dirs, &self.found);
-            if crate::catalogue::default_of(&merged.entries, &self.config, &state_of).is_some() {
+    /// Asks an agent about what is selected in `from`, the first of the three ways in to `ask_agent_with`: the bar over the selection, the
+    /// row of the pane's menu and the keys all come here, and what goes on the line is what `ask::text_for` makes of the selection.
+    pub(super) fn ask_agent_in(&mut self, from: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let selected = self.panes.get(&from).and_then(|pane| pane.terminal.read(cx).selection_text());
+        let Some(text) = selected.and_then(|selected| ask::text_for(ask::Matter::Selection(&selected))) else {
+            self.say_for(from, ask::NOTHING_SELECTED.to_string(), true, TROUBLED, cx);
+            return false;
+        };
+        self.ask_agent_with(from, text, window, cx)
+    }
+
+    /// The one door: puts `text` (made by `ask::text_for`) on the line of the agent that takes it, for the person to add words and press
+    /// Enter. Nothing is sent and the clipboard is not touched. Who takes it is `taker_for`; whether it went (or a list to pick from was
+    /// opened) comes back.
+    pub(super) fn ask_agent_with(&mut self, from: PaneId, text: String, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let taker = self.taker_for(from, cx);
+        self.hand_to(taker, from, text, window, cx)
+    }
+
+    /// What the door does once it is known who takes the words: they go on that agent's line; or a list of the agents is opened to pick
+    /// one; or, with no agent at all, a thread is started with the default agent and the words go on its line when it is up; or the foot
+    /// line of `from` says there is nobody to ask.
+    pub(super) fn hand_to(&mut self, taker: Taker, from: PaneId, text: String, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match taker {
+            Taker::Pane(pane) => {
+                self.deliver(pane, Send::Ask(text), window, cx);
+                true
+            }
+            Taker::Pick => {
+                let (_, choices) = self.who(cx);
+                self.open_pick(Send::Ask(text), choices, window, cx);
+                true
+            }
+            Taker::NewThread => {
+                let before = self.tabs.len();
                 self.new_chat(window, cx);
-                if let Some(tab) = self.tabs.get(self.active) {
-                    if let Some(chat) = self.panes.get(&tab.focused).and_then(|p| p.chat.clone()) {
-                        chat.update(cx, |chat, cx| chat.add_text(&prompt, window, cx));
+                let started = (self.tabs.len() > before).then(|| self.tabs.get(self.active).map(|tab| tab.focused)).flatten();
+                match started {
+                    Some(pane) => {
+                        self.put_on_line_when_up(pane, text, window, cx);
+                        true
                     }
-                    self.say_for(tab.focused, "Error copied to clipboard for the new thread".to_string(), false, SETTLED, cx);
+                    None => false,
                 }
-                return;
+            }
+            Taker::Nobody => {
+                self.say_for(from, ask::NO_AGENT.to_string(), true, TROUBLED, cx);
+                false
             }
         }
-        self.say_for(from_pane, "Error packaged for a thread and copied to clipboard".to_string(), false, SETTLED, cx);
     }
 
-    /// Copies a packaged prompt to the system clipboard before announcing that it was copied.
+    /// Who takes the words of an ask made in `from` (see `taker`): what the row of the pane's menu reads to say "Ask Agent" or
+    /// "Ask Agent…", and whether it can be taken, and what the door does.
+    pub(super) fn taker_for(&self, from: PaneId, cx: &gpui_kit::App) -> Taker {
+        let (who, choices) = self.who(cx);
+        taker(self.agent_near(from, cx), &who, choices.first().map(|first| first.pane), || self.can_start_thread())
+    }
+
+    /// The agent nearest to `from` in the tab it is in: an agent, or a pane that shows a conversation, the one on the right when two
+    /// are as near.
+    fn agent_near(&self, from: PaneId, cx: &gpui_kit::App) -> Option<PaneId> {
+        let leaves = self.tabs.iter().find(|tab| tab.root.contains(from))?.root.leaves();
+        let mut candidates: Vec<PaneId> = self.agents(cx).into_iter().map(|agent| agent.key.1).collect();
+        for (&id, pane) in &self.panes {
+            if pane.chat.is_some() && !candidates.contains(&id) {
+                candidates.push(id);
+            }
+        }
+        super::panes::nearest_agent_pane_in_tab(from, &leaves, &candidates)
+    }
+
+    /// Whether a thread can be started with the default agent (the one `new_chat` would start).
+    fn can_start_thread(&self) -> bool {
+        let merged = crate::catalogue::merged(&self.config);
+        let dirs = agents::search_dirs();
+        let state_of = |entry: &crate::catalogue::Entry| crate::catalogue::standing(entry, &dirs, &self.found);
+        crate::catalogue::default_of(&merged.entries, &self.config, &state_of).is_some()
+    }
+
+    /// Puts `text` on the line of the thread in `pane`, which was only just started: the pane has no field until the program in it begins to
+    /// tell a conversation, so the words wait for it (a minute and a half at the most, then the foot line says the thread did not start).
+    fn put_on_line_when_up(&mut self, pane: PaneId, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let text = if text.ends_with('\n') { text } else { format!("{text} ") };
+        cx.spawn_in(window, async move |this, cx| {
+            let began = Instant::now();
+            loop {
+                let waited = began.elapsed();
+                let step = this.update_in(cx, |this, window, cx| {
+                    let Some(found) = this.panes.get(&pane) else { return Waited::Done };
+                    let over = found.terminal.read(cx).chat().is_some_and(|log| log.over);
+                    if let Some(chat) = found.chat.clone().filter(|_| !over) {
+                        chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
+                        this.say_for(pane, Send::Ask(String::new()).said().to_string(), false, SETTLED, cx);
+                        return Waited::Done;
+                    }
+                    if over || waited >= THREAD_UP_WITHIN {
+                        this.say_for(pane, "The thread did not start: select the text and ask again".to_string(), true, TROUBLED, cx);
+                        return Waited::Done;
+                    }
+                    Waited::On
+                });
+                match step {
+                    Ok(Waited::On) => cx.background_executor().timer(Duration::from_millis(200)).await,
+                    Ok(Waited::Done) | Err(_) => return,
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Copies a packaged prompt to the system clipboard before announcing that it was copied. (Not what asking an agent does: that never
+    /// touches the clipboard.)
     pub(super) fn copy_prompt_to_clipboard(prompt: &str, cx: &mut gpui_kit::App) {
         cx.write_to_clipboard(ClipboardItem::new_string(prompt.to_string()));
     }
@@ -415,21 +524,34 @@ impl Workspace {
     }
 }
 
-#[cfg(all(test, feature = "offscreen"))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::TestAppContext;
 
-    #[gpui_kit::test]
-    fn fix_in_chat_clipboard_fallback_writes_prompt_to_clipboard(cx: &mut TestAppContext) {
-        let prompt = "```text\nerror[E0425]: cannot find value `x`\n```";
-        cx.update(|cx| {
-            Workspace::copy_prompt_to_clipboard(prompt, cx);
-            assert_eq!(
-                cx.read_from_clipboard().and_then(|item| item.text()),
-                Some(prompt.to_string())
-            );
-        });
+    #[test]
+    fn the_nearest_agent_of_the_tab_takes_the_words_then_the_one_the_keyboard_is_in_or_the_only_one_then_a_list_then_a_new_thread() {
+        let name = |text: &str| text.to_string();
+        let no_thread = || false;
+        let thread = || true;
+        // An agent in the pane's own tab wins over everything else, however many agents there are in the window.
+        assert_eq!(taker(Some(7), &Who::Many, Some(3), no_thread), Taker::Pane(7));
+        assert_eq!(taker(Some(7), &Who::Nobody, None, thread), Taker::Pane(7));
+        // None in the tab: the agent the keyboard is in, or the only one there is, wherever it is.
+        assert_eq!(taker(None, &Who::Here(name("Claude")), Some(3), no_thread), Taker::Pane(3));
+        assert_eq!(taker(None, &Who::One(name("Codex")), Some(4), no_thread), Taker::Pane(4));
+        // Several, none of them in the tab: one is picked from a list.
+        assert_eq!(taker(None, &Who::Many, Some(3), thread), Taker::Pick);
+        // None at all: a thread is started when one can be, and nobody takes it when not.
+        assert_eq!(taker(None, &Who::Nobody, None, thread), Taker::NewThread);
+        assert_eq!(taker(None, &Who::Nobody, None, no_thread), Taker::Nobody);
+        // Whether a thread can be started is asked only where it matters.
+        let asked = std::cell::Cell::new(0);
+        let counted = || {
+            asked.set(asked.get() + 1);
+            true
+        };
+        assert_eq!(taker(Some(1), &Who::Nobody, None, counted), Taker::Pane(1));
+        assert_eq!(taker(None, &Who::Many, Some(2), counted), Taker::Pick);
+        assert_eq!(asked.get(), 0, "an agent that is there is not a reason to look for the default one");
     }
 }
-
