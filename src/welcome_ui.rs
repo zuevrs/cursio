@@ -242,8 +242,6 @@ fn theme_name(choice: ThemeChoice) -> String {
     }
 }
 
-/// A card's picture of a colour scheme: a terminal in its colours, with a strip of tabs, a prompt, two lines of text and four of
-/// the colours that programs draw in. Every fill is a whole colour, the tones the real parts have.
 /// A window that is half of one look and half of another: the choice that follows the system.
 fn halves_picture(left: &Theme, right: &Theme) -> Div {
     let (width, height) = presets::PICTURE;
@@ -266,6 +264,8 @@ fn halves_picture(left: &Theme, right: &Theme) -> Div {
         )
 }
 
+/// A card's picture of a colour scheme: a terminal in its colours, with a strip of tabs, a prompt, two lines of text and four of
+/// the colours that programs draw in. Every fill is a whole colour, the tones the real parts have.
 fn scheme_picture(look: &Theme) -> Div {
     let (width, height) = presets::PICTURE;
     let (bg, text) = (to_hsla(look.term.bg), to_hsla(look.term.fg));
