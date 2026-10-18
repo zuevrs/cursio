@@ -128,6 +128,16 @@ fn hints(kind: store::Kind) -> [&'static str; 3] {
     }
 }
 
+/// What an empty list of the Library says: that it is empty, what to do about it (the form that adds one is a block of the same page,
+/// below the lists, and the import is the block under that), and the picture of its kind.
+fn library_empty_words(kind: store::Kind) -> (&'static str, &'static str, &'static str) {
+    match kind {
+        store::Kind::Prompt => ("No prompts yet", "Add one below, then insert it with Insert Prompt", assets::PROMPT),
+        store::Kind::Skill => ("No skills yet", "Add one below, or take in what your agents have", assets::FILE_TEXT),
+        store::Kind::Server => ("No servers yet", "Add one below, or take in what your agents have", assets::SERVER),
+    }
+}
+
 fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Entity<Field> {
     cx.new(|cx| Field::new(hint, theme, 13.0, window, cx))
 }
@@ -587,8 +597,18 @@ impl SettingsView {
             .collect()
     }
 
-    fn library_empty(&self, words: &'static str) -> Div {
-        div().flex_none().px(px(controls::MD)).text_size(px(12.5)).text_color(self.theme.text_faint).child(words)
+    /// A list of the Library: its rows in a card, or, when it has none, the card with what the empty list is for and where the
+    /// form that fills it is (`library_empty_words`; the form is a block of this page, so there is no button of its own here).
+    fn library_list(&self, kind: store::Kind, rows: Vec<Div>) -> Div {
+        if !rows.is_empty() {
+            return self.list_card(rows);
+        }
+        let (title, hint, icon) = library_empty_words(kind);
+        let block = controls::state_block(controls::Phase::Empty, controls::Room::Panel, title, &self.theme)
+            .icon(icon)
+            .hint(hint)
+            .named(format!("state-library-{}", kind.word()));
+        self.list_card(vec![div().child(block)])
     }
 
     fn library_prompts(&self, cx: &mut Context<Self>) -> Div {
@@ -613,7 +633,7 @@ impl SettingsView {
             .child(self.lead(
                 "Text you use again",
             ))
-            .child(if rows.is_empty() { self.library_empty("No prompts yet.").into_any_element() } else { self.list_card(rows).into_any_element() })
+            .child(self.library_list(store::Kind::Prompt, rows))
     }
 
     fn library_skills_block(&self, cx: &mut Context<Self>) -> Div {
@@ -647,7 +667,7 @@ impl SettingsView {
                     .text_color(self.theme.text_dim)
                     .child(SharedString::from(format!("Not for {}", not_for.join(" or ")))),
             )
-            .child(if rows.is_empty() { self.library_empty("No skills yet.").into_any_element() } else { self.list_card(rows).into_any_element() })
+            .child(self.library_list(store::Kind::Skill, rows))
     }
 
     fn library_servers_block(&self, cx: &mut Context<Self>) -> Div {
@@ -678,7 +698,7 @@ impl SettingsView {
                         .child(SharedString::from(format!("Not found on this Mac: {}", absent.join(", ")))),
                 )
             })
-            .child(if rows.is_empty() { self.library_empty("No servers yet.").into_any_element() } else { self.list_card(rows).into_any_element() })
+            .child(self.library_list(store::Kind::Server, rows))
     }
 
     /// The card that says what a change would do, or what was done.
@@ -797,6 +817,23 @@ mod tests {
 
     fn words(args: Result<Vec<String>, String>) -> Vec<String> {
         args.unwrap_or_else(|why| vec![format!("refused: {why}")])
+    }
+
+    #[test]
+    fn an_empty_list_of_the_library_says_what_to_do_and_where_the_form_that_does_it_is() {
+        let kinds = [store::Kind::Prompt, store::Kind::Skill, store::Kind::Server];
+        let words: Vec<_> = kinds.iter().map(|kind| library_empty_words(*kind)).collect();
+        assert_eq!(
+            words.iter().map(|(title, hint, _)| (*title, *hint)).collect::<Vec<_>>(),
+            [
+                ("No prompts yet", "Add one below, then insert it with Insert Prompt"),
+                ("No skills yet", "Add one below, or take in what your agents have"),
+                ("No servers yet", "Add one below, or take in what your agents have"),
+            ]
+        );
+        // Each kind has a picture of its own, and none of the lines ends in a full stop (they are lines, not sentences of a text).
+        assert!(words[0].2 != words[1].2 && words[1].2 != words[2].2 && words[0].2 != words[2].2);
+        assert!(words.iter().all(|(title, hint, _)| !title.ends_with('.') && !hint.ends_with('.')));
     }
 
     #[test]

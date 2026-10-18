@@ -1392,6 +1392,17 @@ impl RenderOnce for StateBlock {
             (Some(only), None) | (None, Some(only)) => Some(column().child(only)),
             (None, None) => None,
         };
+        // The lines of a block that has a name have names of their own (`NAME-title`, `NAME-why`, `NAME-hint`), so that a scripted run
+        // can tell that a line is in view, where it is, and that it is not a tooltip.
+        let part = |suffix: &'static str, line: Div| -> Div {
+            match &self.name {
+                Some(name) => {
+                    let known = format!("{name}-{suffix}");
+                    crate::probe::named(line, move || known)
+                }
+                None => line,
+            }
+        };
         let words = div()
             .flex()
             .flex_col()
@@ -1399,9 +1410,9 @@ impl RenderOnce for StateBlock {
             .gap(px(XS))
             .when(page, |words| words.items_center().max_w(px(340.0)))
             .when(!page, |words| words.flex_1())
-            .child(div().text_size(px(title_size)).line_height(px(16.0)).text_color(theme.text_dim).child(self.title))
-            .children(why)
-            .children(hint.map(line))
+            .child(part("title", div().text_size(px(title_size)).line_height(px(16.0)).text_color(theme.text_dim).child(self.title)))
+            .children(why.map(|why| part("why", why)))
+            .children(hint.map(|hint| part("hint", line(hint))))
             .children(buttons);
         let block = if page {
             div()
