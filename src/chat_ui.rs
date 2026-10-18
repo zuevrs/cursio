@@ -315,6 +315,30 @@ fn added(draft: &str, text: &str) -> String {
     format!("{}{text}", "\n".repeat(breaks))
 }
 
+static SESSION_DRAFT_CLAIMS: std::sync::Mutex<Vec<(String, u32, WeakEntity<Terminal>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Claims `key` for `pane_id` unless another live Thread already holds that session key and this pane is a fresh (unresumed)
+/// Thread whose stand-in returned a duplicate session id.
+fn claim_session_draft_key(key: &str, pane_id: u32, is_resumed: bool, terminal: &Entity<Terminal>, cx: &App) -> bool {
+    let mut claims = SESSION_DRAFT_CLAIMS.lock().unwrap_or_else(|e| e.into_inner());
+    claims.retain(|(_, _, weak)| {
+        weak.upgrade().is_some_and(|other| {
+            let t = other.read(cx);
+            !t.lost && t.exited.is_none() && t.chat().is_some_and(|log| !log.over)
+        })
+    });
+    if !is_resumed && claims.iter().any(|(k, owner_id, _)| k == key && *owner_id != pane_id) {
+        return false;
+    }
+    if is_resumed {
+        claims.retain(|(k, owner_id, _)| k != key || *owner_id == pane_id);
+    }
+    if !claims.iter().any(|(k, owner_id, _)| k == key && *owner_id == pane_id) {
+        claims.push((key.to_string(), pane_id, terminal.downgrade()));
+    }
+    true
+}
+
 /// A picture that was copied: its bytes, and the extension of a file that holds it.
 #[derive(Debug, PartialEq)]
 struct Picture {
@@ -1250,17 +1274,17 @@ impl ChatView {
         let term = self.terminal.read(cx);
         let mut keys = Vec::new();
         if let Some(session) = term.session().filter(|s| !s.is_empty()) {
-            keys.push(format!("chat-session:{machine}:{session}"));
+            let session_key = format!("chat-session:{machine}:{session}");
+            let is_resumed = term.resumed_from().is_some()
+                || term.revive.is_some()
+                || term.chat().is_some_and(|log| log.resumed.is_some());
+            if claim_session_draft_key(&session_key, term.pane_id(), is_resumed, &self.terminal, cx) {
+                keys.push(session_key);
+            }
         }
         keys.push(format!("chat-pane:{machine}:{}", term.pane_id()));
         if let Some(old) = term.revive {
             keys.push(format!("chat-pane:{machine}:{old}"));
-        }
-        if let Some(log) = term.chat()
-            && !log.who.is_empty()
-            && !log.cwd.is_empty()
-        {
-            keys.push(format!("chat-cwd:{machine}:{}:{}", log.who, log.cwd));
         }
         keys
     }

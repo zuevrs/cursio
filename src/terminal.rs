@@ -1289,7 +1289,7 @@ impl Terminal {
             history_at_once: self.history_at_once,
             shell_integration: self.shell_integration,
             tsp: self.tsp,
-            revive: self.revive.take(),
+            revive: self.revive,
             parent_pane: None,
         });
         self.link = Link::Live;
