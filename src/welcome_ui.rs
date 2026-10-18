@@ -632,6 +632,7 @@ impl WelcomeView {
     pub fn describe(&self) -> String {
         let mut out = String::from("welcome: open\n");
         out.push_str(&format!("  step: {} of {} ({})\n", self.number(self.step), self.steps().len(), self.step.title(!self.looks.is_empty())));
+        out.push_str(&format!("  footer: {CHANGE_IN_SETTINGS}\n"));
         // What the fades at the edges of the body say, as the last frame drew them.
         match self.edges_seen.get() {
             Some((true, true)) => out.push_str("  scroll: more above and below\n"),

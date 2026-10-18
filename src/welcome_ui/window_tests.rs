@@ -399,6 +399,17 @@ fn step_two_has_how_agents_start_first_in_sight_and_following_the_system_is_a_ca
 }
 
 #[gpui_kit::test]
+fn every_step_ends_with_where_the_choices_are_had_again(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts());
+    for step in [Step::Agents, Step::Look, Step::FirstTab, Step::Hints] {
+        go(cx, handle, &view, step);
+        let said = describe(cx, &view);
+        assert!(said.contains("  footer: You can change all this in Settings\n"), "{step:?}\n{said}");
+        assert!(!said.contains("Later: palette"), "{step:?}\n{said}");
+    }
+}
+
+#[gpui_kit::test]
 fn a_body_that_goes_on_says_so_with_a_fade_at_the_edge_where_it_goes_on(cx: &mut TestAppContext) {
     // Every agent of the list: the first step is longer than the card.
     let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts_of_all());

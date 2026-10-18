@@ -47,13 +47,16 @@ impl Workspace {
         let pane = self.panes.get(&id)?;
         if !crate::firstrun::screen_is_bare(&pane.terminal.read(cx).screen_text()) {
             bare.used.set(true);
+            // What a script knows of its controls is not to be believed once they are not drawn.
+            crate::probe::forget_exact("bare-tab-install");
+            crate::probe::forget_exact("state-first-tab");
             return None;
         }
         let theme = self.theme;
         let block = controls::state_block(controls::Phase::Empty, controls::Room::Page, crate::firstrun::NONE_FOUND_START, &theme)
             .icon(assets::BOT)
             .action(
-                "first-tab-install",
+                "bare-tab-install",
                 crate::firstrun::SHOW_HOW_TO_INSTALL,
                 cx.listener(|this, _: &gpui_kit::ClickEvent, _, cx| {
                     if let Some(bare) = this.bare_tab.as_mut() {
