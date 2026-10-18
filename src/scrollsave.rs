@@ -330,6 +330,106 @@ pub fn cap_draft_str(text: &str, most: usize) -> &str {
     &text[..at]
 }
 
+/// The header prefix that marks a structured `ChatDraft` file inside `drafts/`.
+const CHAT_DRAFT_HEADER: &[u8] = b"\0CURSIO_DRAFT_V1\n";
+
+/// A saved edit for one user message in a Thread (`ix` in `ChatLog.items`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SavedEdit {
+    pub ix: usize,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+/// The unsent state of a Thread's composer and in-place message edits.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ChatDraft {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<SavedEdit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_edit: Option<usize>,
+}
+
+impl ChatDraft {
+    pub fn is_empty(&self) -> bool {
+        self.text.trim().is_empty() && self.files.is_empty() && self.edits.is_empty() && self.open_edit.is_none()
+    }
+}
+
+/// Writes a structured `ChatDraft` for each key in `keys`, or removes the files when `draft` is empty.
+pub fn write_chat_draft_in(state: &Path, keys: &[String], draft: &ChatDraft) -> std::io::Result<()> {
+    if draft.is_empty() {
+        clear_draft_in(state, keys);
+        return Ok(());
+    }
+    if draft.files.is_empty() && draft.edits.is_empty() && draft.open_edit.is_none() {
+        return write_draft_in(state, keys, &draft.text);
+    }
+    let mut capped = draft.clone();
+    capped.text = cap_draft_str(&capped.text, DRAFT_MAX_BYTES).to_string();
+    let json = serde_json::to_vec(&capped).map_err(std::io::Error::other)?;
+    let mut bytes = Vec::with_capacity(CHAT_DRAFT_HEADER.len() + json.len());
+    bytes.extend_from_slice(CHAT_DRAFT_HEADER);
+    bytes.extend_from_slice(&json);
+    let mut last_kept = None;
+    for key in keys {
+        if key.is_empty() {
+            continue;
+        }
+        let target = draft_path(state, key);
+        write_atomic_file(&target, &bytes, 0o600)?;
+        last_kept = Some(target);
+    }
+    prune_drafts(state, last_kept.as_deref());
+    Ok(())
+}
+
+/// Reads the first available `ChatDraft` for `keys`.
+pub fn read_chat_draft_in(state: &Path, keys: &[String]) -> Option<ChatDraft> {
+    for key in keys {
+        if key.is_empty() {
+            continue;
+        }
+        let target = draft_path(state, key);
+        let Ok(meta) = fs::metadata(&target) else {
+            continue;
+        };
+        if meta.len() == 0 || meta.len() > DRAFT_MAX_BYTES as u64 * 4 {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&target) else {
+            continue;
+        };
+        if bytes.starts_with(CHAT_DRAFT_HEADER) {
+            if let Ok(mut draft) = serde_json::from_slice::<ChatDraft>(&bytes[CHAT_DRAFT_HEADER.len()..]) {
+                draft.text = cap_draft_str(&draft.text, DRAFT_MAX_BYTES).to_string();
+                if !draft.is_empty() {
+                    return Some(draft);
+                }
+            } else {
+                let _ = fs::remove_file(&target);
+            }
+            continue;
+        }
+        let Ok(text) = String::from_utf8(bytes) else {
+            let _ = fs::remove_file(&target);
+            continue;
+        };
+        if !text.trim().is_empty() {
+            return Some(ChatDraft {
+                text: cap_draft_str(&text, DRAFT_MAX_BYTES).to_string(),
+                ..Default::default()
+            });
+        }
+    }
+    None
+}
+
 /// Writes a composer draft for each key in `keys`, or removes the files when `text` is empty or whitespace.
 /// Bounded to `DRAFT_MAX_BYTES` and mode `0600`.
 pub fn write_draft_in(state: &Path, keys: &[String], text: &str) -> std::io::Result<()> {
@@ -353,29 +453,8 @@ pub fn write_draft_in(state: &Path, keys: &[String], text: &str) -> std::io::Res
 
 /// Reads the first available composer draft for `keys`, capped to `DRAFT_MAX_BYTES`.
 pub fn read_draft_in(state: &Path, keys: &[String]) -> Option<String> {
-    for key in keys {
-        if key.is_empty() {
-            continue;
-        }
-        let target = draft_path(state, key);
-        let Ok(meta) = fs::metadata(&target) else {
-            continue;
-        };
-        if meta.len() == 0 || meta.len() > DRAFT_MAX_BYTES as u64 * 2 {
-            continue;
-        }
-        let Ok(bytes) = fs::read(&target) else {
-            continue;
-        };
-        let Ok(text) = String::from_utf8(bytes) else {
-            let _ = fs::remove_file(&target);
-            continue;
-        };
-        if !text.trim().is_empty() {
-            return Some(cap_draft_str(&text, DRAFT_MAX_BYTES).to_string());
-        }
-    }
-    None
+    let draft = read_chat_draft_in(state, keys)?;
+    (!draft.text.trim().is_empty()).then(|| cap_draft_str(&draft.text, DRAFT_MAX_BYTES).to_string())
 }
 
 /// Removes the composer draft files for `keys`.
