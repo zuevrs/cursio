@@ -427,8 +427,8 @@ fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_a
         assert!(open.has(name), "{name} is not in the form; what is: {:?}", open.0.keys().collect::<Vec<_>>());
     }
     assert!(!open.has("schedule-form-command"), "a new schedule starts an agent, so no command is asked for");
-    assert!(open.at("schedule-form").y >= open.at("schedule-new").bottom(), "the form is under the button");
-    assert!(open.at("schedule-form").bottom() <= open.at("schedule-more-1").y, "and over the list");
+    assert!(!open.has("schedule-new"), "the form has a title of its own: the button that opened it is not drawn beside it");
+    assert!(open.at("schedule-form").bottom() <= open.at("schedule-more-1").y, "and the form is over the list");
 
     // A time that is a time lists when it comes, on the clock of this computer.
     for (field, text) in [("name", "tidy"), ("when", "daily 09:00"), ("agent", "claude"), ("prompt", "Review it.")] {
@@ -553,7 +553,7 @@ fn the_empty_schedules_page_keeps_its_words_and_offers_four_templates_that_open_
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let page = drawn(cx, handle);
-    assert!(page.has("schedules-open-config") && page.has("schedule-new"), "what the page said before is still there");
+    assert!(page.has("schedules-open-config") && page.has("schedule-new") && page.has("schedules-empty"), "what the page said before is still there");
     assert!(!page.has("schedule-glance-active") && !page.has("schedule-switch-1"), "no strip and no row without a schedule");
     let (triage, tests) = (page.at("schedule-tpl-triage"), page.at("schedule-tpl-tests"));
     let (health, changelog) = (page.at("schedule-tpl-health"), page.at("schedule-tpl-changelog"));
@@ -576,11 +576,13 @@ fn the_empty_schedules_page_keeps_its_words_and_offers_four_templates_that_open_
     );
     let open = drawn(cx, handle);
     assert!(open.has("schedule-form-command") && !open.has("schedule-tpl-triage") && open.has("schedules-open-config"));
+    assert!(!open.has("schedules-empty"), "No automations yet is not left under the form that makes the first one");
 
     // Cancel brings the cards back, and an agent's card fills in the agent and what it is asked.
     click(cx, handle, "schedule-form-cancel");
     let again = drawn(cx, handle);
     assert!(again.has("schedule-tpl-triage") && !again.has("schedule-form"), "the form is put away, and the cards are back");
+    assert!(again.has("schedules-empty") && again.has("schedule-new"), "and what the page says of itself, and its button");
     click(cx, handle, "schedule-tpl-triage");
     let told = said(cx, &view);
     let asked = "Summarize open PRs and failing checks";
@@ -612,8 +614,11 @@ fn the_form_has_pills_for_the_time_and_for_what_starts_and_a_click_on_one_fills_
     for id in ["30m", "hourly", "daily", "weekdays", "change"] {
         assert!(open.has(&format!("schedule-form-time-{id}")), "{id}");
     }
-    for id in ["claude", "codex", "omp", "cargo-test", "git-status"] {
-        assert!(open.has(&format!("schedule-form-aim-{id}")), "{id}");
+    for id in ["claude", "codex", "omp"] {
+        assert!(open.has(&format!("schedule-form-aim-{id}")), "{id}: an agent's field is offered agents");
+    }
+    for id in ["cargo-test", "git-status"] {
+        assert!(!open.has(&format!("schedule-form-aim-{id}")), "{id}: and not the commands, which would be taken for agents");
     }
     let (when, check, time) = (open.at("schedule-form-when"), open.at("schedule-form-when-check"), open.at("schedule-form-time-30m"));
     assert!(time.y >= when.bottom() && time.bottom() <= check.y, "the times are under the field for the time and over the lines about it");
@@ -631,13 +636,23 @@ fn the_form_has_pills_for_the_time_and_for_what_starts_and_a_click_on_one_fills_
     let told = said(cx, &view);
     assert!(told.contains("when is an event: When files that match src/** change"), "{told}");
 
-    // One click chooses what starts, whichever the form asked for.
+    // The kind is chosen first, and the pills are the ones of that kind: commands under a command's field, and no agent among them.
     drawn(cx, handle);
+    click(cx, handle, "schedule-form-starts-command");
+    let command = drawn(cx, handle);
+    assert!(command.has("schedule-form-command") && !command.has("schedule-form-agent"), "a command is what it starts now");
+    for id in ["cargo-test", "git-status"] {
+        assert!(command.has(&format!("schedule-form-aim-{id}")), "{id}: a command's field is offered commands");
+    }
+    for id in ["claude", "codex", "omp"] {
+        assert!(!command.has(&format!("schedule-form-aim-{id}")), "{id}: and no agent");
+    }
     click(cx, handle, "schedule-form-aim-cargo-test");
     let told = said(cx, &view);
     assert!(told.contains("starts command") && told.contains("command \"cargo test\""), "{told}");
-    let command = drawn(cx, handle);
-    assert!(command.has("schedule-form-command") && !command.has("schedule-form-agent"), "a command is what it starts now");
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-starts-agent");
+    drawn(cx, handle);
     click(cx, handle, "schedule-form-aim-codex");
     let told = said(cx, &view);
     assert!(told.contains("starts agent") && told.contains("agent \"codex\"") && told.contains("command \"cargo test\""), "{told}");
@@ -657,6 +672,68 @@ fn the_form_has_pills_for_the_time_and_for_what_starts_and_a_click_on_one_fills_
             ..Default::default()
         })]
     );
+}
+
+/// The fields had a hint for a label, which went as soon as something was typed, and the button that opened the form stood over a
+/// heading of the same words. A label over each field stays, and the form has one title.
+#[gpui_kit::test]
+fn the_form_has_one_title_and_a_label_over_each_field_that_stays_when_the_field_is_filled(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
+    drawn(cx, handle);
+    click(cx, handle, "schedule-new");
+    let open = drawn(cx, handle);
+    assert!(!open.has("schedule-new"), "one title: the button that opened the form is not drawn over its heading");
+    let asked = [
+        ("name", "schedule-form-name"),
+        ("when", "schedule-form-when"),
+        ("agent", "schedule-form-agent"),
+        ("prompt", "schedule-form-prompt"),
+        ("project", "schedule-form-project"),
+    ];
+    for (key, field) in asked {
+        let (label, text) = (open.at(&format!("schedule-form-label-{key}")), open.at(field));
+        assert!(label.bottom() <= text.y && label.y >= open.at("schedule-form").y, "{key}: the label is over its field, in the form");
+        assert!(same(label.x, text.x) && label.h <= 18.0, "{key}: on the left edge of the field, in one line");
+    }
+    // A kind that has another field asks for that one under its own label.
+    assert!(!open.has("schedule-form-label-command"), "an agent's form has no label for a command");
+
+    for (field, text) in [("name", "tidy"), ("when", "daily 09:00"), ("agent", "claude"), ("prompt", "Review it."), ("project", "~/app")] {
+        type_schedule(cx, handle, &view, field, text);
+    }
+    let filled = drawn(cx, handle);
+    for (key, field) in asked {
+        let (before, after, text) = (open.at(&format!("schedule-form-label-{key}")), filled.at(&format!("schedule-form-label-{key}")), filled.at(field));
+        assert!(same(before.x, after.x) && same(before.w, after.w), "{key}: the label is still there, where it was");
+        assert!(after.bottom() <= text.y, "{key}: and over its field, which has its words in it now");
+    }
+    click(cx, handle, "schedule-form-starts-command");
+    let command = drawn(cx, handle);
+    let (label, text) = (command.at("schedule-form-label-command"), command.at("schedule-form-command"));
+    assert!(label.bottom() <= text.y && !command.has("schedule-form-label-agent"), "a command has its label, and the agent's is put away with its field");
+}
+
+/// The line under the time was the hint of the field said again, in two lines that broke the glob in the middle. It is one line of
+/// examples, and it says what `file_changed` is for.
+#[gpui_kit::test]
+fn one_line_of_examples_is_under_the_time_until_something_is_typed_and_it_says_what_file_changed_is_for(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
+    drawn(cx, handle);
+    click(cx, handle, "schedule-new");
+    let open = drawn(cx, handle);
+    let check = open.at("schedule-form-when-check");
+    assert!(check.h <= 18.0, "one line of examples, not broken into two: {} high", check.h);
+    assert!(check.right() <= open.at("schedule-form").right(), "inside the form");
+    let told = said(cx, &view);
+    assert!(
+        told.contains("example: Examples: every 30m, weekdays 09:00, or on file_changed \"src/**\" (when files change)"),
+        "what file_changed is for is said where it is shown: {told}"
+    );
+    assert!(told.contains("overlap asks: If the last run is not done: Skip | Wait"), "{told}");
+
+    // Once something is typed, the lines say what it comes to and the examples are gone.
+    type_schedule(cx, handle, &view, "when", "daily 09:00");
+    assert!(!said(cx, &view).contains("example:"));
 }
 
 #[gpui_kit::test]

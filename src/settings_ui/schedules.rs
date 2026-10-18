@@ -280,13 +280,19 @@ impl SettingsView {
         let schedules = &self.config.schedules;
         let top = Item::Block { label: "New automation", words, body: self.schedule_top(window, cx).into_any_element() };
         if schedules.list.is_empty() && schedules.problems.is_empty() {
-            let mut items = vec![top, Item::Block { label: "No automations yet", words, body: self.no_schedules(cx).into_any_element() }];
-            // A card opens the form, so with the form open there is nothing left to pick from.
-            if !self.schedules.form.open {
-                let body = self.schedule_templates(cx).into_any_element();
-                items.push(Item::Block { label: "Start from a template", words: TEMPLATE_WORDS, body });
+            // With the form open it is the page: "No automations yet" and the templates are under it again once it is put away
+            // (a card opens the form, so there is nothing left to pick from), and the way to the file stays.
+            if self.schedules.form.open {
+                let file = Item::Block { label: "More options are in the config file", words, body: self.schedule_file_line(cx).into_any_element() };
+                return vec![top, file];
             }
-            return items;
+            let body = self.schedule_templates(cx).into_any_element();
+            let empty = named(self.no_schedules(cx), || "schedules-empty".to_string());
+            return vec![
+                top,
+                Item::Block { label: "No automations yet", words, body: empty.into_any_element() },
+                Item::Block { label: "Start from a template", words: TEMPLATE_WORDS, body },
+            ];
         }
         // The strip is under the form and not over it: the form is what a person came to the page for, and stays where it was.
         vec![
