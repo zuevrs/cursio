@@ -349,6 +349,7 @@ impl Workspace {
         out.push_str(&self.zoom_report());
         out.push_str(&self.task_report(cx));
         out.push_str(&self.plugins_report());
+        out.push_str(&self.pill_report());
         // What hangs from the bar, while it is open: what it lists, for a script that cannot read the picture of it.
         if let Some(open) = &self.checkpoints_open {
             out.push_str("checkpoints popover: open\n");

@@ -3403,6 +3403,7 @@ mod tests {
                     plugins: Vec::new(),
                     plugin_state: super::plugins::State::default(),
                     pending_carry_on: HashMap::new(),
+                    tab_pill: super::pill::Pills::default(),
                 }
             })
         }
