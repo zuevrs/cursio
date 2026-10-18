@@ -12,9 +12,12 @@ use crate::design::{self, Tone};
 use crate::family;
 use crate::timeline::{self as data, Lane, Pill, Placed, Run, Seat, Timeline};
 use std::cell::{Cell, RefCell};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 // ---- the sizes ----------------------------------------------------------------------------------------------------------
+
+/// How many seconds the drawn clock steps by when motion is off (15 s = 4.5 pt at 18 pt a minute).
+const STILL_STEP_SECS: u64 = 15;
 
 /// The card is let be this wide at the most, and is centred; under `WIDE_FROM` the label of a lane is its tile alone.
 const CARD_MOST: f32 = 960.0;
@@ -94,6 +97,24 @@ struct Frame {
 }
 
 // ---- the plain functions ------------------------------------------------------------------------------------------------
+
+/// The moment the Timeline draws for: `now` as it is when motion is wanted, and `now` stepped by `STILL_STEP_SECS` (15 s, or 4.5 pt at 18
+/// pt a minute) when it is not, so the right edge of a running pill and the `now` line do not creep on each half-second repaint and a
+/// scene stays the same across a 15-second window.
+fn drawn_now(now: Instant, moves: bool) -> Instant {
+    if moves {
+        return now;
+    }
+    static ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let origin = *ORIGIN.get_or_init(|| now);
+    if now >= origin {
+        let steps = now.duration_since(origin).as_secs() / STILL_STEP_SECS;
+        origin + Duration::from_secs(steps * STILL_STEP_SECS)
+    } else {
+        let steps = origin.duration_since(now).as_secs().div_ceil(STILL_STEP_SECS);
+        origin.checked_sub(Duration::from_secs(steps * STILL_STEP_SECS)).unwrap_or(now)
+    }
+}
 
 /// How wide the card is in a window `window` points wide: the room that is left of the panel's edges, and no more than `CARD_MOST`.
 fn card_width(window: f32) -> f32 {
@@ -369,7 +390,7 @@ fn story_steps(lane: usize, run: usize) -> Vec<String> {
 impl Workspace {
     /// The agents as seats, in the order of every list of agents (a family under its head, what asks first: `family::lines`), with the panes
     /// that an agent began under it whether or not the person folded them away in the Sessions panel: a lane for each.
-    fn timeline_seats(&self, agents: &[rail::Agent]) -> Vec<Seat> {
+    fn timeline_seats(&self, agents: &[rail::Agent], trim_secs: u64) -> Vec<Seat> {
         let panes: Vec<family::Pane> = agents
             .iter()
             .map(|agent| family::Pane {
@@ -390,7 +411,7 @@ impl Workspace {
                     seat: agent.seat.clone(),
                     place: agent.place.clone(),
                     state: Pill::from_agent_state(agent.look.state()),
-                    for_secs: agent.for_secs,
+                    for_secs: agent.for_secs.saturating_sub(trim_secs),
                     task: agent.task.clone(),
                     model: None,
                     outside: agent.outside.is_some() || agent.gone.is_some(),
@@ -409,17 +430,19 @@ impl Workspace {
     /// What there is to draw: the lanes of the agents with the runs the feeds of the managers remember, or the story when a run that takes
     /// pictures asks for it; and whether it is the story (a lane of it is no pane of this window, and is drawn as one).
     fn timeline_model(&self, agents: &[rail::Agent], window: u32) -> (Timeline, bool) {
-        let now = Instant::now();
+        let raw_now = widgets::now();
+        let now = drawn_now(raw_now, widgets::moves());
         #[cfg(feature = "offscreen")]
         if let Some(word) = story() {
             let mut story = Timeline::sample(now);
             story.window = window;
             if word == "kept" {
-                story.memory_from = now.checked_sub(std::time::Duration::from_secs(30 * 60));
+                story.memory_from = now.checked_sub(Duration::from_secs(30 * 60));
             }
             return (story, true);
         }
-        let seats = self.timeline_seats(agents);
+        let trim_secs = raw_now.saturating_duration_since(now).as_secs();
+        let seats = self.timeline_seats(agents, trim_secs);
         let feeds: Vec<(data::Key, Vec<crate::manager::Told>)> = agents
             .iter()
             .filter(|agent| agent.key.0 == self.machine && self.session.is_manager(agent.key.1))
@@ -1103,5 +1126,61 @@ mod tests {
     fn a_newline_is_a_space_in_a_tooltip_so_the_card_of_a_pill_has_its_own_second_line() {
         // `widgets::Tip` says its hint through `tip_words`: two lines cannot be given to it, which is why `HoverCard` is a view of its own.
         assert_eq!(widgets::tip_words("one\ntwo", 40), "one two");
+    }
+
+    #[test]
+    fn the_drawn_clock_steps_by_fifteen_seconds_when_motion_is_off_and_is_exact_when_motion_is_on() {
+        let base = drawn_now(widgets::now(), false);
+        let at_14 = base + Duration::from_secs(14);
+        let at_16 = base + Duration::from_secs(16);
+        let began = base - Duration::from_secs(10 * 60);
+        let ended = base - Duration::from_secs(4 * 60);
+
+        let place_at = |raw_now: Instant, moves: bool| -> (f32, f32) {
+            let now = drawn_now(raw_now, moves);
+            let line = Timeline {
+                lanes: vec![Lane {
+                    key: (None, 1),
+                    name: "Writer".into(),
+                    mark: "codex".into(),
+                    seat: None,
+                    place: None,
+                    model: None,
+                    state: Pill::Done,
+                    runs: vec![Run {
+                        began: Some(began),
+                        ended: Some(ended),
+                        state: Pill::Done,
+                        title: "Draft migration".into(),
+                        said: None,
+                        whole: true,
+                    }],
+                }],
+                links: Vec::new(),
+                now,
+                window: 30,
+                memory_from: None,
+                counts: Default::default(),
+            };
+            let placed = line.layout(30.0 * data::PX_PER_MIN, data::PX_PER_MIN);
+            (placed[0].x0, placed[0].x1)
+        };
+
+        // With `moves` false, two instants 14 s apart give the same x; 16 s apart step by 4.5 pt (15 s at 18 pt/min).
+        assert_eq!(drawn_now(base, false), drawn_now(at_14, false));
+        assert_eq!(place_at(base, false), place_at(at_14, false));
+        assert_ne!(drawn_now(base, false), drawn_now(at_16, false));
+        let (x0_base, x1_base) = place_at(base, false);
+        let (x0_16, x1_16) = place_at(at_16, false);
+        assert_ne!((x0_base, x1_base), (x0_16, x1_16));
+        assert!(((x0_base - x0_16) - 4.5).abs() < 1e-4, "steps by 4.5 pt every 15 s: {x0_base} -> {x0_16}");
+        assert!(((x1_base - x1_16) - 4.5).abs() < 1e-4, "steps by 4.5 pt every 15 s: {x1_base} -> {x1_16}");
+
+        // With `moves` true, they always differ.
+        assert_ne!(drawn_now(base, true), drawn_now(at_14, true));
+        assert_ne!(drawn_now(at_14, true), drawn_now(at_16, true));
+        assert_ne!(place_at(base, true), place_at(at_14, true));
+        assert_ne!(place_at(at_14, true), place_at(at_16, true));
+        assert_ne!(place_at(base, true), place_at(at_16, true));
     }
 }
