@@ -334,12 +334,17 @@ pub enum Request {
     /// `native` is a window that draws the document of a program that speaks the Tern Surface Protocol itself
     /// (`tsp::NATIVE`) and wants to be told it, with `Reply::Surface`: a server that does not know the word does not mind it
     /// and says nothing, and a window that does not say it is told nothing a build before could not read.
+    ///
+    /// `tabs` is a window that knows `Reply::TabShown` (a program asked it to look at a tab) and wants to be told it: a window or a
+    /// command line of an older build cannot read the word, a word that cannot be read ends its conversation, and so it is not told.
     Hello {
         version: u32,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         outside: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         native: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        tabs: bool,
     },
     Spawn(Spawn),
     /// A new pane that no window asked for: answered with `Launched`.
@@ -1018,13 +1023,17 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         focus: bool,
     },
-    /// A tab that a program asked the windows to look at (`ShowTab`): answered to the caller and told to every window, which look
-    /// at the tab that has these panes. What a window does with it is its own person's word (`agents_may_focus`), not the server's.
+    /// A tab that a program asked the windows to look at (`ShowTab`): answered to the caller and told to the windows that said in their
+    /// greeting that they know it (`Hello::tabs`), which look at the tab that has these panes. What a window does with it is its own
+    /// person's word (`agents_may_focus`), not the server's. `windows` is said to the caller only: how many windows were told, which is
+    /// none when no window is open or all of them are of a build that does not know the word.
     TabShown {
         #[serde(default)]
         tab: u32,
         #[serde(default)]
         panes: Vec<u32>,
+        #[serde(default)]
+        windows: u32,
     },
 }
 
@@ -1550,9 +1559,10 @@ mod tests {
                 when_idle: false,
                 force: false,
             },
-            Request::Hello { version: VERSION, outside: true, native: false },
-            Request::Hello { version: VERSION, outside: false, native: false },
-            Request::Hello { version: VERSION, outside: true, native: true },
+            Request::Hello { version: VERSION, outside: true, native: false, tabs: false },
+            Request::Hello { version: VERSION, outside: false, native: false, tabs: false },
+            Request::Hello { version: VERSION, outside: true, native: true, tabs: false },
+            Request::Hello { version: VERSION, outside: true, native: false, tabs: true },
             outside_word(),
             Request::Runs { news: true },
             Request::Runs { news: false },
@@ -1670,7 +1680,7 @@ mod tests {
                 ratio: Some(0.5),
                 focus: false,
             },
-            Reply::TabShown { tab: 4, panes: vec![7, 8] },
+            Reply::TabShown { tab: 4, panes: vec![7, 8], windows: 2 },
         ];
         for reply in replies {
             let bytes = control(&reply);
@@ -1701,12 +1711,15 @@ mod tests {
             bare_opened,
             Reply::TabOpened { tab: 2, name: None, panes: Vec::new(), layout: None, ratio: None, focus: false }
         );
-        // ShowTab and TabShown speak of a tab by its number, and a reply that lists no panes lists none.
+        // ShowTab and TabShown speak of a tab by its number, and a reply that lists no panes lists none and counts no window.
         let show: Request = serde_json::from_str(r#"{"ShowTab":{"tab":4}}"#).unwrap();
         assert_eq!(show, Request::ShowTab { tab: 4 });
         let shown: Reply = serde_json::from_str(r#"{"TabShown":{"tab":4}}"#).unwrap();
-        assert_eq!(shown, Reply::TabShown { tab: 4, panes: Vec::new() }, "no panes listed is none");
-        assert_eq!(serde_json::to_string(&Reply::TabShown { tab: 4, panes: vec![7, 8] }).unwrap(), r#"{"TabShown":{"tab":4,"panes":[7,8]}}"#);
+        assert_eq!(shown, Reply::TabShown { tab: 4, panes: Vec::new(), windows: 0 }, "no panes listed is none");
+        assert_eq!(
+            serde_json::to_string(&Reply::TabShown { tab: 4, panes: vec![7, 8], windows: 0 }).unwrap(),
+            r#"{"TabShown":{"tab":4,"panes":[7,8],"windows":0}}"#
+        );
 
         // PaneInfo with parent and children round-trips, and omits them when empty.
         let mut with_family = info.clone();
@@ -1830,18 +1843,28 @@ mod tests {
         assert!(serde_json::from_str::<OldRequest>(&word).is_err());
         // The greeting of a window that does not ask is what every build before this sent, byte for byte; and one that
         // asks says more, which an old server does not mind.
-        let plain = serde_json::to_string(&Request::Hello { version: VERSION, outside: false, native: false }).unwrap();
+        let plain = serde_json::to_string(&Request::Hello { version: VERSION, outside: false, native: false, tabs: false }).unwrap();
         assert_eq!(plain, format!(r#"{{"Hello":{{"version":{VERSION}}}}}"#));
-        let asks = serde_json::to_string(&Request::Hello { version: VERSION, outside: true, native: false }).unwrap();
+        let asks = serde_json::to_string(&Request::Hello { version: VERSION, outside: true, native: false, tabs: false }).unwrap();
         assert!(matches!(serde_json::from_str::<OldRequest>(&asks), Ok(OldRequest::Hello { .. })), "{asks}");
         // The greeting of an old window is a window that does not ask.
-        assert_eq!(serde_json::from_str::<Request>(&plain).unwrap(), Request::Hello { version: VERSION, outside: false, native: false });
-        assert_eq!(serde_json::from_str::<Request>(&asks).unwrap(), Request::Hello { version: VERSION, outside: true, native: false });
+        assert_eq!(serde_json::from_str::<Request>(&plain).unwrap(), Request::Hello { version: VERSION, outside: false, native: false, tabs: false });
+        assert_eq!(serde_json::from_str::<Request>(&asks).unwrap(), Request::Hello { version: VERSION, outside: true, native: false, tabs: false });
         // A window that draws the document says so on top of that, which an old server does not mind either; one that does
         // not say it is not told, whatever the server is.
-        let draws = serde_json::to_string(&Request::Hello { version: VERSION, outside: true, native: true }).unwrap();
+        let draws = serde_json::to_string(&Request::Hello { version: VERSION, outside: true, native: true, tabs: false }).unwrap();
         assert!(matches!(serde_json::from_str::<OldRequest>(&draws), Ok(OldRequest::Hello { .. })), "{draws}");
-        assert_eq!(serde_json::from_str::<Request>(&draws).unwrap(), Request::Hello { version: VERSION, outside: true, native: true });
+        assert_eq!(serde_json::from_str::<Request>(&draws).unwrap(), Request::Hello { version: VERSION, outside: true, native: true, tabs: false });
+        // A window that knows what a program says when it asks for a tab to be looked at says so too, and an old server does not mind
+        // that; the one that does not say it (an old window, or a command line) is never sent `TabShown`, which it could not read.
+        let shows = serde_json::to_string(&Request::Hello { version: VERSION, outside: true, native: false, tabs: true }).unwrap();
+        assert!(shows.contains(r#""tabs":true"#), "{shows}");
+        assert!(matches!(serde_json::from_str::<OldRequest>(&shows), Ok(OldRequest::Hello { .. })), "{shows}");
+        assert_eq!(serde_json::from_str::<Request>(&shows).unwrap(), Request::Hello { version: VERSION, outside: true, native: false, tabs: true });
+        // And a word that an old server has no name for ends its conversation with the one who sent it, which is why `cursio tab go`
+        // says so in words when the server hangs up on it.
+        let go = serde_json::to_string(&Request::ShowTab { tab: 1 }).unwrap();
+        assert!(serde_json::from_str::<OldRequest>(&go).is_err(), "{go}");
         // A word with only what it must have is read, and what a later build adds is left.
         let least = r#"{"Outside":{"agent":"Codex","key":"k","state":null}}"#;
         let Request::Outside { agent, state, host, pid, .. } = serde_json::from_str::<Request>(least).unwrap() else {

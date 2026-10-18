@@ -61,6 +61,9 @@ struct Client {
     /// Whether it asked for a feed (`Request::Feed`) and so is told the new lines of the feeds of managers. A window of an older
     /// build never asks, and cannot read what it is not told.
     feeds: AtomicBool,
+    /// Whether it said it knows `Reply::TabShown` (`Request::Hello::tabs`). A window or a command line of an older build cannot read the
+    /// word, and a word that cannot be read ends its conversation, so those are not told.
+    tabs: bool,
 }
 
 impl Client {
@@ -1612,9 +1615,11 @@ impl Server {
         })
     }
 
-    /// Asks every window to look at the tab group `tab` (`Request::ShowTab`): they are told which panes it has, and what each does with
-    /// that is for its own person to say (`agents_may_focus`, in the window), as with a tab that was opened to be looked at. The one that
-    /// asked has the same words for an answer. A tab that is gone, or was never opened as a group, is an error that says so.
+    /// Asks the windows to look at the tab group `tab` (`Request::ShowTab`): the ones that know the word (`Hello::tabs`) are told which
+    /// panes it has, and what each does with that is for its own person to say (`agents_may_focus`, in the window), as with a tab that
+    /// was opened to be looked at. The one that asked is answered the same, and with how many windows were told: none, when no window
+    /// is open or all of them are of a build that does not know the word, which it can say in words. A tab that is gone, or was never
+    /// opened as a group, is an error that says so.
     pub(crate) fn show_tab(&self, tab: u32) -> Result<Reply, String> {
         self.prune_tabs();
         let panes = lock(&self.tabs)
@@ -1622,9 +1627,9 @@ impl Server {
             .find(|group| group.id == tab)
             .map(|group| group.panes.clone())
             .ok_or_else(|| format!("there is no tab {tab} (`cursio tab ls` lists them)"))?;
-        let reply = Reply::TabShown { tab, panes };
-        self.tell_everyone(&reply);
-        Ok(reply)
+        let frame = Arc::new(wire::control(&Reply::TabShown { tab, panes: panes.clone(), windows: 0 }));
+        let told = lock(&self.clients).clone().into_iter().filter(|client| client.tabs && client.send(frame.clone())).count();
+        Ok(Reply::TabShown { tab, panes, windows: told as u32 })
     }
 
     fn tabs_opened(&self) -> Vec<Reply> {
@@ -3831,8 +3836,8 @@ impl Server {
 
         // The first word must be a greeting from a build that speaks this
         // language.
-        let (outside, native) = match wire::read_raw(&mut reader).and_then(|raw| raw.into_incoming()) {
-            Ok(Incoming::Request(Request::Hello { version, outside, native })) if version == wire::VERSION => (outside, native),
+        let (outside, native, tabs) = match wire::read_raw(&mut reader).and_then(|raw| raw.into_incoming()) {
+            Ok(Incoming::Request(Request::Hello { version, outside, native, tabs })) if version == wire::VERSION => (outside, native, tabs),
             Ok(Incoming::Request(Request::Hello { version, .. })) => {
                 let mut stream = stream;
                 let _ = stream.write_all(&wire::control(&Reply::Error {
@@ -3858,6 +3863,7 @@ impl Server {
             outside,
             native,
             feeds: AtomicBool::new(false),
+            tabs,
         });
         client.reply(&Reply::Welcome {
             version: wire::VERSION,
@@ -4706,6 +4712,7 @@ pub fn ask(request: Request) -> std::io::Result<Option<Reply>> {
         version: wire::VERSION,
         outside: false,
         native: false,
+        tabs: false,
     }))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     // The welcome.
@@ -4749,7 +4756,7 @@ pub fn probe() -> Probe {
     let timeout = Some(Duration::from_secs(3));
     let _ = stream.set_read_timeout(timeout);
     let _ = stream.set_write_timeout(timeout);
-    if let Err(error) = stream.write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false })) {
+    if let Err(error) = stream.write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false, tabs: false })) {
         return Probe::Troubled(error.to_string());
     }
     let Ok(read_half) = stream.try_clone() else {
@@ -4859,6 +4866,7 @@ impl Line {
             version: wire::VERSION,
             outside: false,
             native: false,
+            tabs: false,
         }))?;
         // The welcome, or the refusal of a server of another build.
         loop {
@@ -4895,6 +4903,7 @@ pub fn tell(socket: &std::path::Path, request: Request) -> std::io::Result<()> {
         version: wire::VERSION,
         outside: false,
         native: false,
+        tabs: false,
     }))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     // The welcome, or the refusal of a server of another build.
@@ -4923,7 +4932,7 @@ pub fn tell_within(socket: &std::path::Path, request: &Request, within: Duration
     let left = || within.saturating_sub(started.elapsed()).max(Duration::from_millis(1));
     let mut stream = UnixStream::connect(socket)?;
     stream.set_write_timeout(Some(left()))?;
-    let mut both = wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false });
+    let mut both = wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false, tabs: false });
     both.extend(wire::control(request));
     stream.write_all(&both)?;
     let mut reader = BufReader::new(stream);
@@ -5036,17 +5045,23 @@ mod tests {
 
         /// A window that draws the document of a program that speaks the Tern Surface Protocol.
         fn drawing(path: &Path) -> Window {
-            Window::connect_as(path, false, true)
+            Window::connect_as(path, false, true, false)
+        }
+
+        /// A window that knows what is said when a program asks for a tab to be looked at (`Reply::TabShown`), as a window of
+        /// this build does. The one that `open` gives is a window of an older build, which does not say it.
+        fn showing(path: &Path) -> Window {
+            Window::connect_as(path, false, false, true)
         }
 
         fn connect(path: &Path, outside: bool) -> Window {
-            Window::connect_as(path, outside, false)
+            Window::connect_as(path, outside, false, false)
         }
 
-        fn connect_as(path: &Path, outside: bool, native: bool) -> Window {
+        fn connect_as(path: &Path, outside: bool, native: bool, tabs: bool) -> Window {
             let mut stream = UnixStream::connect(path).unwrap();
             stream
-                .write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside, native }))
+                .write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside, native, tabs }))
                 .unwrap();
             let reader_stream = stream.try_clone().unwrap();
             let (tx, heard) = mpsc::channel();
@@ -5962,7 +5977,7 @@ sleep 6
     fn ask_at(path: &Path, request: Request) -> Option<Reply> {
         let mut stream = UnixStream::connect(path).ok()?;
         stream
-            .write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false }))
+            .write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false, tabs: false }))
             .ok()?;
         let mut reader = BufReader::new(stream.try_clone().ok()?);
         let _ = wire::read_raw(&mut reader).ok()?;
@@ -7911,10 +7926,9 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn show_tab_tells_every_window_the_panes_of_the_tab_and_a_window_that_comes_late_is_not_told_what_was_asked_for() {
-        let dir = folder("show-tab");
-        let Some((path, server)) = serve_with(&dir, None) else { return };
+    /// A tab of two panes that was opened to be looked at, as `cursio tab new --focus` opens one: its number, its panes, and what the
+    /// windows were told of it.
+    fn tab_to_look_at(server: &Arc<Server>) -> (u32, Vec<u32>, bool) {
         let spec = wire::TabSpec {
             name: Some("builder".into()),
             layout: Some("row".into()),
@@ -7928,30 +7942,50 @@ sleep 6
         };
         let opened = server
             .open_tab_with(spec, &config::Config::default(), |spawn_spec, name| {
-                let (pane, _) = seated_without_pty(&server, spawn_spec);
+                let (pane, _) = seated_without_pty(server, spawn_spec);
                 lock(&pane.inner).name = name;
                 Ok(())
             })
             .expect("open_tab");
         let Reply::TabOpened { tab, panes, focus, .. } = opened else { panic!("expected TabOpened, got {opened:?}") };
+        (tab, panes.iter().map(|info| info.id).collect(), focus)
+    }
+
+    #[test]
+    fn show_tab_tells_the_windows_that_know_the_word_the_panes_and_the_one_that_asked_how_many_were_told() {
+        let dir = folder("show-tab");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        let (tab, ids, focus) = tab_to_look_at(&server);
         assert!(focus, "what the one who opened the tab asked for is said to the windows that are there");
-        let ids: Vec<u32> = panes.iter().map(|info| info.id).collect();
 
         let within = Duration::from_secs(5);
-        let mut asking = Window::open(&path);
-        let mut other = Window::open(&path);
-        // The other is served (and so is one of those that are told) before the one that asks is.
-        other.send(&Request::List);
-        assert!(other.wait_for(within, |reply| matches!(reply, Reply::Panes(_)).then_some(())).is_some());
+        let brief = Duration::from_millis(300);
+        // Two windows of this build, and one of an older build: it does not say it knows the word.
+        let mut asking = Window::showing(&path);
+        let mut other = Window::showing(&path);
+        let mut older = Window::open(&path);
+        // The others are served (and so are told) before the one that asks is.
+        for window in [&mut other, &mut older] {
+            window.send(&Request::List);
+            assert!(window.wait_for(within, |reply| matches!(reply, Reply::Panes(_)).then_some(())).is_some());
+        }
 
         asking.send(&Request::ShowTab { tab });
-        for window in [&asking, &other] {
-            let shown = window.wait_for(within, |reply| match reply {
-                Reply::TabShown { tab, panes } => Some((*tab, panes.clone())),
-                _ => None,
-            });
-            assert_eq!(shown, Some((tab, ids.clone())), "every window is told which panes to look at");
-        }
+        let answered = asking.wait_for(within, |reply| match reply {
+            Reply::TabShown { tab, panes, windows } if *windows > 0 => Some((*tab, panes.clone(), *windows)),
+            _ => None,
+        });
+        assert_eq!(answered, Some((tab, ids.clone(), 2)), "the answer says which panes, and that the two windows that know the word were told");
+        let shown = other.wait_for(within, |reply| match reply {
+            Reply::TabShown { tab, panes, .. } => Some((*tab, panes.clone())),
+            _ => None,
+        });
+        assert_eq!(shown, Some((tab, ids.clone())), "a window that knows the word is told which panes to look at");
+        // The window of an older build is told nothing that it could not read, and its conversation goes on.
+        assert!(older.wait_for(brief, |reply| matches!(reply, Reply::TabShown { .. }).then_some(())).is_none());
+        older.send(&Request::List);
+        assert!(older.wait_for(within, |reply| matches!(reply, Reply::Panes(_)).then_some(())).is_some());
+
         // A tab that was never opened as a group is an error for the one who asked, and nobody else is told of it.
         asking.send(&Request::ShowTab { tab: 99 });
         let said = asking.wait_for(within, |reply| match reply {
@@ -7959,7 +7993,6 @@ sleep 6
             _ => None,
         });
         assert!(said.is_some_and(|said| said.contains("there is no tab 99")));
-        let brief = Duration::from_millis(300);
         assert!(other.wait_for(brief, |reply| matches!(reply, Reply::Error { .. } | Reply::TabShown { tab: 99, .. }).then_some(())).is_none());
 
         // What a window that comes late is told of the tab says nothing of what was asked for when it was opened.
@@ -7970,6 +8003,26 @@ sleep 6
             assert!(server.close_one(id));
         }
         assert!(server.show_tab(tab).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_tab_that_only_windows_of_an_older_build_are_open_for_is_answered_with_no_window_told() {
+        let dir = folder("show-tab-older");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        let (tab, ids, _) = tab_to_look_at(&server);
+
+        let within = Duration::from_secs(5);
+        // The one that asks is a command line, or a window of a build that does not know the word: the answer is for it, and it
+        // says that no window was told, which `cursio tab go` puts in words.
+        let mut asking = Window::open(&path);
+        asking.send(&Request::ShowTab { tab });
+        let answered = asking.wait_for(within, |reply| match reply {
+            Reply::TabShown { tab, panes, windows } => Some((*tab, panes.clone(), *windows)),
+            _ => None,
+        });
+        assert_eq!(answered, Some((tab, ids, 0)));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
