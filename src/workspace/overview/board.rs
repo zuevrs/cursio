@@ -981,13 +981,12 @@ impl Workspace {
         }
     }
 
-    /// "+ New Task" of the Board: the form of a new task, from the tab in front. The Board goes when the form is there, and stays
-    /// when it is not (a tab on another computer says why).
+    /// "+ New Task" of the Board: the form of a new task, from the tab in front, comes up over the Board and the Board stays under it, as
+    /// it is (the view, the card the keys are on, how far it is scrolled). The form has the keyboard; Escape puts away only the form, and
+    /// the keyboard is the Board's again (`keyboard_after_form`). When the task is started the person is not taken from the Board either
+    /// (`task_started`). A tab on another computer makes no form: the line that says why is all that happens.
     pub(super) fn board_new_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_new_task(window, cx);
-        if self.task.is_some() {
-            self.end_overview(cx);
-        }
     }
 }
 

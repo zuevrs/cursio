@@ -1,0 +1,279 @@
+//! A form that comes up over the overview and goes (New Task of the Board's header, the bar's button, the command): the Board stays
+//! under it as it was, the form has the keyboard and Escape puts away only the form, the Board has the keyboard again at once, and a
+//! task that is started leaves the person on the Board with a card for it. A real window of GPUI's test platform, the real keys and
+//! clicks, and tabs that are plain shells (the workspace has nothing behind it that could start a program).
+
+use super::*;
+use crate::workspace::popover_kit;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
+
+type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+
+fn shell(id: u32) -> PaneInfo {
+    PaneInfo {
+        id,
+        pid: id + 100,
+        cols: 80,
+        rows: 24,
+        scrollback: 100,
+        process: "zsh".to_string(),
+        cwd: Some("/tmp/project".to_string()),
+        title: None,
+        exited: None,
+        status: None,
+        name: None,
+        ports: Vec::new(),
+        parent: None,
+        children: Vec::new(),
+        manager: false,
+        tab: None,
+    }
+}
+
+/// A window with a tab for each of `shells` plain shells, the first in front.
+fn window_of(cx: &mut TestAppContext, shells: u32) -> Opened {
+    popover_kit::window(cx, move |window, cx| {
+        let session = Session::connect(false).expect("test session");
+        session.close();
+        let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
+        let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+        let mut ws = Workspace::new(scheme, Config::default(), session, State::default(), None, machines, window, cx);
+        ws._scan = None;
+        ws._quiet = None;
+        ws._news = None;
+        ws.files.watch = None;
+        ws.projects.watch = None;
+        ws.browser = crate::workspace::browser_view::Browser::new(cx);
+        ws.runs = crate::workspace::schedules::Runs::default();
+        let ids: Vec<PaneId> = ws.panes.keys().copied().collect();
+        for id in ids {
+            ws.session.unregister(id);
+        }
+        ws.tabs.clear();
+        ws.panes.clear();
+        for n in 1..=shells {
+            let id = ws.attach_pane(&shell(n), window, cx);
+            ws.session.unregister(id);
+            let tab = ws.next_tab;
+            ws.next_tab += 1;
+            ws.tabs.push(Tab { id: tab, root: Node::Leaf(id), focused: id, name: Some(format!("shell {n}")), kept_with: None, pinned: false, zoomed: None });
+        }
+        ws.active = 0;
+        ws
+    })
+}
+
+/// What the window stands as, read between two frames.
+#[derive(Debug, PartialEq)]
+struct Seen {
+    /// An overview is open and is not on its way out.
+    overview: bool,
+    /// The form of a task is up.
+    form: bool,
+    /// The card the keys are on, while an overview is open.
+    cursor: Option<usize>,
+    /// The keys have moved the cursor, which is what makes its card the one that is open.
+    keyed: bool,
+    /// The keyboard is the overview's.
+    keyboard: bool,
+    /// The tab in front, and how many tabs there are.
+    active: usize,
+    tabs: usize,
+}
+
+fn seen(cx: &mut TestAppContext, (_, handle, workspace): &Opened) -> Seen {
+    handle
+        .update(cx, |_, window, cx| {
+            let ws = workspace.read(cx);
+            let overview = ws.overview.as_ref();
+            Seen {
+                overview: overview.is_some_and(|overview| overview.closing.is_none()),
+                form: ws.task.is_some(),
+                cursor: overview.map(|overview| overview.cursor),
+                keyed: overview.is_some_and(|overview| overview.inbox.keyed.get()),
+                keyboard: overview.is_some_and(|overview| overview.focus.is_focused(window)),
+                active: ws.active,
+                tabs: ws.tabs.len(),
+            }
+        })
+        .expect("the window is open")
+}
+
+/// The Board, opened as its door does, with the keys on this card.
+fn board_on(cx: &mut TestAppContext, opened: &Opened, card: usize) {
+    let (_, handle, workspace) = opened;
+    handle
+        .update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.open_overview_in(ViewMode::Board, window, cx);
+                if let Some(overview) = ws.overview.as_mut() {
+                    overview.cursor = card;
+                    overview.inbox.keyed.set(true);
+                }
+            })
+        })
+        .expect("the window is open");
+    // The frames that settle the Board (what it is laid in) are drawn before anything is pressed.
+    popover_kit::spots(cx, *handle, "overview-");
+}
+
+/// A key, as the keyboard sends it to what has it.
+fn press(cx: &mut TestAppContext, (_, handle, _): &Opened, key: &str) {
+    cx.update_window(*handle, |_, window, cx| window.press(key, cx)).expect("the window is open");
+}
+
+/// A click on the control of this name, as the mouse makes it.
+fn click(cx: &mut TestAppContext, (_, handle, _): &Opened, prefix: &str, name: &str) {
+    popover_kit::click(cx, *handle, prefix, name);
+}
+
+/// Frames are drawn, as they are while a person looks: before each the overview asks whether the person has moved on.
+fn frames(cx: &mut TestAppContext, (_, handle, _): &Opened) {
+    cx.update_window(*handle, |_, window, cx| {
+        for _ in 0..4 {
+            window.render_frame(cx);
+        }
+    })
+    .expect("the window is open");
+}
+
+/// Start is pressed in the form, when git has said what the folder is. Where it is a repository "This folder" is chosen (no worktree is made
+/// in a test, and what the tab is in does not matter: its session is closed); where it is not there is nothing to choose.
+fn start(cx: &mut TestAppContext, opened: &Opened) {
+    cx.run_until_parked();
+    frames(cx, opened);
+    if drawn(cx, opened, "task-").iter().any(|name| name == "task-copy-folder") {
+        click(cx, opened, "task-", "task-copy-folder");
+    }
+    click(cx, opened, "task-", "task-create");
+    cx.run_until_parked();
+    frames(cx, opened);
+}
+
+/// The names of the controls that a frame drew, of those that start with `prefix`.
+fn drawn(cx: &mut TestAppContext, (_, handle, _): &Opened, prefix: &str) -> Vec<String> {
+    popover_kit::drawn(cx, *handle, prefix)
+}
+
+/// The Board with the keys on its second card, and the form of a new task over it, as New Task of the Board's header makes it.
+fn form_over_board(cx: &mut TestAppContext) -> Opened {
+    let opened = window_of(cx, 3);
+    board_on(cx, &opened, 1);
+    let before = seen(cx, &opened);
+    assert!(before.overview && !before.form && before.cursor == Some(1), "the Board is up with the keys on the second card: {before:?}");
+    click(cx, &opened, "overview-", "overview-new-task");
+    frames(cx, &opened);
+    opened
+}
+
+#[gpui_kit::test]
+fn new_task_in_the_boards_header_puts_the_form_over_the_board_and_the_board_stays_as_it_was(cx: &mut TestAppContext) {
+    let opened = form_over_board(cx);
+    let over = seen(cx, &opened);
+    assert!(over.form, "the form of a new task is up: {over:?}");
+    assert!(over.overview, "the Board is not put away by it: {over:?}");
+    assert_eq!((over.cursor, over.active, over.tabs), (Some(1), 0, 3), "the keys are on the card they were on, and nothing else moved: {over:?}");
+    // What the person sees: the form, and the Board under it.
+    let form = drawn(cx, &opened, "task-");
+    assert!(form.iter().any(|name| name == "task-create"), "the button of the form is drawn: {form:?}");
+    let board = drawn(cx, &opened, "overview-");
+    assert!(board.iter().any(|name| name == "overview-card-1"), "the cards of the Board are drawn under it: {board:?}");
+}
+
+#[gpui_kit::test]
+fn escape_puts_away_only_the_form_and_the_keys_of_the_board_work_again_at_once(cx: &mut TestAppContext) {
+    let opened = form_over_board(cx);
+    press(cx, &opened, "escape");
+    let after = seen(cx, &opened);
+    assert!(!after.form, "Escape put the form away: {after:?}");
+    assert!(after.overview, "and only the form, not the Board: {after:?}");
+    assert!(after.keyboard, "the keyboard is the Board's again: {after:?}");
+    assert_eq!((after.cursor, after.active, after.tabs), (Some(1), 0, 3), "the Board is as it was: {after:?}");
+    assert!(drawn(cx, &opened, "overview-").iter().any(|name| name == "overview-card-1"), "its cards are drawn");
+    assert!(drawn(cx, &opened, "task-").is_empty(), "and the form is gone from the window");
+    // An arrow moves the keys on the Board, with no click in between.
+    press(cx, &opened, "down");
+    let moved = seen(cx, &opened);
+    assert!(moved.overview, "{moved:?}");
+    assert_ne!(moved.cursor, Some(1), "an arrow key moves the card the keys are on: {moved:?}");
+    // And the Board still has Escape for itself: with no form over it, it goes.
+    press(cx, &opened, "escape");
+    assert!(!seen(cx, &opened).overview, "Escape on the Board puts the Board away");
+}
+
+#[gpui_kit::test]
+fn the_keys_typed_in_the_form_over_the_board_are_the_forms_and_not_the_boards(cx: &mut TestAppContext) {
+    let opened = form_over_board(cx);
+    let (_, handle, _) = &opened;
+    cx.update_window(*handle, |_, window, cx| {
+        window.input("fix the login", cx);
+        window.press("down", cx);
+        window.press("enter", cx);
+    })
+    .expect("the window is open");
+    frames(cx, &opened);
+    let typed = seen(cx, &opened);
+    assert!(typed.form && typed.overview, "the form and the Board are both still there: {typed:?}");
+    assert_eq!((typed.cursor, typed.active, typed.tabs), (Some(1), 0, 3), "an arrow and Enter in the form did not move or open a card of the Board: {typed:?}");
+    assert!(!typed.keyboard, "the keyboard is in the form: {typed:?}");
+}
+
+#[gpui_kit::test]
+fn a_task_started_from_the_form_over_the_board_leaves_the_person_on_the_board_with_its_card_picked(cx: &mut TestAppContext) {
+    let opened = form_over_board(cx);
+    let ids = |cx: &mut TestAppContext| {
+        let (_, handle, workspace) = &opened;
+        handle.update(cx, |_, _, cx| workspace.read(cx).tabs.iter().map(|tab| tab.id).collect::<Vec<u64>>()).expect("the window is open")
+    };
+    let before = ids(cx);
+    start(cx, &opened);
+    let after = ids(cx);
+    assert_eq!((&after[..3], after.len()), (&before[..], 4), "the tabs that were there are where they were, and the new one is the last");
+    let started = seen(cx, &opened);
+    assert!(!started.form, "the form is gone: {started:?}");
+    assert_eq!(started.tabs, 4, "the tab of the task is there: {started:?}");
+    assert!(started.overview, "the Board stays: {started:?}");
+    assert_eq!(started.active, 0, "the tab that was in front still is: the person is not taken to the new one: {started:?}");
+    assert_eq!(started.cursor, Some(3), "the keys are on the new card, the last tab: {started:?}");
+    assert!(started.keyed, "which is the card that is open, as a card the keys moved to: {started:?}");
+    assert!(started.keyboard, "the keyboard is on the Board: {started:?}");
+    assert!(drawn(cx, &opened, "overview-").iter().any(|name| name == "overview-card-3"), "the new card is drawn on the Board");
+    // The frames that follow do not take the Board away either, and its keys work.
+    press(cx, &opened, "up");
+    let later = seen(cx, &opened);
+    assert!(later.overview && later.keyboard, "{later:?}");
+    assert_ne!(later.cursor, Some(3), "an arrow moves the keys off the new card: {later:?}");
+}
+
+#[gpui_kit::test]
+fn a_task_started_from_a_tab_opens_its_tab_in_front_as_it_always_did(cx: &mut TestAppContext) {
+    let opened = window_of(cx, 3);
+    let (_, handle, workspace) = &opened;
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_new_task(window, cx))).expect("the window is open");
+    frames(cx, &opened);
+    let form = seen(cx, &opened);
+    assert!(form.form && !form.overview, "the form is up and there is no overview: {form:?}");
+    start(cx, &opened);
+    let started = seen(cx, &opened);
+    assert!(!started.form && !started.overview, "{started:?}");
+    assert_eq!((started.tabs, started.active), (4, 3), "the new tab is in front: {started:?}");
+}
+
+#[gpui_kit::test]
+fn a_form_put_away_over_no_overview_gives_the_keyboard_to_the_pane_in_front_as_it_always_did(cx: &mut TestAppContext) {
+    let opened = window_of(cx, 2);
+    let (_, handle, workspace) = &opened;
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_new_task(window, cx))).expect("the window is open");
+    frames(cx, &opened);
+    assert!(seen(cx, &opened).form);
+    press(cx, &opened, "escape");
+    let gone = seen(cx, &opened);
+    assert!(!gone.form && !gone.overview && !gone.keyboard, "{gone:?}");
+    let pane_has_it = handle
+        .update(cx, |_, window, cx| {
+            workspace.read(cx).focused_pane().is_some_and(|pane| pane.focus_handle(cx).is_focused(window))
+        })
+        .expect("the window is open");
+    assert!(pane_has_it, "the keyboard is in the pane in front");
+}

@@ -445,8 +445,17 @@ impl Workspace {
         self.keep_draft(cx);
         self.task = None;
         probe::forget_named("task-");
-        self.focus_current(window, cx);
+        self.keyboard_after_form(window, cx);
         cx.notify();
+    }
+
+    /// Where the keyboard goes when the form is put away: back into the overview that it came up over (the Board, say), so that its keys
+    /// work at once and it is not taken for left; else into the pane in front. The settling of the overview asks before each frame, so
+    /// this is done in the same step that clears the form.
+    fn keyboard_after_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.focus_overview(window, cx) {
+            self.focus_current(window, cx);
+        }
     }
 
     /// Cancel and Escape. Over a task that is being made they stop it: the setup is ended, or, while git is making the worktree,
@@ -1027,7 +1036,7 @@ impl Workspace {
             self.keep_draft(cx);
             self.task = None;
             probe::forget_named("task-");
-            self.focus_current(window, cx);
+            self.keyboard_after_form(window, cx);
             let said = if problem == sentence(worktree::STOPPED_FIRST) { "Stopped: nothing was made.".to_string() } else { format!("Stopped. {problem}") };
             cx.emit(WorkspaceEvent::Tell(said));
             cx.notify();
@@ -1047,7 +1056,7 @@ impl Workspace {
     /// opened none. The line stays until the person answers it. The banner says the same words, which the window takes for the
     /// line it has (a Tell of other words would replace it).
     fn task_stopped(&mut self, made: &worktree::Made, window: &mut Window, cx: &mut Context<Self>) {
-        self.focus_current(window, cx);
+        self.keyboard_after_form(window, cx);
         self.notice_asking(CANCELLED, notice::Action::RemoveWorktree(made.path.clone()), window, cx);
         cx.emit(WorkspaceEvent::Tell(CANCELLED.to_string()));
         cx.notify();
@@ -1095,6 +1104,9 @@ impl Workspace {
             },
             None => (None, false, false),
         };
+        // A form that came up over the overview (the Board) leaves the person in it: the tab of the task opens behind, as one that something
+        // else started does, and its card is there with the keys on it. Anywhere else the new tab is in front, as it always was.
+        let over = self.overview_front();
         self.open_tab(Some(folder), input, window, cx);
         if let (Some(name), Some(tab)) = (name, self.tabs.get_mut(self.active)) {
             tab.name = tabs::clean_name(name);
@@ -1103,6 +1115,9 @@ impl Workspace {
             && let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused)
         {
             self.say_when_up(pane, trimmed.to_string(), "The first message could not be sent in time".to_string(), window, cx);
+        }
+        if let Some(front) = over {
+            self.stay_in_overview(front, window, cx);
         }
         self.touch(cx);
         if kept {
