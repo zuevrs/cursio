@@ -10024,7 +10024,8 @@ fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntity<ChatView>
             })
         })
         .unwrap_or(true);
-    let open = view.read_with(cx, |this, _| this.is_open(&key, latest && done < steps.len())).unwrap_or(true);
+    let more = !steps.is_empty();
+    let open = more && view.read_with(cx, |this, _| this.is_open(&key, latest && done < steps.len())).unwrap_or(true);
     let toggle = view.clone();
     let head = div()
         .id(("plan", ix))
@@ -10034,17 +10035,19 @@ fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntity<ChatView>
         .gap(px(S2))
         .px(px(S3))
         .py(px(S2))
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.pill_hover))
-        .on_click(move |_: &ClickEvent, _, cx| {
-            let key = key.clone();
-            toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
-        })
         .child(widgets::ring(percent, 16.0, if !steps.is_empty() && done == steps.len() { theme.ok } else { theme.text_dim }))
         .child(div().text_size(px(ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Plan"))
         .child(div().text_size(px(META)).text_color(dim).child(SharedString::from(format!("{done}/{}", steps.len()))))
         .child(div().flex_1())
-        .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint));
+        .when(more, |this| {
+            this.cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover))
+                .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    let key = key.clone();
+                    toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+                })
+        });
     div()
         .w_full()
         .flex()

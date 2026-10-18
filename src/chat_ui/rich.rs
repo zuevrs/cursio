@@ -869,9 +869,10 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     // The line rolls to a new status (held for 1200 ms, then 300 ms up), so that a child that makes calls in quick turns reads as one line
     // that goes on, and not as words that flicker.
     let line = (!said.is_empty()).then(|| motion::Rolling::new(("chat-subagent-line", ix), said, META, dim).into_any_element());
-    let parts = Parts { verb: words.verb.clone(), object, chips, usual: Some(false), preview: None, line };
     let (view, mono, root) = (look.view.clone(), look.mono.clone(), look.root);
     let lines = lines_of(&tool.details).to_vec();
+    let has_body = !steps.is_empty() || !lines.is_empty() || family.calls > 0 || look.state == ToolState::Running;
+    let parts = Parts { verb: words.verb.clone(), object, chips, usual: has_body.then_some(false), preview: None, line };
     frame(
         look,
         parts,
