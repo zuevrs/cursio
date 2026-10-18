@@ -3066,6 +3066,7 @@ impl Render for Palette {
                     .rounded(px(controls::RADIUS_SHEET))
                     .tone(&theme, Tone::Floating)
                     .edge(&theme, Tone::Floating)
+                    .children(probe::mark(|| "palette-card".to_string()))
                     // A click inside is not a click on the scrim.
                     .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| {
                         cx.stop_propagation()
