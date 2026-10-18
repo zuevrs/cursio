@@ -78,6 +78,9 @@ pub(crate) mod words {
     pub const MORE: &str = "more";
     pub const LESS: &str = "less";
 
+    // A session that another program has open: what the room says while it is waited for.
+    pub const WAITING_FOR_ANOTHER: &str = "Waiting for another program to let go of this thread. It can take a minute";
+
     // A Thread that did not open: what the card says, and its buttons.
     pub const DID_NOT_OPEN: &str = "This thread did not open";
     pub const OPEN_IN_TERMINAL: &str = "Open in Terminal";
@@ -260,10 +263,12 @@ pub fn loading_counts(log: &ChatLog) -> (usize, Option<u64>) {
     (loaded, log.loading_total)
 }
 
-/// The words shown on the loading screen while a session is being replayed.
+/// The words shown on the loading screen while a session is being replayed. A session that another program has open is waited for in one
+/// sentence of the window's own: what the engine said of it (`waiting`) is only what tells that it is held, in whichever words that
+/// program has, and is not put in a sentence of ours again (that was a line in brackets, ending in a second ellipsis).
 pub fn loading_words(waiting: Option<&str>, loaded: usize, total: Option<u64>) -> String {
     match waiting {
-        Some(waiting) if !waiting.trim().is_empty() => format!("Taking a little while... ({})", capitalised(waiting.trim())),
+        Some(waiting) if !waiting.trim().is_empty() => words::WAITING_FOR_ANOTHER.to_string(),
         _ if loaded > 0 => match total.filter(|&total| total >= loaded as u64) {
             Some(total) => format!("Loading {} of {}", crate::chat::grouped(loaded as u64), crate::chat::grouped(total)),
             None => format!("Loading {}", crate::chat::grouped(loaded as u64)),
@@ -276,7 +281,7 @@ pub fn loading_words(waiting: Option<&str>, loaded: usize, total: Option<u64>) -
 pub fn describe(state: &State, who: &str) -> String {
     match state {
         State::Plain => "plain".to_string(),
-        State::Loading { waiting: Some(waiting) } => format!("loading: {waiting}"),
+        State::Loading { waiting: Some(waiting) } => format!("loading: {}", loading_words(Some(waiting), 0, None)),
         State::Loading { waiting: None } => "loading".to_string(),
         State::Failed { words, details } => {
             format!("failed: {}: {} [{} lines]", words::DID_NOT_OPEN, plain_error(words).line, detail_lines(words, details).len())
@@ -1585,7 +1590,7 @@ mod tests {
         assert_eq!(loading_words(None, 240, None), "Loading 240");
         assert_eq!(loading_words(None, 240, Some(1_000)), "Loading 240 of 1,000");
         assert_eq!(loading_words(None, 1_250, Some(10_000)), "Loading 1,250 of 10,000");
-        assert_eq!(loading_words(Some("waiting for the program"), 240, Some(1_000)), "Taking a little while... (Waiting for the program)");
+        assert_eq!(loading_words(Some("waiting for the program"), 240, Some(1_000)), words::WAITING_FOR_ANOTHER, "the held session is what is waited for, not the count");
 
         let mut replaying = log(vec![
             hello(false, Some("sess-1000")),
@@ -1596,6 +1601,31 @@ mod tests {
         assert_eq!(loading_counts(&replaying), (2, Some(1_000)));
         replaying.apply(hello(true, Some("sess-1000")));
         assert_eq!(loading_counts(&replaying), (2, None));
+    }
+
+    #[test]
+    fn loading_words_says_a_held_session_in_one_sentence_and_does_not_put_the_engines_words_in_another() {
+        let sentence = "Waiting for another program to let go of this thread. It can take a minute";
+        assert_eq!(words::WAITING_FOR_ANOTHER, sentence);
+        // What the engine says is only what tells that the session is held, in the words of the program that has it (today's, an older
+        // one's, or a bare prefix): the sentence is the window's own and has no brackets, no ellipsis and nothing in front of it.
+        for engine in [
+            "waiting for the program that has this session open to let go of it (it can take a minute)\u{2026}",
+            "waiting for the program that has this session open to let go of it (it can take a minute)...",
+            "waiting for the program",
+        ] {
+            for (loaded, total) in [(0, None), (240, Some(1_000))] {
+                let said = loading_words(Some(engine), loaded, total);
+                assert_eq!(said, sentence, "for {engine:?}");
+                assert!(!said.contains(['(', ')', '\u{2026}']) && !said.contains("..."), "{said}");
+            }
+        }
+        // A blank is nothing that is waited for: the count is what is said, or the plain wait.
+        assert_eq!(loading_words(Some("  "), 0, None), "Loading thread");
+        assert_eq!(loading_words(Some(""), 240, None), "Loading 240");
+        // A script reads the state in a line, and it is the sentence.
+        let held = log(vec![hello(false, Some("old-1")), note("waiting for the program that has this session open to let go of it (it can take a minute)\u{2026}", false)]);
+        assert_eq!(describe(&state_of(&held, None, false), "A"), format!("loading: {sentence}"));
     }
 
     #[test]
