@@ -149,6 +149,8 @@ pub(super) struct Extras {
     how_open: HashSet<String>,
     /// Computers whose `Show details` ssh text is expanded under a changed-host-key row.
     details_open: HashSet<String>,
+    /// The row menu open for a reached computer, and the window position it was opened at.
+    menu: Option<(String, gpui_kit::Point<gpui_kit::Pixels>)>,
     _changes: Vec<Subscription>,
 }
 
@@ -198,6 +200,7 @@ impl Extras {
             meters_clock: None,
             how_open: HashSet::new(),
             details_open: HashSet::new(),
+            menu: None,
             _changes: changes,
         }
     }
@@ -243,6 +246,9 @@ impl Extras {
         self.meter_fars.remove(name);
         self.how_open.remove(name);
         self.details_open.remove(name);
+        if self.menu.as_ref().is_some_and(|(open, _)| open == name) {
+            self.menu = None;
+        }
         if self.open.as_ref().is_some_and(|(open, _)| open == name) {
             self.open = None;
         }
@@ -266,6 +272,7 @@ impl SettingsView {
     pub(super) fn sync_meters_polling(&mut self, cx: &mut Context<Self>) {
         if self.page != Page::Computers {
             self.computers.meters_polling = None;
+            self.computers.menu = None;
             return;
         }
         #[cfg(feature = "offscreen")]
@@ -795,6 +802,10 @@ impl SettingsView {
     /// Keys of the fields under a computer: Return does what the form is for, Tab goes to the next field, Escape empties
     /// the field before it closes anything. False when the key is not one of those, or the keyboard is elsewhere.
     pub(super) fn computers_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if event.keystroke.key.as_str() == "escape" && self.computers.menu.take().is_some() {
+            cx.notify();
+            return true;
+        }
         let Some((name, block)) = self.computers.open.clone() else { return false };
         let fields: Vec<Entity<Field>> = self.computers.fields(block).into_iter().cloned().collect();
         let Some(at) = fields.iter().position(|field| field.read(cx).focus.is_focused(window)) else { return false };
@@ -843,122 +854,281 @@ impl SettingsView {
 
     // ---- what is drawn -----------------------------------------------------------------------------------------
 
-    /// What goes under a computer's row besides what it says of itself: the line with its buttons, and the block that is open.
+    /// What goes under a computer's row besides what it says of itself: the update status, the menu (when open), and the block that is open.
     pub(super) fn computers_under(&self, name: &str, ix: usize, window: &Window, cx: &mut Context<Self>) -> Div {
         let shown = self.computers.open.as_ref().filter(|(open, _)| open == name).map(|(_, block)| *block);
+        let menu_at = self.computers.menu.as_ref().filter(|(open, _)| open == name).map(|(_, at)| *at);
+        let update_row = self.update_status_row(name, ix, cx);
         div()
             .flex()
             .flex_col()
             .gap(px(6.0))
-            .child(self.tools_row(name, ix, cx))
+            .when_some(update_row, |column, row| column.child(row))
+            .when_some(menu_at, |column, at| column.child(self.computer_menu_layer(name, ix, at, cx)))
             .when(shown == Some(Block::Ports), |column| column.child(self.ports_block(name, ix, window, cx)))
             .when(shown == Some(Block::Files), |column| column.child(self.files_block(name, ix, window, cx)))
     }
 
-    /// The line under a computer: how the update stands, the way back, and the buttons that open its ports and files.
-    fn tools_row(&self, name: &str, ix: usize, cx: &mut Context<Self>) -> Div {
+    /// How an update of Cursio on a computer stands, and the buttons to reconnect or roll back when an update was run.
+    fn update_status_row(&self, name: &str, ix: usize, cx: &mut Context<Self>) -> Option<Div> {
+        let theme = self.theme;
+        let (words, color, reconnect) = match self.computers.updates.get(name)? {
+            Updating::Busy(words) => (words.clone(), theme.text_dim, false),
+            Updating::Done { words, reconnect } => (words.clone(), theme.text_dim, *reconnect),
+            Updating::Failed(why) => (why.clone(), theme.danger, false),
+        };
+        let busy = matches!(self.computers.updates.get(name), Some(Updating::Busy(_)));
+        let (reconnect_name, back_name) = (name.to_string(), name.to_string());
+        let runs_own_program = self
+            .machine_named(name)
+            .is_some_and(|machine| machine.command.as_deref().is_some_and(|command| !command.trim().is_empty()));
+        let rollback = self.computers.previous.get(name).cloned().filter(|_| !runs_own_program);
+        let lines: Vec<String> = words.lines().map(str::to_string).collect();
+        let has_buttons = reconnect || rollback.is_some();
+        Some(
+            div()
+                .pl(px(18.0))
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .when(!lines.is_empty(), |column| {
+                    column.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .text_size(px(12.0))
+                            .line_height(px(17.0))
+                            .text_color(color)
+                            .children(lines.into_iter().map(|line| div().child(SharedString::from(line)))),
+                    )
+                })
+                .when(has_buttons, |column| {
+                    column.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(controls::SM))
+                            .when(reconnect, |row| {
+                                row.child(named(
+                                    widgets::chip(("reconnect-machine", ix), "Reconnect now", true, theme).on_click(
+                                        cx.listener(move |_, _: &ClickEvent, _, cx| {
+                                            cx.emit(SettingsEvent::ReconnectMachine(reconnect_name.clone()))
+                                        }),
+                                    ),
+                                    move || format!("reconnect-machine-{ix}"),
+                                ))
+                            })
+                            .when_some(rollback, |row, build| {
+                                row.child(named(
+                                    widgets::chip(("rollback-machine", ix), SharedString::from(format!("Roll back to {build}")), false, theme)
+                                        .disabled(busy)
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                            this.update_machine(&back_name, true, cx)
+                                        })),
+                                    move || format!("rollback-machine-{ix}"),
+                                ))
+                            }),
+                    )
+                }),
+        )
+    }
+
+    /// The floating menu of a reached computer: Check, Watch, Agents, Update there, Ports, and Files.
+    fn computer_menu_layer(&self, name: &str, ix: usize, at: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let shown = self.computers.open.as_ref().filter(|(open, _)| open == name).map(|(_, block)| *block);
-        let (words, color, reconnect) = match self.computers.updates.get(name) {
-            Some(Updating::Busy(words)) => (Some(words.clone()), theme.text_dim, false),
-            Some(Updating::Done { words, reconnect }) => (Some(words.clone()), theme.text_dim, *reconnect),
-            Some(Updating::Failed(why)) => (Some(why.clone()), theme.danger, false),
-            None => (None, theme.text_dim, false),
-        };
         let forwards = self.config.forwards_of(name).len();
         let ports_label = if forwards == 0 { "Ports".to_string() } else { format!("Ports ({forwards})") };
-        let busy = matches!(self.computers.updates.get(name), Some(Updating::Busy(_)));
-        let (reconnect_name, back_name, ports_name, files_name) = (name.to_string(), name.to_string(), name.to_string(), name.to_string());
-        // What is done with a computer that answers, and is not what is done first: watching it, its agents, and an update.
-        let reached = matches!(self.standing.get(name), Some(Standing::Reached(_)));
-        let behind = reached && self.builds.get(name).is_some_and(remote::Build::is_behind);
+        let behind = self.builds.get(name).is_some_and(remote::Build::is_behind);
         let asking = self.asking(name);
-        let agents_open = reached && self.agents_there.as_deref() == Some(name);
+        let agents_open = self.agents_there.as_deref() == Some(name);
         let watching = self.machine_named(name).is_some_and(|machine| machine.watch);
-        let (agents_name, update_name, watch_name) = (name.to_string(), name.to_string(), name.to_string());
-        // A computer whose entry names the program to run is not run from what an update puts down, so it has no way back.
-        let runs_own_program = self.machine_named(name).is_some_and(|machine| machine.command.as_deref().is_some_and(|command| !command.trim().is_empty()));
-        let lines: Vec<String> = words.iter().flat_map(|words| words.lines().map(str::to_string)).collect();
-        let buttons = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(controls::SM))
-            // Watched: its agents are on the rail whether or not it is open, asked after every few seconds.
-            .child(
+        let busy = matches!(self.computers.updates.get(name), Some(Updating::Busy(_)));
+        let runs_own_program = self
+            .machine_named(name)
+            .is_some_and(|machine| machine.command.as_deref().is_some_and(|command| !command.trim().is_empty()));
+        let rollback = self.computers.previous.get(name).cloned().filter(|_| !runs_own_program);
+        let (try_name, watch_name, agents_name, update_name, back_name, ports_name, files_name) = (
+            name.to_string(),
+            name.to_string(),
+            name.to_string(),
+            name.to_string(),
+            name.to_string(),
+            name.to_string(),
+            name.to_string(),
+        );
+        let menu_item = |id: (&'static str, usize), probe_id: String, label: SharedString, active: bool, disabled: bool| {
+            named(
                 div()
-                    .flex_none()
+                    .id(id)
+                    .w_full()
+                    .h(px(controls::MENU_ROW))
+                    .px(px(controls::SM))
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
-                    .pr(px(controls::XS))
-                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("Watch"))
-                    .child(self.switch_for(
-                        ("watch-machine", ix),
-                        format!("watch-machine-{ix}"),
-                        watching,
-                        move |on| Pick::WatchMachine(watch_name.clone(), on),
-                        cx,
-                    )),
+                    .justify_between()
+                    .rounded(px(design::R_SMALL))
+                    .text_size(px(12.5))
+                    .text_color(if disabled {
+                        theme.text_faint
+                    } else if active {
+                        theme.accent
+                    } else {
+                        theme.text
+                    })
+                    .when(!disabled, |row| {
+                        row.cursor_pointer()
+                            .hover_tone(&theme, Tone::Floating)
+                            .pressed_tone(&theme, Tone::Floating)
+                            .when(active, |row| row.selected_tone(&theme, Tone::Floating))
+                    })
+                    .child(label),
+                move || probe_id.clone(),
             )
-            .when(reached, |row| {
-                row.child(named(
-                    widgets::chip(("agents-machine", ix), "Agents", agents_open, theme)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_agents_there(&agents_name, cx))),
-                    move || format!("agents-machine-{ix}"),
-                ))
-                .child(named(
-                    widgets::chip(("update-machine", ix), "Update there", behind, theme)
-                        .disabled(asking)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.update_machine(&update_name, false, cx))),
-                    move || format!("update-machine-{ix}"),
-                ))
-            })
-            .when(reconnect, |row| {
-                row.child(named(
-                    widgets::chip(("reconnect-machine", ix), "Reconnect now", true, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                        cx.emit(SettingsEvent::ReconnectMachine(reconnect_name.clone()))
-                    })),
-                    move || format!("reconnect-machine-{ix}"),
-                ))
-            })
-            .when_some(self.computers.previous.get(name).cloned().filter(|_| !runs_own_program), |row, build| {
-                row.child(named(
-                    widgets::chip(("rollback-machine", ix), SharedString::from(format!("Roll back to {build}")), false, theme)
-                        .disabled(busy)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.update_machine(&back_name, true, cx))),
-                    move || format!("rollback-machine-{ix}"),
-                ))
-            })
-            .child(named(
-                widgets::chip(("ports-machine", ix), SharedString::from(ports_label), shown == Some(Block::Ports), theme).on_click(cx.listener(
-                    move |this, _: &ClickEvent, window, cx| this.toggle_block(&ports_name, Block::Ports, window, cx),
-                )),
-                move || format!("ports-machine-{ix}"),
-            ))
-            .child(named(
-                widgets::chip(("files-machine", ix), "Files", shown == Some(Block::Files), theme).on_click(cx.listener(
-                    move |this, _: &ClickEvent, window, cx| this.toggle_block(&files_name, Block::Files, window, cx),
-                )),
-                move || format!("files-machine-{ix}"),
-            ));
-        div()
-            .pl(px(18.0))
+        };
+        let card = widgets::card(theme)
+            .w(px(236.0))
+            .p(px(6.0))
+            .rounded(px(design::R_CONTROL))
             .flex()
             .flex_col()
-            .gap(px(6.0))
-            .when(!lines.is_empty(), |column| {
-                column.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .text_size(px(12.0))
-                        .line_height(px(17.0))
-                        .text_color(color)
-                        .children(lines.into_iter().map(|line| div().child(SharedString::from(line)))),
+            .gap(px(2.0))
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .child(
+                menu_item(("try-machine", ix), format!("try-machine-{ix}"), "Check".into(), false, asking).on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, cx| {
+                        this.computers.menu = None;
+                        this.try_machine(&try_name, cx);
+                    },
+                )),
+            )
+            .child(
+                div()
+                    .id(("watch-machine-row", ix))
+                    .w_full()
+                    .px(px(controls::SM))
+                    .py(px(4.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .rounded(px(design::R_SMALL))
+                    .tooltip(widgets::tip(
+                        "Watch this computer",
+                        Some("Keeps its agents on the rail even when no tab is open"),
+                        None,
+                        theme,
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(controls::SM))
+                            .child(div().text_size(px(12.5)).text_color(theme.text).child("Watch"))
+                            .child(self.switch_for(
+                                ("watch-machine", ix),
+                                format!("watch-machine-{ix}"),
+                                watching,
+                                move |on| Pick::WatchMachine(watch_name.clone(), on),
+                                cx,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .line_height(px(15.0))
+                            .text_color(theme.text_dim)
+                            .child("Keeps its agents on the rail when closed"),
+                    ),
+            )
+            .child(
+                menu_item(("agents-machine", ix), format!("agents-machine-{ix}"), "Agents".into(), agents_open, false).on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.computers.menu = None;
+                        this.toggle_agents_there(&agents_name, cx);
+                    }),
+                ),
+            )
+            .child(
+                menu_item(("update-machine", ix), format!("update-machine-{ix}"), "Update there".into(), behind, asking).on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.computers.menu = None;
+                        this.update_machine(&update_name, false, cx);
+                    }),
+                ),
+            )
+            .when_some(rollback, |col, build| {
+                col.child(
+                    menu_item(
+                        ("rollback-machine-menu", ix),
+                        format!("rollback-machine-{ix}"),
+                        SharedString::from(format!("Roll back to {build}")),
+                        false,
+                        busy,
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.computers.menu = None;
+                        this.update_machine(&back_name, true, cx);
+                    })),
                 )
             })
-            .child(buttons)
+            .child(
+                menu_item(
+                    ("ports-machine", ix),
+                    format!("ports-machine-{ix}"),
+                    SharedString::from(ports_label),
+                    shown == Some(Block::Ports),
+                    false,
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.computers.menu = None;
+                    this.toggle_block(&ports_name, Block::Ports, window, cx);
+                })),
+            )
+            .child(
+                menu_item(("files-machine", ix), format!("files-machine-{ix}"), "Files".into(), shown == Some(Block::Files), false)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.computers.menu = None;
+                        this.toggle_block(&files_name, Block::Files, window, cx);
+                    })),
+            );
+        gpui_kit::deferred(
+            div()
+                .id(("computer-menu-scrim", ix))
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.computers.menu = None;
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.computers.menu = None;
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    gpui_kit::anchored()
+                        .position(point(at.x, at.y + px(6.0)))
+                        .snap_to_window_with_margin(px(controls::SM))
+                        .child(controls::mount(
+                            named(card, move || format!("computer-menu-{ix}")),
+                            "computer-menu",
+                        )),
+                ),
+        )
+        .with_priority(2)
+        .into_any_element()
     }
 
     /// The ports of a computer: each forward with how it stands, and a form for another.
@@ -1534,11 +1704,18 @@ impl SettingsView {
                 // Whether the Cursio there is this build, once the computer has answered.
                 let build = self.builds.get(&name).filter(|_| reached);
                 let behind = build.is_some_and(remote::Build::is_behind);
-                let (try_name, install_name, forget_name, open_name, wake_name) =
-                    (name.clone(), name.clone(), machine.name.clone(), machine.name.clone(), name.clone());
+                let (try_name, install_name, forget_name, open_name, wake_name, more_name) = (
+                    name.clone(),
+                    name.clone(),
+                    machine.name.clone(),
+                    machine.name.clone(),
+                    name.clone(),
+                    name.clone(),
+                );
                 let agents_open = reached && self.agents_there.as_deref() == Some(name.as_str());
                 let open_block = self.computers.open.as_ref().is_some_and(|(open, _)| open == &name);
                 let has_update = self.computers.updates.contains_key(&name);
+                let menu_open = self.computers.menu.as_ref().is_some_and(|(open, _)| open == &name);
                 div()
                     .flex_none()
                     .px(px(controls::MD))
@@ -1607,6 +1784,24 @@ impl SettingsView {
                                     ),
                                     move || format!("open-machine-{ix}"),
                                 ))
+                                .child(named(
+                                    named(
+                                        controls::icon_button(("more-machine", ix), assets::MORE, theme)
+                                            .selected(menu_open)
+                                            .opens_list(menu_open)
+                                            .tooltip(widgets::tip("More", None, None, theme))
+                                            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                                                if this.computers.menu.as_ref().is_some_and(|(open, _)| open == &more_name) {
+                                                    this.computers.menu = None;
+                                                } else {
+                                                    this.computers.menu = Some((more_name.clone(), event.position()));
+                                                }
+                                                cx.notify();
+                                            })),
+                                        move || format!("more-machine-{ix}"),
+                                    ),
+                                    move || format!("menu-machine-{ix}"),
+                                ))
                             })
                             .when(missing, |row| {
                                 row.child(named(
@@ -1617,17 +1812,19 @@ impl SettingsView {
                                     move || format!("install-machine-{ix}"),
                                 ))
                             })
-                            .child(named(
-                                widgets::button(
-                                    ("try-machine", ix),
-                                    if failed && !missing { "Try again" } else { "Check" },
-                                    Kind::Secondary,
-                                    theme,
-                                )
-                                .disabled(asking)
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.try_machine(&try_name, cx))),
-                                move || format!("try-machine-{ix}"),
-                            ))
+                            .when(!reached, |row| {
+                                row.child(named(
+                                    widgets::button(
+                                        ("try-machine", ix),
+                                        if failed && !missing { "Try again" } else { "Check" },
+                                        Kind::Secondary,
+                                        theme,
+                                    )
+                                    .disabled(asking)
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.try_machine(&try_name, cx))),
+                                    move || format!("try-machine-{ix}"),
+                                ))
+                            })
                             .child(named(
                                 controls::icon_button(("forget-machine", ix), assets::CLOSE, theme)
                                     .tooltip(widgets::tip("Remove this computer", Some("Nothing on that computer is touched"), None, theme))
@@ -1753,7 +1950,7 @@ impl SettingsView {
                         )
                     })
                     .when(reached, |column| column.child(self.meter_line(&name, &name)))
-                    .when(reached || open_block || has_update, |column| {
+                    .when(reached || open_block || has_update || menu_open, |column| {
                         column.child(self.computers_under(&name, ix, window, cx))
                     })
                     .when(agents_open, |column| column.child(self.agents_block(&name, cx)))
