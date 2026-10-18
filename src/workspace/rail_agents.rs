@@ -646,7 +646,12 @@ impl Workspace {
                     title,
                     Route::Acp { pane: key.clone(), ask: ask.id },
                 );
-                item.ident = ask.id.to_string();
+                // The questions of a set have one id between them: each is a new ask for the queue, as an answer to the one before it
+                // is not an answer to the next.
+                item.ident = match ask.shape.step {
+                    Some((at, _)) => format!("{}.{at}", ask.id),
+                    None => ask.id.to_string(),
+                };
                 item.body = paragraphs.map(str::to_string).collect();
                 item.options = waiting::choices(&ask.offers);
                 item.free_text = ask.shape.free.is_some();

@@ -2293,7 +2293,7 @@ fn a_question_let_go_of_is_a_no() {
 }
 
 #[test]
-fn questions_come_to_a_window_one_after_the_other_each_with_an_id_of_its_own() {
+fn questions_come_to_a_window_one_after_the_other_as_one_ask_that_is_answered_once() {
     let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
     talk.up();
     talk.heard();
@@ -2303,14 +2303,16 @@ fn questions_come_to_a_window_one_after_the_other_each_with_an_id_of_its_own() {
     assert_eq!(offers, ["Agent", "Plan"]);
     talk.says(chat::Input::Answer { ask: first, choice: Some(1) });
     let told = talk.heard();
-    assert_eq!(told[0], chat::Event::Answered { id: first, label: Some("Plan".into()), ok: true });
+    // The same ask is told again at the next question, and nothing is said to be answered before all of them are.
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Answered { .. })), "{told:?}");
     let (second, _, title, offers) = ask_of(&told);
-    assert_ne!(first, second);
+    assert_eq!(first, second);
     assert_eq!((title.as_str(), offers.as_slice()), ("Run the tests?", ["Yes".to_string(), "No".to_string()].as_slice()));
-    // What was answered before is no more to answer.
-    talk.says(chat::Input::Answer { ask: first, choice: Some(0) });
+    // What was not asked is no more to answer.
+    talk.says(chat::Input::Answer { ask: first + 1, choice: Some(0) });
     assert!(!talk.sent_methods().contains(&"(answer)".to_string()));
     talk.says(chat::Input::Answer { ask: second, choice: Some(0) });
+    assert!(talk.heard().contains(&chat::Event::Answered { id: first, label: Some("Plan \u{b7} Yes".into()), ok: true }));
     let answer = talk.sent.last().unwrap();
     assert_eq!(answer["id"], 50);
     assert_eq!(
@@ -5109,10 +5111,8 @@ fn cursor_ask_question_supports_multi_select_title_step_and_todo_merge_and_raw_o
     // Multi-select answer via `Input::Pick` with options 0 and 2 plus freeform text
     talk.says(chat::Input::Pick { ask: ask1, chosen: vec![0, 2], text: Some("Custom".into()) });
     let q2_events = talk.heard();
-    assert!(
-        q2_events.iter().any(|ev| matches!(ev, chat::Event::Answered { id, label: Some(l), ok: true } if *id == ask1 && l == "Alpha, Gamma, Custom")),
-        "{q2_events:?}"
-    );
+    // One ask for the set: the second question is the same ask told again, and the set is answered when the last is.
+    assert!(!q2_events.iter().any(|ev| matches!(ev, chat::Event::Answered { .. })), "{q2_events:?}");
     let (ask2, shape2) = q2_events
         .iter()
         .find_map(|ev| match ev {
@@ -5122,6 +5122,7 @@ fn cursor_ask_question_supports_multi_select_title_step_and_todo_merge_and_raw_o
         .expect("second question ask");
     assert!(!shape2.multi);
     assert_eq!(shape2.step, Some((1, 2)));
+    assert_eq!(ask2, ask1);
     talk.says(chat::Input::Answer { ask: ask2, choice: Some(0) });
     let reply = talk.sent.last().unwrap();
     assert_eq!(reply["id"], 70);
@@ -6211,6 +6212,236 @@ fn ask_question_elicit_and_request_permission_carry_pictures_in_ask_event() {
     );
 
     let _ = std::fs::remove_dir_all(&cwd);
+}
+
+// ---- a set of questions that can be paged through (`Shape::kept`, `Input::Step`) ----------------------------------------------
+
+/// Three questions of Cursor's: a choice of one, a choice of several, and a choice of one.
+fn three_questions() -> Value {
+    json!([
+        {"id": "mode", "prompt": "Which mode?", "options": [{"id": "agent", "label": "Agent"}, {"id": "plan", "label": "Plan"}]},
+        {"id": "parts", "prompt": "Which parts?", "allowMultiple": true,
+         "options": [{"id": "docs", "label": "Docs"}, {"id": "tests", "label": "Tests"}, {"id": "lint", "label": "Lint"}]},
+        {"id": "run", "prompt": "Run the tests?", "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}]},
+    ])
+}
+
+/// A conversation in which a window is told a set of three questions: the number the window knows the set by, and what it was told.
+fn asked_three() -> (Talk, u64, Vec<chat::Event>) {
+    let mut talk = Talk::new(Options { chat: true, prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.heard();
+    talk.hears(cursor_asks(80, three_questions()));
+    let told = talk.heard();
+    let (id, ..) = ask_of(&told);
+    (talk, id, told)
+}
+
+/// Every ask a window was told, as (id, title, shape), and how many times it was told that something was answered.
+fn asks_and_answers(told: &[chat::Event]) -> (Vec<(u64, String, chat::Shape)>, usize) {
+    (asks_told(told), told.iter().filter(|event| matches!(event, chat::Event::Answered { .. })).count())
+}
+
+/// What the agent was answered to its request `rpc` (the set of `asked_three` is request 80).
+fn the_answer_to_the_agent(talk: &Talk, rpc: u64) -> Option<&Value> {
+    talk.sent.iter().rev().find(|value| value["id"] == rpc)
+}
+
+#[test]
+fn a_set_of_questions_is_one_ask_for_the_window_from_the_first_question_to_the_last() {
+    let (mut talk, id, told) = asked_three();
+    let (asks, answered) = asks_and_answers(&told);
+    assert_eq!((asks.len(), answered, asks[0].1.as_str()), (1, 0, "Which mode?"), "{told:?}");
+    assert_eq!((asks[0].2.step, asks[0].2.kept, asks[0].2.picked.is_empty()), (Some((0, 3)), true, true), "{told:?}");
+    // The first is answered: the same ask is told again at the second, and nothing is said to have been answered.
+    talk.says(chat::Input::Answer { ask: id, choice: Some(1) });
+    let told = talk.heard();
+    let (asks, answered) = asks_and_answers(&told);
+    assert_eq!((asks.len(), answered), (1, 0), "{told:?}");
+    assert_eq!((asks[0].0, asks[0].1.as_str(), asks[0].2.step, asks[0].2.multi), (id, "Which parts?", Some((1, 3)), true), "{told:?}");
+    // The second, in which several are chosen.
+    talk.says(chat::Input::Pick { ask: id, chosen: vec![0, 1], text: None });
+    let told = talk.heard();
+    let (asks, answered) = asks_and_answers(&told);
+    assert_eq!((asks.len(), answered, asks[0].0, asks[0].1.as_str(), asks[0].2.step), (1, 0, id, "Run the tests?", Some((2, 3))), "{told:?}");
+    assert!(the_answer_to_the_agent(&talk, 80).is_none(), "the agent is told when the last is answered, not before");
+    // The last: the set is answered once, and the agent is told all of it.
+    talk.says(chat::Input::Answer { ask: id, choice: Some(0) });
+    let told = talk.heard();
+    let (asks, answered) = asks_and_answers(&told);
+    assert_eq!((asks.len(), answered), (0, 1), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Answered { id: was, ok: true, .. } if *was == id)), "{told:?}");
+    assert_eq!(
+        the_answer_to_the_agent(&talk, 80).unwrap()["result"],
+        json!({"outcome": {"outcome": "answered", "answers": [
+            {"questionId": "mode", "selectedOptionIds": ["plan"]},
+            {"questionId": "parts", "selectedOptionIds": ["docs", "tests"]},
+            {"questionId": "run", "selectedOptionIds": ["yes"]},
+        ]}})
+    );
+    assert!(talk.asks_is_empty());
+}
+
+#[test]
+fn a_step_keeps_what_is_picked_and_written_and_going_back_tells_it_again() {
+    let (mut talk, id, _) = asked_three();
+    // On to the second with the first picked and nothing said to the agent.
+    talk.says(chat::Input::Step { ask: id, to: 1, chosen: vec![1], text: None });
+    let told = talk.heard();
+    let (asks, answered) = asks_and_answers(&told);
+    assert_eq!((asks.len(), answered, asks[0].0, asks[0].2.step), (1, 0, id, Some((1, 3))), "{told:?}");
+    assert!(asks[0].2.picked.is_empty(), "the second has not been answered: {told:?}");
+    // Back from it, with two rows and words picked in it: the first comes again as it was left.
+    talk.says(chat::Input::Step { ask: id, to: 0, chosen: vec![0, 2], text: Some("and the rest".into()) });
+    let told = talk.heard();
+    let (asks, answered) = asks_and_answers(&told);
+    assert_eq!((asks.len(), answered, asks[0].1.as_str(), asks[0].2.step), (1, 0, "Which mode?", Some((0, 3))), "{told:?}");
+    assert_eq!((asks[0].2.picked.as_slice(), asks[0].2.typed.as_deref()), (&[1][..], None), "{told:?}");
+    // Forward again: the second comes with the rows and the words that were kept when it was left.
+    talk.says(chat::Input::Step { ask: id, to: 1, chosen: vec![1], text: None });
+    let told = talk.heard();
+    let (asks, _) = asks_and_answers(&told);
+    assert_eq!((asks[0].1.as_str(), asks[0].2.picked.as_slice(), asks[0].2.typed.as_deref()), ("Which parts?", &[0, 2][..], Some("and the rest")), "{told:?}");
+    assert!(the_answer_to_the_agent(&talk, 80).is_none(), "no step said anything to the agent");
+    assert!(!talk.asks_is_empty());
+    // A step to where it is, and one past the end, keep nothing and move nothing.
+    talk.says(chat::Input::Step { ask: id, to: 1, chosen: vec![2], text: None });
+    talk.says(chat::Input::Step { ask: id, to: 7, chosen: vec![2], text: None });
+    talk.says(chat::Input::Step { ask: id + 50, to: 0, chosen: vec![1], text: None });
+    let told = talk.heard();
+    assert!(asks_told(&told).iter().all(|(_, _, shape)| shape.step == Some((1, 3)) && shape.picked == [0, 2]), "{told:?}");
+}
+
+#[test]
+fn the_answer_that_goes_to_the_agent_has_what_was_changed_in_an_earlier_question() {
+    let (mut talk, id, _) = asked_three();
+    talk.says(chat::Input::Answer { ask: id, choice: Some(0) });
+    talk.says(chat::Input::Pick { ask: id, chosen: vec![2], text: None });
+    // The third is asked. Back to the first, and the first is changed: Plan in place of Agent.
+    talk.says(chat::Input::Step { ask: id, to: 1, chosen: vec![], text: None });
+    talk.says(chat::Input::Step { ask: id, to: 0, chosen: vec![2], text: None });
+    talk.heard();
+    talk.says(chat::Input::Answer { ask: id, choice: Some(1) });
+    let told = talk.heard();
+    let (asks, answered) = asks_and_answers(&told);
+    assert_eq!((asks[0].1.as_str(), asks[0].2.step, asks[0].2.picked.as_slice()), ("Which parts?", Some((1, 3)), &[2][..]), "{told:?}");
+    assert_eq!(answered, 0, "{told:?}");
+    talk.says(chat::Input::Step { ask: id, to: 2, chosen: vec![2], text: None });
+    talk.says(chat::Input::Answer { ask: id, choice: Some(1) });
+    assert_eq!(
+        the_answer_to_the_agent(&talk, 80).unwrap()["result"]["outcome"]["answers"],
+        json!([
+            {"questionId": "mode", "selectedOptionIds": ["plan"]},
+            {"questionId": "parts", "selectedOptionIds": ["lint"]},
+            {"questionId": "run", "selectedOptionIds": ["no"]},
+        ]),
+        "the changed first answer is in the reply, with the other two"
+    );
+    let told = talk.heard();
+    assert_eq!(told.iter().filter(|event| matches!(event, chat::Event::Answered { ok: true, .. })).count(), 1, "{told:?}");
+    // What is said of the set after it was answered is not heard.
+    talk.says(chat::Input::Step { ask: id, to: 0, chosen: vec![0], text: None });
+    assert!(talk.heard().is_empty());
+    assert_eq!(talk.sent.iter().filter(|value| value["id"] == 80).count(), 1, "answered once");
+}
+
+#[test]
+fn a_set_that_is_let_go_of_is_answered_once_as_skipped() {
+    let (mut talk, id, _) = asked_three();
+    talk.says(chat::Input::Answer { ask: id, choice: Some(0) });
+    talk.says(chat::Input::Step { ask: id, to: 0, chosen: vec![0], text: None });
+    talk.heard();
+    talk.says(chat::Input::Answer { ask: id, choice: None });
+    let told = talk.heard();
+    let answers: Vec<&chat::Event> = told.iter().filter(|event| matches!(event, chat::Event::Answered { .. })).collect();
+    assert_eq!(answers, [&chat::Event::Answered { id, label: Some(chat::SKIPPED.into()), ok: false }], "{told:?}");
+    assert_eq!(the_answer_to_the_agent(&talk, 80).unwrap()["result"]["outcome"]["outcome"], "skipped");
+    assert!(talk.asks_is_empty());
+    // The turn that ends while a set waits lets it go the same way, once.
+    let (mut talk, _, _) = asked_three();
+    talk.types(&[0x03]);
+    let told = talk.heard();
+    assert_eq!(told.iter().filter(|event| matches!(event, chat::Event::Answered { ok: false, .. })).count(), 1, "{told:?}");
+}
+
+#[test]
+fn a_pick_and_words_are_sent_together_and_the_label_says_both_in_that_order() {
+    // A question that is asked alone: the choice and the words of the user's own are one answer.
+    let mut talk = Talk::new(Options { chat: true, prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.heard();
+    talk.hears(cursor_asks(81, json!([{"id": "mode", "prompt": "Which mode?", "options": [{"id": "agent", "label": "Agent"}, {"id": "plan", "label": "Plan"}]}])));
+    let told = talk.heard();
+    let (id, _, title, _) = ask_of(&told);
+    assert_eq!(title, "Which mode?");
+    let shape = &asks_told(&told)[0].2;
+    assert_eq!((shape.step, shape.kept), (None, true), "a set of one has no pager, and its pick still carries words: {told:?}");
+    talk.says(chat::Input::Pick { ask: id, chosen: vec![1], text: Some("  but read it twice  ".into()) });
+    let told = talk.heard();
+    assert!(told.contains(&chat::Event::Answered { id, label: Some("Plan, but read it twice".into()), ok: true }), "{told:?}");
+    assert_eq!(
+        the_answer_to_the_agent(&talk, 81).unwrap()["result"]["outcome"]["answers"],
+        json!([{"questionId": "mode", "selectedOptionIds": ["plan"], "freeformText": "but read it twice"}])
+    );
+    // In a set, the first of three carries both through to the one reply.
+    let (mut talk, id, _) = asked_three();
+    talk.says(chat::Input::Pick { ask: id, chosen: vec![0], text: Some("quickly".into()) });
+    let told = talk.heard();
+    assert_eq!(asks_told(&told)[0].2.step, Some((1, 3)));
+    talk.says(chat::Input::Step { ask: id, to: 0, chosen: vec![], text: None });
+    let told = talk.heard();
+    let shape = &asks_told(&told)[0].2;
+    assert_eq!((shape.picked.as_slice(), shape.typed.as_deref()), (&[0][..], Some("quickly")), "{told:?}");
+    talk.says(chat::Input::Pick { ask: id, chosen: vec![0], text: Some("quickly".into()) });
+    talk.says(chat::Input::Pick { ask: id, chosen: vec![1], text: None });
+    talk.says(chat::Input::Answer { ask: id, choice: Some(1) });
+    assert_eq!(
+        the_answer_to_the_agent(&talk, 80).unwrap()["result"]["outcome"]["answers"][0],
+        json!({"questionId": "mode", "selectedOptionIds": ["agent"], "freeformText": "quickly"})
+    );
+}
+
+#[test]
+fn a_window_that_comes_late_is_told_the_question_that_the_set_is_at() {
+    let (mut talk, id, _) = asked_three();
+    talk.says(chat::Input::Answer { ask: id, choice: Some(1) });
+    talk.says(chat::Input::Pick { ask: id, chosen: vec![1], text: Some("more".into()) });
+    talk.heard();
+    talk.says(chat::Input::Resend);
+    let told = talk.heard();
+    let asks = asks_told(&told);
+    assert_eq!(asks.len(), 1, "the set once, as it is now: {told:?}");
+    assert_eq!((asks[0].0, asks[0].1.as_str(), asks[0].2.step, asks[0].2.kept), (id, "Run the tests?", Some((2, 3)), true), "{told:?}");
+    // Back to the second: what it was given comes with it.
+    talk.says(chat::Input::Step { ask: id, to: 1, chosen: vec![], text: None });
+    talk.heard();
+    talk.says(chat::Input::Resend);
+    let told = talk.heard();
+    let asks = asks_told(&told);
+    assert_eq!((asks.len(), asks[0].2.step, asks[0].2.picked.as_slice(), asks[0].2.typed.as_deref()), (1, Some((1, 3)), &[1][..], Some("more")), "{told:?}");
+}
+
+#[test]
+fn the_questions_of_a_form_do_not_page_and_keep_one_id_for_each() {
+    let mut talk = Talk::new(Options { chat: true, prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.heard();
+    talk.hears(elicits(
+        82,
+        "Answer 2 questions",
+        json!({
+            "q0": {"type": "string", "title": "Which parser?", "oneOf": [{"const": "hand", "title": "Hand-written"}, {"const": "pest", "title": "pest"}]},
+            "q1": {"type": "string", "title": "Which branch?", "oneOf": [{"const": "main", "title": "main"}, {"const": "dev", "title": "dev"}]},
+        }),
+    ));
+    let told = talk.heard();
+    let first = asks_told(&told).pop().unwrap();
+    assert_eq!((first.2.step, first.2.kept), (Some((0, 2)), false), "{told:?}");
+    talk.says(chat::Input::Answer { ask: first.0, choice: Some(0) });
+    let told = talk.heard();
+    let second = asks_told(&told).pop().unwrap();
+    assert_ne!(second.0, first.0);
+    assert_eq!((second.2.step, second.2.kept), (Some((1, 2)), false), "{told:?}");
 }
 
 
