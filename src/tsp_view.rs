@@ -1847,7 +1847,7 @@ impl TspView {
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
                         let name = name.clone();
-                        let look = controls::MenuLook { icon: on.then_some(assets::CHECK), keys: None, destructive: false };
+                        let look = controls::MenuLook { icon: on.then_some(assets::CHECK), keys: None, ..Default::default() };
                         probe::named(controls::menu_line(label.clone(), look, true, theme), move || name)
                     })
                     .on_click(move |_, window, cx| {

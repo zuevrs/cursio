@@ -4,9 +4,9 @@ use super::*;
 // (what the menus are built from is `chat_options::footer`'s, tested in `chat_options.rs`; these read what the window draws of it: how
 // high a row is, what stands before and after what, and what a key does in the open menu. Each menu is opened by a click on its chip.)
 
-/// How high a row of one line is in a menu: what the kit gives every row of it (`min_h` of 26) and what the line of a name at 12.5
-/// fits in. A row that is taller than this has a second line.
-pub(super) const LINE_ROW: f32 = 26.0;
+/// How high a row of one line is in a menu: what every menu gives a row (`controls::MENU_ROW`, which the kit's 2 points between rows
+/// make a pitch of 32) and more than the line of a name at 12.5 needs. A row that is taller than this has a second line.
+const LINE_ROW: f32 = crate::controls::MENU_ROW;
 /// How high one line of small print in a menu is (a note under the name of a mode, the note under the levels).
 pub(super) const NOTE_LINE: f32 = 15.0;
 
@@ -264,7 +264,9 @@ fn what_a_model_is_for_is_the_tooltip_of_its_row_and_a_row_that_has_no_such_word
             assert_eq!(boxes.contains_key("tooltip"), tip, "{who}: {row} has a tooltip where the agent says what the model is for, and none where it does not: {boxes:?}");
             if tip {
                 let (tooltip, there) = (boxes["tooltip"], boxes[row]);
-                assert!(tooltip.0 >= there.0 + there.2 - 1.0 || tooltip.0 + tooltip.2 <= there.0 + 1.0 || tooltip.1 + tooltip.3 <= there.1 + 1.0 || tooltip.1 >= there.1 + there.3 - 1.0, "{who}: the tooltip is not over its row: {tooltip:?} {there:?}");
+                // It comes 12 points under the pointer, which is on the middle of the row: beside the row, or under the line of the row's
+                // words (half a line is 8 points), so that it hides no word of its row. A row of 30 points has its last 3 under it.
+                assert!(tooltip.0 >= there.0 + there.2 - 1.0 || tooltip.0 + tooltip.2 <= there.0 + 1.0 || tooltip.1 + tooltip.3 <= there.1 + 1.0 || tooltip.1 >= there.1 + there.3 / 2.0 + 8.0, "{who}: the tooltip is not over the words of its row: {tooltip:?} {there:?}");
                 assert!((boxes[row].3 - LINE_ROW).abs() <= 0.5, "{who}: and the row did not grow a line for it: {:?}", boxes[row]);
             }
             close_menu(window, cx);

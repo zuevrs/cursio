@@ -226,13 +226,49 @@ fn tabs_with_one_name_are_numbered_in_the_move_to_list(cx: &mut TestAppContext) 
         // The rows keep the names the scripts know them by: the place of the tab in the row.
         let keys: Vec<String> = ws.move_lines(31, cx).tabs.into_iter().map(|line| line.key).collect();
         assert_eq!(keys, ["move-1", "move-2", "move-3", "move-4", "move-5"]);
-        // The only pane of a tab takes the tab with it, and each line says so.
-        assert_eq!(move_list(ws, 50, cx), ["main", "api", "web", "api 2", "api 3"].map(|name| format!("{name} (closes this tab)")));
+        // The only pane of a tab takes the tab with it, and each line says so at its end, in plain faint words, and not in its name.
+        assert_eq!(move_list(ws, 50, cx), ["main", "api", "web", "api 2", "api 3"]);
+        assert!(ws.move_lines(50, cx).tabs.iter().all(|line| line.note == "closes tab"), "every line of the only pane of a tab says it closes the tab");
+        assert!(ws.move_lines(31, cx).tabs.iter().all(|line| line.note.is_empty()), "a pane that has a neighbour takes no tab with it");
         // The numbers are of the list that is shown: a pane is not offered its own tab, so for one that is in the first "api" the others are
         // "api" and "api 2".
-        assert_eq!(move_list(ws, 41, cx), ["main", "api", "api 2", "api 3", "solo"].map(|name| format!("{name} (closes this tab)")));
-        assert_eq!(move_list(ws, 40, cx), ["main", "web", "api", "api 2", "solo"].map(|name| format!("{name} (closes this tab)")));
+        assert_eq!(move_list(ws, 41, cx), ["main", "api", "api 2", "api 3", "solo"]);
+        assert_eq!(move_list(ws, 40, cx), ["main", "web", "api", "api 2", "solo"]);
     });
+}
+
+#[gpui_kit::test]
+fn the_rows_of_the_pane_menu_and_of_its_list_of_tabs_are_one_pitch_apart_and_the_caption_is_no_row(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[61, 62], "main", window, cx);
+        tab_of(&mut ws, &[63], "api", window, cx);
+        tab_of(&mut ws, &[64], "web", window, cx);
+        ws
+    });
+    let at = gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0));
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_pane_menu(61, at, window, cx))).unwrap();
+    let spots = super::popover_kit::spots(cx, handle, "pane-menu-");
+    let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
+    // Paste, Select all and Clear screen are one group: each row is 30 tall and its top is 32 under the top of the one before (the
+    // library puts 2 points between its rows and has no setting for it).
+    for name in ["pane-menu-paste", "pane-menu-select-all", "pane-menu-clear"] {
+        assert!(near(spots[name][3], controls::MENU_ROW), "{name} is a row high: {:?}", spots[name]);
+    }
+    let pitch = |from: &str, to: &str| spots[to][1] - spots[from][1];
+    assert!(near(pitch("pane-menu-paste", "pane-menu-select-all"), controls::MENU_PITCH), "{spots:?}");
+    assert!(near(pitch("pane-menu-select-all", "pane-menu-clear"), controls::MENU_PITCH), "{spots:?}");
+    // The list of tabs has the same pitch under its caption, and the caption is a few words and not a row: its words are lower than a
+    // row and stand close over the first line they name.
+    super::popover_kit::click(cx, handle, "pane-menu-", "pane-menu-move");
+    let spots = super::popover_kit::spots(cx, handle, "pane-menu-");
+    let pitch = |from: &str, to: &str| spots[to][1] - spots[from][1];
+    assert!(near(pitch("pane-menu-move-1", "pane-menu-move-2"), controls::MENU_PITCH), "{spots:?}");
+    let title = spots["pane-menu-move-title"];
+    assert!(title[3] < controls::MENU_ROW, "the caption is a line of small words and not a row: {title:?}");
+    let first = spots["pane-menu-move-1"];
+    assert!(title[1] + title[3] <= first[1] && first[1] - (title[1] + title[3]) < controls::MENU_PITCH / 2.0, "it stands over its first line: {title:?} {first:?}");
+    assert!(near(title[0], first[0]), "and starts where its lines start: {title:?} {first:?}");
 }
 
 #[gpui_kit::test]

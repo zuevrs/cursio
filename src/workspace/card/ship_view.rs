@@ -1084,7 +1084,7 @@ impl Workspace {
                 div()
                     .id(("ship-ci-check", ix))
                     .flex_none()
-                    .h(px(controls::MENU_ROW))
+                    .h(px(controls::MENU_PITCH))
                     .px(px(design::SM))
                     .flex()
                     .items_center()

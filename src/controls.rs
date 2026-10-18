@@ -6,7 +6,7 @@
 //! Corners are 6 for what is small (`RADIUS`: an icon button, a chip, a key), 10 for what is clicked or typed in or lit in a
 //! list (`RADIUS_CARD`: a button, a row, a field, a menu), 14 for a panel or the sheet that comes down over the window
 //! (`RADIUS_SHEET`, `RADIUS_BIG`), and full for a pill. An icon button is 24 points with its picture 14; a control in a form is
-//! 28; a row of a list is 32 and a row of a menu 28.
+//! 28; a row of a list is 32 and a row of a menu is 32 from the next (`MENU_PITCH`).
 //!
 //! The states. One fill for what is pointed at (`hover_fill`), one for what is pressed (`pressed_fill`), one for what is picked
 //! or open (`active_fill`): each is the tone the thing stands on taken a few per cent towards the text (`design::hover`), solid,
@@ -67,10 +67,17 @@ pub const ICON_BUTTON_SMALL: f32 = 16.0;
 pub const ICON_SMALL: f32 = 10.0;
 /// How tall a control in a form is: a choice of a few, a stepper, a button, a field.
 pub const CONTROL: f32 = 28.0;
-/// How tall a row of the palette is, and a row of a menu. The palette's is the lower of what a 24 point tile and a
-/// line of words fit in with a point of air above and below: the rows are a list to run the eye down, not buttons.
+/// How tall a row of the palette is. It is the lower of what a 24 point tile and a line of words fit in with a point of air above and
+/// below: the rows are a list to run the eye down, not buttons.
 pub const ROW: f32 = 30.0;
-pub const MENU_ROW: f32 = 28.0;
+/// How far one row of a menu or a popover is from the next: the same in every one of them, so that the eye runs down any menu at one pace.
+pub const MENU_PITCH: f32 = 32.0;
+/// What the menu of the component library (`PopupMenu`) leaves between two of its rows. The library has no setting for it, so its rows
+/// are made that much shorter than the pitch.
+pub const KIT_MENU_GAP: f32 = 2.0;
+/// How tall a row is in a menu of the library, so that with the gap the library puts after it the pitch is `MENU_PITCH` (30 and 2). A
+/// row of a menu that Cursio lays out itself has no gap between rows and is `MENU_PITCH` tall.
+pub const MENU_ROW: f32 = MENU_PITCH - KIT_MENU_GAP;
 /// How tall a key cap is.
 pub const CAP: f32 = 18.0;
 
@@ -832,6 +839,8 @@ pub struct MenuLook {
     pub keys: Option<SharedString>,
     /// It ends or throws away something: the red of the theme.
     pub destructive: bool,
+    /// What it will also do, in a word or two at the end of the row, before its keys (`closes tab`): plain faint words like the keys.
+    pub note: Option<SharedString>,
 }
 
 /// How big what a row of a menu says at its right is: a hair under its words.
@@ -863,6 +872,7 @@ pub fn menu_line(label: impl Into<SharedString>, look: MenuLook, enabled: bool, 
         .text_color(words)
         .children(look.icon.map(|icon| glyph(icon, ICON, if look.destructive && enabled { theme.danger } else { theme.text_dim })))
         .child(div().flex_1().min_w_0().truncate().child(label.into()))
+        .children(look.note.map(|note| menu_aside(note, &theme)))
         .children(look.keys.map(|shortcut| menu_aside(menu_keys(&shortcut), &theme)))
 }
 
@@ -991,7 +1001,18 @@ mod tests {
         // a button and its track.
         assert_eq!(crate::tabs::HEIGHT - ICON_BUTTON, 2.0 * XS);
         assert_eq!(ICON_BUTTON + 2.0 * HAIR, CONTROL);
-        const { assert!(MENU_ROW < ROW && CAP < ICON_BUTTON) };
+        const { assert!(CAP < ICON_BUTTON) };
+    }
+
+    #[test]
+    fn a_row_of_a_menu_is_32_points_from_the_next_whoever_lays_it_out() {
+        // The pitch is the number; the library's menu has 2 points between its rows and no setting for them, so a row there is 30 tall.
+        assert_eq!((MENU_PITCH, KIT_MENU_GAP, MENU_ROW), (32.0, 2.0, 30.0));
+        assert_eq!(MENU_ROW + KIT_MENU_GAP, MENU_PITCH);
+        // A menu of rows of our own has no gap, so its row is the whole pitch; and the two menus that have a row of one line agree.
+        assert_eq!(widgets::MENU_ROW, MENU_PITCH);
+        // A row of a menu has room for a button of 24 points with 3 above and below, and is not smaller than a control in a form.
+        const { assert!(MENU_ROW >= ICON_BUTTON + 6.0 && MENU_ROW >= CONTROL) };
     }
 
     #[test]

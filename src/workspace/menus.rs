@@ -4,7 +4,6 @@ use super::move_pane::Moves;
 use super::pane_view::HeaderMenuDo;
 use super::send::Taker;
 use super::*;
-use crate::design;
 use gpui_kit::WeakEntity;
 
 // ---- the menu of a pane ------------------------------------------------------------------------------------------------------
@@ -18,6 +17,9 @@ pub(super) enum PaneMenuKind {
     Head,
     Carry,
 }
+
+/// How far above the bottom of its box the words of the caption of a list stand.
+const CAPTION_BELOW: f32 = 2.0;
 
 /// What a line of the menu of a pane does.
 #[derive(Clone, Debug)]
@@ -46,11 +48,18 @@ pub(super) struct MenuLine {
     pub enabled: bool,
     /// Why a line that cannot be used is greyed: said when it is rested on.
     pub why_not: Option<&'static str>,
+    /// What the line also does, in a word or two at its end before its keys, in plain faint words (`closes tab`); none is "".
+    pub note: &'static str,
 }
 
 impl MenuLine {
     pub(super) fn new(label: impl Into<String>, key: impl Into<String>, shortcut: &'static str, what: LineDo) -> MenuLine {
-        MenuLine { label: label.into(), key: key.into(), shortcut, what, enabled: true, why_not: None }
+        MenuLine { label: label.into(), key: key.into(), shortcut, what, enabled: true, why_not: None, note: "" }
+    }
+
+    /// The line as `describe` says it: its words, and its note in brackets after them.
+    pub(super) fn said(&self) -> String {
+        if self.note.is_empty() { self.label.clone() } else { format!("{} ({})", self.label, self.note) }
     }
 
     fn pane(label: &str, key: &str, shortcut: &'static str, what: PaneDo) -> MenuLine {
@@ -154,11 +163,11 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
 /// A line of a menu of a pane, as the library draws it: the words, the keys that do the same, and for the line that opens a list a mark
 /// that it does. A line that cannot be used is greyed, takes no click, and says why when it is rested on.
 fn line_item(line: MenuLine, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, this: WeakEntity<Workspace>, theme: Theme) -> PopupMenuItem {
-    let MenuLine { label, key, shortcut, what, enabled, why_not } = line;
+    let MenuLine { label, key, shortcut, what, enabled, why_not, note } = line;
     let opens_list = matches!(what, LineDo::Tabs);
     PopupMenuItem::element(move |_, _| {
         let keys = (!shortcut.is_empty()).then(|| shortcut.into());
-        let look = controls::MenuLook { keys, ..Default::default() };
+        let look = controls::MenuLook { keys, note: (!note.is_empty()).then(|| note.into()), ..Default::default() };
         let row = controls::menu_line(label.clone(), look, enabled, theme)
             .id(SharedString::from(key.clone()))
             .when(opens_list, |row| row.child(div().text_color(theme.text_dim).child("\u{203a}")))
@@ -275,14 +284,16 @@ impl Workspace {
             return;
         }
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let says = format!("Move to: {}", tabs.iter().map(|line| line.label.as_str()).collect::<Vec<_>>().join(", "));
+        let says = format!("Move to: {}", tabs.iter().map(MenuLine::said).collect::<Vec<_>>().join(", "));
         let rows = tabs;
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(268.0));
-            // The caption starts where the words of the lines under it start (the menu pads every line already).
+            // The caption is a quiet label and not a row: its words are small and faint, start where the words of the lines under it start
+            // (the menu pads every line already) and stand on the bottom of their box, next to the lines they name. The library never makes
+            // an element lower than 26 points, which is as low as the caption gets (a row is 30 and the pitch 32).
             menu = menu.item(
                 PopupMenuItem::element(move |_, _| {
-                    let words = div().flex_none().pt(px(design::XS)).text_size(px(11.0)).text_color(theme.text_faint).child("Move to");
+                    let words = div().flex_none().self_end().pb(px(CAPTION_BELOW)).text_size(px(11.0)).text_color(theme.text_faint).child("Move to");
                     probe::named(words, || "pane-menu-move-title".to_string())
                 })
                 .disabled(true),
