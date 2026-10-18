@@ -1051,8 +1051,10 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
     }
     // Hangs out to the left by the room that it has round its words, as the line of a run and a tool do (see `fold_row`). No fill at rest:
     // the tone of the pane taken a step towards the text when it is pointed at.
+    // The line is as wide as the rows of the tools, with its chevron at the end of it as theirs are, and the picture is as quiet as theirs.
     let header = div()
         .id(("thought", ix))
+        .flex_1()
         .min_w_0()
         .min_h(px(24.0))
         .flex()
@@ -1063,8 +1065,8 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
         .rounded(px(design::R_SMALL))
         .text_size(px(ROW))
         .text_color(dim)
-        .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::THINK, crate::controls::ICON_SMALL, dim)))
-        .child(div().min_w_0().truncate().child(label))
+        .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::THINK, crate::controls::ICON_SMALL, theme.text_faint)))
+        .child(div().flex_1().min_w_0().truncate().child(label))
         .when(more, |this| {
             this.cursor_pointer()
                 .hover_tone(&theme, Tone::Raised)
@@ -1143,15 +1145,6 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
         .into_any_element()
 }
 
-/// The first line that a tool printed that has something in it: what its row says under its title, while it is shut.
-#[cfg(test)]
-pub(super) fn first_line(lines: &[Detail]) -> Option<String> {
-    lines.iter().find_map(|line| match line {
-        Detail::Output(text) if !text.trim().is_empty() => Some(text.trim().to_string()),
-        _ => None,
-    })
-}
-
 /// The language of the file that a `read` tool printed, from the path in its title ("Read src/main.rs"). It is none for any other kind of
 /// tool, and for a title with no path in it of a language that is known: then what it printed is plain, as before.
 pub(super) fn read_lang(tool: &Tool) -> Option<highlight::Lang> {
@@ -1198,101 +1191,11 @@ impl Reading {
     }
 }
 
-/// What the agent did: a line with a picture of what kind of thing it was, its title, what came of it in a line, and how long it took;
-/// it opens to show what came of it. While it is at work its picture is the spinner.
+/// What the agent did, as one light line: a quiet picture of what kind of thing it was, its verb, what it was done to, what came of it where
+/// that is a count, how it ended where that was badly, and how long it took; what it printed or changed opens on a press. The kinds of tool that
+/// have a look of their own are set in `rich`, and the others (`rich::plain_row`) as those are.
 pub(super) fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    // The kinds of tool that have a look of their own are set in `rich`; the others are set as they always were.
-    if let Some(row) = rich::row(tool, (ix, root, 0), theme, mono, view, cx) {
-        return row;
-    }
-    let dim = dim(theme);
-    // By its place in the conversation: an agent may number its tools again in the next turn.
-    let key = format!("tool-{ix}");
-    // What changed a file is shown, as it is what is looked for; what was printed is not.
-    let edits = tool.details.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
-    // How many lines it changed, when all of them are in sight.
-    let counts = change_counts(&tool.details);
-    // How a command ended is said in the header, where it is seen without opening the card; the card has the lines.
-    let exit = exit_of(&tool.details);
-    let lines = lines_of(&tool.details);
-    // A change is a line until it is pressed, as it is in `rich`: the diff is one press away.
-    let (open, moving) = if lines.is_empty() { (false, None) } else { view.read_with(cx, |this, _| this.disclosure(&key, false, widgets::Tempo::OPEN)).unwrap_or((false, None)) };
-    let took = view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
-    // The picture of its kind, at work as well (what says that it is at work is its verb, see `rich::verb_el`).
-    let mark: AnyElement = match tool.state {
-        ToolState::Running | ToolState::Done => glyph(kind_icon(&tool.kind), crate::controls::ICON_SMALL, dim).into_any_element(),
-        ToolState::Failed => glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.danger).into_any_element(),
-        ToolState::Stopped => crate::controls::stop_mark(dim).into_any_element(),
-    };
-    let time = rich::time_words(tool.state, took.map(|took| took.how_long()));
-    let more = !lines.is_empty();
-    let lang = read_lang(tool);
-    let (verb, said) = chat_tools::words(tool, tool.state);
-    let failed = tool.state == ToolState::Failed;
-    let toggle = view.clone();
-    let mut said_meta: Vec<AnyElement> = counts.map(|counts| counts_chip(counts, theme, mono).into_any_element()).into_iter().collect();
-    said_meta.extend(exit.map(|code| exit_chip(code, ix, theme, mono).into_any_element()));
-    said_meta.extend(time.map(|time| div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time)).into_any_element()));
-    let header = div()
-        .id(("tool", ix))
-        .w_full()
-        .min_h(px(20.0))
-        .flex()
-        .items_center()
-        .gap(px(S2))
-        .px(px(S2))
-        .py(px(S1))
-        .rounded(px(design::R_SMALL))
-        .when(more, |this| {
-            this.cursor_pointer().hover_tone(&theme, Tone::Raised).on_click({
-                let key = key.clone();
-                move |_: &ClickEvent, _, cx| {
-                    let key = key.clone();
-                    toggle.update(cx, |this, cx| this.toggle(&key, root, cx)).ok();
-                }
-            })
-        })
-        .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(mark))
-        .child(rich::verb_el(verb, tool.state, ix, theme))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(px(ROW))
-                .text_color(if failed { red(theme) } else { theme.text })
-                .child(SharedString::from(said)),
-        )
-        .children(said_meta)
-        .when(more, |this| this.child(rich::chevron(open, moving, ("tool-chevron", ix), theme)))
-        // A row with nothing to open keeps the room of the chevron, so that the times of the rows are in one column.
-        .when(!more, |this| this.child(div().w(px(12.0)).flex_none()));
-    let header = named(header, move || format!("chat-tool-{ix}"));
-    // The header has room round its picture and words for the fill that comes when it is pointed at, and the card hangs out to the left
-    // by as much (and is as wide as the room is, not wider on the right), so that the picture is at the edge of the rows and the lines
-    // that it opens to are in line with it.
-    let mut card = div().relative().flex().flex_col().ml(px(-S2)).child(header);
-    // Where it has more to show than is shown (a change of many lines, or an output that was cut), it has a way to all of it, and back.
-    let (kept, left) = if tool.whole.is_empty() { chat::count_lines(lines) } else { tool.whole_lines() };
-    let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
-    let can_open = opens_to_more(lines, &tool.whole, cut);
-    let all = can_open && view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
-    if open || moving.is_some() {
-        let whole: &[Detail] = if tool.whole.is_empty() { lines } else { &tool.whole };
-        let content = named(
-            div()
-                .w_full()
-                .px(px(S2))
-                .py(px(S1))
-                .child(if all { details_lit(whole, usize::MAX, theme, mono, lang) } else { details_lit(lines, cut, theme, mono, lang) }),
-            move || format!("chat-tool-body-{ix}"),
-        );
-        card = card.child(motion::reveal(content, ("tool-body", ix), moving, widgets::Tempo::OPEN));
-    } else {
-        forget_named(&format!("chat-tool-body-{ix}"));
-    }
-    let words = if all { "Show less".to_string() } else { all_words(kept, left) };
-    card.children(all_control(ix, root, open && can_open, all, words, theme, view)).into_any_element()
+    rich::row(tool, (ix, root, 0), theme, mono, view, cx).unwrap_or_else(|| rich::plain_row(tool, (ix, root), theme, mono, view, cx))
 }
 
 /// The work of a turn, as one quiet line: how long the agent worked (`Worked for 6m 34s`) when that is the whole of the turn's work,
@@ -1380,6 +1283,15 @@ pub(super) fn exit_chip(code: i32, ix: usize, theme: Theme, mono: &SharedString)
             .child(SharedString::from(format!("exit {code}"))),
         move || format!("chat-tool-exit-{ix}"),
     )
+}
+
+/// How a tool ended when it did not go well, as the plain word at the end of its row, in the colour of an error: `exit 2` for a command
+/// that told its code, else `Failed`. A script finds the second by `chat-tool-failed-` and the row.
+pub(super) fn ended_chip(ended: turn::Ended, ix: usize, theme: Theme, mono: &SharedString) -> Div {
+    match ended {
+        turn::Ended::Code(code) => exit_chip(code, ix, theme, mono),
+        turn::Ended::Failed => named(div().flex_none().text_size(px(META)).text_color(red(theme)).child("Failed"), move || format!("chat-tool-failed-{ix}")),
+    }
 }
 
 /// `+3 −2`, in the colours of the lines it counts.

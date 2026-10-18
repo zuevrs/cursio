@@ -32,15 +32,13 @@ struct Look<'a> {
     view: &'a WeakEntity<ChatView>,
 }
 
-/// What a header says, besides the picture, the time and the chevron.
+/// What a header says, besides the picture, how it ended, the time and the chevron.
 struct Parts {
     verb: String,
     object: AnyElement,
     chips: Vec<AnyElement>,
     /// Whether it opens, and whether it is usually open.
     usual: Option<bool>,
-    /// A line under the header while it is shut.
-    preview: Option<AnyElement>,
     /// A line under the header, shut or open: what a narrow pane would take the room of the title for.
     line: Option<AnyElement>,
 }
@@ -53,8 +51,7 @@ pub(super) fn row(tool: &Tool, (ix, root, depth): (usize, usize, usize), theme: 
     if !known {
         return None;
     }
-    let state = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map_or(tool.state, |log| this.tree.state(&log.items, ix))).unwrap_or(tool.state);
-    let look = Look { tool, ix, root, state, theme, mono, view };
+    let look = Look { tool, ix, root, state: state_of(tool, ix, view, cx), theme, mono, view };
     Some(match tool.kind.as_str() {
         tools::SUBAGENT => subagent(&look, depth, cx),
         "execute" => command(&look, cx),
@@ -66,16 +63,47 @@ pub(super) fn row(tool: &Tool, (ix, root, depth): (usize, usize, usize), theme: 
     })
 }
 
+/// How a tool is going: its own state, and for a call that starts a child agent, what the calls of the child make of it (`Tree::state`).
+fn state_of(tool: &Tool, ix: usize, view: &WeakEntity<ChatView>, cx: &App) -> ToolState {
+    view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map_or(tool.state, |log| this.tree.state(&log.items, ix))).unwrap_or(tool.state)
+}
+
+/// A tool of a kind that has no look of its own (`row` has none for it): its title, and what it changed or printed behind a press, as a
+/// row of the others is. `ix` is its place among the items, and `root` the row of the list that holds it.
+pub(super) fn plain_row(tool: &Tool, (ix, root): (usize, usize), theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let look = Look { tool, ix, root, state: state_of(tool, ix, view, cx), theme, mono, view };
+    let (verb, said) = tools::words(tool, look.state);
+    let lines = lines_of(&tool.details);
+    let edits = lines.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
+    let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
+    let object = div().min_w_0().truncate().text_size(px(ROW)).text_color(theme.text).child(SharedString::from(said)).into_any_element();
+    let chips = change_counts(lines).map(|counts| counts_chip(counts, theme, mono).into_any_element()).into_iter().collect();
+    let (kept, left) = counted(tool, lines);
+    let all = Some((opens_to_more(lines, &tool.whole, cut), all_words(kept, left)));
+    let parts = Parts { verb, object, chips, usual: turn::opens(look.state, &tool.details).then_some(false), line: None };
+    let whole = tool.whole.clone();
+    frame(
+        &look,
+        parts,
+        |all_open| {
+            let source: &[Detail] = if all_open && !whole.is_empty() { &whole } else { lines };
+            Some(lit(source, if all_open { usize::MAX } else { cut }, &look, None))
+        },
+        all,
+        cx,
+    )
+}
+
 // ---- the pieces ---------------------------------------------------------------------------------------------------------------
 
-/// The picture of the row: the picture of its kind (at work as well: the sign that it is at work is its verb, `verb_el`), a cross when it
-/// failed, a square when it was stopped.
+/// The picture of the row: the picture of its kind, quiet (the faint text, as a mark is), a square when it was stopped. It is the same
+/// at work and when it failed: the sign that a tool is at work is its verb (`verb_el`), and the sign that it failed is the word at the end
+/// of its row and the line under it (`frame`), which are in the colour of an error where a picture in it would be a second one.
 fn mark(look: &Look) -> AnyElement {
-    let (theme, dim) = (look.theme, dim(look.theme));
+    let faint = look.theme.text_faint;
     match look.state {
-        ToolState::Running | ToolState::Done => glyph(kind_icon(&look.tool.kind), crate::controls::ICON_SMALL, dim).into_any_element(),
-        ToolState::Failed => glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.danger).into_any_element(),
-        ToolState::Stopped => crate::controls::stop_mark(dim).into_any_element(),
+        ToolState::Running | ToolState::Done | ToolState::Failed => glyph(kind_icon(&look.tool.kind), crate::controls::ICON_SMALL, faint).into_any_element(),
+        ToolState::Stopped => crate::controls::stop_mark(faint).into_any_element(),
     }
 }
 
@@ -88,6 +116,13 @@ fn chip(words: impl Into<String>, color: gpui_kit::Hsla, mono: Option<&SharedStr
         .when_some(mono.cloned(), |this, mono| this.font_family(mono))
         .child(SharedString::from(words.into()))
         .into_any_element()
+}
+
+/// The line under the row of a tool that did not go well: the last line that it printed, in the font of code and the colour of an error,
+/// on the pane and in no box. A script finds it by `chat-tool-fail-` and the row.
+fn failure_el(words: String, ix: usize, theme: Theme, mono: &SharedString) -> AnyElement {
+    let line = div().min_w_0().truncate().font_family(mono.clone()).text_size(px(CODE)).text_color(red(theme)).child(SharedString::from(words));
+    named(line, move || format!("chat-tool-fail-{ix}")).into_any_element()
 }
 
 /// A name: the server and the tool of a call of a tool of a server, as words in the font of code (the first of them, `strong`, in the
@@ -104,24 +139,23 @@ fn name_el(words: &str, strong: bool, theme: Theme, mono: &SharedString) -> AnyE
         .into_any_element()
 }
 
-/// A path: the folder it is in is said quietly, and the name of the file is not. The name is what stays when there is no room.
-fn path_el(path: &str, theme: Theme, failed: bool) -> AnyElement {
+/// A path: the folder it is in is said quietly, and the name of the file is not. The name is what stays when there is no room. The row has
+/// its one picture already (the kind of the tool), and a second one for the file would make a line of two.
+fn path_el(path: &str, theme: Theme) -> AnyElement {
     let (folder, name) = tools::split_path(path);
     div()
         .min_w_0()
         .flex()
         .items_center()
-        .gap(px(4.0))
         .overflow_hidden()
         .text_size(px(ROW))
-        .child(div().flex_none().child(glyph(assets::FILE_CODE, 12.0, if failed { red(theme) } else { dim(theme) })))
         .child(
             div()
                 .min_w_0()
                 .flex()
                 .overflow_hidden()
                 .when(!folder.is_empty(), |this| this.child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(folder.to_string()))))
-                .child(div().flex_none().text_color(if failed { red(theme) } else { theme.text }).font_weight(FontWeight::MEDIUM).child(SharedString::from(name.to_string()))),
+                .child(div().flex_none().text_color(theme.text).font_weight(FontWeight::MEDIUM).child(SharedString::from(name.to_string()))),
         )
         .into_any_element()
 }
@@ -143,28 +177,25 @@ fn path_link(path: &str, look: &Look) -> AnyElement {
             let said = said.clone();
             view.update(cx, |this, cx| this.open_said_path(&said, cx)).ok();
         })
-        .child(path_el(path, theme, look.state == ToolState::Failed))
+        .child(path_el(path, theme))
         .into_any_element()
 }
 
 /// Words that stand for something that was done to a thing: code in the font of code.
-fn code_el(words: &str, theme: Theme, mono: &SharedString, failed: bool) -> AnyElement {
+fn code_el(words: &str, theme: Theme, mono: &SharedString) -> AnyElement {
     div()
         .min_w_0()
         .truncate()
         .font_family(mono.clone())
         .text_size(px(CODE))
-        .text_color(if failed { red(theme) } else { theme.text })
+        .text_color(theme.text)
         .child(SharedString::from(words.to_string()))
         .into_any_element()
 }
 
-/// The first line of a shell command, in the font of code and with the colours of `highlight::Lang::Shell` fitted to the pane
-/// (or in the red of a failure when the command failed).
-fn shell_el(words: &str, theme: Theme, mono: &SharedString, failed: bool) -> AnyElement {
-    if failed {
-        return code_el(words, theme, mono, true);
-    }
+/// The first line of a shell command, in the font of code and with the colours of `highlight::Lang::Shell` fitted to the pane. A command
+/// that failed is set as the others are: what says that it failed is its word at the end of the row and the line under it.
+fn shell_el(words: &str, theme: Theme, mono: &SharedString) -> AnyElement {
     let palette = highlight::palette_on(&theme, pane(theme));
     let spans = highlight::cached_spans(highlight::Lang::Shell, words);
     let runs: Vec<_> = spans
@@ -206,17 +237,11 @@ pub(super) fn time_words(state: ToolState, took: Option<Duration>) -> Option<Str
 }
 
 /// The verb of a row (`Reading`, `Ran`). The one sign that a tool is at work is that its verb shimmers; where motion is not wanted the
-/// verb is in the colour of the text and not the dim one. A failure is red.
+/// verb is in the colour of the text and not the dim one. It is the quiet one when the tool failed too: that is said by the end of the row.
 pub(super) fn verb_el(verb: String, state: ToolState, ix: usize, theme: Theme) -> AnyElement {
-    let (running, failed) = (state == ToolState::Running, state == ToolState::Failed);
+    let running = state == ToolState::Running;
     let moves = widgets::moves();
-    let ink = if failed {
-        red(theme)
-    } else if running && !moves {
-        theme.text
-    } else {
-        dim(theme)
-    };
+    let ink = if running && !moves { theme.text } else { dim(theme) };
     let word = div().flex_none().text_size(px(ROW)).text_color(ink);
     if running && moves {
         word.child(ShimmerText::new(verb).id(("tool-shimmer", ix)).duration(widgets::Dur::SHIMMER).spread(widgets::SHIMMER_SPREAD)).into_any_element()
@@ -249,10 +274,21 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     };
     let took = look.view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
     let time = time_words(look.state, took.map(|took| took.how_long()));
+    // A tool that did not go well says so in a plain word at the end of its row and, under it, the last line that it printed: a failure is
+    // not behind a press. A child agent says how it ended in its own line.
+    let own = look.tool.kind == tools::SUBAGENT;
+    let ended = (!own).then(|| turn::ended(look.state, &look.tool.details)).flatten();
+    let failure = (!own).then(|| turn::failure_line(look.state, &look.tool.details)).flatten();
     let mut said = parts.chips;
+    said.extend(ended.map(|ended| ended_chip(ended, ix, theme, look.mono).into_any_element()));
     said.extend(time.map(|time| div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time)).into_any_element()));
     let more = parts.usual.is_some();
     let toggle = look.view.clone();
+    // What it says of a failure goes while the row is open (the card then has all that it printed) and comes as the row shuts.
+    let failure = failure.filter(|_| !open || moving.is_some());
+    if failure.is_none() {
+        forget_named(&format!("chat-tool-fail-{ix}"));
+    }
     // A row has no fill at rest and no frame: the tone of the pane a step towards the text when it is pointed at, and corners of 6.
     let header = div()
         .id(("tool", ix))
@@ -288,8 +324,9 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
                 .when(!more, |this| this.child(div().w(px(12.0)).flex_none())),
         )
         // What shows of the card while it is shut goes the other way as the card opens, and comes as it shuts: the two are one move.
-        .when_some(parts.preview.filter(|_| !open || moving.is_some()), |this, preview| {
-            this.child(motion::reveal(div().pl(px(16.0 + S2)).min_w_0().child(preview), ("tool-preview", ix), moving.map(motion::Moving::inverse), widgets::Tempo::OPEN))
+        .when_some(failure, |this, words| {
+            let line = failure_el(words, ix, theme, look.mono);
+            this.child(motion::reveal(div().pl(px(16.0 + S2)).min_w_0().child(line), ("tool-preview", ix), moving.map(motion::Moving::inverse), widgets::Tempo::OPEN))
         })
         .when_some(parts.line, |this, line| this.child(div().pl(px(16.0 + S2)).min_w_0().child(line)));
     let header = named(header, move || format!("chat-tool-{ix}"));
@@ -328,27 +365,19 @@ fn counted(tool: &Tool, lines: &[Detail]) -> (usize, usize) {
 
 // ---- a command ----------------------------------------------------------------------------------------------------------------
 
-/// A command: its words as code, how it ended (the code, in the colour of an error, when it was not 0), how long it took. Under its words,
-/// while it is shut, are the last 5 lines of what it printed (a well; what a command ended with is what is looked for). It opens to
-/// what it printed in a box of at most 200 that is scrolled, and to all of it.
+/// A command: its words as code, how it ended where that was badly (`frame`: the code, or `Failed`, and the last line that it printed,
+/// in the colour of an error), how long it took. It is one line at rest, with none of what it printed under it; it opens to what it
+/// printed, in a box of at most 200 that is scrolled, and to all of it.
 fn command(look: &Look, cx: &App) -> AnyElement {
     let tool = look.tool;
     let (verb, said) = tools::words(tool, look.state);
     let (line, more) = first(&said);
     let lines = lines_of(&tool.details);
-    let exit = exit_of(&tool.details);
-    let failed = look.state == ToolState::Failed;
-    let mut chips = Vec::new();
-    if let Some(code) = exit {
-        chips.push(exit_chip(code, look.ix, look.theme, look.mono).into_any_element());
-    }
-    let object = shell_el(&if more { format!("{line} \u{2026}") } else { line }, look.theme, look.mono, failed);
+    let object = shell_el(&if more { format!("{line} \u{2026}") } else { line }, look.theme, look.mono);
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left)));
     let (details, whole) = (plain(lines), plain(&tool.whole));
-    let (tail, _) = turn::command_preview(&details);
-    let preview = (!tail.is_empty()).then(|| lit(&tail.into_iter().map(Detail::Output).collect::<Vec<_>>(), usize::MAX, look, None));
-    let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(false), preview, line: None };
+    let parts = Parts { verb, object, chips: Vec::new(), usual: turn::opens(look.state, &tool.details).then_some(false), line: None };
     let ix = look.ix;
     frame(
         look,
@@ -397,7 +426,7 @@ fn read(look: &Look, cx: &App) -> AnyElement {
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, HEAD), all_words(kept, left)));
     let lang = read_lang(tool);
-    let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(false), preview: None, line: None };
+    let parts = Parts { verb, object, chips, usual: turn::opens(look.state, &tool.details).then_some(false), line: None };
     let whole = tool.whole.clone();
     frame(
         look,
@@ -437,15 +466,12 @@ fn change(look: &Look, cx: &App) -> AnyElement {
     if let Some(counts) = change_counts(lines) {
         chips.push(counts_chip(counts, look.theme, look.mono).into_any_element());
     }
-    if let Some(code) = exit_of(&tool.details) {
-        chips.push(exit_chip(code, look.ix, look.theme, look.mono).into_any_element());
-    }
     let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, cut), all_words(kept, left)));
     // An edit is a line (the file, `+18 −3`) that is shut: the diff is one press away and the end-of-turn line is where the changes of the
     // turn are looked at together.
-    let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(false), preview: None, line: None };
+    let parts = Parts { verb, object, chips, usual: turn::opens(look.state, &tool.details).then_some(false), line: None };
     let whole = tool.whole.clone();
     let tool_id = tool.id.clone();
     frame(
@@ -604,10 +630,10 @@ fn search(look: &Look, cx: &App) -> AnyElement {
             None,
         ));
     }
-    let object = code_el(&said, look.theme, look.mono, look.state == ToolState::Failed);
+    let object = code_el(&said, look.theme, look.mono);
     let can_all = found.len() > PLACES;
     let all = Some((can_all, if left > 0 { format!("Show {} of {}", found.len().min(MOST_PLACES), found.len() + left) } else { format!("Show all {}", found.len()) }));
-    let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(false), preview: None, line: None };
+    let parts = Parts { verb, object, chips, usual: turn::opens(look.state, &tool.details).then_some(false), line: None };
     let (theme, mono) = (look.theme, look.mono.clone());
     frame(
         look,
@@ -679,7 +705,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
             .child(div().flex_none().max_w(px(260.0)).truncate().text_color(theme.text).font_weight(FontWeight::MEDIUM).child(SharedString::from(page.host.clone())))
             .child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(page.path.clone())))
             .into_any_element(),
-        None => code_el(&said, theme, look.mono, look.state == ToolState::Failed),
+        None => code_el(&said, theme, look.mono),
     };
     let mut chips = Vec::new();
     if let Some(status) = page.as_ref().and_then(|page| page.status) {
@@ -691,7 +717,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
     }
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, HEAD), all_words(kept, left)));
-    let parts = Parts { verb, object, chips, usual: (!lines.is_empty() || page.is_some()).then_some(false), preview: None, line: None };
+    let parts = Parts { verb, object, chips, usual: (turn::opens(look.state, &tool.details) || page.is_some()).then_some(false), line: None };
     let (whole, ix) = (tool.whole.clone(), look.ix);
     frame(
         look,
@@ -767,13 +793,9 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
                 .into_any_element(),
         ),
     };
-    let mut chips = Vec::new();
-    if let Some(code) = exit_of(&tool.details) {
-        chips.push(exit_chip(code, look.ix, theme, look.mono).into_any_element());
-    }
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left)));
-    let parts = Parts { verb, object, chips, usual: (!lines.is_empty()).then_some(false), line: None, preview: None };
+    let parts = Parts { verb, object, chips: Vec::new(), usual: turn::opens(look.state, &tool.details).then_some(false), line: None };
     let whole = tool.whole.clone();
     frame(
         look,
@@ -887,7 +909,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     let (view, mono, root) = (look.view.clone(), look.mono.clone(), look.root);
     let lines = lines_of(&tool.details).to_vec();
     let has_body = !steps.is_empty() || !lines.is_empty() || family.calls > 0 || look.state == ToolState::Running;
-    let parts = Parts { verb: words.verb.clone(), object, chips, usual: has_body.then_some(false), preview: None, line };
+    let parts = Parts { verb: words.verb.clone(), object, chips, usual: has_body.then_some(false), line };
     frame(
         look,
         parts,

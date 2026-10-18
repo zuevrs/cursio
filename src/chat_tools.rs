@@ -55,13 +55,6 @@ pub fn strip_ansi(text: &str) -> String {
     }
 }
 
-/// The lines that a command printed, the last `most` of them, and how many came before those: a card shows how a command ended,
-/// which is at its end.
-pub fn tail(lines: &[String], most: usize) -> (usize, &[String]) {
-    let before = lines.len().saturating_sub(most);
-    (before, &lines[before..])
-}
-
 /// The printed lines of the details, without the escapes of the terminal, and the notes that stand for lines that were left out:
 /// how many were left out, in all.
 pub fn printed(details: &[Detail]) -> (Vec<String>, usize) {
@@ -900,11 +893,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tail_of_what_a_command_printed_and_how_much_came_before_it() {
-        let all = lines(&["1", "2", "3", "4", "5"]);
-        assert_eq!(tail(&all, 3), (2, &all[2..]));
-        assert_eq!(tail(&all, 9), (0, &all[..]));
-        assert_eq!(tail(&all, 0), (5, &all[5..]));
+    fn what_a_command_printed_has_no_escapes_and_the_lines_left_out_are_counted() {
         let (printed, left) = printed(&[Detail::Output("a".into()), Detail::Left(40), Detail::Output("\u{1b}[32mz\u{1b}[0m".into()), Detail::Exit(1), Detail::More(2)]);
         assert_eq!((printed, left), (lines(&["a", "z"]), 42));
     }
