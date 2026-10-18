@@ -985,7 +985,7 @@ mod tests {
             let t1 = ws.panes[&leaves[1]].terminal.read(cx);
             assert_eq!(
                 t1.initial_command(),
-                Some("\"$CURSIO_BIN\" acp --name \"Codex\" --resume sess-chat-2 -- npx -y @agentclientprotocol/codex-acp\r")
+                Some("\"$CURSIO_BIN\" acp --name \"Codex\" --resume sess-chat-2 --tools panes -- npx -y @agentclientprotocol/codex-acp\r")
             );
             assert_eq!(
                 t1.status.as_ref().and_then(|s| s.message.as_deref()),
