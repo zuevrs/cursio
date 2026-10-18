@@ -1498,6 +1498,8 @@ impl Workspace {
                 out.push_str(&format!("      board: {}\n", glance.describe(column)));
                 // The line of the task that the row of the List and the lane of the Timeline say (`-` when the card has only its filler).
                 out.push_str(&format!("      told: {}\n", glance.told.as_deref().unwrap_or("-")));
+                // What the Board's card says under its facts: `-` for a card that is done and has no words of its own (a shell in a tab).
+                out.push_str(&format!("      said: {}\n", if glance.said.is_empty() { "-" } else { glance.said.as_str() }));
                 if let Some(laid) = &laid {
                     out.push_str(&format!("      kin: {}, own tray {}\n", self.kin_words(ix, laid, &agents), laid.own[ix].label()));
                     out.push_str(&format!("      foot: {}\n", self.foot_words(ix, laid, &agents)));
