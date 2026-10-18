@@ -1464,6 +1464,12 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     };
     let (_guard, handle, view) = settings_window(cx, Page::Computers, &cfg);
 
+    // Let `"settings-card"` finish its `widgets::arrive` rise before measuring row positions;
+    // otherwise wall-clock progress along the 120 ms arrival curve shifts the whole card by
+    // 0.5–1.5 pt between `before`, `after`, and `with_menu`.
+    drawn(cx, handle);
+    crate::widgets::advance_clock(std::time::Duration::from_millis(500));
+
     let before = drawn(cx, handle);
     let y1_before = before.at("forget-machine-1").y;
     let y2_before = before.at("forget-machine-2").y;
