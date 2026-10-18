@@ -317,6 +317,30 @@ fn window_in(window_w: f32) -> u32 {
     data::window_for(card, label_for(card))
 }
 
+/// How far back the Timeline looks, in the head of the card: "Last 40 m", as plain text. Nothing is behind it (it is no menu of windows and
+/// a click on it does nothing), so it is not drawn as a button, with a fill and round corners: a person who clicks what looks like one and
+/// sees nothing happen decides that the Timeline is stuck.
+fn window_words(window: u32, theme: Theme) -> Stateful<Div> {
+    div()
+        .id("timeline-window")
+        .flex_none()
+        .text_size(px(12.0))
+        .text_color(theme.text_dim)
+        .child(SharedString::from(format!("Last {}", steps::span_words(u64::from(window) * 60))))
+}
+
+/// The name of a lane, as plain text, with no hand and no fill: a lane has nothing to open (a pill of it goes to its tab, and the chip that
+/// asks has its own way), so its name is not drawn to be pressed.
+fn lane_name(name: String, there: bool, theme: Theme) -> Div {
+    div()
+        .min_w_0()
+        .truncate()
+        .text_size(px(13.0))
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .text_color(if there { theme.text } else { theme.text_faint })
+        .child(SharedString::from(name))
+}
+
 /// What the header's count says of the panes that ask: `1 needs you`, `3 need you`. They are the words of every other count in the window
 /// (`manager::Count`), so that the one place that knows when it is "needs" and when "need" is the one that says it.
 fn asking_words(asking: usize) -> String {
@@ -1049,21 +1073,7 @@ impl Workspace {
             .child(glyph(assets::HISTORY, 16.0, theme.text_dim))
             .child(div().flex_none().text_size(px(13.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child("Timeline"))
             .child(counts_el)
-            .child(probe::named(
-                div()
-                    .id("timeline-window")
-                    .flex_none()
-                    .h(px(20.0))
-                    .px(px(design::SM))
-                    .flex()
-                    .items_center()
-                    .rounded(px(design::R_SMALL))
-                    .bg(theme.chip)
-                    .text_size(px(12.0))
-                    .text_color(theme.text_dim)
-                    .child(SharedString::from(format!("Last {}", steps::span_words(u64::from(window) * 60)))),
-                || "timeline-window".to_string(),
-            ));
+            .child(probe::named(window_words(window, theme), || "timeline-window".to_string()));
 
         let axis = div().relative().flex_none().w_full().h(px(AXIS_H)).child(
             div()
@@ -1257,15 +1267,7 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .gap(px(design::XS))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(13.0))
-                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .text_color(if there { theme.text } else { theme.text_faint })
-                                    .child(SharedString::from(lane.name.clone())),
-                            )
+                            .child(lane_name(lane.name.clone(), there, theme))
                             .children(chip),
                     )
                     .child(div().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(second))),
@@ -1579,6 +1581,17 @@ mod tests {
         assert_eq!(card_width(520.0), 472.0);
         assert_eq!(card_width(100.0), CARD_LEAST, "a window too narrow for it still gets a card of the least");
         assert!(card_width(520.0) < WIDE_FROM && card_width(960.0) >= WIDE_FROM);
+    }
+
+    #[test]
+    fn how_far_back_the_timeline_looks_and_the_names_of_its_lanes_are_plain_text_with_no_fill_no_corners_and_no_hand() {
+        let theme = Theme::new(Appearance::Dark);
+        let (mut window, mut name) = (window_words(40, theme), lane_name("builder".to_string(), true, theme));
+        for (what, style) in [("the window", window.style()), ("a lane name", name.style())] {
+            assert!(style.background.is_none(), "{what} has no fill, which is what makes a button");
+            assert!(style.mouse_cursor.is_none(), "{what} has no hand");
+            assert!(style.corner_radii.top_left.is_none() && style.corner_radii.bottom_right.is_none(), "{what} has no round corners");
+        }
     }
 
     #[test]
