@@ -367,7 +367,7 @@ impl SchedulesView {
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .rounded(px(widgets::RADIUS - 2.0))
+                .rounded(px(crate::design::R_SMALL))
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.pill_hover))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SchedulesEvent::Settings(Some(ix)))))

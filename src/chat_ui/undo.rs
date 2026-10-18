@@ -77,7 +77,7 @@ fn quiet(id: (&'static str, usize), label: &'static str, ink: gpui_kit::Hsla) ->
         .with_size(Size::XSmall)
         .h(px(PILL))
         .px(px(S2))
-        .rounded(px(PILL / 2.0))
+        .rounded_full()
         .text_size(px(META))
         .text_color(ink)
         .tab_stop(false)

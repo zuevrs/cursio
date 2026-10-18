@@ -314,7 +314,7 @@ impl ImportView {
             div()
                 .flex_none()
                 .size(px(18.0))
-                .rounded(px(4.0))
+                .rounded(px(crate::design::R_SMALL))
                 .border_1()
                 .border_color(theme.card_border)
                 .bg(gpui_kit::rgb(packed))

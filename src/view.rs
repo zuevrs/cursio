@@ -1223,7 +1223,7 @@ impl TerminalView {
                     .id(("tsp-ask-tab", at))
                     .px(px(9.0))
                     .py(px(3.0))
-                    .rounded(px(7.0))
+                    .rounded(px(crate::design::R_SMALL))
                     .cursor_pointer()
                     .text_size(px(11.5))
                     .when(tab.active, |chip| chip.bg(theme.pill_active).text_color(theme.text))
@@ -1246,7 +1246,7 @@ impl TerminalView {
                 .id(("tsp-ask-option", at))
                 .px(px(8.0))
                 .py(px(5.0))
-                .rounded(px(8.0))
+                .rounded(px(crate::design::R_SMALL))
                 .flex()
                 .gap(px(8.0))
                 .cursor_pointer()
@@ -1289,7 +1289,7 @@ impl TerminalView {
                 .id(("tsp-ask-action", at))
                 .px(px(12.0))
                 .py(px(5.0))
-                .rounded(px(8.0))
+                .rounded(px(crate::design::R_SMALL))
                 .flex()
                 .items_center()
                 .gap(px(6.0))
@@ -1855,7 +1855,7 @@ impl TerminalView {
     fn strip(&self, block: BlockAt, tick: &Tick, top: f32, cell_h: f32, hovered: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let color = strip_tone(&theme, tick.status, hovered);
-        let mark = div().w(px(STRIP)).h(px((cell_h - 4.0).max(2.0))).rounded(px(STRIP / 2.0)).bg(color);
+        let mark = div().w(px(STRIP)).h(px((cell_h - 4.0).max(2.0))).rounded_full().bg(color);
         let age = tick.started.map(|started| Duration::from_millis(crate::marks::now().saturating_sub(started)));
         let mark = match (tick.status, age) {
             // The breath is the tone going a part of the way to the ground and back; a run that is asked for less motion is still.

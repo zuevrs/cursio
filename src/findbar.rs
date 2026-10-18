@@ -277,7 +277,7 @@ impl Render for FindBar {
             .gap(px(8.0))
             // Clicks on the bar are not clicks on the terminal under it.
             .occlude()
-            .rounded(px(12.0))
+            .rounded(px(crate::design::R_CONTROL))
             .bg(theme.overlay)
             .border_1()
             .border_color(theme.overlay_border)

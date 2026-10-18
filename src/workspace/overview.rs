@@ -46,7 +46,7 @@ const VEIL: f32 = 0.95;
 const TITLE_HEIGHT: f32 = 34.0;
 /// The picture of a card is 16 wide to 10 high.
 const PICTURE_RATIO: f32 = 0.625;
-const CARD_CORNER: f32 = 10.0;
+const CARD_CORNER: f32 = design::R_CONTROL;
 /// How often the miniatures are made again while the overview is open.
 const REPAINT_EVERY: Duration = Duration::from_millis(500);
 /// How the cards come up: the first few start this far apart (the rest come with the last of them, so that forty tabs are
@@ -1621,7 +1621,7 @@ fn bar(window: &mut Window, at: Bounds<Pixels>, colour: Hsla) {
 /// The corners of a pane's quad in the picture, which is `width` wide: a small round, but where the pane is at a top
 /// corner of the card they are the card's own, so that the pane does not stand out of them.
 fn corners_of(rect: &Rect, width: f32) -> Corners<Pixels> {
-    let (small, big) = (px(3.0), px(CARD_CORNER));
+    let (small, big) = (px(design::R_SMALL), px(CARD_CORNER));
     let top = rect.y < 0.5;
     Corners {
         top_left: if top && rect.x < 0.5 { big } else { small },
@@ -1749,7 +1749,7 @@ mod tests {
 
     #[test]
     fn a_pane_has_the_cards_corner_only_where_it_meets_the_cards_top_corners() {
-        let (small, big) = (px(3.0), px(CARD_CORNER));
+        let (small, big) = (px(design::R_SMALL), px(CARD_CORNER));
         // The one pane of a tab fills the picture: round at the top as the card is, a small round below, where the title row is.
         let whole = corners_of(&Rect::new(0.0, 0.0, 200.0, 125.0), 200.0);
         assert_eq!((whole.top_left, whole.top_right, whole.bottom_left, whole.bottom_right), (big, big, small, small));

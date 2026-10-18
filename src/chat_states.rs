@@ -464,10 +464,11 @@ fn skeleton_phase() -> Option<f32> {
 }
 
 /// One ramp of the band, laid over the bar that it is on. Where it reaches an end of the bar it has the round corners of that end, as
-/// if it were cut by it: a box that is cut by its parent is cut square, and the bar is not.
+/// if it were cut by it: a box that is cut by its parent is cut square, and the bar is not. The bar is a pill, whose end is round by
+/// as much as the painter allows (half its height), so the ramp asks for the pill's corner and gets the same.
 fn ramp_over(ramp: Ramp, light: gpui_kit::Hsla) -> Div {
     let Ramp { from, to, lit_from, lit_to } = ramp;
-    let end = px(SKELETON_BAR / 2.0);
+    let end = px(design::R_FULL);
     div()
         .absolute()
         .top_0()
@@ -496,7 +497,7 @@ fn skeleton(theme: Theme, phase: Option<f32>) -> Div {
             .flex_none()
             .h(px(SKELETON_BAR))
             .w(gpui_kit::relative(width))
-            .rounded(px(SKELETON_BAR / 2.0))
+            .rounded_full()
             .bg(rest)
             .children(phase.into_iter().flat_map(band).flatten().map(|ramp| ramp_over(ramp, light)))
     };

@@ -13,9 +13,8 @@
 use super::*;
 use std::rc::Rc;
 
-/// How high the well of the field is, and how round its corners.
+/// How high the well of the field is. Its corners are the small ones of the ladder, as every field inside a menu's own corner of 10.
 const FIELD: f32 = 28.0;
-const FIELD_ROUND: f32 = 7.0;
 
 /// One line of the menu of the model, in the order it is drawn.
 #[derive(Debug, PartialEq, Eq)]
@@ -149,7 +148,7 @@ fn field_item(field: &Entity<Field>, theme: Theme) -> PopupMenuItem {
             .flex()
             .items_center()
             .gap(px(S2 - 2.0))
-            .rounded(px(FIELD_ROUND))
+            .rounded(px(crate::design::R_SMALL))
             .bg(theme.sunken)
             .edged(design::edge_on(&theme, theme.sunken))
             .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))

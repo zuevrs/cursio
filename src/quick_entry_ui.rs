@@ -42,7 +42,7 @@ pub enum QuickEvent {
 impl EventEmitter<QuickEvent> for QuickEntryView {}
 
 /// How wide the card is inside, what its corners are, and the sizes of what is in it.
-const RADIUS: f32 = 16.0;
+const RADIUS: f32 = crate::design::R_PANEL;
 const SIDE: f32 = 14.0;
 const TEXT: f32 = 15.0;
 const SEND: f32 = 28.0;
@@ -615,7 +615,7 @@ impl QuickEntryView {
         use gpui_kit::{ObjectFit, StyledImage as _, img};
         let theme = self.theme;
         let lead = if chip.picture {
-            img(chip.path.clone()).flex_none().size(px(18.0)).rounded(px(4.0)).object_fit(ObjectFit::Cover).into_any_element()
+            img(chip.path.clone()).flex_none().size(px(18.0)).rounded(px(crate::design::R_SMALL)).object_fit(ObjectFit::Cover).into_any_element()
         } else {
             glyph(assets::FILE, crate::controls::ICON, theme.text_dim).into_any_element()
         };

@@ -1510,7 +1510,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .rounded(px(8.0))
+            .rounded(px(crate::design::R_CONTROL))
             .bg(theme.overlay)
             .border_1()
             .border_color(color.opacity(0.6))

@@ -1348,9 +1348,9 @@ impl SettingsView {
                         div()
                             .h(px(controls::XS))
                             .w_full()
-                            .rounded(px(controls::HAIR))
+                            .rounded_full()
                             .tone(&theme, Tone::Sunken)
-                            .child(div().h_full().rounded(px(controls::HAIR)).bg(theme.text_dim).w(gpui_kit::relative(fraction))),
+                            .child(div().h_full().rounded_full().bg(theme.text_dim).w(gpui_kit::relative(fraction))),
                     )
                     .child(div().flex().child(cancel("Cancel", cx)))
             }
@@ -1505,11 +1505,11 @@ impl SettingsView {
                     div()
                         .w(px(2.5))
                         .h(px(10.0))
-                        .rounded(px(1.0))
+                        .rounded_full()
                         .tone(&theme, Tone::Sunken)
                         .flex()
                         .items_end()
-                        .child(div().w_full().h(px(bar_h)).rounded(px(1.0)).bg(bar_color))
+                        .child(div().w_full().h(px(bar_h)).rounded_full().bg(bar_color))
                 }));
             div()
                 .flex_none()

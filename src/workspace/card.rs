@@ -545,7 +545,7 @@ pub(super) fn counts_text(count: Option<&diff::Count>, theme: Theme) -> Option<g
     if count.added + count.removed > 0 {
         line = line.child(
             div().flex().items_center().gap(px(1.0)).children(diff_cells(count.added, count.removed).into_iter().map(|cell| {
-                div().w(px(4.0)).h(px(9.0)).rounded(px(1.0)).bg(match cell {
+                div().w(px(4.0)).h(px(9.0)).rounded_full().bg(match cell {
                     Cell::Added => theme.ok,
                     Cell::Removed => theme.danger,
                     Cell::Plain => design::pressed(&theme, Tone::Raised),
@@ -802,9 +802,9 @@ fn limit_bar(fill: f32, percent: u32, theme: Theme) -> gpui_kit::Div {
         .w(px(WIDTH))
         .min_w(px(12.0))
         .h(px(4.0))
-        .rounded(px(2.0))
+        .rounded_full()
         .tone(&theme, Tone::Sunken)
-        .child(div().h_full().w(gpui_kit::relative(fill.clamp(0.0, 1.0))).rounded(px(2.0)).bg(colour))
+        .child(div().h_full().w(gpui_kit::relative(fill.clamp(0.0, 1.0))).rounded_full().bg(colour))
 }
 
 /// A line of the limits of one agent: its mark, the 5 hours and the week each with a bar and what is used (and a dot
@@ -959,7 +959,7 @@ fn usage_chart(spend: &sessions::Spend, spent_said: &dyn Fn(&sessions::Kinds) ->
         let said = if total == 0 { "nothing".to_string() } else { spent_said(kinds) };
         let bar = div()
             .h(px(if lettered { usage_bar(total, most) } else { usage_bar_plain(total, most) }))
-            .rounded(px(if lettered { 3.0 } else { 2.0 }))
+            .rounded(px(design::R_SMALL))
             // Neutral: the accent is today's bar and nothing else, as it was.
             .bg(if ago == 0 {
                 theme.accent

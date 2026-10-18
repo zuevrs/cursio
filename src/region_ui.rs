@@ -155,7 +155,7 @@ impl Render for RegionView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(9.0))
+                .rounded(px(crate::design::R_CONTROL))
                 .bg(theme.accent.opacity(0.14))
                 .child(svg().path(assets::SCAN).size(px(controls::ICON_LARGE)).flex_none().text_color(theme.accent));
             return root
@@ -273,7 +273,7 @@ impl Render for RegionView {
                         bar(frame.x - 1.0, frame.y - 1.0, frame.w + 2.0, frame.h + 2.0)
                             .border_2()
                             .border_color(white().opacity(0.92))
-                            .rounded(px(3.0)),
+                            .rounded(px(crate::design::R_SMALL)),
                     )
                     .child(
                         bar(lx, ly, LABEL.0, LABEL.1)

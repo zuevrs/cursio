@@ -1336,7 +1336,7 @@ impl Workspace {
                 .flex_none()
                 .h(px(ANSWER_H))
                 .px(px(6.0))
-                .rounded(px(4.0))
+                .rounded(px(crate::design::R_SMALL))
                 .border_1()
                 .border_color(btn_border)
                 .bg(btn_bg)

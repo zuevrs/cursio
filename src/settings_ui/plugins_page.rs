@@ -409,7 +409,7 @@ impl SettingsView {
         let tile = div()
             .flex_none()
             .size(px(32.0))
-            .rounded(px(8.0))
+            .rounded(px(crate::design::R_SMALL))
             .flex()
             .items_center()
             .justify_center()

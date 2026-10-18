@@ -394,7 +394,7 @@ fn more_button(theme: Theme, menu: impl Fn(PopupMenu, &mut Window, &mut Context<
         .custom(look)
         .icon(Icon::empty().path(assets::MORE))
         .with_size(Size::Size(px(MORE * 2.0 / 3.0)))
-        .rounded(px(MORE / 2.0))
+        .rounded_full()
         .size(px(MORE))
         .p_0()
         .cursor_pointer()

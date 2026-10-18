@@ -1023,7 +1023,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(10.0))
-                .rounded(px(18.0))
+                .rounded(px(crate::design::R_PANEL))
                 .cursor_pointer()
                 .border_1()
                 .border_color(ink.opacity(if toast.level == Level::Error { 0.7 } else { 0.35 }))

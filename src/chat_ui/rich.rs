@@ -709,7 +709,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
                     .truncate()
                     .px(px(S2))
                     .py(px(S1))
-                    .rounded(px(S1))
+                    .rounded(px(crate::design::R_SMALL))
                     .cursor_pointer()
                     .text_size(px(META))
                     .text_color(legible(theme.accent, theme))
@@ -821,7 +821,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     let said = turn::status_line(None, eff_state, aborted, calls, family.running, Some(told.as_str()));
     let mut chips: Vec<AnyElement> = Vec::new();
     if let Some(kind) = words.chip.clone() {
-        let chip = div().flex_none().px(px(S1)).py(px(1.0)).rounded(px(3.0)).bg(design::hover(&theme, Tone::Raised)).text_size(px(META)).text_color(dim).child(SharedString::from(kind));
+        let chip = div().flex_none().px(px(S1)).py(px(1.0)).rounded(px(crate::design::R_SMALL)).bg(design::hover(&theme, Tone::Raised)).text_size(px(META)).text_color(dim).child(SharedString::from(kind));
         chips.push(named(chip, move || format!("chat-subagent-kind-{ix}")).into_any_element());
     }
     // The one thing of the row that is done and not said: a child that runs can be stopped from here. It stands in the header, where the
@@ -837,7 +837,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
                     .id(("chat-subagent-tree-stop", ix))
                     .px(px(S1))
                     .py(px(1.0))
-                    .rounded(px(3.0))
+                    .rounded(px(crate::design::R_SMALL))
                     .cursor_pointer()
                     .text_size(px(META))
                     .text_color(dim)
@@ -1125,7 +1125,7 @@ pub(super) fn todos_drawer(
             .flex_none()
             .px(px(S1 + 2.0))
             .py(px(1.0))
-            .rounded(px(4.0))
+            .rounded(px(crate::design::R_SMALL))
             .bg(mix(card_ground(theme), theme.danger, 0.14))
             .text_size(px(META))
             .font_weight(FontWeight::MEDIUM)
@@ -1241,7 +1241,7 @@ pub(super) fn todos_drawer(
                             .flex_none()
                             .px(px(S1 + 2.0))
                             .py(px(1.0))
-                            .rounded(px(4.0))
+                            .rounded(px(crate::design::R_SMALL))
                             .bg(mix(card_ground(theme), theme.danger, 0.16))
                             .text_size(px(META))
                             .font_weight(FontWeight::MEDIUM)
@@ -1415,7 +1415,7 @@ pub(super) fn subagents_roster(
                         .flex_none()
                         .px(px(S1 + 1.0))
                         .py(px(1.0))
-                        .rounded(px(4.0))
+                        .rounded(px(crate::design::R_SMALL))
                         .bg(mix(field_ground(theme), theme.accent, 0.12))
                         .font_family(mono_font.clone())
                         .text_size(px(META))
@@ -1437,7 +1437,7 @@ pub(super) fn subagents_roster(
                             .flex_none()
                             .px(px(S1 + 2.0))
                             .py(px(1.0))
-                            .rounded(px(4.0))
+                            .rounded(px(crate::design::R_SMALL))
                             .border_1()
                             .border_color(theme.card_border)
                             .cursor_pointer()
@@ -1458,7 +1458,7 @@ pub(super) fn subagents_roster(
                             .flex_none()
                             .px(px(S1 + 2.0))
                             .py(px(1.0))
-                            .rounded(px(4.0))
+                            .rounded(px(crate::design::R_SMALL))
                             .border_1()
                             .border_color(theme.card_border)
                             .cursor_pointer()

@@ -3664,7 +3664,7 @@ impl Shell {
                     .max_h(px(150.0))
                     .overflow_hidden()
                     .p(px(10.0))
-                    .rounded(px(8.0))
+                    .rounded(px(crate::design::R_SMALL))
                     .bg(theme.chip)
                     .font_family(mono)
                     .text_size(px(12.0))
