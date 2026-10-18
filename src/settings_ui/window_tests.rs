@@ -721,9 +721,10 @@ fn one_line_of_examples_is_under_the_time_until_something_is_typed_and_it_says_w
     drawn(cx, handle);
     click(cx, handle, "schedule-new");
     let open = drawn(cx, handle);
+    // That it is one line at the width of the window is read by `automations_page_gui.sh`, with the real fonts: the text of this test
+    // platform has widths of its own, and wraps what the window does not.
     let check = open.at("schedule-form-when-check");
-    assert!(check.h <= 18.0, "one line of examples, not broken into two: {} high", check.h);
-    assert!(check.right() <= open.at("schedule-form").right(), "inside the form");
+    assert!(check.right() <= open.at("schedule-form").right() && check.y >= open.at("schedule-form-time-30m").bottom(), "under the pills, inside the form");
     let told = said(cx, &view);
     assert!(
         told.contains("example: Examples: every 30m, weekdays 09:00, or on file_changed \"src/**\" (when files change)"),
@@ -758,6 +759,33 @@ fn a_page_with_schedules_has_a_strip_of_three_figures_between_the_form_and_the_l
     let open = drawn(cx, handle);
     assert!(open.at("schedule-form").bottom() <= open.at("schedule-glance-active").y, "the form is over the strip");
     assert!(open.at("schedule-form-save").bottom() <= open.at("settings-body").bottom(), "Save is in the first screen");
+}
+
+/// "Show history" became the wider "Hide history", which moved what is beside it by a few points, so two rows no longer lined up.
+#[gpui_kit::test]
+fn the_button_for_the_history_has_one_width_and_nothing_in_the_row_moves_when_the_history_opens(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_few_schedules());
+    let shut = drawn(cx, handle);
+    click(cx, handle, "schedule-history-1");
+    assert!(said(cx, &view).contains("history shown"), "the history is open");
+    let open = drawn(cx, handle);
+    for what in ["text", "history", "more", "switch"] {
+        let name = format!("schedule-{what}-1");
+        let (before, after) = (shut.at(&name), open.at(&name));
+        assert!(
+            same(before.x, after.x) && same(before.y, after.y) && same(before.w, after.w) && same(before.h, after.h),
+            "{name} was {before:?} and is {after:?} with the history open"
+        );
+    }
+    // The second row is under the history now, and its own controls are where they were across, since the button has one width.
+    for what in ["history", "more", "switch"] {
+        let name = format!("schedule-{what}-2");
+        assert!(same(shut.at(&name).x, open.at(&name).x) && same(shut.at(&name).w, open.at(&name).w), "{name} moved across");
+    }
+    assert!(same(open.at("schedule-history-1").x, open.at("schedule-history-2").x), "the buttons of two rows line up, whichever word each has");
+    click(cx, handle, "schedule-history-1");
+    assert!(!said(cx, &view).contains("history shown"));
+    assert!(same(drawn(cx, handle).at("schedule-history-1").w, shut.at("schedule-history-1").w), "and the same width when it is shut again");
 }
 
 /// A row used to hold Run now, Show history, Edit, Delete and the switch, which left its own words 130 points and cut the ones that say
