@@ -49,6 +49,7 @@ pub(crate) mod teach_page;
 pub(crate) mod presets;
 mod terminal_page;
 mod editor_row;
+mod keys;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 
@@ -575,6 +576,8 @@ pub struct SettingsView {
     catalogue: catalogue_page::CataloguePage,
     /// Teach my agents about Cursio, on the Agents page: which agents are ticked, and what the last run said.
     teach: teach_page::TeachPage,
+    /// The stops of the Tab key that Cursio draws itself, and where the keyboard is (`keys.rs`).
+    stops: keys::Stops,
 }
 
 impl SettingsView {
@@ -668,6 +671,7 @@ impl SettingsView {
             catalogue,
             teach: Default::default(),
             plugins: Default::default(),
+            stops: Default::default(),
         };
         window.focus(&view.focus, cx);
         let mut view = view;
@@ -1026,6 +1030,7 @@ impl SettingsView {
             + &self.catalogue_describe(cx)
             + &self.teach_describe()
             + &self.editor_describe()
+            + &self.describe_keyboard()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3401,11 +3406,7 @@ impl SettingsView {
             || "search".to_string(),
         );
         let search = named(search, || "settings-search".to_string());
-        let open_config = named(
-            widgets::button("open-config", "Open config.toml", Kind::Quiet, theme)
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenFile))),
-            || "open-config".to_string(),
-        );
+        let open_config = self.config_link("open-config", Tone::Ground, cx);
         if narrow {
             return div()
                 .w_full()
@@ -3564,6 +3565,7 @@ impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         probe::forget();
         let theme = self.theme;
+        self.note_keyboard(window, cx);
         let viewport = crate::scale::viewport(window);
         let height = (f32::from(viewport.height) * 0.88).min(680.0);
         if self.page == Page::Terminal || !self.search.read(cx).text().trim().is_empty() {
