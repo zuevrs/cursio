@@ -93,6 +93,9 @@ pub(super) struct SidebarState {
     /// Where the keyboard was put while the menu was open, to be taken out of it if the menu goes without being closed.
     menu_focus: Option<FocusHandle>,
     scroll: ScrollHandle,
+    /// The tab that was in front when the list last showed its row, to know when another comes to the front: the list is scrolled to
+    /// the open row then, and not at the frames between (a person who scrolled it away keeps it where it was left).
+    shown_front: Cell<Option<u64>>,
     /// Paints the ages again every little while, as long as the window is in front.
     ages: Option<Task<()>>,
     /// The last time it came or went: how the panes got from where they stood to where they are. It is kept after its
@@ -152,6 +155,7 @@ impl SidebarState {
             menu: None,
             menu_focus: None,
             scroll: ScrollHandle::new(),
+            shown_front: Cell::new(None),
             ages: None,
             sway: None,
             laid: None,
@@ -1045,6 +1049,25 @@ impl Workspace {
         .into_any_element()
     }
 
+    /// Scrolls the list so that the row of the tab in front is whole in it, once for each time another tab comes to the front (a
+    /// click, a number, the palette, a tab opened or brought back): the places that change the tab in front are many, and the list
+    /// is where all of them are seen. A list that a person scrolled away from the open row stays as it was left until the open tab
+    /// changes. `front_at` is where its row stands from the top of the list and how high it is, `view` how high the window of the
+    /// list is, in the sizes the sidebar is laid out in; with no such row (the eye leaves it out) nothing is moved or noted, so
+    /// that it comes into view when it is listed.
+    fn reveal_front_row(&self, rows: &[Row], front_at: Option<(f32, f32)>, view: f32) {
+        let Some((top, height)) = front_at else { return };
+        let front = rows.iter().find(|row| row.front).map(|row| row.tab);
+        if self.sidebar.shown_front.replace(front) == front {
+            return;
+        }
+        let offset = self.sidebar.scroll.offset();
+        let current = crate::scale::design(f32::from(offset.y));
+        if let Some(to) = tabs::scroll_to_show(top + current, height, 0.0, view, current) {
+            self.sidebar.scroll.set_offset(point(offset.x, crate::scale::px(to)));
+        }
+    }
+
     /// The sidebar: the eye over a list of the machines and their tabs, and the way to a new tab under it. It takes the
     /// left of the window from top to bottom, so that the traffic lights are on it.
     pub(super) fn render_sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -1063,6 +1086,8 @@ impl Workspace {
         let mut heading = 0;
         // How high the list would be if it showed every row, for the share of the column that the Sessions section leaves it.
         let mut want = LIST_END;
+        // Where the row of the tab in front stands, from the top of the list, and how high it is.
+        let mut front_at: Option<(f32, f32)> = None;
         for machine in 0..count {
             // The computers are told apart only when there is more than one: with this Mac alone its name would say nothing.
             if count > 1 {
@@ -1107,8 +1132,12 @@ impl Workspace {
                     list.extend(pictures(None));
                     want += narrowing(None);
                     for at in &group.rows {
+                        let height = self.side_row_height(&rows[*at], cx);
+                        if rows[*at].front {
+                            front_at = Some((want - LIST_END, height));
+                        }
                         list.push(self.side_row(&rows[*at], activity, twins[*at], window, cx));
-                        want += self.side_row_height(&rows[*at], cx);
+                        want += height;
                         list.extend(pictures(Some(rows[*at].tab)));
                         want += narrowing(Some(rows[*at].tab));
                     }
@@ -1203,6 +1232,7 @@ impl Workspace {
         // A folded section is under the rows of the tabs, where its arrow was pressed, and not at the bottom of the room they have.
         let tabs_height = if folded { tabs_room.min(want) } else { tabs_room };
         self.sidebar.split.set(shown.then_some((tabs_height, section_height)));
+        self.reveal_front_row(&rows, front_at, tabs_height);
         let section = shown.then(|| self.side_sessions(width, BAR_HEIGHT + tabs_height, section_height, window, cx));
         let divider = (shown && !folded).then(|| self.side_split(width, BAR_HEIGHT + tabs_height, cx));
         let scrolling = div()
@@ -1534,6 +1564,12 @@ impl Workspace {
             if self.sidebar.activity { ", activity" } else { "" },
             model::unread(&rows)
         );
+        // How far the list is scrolled and how far it can be, as the last frame left it: whether the open row was brought into view.
+        out.push_str(&format!(
+            "  list: scrolled {:.0} of {:.0}\n",
+            -crate::scale::design(f32::from(self.sidebar.scroll.offset().y)),
+            crate::scale::design(f32::from(self.sidebar.scroll.max_offset().y)),
+        ));
         // How the last frame shared the column, while the sessions were a section of it.
         if let Some((tabs, section)) = self.sidebar.split.get() {
             out.push_str(&format!(

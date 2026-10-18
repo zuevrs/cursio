@@ -365,6 +365,25 @@ pub fn strip_words(tabs: &[Wording]) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
+/// The offset to give a scrolled list so that one of its rows is seen whole, or `None` when it is seen whole already and
+/// nothing is to be moved.
+///
+/// `row_top` and `viewport_top` are where the row and the window of the list are now, from one origin and in one unit; `current`
+/// is the list's offset now (0 at its top, below 0 the further it is scrolled, as the framework counts it). The least move is
+/// made: a row above the window comes in at its top edge, one under it at its bottom edge, and a row taller than the window
+/// stands at the top edge, where it is read from. The list's own end is not known here: the framework keeps the offset in it.
+pub fn scroll_to_show(row_top: f32, row_height: f32, viewport_top: f32, viewport_height: f32, current: f32) -> Option<f32> {
+    if viewport_height <= 0.0 {
+        return None;
+    }
+    let (row_bottom, viewport_bottom) = (row_top + row_height, viewport_top + viewport_height);
+    if row_top >= viewport_top && row_bottom <= viewport_bottom {
+        return None;
+    }
+    let moved = if row_top < viewport_top || row_height >= viewport_height { viewport_top - row_top } else { viewport_bottom - row_bottom };
+    Some((current + moved).min(0.0))
+}
+
 // ---- pinned tabs ------------------------------------------------------------------------------------------
 
 /// How wide a pinned tab is in the strip: the disc of its agent and a pin, and no name (the name is in its tooltip).
@@ -945,6 +964,38 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_open_row_is_brought_into_view_by_the_least_move_and_never_when_it_is_there() {
+        // A window of 400 from 0; rows of 50. `current` is the offset of the list: 0, or below it.
+        let at = |top: f32, current: f32| scroll_to_show(top, 50.0, 0.0, 400.0, current);
+        // Whole inside the window, flush against either edge included: nothing is moved.
+        assert_eq!(at(0.0, 0.0), None);
+        assert_eq!(at(120.0, 0.0), None);
+        assert_eq!(at(350.0, 0.0), None);
+        assert_eq!(at(0.0, -300.0), None);
+        // Under the window: brought up to its bottom edge, by what it is under (row 8 stands at 400 to 450: 50 under).
+        assert_eq!(at(400.0, 0.0), Some(-50.0));
+        // The twentieth of twenty rows of 50, from the top of the list: 950 to 1000 on it, 600 under the window.
+        assert_eq!(at(950.0, 0.0), Some(-600.0));
+        // The list is scrolled by 100 already: the row is 500 under the window, and it comes to the same offset.
+        assert_eq!(at(950.0 - 100.0, -100.0), Some(-600.0));
+        // A row that is partly under the window comes up by the part that is (4 under).
+        assert_eq!(at(354.0, 0.0), Some(-4.0));
+        // Above the window: brought down to its top edge. The list was scrolled to 500, the row is at -200 on the screen.
+        assert_eq!(at(-200.0, -500.0), Some(-300.0));
+        // Partly above it: down by the part that is (10 above).
+        assert_eq!(at(-10.0, -60.0), Some(-50.0));
+        // The offset of a list never goes above its top.
+        assert_eq!(at(-30.0, -20.0), Some(0.0));
+        // A row taller than the window shows from its top, above it or under it.
+        assert_eq!(scroll_to_show(500.0, 600.0, 0.0, 400.0, 0.0), Some(-500.0));
+        assert_eq!(scroll_to_show(-100.0, 600.0, 0.0, 400.0, -300.0), Some(-200.0));
+        // The window starts somewhere else than 0 (a list under a bar): the same, from there.
+        assert_eq!(scroll_to_show(500.0, 50.0, 40.0, 400.0, 0.0), Some(-110.0));
+        assert_eq!(scroll_to_show(100.0, 50.0, 40.0, 400.0, 0.0), None);
+        // A window with no height yet shows nothing, and nothing is moved for it.
+        assert_eq!(scroll_to_show(500.0, 50.0, 0.0, 0.0, 0.0), None);
+    }
 
     /// Applies the new order that a function of this file gives to a row of letters.
     fn in_order(letters: &[char], order: &[usize]) -> String {
