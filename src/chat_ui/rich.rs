@@ -1062,7 +1062,7 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
         // a few words (the room is the whole line less the head and the ways, which do not shrink).
         .child(div().flex_1().min_w(px(110.0)).truncate().text_color(dim).child(SharedString::from(words.objective.clone())))
         .when_some(words.budget.clone(), |this, budget| {
-            this.child(div().flex_shrink(1.0).min_w_0().truncate().font_family(mono.clone()).text_color(theme.text_faint).child(SharedString::from(budget)))
+            this.child(div().flex_shrink(1.0).min_w_0().overflow_hidden().whitespace_nowrap().font_family(mono.clone()).text_color(theme.text_faint).child(SharedString::from(budget)))
         })
         .children(words.ways.iter().map(|way| button(*way)));
     named(line, || "chat-goal-line".to_string()).into_any_element()
