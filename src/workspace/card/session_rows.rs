@@ -510,13 +510,17 @@ impl Workspace {
         // On another computer the list is of its project: it has no question for the other folders.
         let scope = self.machine.is_none().then(|| {
             let all = self.session_all();
+            // The place is a project where a repository is and a folder where there is none, and the head over the list names it so.
+            let place = self.place();
+            let this = place.as_ref().map_or("This project", |place| place.this());
+            let back = place.as_ref().map_or("Back to this project", |place| place.back_to());
             if in_sidebar {
                 // One chip that says the scope it is in and switches to the other; it answers to both names of the two choices of the
                 // panel, so that what clicks one of them finds it.
-                let chip = controls::chip("session-scope", if all { "All folders" } else { "This project" }, theme)
+                let chip = controls::chip("session-scope", if all { "All folders" } else { this }, theme)
                     .on(Tone::Ground)
                     .selected(all)
-                    .tooltip(widgets::tip(if all { "Back to this project" } else { "Look in every folder" }, None, None, theme))
+                    .tooltip(widgets::tip(if all { back } else { "Look in every folder" }, None, None, theme))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_session_scope(!all, cx)));
                 let named = probe::named(chip, || "session-scope-project".to_string());
                 return probe::named(named, || "session-scope-all".to_string()).into_any_element();
@@ -527,7 +531,7 @@ impl Workspace {
                     probe::named(
                         controls::segment(
                             ("session-scope", usize::from(every)),
-                            if every { "All folders" } else { "This project" },
+                            if every { "All folders" } else { this },
                             all == every,
                             theme,
                         )
@@ -701,7 +705,7 @@ impl Workspace {
                 assets::CHAT,
                 match (self.session_all(), others) {
                     (true, _) => "No sessions in any folder",
-                    (false, true) => "No sessions in this project",
+                    (false, true) => self.place().map_or("No sessions in this project", |place| place.no_sessions()),
                     (false, false) => "No sessions here",
                 },
                 theme,

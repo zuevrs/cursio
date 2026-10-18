@@ -49,29 +49,79 @@ pub(super) fn eased_dock_box(side: files_panel::Side, rect: Rect, done: f32) -> 
     (x, w)
 }
 
+/// What the panels beside the panes call the place that the pane in front is in, and which of two words they speak of it with. A place is
+/// a project where a repository is, and then it has the project's name; anywhere else it is the folder that the pane's files are shown
+/// for. So one folder has one name and one word in the head of the sessions, in the section under the tabs, in the words of its switch and
+/// of its empty line, and in the files: not "No project" in one, "beta" in another, and "This project" in a third.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Place {
+    pub(super) name: String,
+    /// A repository is there: the place is a project. Else it is a folder (also one that a pane was started in, which is a project of the
+    /// kind `Folder` that has no repository).
+    pub(super) repository: bool,
+}
+
+impl Place {
+    /// `found` is what was found for the pane (`projects::find_in`), `folder` the folder that its files are shown for. Nothing when
+    /// the window has neither.
+    pub(super) fn of(found: Option<&projects::Found>, folder: Option<&Path>) -> Option<Place> {
+        match (found, folder) {
+            (Some(found), _) => Some(Place { name: found.project().name, repository: found.kind == projects::Kind::Git }),
+            (None, Some(folder)) => Some(Place { name: projects::name_of(folder), repository: false }),
+            (None, None) => None,
+        }
+    }
+
+    /// The switch of the sessions, for the choice of this place.
+    pub(super) fn this(&self) -> &'static str {
+        if self.repository { "This project" } else { "This folder" }
+    }
+
+    /// What the tip of the switch says of going back to the choice of this place.
+    pub(super) fn back_to(&self) -> &'static str {
+        if self.repository { "Back to this project" } else { "Back to this folder" }
+    }
+
+    /// What the list of sessions says when this place has none.
+    pub(super) fn no_sessions(&self) -> &'static str {
+        if self.repository { "No sessions in this project" } else { "No sessions in this folder" }
+    }
+}
+
 impl Workspace {
     /// What the panels call the project of the pane in front: the name of its folder; the computer, on another computer that
     /// has none yet; and `nothing` where there is no folder to show.
     fn project_name(&self, nothing: &str) -> String {
         match (&self.machine, self.files.tree.as_ref()) {
-            (_, Some(tree)) => {
-                tree.root().file_name().map_or_else(|| "/".to_string(), |name| name.to_string_lossy().into_owned())
-            }
+            (_, Some(tree)) => projects::name_of(tree.root()),
             (Some(machine), None) => machine.clone(),
             (None, None) => nothing.to_string(),
         }
     }
 
+    /// The place that the pane in front is in, as the panels at its sides name it (`Place`).
+    pub(super) fn place(&self) -> Option<Place> {
+        Place::of(self.focused_pane().and_then(|pane| pane.project.as_ref()), self.files.tree.as_ref().map(|tree| tree.root()))
+    }
+
+    /// What the panels call the place of the pane in front, as text for a scripted run: what the head of the sessions and the head of the
+    /// files call it, and what the switch of the sessions says for it.
+    pub(super) fn describe_place(&self) -> String {
+        format!(
+            "place: {} | files head {} | switch {}\n",
+            self.sessions_project_name("Sessions"),
+            self.project_name("Files"),
+            self.place().map_or("This project", |place| place.this()),
+        )
+    }
+
     /// What the head of the sessions calls the project: the project of the pane in front (not the folder its files are at, which can
-    /// be a folder inside it), the folder or the computer where that is not known (`project_name`), and `nothing` where there is no
-    /// folder to show. The panel at the left and the section under the tabs both say it, so it is made here once.
+    /// be a folder inside it), the folder where there is no repository (the name that the files give it), the computer where that is
+    /// not known (`project_name`), and `nothing` where there is no folder to show. The panel at the left and the section under the tabs
+    /// both say it, so it is made here once.
     pub(super) fn sessions_project_name(&self, nothing: &str) -> String {
         match (&self.machine, self.files.tree.as_ref()) {
-            (None, Some(_)) => self
-                .focused_pane()
-                .and_then(|pane| pane.project.as_ref())
-                .map(|found| found.project().name)
-                .unwrap_or_else(|| projects::NO_PROJECT.to_string()),
+            (None, Some(_)) => self.place().map_or_else(|| projects::NO_PROJECT.to_string(), |place| place.name),
             _ => self.project_name(nothing),
         }
     }
@@ -640,6 +690,34 @@ mod tests {
         ] {
             assert_eq!(head_shows_branch(width), named, "a panel {width} wide");
         }
+    }
+
+    #[test]
+    fn one_place_has_one_name_and_one_word_in_every_panel_whether_or_not_a_repository_is_there() {
+        let repository = projects::Found::new("/work/alpha".into(), Some("main".to_string()));
+        let bare = projects::Found::new("/srv/git/delta.git".into(), None);
+        let started_in = projects::Found { root: "/work/gamma".into(), branch: None, kind: projects::Kind::Folder, copy: None };
+        let project = ("This project", "Back to this project", "No sessions in this project");
+        let folder = ("This folder", "Back to this folder", "No sessions in this folder");
+        // What was found for the pane, the folder that its files are at, and then the name, the switch, its tip and the empty line.
+        let table = [
+            (Some(&repository), Some("/work/alpha"), Some(("alpha", project))),
+            // The files can be at a folder inside the project: the project is still the place.
+            (Some(&repository), Some("/work/alpha/src"), Some(("alpha", project))),
+            (Some(&bare), Some("/srv/git/delta.git"), Some(("delta", project))),
+            // A folder that has no repository, one that a pane was started in or not: its own name, and "folder" for the word.
+            (None, Some("/work/beta"), Some(("beta", folder))),
+            (Some(&started_in), Some("/work/gamma"), Some(("gamma", folder))),
+            (None, None, None),
+        ];
+        for (found, files, want) in table {
+            let place = Place::of(found, files.map(Path::new));
+            let got = place.as_ref().map(|place| (place.name.as_str(), (place.this(), place.back_to(), place.no_sessions())));
+            assert_eq!(got, want, "found {found:?}, files at {files:?}");
+        }
+        // The files call a folder what the head of the sessions calls it.
+        let beta = Path::new("/work/beta");
+        assert_eq!(Place::of(None, Some(beta)).map(|place| place.name), Some(projects::name_of(beta)));
     }
 
     #[test]
