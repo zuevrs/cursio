@@ -1,0 +1,112 @@
+//! The hit areas of a Thread (T12 of the audit of 2026-10-18): every control that the window names for the scripts is at least
+//! `controls::HIT` points wide and high, in the box that the pointer finds it in, or stands on the list of what is not pressed with the
+//! pointer, with the reason. A thumb or a trackpad finds 24 points, and no less; what is drawn may be smaller than that. No agent
+//! runs: the program of the pane is told by hand.
+
+use super::window_tests::chat_window;
+use super::*;
+use crate::chat::Event;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::TestAppContext;
+
+/// The boxes of a Thread that are named for the scripts and are not a control to press, or are pressed by the box round them: each
+/// with the reason. A name that ends in `*` stands for all that begin so.
+const NOT_PRESSED: &[(&str, &str)] = &[
+    ("chat-footer-*", "the mark of a row's foot: it has no height, only a place"),
+    ("chat-input", "the line of text inside the field: the field (chat-field, 75 high) takes the press and gives the keyboard to it"),
+    ("chat-model-name", "the words inside the chip of the model (chat-model-picker, 28 high), which takes the press"),
+    ("chat-queued-divider", "a hairline between the strip and the field"),
+    ("chat-said-*", "the words of an answer: text to read and to select, not a control"),
+    ("chat-note-*", "a line of the window's own words: text to read"),
+    ("chat-ended-line", "the line that says the session ended: text to read"),
+    ("msg-time-*", "the time of a message, as words"),
+];
+
+/// A press and a let-go at a point of the window.
+fn click_at(window: &mut Window, cx: &mut App, x: f32, y: f32) {
+    let position = gpui_kit::point(px(x), px(y));
+    window.dispatch_event(
+        gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1, first_mouse: false }),
+        cx,
+    );
+    window.dispatch_event(
+        gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1 }),
+        cx,
+    );
+    window.render_frame(cx);
+}
+
+/// The window is drawn again, so that what it knows is where things are now, and the controls under 24 points are written down under the
+/// name of the state; `wanted` are the names (or the beginnings of names) that this state must have drawn, so that a state that was
+/// not reached is not taken for one that passed.
+fn look(window: &mut Window, cx: &mut App, state: &str, wanted: &[&str], misses: &mut String) {
+    window.render_frame(cx);
+    crate::probe::forget();
+    window.render_frame(cx);
+    let all = crate::probe::all();
+    for name in wanted {
+        assert!(all.lines().any(|line| line.starts_with(name)), "{state}: {name} is not drawn in:\n{all}");
+    }
+    for line in crate::controls::under_hit(NOT_PRESSED) {
+        misses.push_str(&format!("{state}: {line}\n"));
+    }
+}
+
+#[gpui_kit::test]
+fn every_named_control_of_a_thread_is_24_points_each_way_to_hit_or_is_not_one_to_press(cx: &mut TestAppContext) {
+    let long = format!("it failed: Connection reset by peer [request_id: req_019abcdef01] {}", "detail ".repeat(40));
+    let said = vec![
+        Event::User { text: "show me the code".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Said { text: "Here it is:\n\n```rust\nfn main() {\n    println!(\"hi\");\n}\n```\n".into(), fresh: true },
+        Event::Done { how: chat::How::Fine, words: "done".into(), secs: 1 },
+        Event::User { text: "deploy to staging".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Done { how: chat::How::Failed, words: long, secs: 1 },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        let mut misses = String::new();
+
+        // A turn that failed with a request id, and an answer with a block of code over it: the error line has its words, its "more", its
+        // buttons; the block has its copy.
+        look(window, cx, "a failed turn", &["chat-retry", "chat-error-copy-request-id", "chat-error-more-", "chat-code-copy-"], &mut misses);
+
+        // A turn that was stopped offers to say it again.
+        let stopped = [
+            Event::User { text: "stop me".into(), queued: false, files: Vec::new() },
+            Event::Started,
+            Event::Done { how: chat::How::Stopped, words: "cancelled".into(), secs: 1 },
+        ];
+        terminal.update(cx, |terminal, cx| terminal.hears(&stopped, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        look(window, cx, "a stopped turn", &["chat-retry"], &mut misses);
+
+        // A turn that runs while two messages wait: each waiting message is a line over the field with its two buttons.
+        let running = [
+            Event::User { text: "run the tests".into(), queued: false, files: Vec::new() },
+            Event::Started,
+            Event::Working { doing: Some("Inspecting".into()), secs: 3 },
+            Event::User { text: "First queued".into(), queued: true, files: Vec::new() },
+            Event::User { text: "Second queued".into(), queued: true, files: Vec::new() },
+        ];
+        terminal.update(cx, |terminal, cx| terminal.hears(&running, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        look(window, cx, "messages that wait", &["queue-send-now-0", "queue-more-0", "queue-more-1"], &mut misses);
+
+        // The three-dot button opens the list of what can be done with the message: its rows are the rows of a menu.
+        window.render_frame(cx);
+        let (x, y) = crate::probe::centre("queue-more-0").expect("the three dots of the first message are drawn");
+        click_at(window, cx, x, y);
+        window.render_frame(cx);
+        look(window, cx, "the list of a waiting message", &["queue-edit-0", "queue-down-0", "queue-remove-0"], &mut misses);
+
+        assert!(
+            misses.is_empty(),
+            "controls of a Thread that are under {} points a side, in the box that the pointer finds them in (`controls::hit_box` pads one, a row of a menu is `MENU_ROW` high):\n{misses}",
+            crate::controls::HIT
+        );
+    })
+    .unwrap();
+}

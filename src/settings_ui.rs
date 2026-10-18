@@ -34,7 +34,9 @@ use gpui_kit::{
     ParentElement, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task,
     Window, div, point,
 };
+use std::any::Any;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 mod computers;
 pub use computers::Computing;
@@ -304,6 +306,27 @@ struct Row {
     /// Whether the control is taller than a line (a picture to choose by), so that the row is as tall as it and the words are
     /// centred on it.
     tall: bool,
+    /// What a press on the row's words does when its control is a switch: it puts the switch at its other end (`Switched`).
+    flip: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)>>,
+}
+
+/// How big the library's switch is drawn, in points.
+const SWITCH: (f32, f32) = (36.0, 20.0);
+
+/// A switch of the settings: drawn `SWITCH` and found in a box of `HIT` points high (`controls::hit_box`), whose press is the switch's own,
+/// and with what puts it at its other end, which the row it is the control of makes the press on its words (`SettingsView::row_told`).
+/// It is the element of the switch to whatever takes it as one.
+struct Switched {
+    el: Stateful<Div>,
+    flip: Rc<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)>,
+}
+
+impl IntoElement for Switched {
+    type Element = Stateful<Div>;
+
+    fn into_element(self) -> Self::Element {
+        self.el
+    }
 }
 
 /// Settings that are seldom wanted: they sit behind one line of their own so that the page stays short, and the line opens
@@ -1823,7 +1846,7 @@ impl SettingsView {
 
     // ---- the controls ------------------------------------------------------
 
-    fn switch(&self, id: &'static str, on: bool, pick: fn(bool) -> Pick, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn switch(&self, id: &'static str, on: bool, pick: fn(bool) -> Pick, cx: &mut Context<Self>) -> Switched {
         self.switch_for(id, id.to_string(), on, pick, cx)
     }
 
@@ -1835,37 +1858,54 @@ impl SettingsView {
         on: bool,
         pick: impl Fn(bool) -> Pick + 'static,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        // The library's switch: it glides to its other end by itself, takes the keyboard
-        // (Tab to it, Space flips it) and shows where the keyboard is. The box round it is a place of ours that holds the
-        // keyboard when the switch does (it is not a stop itself), so that a script can be told who has it.
-        let id: ElementId = id.into();
-        let stop = self.stop(&name, cx);
-        named(
-            // A flex box, so that the mark of its name (which is out of the flow) is at its
-            // start, and not after the switch.
-            div().id(id.clone()).flex().flex_none().track_focus(&stop).child(
-                Switch::new((id, "switch"))
-                    .checked(on)
-                    .on_click(cx.listener(move |this, flipped: &bool, _, cx| this.pick(pick(*flipped), cx))),
-            ),
-            move || name.clone(),
-        )
+    ) -> Switched {
+        self.switched(id.into(), name, on, move |this: &mut Self, now: bool, cx: &mut Context<Self>| this.pick(pick(now), cx), cx)
     }
 
     /// The switch of Claude Code's limits: not a setting of Cursio's (it is not in the config), so it has its own
     /// listener instead of a `Pick`.
-    fn limits_switch(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let id: ElementId = "claude-limits".into();
-        let stop = self.stop("claude-limits", cx);
-        named(
-            div().id(id.clone()).flex().flex_none().track_focus(&stop).child(
-                Switch::new((id, "switch"))
-                    .checked(self.claude_limits)
-                    .on_click(cx.listener(|this, flipped: &bool, _, cx| this.change_limits(*flipped, cx))),
-            ),
-            || "claude-limits".to_string(),
-        )
+    fn limits_switch(&self, cx: &mut Context<Self>) -> Switched {
+        let on = self.claude_limits;
+        self.switched("claude-limits".into(), "claude-limits".to_string(), on, |this: &mut Self, now: bool, cx: &mut Context<Self>| this.change_limits(now, cx), cx)
+    }
+
+    /// The library's switch in its box: it glides to its other end by itself, takes the keyboard (Tab to it, Space flips it) and
+    /// shows where the keyboard is. The box round it is a place of ours that holds the keyboard when the switch does (it is not a stop
+    /// itself), so that a script can be told who has it. The box is `HIT` high, which the switch is not, so a press on its points above
+    /// and below the switch flips it too; a press on the switch is the library's and is not heard a second time by the box or by the
+    /// row. `change` is told what the switch is to be.
+    fn switched(
+        &self,
+        id: ElementId,
+        name: String,
+        on: bool,
+        change: impl Fn(&mut Self, bool, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> Switched {
+        let stop = self.stop(&name, cx);
+        let change = Rc::new(change);
+        let flip: Rc<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)> = {
+            let change = change.clone();
+            Rc::new(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                change(this, !on, cx);
+            }))
+        };
+        let own = cx.listener(move |this, flipped: &bool, _, cx| {
+            cx.stop_propagation();
+            change(this, *flipped, cx);
+        });
+        let around = flip.clone();
+        let el = named(
+            // A flex box, so that the mark of its name (which is out of the flow) is at its start, and not after the switch.
+            controls::hit_box(id.clone(), SWITCH)
+                .track_focus(&stop)
+                .cursor_pointer()
+                .on_click(move |event: &ClickEvent, window, cx| around(event, window, cx))
+                .child(Switch::new((id, "switch")).checked(on).on_click(own)),
+            move || name.clone(),
+        );
+        Switched { el, flip }
     }
 
     /// Choices of which one is the one, as words in a pill.
@@ -1983,7 +2023,7 @@ impl SettingsView {
 
     /// A setting: its name, what it does in words that can be read, and the control that changes it. The words are there only
     /// where the name is not enough: pass none (`""`) and the row is one line (a search still finds it by `words`).
-    fn row(&self, title: &'static str, detail: &'static str, words: &'static str, control: impl IntoElement) -> Item {
+    fn row(&self, title: &'static str, detail: &'static str, words: &'static str, control: impl IntoElement + 'static) -> Item {
         let told = (!detail.is_empty()).then(|| (SharedString::from(detail), self.theme.text_dim));
         self.row_told(title, told, words, control)
     }
@@ -1995,13 +2035,15 @@ impl SettingsView {
         title: &'static str,
         detail: Option<(SharedString, Hsla)>,
         words: &'static str,
-        control: impl IntoElement,
+        control: impl IntoElement + 'static,
     ) -> Item {
-        Item::Row(Row { title, detail, words, control: control.into_any_element(), tall: false })
+        // A switch is told by its type: its row is pressed anywhere to flip it, as the row of a checkbox is.
+        let flip = (&control as &dyn Any).downcast_ref::<Switched>().map(|switched| switched.flip.clone());
+        Item::Row(Row { title, detail, words, control: control.into_any_element(), tall: false, flip })
     }
 
     /// A row whose control is taller than a line: cards with a picture on each. Its words are in the middle of it.
-    fn row_tall(&self, title: &'static str, detail: &'static str, words: &'static str, control: impl IntoElement) -> Item {
+    fn row_tall(&self, title: &'static str, detail: &'static str, words: &'static str, control: impl IntoElement + 'static) -> Item {
         let told = (!detail.is_empty()).then(|| (SharedString::from(detail), self.theme.text_dim));
         match self.row_told(title, told, words, control) {
             Item::Row(row) => Item::Row(Row { tall: true, ..row }),
@@ -2033,12 +2075,13 @@ impl SettingsView {
     }
 
     /// One setting, laid out as a row of its group: its name and what it does at the left, its control at the right.
-    fn row_line(&self, row: Row, lit: bool) -> Div {
+    fn row_line(&self, row: Row, lit: bool) -> AnyElement {
         let theme = self.theme;
         // With words under the title the control stands on the title's line, whatever the words come to;
         // with none, or when the control is a tall one, it is the middle of the row.
         let told = row.detail.is_some() && !row.tall;
-        div()
+        let (title, flip) = (row.title, row.flip.clone());
+        let line = div()
             .w_full()
             .flex_none()
             .relative()
@@ -2069,7 +2112,16 @@ impl SettingsView {
                         column.child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(detail))
                     }),
             )
-            .child(div().flex_none().flex().items_center().when(told, |control| control.h(px(TITLE_LINE))).child(row.control))
+            .child(div().flex_none().flex().items_center().when(told, |control| control.h(px(TITLE_LINE))).child(row.control));
+        // The row of a switch is the switch's to the last point: a press on the words flips it too, and the pointer says so.
+        match flip {
+            Some(flip) => line
+                .id(SharedString::from(format!("settings-row-{title}")))
+                .cursor_pointer()
+                .on_click(move |event: &ClickEvent, window, cx| flip(event, window, cx))
+                .into_any_element(),
+            None => line.into_any_element(),
+        }
     }
 
     /// The rows of a group, in the order they are said, with nothing between one and the next but the room a row has of its own.

@@ -106,6 +106,8 @@ mod view_strips;
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod queue_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod hit_tests;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a

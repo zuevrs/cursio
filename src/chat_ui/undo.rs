@@ -75,7 +75,7 @@ fn quiet(id: (&'static str, usize), label: &'static str, ink: gpui_kit::Hsla) ->
         .ghost()
         .compact()
         .with_size(Size::XSmall)
-        .h(px(PILL - 2.0))
+        .h(px(PILL))
         .px(px(S2))
         .rounded(px(PILL / 2.0))
         .text_size(px(META))

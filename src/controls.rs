@@ -55,6 +55,9 @@ pub const RADIUS_BIG: f32 = design::R_PANEL;
 
 /// How big an icon button is.
 pub const ICON_BUTTON: f32 = 24.0;
+/// The least that a control is hit in, each way, in points: a thumb or a trackpad finds a box of this size, and no smaller one (`hit_box`).
+/// What is drawn may be smaller than that; what the pointer finds may not.
+pub const HIT: f32 = ICON_BUTTON;
 /// The pictures are one family in one weight (`assets.rs`: Lucide, stroke 2, round ends) on a grid of three sizes: 14 in a chip,
 /// a button or a field (this), 16 over a title, in a row or in a tab (`ICON_LARGE`), 10 for a mark that sits inside something
 /// else (`ICON_SMALL`: the chevron of a chip, the badge of a computer); the rail's own are 20. A new size is a new constant here,
@@ -205,11 +208,22 @@ pub fn lit_on(
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    lit_with(el, key, still, radius, (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on)), window, cx)
+    lit_with(el, key, still, radius, (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on)), 0.0, window, cx)
 }
 
-/// The same with the two fills given: what is pointed at, and what is pressed.
-fn lit_with(el: Stateful<Div>, key: ElementId, still: bool, radius: f32, fills: (Hsla, Hsla), window: &mut Window, cx: &mut App) -> Stateful<Div> {
+/// The same with the two fills given: what is pointed at, and what is pressed. A button that is drawn smaller than it is found has a `pad`
+/// that is the points of its box that are not drawn: the box takes the pointer and the fills are painted on a face that is inset by it.
+#[allow(clippy::too_many_arguments)]
+fn lit_with(
+    el: Stateful<Div>,
+    key: ElementId,
+    still: bool,
+    radius: f32,
+    fills: (Hsla, Hsla),
+    pad: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
     let el = el.on_mouse_down(MouseButton::Left, |_, window, cx| {
         window.prevent_default();
         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
@@ -218,6 +232,9 @@ fn lit_with(el: Stateful<Div>, key: ElementId, still: bool, radius: f32, fills: 
         return el.hover(|style| style);
     }
     let (hovered, pressed) = fills;
+    if pad > 0.0 {
+        return lit_face(el, key, radius, fills, pad, window, cx);
+    }
     if !widgets::moves() {
         return el.hover(move |style| style.bg(hovered)).active(move |style| style.bg(pressed));
     }
@@ -246,6 +263,43 @@ fn lit_with(el: Stateful<Div>, key: ElementId, still: bool, radius: f32, fills: 
     }
 }
 
+/// `lit_with` for a button whose box is bigger than what is drawn: the fill of what is pointed at (faded in where motion is wanted) and that of
+/// what is pressed are painted on the face, inset by `pad`, and the box is pointed at and pressed over all its points, the ones that are
+/// not drawn as well. Call it before adding the picture: the face lies under what is added after it.
+fn lit_face(el: Stateful<Div>, key: ElementId, radius: f32, fills: (Hsla, Hsla), pad: f32, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    let (hovered, pressed) = fills;
+    let group = SharedString::from(format!("{key}-box"));
+    let pressing = face(pad, radius).id(ElementId::NamedChild(Arc::new(key.clone()), "face".into())).group_active(group.clone(), move |style| style.bg(pressed));
+    let el = el.group(group.clone());
+    if !widgets::moves() {
+        return el.child(pressing.group_hover(group, move |style| style.bg(hovered)));
+    }
+    let hover = window.use_keyed_state(ElementId::NamedChild(Arc::new(key.clone()), "lit".into()), cx, |_, _| Hover::default());
+    let (on, serial, fading) = {
+        let hover = hover.read(cx);
+        (hover.on, hover.serial, hover.fading())
+    };
+    let wash = face(pad, radius).bg(hovered);
+    let el = el.hover(|style| style).on_hover(move |now, _, cx| {
+        hover.update(cx, |hover, cx| {
+            if hover.set(*now) {
+                cx.notify();
+            }
+        });
+    });
+    let el = if cx.has_active_drag() {
+        el
+    } else if fading {
+        let id = ElementId::NamedInteger(SharedString::from(format!("{key}-lit")), serial);
+        el.child(wash.with_animation(id, Animation::new(FADE_HOVER), move |wash, done| wash.bg(design::fade(hovered, fade_opacity(on, done)))))
+    } else if on {
+        el.child(wash)
+    } else {
+        el
+    };
+    el.child(pressing)
+}
+
 /// The gate of the tooltip of a control that opens a list (`widgets::TipGate`): told whether the list is open now, and given to the
 /// control's anchor for the tooltip to ask when it is built.
 fn list_gate(anchor: &widgets::Anchor, id: ElementId, open: bool, window: &mut Window, cx: &mut App) -> Rc<Cell<widgets::TipGate>> {
@@ -266,6 +320,32 @@ fn pressed_gate(el: Stateful<Div>, gate: Rc<Cell<widgets::TipGate>>) -> Stateful
     })
 }
 
+// ---- the box a control is found in -------------------------------------------------------------------------------------
+
+/// The box that the pointer finds a control in when the control is `drawn` smaller than `HIT` a side: `HIT` each way at the least, round the
+/// drawn control and centred on it, with the margins that take the extra points back, so that it takes the room of the drawn control and
+/// not a point more, and nothing beside it moves. Give the box the control's handlers and the drawn control as its child: a press
+/// on the points that are only the box's is a press on the control. A side that is `HIT` or more already is left as it is.
+pub fn hit_box(id: impl Into<ElementId>, drawn: (f32, f32)) -> Stateful<Div> {
+    let (across, down) = ((HIT - drawn.0).max(0.0), (HIT - drawn.1).max(0.0));
+    div()
+        .id(id)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .w(px(drawn.0 + across))
+        .h(px(drawn.1 + down))
+        .mx(px(-across / 2.0))
+        .my(px(-down / 2.0))
+}
+
+/// The face of a button that is drawn smaller than it is found: its box less `pad` points all round, where the fills of the states are
+/// painted and the picture stands.
+fn face(pad: f32, radius: f32) -> Div {
+    div().absolute().top(px(pad)).left(px(pad)).right(px(pad)).bottom(px(pad)).rounded(px(radius))
+}
+
 // ---- the icon button ---------------------------------------------------------------------------------------------------
 
 /// A button with a picture on it: 24 points, the picture 14, a fill when it is pointed at, a stronger one when it is pressed
@@ -281,6 +361,8 @@ pub struct IconButton {
     disabled: bool,
     size: f32,
     radius: f32,
+    /// How many points of its box all round are not drawn (`small_button` is drawn 16 and found in 24): the fills are of a face inset by this.
+    pad: f32,
     on: Tone,
     lifted: bool,
     /// Where it was drawn, for its tooltip (`widgets::Anchor`): the card stands beside the button and not at the pointer.
@@ -314,6 +396,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
         disabled: false,
         size: ICON,
         radius: RADIUS,
+        pad: 0.0,
         on: Tone::Raised,
         lifted: false,
         anchor: widgets::Anchor::default(),
@@ -323,11 +406,14 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
     }
 }
 
-/// The small icon button: 16 points, the picture 10, the corners of a key cap. For what sits inside something else.
+/// The small icon button: drawn 16 points, the picture 10, the corners of a key cap, and found in `HIT` points: its box is the icon
+/// button's and its margins take the extra back, so that it takes the room of 16 and its neighbours stay where they were, while the
+/// fills of its states are painted on a face of 16 (`lit_face`). For what sits inside something else.
 pub fn small_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -> IconButton {
     let mut button = icon_button(id, icon, theme).icon_size(ICON_SMALL);
     button.radius = RADIUS_CAP;
-    button.el = button.el.size(px(ICON_BUTTON_SMALL)).rounded(px(RADIUS_CAP));
+    button.pad = (HIT - ICON_BUTTON_SMALL) / 2.0;
+    button.el = button.el.m(px(-button.pad)).rounded(px(RADIUS_CAP));
     button
 }
 
@@ -437,7 +523,7 @@ impl RenderOnce for IconButton {
             (fill_on(State::Hover, &theme, self.on), fill_on(State::Pressed, &theme, self.on))
         };
         let gate = self.list.filter(|_| self.tipped).map(|open| list_gate(&self.anchor, self.id.clone(), open, window, cx));
-        let el = lit_with(self.el, self.id, self.selected || self.disabled, self.radius, fills, window, cx);
+        let el = lit_with(self.el, self.id, self.selected || self.disabled, self.radius, fills, self.pad, window, cx);
         let el = el.when_some(gate, pressed_gate);
         let mark = self.tipped.then(|| self.anchor.mark());
         let picture = glyph(self.icon, self.size, colour);
@@ -453,7 +539,13 @@ impl RenderOnce for IconButton {
                 .into_any_element(),
             None => picture.into_any_element(),
         };
-        el.when(self.selected, |el| el.selected_tone(&theme, self.on)).child(picture).children(mark)
+        // What is picked is lit on the face where the box is bigger than what is drawn.
+        let el = if self.pad > 0.0 {
+            el.when(self.selected, |el| el.child(face(self.pad, self.radius).selected_tone(&theme, self.on)))
+        } else {
+            el.when(self.selected, |el| el.selected_tone(&theme, self.on))
+        };
+        el.child(picture).children(mark)
     }
 }
 
@@ -960,6 +1052,27 @@ pub fn tune(cx: &mut App) {
         theme.radius = px(RADIUS_CARD);
         theme.radius_lg = px(RADIUS_BIG);
     });
+}
+
+/// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
+/// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with
+/// the pointer, or is hit by a box round it (a name that ends in `*` stands for all that begin so). A window is to be drawn twice first.
+#[cfg(all(test, feature = "offscreen"))]
+pub fn under_hit(excused: &[(&str, &str)]) -> Vec<String> {
+    let names: Vec<String> = crate::probe::all().lines().filter_map(|line| line.split_once(": ").map(|(name, _)| name.to_string())).collect();
+    names
+        .into_iter()
+        .filter(|name| {
+            !excused.iter().any(|(pattern, _)| match pattern.strip_suffix('*') {
+                Some(prefix) => name.starts_with(prefix),
+                None => *pattern == name.as_str(),
+            })
+        })
+        .filter_map(|name| {
+            let (_, _, width, height, ..) = crate::probe::drawn_of(&name)?;
+            (width < HIT - 0.05 || height < HIT - 0.05).then(|| format!("{name}: {width:.1} x {height:.1}"))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1964,5 +2077,133 @@ mod icon_tests {
             assert!(!says_a_picture(written), "{written:?}");
         }
         assert_eq!(decoded("a\\u{2713}b\\n\\\"q\\\""), "a\u{2713}b\n\"q\"");
+    }
+}
+
+/// What the hit areas promise, in GPUI's test window: a control is found in `HIT` points though it is drawn smaller, it takes the room of
+/// what is drawn and its neighbours do not move, and a press on the points of its box that are not drawn is a press on the control.
+#[cfg(all(test, feature = "offscreen"))]
+mod hit_laid_out {
+    use super::*;
+    use crate::theme::Theme;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AppContext as _, Context, PlatformInput, Render, TestAppContext, WindowOptions};
+    use std::collections::BTreeMap;
+
+    /// A row of a small button and a 16 point block beside it, and a column of a block of 10, a box found in 24 over a switch's 36 by 20,
+    /// and a block of 10, and a box of 60 by 28 that needs no padding. Each press is counted.
+    struct Stage {
+        closed: Rc<Cell<u32>>,
+        flipped: Rc<Cell<u32>>,
+    }
+
+    impl Render for Stage {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let theme = Theme::new(crate::theme::Appearance::Dark);
+            let (closed, flipped) = (self.closed.clone(), self.flipped.clone());
+            let block = |height: f32, name: &'static str| crate::probe::named(div().w(px(36.0)).h(px(height)).flex_none(), move || name.to_string());
+            div()
+                .w(px(400.0))
+                .h(px(300.0))
+                .p(px(20.0))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .child(crate::probe::named(
+                            small_button("hit-test-close", crate::assets::CLOSE, theme).on_click(move |_, _, _| closed.set(closed.get() + 1)),
+                            || "hit-test-close".to_string(),
+                        ))
+                        .child(crate::probe::named(div().w(px(16.0)).h(px(16.0)).flex_none(), || "hit-test-next".to_string())),
+                )
+                .child(block(10.0, "hit-test-above"))
+                .child(crate::probe::named(
+                    hit_box("hit-test-switch", (36.0, 20.0)).on_click(move |_, _, _| flipped.set(flipped.get() + 1)).child(div().w(px(36.0)).h(px(20.0))),
+                    || "hit-test-switch".to_string(),
+                ))
+                .child(block(10.0, "hit-test-below"))
+                .child(crate::probe::named(hit_box("hit-test-big", (60.0, 28.0)).child(div().w(px(60.0)).h(px(28.0))), || "hit-test-big".to_string()))
+        }
+    }
+
+    fn press(window: &mut Window, cx: &mut App, x: f32, y: f32) {
+        let position = gpui_kit::point(px(x), px(y));
+        let (down, up) = (
+            gpui_kit::MouseDownEvent { button: MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1, first_mouse: false },
+            gpui_kit::MouseUpEvent { button: MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1 },
+        );
+        window.dispatch_event(PlatformInput::MouseDown(down), cx);
+        window.dispatch_event(PlatformInput::MouseUp(up), cx);
+        window.render_frame(cx);
+    }
+
+    /// `[x, y, w, h]` of what the stage drew, by name, and how many presses on the small button and on the box were counted after the
+    /// presses that `at` lists (`(x offset, y offset)` from the top left of the named box).
+    fn run(cx: &mut TestAppContext, presses: &[(&str, f32, f32)]) -> (BTreeMap<String, [f32; 4]>, u32, u32) {
+        let _guard = crate::probe::lock_window();
+        let (closed, flipped) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let stage = Stage { closed: closed.clone(), flipped: flipped.clone() };
+        let (handle, _view) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| stage)).expect("a window")
+        });
+        let mut seen = BTreeMap::new();
+        for _ in 0..8 {
+            crate::probe::forget_named("hit-test-");
+            cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+            seen = crate::probe::all()
+                .lines()
+                .filter_map(|line| {
+                    let (name, rest) = line.split_once(": ")?;
+                    let at: Vec<f32> = rest.split_whitespace().filter_map(|number| number.parse().ok()).collect();
+                    (name.starts_with("hit-test-") && at.len() == 4).then(|| (name.to_string(), [at[0], at[1], at[2], at[3]]))
+                })
+                .collect();
+            if seen.len() >= 6 {
+                break;
+            }
+        }
+        assert!(seen.len() >= 6, "the stage was not drawn: {seen:?}");
+        for (name, dx, dy) in presses {
+            let at = seen[*name];
+            cx.update_window(handle, |_, window, cx| press(window, cx, at[0] + dx, at[1] + dy)).expect("the window is open");
+        }
+        crate::probe::forget_named("hit-test-");
+        (seen, closed.get(), flipped.get())
+    }
+
+    #[gpui_kit::test]
+    fn a_small_button_is_found_in_24_points_and_takes_the_room_of_16(cx: &mut TestAppContext) {
+        let (at, ..) = run(cx, &[]);
+        let (close, next) = (at["hit-test-close"], at["hit-test-next"]);
+        assert_eq!((close[2], close[3]), (HIT, HIT), "the box the pointer finds it in: {close:?}");
+        // Its neighbour stands where it did when the button was 16: four points of the box are before the room that it takes.
+        assert!((next[0] - (close[0] + (HIT - ICON_BUTTON_SMALL) / 2.0 + ICON_BUTTON_SMALL)).abs() <= 1.0, "{close:?} then {next:?}");
+        assert!((next[1] - (close[1] + (HIT - ICON_BUTTON_SMALL) / 2.0)).abs() <= 1.0, "the row is as high as the button is drawn: {close:?} {next:?}");
+    }
+
+    #[gpui_kit::test]
+    fn a_press_on_the_points_round_a_small_button_that_are_not_drawn_is_a_press_on_it(cx: &mut TestAppContext) {
+        // The corner of the box is outside the 16 point face, which starts 4 points in.
+        let (_, closed, _) = run(cx, &[("hit-test-close", 1.0, 1.0), ("hit-test-close", HIT - 1.0, HIT - 1.0)]);
+        assert_eq!(closed, 2, "a press 1 point inside the box, at each of two corners that are not drawn");
+    }
+
+    #[gpui_kit::test]
+    fn a_box_found_in_24_takes_the_room_of_the_20_that_are_drawn_and_a_box_that_is_24_already_is_left_as_it_is(cx: &mut TestAppContext) {
+        let (at, ..) = run(cx, &[]);
+        let (above, switch, below, big) = (at["hit-test-above"], at["hit-test-switch"], at["hit-test-below"], at["hit-test-big"]);
+        assert_eq!((switch[2], switch[3]), (36.0, HIT), "the box is 24 high round the 20: {switch:?}");
+        assert!((switch[1] - (above[1] + above[3] - 2.0)).abs() <= 1.0, "it begins 2 points over the drawn control: {above:?} {switch:?}");
+        assert!((below[1] - (switch[1] + 2.0 + 20.0)).abs() <= 1.0, "what is under it is where it was: it takes 20 points of room: {switch:?} {below:?}");
+        assert_eq!((big[2], big[3]), (60.0, 28.0), "a control that is 24 points or more each way has no padding: {big:?}");
+    }
+
+    #[gpui_kit::test]
+    fn a_press_on_the_points_over_and_under_a_drawn_control_is_a_press_on_its_box(cx: &mut TestAppContext) {
+        let (_, _, flipped) = run(cx, &[("hit-test-switch", 18.0, 1.0), ("hit-test-switch", 18.0, HIT - 1.0), ("hit-test-switch", 18.0, 12.0)]);
+        assert_eq!(flipped, 3, "a press just under the top edge, just over the foot and in the middle of the box");
     }
 }

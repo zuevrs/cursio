@@ -329,6 +329,7 @@ impl SettingsView {
             || "teach-remove".to_string(),
         );
         let tell_switch = self.switch("tell-agents", self.config.tell_agents, Pick::TellAgents, cx);
+        let tell_flip = tell_switch.flip.clone();
         let tell_row = self.row_line(
             Row {
                 title: TELL_AGENTS,
@@ -339,6 +340,7 @@ impl SettingsView {
                 words: "tell agents hint session start cursio",
                 control: tell_switch.into_any_element(),
                 tall: false,
+                flip: Some(tell_flip),
             },
             false,
         );
