@@ -315,7 +315,7 @@ pub(super) fn told_line(column: Column, words: &Words) -> Option<String> {
 }
 
 /// What a card says under its facts, in one run of words that the card cuts to two lines: what a button just found out for a few
-/// seconds, else what is told (`told_line`), else a few words for how the card lies.
+/// seconds, else what is told (`told_line`), else a few words for how the card lies (none for a card that is done: it is blank).
 pub(super) fn said_line(column: Column, words: &Words) -> String {
     if let Some(note) = plain(words.note) {
         return note;
@@ -328,7 +328,9 @@ pub(super) fn said_line(column: Column, words: &Words) -> String {
         match (column, words.files) {
             (Column::NeedsInput, _) => rail::Look::Waiting.word().to_string(),
             (Column::Working, _) => rail::Look::Working.word().to_string(),
-            (Column::IdleDone, _) => "Nothing waits for you".to_string(),
+            // A card that is done and has said nothing (a shell in a tab says none) has no sentence of its own: the filler would be the same
+            // under every one of them, and the line over the trays already says that nothing waits.
+            (Column::IdleDone, _) => String::new(),
             (Column::ReviewReady, 0) => "Ready to look over".to_string(),
             (Column::ReviewReady, 1) => "1 file to look over".to_string(),
             (Column::ReviewReady, files) => format!("{files} files to look over"),
@@ -1177,7 +1179,8 @@ mod tests {
         assert_eq!(said_line(Column::ReviewReady, &Words { last: None, trouble: None, ..trouble }), "3 files to look over");
         assert_eq!(said_line(Column::ReviewReady, &Words { files: 1, ..words }), "1 file to look over");
         assert_eq!(said_line(Column::ReviewReady, &words), "Ready to look over");
-        assert_eq!(said_line(Column::IdleDone, &words), "Nothing waits for you");
+        assert_eq!(said_line(Column::IdleDone, &words), "", "a card that is done and has said nothing has no sentence of its own");
+        assert_eq!(said_line(Column::IdleDone, &Words { last: Some("Added the board."), ..words }), "Added the board.", "what it did say is still said");
         // What a button found out says over all of it, while it is new.
         let noted = Words { note: Some("This branch has no pull request"), ..asking };
         assert_eq!(said_line(Column::NeedsInput, &noted), "This branch has no pull request");

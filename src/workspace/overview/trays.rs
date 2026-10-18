@@ -90,12 +90,13 @@ fn grown_room(steps: usize, buttons: bool) -> f32 {
     room
 }
 
-/// What a card says at its foot when nothing is known of how long its agent has been so (a shell in a tab has none to ask).
-fn quiet_foot(column: Column) -> &'static str {
+/// What a card says at its foot when nothing is known of how long its agent has been so (a shell in a tab has none to ask). A card that
+/// waits or runs says so; one that is idle or done has no sentence of its own for it, which would be the same under every shell.
+fn quiet_foot(column: Column) -> Option<&'static str> {
     match column {
-        Column::NeedsInput => "waiting",
-        Column::Working => "running",
-        Column::ReviewReady | Column::IdleDone => "idle",
+        Column::NeedsInput => Some("waiting"),
+        Column::Working => Some("running"),
+        Column::ReviewReady | Column::IdleDone => None,
     }
 }
 
@@ -391,7 +392,9 @@ impl Workspace {
             return count.words();
         }
         let agent = stand.pane.or(Some(self.tabs[ix].focused)).and_then(|pane| self.card_agent(pane, agents));
-        steps::foot_words(column, stand.look, agent.map(|agent| agent.for_secs)).unwrap_or_else(|| quiet_foot(column).to_string())
+        steps::foot_words(column, stand.look, agent.map(|agent| agent.for_secs))
+            .or_else(|| quiet_foot(column).map(str::to_string))
+            .unwrap_or_default()
     }
 
     /// The foot of the card of the tab at `ix`, in words for a script (`describe`): the picture it has (`alert`, `check`, `play`, `eye`)
@@ -679,9 +682,7 @@ impl Workspace {
                     .pb(px(TRAY_PAD))
                     .rounded_b(px(design::R_PANEL))
                     .tone(&self.theme, Tone::Sunken)
-                    .when(members.is_empty(), |tray| {
-                        tray.child(div().text_size(px(12.0)).text_color(self.theme.text_faint).child(empty_line(column)))
-                    })
+                    // A tray with no card is blank: its head says how many it has (0), and the line over the trays says that nothing waits.
                     .children(cards);
                 probe::named(tray, move || column.probe_name().to_string()).into_any_element()
             })
@@ -987,11 +988,14 @@ mod tests {
     }
 
     #[test]
-    fn a_tray_with_nothing_in_it_says_so_in_one_quiet_line_per_column() {
+    fn a_section_of_the_list_with_nothing_in_it_says_so_in_one_quiet_line() {
         let lines: Vec<&str> = Column::ALL.into_iter().map(empty_line).collect();
         assert_eq!(lines, ["Nothing needs you", "Nothing is running", "Nothing to review", "Nothing is done yet"]);
-        assert!(Column::ALL.into_iter().all(|column| !quiet_foot(column).is_empty()));
-        assert_eq!(quiet_foot(Column::ReviewReady), "idle", "the words of the card already say there is something to look over");
+    }
+
+    #[test]
+    fn a_card_with_no_time_to_tell_says_waiting_or_running_and_nothing_where_it_is_idle_or_done() {
+        assert_eq!(Column::ALL.map(quiet_foot), [Some("waiting"), Some("running"), None, None]);
     }
 
     #[test]
