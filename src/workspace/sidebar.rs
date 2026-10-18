@@ -239,7 +239,7 @@ fn closed_line(title: &str, detail: &str, theme: Theme) -> gpui_kit::Div {
 /// How high the row of a tab is: a line, or two when the list is of what the agents do, and the quiet line of what the tab
 /// knows of itself makes it one line more.
 fn row_height(two: bool, with_facts: bool) -> f32 {
-    crate::scale::row_height(if two { crate::scale::Row::TabTwo } else { crate::scale::Row::Tab }) + if with_facts { ROW_FACTS } else { 0.0 }
+    crate::scale::row_height(if two { crate::scale::Row::Two } else { crate::scale::Row::Tab }) + if with_facts { ROW_FACTS } else { 0.0 }
 }
 
 /// How much of its height the picture of a tab that was closed a moment ago still has: the room it takes in the list as it

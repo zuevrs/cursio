@@ -1353,7 +1353,7 @@ impl WelcomeView {
         };
         div()
             .flex_none()
-            .min_h(px(crate::scale::row_height(crate::scale::Row::Session)))
+            .min_h(px(crate::scale::row_height(crate::scale::Row::Listed)))
             .py(px(7.0))
             .flex()
             .items_start()
@@ -1802,7 +1802,7 @@ impl WelcomeView {
             let source = found.source;
             div()
                 .flex_none()
-                .min_h(px(crate::scale::row_height(crate::scale::Row::Session)))
+                .min_h(px(crate::scale::row_height(crate::scale::Row::Listed)))
                 .py(px(7.0))
                 .flex()
                 .items_center()

@@ -270,9 +270,9 @@ pub fn view(state: &Entity<TreeState>, shown: Shown, cx: &App) -> impl IntoEleme
 }
 
 /// How tall a row of the files is: a tone's height, not a hairline's. The rows of the panels at the left and the right are as
-/// tall as each other, and the density asks for one or the other.
+/// tall as each other and as every row of a list, and the density asks for one or the other (`scale::ROWS`).
 pub fn row_height() -> f32 {
-    if crate::scale::density() == crate::config::Density::Compact { 26.0 } else { 30.0 }
+    crate::scale::row_height(crate::scale::Row::File)
 }
 
 /// One line of the files: a folder, which opens and closes, or a file. It is a tone and its words: the pointer lights it, the pick

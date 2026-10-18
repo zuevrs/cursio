@@ -100,9 +100,10 @@ pub enum Row {
     Change,
     /// A line of the files.
     File,
-    /// A tab of the sidebar that has one line, and one that has two.
+    /// A tab of the sidebar that has one line.
     Tab,
-    TabTwo,
+    /// A row of two lines, whatever list it is in (a tab that says what its agent does).
+    Two,
     /// A row of the palette.
     Palette,
     /// A setting in a page, and a line of a list that grows (the computers, the programs).
@@ -110,15 +111,19 @@ pub enum Row {
     Listed,
 }
 
-/// The comfortable height of each row and its compact one, in design points: a little under a sixth lower, as a list
-/// that is kept open beside the panes wants.
+/// What the compact density takes off a row of a list, in design points.
+const COMPACT_CUT: f32 = 4.0;
+
+/// The comfortable height of each row and its compact one, in design points. Every list has two heights and no more: a row of one line
+/// is `controls::ROW` (32, compact 28) and a row of two lines `controls::ROW_TWO` (36, compact 32). A page's own rows (`Setting`,
+/// `Listed`) are as tall as their words and the room round them make them, and these are the least they are.
 const ROWS: [(Row, f32, f32); 8] = [
-    (Row::Session, 46.0, 39.0),
-    (Row::Change, 34.0, 29.0),
-    (Row::File, 24.0, 20.0),
-    (Row::Tab, 36.0, 30.0),
-    (Row::TabTwo, 52.0, 44.0),
-    (Row::Palette, crate::controls::ROW, 26.0),
+    (Row::Session, crate::controls::ROW, crate::controls::ROW - COMPACT_CUT),
+    (Row::Change, crate::controls::ROW, crate::controls::ROW - COMPACT_CUT),
+    (Row::File, crate::controls::ROW, crate::controls::ROW - COMPACT_CUT),
+    (Row::Tab, crate::controls::ROW, crate::controls::ROW - COMPACT_CUT),
+    (Row::Two, crate::controls::ROW_TWO, crate::controls::ROW_TWO - COMPACT_CUT),
+    (Row::Palette, crate::controls::ROW, crate::controls::ROW - COMPACT_CUT),
     (Row::Setting, 52.0, 44.0),
     (Row::Listed, 44.0, 37.0),
 ];
@@ -130,7 +135,7 @@ const PADS: [(Row, f32, f32); 3] = [(Row::Setting, 9.0, 6.0), (Row::Change, 3.0,
 impl Density {
     /// How tall a row of this list is, in design points.
     pub fn row_height(self, row: Row) -> f32 {
-        let (_, comfortable, compact) = ROWS.iter().find(|(known, ..)| *known == row).copied().unwrap_or((row, 32.0, 27.0));
+        let (_, comfortable, compact) = ROWS.iter().find(|(known, ..)| *known == row).copied().unwrap_or((row, 32.0, 28.0));
         if self == Density::Compact { compact } else { comfortable }
     }
 
@@ -194,13 +199,13 @@ mod tests {
     }
 
     #[test]
-    fn a_row_is_about_a_sixth_lower_when_compact_and_never_a_row_that_cannot_be_hit() {
+    fn a_row_is_a_little_lower_when_compact_and_never_a_row_that_cannot_be_hit() {
         for (row, comfortable, compact) in ROWS {
             assert_eq!(Density::Comfortable.row_height(row), comfortable);
             assert_eq!(Density::Compact.row_height(row), compact);
             let cut = 1.0 - compact / comfortable;
-            assert!((0.12..=0.18).contains(&cut), "{row:?} loses {:.0}%", cut * 100.0);
-            assert!(compact >= 20.0, "{row:?} is {compact}");
+            assert!((0.10..=0.18).contains(&cut), "{row:?} loses {:.0}%", cut * 100.0);
+            assert!(compact >= 24.0, "{row:?} is {compact}: a row is a hit area of 24 points at the least");
         }
         // A row is told once: the table has no row twice.
         for (ix, (row, ..)) in ROWS.iter().enumerate() {
@@ -209,9 +214,14 @@ mod tests {
     }
 
     #[test]
-    fn the_rows_the_old_code_drew_are_the_comfortable_ones() {
+    fn every_row_of_a_list_is_32_points_and_one_of_two_lines_36_and_compact_takes_4_off_both_in_both_densities() {
+        for row in [Row::Session, Row::Change, Row::File, Row::Tab, Row::Palette] {
+            assert_eq!((Density::Comfortable.row_height(row), Density::Compact.row_height(row)), (32.0, 28.0), "{row:?} has one line");
+        }
+        assert_eq!((Density::Comfortable.row_height(Row::Two), Density::Compact.row_height(Row::Two)), (36.0, 32.0), "two lines");
+        // The one height is the library's pitch of a menu as well, so that no list or menu is paced by itself.
         assert_eq!(Density::Comfortable.row_height(Row::Palette), crate::controls::ROW);
-        assert_eq!(Density::Comfortable.row_height(Row::File), 24.0);
+        assert_eq!(crate::controls::ROW, crate::controls::MENU_PITCH);
     }
 
     /// The sources that were written after the scale and the density were made, and that draw icons.

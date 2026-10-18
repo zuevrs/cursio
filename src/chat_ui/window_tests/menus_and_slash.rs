@@ -200,7 +200,8 @@ fn every_model_in_the_menu_is_one_line_with_a_brain_after_the_name_of_each_that_
             assert_eq!(brain.is_some(), row.thinks, "{agent}: a brain is after the name of {} when it thinks, and only then: {boxes:?}", row.value);
             if let Some(brain) = brain {
                 let title = *boxes.get(&format!("chat-menu-{}-{slug}-title", control.id)).unwrap_or_else(|| panic!("{agent}: the name of {} is known: {boxes:?}", row.value));
-                assert!((brain.2 - 13.0).abs() <= 0.5 && (brain.3 - 13.0).abs() <= 0.5, "{agent}: the brain is 13 points: {brain:?}");
+                let small = crate::controls::ICON_SMALL;
+                assert!((brain.2 - small).abs() <= 0.5 && (brain.3 - small).abs() <= 0.5, "{agent}: the brain is {small} points, the small picture beside words: {brain:?}");
                 let gap = brain.0 - (title.0 + title.2);
                 assert!((0.0..=12.0).contains(&gap), "{agent}: the brain is after the name, close to it, {gap} from its end: {brain:?} {title:?}");
                 assert!(((brain.1 + brain.3 / 2.0) - (title.1 + title.3 / 2.0)).abs() <= 1.5, "{agent}: the brain is in the middle of the line: {brain:?} {title:?}");

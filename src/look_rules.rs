@@ -36,6 +36,17 @@ const STOP_PLACES: &[(&str, &str, usize, &str)] = &[
     ("src/workspace/plugins.rs", "assets::SQUARE", 1, "the picture a plugin gets when its manifest names the icon `square`"),
 ];
 
+/// (file, the row of the table of `scale` that its list asks for). Every list's row height is told once, in `scale::ROWS`; a list that
+/// writes a number of its own is a sixth height in the window.
+const ROW_ASKS: &[(&str, &str)] = &[
+    ("src/workspace/card/calm.rs", "Row::Session"),
+    ("src/workspace/card/calm.rs", "Row::Change"),
+    ("src/files_list.rs", "Row::File"),
+    ("src/workspace/sidebar.rs", "Row::Tab"),
+    ("src/workspace/sidebar.rs", "Row::Two"),
+    ("src/palette.rs", "Row::Palette"),
+];
+
 /// A file of the program that is read: not this one, not the tests (`tests.rs`, `window_tests.rs`, `testkit/`, `words_test.rs`).
 fn counted(path: &str) -> bool {
     !(path == "src/look_rules.rs" || path == "src/accent_rules.rs" || path.contains("test"))
@@ -258,6 +269,18 @@ fn the_stop_is_drawn_by_the_one_square_and_no_place_draws_an_outline_or_a_square
          place in STOP_PLACES in src/look_rules.rs:\n{}",
         wrong.join("\n")
     );
+}
+
+#[test]
+fn every_list_asks_the_table_of_scale_for_its_row_and_none_works_one_out_for_itself() {
+    let all = programs();
+    let program = |file: &str| all.iter().find(|(name, _)| name == file).map(|(_, text)| text.as_str()).unwrap_or_else(|| panic!("{file} is not read"));
+    for (file, row) in ROW_ASKS {
+        assert!(program(file).contains(row), "{file} does not ask `scale` for {row}: a list's row height is told once, in scale::ROWS");
+    }
+    for (file, text) in &all {
+        assert!(!text.contains("by_density("), "{file} works out a height of the density for itself: put it in scale::ROWS");
+    }
 }
 
 #[test]

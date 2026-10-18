@@ -16,19 +16,14 @@ pub(super) const TILE: f32 = 20.0;
 /// The room the list keeps at each side of its rows.
 pub(super) const LIST_EDGE: f32 = 6.0;
 
-/// A height of the density the window is set to now: the first when it is roomy, the second when it is compact.
-fn by_density(comfortable: f32, compact: f32) -> f32 {
-    if crate::scale::density() == crate::config::Density::Compact { compact } else { comfortable }
-}
-
-/// How tall a session is in the list at the left: one line, the tile and the meta.
+/// How tall a session is in the list at the left: one line, the tile and the meta, as tall as every row of a list (`scale::ROWS`).
 pub(super) fn session_row_height() -> f32 {
-    by_density(36.0, 32.0)
+    crate::scale::row_height(crate::scale::Row::Session)
 }
 
 /// How tall a changed file is in the list at the right.
 pub(super) fn change_row_height() -> f32 {
-    by_density(34.0, 30.0)
+    crate::scale::row_height(crate::scale::Row::Change)
 }
 
 /// A row of a list that is clicked: as tall as `height`, the corners of a control, a tone when it is pointed at and a deeper one
