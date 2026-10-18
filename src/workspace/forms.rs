@@ -155,7 +155,7 @@ impl Workspace {
         })
     }
 
-    /// What the agent of a pane is turned to by the two words at the top of it, when it has them.
+    /// What the agent of a pane is turned to by the switch at the top of it, when it has one.
     pub(super) fn form_to_switch_to(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Form> {
         form_switch_request(
             self.switching_in_flight(id, cx),
@@ -360,7 +360,7 @@ fn agent_in_front(process: Option<&str>, said: Option<&str>) -> Option<crate::se
 /// The agent in a pane and the form it is in (`Form::Chat` when `cursio acp` tells a conversation, `Form::Terminal` when the
 /// agent runs on its own screen), only when the agent has both forms (`sessions::Product`) and the pane has not exited or lost
 /// its connection. A chat-only agent (`dsh`, Gemini CLI, a custom ACP server) has no terminal form of its own, so `None` is
-/// returned and the header shows no `Thread | Terminal` switch.
+/// returned and the header shows no switch.
 pub(super) fn switchable_form(
     exited: bool,
     lost_or_reconnecting: bool,
@@ -378,7 +378,7 @@ pub(super) fn switchable_form(
     }
 }
 
-/// Whether the pane header (and its overflow menu) should show the `Thread | Terminal` form choice.
+/// Whether the pane header (and its overflow menu) should show the switch between the thread and the screen.
 pub(super) fn shows_form_switch(switch_to: Option<Form>) -> bool {
     switch_to.is_some()
 }
@@ -431,10 +431,52 @@ pub(super) fn chat_command_for_product(
     }
 }
 
+/// The one button of the pane's head that switches between the thread and the screen. It shows the place it GOES TO, as a button does:
+/// the speech bubble in a terminal pane, the prompt in a thread pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SwitchButton {
+    /// The form it goes to.
+    pub to: Form,
+    /// The picture of that place (a path of the assets).
+    pub picture: &'static str,
+    /// What it says when it is rested on. It has no key: `⌘J` is "next tab that needs you", and a key for this switch is another decision.
+    pub tip: &'static str,
+    /// What a script calls it before the number of the pane: `pane-chat` goes to the thread, `pane-term` goes to the terminal.
+    pub probe: &'static str,
+    /// What the button of the other form is called: it is not drawn while this one is, so a script that looks for it finds nothing.
+    pub other_probe: &'static str,
+}
+
+/// The button of a pane that shows the thread (`shows_chat`) or the screen.
+pub(super) fn switch_button(shows_chat: bool) -> SwitchButton {
+    if shows_chat {
+        SwitchButton { to: Form::Terminal, picture: assets::PROMPT, tip: "Show Terminal", probe: "pane-term", other_probe: "pane-chat" }
+    } else {
+        SwitchButton { to: Form::Chat, picture: assets::CHAT, tip: "Show Thread", probe: "pane-chat", other_probe: "pane-term" }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::sessions::Product;
+
+    #[test]
+    fn the_switch_shows_the_place_it_goes_to_and_a_script_finds_it_by_that_name() {
+        // A terminal pane has the speech bubble and goes to the thread; a thread pane has the prompt and goes to the terminal.
+        let in_terminal = switch_button(false);
+        assert_eq!((in_terminal.to, in_terminal.picture, in_terminal.tip), (Form::Chat, assets::CHAT, "Show Thread"));
+        assert_eq!((in_terminal.probe, in_terminal.other_probe), ("pane-chat", "pane-term"));
+        let in_thread = switch_button(true);
+        assert_eq!((in_thread.to, in_thread.picture, in_thread.tip), (Form::Terminal, assets::PROMPT, "Show Terminal"));
+        assert_eq!((in_thread.probe, in_thread.other_probe), ("pane-term", "pane-chat"));
+        // Each is the other's other, and the form it goes to is the one the pane is not in.
+        assert_eq!((in_terminal.probe, in_terminal.other_probe), (in_thread.other_probe, in_thread.probe));
+        assert_eq!(in_terminal.to.other(), Form::Terminal);
+        assert_eq!(in_thread.to.other(), Form::Chat);
+        // No key in either tooltip: the key of the switch is not decided, and `⌘J` is another thing's.
+        assert!(!in_terminal.tip.contains('\u{2318}') && !in_thread.tip.contains('\u{2318}'));
+    }
 
     #[test]
     fn the_agent_in_front_of_a_pane_is_the_program_that_runs_or_else_the_name_it_gave_itself() {

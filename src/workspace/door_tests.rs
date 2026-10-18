@@ -272,6 +272,36 @@ fn the_rows_of_the_pane_menu_and_of_its_list_of_tabs_are_one_pitch_apart_and_the
 }
 
 #[gpui_kit::test]
+fn the_switch_of_a_head_is_one_button_of_its_size_that_is_named_for_the_place_it_goes_to(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[71, 72], "agents", window, cx);
+        // 71 is Claude on its own screen, 72 is a thread of Claude (nothing of either is started: the panes are stand-ins).
+        ws.panes[&71].terminal.update(cx, |terminal, _| terminal.process = Some("claude".to_string()));
+        ws
+    });
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&72].terminal.clone();
+        terminal.update(cx, |terminal, cx| terminal.hears(&a_conversation(72), cx));
+    });
+    cx.run_until_parked();
+    let spots = super::popover_kit::spots(cx, handle, "pane-");
+    let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
+    // The screen goes to the thread, the thread goes to the screen; the name of the one that is not there is not drawn at all, so a script
+    // that looks for it finds nothing instead of a button that does the other thing.
+    assert!(spots.contains_key("pane-chat-71") && !spots.contains_key("pane-term-71"), "{:?}", spots.keys().collect::<Vec<_>>());
+    assert!(spots.contains_key("pane-term-72") && !spots.contains_key("pane-chat-72"), "{:?}", spots.keys().collect::<Vec<_>>());
+    for (switch, menu) in [("pane-chat-71", "pane-move-71"), ("pane-term-72", "pane-move-72")] {
+        let [x, y, w, h] = spots[switch];
+        // One button of the size of the head's others, on their line and before them: not a pair of words.
+        assert!(near(w, controls::ICON_BUTTON) && near(h, controls::ICON_BUTTON), "{switch}: {:?}", spots[switch]);
+        assert_eq!((w, h), (spots[menu][2], spots[menu][3]), "{switch} is as big as the `...`");
+        assert!(near(y, spots[menu][1]), "{switch} is on the line of the `...`");
+        assert!(x + w <= spots[menu][0], "{switch} is before the `...`: {:?} {:?}", spots[switch], spots[menu]);
+    }
+}
+
+#[gpui_kit::test]
 fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_of_tabs(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
