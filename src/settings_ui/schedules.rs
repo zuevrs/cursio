@@ -333,13 +333,14 @@ impl SettingsView {
             .child(self.caption("No automations yet"))
             .child(
                 div()
+                    .px(px(controls::MD))
                     .text_size(px(13.0))
                     .line_height(px(19.0))
                     .text_color(self.theme.text)
                     .child("Each run lands in the inbox."),
             )
             // In a row of its own, so that it is the size of its words and not the width of the page.
-            .child(div().flex().child(self.open_file_button(cx)))
+            .child(div().flex().px(px(controls::MD)).child(self.open_file_button(cx)))
     }
 
     /// Under the list: where the schedules are written, and a way to the file.
@@ -349,6 +350,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(px(12.0))
+            .px(px(controls::MD))
             .child(div().flex_1().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(
                 "An automation is a [[schedule]] in the config file; a time zone, a rig and a time limit stay as the file has them.",
             ))
