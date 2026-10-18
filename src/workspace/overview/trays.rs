@@ -27,6 +27,18 @@ const CARD_GAP_Y: f32 = design::SM;
 /// The room round what is in a tray, and the line with its heading.
 const TRAY_PAD: f32 = design::MD;
 const HEAD_H: f32 = 28.0;
+/// The head of a tray on the Board: the room over its heading and the line of the heading. It is the top of the tray and stays where it
+/// is when the cards scroll (`board_heads`); the first card begins `CARD_GAP_Y` under it, as it always did.
+const TRAY_HEAD_H: f32 = TRAY_PAD + HEAD_H - design::XS;
+
+/// How wide each of the four trays of the Board is in a window `width` wide, and where the row of them begins. The heads over the scroll
+/// area and the trays in it are both laid by this, so that each head is over its own tray.
+fn board_row(width: f32) -> (f32, f32) {
+    let inner = (width - 2.0 * PANEL_PAD).max(320.0);
+    let tray_w = ((inner - 3.0 * TRAY_GAP) / 4.0).clamp(TRAY_MIN, TRAY_MAX);
+    let row_w = 4.0 * tray_w + 3.0 * TRAY_GAP;
+    (tray_w, ((width - row_w) / 2.0).max(PANEL_PAD))
+}
 /// A card at rest: the room round it, a line of title, two of words, a line of foot, and the air between.
 const CARD_PAD: f32 = design::MD;
 const TITLE_H: f32 = 20.0;
@@ -582,8 +594,15 @@ impl Workspace {
         gpui_kit::deferred(div().w_full().flex_none().relative().left(px(fly.0)).top(px(fly.1)).child(card)).with_priority(1).into_any_element()
     }
 
-    /// The Board and the List, in the scroll area of the overview.
-    pub(super) fn render_inbox(&self, viewport: (f32, f32), overview: &Overview, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The Board and the List: what goes in the scroll area of the overview, and for the Board the four heads of its columns, which are
+    /// drawn over that area and do not scroll with it (`board_heads`).
+    pub(super) fn render_inbox(
+        &self,
+        viewport: (f32, f32),
+        overview: &Overview,
+        agents: &[rail::Agent],
+        cx: &mut Context<Self>,
+    ) -> (Option<gpui_kit::AnyElement>, gpui_kit::AnyElement) {
         let laid = self.board_layout(agents, cx);
         let by_col = &laid.by_col;
         let now = Instant::now();
@@ -598,17 +617,16 @@ impl Workspace {
         let open = overview.inbox.open_card(self.tabs.get(overview.cursor).map(|tab| tab.id));
         if overview.mode == ViewMode::List {
             overview.inbox.settle(&[], on, now);
-            return self.render_list(&laid, open, overview, agents, many, cx);
+            return (None, self.render_list(&laid, open, overview, agents, many, cx));
         }
-        let inner = (viewport.0 - 2.0 * PANEL_PAD).max(320.0);
-        let tray_w = ((inner - 3.0 * TRAY_GAP) / 4.0).clamp(TRAY_MIN, TRAY_MAX);
-        let row_w = 4.0 * tray_w + 3.0 * TRAY_GAP;
-        let left = ((viewport.0 - row_w) / 2.0).max(PANEL_PAD);
-        let room = (viewport.1 - self.bar_height() - HEADER_H - PANEL_PAD).max(240.0);
-        // Where each card lies at rest, for the cards that change place to fly from where they were.
+        let (tray_w, left) = board_row(viewport.0);
+        // What the trays are at least as high as under their heads, so that they reach the foot of the window and a Board of few cards
+        // does not scroll.
+        let room = (viewport.1 - self.bar_height() - HEADER_H - TRAY_HEAD_H - PANEL_PAD).max(240.0 - TRAY_HEAD_H);
+        // Where each card lies at rest in the scroll area, for the cards that change place to fly from where they were.
         let mut spots: Vec<(u64, usize, f32, f32)> = Vec::new();
         for (slot, members) in by_col.iter().enumerate() {
-            let mut y = TRAY_PAD + HEAD_H;
+            let mut y = CARD_GAP_Y;
             for &ix in members {
                 let kid = laid.under[ix].is_some();
                 let x = left + slot as f32 * (tray_w + TRAY_GAP) + TRAY_PAD + if kid { KID_INDENT } else { 0.0 };
@@ -640,10 +658,11 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .gap(px(CARD_GAP_Y))
-                    .p(px(TRAY_PAD))
-                    .rounded(px(design::R_PANEL))
+                    .px(px(TRAY_PAD))
+                    .pt(px(CARD_GAP_Y))
+                    .pb(px(TRAY_PAD))
+                    .rounded_b(px(design::R_PANEL))
                     .tone(&self.theme, Tone::Sunken)
-                    .child(self.tray_heading(column, laid.head(slot)))
                     .when(members.is_empty(), |tray| {
                         tray.child(div().text_size(px(12.0)).text_color(self.theme.text_faint).child(empty_line(column)))
                     })
@@ -651,7 +670,33 @@ impl Workspace {
                 probe::named(tray, move || column.probe_name().to_string()).into_any_element()
             })
             .collect();
-        div().w_full().flex().justify_center().pb(px(PANEL_PAD)).child(div().flex().items_start().gap(px(TRAY_GAP)).children(trays)).into_any_element()
+        let body = div().w_full().flex().justify_center().pb(px(PANEL_PAD)).child(div().flex().items_start().gap(px(TRAY_GAP)).children(trays));
+        (Some(self.board_heads(tray_w, &laid)), body.into_any_element())
+    }
+
+    /// The four heads of the Board, each the top of its tray: a line of its own over the scroll area, in the row that the trays under it
+    /// stand in, so that to the eye head and tray are one well. They stay where they are when the cards scroll, and the name of a column
+    /// is in sight however far the cards have gone.
+    fn board_heads(&self, tray_w: f32, laid: &Laid) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let heads: Vec<gpui_kit::AnyElement> = Column::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(slot, column)| {
+                let head = div()
+                    .id(column.head_name())
+                    .w(px(tray_w))
+                    .h(px(TRAY_HEAD_H))
+                    .flex_none()
+                    .px(px(TRAY_PAD))
+                    .pt(px(TRAY_PAD))
+                    .rounded_t(px(design::R_PANEL))
+                    .tone(&theme, Tone::Sunken)
+                    .child(self.tray_heading(column, laid.head(slot)));
+                probe::named(head, move || column.head_name().to_string()).into_any_element()
+            })
+            .collect();
+        div().w_full().flex_none().flex().justify_center().child(div().flex().items_start().gap(px(TRAY_GAP)).children(heads)).into_any_element()
     }
 
     /// The word over a tray, in plain words, and how many it has as a plain number beside it; the first tray also says how many more
@@ -989,5 +1034,125 @@ mod tests {
         inbox.settle(&[(1, 2, 200.0, 0.0)], true, at(start, 210));
         let (dx, _) = inbox.flight(1, at(start, 210));
         assert!((dx - (here.0 - 100.0)).abs() < 0.01, "it was {} from the second place and the third is 100 further: {dx}", here.0);
+    }
+}
+
+/// The Board over a real workspace in a window of GPUI's test platform: what is drawn and where, by the names that the scripts know the
+/// controls by. The workspace has nothing behind it that could start a program, and its tabs are plain shells.
+#[cfg(all(test, feature = "offscreen"))]
+mod window_tests {
+    use super::*;
+    use crate::workspace::popover_kit;
+    use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
+
+    type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+
+    fn shell(id: u32) -> PaneInfo {
+        PaneInfo {
+            id,
+            pid: id + 100,
+            cols: 80,
+            rows: 24,
+            scrollback: 100,
+            process: "zsh".to_string(),
+            cwd: Some("/tmp/project".to_string()),
+            title: None,
+            exited: None,
+            status: None,
+            name: None,
+            ports: Vec::new(),
+            parent: None,
+            children: Vec::new(),
+            manager: false,
+            tab: None,
+        }
+    }
+
+    /// A window with a tab for each of `shells` plain shells. A shell says nothing of how it stands, so each is told in the last column of
+    /// the Board: that column is the one that grows, and scrolls when there are enough of them.
+    fn window_of(cx: &mut TestAppContext, shells: u32) -> Opened {
+        popover_kit::window(cx, move |window, cx| {
+            let session = Session::connect(false).expect("test session");
+            session.close();
+            let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
+            let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+            let mut ws = Workspace::new(scheme, Config::default(), session, State::default(), None, machines, window, cx);
+            ws._scan = None;
+            ws._quiet = None;
+            ws._news = None;
+            ws.files.watch = None;
+            ws.projects.watch = None;
+            ws.browser = crate::workspace::browser_view::Browser::new(cx);
+            ws.runs = crate::workspace::schedules::Runs::default();
+            let ids: Vec<PaneId> = ws.panes.keys().copied().collect();
+            for id in ids {
+                ws.session.unregister(id);
+            }
+            ws.tabs.clear();
+            ws.panes.clear();
+            for n in 1..=shells {
+                let id = ws.attach_pane(&shell(n), window, cx);
+                ws.session.unregister(id);
+                let tab = ws.next_tab;
+                ws.next_tab += 1;
+                ws.tabs.push(Tab {
+                    id: tab,
+                    root: Node::Leaf(id),
+                    focused: id,
+                    name: Some(format!("shell {n}")),
+                    kept_with: None,
+                    pinned: false,
+                    zoomed: None,
+                });
+            }
+            ws.active = 0;
+            ws
+        })
+    }
+
+    /// The overview, opened in this way of telling the tabs.
+    fn open(cx: &mut TestAppContext, (_, handle, workspace): &Opened, mode: ViewMode) {
+        handle
+            .update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_overview_in(mode, window, cx)))
+            .expect("the window is open");
+    }
+
+    /// The scroll area of the overview, taken `down` points from its top, as the wheel would.
+    fn scroll_to(cx: &mut TestAppContext, (_, handle, workspace): &Opened, down: f32) {
+        handle
+            .update(cx, |_, _, cx| {
+                workspace.update(cx, |ws, cx| {
+                    let overview = ws.overview.as_ref().expect("the overview is open");
+                    overview.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-down)));
+                    cx.notify();
+                })
+            })
+            .expect("the window is open");
+    }
+
+    /// What the controls of the overview are named, and where each is drawn: its left and top edge, its width and its height.
+    fn drawn(cx: &mut TestAppContext, (_, handle, _): &Opened) -> std::collections::BTreeMap<String, [f32; 4]> {
+        popover_kit::spots(cx, *handle, "overview-")
+    }
+
+    #[gpui_kit::test]
+    fn the_names_of_the_columns_stay_where_they_are_while_only_the_cards_scroll(cx: &mut TestAppContext) {
+        let opened = window_of(cx, 24);
+        open(cx, &opened, ViewMode::Board);
+        let at_rest = drawn(cx, &opened);
+        scroll_to(cx, &opened, 240.0);
+        let scrolled = drawn(cx, &opened);
+        for column in Column::ALL {
+            let name = column.head_name();
+            let rest = at_rest.get(name).unwrap_or_else(|| panic!("{name} is not drawn; what is: {:?}", at_rest.keys()));
+            assert_eq!(Some(rest), scrolled.get(name), "{name} went with the cards");
+        }
+        // The cards did go by under them: one that was in sight is higher by what the area was scrolled.
+        let card = at_rest.keys().find(|name| name.starts_with("overview-card-") && scrolled.contains_key(*name)).expect("a card in sight");
+        let (before, after) = (at_rest[card], scrolled[card]);
+        assert!((before[1] - after[1] - 240.0).abs() < 1.5, "{card} was at {before:?} and is at {after:?}");
+        // And the heads are the tops of their trays: the first card of a tray begins under its head.
+        let head = at_rest[Column::IdleDone.head_name()];
+        assert!(at_rest.get("overview-card-0").is_none_or(|first| first[1] >= head[1] + head[3]), "a card under its head: {head:?}");
     }
 }
