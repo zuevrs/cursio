@@ -182,15 +182,17 @@ use super::*;
     }
 
     #[test]
-    fn the_ring_of_the_field_is_the_focus_colour_in_every_mode_and_in_every_scheme_and_is_nothing_before_it_comes() {
+    fn the_ring_of_the_field_is_the_focus_colour_in_every_mode_and_in_every_scheme_and_the_edge_of_the_design_stands_where_it_comes_from() {
         for scheme in crate::theme::schemes::all() {
             let theme = Theme::from_scheme(scheme);
             for tone in ModeTone::ALL {
-                let (hidden, ring) = composer_border_colors(tone, theme);
+                let (rest, ring) = composer_border_colors(tone, theme);
                 assert_eq!(ring, theme.focus, "{tone:?} rings in the text's own colour when the keyboard has the field ({})", scheme.id);
                 assert_ne!(ring, theme.accent, "the accent is for what you can press, not for where the keyboard is ({})", scheme.id);
-                assert_eq!(hidden.a, 0.0, "{tone:?} has no line at all before the ring comes ({})", scheme.id);
-                assert_eq!((hidden.h, hidden.s, hidden.l), (ring.h, ring.s, ring.l), "the ring fades in from nothing, not from another colour ({})", scheme.id);
+                assert_eq!(rest, design::edge_on(&theme, field_ground(theme)), "{tone:?} has the edge of the design before the ring comes ({})", scheme.id);
+                assert_eq!(rest.a, 1.0, "the edge is one solid colour ({})", scheme.id);
+                let seen = contrast(rest, field_ground(theme));
+                assert!((1.10..=1.30).contains(&seen), "the edge of the card is {seen:.3} to 1 of the field: a line the eye finds, and no frame ({})", scheme.id);
             }
         }
     }

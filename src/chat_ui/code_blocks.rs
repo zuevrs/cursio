@@ -25,10 +25,11 @@ pub(super) fn block_ground(theme: Theme) -> gpui_kit::Hsla {
     mix(pane(theme), theme.text, 0.05)
 }
 
-/// What a card in the pane is filled with where it has to be told from the pane without a frame (what the user said): the pane is the
-/// `Raised` tone, so a card in it is one lit step above it. Solid.
+/// What a card in the pane is filled with (what the user said, the files that a turn changed, the plan above the field): the one card of the
+/// Thread, which is the box of the user's own words (`user_box::ground`: the Card tone of the design in a dark look, the paper in a light one).
+/// It had a step of its own, one more than the box's, and in a light look it was 1.01 to 1 of the pane. Solid.
 pub(super) fn card_ground(theme: Theme) -> gpui_kit::Hsla {
-    design::selected(&theme, Tone::Raised)
+    user_box::ground(&theme)
 }
 
 /// What a well in the pane is filled with: what a command printed, the lines of a diff, a file that was read. The `Sunken` tone: darker

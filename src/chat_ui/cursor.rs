@@ -430,8 +430,7 @@ impl ChatView {
         if words.is_empty() || !self.spans.borrow_mut().turn_reaches(at, last) {
             return None;
         }
-        // The card of what was said is one lit step of the pane, as the message itself is, with no frame; its arrow has nothing round it until
-        // it is pointed at.
+        // The card of what was said is the box of the message itself, its tone and its edge; its arrow has nothing round it until it is pointed at.
         let ground = user_box::ground(&theme);
         let pointed = user_box::pointed(&theme);
         let view = cx.entity().downgrade();
@@ -462,19 +461,26 @@ impl ChatView {
             .overflow_hidden()
             .rounded(px(design::R_CONTROL))
             .bg(ground)
-            .shadow(user_box::edge_shadow(&theme))
+            .edged(user_box::edge(&theme))
             .px(px(S3))
             .pt(px(S2))
             .pb(px(S3))
             // The words keep clear of the arrow at the bottom right.
             .child(div().w_full().pr(px(S5 + S1)).text_size(px(ROW)).line_height(px(STICKY_LINE)).text_color(theme.text).line_clamp(STICKY_LINES).child(SharedString::from(words)))
-            // The words that run on past the fourth line are not cut off at its edge but let go of: the card fades into its own ground.
+            // The words that run on past the fourth line are not cut off at its edge but let go of: the card fades into its own ground, inside
+            // the edge of the box (a point from each side and from the foot), which is under what is in the box.
             .child(
-                div().absolute().left_0().right_0().bottom_0().h(px(22.0)).bg(gpui_kit::linear_gradient(
-                    180.0,
-                    gpui_kit::linear_color_stop(design::fade(ground, 0.0), 0.0),
-                    gpui_kit::linear_color_stop(ground, 1.0),
-                )),
+                div()
+                    .absolute()
+                    .left(px(design::EDGE_WIDTH))
+                    .right(px(design::EDGE_WIDTH))
+                    .bottom(px(design::EDGE_WIDTH))
+                    .h(px(22.0))
+                    .bg(gpui_kit::linear_gradient(
+                        180.0,
+                        gpui_kit::linear_color_stop(design::fade(ground, 0.0), 0.0),
+                        gpui_kit::linear_color_stop(ground, 1.0),
+                    )),
             )
             .child(div().absolute().right(px(S2)).bottom(px(S2)).child(revert));
         Some(named(card, || "chat-sticky-prompt".to_string()).into_any_element())

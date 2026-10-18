@@ -772,8 +772,8 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     let (in_card, under) = if has_words { (corner, None) } else { (None, corner) };
     let cut = has_words && user_box::user_fold(text);
     let shut = cut && !view.read_with(cx, |this, _| this.is_open(&user_box::key(ix), false)).unwrap_or(false);
-    // A tone that is told from the pane in every scheme (`user_box::ground`), and no frame: a hairline just inside the edge of the box, in the
-    // colour of the text, tells it over a desktop where the tone alone is lost, and takes no room.
+    // A tone that is told from the pane in every scheme (`user_box::ground`) and the edge of the design (`user_box::edge`): one solid point just
+    // inside the box that tells it over a desktop where the tone alone is lost, and takes no room.
     let ground = user_box::ground(&theme);
     let (fade_from, fade_to) = user_box::fade(&theme);
     let pointed = user_box::pointed(&theme);
@@ -788,11 +788,14 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .when(shut, |this| this.max_h(px(user_box::CUT_HEIGHT)).overflow_hidden())
             .child(selection::HisWords::new(ix, SharedString::from(words), view.read_with(cx, |this, _| this.his_selected(ix)).ok().flatten(), theme.term.selection, view.clone()));
         // The words that run on past the cut are not cut off at its edge but let go of: they fade into the card's own tone.
-        let fade = div().absolute().left_0().right_0().bottom(px(S2)).h(px(user_box::FADE)).bg(gpui_kit::linear_gradient(
-            180.0,
-            gpui_kit::linear_color_stop(fade_from, 0.0),
-            gpui_kit::linear_color_stop(fade_to, 1.0),
-        ));
+        // It stays inside the edge of the box (a point from each side), which is under what is in the box.
+        let fade = div()
+            .absolute()
+            .left(px(design::EDGE_WIDTH))
+            .right(px(design::EDGE_WIDTH))
+            .bottom(px(S2))
+            .h(px(user_box::FADE))
+            .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(fade_from, 0.0), gpui_kit::linear_color_stop(fade_to, 1.0)));
         let card = div()
             .id(("msg-user", ix))
             .relative()
@@ -801,7 +804,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .py(px(S2))
             .rounded(px(design::R_CONTROL))
             .bg(ground)
-            .shadow(user_box::edge_shadow(&theme))
+            .edged(user_box::edge(&theme))
             .child(spoken)
             .when(shut, |this| this.child(fade))
             .children(in_card.map(|corner| div().absolute().right(px(CORNER_RIGHT)).bottom(px(CORNER_BOTTOM)).child(corner)));
@@ -959,9 +962,9 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
         .flex_col()
         .gap(px(S2))
         .rounded(px(design::R_CONTROL))
-        // The box has the tone that his message has, and no frame: the ring is drawn only while the keyboard is in its words.
+        // The box has the tone and the edge that his message has; the ring takes the edge's place while the keyboard is in its words.
         .bg(user_box::ground(&theme))
-        .shadow(user_box::edge_shadow(&theme))
+        .edged(user_box::edge(&theme))
         .when(keyed, move |this| this.shadow(design::focus_ring(&theme)))
         // Escape closes the box and stops there: it is not the stop of the agent.
         .capture_action(move |_: &Escape, window, cx| {
