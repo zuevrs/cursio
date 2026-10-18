@@ -145,6 +145,10 @@ pub(super) struct Extras {
     pub(super) meters_polling: Option<Task<()>>,
     /// Optional clock override (Unix seconds) for window tests.
     pub(super) meters_clock: Option<i64>,
+    /// Computers whose `Show how` advice is expanded under a failed row.
+    how_open: HashSet<String>,
+    /// Computers whose `Show details` ssh text is expanded under a changed-host-key row.
+    details_open: HashSet<String>,
     _changes: Vec<Subscription>,
 }
 
@@ -192,6 +196,8 @@ impl Extras {
             local_sampler: Arc::new(Mutex::new(local_sampler)),
             meters_polling: None,
             meters_clock: None,
+            how_open: HashSet::new(),
+            details_open: HashSet::new(),
             _changes: changes,
         }
     }
@@ -235,6 +241,8 @@ impl Extras {
         self.meters.remove(name);
         self.meters_in_flight.remove(name);
         self.meter_fars.remove(name);
+        self.how_open.remove(name);
+        self.details_open.remove(name);
         if self.open.as_ref().is_some_and(|(open, _)| open == name) {
             self.open = None;
         }
@@ -1455,7 +1463,10 @@ impl SettingsView {
             Some(Standing::Failed(why)) if remote::is_missing(why) => {
                 ("Cursio is not there yet", theme.warn, Some(theme.waiting))
             }
-            Some(Standing::Failed(_)) => ("Cannot be reached", theme.danger, Some(theme.danger)),
+            Some(Standing::Failed(why)) => {
+                let (chip, _, _) = remote::row_state(remote::needs_of(why), false, true, name);
+                (chip, theme.danger, Some(theme.danger))
+            }
         }
     }
 
@@ -1483,12 +1494,24 @@ impl SettingsView {
                 let asking = self.asking(&name);
                 // What went wrong is told under the computer, unless the
                 // steps of reaching it, which say it, are on the page.
-                let told: Vec<String> = match standing {
-                    _ if self.connecting.as_deref() == Some(name.as_str()) => Vec::new(),
-                    Some(Standing::Failed(why)) => why.lines().map(str::to_string).collect(),
-                    Some(Standing::Reached(Some(put))) => vec![format!("Cursio is installed at {put} and answers")],
-                    _ => Vec::new(),
+                let connecting = self.connecting.as_deref() == Some(name.as_str());
+                let (told, how_text, details_text): (Vec<String>, Option<String>, Option<String>) = match standing {
+                    _ if connecting => (Vec::new(), None, None),
+                    Some(Standing::Failed(why)) => {
+                        let needs = remote::needs_of(why);
+                        let (_, line, how) = remote::row_state(needs, false, true, &machine.host);
+                        let details = matches!(needs, Some(remote::Needs::HostKey { changed: true }))
+                            .then(|| why.split_once("\n\n").map_or(why.as_str(), |(ssh, _)| ssh).to_string());
+                        (line.into_iter().collect(), how, details)
+                    }
+                    Some(Standing::Reached(Some(put))) => {
+                        (vec![format!("Cursio is installed at {put} and answers")], None, None)
+                    }
+                    _ => (Vec::new(), None, None),
                 };
+                let how_open = self.computers.how_open.contains(&name);
+                let details_open = self.computers.details_open.contains(&name);
+                let (how_name, details_name) = (name.clone(), name.clone());
                 let failed = matches!(standing, Some(Standing::Failed(_)));
                 if reached {
                     crate::wake::clear_sent(&name);
@@ -1514,6 +1537,8 @@ impl SettingsView {
                 let (try_name, install_name, forget_name, open_name, wake_name) =
                     (name.clone(), name.clone(), machine.name.clone(), machine.name.clone(), name.clone());
                 let agents_open = reached && self.agents_there.as_deref() == Some(name.as_str());
+                let open_block = self.computers.open.as_ref().is_some_and(|(open, _)| open == &name);
+                let has_update = self.computers.updates.contains_key(&name);
                 div()
                     .flex_none()
                     .px(px(controls::MD))
@@ -1623,6 +1648,74 @@ impl SettingsView {
                                 .children(told.into_iter().map(|line| div().child(SharedString::from(line)))),
                         )
                     })
+                    .when(how_text.is_some() || details_text.is_some(), |column| {
+                        let has_how = how_text.is_some();
+                        let has_details = details_text.is_some();
+                        column.child(
+                            div()
+                                .pl(px(18.0))
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(controls::XS))
+                                .when(has_how, |row| {
+                                    row.child(named(
+                                        widgets::chip(("how-machine", ix), if how_open { "Hide how" } else { "Show how" }, how_open, theme)
+                                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                                if !this.computers.how_open.remove(&how_name) {
+                                                    this.computers.how_open.insert(how_name.clone());
+                                                }
+                                                cx.notify();
+                                            })),
+                                        move || format!("how-machine-{ix}"),
+                                    ))
+                                })
+                                .when(has_details, |row| {
+                                    row.child(named(
+                                        widgets::chip(
+                                            ("details-machine", ix),
+                                            if details_open { "Hide details" } else { "Show details" },
+                                            details_open,
+                                            theme,
+                                        )
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                            if !this.computers.details_open.remove(&details_name) {
+                                                this.computers.details_open.insert(details_name.clone());
+                                            }
+                                            cx.notify();
+                                        })),
+                                        move || format!("details-machine-{ix}"),
+                                    ))
+                                }),
+                        )
+                    })
+                    .when_some(how_text.filter(|_| how_open), |column, how| {
+                        column.child(
+                            div()
+                                .pl(px(18.0))
+                                .flex()
+                                .flex_col()
+                                .gap(px(1.0))
+                                .text_size(px(12.0))
+                                .line_height(px(17.0))
+                                .text_color(theme.text_dim)
+                                .children(how.lines().map(|line| div().child(SharedString::from(line.to_string())))),
+                        )
+                    })
+                    .when_some(details_text.filter(|_| details_open), |column, details| {
+                        column.child(
+                            div()
+                                .pl(px(18.0))
+                                .flex()
+                                .flex_col()
+                                .gap(px(1.0))
+                                .font_family(mono.clone())
+                                .text_size(px(11.5))
+                                .line_height(px(16.0))
+                                .text_color(theme.text_dim)
+                                .children(details.lines().map(|line| div().child(SharedString::from(line.to_string())))),
+                        )
+                    })
                     .when_some(ts_note, |column, ts| {
                         column.child(
                             div()
@@ -1659,8 +1752,10 @@ impl SettingsView {
                                 })),
                         )
                     })
-                    .child(self.meter_line(&name, &name))
-                    .child(self.computers_under(&name, ix, window, cx))
+                    .when(reached, |column| column.child(self.meter_line(&name, &name)))
+                    .when(reached || open_block || has_update, |column| {
+                        column.child(self.computers_under(&name, ix, window, cx))
+                    })
                     .when(agents_open, |column| column.child(self.agents_block(&name, cx)))
             }));
         div()

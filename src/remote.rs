@@ -292,6 +292,48 @@ impl Needs {
     }
 }
 
+/// The chip label, the one-sentence status line, and any expandable advice for a computer row in Settings.
+///
+/// While a computer is not reached, a refused login or a host key problem says one plain sentence and puts the longer
+/// advice behind `Show how`.
+pub fn row_state(needs: Option<Needs>, reached: bool, asked: bool, host: &str) -> (&'static str, Option<String>, Option<String>) {
+    if reached {
+        return ("Ready", Some("Same version as this Mac".to_string()), None);
+    }
+    if !asked {
+        return ("Not asked yet", None, None);
+    }
+    let bare = host.rsplit('@').next().unwrap_or(host);
+    match needs {
+        Some(Needs::Login) => (
+            "Needs a login",
+            Some(format!("Add your key to {host}")),
+            Some(Needs::Login.hint(host)),
+        ),
+        Some(Needs::HostKey { changed: true }) => (
+            "Host key changed",
+            Some(format!("The key of {bare} is not the one on record. Someone may be between you and it.")),
+            Some(Needs::HostKey { changed: true }.hint(host)),
+        ),
+        Some(Needs::HostKey { changed: false }) => (
+            "Unknown host key",
+            Some(format!("Connect to {host} in a terminal once to trust its key.")),
+            Some(Needs::HostKey { changed: false }.hint(host)),
+        ),
+        Some(Needs::Cursio) => ("Cursio is not there yet", Some(Needs::Cursio.hint(host)), None),
+        Some(Needs::Build) => (
+            "Other build there",
+            Some(format!("The session server on {host} was made by another Cursio than this one.")),
+            Some(Needs::Build.hint(host)),
+        ),
+        None => (
+            "Cannot be reached",
+            Some(format!("{host} cannot be reached. Is it on, and is the network up?")),
+            None,
+        ),
+    }
+}
+
 /// What went wrong, as it should be put to the user: what ssh said, and, for
 /// the things that go wrong most, what to do about it.
 pub fn explain(said: &str, host: &str) -> String {
@@ -1758,6 +1800,48 @@ mod tests {
         for needs in [Needs::Login, Needs::Cursio, Needs::Build, Needs::HostKey { changed: true }, Needs::HostKey { changed: false }] {
             assert!((2..=3).contains(&needs.short().split(' ').count()), "{}", needs.short());
         }
+    }
+
+    #[test]
+    fn row_state_names_the_chip_the_one_sentence_and_the_how_for_each_state() {
+        assert_eq!(
+            row_state(None, true, true, "me@good"),
+            ("Ready", Some("Same version as this Mac".to_string()), None)
+        );
+        assert_eq!(row_state(None, false, false, "me@idle"), ("Not asked yet", None, None));
+
+        let (chip, line, how) = row_state(Some(Needs::Login), false, true, "me@denied");
+        assert_eq!(chip, "Needs a login");
+        assert_eq!(line.as_deref(), Some("Add your key to me@denied"));
+        assert!(how.unwrap().contains("ssh-copy-id"));
+
+        let (chip, line, how) = row_state(Some(Needs::HostKey { changed: true }), false, true, "me@changed");
+        assert_eq!(chip, "Host key changed");
+        assert_eq!(
+            line.as_deref(),
+            Some("The key of changed is not the one on record. Someone may be between you and it.")
+        );
+        assert!(how.unwrap().contains("ssh-keygen -R changed"));
+
+        let (chip, line, how) = row_state(Some(Needs::HostKey { changed: false }), false, true, "me@fresh");
+        assert_eq!(chip, "Unknown host key");
+        assert_eq!(line.as_deref(), Some("Connect to me@fresh in a terminal once to trust its key."));
+        assert!(how.unwrap().contains("say yes"));
+
+        let (chip, line, how) = row_state(Some(Needs::Cursio), false, true, "me@bare");
+        assert_eq!(chip, "Cursio is not there yet");
+        assert!(line.unwrap().contains(NOT_THERE));
+        assert!(how.is_none());
+
+        let (chip, line, how) = row_state(Some(Needs::Build), false, true, "me@old");
+        assert_eq!(chip, "Other build there");
+        assert!(line.unwrap().contains("another Cursio"));
+        assert!(how.unwrap().contains("cursio --kill-server"));
+
+        let (chip, line, how) = row_state(None, false, true, "me@offline");
+        assert_eq!(chip, "Cannot be reached");
+        assert_eq!(line.as_deref(), Some("me@offline cannot be reached. Is it on, and is the network up?"));
+        assert!(how.is_none());
     }
 
     #[test]
