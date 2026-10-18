@@ -97,6 +97,15 @@ pub(crate) mod words {
             (None, LimitKind::Rate) => format!("{head}. {TRY_AGAIN_LATER}"),
         }
     }
+
+    /// The one line that stands for the tries that failed before the one that goes on under it (see `chat::Fold`): the newest error is
+    /// not in it, it has its own line below.
+    pub fn failed_times(times: usize) -> String {
+        match times {
+            1 => "Failed once".to_string(),
+            times => format!("Failed {times} times"),
+        }
+    }
 }
 
 /// What the conversation is in, as far as going back to a session goes.
@@ -1547,6 +1556,13 @@ mod tests {
         let said = "Connection reset by peer (ECONNRESET) [request_id: req_019abcxyz99]";
         assert_eq!(extract_request_id(clean_error_words(said)).as_deref(), Some("req_019abcxyz99"));
         assert_eq!(plain(said).details, said);
+    }
+
+    #[test]
+    fn the_tries_that_failed_are_counted_in_one_line() {
+        assert_eq!(words::failed_times(1), "Failed once");
+        assert_eq!(words::failed_times(2), "Failed 2 times");
+        assert_eq!(words::failed_times(12), "Failed 12 times");
     }
 
     #[test]

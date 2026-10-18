@@ -1002,6 +1002,62 @@ fn an_answer_has_its_copy_first_and_its_time_at_the_far_end_and_a_turn_that_went
 }
 
 #[gpui_kit::test]
+fn three_tries_of_one_question_show_one_question_and_one_line_that_counts_the_failures_with_the_newest_error_in_full(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        // A try, as the program tells it: the question, and how it ended. `Try again` says the same words once more, and the program tells them
+        // again as a question of their own.
+        let try_once = || {
+            [
+                Event::User { text: "fix the build".into(), queued: false, files: Vec::new() },
+                Event::Done { how: How::Failed, words: "it failed: Connection reset by peer (ECONNRESET)".into(), secs: 1 },
+            ]
+        };
+        let draw = |window: &mut Window, cx: &mut App| {
+            view.update(cx, |view, cx| view.sync(cx));
+            window.render_frame(cx);
+            crate::probe::forget();
+            window.render_frame(cx);
+            (crate::probe::all(), view.read(cx).errors_describe(cx))
+        };
+        // The first failure is the newest error, in full, with its button.
+        terminal.update(cx, |terminal, cx| terminal.hears(&try_once(), cx));
+        let (all, errors) = draw(window, cx);
+        assert_eq!(errors, ["error 1: The connection was lost | Try again | more"]);
+        assert!(all.contains("chat-error-line-1:") && all.contains("chat-retry:") && !all.contains("chat-error-count-"), "{all}");
+        // Tried again, and it failed: the first is one line, `Failed once`, and the question is not there twice.
+        terminal.update(cx, |terminal, cx| terminal.hears(&try_once(), cx));
+        let (all, errors) = draw(window, cx);
+        assert_eq!(errors, ["error 1: Failed once", "error 3: The connection was lost | Try again | more"]);
+        assert!(all.contains("chat-error-count-1:") && !all.contains("chat-error-line-1:") && all.contains("chat-error-line-3:"), "{all}");
+        // Tried again, and it failed: the two before it are one line, `Failed 2 times`, the newest error is under it, and there is one question.
+        terminal.update(cx, |terminal, cx| terminal.hears(&try_once(), cx));
+        let (all, errors) = draw(window, cx);
+        assert_eq!(
+            errors,
+            [
+                "error 1: folded into the line that counts the failures",
+                "error 3: Failed 2 times",
+                "error 5: The connection was lost | Try again | more",
+            ]
+        );
+        assert!(all.contains("chat-error-count-3:") && all.contains("chat-error-line-5:"), "{all}");
+        assert!(!all.contains("chat-error-line-1:") && !all.contains("chat-error-line-3:") && !all.contains("chat-error-count-1:"), "{all}");
+        assert_eq!(all.matches("chat-retry:").count(), 1, "the newest error owns the one button: {all}");
+        let boxes = boxes_drawn();
+        assert!(boxes["chat-error-count-3"].1 < boxes["chat-error-line-5"].1, "the count stands over the newest error: {boxes:?}");
+        // The three questions are in the log, which is what the program counts; only the first has a row.
+        let view = view.read(cx);
+        let questions: Vec<usize> = (0..view.slots.len()).filter(|&at| matches!(view.terminal.read(cx).chat().unwrap().items[at], Item::User { .. })).collect();
+        assert_eq!(questions, [0, 2, 4]);
+        let shown: Vec<bool> = questions.iter().map(|&at| view.slots[at].shown != Shown::Hidden).collect();
+        assert_eq!(shown, [true, false, false], "one question, said once");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn what_a_conversation_that_begins_again_leaves_behind_in_the_window_is_let_go_of(cx: &mut TestAppContext) {
     let said = vec![
         Event::User { text: "one".into(), queued: false, files: Vec::new() },

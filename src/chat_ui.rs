@@ -1200,6 +1200,36 @@ impl ChatView {
         }
     }
 
+    /// What the error rows say, for the `chat` step of a script (the words of a row are not among the probes): a line for each end of a turn
+    /// that failed, with the one thing that the newest offers (the older ones have no button), and the line that counts the failures where the
+    /// ends of the tries that were tried again are folded (see `chat::Fold`).
+    pub fn errors_describe(&self, cx: &App) -> Vec<String> {
+        let Some(log) = self.terminal.read(cx).chat() else {
+            return Vec::new();
+        };
+        let set = chat::folds(&log.items);
+        let newest = log.retry().map(|retry| retry.row);
+        let now = crate::limits::now();
+        log.items
+            .iter()
+            .enumerate()
+            .filter_map(|(ix, item)| {
+                let Item::Footer { how: How::Failed, words, .. } = item else {
+                    return None;
+                };
+                Some(match set[ix] {
+                    chat::Fold::Earlier => format!("error {ix}: folded into the line that counts the failures"),
+                    chat::Fold::Failures(times) => format!("error {ix}: {}", chat_states::words::failed_times(times)),
+                    chat::Fold::Plain | chat::Fold::Again => {
+                        let plain = chat_states::plain_error_with(words, None, now);
+                        let action = plain.action.filter(|_| newest == Some(ix)).map_or("none", |action| action.label());
+                        format!("error {ix}: {} | {action}{}", plain.line, if plain.details.is_empty() { "" } else { " | more" })
+                    }
+                })
+            })
+            .collect()
+    }
+
     /// What the conversation is in, as far as going back to a session goes, in a line (for the scripts).
     pub fn state_line(&self, cx: &App) -> String {
         self.states.read(cx).line(cx)
@@ -1478,10 +1508,9 @@ impl ChatView {
         let seen = from + self.sigs.len();
         let grew_cleanly = log.items.len() >= self.slots.len() && self.waiting == 0;
         let turn_cut = if grew_cleanly && !self.slots.is_empty() {
-            log.items[..self.slots.len()]
-                .iter()
-                .rposition(|item| matches!(item, Item::User { queued: false, .. }))
-                .unwrap_or(0)
+            let last = log.items[..self.slots.len()].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).unwrap_or(0);
+            // A question that says again the one before it is set with the tries before it: their ends are folded by what comes after.
+            chat::first_try(&log.items, last)
         } else {
             0
         };
@@ -6040,11 +6069,13 @@ struct Slot {
     turn: usize,
     /// Whether the `"New"` line stands above this row (`unread::carrier`).
     fresh: bool,
+    /// For the end of a turn that failed and was tried again: how it is folded into the line that counts the tries (`chat::Fold`).
+    fold: chat::Fold,
 }
 
 impl Slot {
     /// A row by itself, as when nothing is known of the ones around it.
-    const ALONE: Slot = Slot { gap: 0.0, head: false, shown: Shown::Plain, shut: false, worked: None, turn: 0, fresh: false };
+    const ALONE: Slot = Slot { gap: 0.0, head: false, shown: Shown::Plain, shut: false, worked: None, turn: 0, fresh: false, fold: chat::Fold::Plain };
 }
 
 fn kind_of(item: &Item) -> Kind {
@@ -6128,7 +6159,8 @@ fn slots_with_tree(items: &[Item], heads: &[usize], tree: &chat_tools::Tree) -> 
 }
 
 /// Recomputes `slots` from `from` onward when earlier turns are unchanged.
-/// `from` must be the start of a turn (a non-queued `Item::User` or `0`).
+/// `from` must be the start of a turn (a non-queued `Item::User` or `0`), and the first of the tries of its question (`chat::first_try`):
+/// the ends of the tries before it are folded by what comes after them, so they are set again with it.
 fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: usize, prev: &[Slot], read_mark: Option<usize>) -> Vec<Slot> {
     let count = items.len();
     if from > 0
@@ -6136,6 +6168,7 @@ fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: us
         && from <= count
         && matches!(items.get(from), Some(Item::User { queued: false, .. }))
         && heads.iter().all(|&h| h <= from)
+        && chat::first_try(items, from) == from
     {
         let tail_len = count - from;
         let mut shown = vec![Shown::Plain; tail_len];
@@ -6155,11 +6188,12 @@ fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: us
         }
         let nested: Vec<bool> = (from..count).map(|at| tree.parent(at).is_some()).collect();
         let narration = turn::folded_narration(&items[from..]);
+        let folds = chat::folds(&items[from..]);
         let mut runs: Vec<(usize, usize)> = Vec::new();
         let mut offset = 0;
         while offset < tail_len {
             let at = from + offset;
-            if paired(items, at) || nested[offset] || waits(items, at) || parked(items, at) {
+            if paired(items, at) || nested[offset] || waits(items, at) || parked(items, at) || folds[offset] == chat::Fold::Again {
                 shown[offset] = Shown::Hidden;
             }
             let mut end = offset;
@@ -6227,7 +6261,7 @@ fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: us
                     }
                     let gap = gap_above(before, kind, starts);
                     before = Some(kind);
-                    Slot { gap, head, shown, shut: shut[offset], worked: worked[offset], turn: turns[offset], fresh: false }
+                    Slot { gap, head, shown, shut: shut[offset], worked: worked[offset], turn: turns[offset], fresh: false, fold: folds[offset] }
                 }
             });
         }
@@ -6257,13 +6291,16 @@ fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: us
     // The calls of child agents are inside the call that began the child: they are no rows of the list, and do not begin a run of work
     // (the call is the work; the run goes on over them).
     let nested: Vec<bool> = (0..count).map(|at| tree.parent(at).is_some()).collect();
+    // A question that says again the one before it (`Try again`) has no row: its answer goes under the question that was asked first, and the
+    // ends of the tries that failed are one line.
+    let folds = chat::folds(items);
     // The runs of work: a thought or a tool, and the next, with nothing else between but what the agent said while it worked, in a turn
     // that is over (the fold takes that in: only the answer stays out of it).
     let narration = turn::folded_narration(items);
     let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
     while at < count {
-        if paired(items, at) || nested[at] || waits(items, at) || parked(items, at) {
+        if paired(items, at) || nested[at] || waits(items, at) || parked(items, at) || folds[at] == chat::Fold::Again {
             shown[at] = Shown::Hidden;
         }
         let mut end = at;
@@ -6327,7 +6364,7 @@ fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: us
                 }
                 let gap = gap_above(before, kind, starts);
                 before = Some(kind);
-                Slot { gap, head, shown, shut: shut[at], worked: worked[at], turn: turns[at], fresh: false }
+                Slot { gap, head, shown, shut: shut[at], worked: worked[at], turn: turns[at], fresh: false, fold: folds[at] }
             }
         });
     }
@@ -6747,7 +6784,7 @@ fn signature_at(
 ) -> u64 {
     let mut hasher = DefaultHasher::new();
     signature(item).hash(&mut hasher);
-    slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh)).hash(&mut hasher);
+    slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh, slot.fold)).hash(&mut hasher);
     // The card of what a turn changed is part of the row that ends the turn.
     if matches!(item, Item::Footer { .. }) {
         turn_counts(&log.items, at).hash(&mut hasher);
@@ -7620,7 +7657,7 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             Item::Tool(tool) => tool_row(tool, ix, ix, theme, mono, view, cx),
             Item::Plan(steps) => plan_row(steps, ix, theme, view, cx),
             Item::Ask(ask) => ask_dock::row(ask, ix, theme, view, cx),
-            Item::Footer { how, words, secs } => footer_row(ix, *how, words, *secs, theme, mono, view, cx),
+            Item::Footer { how, words, secs } => footer_row(ix, *how, words, *secs, slot.fold, theme, mono, view, cx),
             Item::Note { text, bad } => notes::row(ix, text, *bad, theme),
             Item::Checkpoint { turn, scope, root, files } => {
                 // The line at the end of a turn that changed files has the way back (`Undo All`, through this very checkpoint): a second
@@ -7809,8 +7846,12 @@ fn fade_in(row: Div, key: Option<usize>) -> AnyElement {
 /// on the last answer, where they are most wanted. A turn that ended well and is not to be tried again has neither: the buttons under its
 /// last answer have the copy and the time (`message_strip`), and a second pair here would only say it twice. What is left of it is the
 /// card of what it changed, or a row with no height when it changed nothing. A script knows the row as `chat-footer-N`.
+///
+/// The end of a turn that failed and was tried again has no error of its own: the last of them is one line that says how many tries failed
+/// (`Failed 2 times`, `chat-error-count-N`), and the newest try, under it, has its error in full (`fold`: see `chat::Fold`). What each of
+/// those turns changed is still the card above its line.
 #[allow(clippy::too_many_arguments)]
-fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat::Fold, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (icon, color) = ended(how, theme);
     // Only the end of the last turn can be tried again, and only when it did not end well.
     let (again, answer, last, stamp, edits, finished, who, model_setting, expanded) = view
@@ -7853,7 +7894,7 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
     } else {
         view.read_with(cx, |this, cx| this.strays_of(ix, cx)).ok().flatten().and_then(|strays| govern::drift_banner(ix, &strays, theme, mono, view))
     };
-    if how == How::Fine && !again {
+    if (how == How::Fine && !again) || fold == chat::Fold::Earlier {
         let row = if card.is_none() && tasks.is_none() && drift.is_none() {
             div().w_full().h(px(0.0))
         } else {
@@ -7878,7 +7919,25 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
     } else {
         div().opacity(0.0).group_hover(group.clone(), |style| style.opacity(1.0)).child(actions).into_any_element()
     };
-    let line = if how == How::Failed {
+    let line = if let (How::Failed, chat::Fold::Failures(times)) = (how, fold) {
+        // The tries that failed before the one under it: one line, and what the newest of them said is its own line below.
+        named(
+            div()
+                .group(group)
+                .w_full()
+                .min_h(px(24.0))
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .text_size(px(META))
+                .text_color(dim(theme))
+                .child(glyph(icon, 12.0, color))
+                .child(div().min_w_0().child(SharedString::from(chat_states::words::failed_times(times))))
+                .child(actions),
+            move || format!("chat-error-count-{ix}"),
+        )
+        .into_any_element()
+    } else if how == How::Failed {
         div().group(group).child(turn_error_line(ix, words, again, &who, model_setting, expanded, actions, theme, mono, view, cx)).into_any_element()
     } else if how == How::Stopped {
         let stop_words = chat_states::stopped_line_words(words);
@@ -10802,7 +10861,7 @@ mod tests {
                     }
                     let gap = gap_above(before, kind, starts);
                     before = Some(kind);
-                    Slot { gap, head, shown, shut: shut[at], worked: worked[at], turn: turns[at], fresh: false }
+                    Slot { gap, head, shown, shut: shut[at], worked: worked[at], turn: turns[at], fresh: false, fold: chat::Fold::Plain }
                 }
             });
         }
@@ -10826,7 +10885,7 @@ mod tests {
             .map(|(at, item)| {
                 let mut hasher = DefaultHasher::new();
                 signature(item).hash(&mut hasher);
-                slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh)).hash(&mut hasher);
+                slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh, slot.fold)).hash(&mut hasher);
                 if matches!(item, Item::Footer { .. }) {
                     turn_edits(&log.items, at).iter().map(|file| (&file.path, file.added, file.removed)).collect::<Vec<_>>().hash(&mut hasher);
                     // The background tasks that the turn saw through, counted back from its end to the message that began it.

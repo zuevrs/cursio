@@ -1422,13 +1422,17 @@ impl ChatLog {
         self.ready && !self.over && (self.asked().is_some() || self.working.is_none())
     }
 
-    /// What the conversation is, a line to each thing, for a test to read.
+    /// What the conversation is, a line to each thing, for a test to read. A question that says again the one before it (`Try again`) is
+    /// told as `again:` and not as `user:`, so that a test counts the questions that a person reads; the end of a try that was tried
+    /// again is marked as `Fold` says (`[earlier]`, `[failed 2x]`).
     pub fn describe(&self) -> Vec<String> {
         let mut lines = Vec::new();
-        for item in &self.items {
+        let set = folds(&self.items);
+        for (ix, item) in self.items.iter().enumerate() {
             lines.push(match item {
                 Item::User { text, queued, files } => format!(
-                    "user{}: {}{}",
+                    "{}{}: {}{}",
+                    if set[ix] == Fold::Again { "again" } else { "user" },
                     if *queued { " (queued)" } else { "" },
                     one_line(text),
                     if files.is_empty() { String::new() } else { format!(" [{}]", files.join(", ")) },
@@ -1493,11 +1497,16 @@ impl ChatLog {
                     }
                 ),
                 Item::Footer { how, words, secs } => format!(
-                    "footer {}: {words} {secs}s",
+                    "footer {}: {words} {secs}s{}",
                     match how {
                         How::Fine => "fine",
                         How::Stopped => "stopped",
                         How::Failed => "failed",
+                    },
+                    match set[ix] {
+                        Fold::Earlier => " [earlier]".to_string(),
+                        Fold::Failures(times) => format!(" [failed {times}x]"),
+                        Fold::Plain | Fold::Again => String::new(),
                     }
                 ),
                 Item::Note { text, bad } => format!("note{}: {}", if *bad { " (bad)" } else { "" }, one_line(text)),
@@ -2409,5 +2418,236 @@ mod tests {
         assert!(!told.contains("kept") && !told.contains("picked") && !told.contains("typed"), "{told}");
         let paged = serde_json::to_string(&of_a_set(1, "Two?", vec![0], Some("words"))).unwrap();
         assert!(paged.contains("\"kept\":true") && paged.contains("\"picked\":[0]") && paged.contains("\"typed\":\"words\""), "{paged}");
+    }
+}
+
+// ---- a turn that is tried again --------------------------------------------------------------------------------------------------
+
+/// How an item of the log is shown where a turn that did not end well was tried again (`Try again`). Saying the message once more
+/// is the agent's own turn, and it tells it as a message of its own, so the log has a question for each try (the transcript the agent
+/// keeps has them too, and what counts the questions to rewind a Thread must find them where they are). What a person reads is one
+/// question and what became of it: the log is as it was told, and this is how it is set.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Fold {
+    /// A row of its own, as it is.
+    #[default]
+    Plain,
+    /// The question of a try after the first: no row, and what comes of it goes under the question that was asked first.
+    Again,
+    /// The end of a try that failed and was tried again, when it is not the last of those: no line of its own, the last of them counts them.
+    Earlier,
+    /// The end of the last try that failed and was tried again: the one line that says how many tries failed (this many) before the one that
+    /// goes on under it.
+    Failures(usize),
+}
+
+/// Whether the question at `at` says again the one at `before`, which is the one before it that is not queued: the same words and the same
+/// files, and the turn that `before` began did not end well (it failed or was stopped), with nothing between its end and `at` but what the
+/// window adds (a note, a checkpoint). The same words after an answer that was good, or after an undo, are a new question.
+fn said_again(items: &[Item], before: usize, at: usize) -> bool {
+    let (Some(Item::User { text, files, queued: false }), Some(Item::User { text: again, files: again_files, queued: false })) = (items.get(before), items.get(at)) else {
+        return false;
+    };
+    if text != again || files != again_files {
+        return false;
+    }
+    let between = &items[before + 1..at];
+    let Some(end) = between.iter().rposition(|item| matches!(item, Item::Footer { .. })) else {
+        return false;
+    };
+    matches!(between[end], Item::Footer { how: How::Failed | How::Stopped, .. }) && between[end + 1..].iter().all(|item| matches!(item, Item::Note { .. } | Item::Checkpoint { .. }))
+}
+
+/// How each item of `items` is shown, as `Fold` says. A chain of tries is the questions that say again the one before them: its first
+/// is a row, the others are `Again`, and the ends of the tries that failed and were tried again are folded into the last of them.
+pub fn folds(items: &[Item]) -> Vec<Fold> {
+    let mut folds = vec![Fold::Plain; items.len()];
+    let asked: Vec<usize> = items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { queued: false, .. })).map(|(at, _)| at).collect();
+    // The ends of the tries of one question that failed and were tried again, in the order they came.
+    let mut failed: Vec<usize> = Vec::new();
+    for pair in asked.windows(2) {
+        let (before, at) = (pair[0], pair[1]);
+        if said_again(items, before, at) {
+            folds[at] = Fold::Again;
+            // The end of the turn that is tried again is the last footer before the question that tries it: a stop is no failure to count.
+            let end = items[before + 1..at].iter().rposition(|item| matches!(item, Item::Footer { .. })).map(|end| before + 1 + end);
+            if let Some(end) = end.filter(|&end| matches!(items[end], Item::Footer { how: How::Failed, .. })) {
+                failed.push(end);
+            }
+        } else {
+            seal(&mut folds, &mut failed);
+        }
+    }
+    seal(&mut folds, &mut failed);
+    folds
+}
+
+/// The ends of the tries that failed, of one question, are folded into the last of them.
+fn seal(folds: &mut [Fold], failed: &mut Vec<usize>) {
+    if let Some((&last, earlier)) = failed.split_last() {
+        for &end in earlier {
+            folds[end] = Fold::Earlier;
+        }
+        folds[last] = Fold::Failures(failed.len());
+    }
+    failed.clear();
+}
+
+/// The place of the question that began the tries of the one at `at` (a question that is not queued): `at` itself where it is no try after
+/// the first. What is set from a question on (`chat_ui`) is set from here, so that the ends of the tries before it are folded again.
+pub fn first_try(items: &[Item], mut at: usize) -> usize {
+    while let Some(before) = items[..at.min(items.len())].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })) {
+        if !said_again(items, before, at) {
+            break;
+        }
+        at = before;
+    }
+    at
+}
+
+#[cfg(test)]
+mod tries {
+    use super::*;
+
+    fn ask(text: &str) -> Event {
+        Event::User { text: text.into(), queued: false, files: Vec::new() }
+    }
+
+    fn done(how: How) -> Event {
+        Event::Done { how, words: "it failed: ECONNRESET".into(), secs: 1 }
+    }
+
+    fn up() -> Event {
+        Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
+    }
+
+    fn log(events: Vec<Event>) -> ChatLog {
+        let mut log = ChatLog::default();
+        for event in events {
+            log.apply(event);
+        }
+        log
+    }
+
+    /// How many rows of questions a person reads: those of the log that are not said again.
+    fn questions(log: &ChatLog) -> usize {
+        log.items.iter().zip(folds(&log.items)).filter(|(item, fold)| matches!(item, Item::User { .. }) && *fold != Fold::Again).count()
+    }
+
+    #[test]
+    fn three_tries_of_one_question_are_one_question_row_and_the_failures_before_the_last_are_counted() {
+        let log = log(vec![
+            up(),
+            ask("Fix the build"),
+            done(How::Failed),
+            ask("Fix the build"),
+            done(How::Failed),
+            ask("Fix the build"),
+            done(How::Failed),
+        ]);
+        // The log is as it was told: a question for each try, which is what the agent counts.
+        assert_eq!(log.items.iter().filter(|item| matches!(item, Item::User { .. })).count(), 3);
+        // What is read is one question, the ends of the two tries that went before are one line, and the last try keeps its own error.
+        assert_eq!(questions(&log), 1);
+        assert_eq!(folds(&log.items), vec![Fold::Plain, Fold::Earlier, Fold::Again, Fold::Failures(2), Fold::Again, Fold::Plain]);
+        assert_eq!(log.describe().iter().filter(|line| line.starts_with("user:")).count(), 1, "{:?}", log.describe());
+        assert_eq!(log.describe().iter().filter(|line| line.starts_with("again:")).count(), 2, "{:?}", log.describe());
+        assert_eq!(
+            log.describe(),
+            vec![
+                "user: Fix the build",
+                "footer failed: it failed: ECONNRESET 1s [earlier]",
+                "again: Fix the build",
+                "footer failed: it failed: ECONNRESET 1s [failed 2x]",
+                "again: Fix the build",
+                "footer failed: it failed: ECONNRESET 1s",
+            ]
+        );
+        // The last try is still the one that Try again is for, and it is at the end of the log where it was.
+        assert_eq!(log.retry().map(|retry| retry.row), Some(5));
+    }
+
+    #[test]
+    fn a_try_that_went_well_ends_the_chain_and_the_one_failure_before_it_is_counted_once() {
+        let log = log(vec![up(), ask("Fix the build"), done(How::Failed), ask("Fix the build"), Event::Said { text: "Done".into(), fresh: true }, done(How::Fine)]);
+        assert_eq!(folds(&log.items), vec![Fold::Plain, Fold::Failures(1), Fold::Again, Fold::Plain, Fold::Plain]);
+        assert_eq!(questions(&log), 1);
+        // The same words after that answer are a new question, with a row of its own.
+        let mut log = log;
+        log.apply(ask("Fix the build"));
+        log.apply(done(How::Fine));
+        assert_eq!(questions(&log), 2);
+        assert_eq!(folds(&log.items)[5..], [Fold::Plain, Fold::Plain]);
+    }
+
+    #[test]
+    fn a_question_that_is_not_the_same_one_said_again_has_a_row_of_its_own() {
+        // Other words.
+        let other = log(vec![up(), ask("Fix the build"), done(How::Failed), ask("Fix the tests"), done(How::Failed)]);
+        assert_eq!(questions(&other), 2);
+        assert!(folds(&other.items).iter().all(|fold| *fold == Fold::Plain));
+        // The same words with other files.
+        let mut files = log(vec![up(), ask("Look at this"), done(How::Failed)]);
+        files.apply(Event::User { text: "Look at this".into(), queued: false, files: vec!["a.png".into()] });
+        files.apply(done(How::Fine));
+        assert_eq!(questions(&files), 2);
+        // The same words after an answer that was good.
+        let good = log(vec![up(), ask("Fix the build"), done(How::Fine), ask("Fix the build"), done(How::Fine)]);
+        assert_eq!(questions(&good), 2);
+        // After a turn that never ended (it has no footer: the program went away), nobody knows that it failed.
+        let cut = log(vec![up(), ask("Fix the build"), Event::Said { text: "Looking".into(), fresh: true }, ask("Fix the build")]);
+        assert_eq!(questions(&cut), 2);
+        // After an undo of what the failed turn changed: the person began again.
+        let mut undone = log(vec![up(), ask("Fix the build"), done(How::Failed)]);
+        undone.items.push(Item::Undone { turn: 1, again: false, words: "Undid it".into(), root: String::new(), around: None });
+        undone.apply(ask("Fix the build"));
+        assert_eq!(questions(&undone), 2);
+    }
+
+    #[test]
+    fn a_turn_that_was_stopped_and_said_again_is_one_question_and_a_stop_is_no_failure_to_count() {
+        let log = log(vec![up(), ask("Fix the build"), done(How::Stopped), ask("Fix the build"), done(How::Fine)]);
+        assert_eq!(questions(&log), 1);
+        assert_eq!(folds(&log.items), vec![Fold::Plain, Fold::Plain, Fold::Again, Fold::Plain]);
+        // A stop between two failures is not counted, and the failures are.
+        let mixed = log_of_tries(&[How::Failed, How::Stopped, How::Failed, How::Fine]);
+        assert_eq!(folds(&mixed.items).iter().filter(|fold| matches!(fold, Fold::Earlier | Fold::Failures(_))).count(), 2);
+        assert!(folds(&mixed.items).contains(&Fold::Failures(2)));
+    }
+
+    /// A question tried as many times as the ends say.
+    fn log_of_tries(ends: &[How]) -> ChatLog {
+        let mut events = vec![up()];
+        for how in ends {
+            events.push(ask("Fix the build"));
+            events.push(done(*how));
+        }
+        log(events)
+    }
+
+    #[test]
+    fn the_tries_of_a_question_are_found_from_any_of_them_back_to_the_first() {
+        let log = log_of_tries(&[How::Failed, How::Failed, How::Failed]);
+        assert_eq!(first_try(&log.items, 4), 0);
+        assert_eq!(first_try(&log.items, 2), 0);
+        assert_eq!(first_try(&log.items, 0), 0);
+        // A question after a good answer begins its own tries.
+        let after = log_of_tries(&[How::Fine, How::Failed, How::Failed]);
+        assert_eq!(first_try(&after.items, 4), 2);
+        assert_eq!(first_try(&after.items, 2), 2);
+        // The list is set from the first try, so that the ends of the tries before are folded again when another comes.
+        let before = folds(&log_of_tries(&[How::Failed, How::Failed]).items);
+        let now = folds(&log.items);
+        assert_eq!(before, vec![Fold::Plain, Fold::Failures(1), Fold::Again, Fold::Plain]);
+        assert_eq!(now[..4], [Fold::Plain, Fold::Earlier, Fold::Again, Fold::Failures(2)], "the end of the second try was the newest error a moment ago");
+    }
+
+    #[test]
+    fn what_the_window_adds_between_two_tries_does_not_make_them_two_questions() {
+        let mut log = log(vec![up(), ask("Fix the build"), done(How::Failed)]);
+        log.apply(Event::Note { text: "Not sent: reconnecting.".into(), bad: true });
+        log.apply(Event::Checkpoint { turn: 1, scope: "s".into(), root: "/w".into(), files: 0 });
+        log.apply(ask("Fix the build"));
+        assert_eq!(questions(&log), 1);
     }
 }
