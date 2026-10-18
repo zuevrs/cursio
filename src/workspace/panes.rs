@@ -1021,10 +1021,9 @@ impl Workspace {
                     )
                     .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(rss)))
                     .child(probe::named(
-                        controls::icon_button(("pane-proc-stop", key), assets::STOP, theme)
+                        controls::stop_button(("pane-proc-stop", key), theme)
                             .on(Tone::Floating)
                             .lifted()
-                            .tip("Stop", None)
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _: &MouseDownEvent, _, cx| {

@@ -75,7 +75,7 @@ fn mark(look: &Look) -> AnyElement {
     match look.state {
         ToolState::Running | ToolState::Done => glyph(kind_icon(&look.tool.kind), crate::controls::ICON_SMALL, dim).into_any_element(),
         ToolState::Failed => glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.danger).into_any_element(),
-        ToolState::Stopped => glyph(assets::STOP, 12.0, dim).into_any_element(),
+        ToolState::Stopped => crate::controls::stop_mark(dim).into_any_element(),
     }
 }
 

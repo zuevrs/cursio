@@ -1574,6 +1574,11 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
 
 /// A button inside the well the reply is written in: a picture, as big as the well leaves room for, and a tone under the pointer.
 fn tool(id: &'static str, icon: &'static str, color: Hsla, theme: Theme) -> Stateful<gpui_kit::Div> {
+    tool_with(id, glyph(icon, crate::controls::ICON, color), theme)
+}
+
+/// The same button with a picture that is made already: the stop square, which is not one of the pictures of a button's size.
+fn tool_with(id: &'static str, picture: gpui_kit::Svg, theme: Theme) -> Stateful<gpui_kit::Div> {
     div()
         .id(id)
         .size(px(28.0))
@@ -1585,7 +1590,7 @@ fn tool(id: &'static str, icon: &'static str, color: Hsla, theme: Theme) -> Stat
         .cursor_pointer()
         .hover_tone(&theme, Tone::Sunken)
         .pressed_tone(&theme, Tone::Sunken)
-        .child(glyph(icon, crate::controls::ICON, color))
+        .child(picture)
 }
 
 /// The well of the card's own shape that an answer in flight is told in, in place of the one the reply is written in: it is as tall,
@@ -1967,7 +1972,7 @@ impl CardView {
                     .when(tools.contains(&Tool::Stop), |this| {
                         this.child(
                             crate::probe::named(
-                                tool("rail-stop", assets::STOP, theme.danger, theme),
+                                tool_with("rail-stop", crate::controls::stop_mark(theme.danger), theme),
                                 || "rail-stop".into(),
                             )
                             .tooltip(widgets::tip("Stop", None, None, theme))

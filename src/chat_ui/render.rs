@@ -246,11 +246,7 @@ impl Render for ChatView {
             forget_named("chat-stop-spinner");
             // Stop is a 24 pt target with a quiet filled square of 10 pt (no second spinner on the button: the transcript edge has the working
             // indicator); Send is the arrow at the size of a button's picture.
-            let picture = if stopping {
-                glyph(assets::SQUARE, crate::controls::ICON_LARGE, colours.text)
-            } else {
-                glyph(assets::SEND, crate::controls::ICON, colours.text)
-            };
+            let picture = if stopping { crate::controls::stop_mark(colours.text) } else { glyph(assets::SEND, crate::controls::ICON, colours.text) };
             let button = div()
                 .id(id)
                 .relative()
