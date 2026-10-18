@@ -876,7 +876,7 @@ struct Clicks {
     month: OnClick,
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 impl Clicks {
     /// Clicks that do nothing, for a test that lays the fold out.
     fn none() -> Clicks {

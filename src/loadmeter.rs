@@ -292,7 +292,8 @@ pub struct Ring {
 }
 
 impl Ring {
-    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
+    // The page gets its rings with `or_default` and fills them with `push`; a ring made with `new` is for a scripted picture and for tests.
+    #[cfg_attr(not(feature = "offscreen"), allow(dead_code))]
     pub fn new() -> Self {
         Self::default()
     }

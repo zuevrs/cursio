@@ -405,12 +405,19 @@ fn literals(source: &str) -> Vec<Literal> {
 }
 
 /// The source with each `#[cfg(test)]` item blanked: what a test is made of is not what a person reads. The newlines stay, so the
-/// lines of what is left are the lines of the file.
+/// lines of what is left are the lines of the file. A test that needs GPUI's test context is marked `#[cfg(all(test, feature =
+/// "offscreen"))]` and is just as much a test.
 fn without_test_items(source: &str) -> String {
+    let once = blank_items_marked(source, "#[cfg(test)]");
+    blank_items_marked(&once, "#[cfg(all(test, feature = \"offscreen\"))]")
+}
+
+/// `source` with each item that stands under the attribute `mark` blanked (see `without_test_items`).
+fn blank_items_marked(source: &str, mark: &str) -> String {
     let bytes = source.as_bytes();
     let mut keep = bytes.to_vec();
     let mut pos = 0;
-    while let Some(found) = source[pos..].find("#[cfg(test)]") {
+    while let Some(found) = source[pos..].find(mark) {
         let at = pos + found;
         let line_start = source[..at].rfind('\n').map_or(0, |p| p + 1);
         if !source[line_start..at].trim().is_empty() {
@@ -418,7 +425,7 @@ fn without_test_items(source: &str) -> String {
             continue;
         }
         // Walk from the end of the attribute to the end of the item it is on.
-        let from = at + "#[cfg(test)]".len();
+        let from = at + mark.len();
         let mut depth = 0i32;
         let mut opened = false;
         let mut end = bytes.len();
@@ -810,6 +817,10 @@ mod scanner {
         assert!(words("// the chat\n/// Set up hooks\n/* ACP */\nfn f() {}").is_empty());
         assert!(words("#[cfg(feature = \"gui\")]\nfn f() {}\n#[doc = \"Chat\"]\nfn g() {}").is_empty());
         assert!(words("fn f() {}\n#[cfg(test)]\nmod tests {\n    fn t() { say(\"Set up hooks\"); }\n}\n").is_empty());
+        assert!(
+            words("fn f() {}\n#[cfg(all(test, feature = \"offscreen\"))]\nmod tests {\n    fn t() { say(\"Set up hooks\"); }\n}\nfn g() {}\n").is_empty(),
+            "a test module that needs the kit's test context is a test too"
+        );
         assert_eq!(words("#[cfg(test)]\nmod tests {\n    fn t() {}\n}\nfn g() { say(\"Set up hooks\"); }\n"), ["hooks"]);
     }
 

@@ -157,7 +157,10 @@ impl Extras {
         let path_here = field("On this Mac: a file to send, or the folder to fetch into (Downloads)", window, cx);
         let path_there = field("On that computer: where it goes, or the file to fetch", window, cx);
         let changes = vec![cx.subscribe(&path_there, |this, _, _: &FieldEvent, cx| this.look_far(cx))];
+        // Only a scripted picture touches them before the page is open (it shows one reading of this Mac that never changes).
+        #[cfg_attr(not(feature = "offscreen"), allow(unused_mut))]
         let mut local_sampler = Sampler::here();
+        #[cfg_attr(not(feature = "offscreen"), allow(unused_mut))]
         let mut meters = HashMap::new();
         #[cfg(feature = "offscreen")]
         if crate::widgets::deterministic_clock() {

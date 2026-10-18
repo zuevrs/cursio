@@ -181,7 +181,7 @@ pub(super) struct State {
 
 /// The clock of the room: the window's own, which a script steps by hand; a test of this file sets its own.
 fn clock() -> Instant {
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     if let Some(now) = tests::STEPPED.with(|stepped| stepped.get()) {
         return now;
     }
@@ -216,7 +216,8 @@ impl ChatView {
     }
 }
 
-#[cfg(test)]
+// These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
+#[cfg(all(test, feature = "offscreen"))]
 mod tests {
     use super::super::window_tests::chat_window;
     use super::*;
