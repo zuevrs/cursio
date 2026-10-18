@@ -2434,8 +2434,7 @@ mod tests {
         config.checkpoints = Some(false);
         assert_eq!(cockpit_picks(&config, true), [Pick::Checkpoints(true)]);
         // What it writes is what the config says when it is read back, and it is one write.
-        let mut off_first = Config::default();
-        off_first.chat_tools = Some(ChatTools::None);
+        let off_first = Config { chat_tools: Some(ChatTools::None), ..Config::default() };
         let changes: Vec<crate::config_edit::Change> = cockpit_picks(&off_first, true).iter().flat_map(Pick::changes).collect();
         let text = crate::config_edit::apply(crate::config::TEMPLATE, &changes).unwrap();
         let written = Config::parse(&text).unwrap();
