@@ -586,6 +586,8 @@ pub struct ChatView {
     /// What opens and shuts, as each was when it was last looked at: a change that is seen as it comes is a move, and moves for a moment
     /// (see `motion::Disclosures`). A cell, as the rows look at it while they are built and have the view by `&`.
     moves: RefCell<motion::Disclosures>,
+    /// What the body of each thought is going through as the thought ends: it folds to its first line and then goes (see `motion::Folds`).
+    thoughts: RefCell<motion::Folds>,
     /// The lines of the queue as they were at the last draw of the strip, and those that left since (see `motion::Queue`).
     queue_moves: RefCell<motion::Queue>,
     /// The lines of work that the user opened or shut, by the place of their first row: what they chose, which is what stays when the
@@ -1009,6 +1011,7 @@ impl ChatView {
             told,
             flipped: HashSet::new(),
             moves: RefCell::default(),
+            thoughts: RefCell::default(),
             queue_moves: RefCell::default(),
             folds: HashMap::new(),
             stamps: HashMap::new(),
@@ -1483,6 +1486,7 @@ impl ChatView {
                 self.said_blocks.borrow_mut().clear();
                 self.copied = None;
                 self.moves.get_mut().clear();
+                self.thoughts.get_mut().clear();
                 self.heads.clear();
                 self.spoke = false;
                 self.widened = false;
@@ -3660,6 +3664,7 @@ impl ChatView {
             self.flipped.insert(key.to_string());
         }
         self.moves.get_mut().touched(key, widgets::now());
+        self.thoughts.get_mut().touched(key);
         if let Some(rows) = self.list_rows_of(row) {
             self.list.update(cx, |list, cx| {
                 list.remeasure_items(rows, cx);
@@ -3919,6 +3924,11 @@ impl ChatView {
     /// The move that a disclosure is in that is `open` as of now, when it is in one.
     fn looked(&self, key: &str, open: bool, tempo: widgets::Tempo) -> Option<motion::Moving> {
         self.moves.borrow_mut().look(key, open, tempo, widgets::now(), widgets::moves())
+    }
+
+    /// What the body of the thought `key` is going through, as of now, when it is `open` or shut: the stages of its fold after it ended.
+    fn folding(&self, key: &str, open: bool) -> motion::Stage {
+        self.thoughts.borrow_mut().look(key, motion::clock(), open, widgets::moves())
     }
 
     /// Whether the rows of the run of work that begins at `first` are shown: what the user chose, and, where they did not choose,
@@ -6221,21 +6231,21 @@ fn note_times_from(took: &mut HashMap<usize, Took>, items: &[Item], from: usize)
     }
 }
 
-/// What the header of a thought row says while the agent is thinking (`Thinking 3s…`) and once the thought is over: Cursor's words and
-/// thresholds (`Thought briefly` under half a second, `Thought for 0.7s` under one, `Thought for 3s` after), and after them the title
-/// that the thought gave itself, when it gave one (`Thought for 3s · Mapping the loader`; see `turn::thought_title`).
+/// A thought that took less than this is said to have been brief, and not given a time: the owner's "a second or two".
+const BRIEFLY: Duration = Duration::from_secs(2);
+
+/// What the header of a thought row says: `Thinking` while the agent thinks (no seconds that run, no dots), and once the thought is over
+/// how long it took in Cursor's words, `Thought 10s`, or `Thought briefly` when it took less than `BRIEFLY`; after them the title that the
+/// thought gave itself, when it gave one (`Thought 10s · Mapping the loader`; see `turn::thought_title`). Nothing else says these words.
 fn thought_words(thinking: bool, took: Option<Duration>, title: Option<&str>) -> String {
     let head = match (thinking, took) {
-        (true, Some(took)) if took.as_secs() > 0 => format!("Thinking {}s", took.as_secs()),
         (true, _) => "Thinking".to_string(),
-        (false, Some(took)) if took < Duration::from_secs(1) / 2 => "Thought briefly".to_string(),
-        (false, Some(took)) if took < Duration::from_secs(1) => format!("Thought for 0.{}s", took.as_millis() / 100),
-        (false, Some(took)) => format!("Thought for {}s", took.as_secs()),
+        (false, Some(took)) if took < BRIEFLY => "Thought briefly".to_string(),
+        (false, Some(took)) => format!("Thought {}", turn::duration_words(took.as_secs())),
         (false, None) => "Thought".to_string(),
     };
     match title {
         Some(title) => format!("{head} \u{b7} {title}"),
-        None if thinking => format!("{head}\u{2026}"),
         None => head,
     }
 }
@@ -9322,12 +9332,14 @@ fn split_thought_tail(words: &str) -> (&str, bool, &str, usize) {
     }
 }
 
-/// A line that stands for what an agent thought: open with live elapsed seconds while the thought is the active last item of a turn
-/// at work (`Thinking 3s…`), and auto-collapsed into a single quiet line (`Thought for 3s`) that expands on click once done.
+/// A line that stands for what an agent thought: open while the thought is the active last item of a turn at work (`Thinking`). When the
+/// thought ends the line says how long it took (`Thought 10s`) in the same frame, and the body folds as Cursor's does: to its first line in
+/// 100 ms, which is held for 430 ms as a preview, and then away in 40 ms (`motion::Fold`), with nothing faded. A press opens it again, from
+/// wherever the body is; the press of the reader on a body that is at rest is the disclosure's own move (`motion::reveal`).
 fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
     let key = format!("thought-{ix}");
-    let (open, moving, thinking, took) = view
+    let (open, moving, stage, thinking, took) = view
         .read_with(cx, |this, cx| {
             let active = this
                 .terminal
@@ -9337,9 +9349,9 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
             let took = this.took.get(&ix).map(|took| took.how_long());
             // A thought is open while it is thought and shuts of itself when it ends: that is a move like any other.
             let (open, moving) = this.disclosure(&key, active, widgets::Tempo::OPEN);
-            (open, moving, active, took)
+            (open, moving, this.folding(&key, open), active, took)
         })
-        .unwrap_or((false, None, false, None));
+        .unwrap_or((false, None, motion::Stage::Gone, false, None));
     let toggle = view.clone();
     let words = thought_words(thinking, took, turn::thought_title(text).as_deref());
     let label: AnyElement = if thinking && widgets::moves() {
@@ -9371,13 +9383,13 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
             toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
         });
     let header = named(header, move || format!("chat-thought-{ix}"));
+    // The gap between the line and its body is the top of the body, so that it goes with the body when the body folds.
     div()
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(S1))
         .child(div().flex().child(header))
-        .when(open || moving.is_some(), |this| {
+        .when(open || moving.is_some() || stage != motion::Stage::Gone, |this| {
             let build_view = move |id: gpui_kit::ElementId, words: String| {
                 TextView::markdown(id, words)
                     .style(prose_style(theme))
@@ -9414,13 +9426,21 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
                     .into_any_element()
             };
             let content = div()
+                .pt(px(S1))
                 .pl(px(16.0 + S2))
                 .text_size(px(CODE))
                 .text_color(dim)
                 .line_height(relative(PROSE_LINE))
                 // A text view that has a style of its own no longer takes the colour of what it sits in, so it is told.
                 .child(pieces);
-            this.child(motion::reveal(content, ("thought-body", ix), moving, widgets::Tempo::OPEN))
+            // A body in a stage of its fold is the fold's; a body at rest that the reader opens or shuts moves as every disclosure does.
+            let body = match stage {
+                motion::Stage::Open | motion::Stage::Gone if moving.is_some() => {
+                    motion::reveal(content, ("thought-body", ix), moving, widgets::Tempo::OPEN)
+                }
+                stage => motion::folding(content, ix, stage, S1 + CODE * PROSE_LINE),
+            };
+            this.child(named(div().relative().w_full().child(body), move || format!("chat-thought-body-{ix}")))
         })
         .into_any_element()
 }
@@ -11460,22 +11480,29 @@ mod tests {
         let fixed = took[&1].took.expect("the thought stopped when the next item arrived");
         note_times(&mut took, &finished);
         assert_eq!(took[&1].took, Some(fixed), "a completed thought keeps its recorded duration");
+    }
 
+    #[test]
+    fn a_thought_says_thinking_while_it_thinks_and_how_long_it_took_after_in_cursors_words() {
         let ms = widgets::ms;
         let secs = Duration::from_secs;
-        assert_eq!(thought_words(true, None, None), "Thinking\u{2026}");
-        assert_eq!(thought_words(true, Some(Duration::ZERO), None), "Thinking\u{2026}");
-        assert_eq!(thought_words(true, Some(secs(3)), None), "Thinking 3s\u{2026}");
-        assert_eq!(thought_words(true, Some(secs(3)), Some("Mapping the loader")), "Thinking 3s \u{b7} Mapping the loader", "a title takes the place of the dots");
-        // Cursor's thresholds: under half a second is brief, under a second is a fraction, then whole seconds.
+        // While it thinks: no seconds that run, no dots (study E4: "Thinking" in the frames, and "Thought 10s" the frame after).
+        assert_eq!(thought_words(true, None, None), "Thinking");
+        assert_eq!(thought_words(true, Some(Duration::ZERO), None), "Thinking");
+        assert_eq!(thought_words(true, Some(secs(3)), None), "Thinking", "the seconds that run are not said");
+        assert_eq!(thought_words(true, Some(secs(3)), Some("Mapping the loader")), "Thinking \u{b7} Mapping the loader");
+        // After it: briefly for a second or two, then the time as every time of the chat is said, with no "for".
         assert_eq!(thought_words(false, Some(ms(120)), None), "Thought briefly");
-        assert_eq!(thought_words(false, Some(ms(499)), None), "Thought briefly");
-        assert_eq!(thought_words(false, Some(ms(500)), None), "Thought for 0.5s");
-        assert_eq!(thought_words(false, Some(ms(940)), None), "Thought for 0.9s");
-        assert_eq!(thought_words(false, Some(secs(1)), None), "Thought for 1s");
-        assert_eq!(thought_words(false, Some(secs(3)), None), "Thought for 3s");
-        assert_eq!(thought_words(false, Some(secs(3)), Some("Mapping the loader")), "Thought for 3s \u{b7} Mapping the loader");
+        assert_eq!(thought_words(false, Some(ms(940)), None), "Thought briefly");
+        assert_eq!(thought_words(false, Some(ms(1999)), None), "Thought briefly");
+        assert_eq!(thought_words(false, Some(secs(2)), None), "Thought 2s");
+        assert_eq!(thought_words(false, Some(secs(10)), None), "Thought 10s");
+        assert_eq!(thought_words(false, Some(secs(54)), None), "Thought 54s");
+        assert_eq!(thought_words(false, Some(secs(394)), None), "Thought 6m 34s", "a long one is said as the line of work says it");
+        assert_eq!(thought_words(false, Some(secs(3)), Some("Mapping the loader")), "Thought 3s \u{b7} Mapping the loader");
         assert_eq!(thought_words(false, None, None), "Thought");
+        let said = [thought_words(true, Some(secs(3)), None), thought_words(false, Some(secs(3)), None)].join(" ");
+        assert!(!said.contains("for") && !said.contains('\u{2026}'), "no \"for\" and no dots: {said}");
     }
 
     #[test]
