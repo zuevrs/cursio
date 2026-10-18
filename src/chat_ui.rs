@@ -735,7 +735,7 @@ pub struct ChatView {
     /// Context file paths suggested as small quiet chips above the composer before they are attached.
     pub suggested_files: Vec<String>,
     /// Recent failed command `(command, exit_code)` suggested as a small quiet chip above the composer.
-    pub suggested_error: Option<(String, i32)>,
+    pub suggested_error: Option<FailedRun>,
     /// Suggestions that were already accepted or dismissed in this session.
     dismissed_suggestions: HashSet<String>,
     /// Whether the `ChatLog.todos` Phases & Todos drawer above the composer is expanded.
@@ -810,7 +810,7 @@ pub(super) struct RenderSummary {
     pub last_plan: Option<usize>,
     pub running_subagents: usize,
     pub localhost_url: Option<(String, String)>,
-    pub derived_suggestions: (Vec<String>, Option<(String, i32)>),
+    pub derived_suggestions: (Vec<String>, Option<FailedRun>),
     pub context_breakdown: (u64, u64, u64),
     pub queued_rows: Vec<(usize, String, Vec<String>)>,
     pub open_ask: Option<(usize, chat::Ask)>,
@@ -3429,13 +3429,13 @@ impl ChatView {
 
     /// Sets an explicit failed command `(command, exit_code)` to suggest as a dashed pill above the composer.
     #[allow(dead_code)]
-    pub fn set_suggested_error(&mut self, error: Option<(String, i32)>, cx: &mut Context<Self>) {
+    pub fn set_suggested_error(&mut self, error: Option<FailedRun>, cx: &mut Context<Self>) {
         self.suggested_error = error;
         cx.notify();
     }
 
     /// Computes up to 3 active context suggestions (files not yet attached, and optional recent failed command).
-    pub fn active_suggestions(&self, cx: &App) -> (Vec<String>, Option<(String, i32)>) {
+    pub fn active_suggestions(&self, cx: &App) -> (Vec<String>, Option<FailedRun>) {
         let (derived_files, derived_err) = self
             .terminal
             .read(cx)
@@ -3453,7 +3453,7 @@ impl ChatView {
             .suggested_error
             .clone()
             .or(derived_err)
-            .filter(|(cmd, code)| !self.dismissed_suggestions.contains(&format!("err:{cmd}:{code}")));
+            .filter(|(cmd, code)| !self.dismissed_suggestions.contains(&error_key(cmd, *code)));
 
         let max_files = if error.is_some() { 2 } else { 3 };
         let mut files = Vec::new();
@@ -3511,10 +3511,14 @@ impl ChatView {
     }
 
     /// Accepts the failed-command chip (`chat-suggest-error`), inserting its context into the composer draft.
-    pub(crate) fn accept_suggested_error(&mut self, cmd: String, code: i32, window: &mut Window, cx: &mut Context<Self>) {
-        self.dismissed_suggestions.insert(format!("err:{cmd}:{code}"));
+    pub(crate) fn accept_suggested_error(&mut self, cmd: String, code: Option<i32>, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismissed_suggestions.insert(error_key(&cmd, code));
         self.suggested_error = None;
-        self.add_text(&format!("Fix `{cmd}` (exit {code})"), window, cx);
+        let words = match code {
+            Some(code) => format!("Fix `{cmd}` (exit {code})"),
+            None => format!("Fix `{cmd}`"),
+        };
+        self.add_text(&words, window, cx);
     }
 
     /// Turns a suggestion away without taking it (the cross of its chip): `key` is the path of a file, or `err:{command}:{exit}` for the
@@ -3661,21 +3665,22 @@ impl ChatView {
         // (a heredoc is many) in mono, and the exit code as a dim suffix. The command is all of it in the tip and in what a click adds.
         let error_suggestion = suggested_error.map(|(cmd, code)| {
             let (accept_view, dismiss_view) = (view.clone(), view.clone());
-            let (accept_cmd, key) = (cmd.clone(), format!("err:{cmd}:{code}"));
+            let (accept_cmd, key) = (cmd.clone(), error_key(&cmd, code));
             let line = suggestion_command(&cmd);
             let command = div().min_w_0().truncate().font_family(self.mono.clone()).text_size(px(META)).text_color(dim).child(SharedString::from(line));
-            let parts = vec![
+            let mut parts = vec![
                 glyph(assets::PROMPT, 12.0, dim).into_any_element(),
                 div().flex_none().text_size(px(META)).text_color(dim).child("Add the error of").into_any_element(),
                 named(command, || "chat-suggest-error-command".to_string()).into_any_element(),
-                div().flex_none().text_size(px(META)).text_color(theme.text_faint).child(SharedString::from(format!("exit {code}"))).into_any_element(),
             ];
+            // The code is said where the tool gave one: a code that was made up would be a fact that nobody told.
+            parts.extend(code.map(|code| div().flex_none().text_size(px(META)).text_color(theme.text_faint).child(SharedString::from(format!("exit {code}"))).into_any_element()));
             suggestion_chip(
                 "chat-suggest-error",
                 "chat-suggest-error".to_string(),
                 parts,
                 "Add failed command context",
-                format!("{cmd} exited with {code}"),
+                code.map_or_else(|| format!("{cmd} failed"), |code| format!("{cmd} exited with {code}")),
                 move |_: &ClickEvent, window, cx| {
                     accept_view.update(cx, |this, cx| this.accept_suggested_error(accept_cmd.clone(), code, window, cx)).ok();
                 },
@@ -5683,27 +5688,44 @@ pub(crate) fn composer_border_colors(_tone: ModeTone, theme: Theme) -> (gpui_kit
     (gpui_kit::Hsla { a: 0.0, ..theme.focus }, theme.focus)
 }
 
-/// Extracts up to 3 recent file paths and the latest failed command `(cmd, exit_code)` from the chat transcript.
-fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<(String, i32)>) {
+/// A command that failed, as the field offers to add it: the words of the command, and the code it ended with where the tool said one.
+type FailedRun = (String, Option<i32>);
+
+/// What the field remembers of a failed command that was turned away or taken, so that it is not offered again: the command and its code.
+fn error_key(cmd: &str, code: Option<i32>) -> String {
+    format!("err:{cmd}:{}", code.map_or_else(String::new, |code| code.to_string()))
+}
+
+/// The failed command that the field offers to add to the message, which is the latest one that nothing has mended. The tools are read from
+/// the last: the first that did not fail (it is done, still at work, or was stopped) ends the search, because the agent went on from whatever
+/// broke before it and that is old news. A call that was refused before it ran (it failed with no code and printed nothing: a wrong argument,
+/// an unknown tool) never was a command that ended, so it is not offered, and a tool that failed and is no command (a read) is no error to
+/// add; the search goes past both, since the command before them is still the last that broke. The code is the tool's own, or none.
+fn offered_error(items: &[Item]) -> Option<FailedRun> {
+    for tool in items.iter().rev().filter_map(|item| if let Item::Tool(tool) = item { Some(tool) } else { None }) {
+        if tool.state != chat::ToolState::Failed {
+            return None;
+        }
+        let code = tool.details.iter().find_map(|detail| if let chat::Detail::Exit(code) = detail { Some(*code) } else { None });
+        let printed = tool.details.iter().chain(&tool.whole).any(|detail| matches!(detail, chat::Detail::Output(_)));
+        let ran = code.is_some() || printed;
+        if !ran || (tool.kind != "execute" && code.is_none()) {
+            continue;
+        }
+        let (_, said) = chat_tools::words(tool, tool.state);
+        let command = if said.trim().is_empty() { tool.title.trim() } else { said.trim() };
+        if !command.is_empty() {
+            return Some((command.to_string(), code));
+        }
+    }
+    None
+}
+
+/// Extracts up to 3 recent file paths from the chat transcript, and the failed command that is still worth adding (`offered_error`).
+fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<FailedRun>) {
     let mut files = Vec::new();
-    let mut error = None;
     for item in log.items.iter().rev() {
         let Item::Tool(tool) = item else { continue };
-        if error.is_none()
-            && tool.state == chat::ToolState::Failed
-            && (tool.kind == "execute" || tool.details.iter().any(|d| matches!(d, chat::Detail::Exit(_))))
-        {
-            let code = tool
-                .details
-                .iter()
-                .find_map(|d| if let chat::Detail::Exit(c) = d { Some(*c) } else { None })
-                .unwrap_or(1);
-            let (_, said) = chat_tools::words(tool, tool.state);
-            let cmd = if said.trim().is_empty() { tool.title.trim() } else { said.trim() };
-            if !cmd.is_empty() {
-                error = Some((cmd.to_string(), code));
-            }
-        }
         for detail in &tool.details {
             if let Detail::File(path) = detail {
                 let p = path.trim();
@@ -5727,11 +5749,11 @@ fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<(String, i32)
                 files.push(clean.to_string());
             }
         }
-        if files.len() >= 3 && error.is_some() {
+        if files.len() >= 3 {
             break;
         }
     }
-    (files, error)
+    (files, offered_error(&log.items))
 }
 
 /// What the field says before anything is written in it: what it is for, and what can be asked for while writing (the files of the
@@ -12048,7 +12070,103 @@ mod tests {
         });
         let (files, err) = derive_suggestions(&log);
         assert_eq!(files, vec!["src/chat_ui.rs".to_string()]);
-        assert_eq!(err, Some(("cargo test --locked".to_string(), 101)));
+        assert_eq!(err, Some(("cargo test --locked".to_string(), Some(101))));
+    }
+
+    /// A tool as the conversation holds it once it is over (or not): what it was called, its kind, how it stands and what it printed.
+    fn tool_item(title: &str, kind: &str, state: chat::ToolState, details: Vec<Detail>) -> Item {
+        Item::Tool(chat::Tool { id: title.into(), title: title.into(), kind: kind.into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None })
+    }
+
+    /// A command that ran and failed with a code, having printed a line.
+    fn failed_run(command: &str, code: i32) -> Item {
+        tool_item(command, "execute", chat::ToolState::Failed, vec![Detail::Output("error: it broke".into()), Detail::Exit(code)])
+    }
+
+    /// A call that was refused before it ran: it failed, said no code and printed nothing.
+    fn refused_call(title: &str) -> Item {
+        tool_item(title, "execute", chat::ToolState::Failed, Vec::new())
+    }
+
+    /// A call that went well.
+    fn good_call(title: &str, kind: &str) -> Item {
+        tool_item(title, kind, chat::ToolState::Done, Vec::new())
+    }
+
+    #[test]
+    fn a_failed_command_that_a_later_call_mended_is_not_offered() {
+        let table: Vec<(&str, Vec<Item>, Option<(String, Option<i32>)>)> = vec![
+            ("a good call after it", vec![failed_run("cargo build", 101), good_call("Read Cargo.toml", "read")], None),
+            ("a good command after it", vec![failed_run("cargo build", 101), good_call("cargo build", "execute")], None),
+            (
+                "the owner's thread: a refused call, then eight good ones",
+                std::iter::once(refused_call("opencode in pane")).chain((0..8).map(|n| good_call(&format!("pane_read {n}"), "execute"))).collect(),
+                None,
+            ),
+            (
+                "a command that failed with a code, then eight good calls",
+                std::iter::once(failed_run("cargo build", 101)).chain((0..8).map(|n| good_call(&format!("pane_read {n}"), "execute"))).collect(),
+                None,
+            ),
+            ("a call that is still at work after it", vec![failed_run("cargo build", 101), tool_item("cargo build", "execute", chat::ToolState::Running, Vec::new())], None),
+            ("a call that was stopped after it", vec![failed_run("cargo build", 101), tool_item("sleep 60", "execute", chat::ToolState::Stopped, Vec::new())], None),
+            ("a good call between two that failed: only the last one stands", vec![failed_run("cargo build", 101), good_call("Read a.rs", "read"), failed_run("cargo test", 2)], Some(("cargo test".to_string(), Some(2)))),
+            ("a failure, a good call and a refused call: the refused one is passed over and the good one ends it", vec![failed_run("cargo build", 101), good_call("Read a.rs", "read"), refused_call("pane_send")], None),
+        ];
+        for (when, items, wanted) in table {
+            assert_eq!(offered_error(&items), wanted, "{when}");
+        }
+    }
+
+    #[test]
+    fn a_refused_call_is_not_offered_as_an_error() {
+        let table: Vec<(&str, Vec<Item>, Option<(String, Option<i32>)>)> = vec![
+            ("a refused call is all it did", vec![refused_call("opencode in pane")], None),
+            ("two refused calls", vec![refused_call("pane_send"), refused_call("pane_send")], None),
+            ("a refused call, and a good call after it", vec![refused_call("pane_send"), good_call("pane_read", "execute")], None),
+            ("a command that failed, then a refused call: the command is what broke last", vec![failed_run("cargo test", 101), refused_call("pane_send")], Some(("cargo test".to_string(), Some(101)))),
+            ("a refused call, then a command that failed", vec![refused_call("pane_send"), failed_run("cargo test", 101)], Some(("cargo test".to_string(), Some(101)))),
+            (
+                "a call that failed in a tool that is no command and printed nothing",
+                vec![tool_item("Read nothing.rs", "read", chat::ToolState::Failed, Vec::new())],
+                None,
+            ),
+        ];
+        for (when, items, wanted) in table {
+            assert_eq!(offered_error(&items), wanted, "{when}");
+        }
+    }
+
+    #[test]
+    fn the_last_failed_command_is_still_offered() {
+        let said = |text: &str| Item::User { text: text.into(), queued: false, files: Vec::new() };
+        let table: Vec<(&str, Vec<Item>, Option<(String, Option<i32>)>)> = vec![
+            ("nothing was done", Vec::new(), None),
+            ("it is the only thing the agent did", vec![failed_run("cargo test", 101)], Some(("cargo test".to_string(), Some(101)))),
+            ("what was asked and what was said come between", vec![said("run it"), failed_run("cargo test", 101)], Some(("cargo test".to_string(), Some(101)))),
+            ("two commands failed: the last one", vec![failed_run("cargo build", 101), failed_run("cargo test", 2)], Some(("cargo test".to_string(), Some(2)))),
+            (
+                "a failed read comes after it: it is no command, so the command before it is still the last that broke",
+                vec![failed_run("cargo test", 101), tool_item("Read a.rs", "read", chat::ToolState::Failed, vec![Detail::Output("no such file".into())])],
+                Some(("cargo test".to_string(), Some(101))),
+            ),
+            ("a code and nothing printed", vec![tool_item("cargo test", "execute", chat::ToolState::Failed, vec![Detail::Exit(7)])], Some(("cargo test".to_string(), Some(7)))),
+            (
+                "the tool printed and gave no code: it is offered, and no code is made up for it",
+                vec![tool_item("cargo test", "execute", chat::ToolState::Failed, vec![Detail::Output("test result: FAILED".into())])],
+                Some(("cargo test".to_string(), None)),
+            ),
+        ];
+        for (when, items, wanted) in table {
+            assert_eq!(offered_error(&items), wanted, "{when}");
+        }
+    }
+
+    #[test]
+    fn what_is_turned_away_is_remembered_by_the_command_and_by_the_code_that_it_had_or_had_not() {
+        assert_eq!(error_key("cargo test", Some(101)), "err:cargo test:101");
+        assert_eq!(error_key("cargo test", None), "err:cargo test:");
+        assert_ne!(error_key("cargo test", None), error_key("cargo test", Some(0)), "no code is not a code of nought");
     }
 
     #[test]
