@@ -7,7 +7,7 @@
 //! window: the panes of a Cursio whose window is closed can be worked just the
 //! same, and a window that is open shows what happens.
 
-use crate::config::{Config, MachineConfig};
+use crate::config::{Config, Focus, MachineConfig, focus_for};
 use crate::menu;
 use crate::procinfo;
 use crate::remote;
@@ -44,8 +44,13 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               name a pane, or take its name away
        cursio close [--subtree] PANE
                               end a pane (with --subtree: and its child panes)
-       cursio tab new [--name N] [--cwd DIR] [--layout top|row|col|grid] [--ratio PCT] [--idem KEY] [--json] -- COMMAND... [-- COMMAND...]...
-                              open one tab with a pane for each command, behind the front tab
+       cursio tab new [--name N] [--cwd DIR] [--layout top|row|col|grid] [--ratio PCT] [--idem KEY] [--focus] [--json] -- COMMAND... [-- COMMAND...]...
+                              open one tab with a pane for each command, behind the front tab; the window says so with a note and a Go
+                              button. With --focus the tab comes to the front only when the person turned on `agents_may_focus` in
+                              config.toml (Settings -> Agents, off by default); else the note stays, and the answer says so (exit 0)
+       cursio tab go [--json] TAB
+                              ask for the tab of a group to come to the front: it does, when `agents_may_focus` is on; else the tab
+                              stays where it is, the person gets a note with a Go button, and the answer says so (exit 0)
        cursio tab ls [--json]
                               the tabs that were opened as a group, and their panes
        cursio tab close [--subtree] TAB
@@ -123,7 +128,8 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 - `cursio plugin list [--json]` / `cursio plugin reload <id>` / `cursio plugin logs <id> [-n <lines>]` / `cursio plugin disable <id>` / `cursio plugin doctor [--json]`: Inspect, reload, read logs of, disable, and diagnose plugins in `~/.config/cursio/plugins/<id>`. Only a person outside an agent pane can turn a plugin on (`cursio plugin enable <id>` in their own terminal or Settings -> Plugins in the window).
 
 ## 9. Multi-Pane Tabs (`tab`)
-- `cursio tab new [--name <name>] [--cwd <dir>] [--layout <top|row|col|grid>] [--ratio <pct>] [--idem <key>] [--json] -- <command...> [-- <command...>]...`: Open ONE tab with a pane for each command (capped by `orchestration.max_tab_panes`, default `8`). Only open a tab of programs when the user asks you to; the tab opens in the background behind the current tab because the user did not ask for the window to move away from what they are looking at.
+- `cursio tab new [--name <name>] [--cwd <dir>] [--layout <top|row|col|grid>] [--ratio <pct>] [--idem <key>] [--focus] [--json] -- <command...> [-- <command...>]...`: Open ONE tab with a pane for each command (capped by `orchestration.max_tab_panes`, default `8`). Only open a tab of programs when the user asks you to; the tab opens in the background behind the current tab because the user did not ask for the window to move away from what they are looking at, and the window tells them with a note that has a Go button. `--focus` asks for the tab to come to the front, which the window does only when the user turned on `agents_may_focus` (config.toml, or Settings -> Agents; off by default). When it is off the tab stays behind, the user gets the note, and the answer says `the person was asked`: that is a normal answer (exit 0), not a failure to mend.
+- `cursio tab go [--json] <tab>`: Ask for a tab group's tab to come to the front, by its tab number or name. It moves the user only when `agents_may_focus` is on; when it is off (the default) nothing moves and the user decides with the Go button of the note, and the answer says `the person was asked`. Do not ask again to get past it. It fails (exit 1) when there is no such tab, or no open window could be told.
 - `cursio tab ls [--json]`: List tab groups, their name, pane numbers, and project folder.
 - `cursio tab close [--subtree] <tab>`: End all panes of a tab group by its tab number or name.
 ";
@@ -1902,8 +1908,77 @@ fn tab(rest: &[String]) -> Done {
         Some("new" | "open") => tab_new(&rest[1..]),
         Some("ls" | "list") => tab_ls(&rest[1..]),
         Some("close" | "stop" | "kill") => tab_close(&rest[1..]),
-        _ => Err("cursio tab new ... | cursio tab ls [--json] | cursio tab close [--subtree] TAB (see `cursio --help`)".into()),
+        Some("go" | "show") => tab_go(&rest[1..]),
+        _ => Err("cursio tab new ... | cursio tab go TAB | cursio tab ls [--json] | cursio tab close [--subtree] TAB (see `cursio --help`)".into()),
     }
+}
+
+/// What a command that asked for a tab to come to the front says came of it. A window decides by `agents_may_focus` in its own
+/// `config.toml`; the command reads the file of the computer it runs on, which is the window's when they share one computer (the usual
+/// case), so what it says is the person's word and not a guess about the window. The words name the key, so that an agent that reads
+/// them knows what to tell the person if it matters, and say what happened when it is off: nothing moved.
+fn front_words(tab: u32, focus: Focus) -> String {
+    match focus {
+        Focus::Go => format!("tab {tab} is in front"),
+        Focus::Ask => format!(
+            "tab {tab}: the person was asked (agents_may_focus is off: the tab stays where it is, and the window shows a note with a Go button)"
+        ),
+    }
+}
+
+/// `front_words`, for scripts: whether the tab came to the front or the person was asked, and the words.
+fn front_json(tab: u32, focus: Focus) -> Value {
+    json!({ "in_front": focus == Focus::Go, "asked": focus == Focus::Ask, "says": front_words(tab, focus) })
+}
+
+/// What a server of a build before this one does with `tab go`: it cannot read the word, and a word that cannot be read ends the
+/// conversation with the one who sent it, so the command is hung up on. That is said in words (the server is not broken: it is old).
+const OLDER_SERVER_FOR_TAB_GO: &str = "the session server hung up: it was started by an older Cursio that does not know `tab go`. \
+     Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again";
+
+/// What a failed call to ask for a tab is told as.
+fn show_tab_failed(error: std::io::Error) -> String {
+    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
+    match error.kind() {
+        UnexpectedEof | BrokenPipe | ConnectionReset | ConnectionAborted => OLDER_SERVER_FOR_TAB_GO.to_string(),
+        _ => io(error),
+    }
+}
+
+/// Asks the windows to bring a tab of a group to the front. Says how many windows were told (the answer to `Request::ShowTab`).
+fn show_tab(line: &mut Line, tab: u32) -> Result<u32, String> {
+    match line.call(&Request::ShowTab { tab }) {
+        Ok(Reply::TabShown { windows, .. }) => Ok(windows),
+        Ok(Reply::Error { message, .. }) => Err(message),
+        Ok(_) => Err("the server answered something else".into()),
+        Err(error) => Err(show_tab_failed(error)),
+    }
+}
+
+fn tab_go(rest: &[String]) -> Done {
+    let args = Args::read(rest, &["--json"], &[])?;
+    let wanted = args.words.first().ok_or("which tab? (`cursio tab ls` lists them)")?;
+    let mut line = connect(false)?;
+    let panes = panes_of(&mut line)?;
+    let tabs = summarize_tabs(&panes);
+    let found = find_tab(&tabs, wanted)?.clone();
+    let windows = show_tab(&mut line, found.tab)?;
+    if windows == 0 {
+        return Err(format!(
+            "tab {}: no window was told (none is open, or the ones that are open are of an older Cursio that does not know `tab go`: quit Cursio and open it again)",
+            found.tab
+        ));
+    }
+    let focus = focus_for(Config::load().0.agents_may_focus, true);
+    if args.flag(&["--json"]) {
+        let mut body = front_json(found.tab, focus);
+        body["tab"] = json!(found.tab);
+        body["windows"] = json!(windows);
+        println!("{}", serde_json::to_string(&body).unwrap_or_default());
+    } else {
+        println!("{}", front_words(found.tab, focus));
+    }
+    Ok(0)
 }
 
 /// Splits the words after the first `--` into command groups separated by `--`.
@@ -1938,7 +2013,7 @@ fn tab_new(rest: &[String]) -> Done {
     };
     let args = Args::read(
         opt_part,
-        &["--json"],
+        &["--json", "--focus"],
         &["--name", "--cwd", "--layout", "--ratio", "--idem"],
     )?;
     let groups = if dash.is_some() {
@@ -1980,16 +2055,20 @@ fn tab_new(rest: &[String]) -> Done {
         })
         .collect();
     let mut line = connect(true)?;
+    // What the one who opens the tab asks for is the same rule as for `tab go`: the window goes to the tab when its person allowed
+    // that (`agents_may_focus`), and else leaves it behind with a note.
+    let asked = args.flag(&["--focus"]);
     let spec = TabSpec {
         name,
         layout,
         panes,
-        focus: false,
+        focus: asked,
         idem,
         ratio,
     };
     let (tab_id, tab_name, opened) = open_tab(&mut line, spec)?;
     let pane_ids: Vec<u32> = opened.iter().map(|info| info.id).collect();
+    let focus = asked.then(|| focus_for(Config::load().0.agents_may_focus, true));
     if args.flag(&["--json"]) {
         let mut obj = serde_json::Map::new();
         obj.insert("tab".into(), json!(tab_id));
@@ -1999,12 +2078,18 @@ fn tab_new(rest: &[String]) -> Done {
             obj.insert("name".into(), Value::Null);
         }
         obj.insert("panes".into(), json!(pane_ids));
+        if let Some(Value::Object(said)) = focus.map(|focus| front_json(tab_id, focus)) {
+            obj.extend(said);
+        }
         println!("{}", serde_json::to_string(&Value::Object(obj)).unwrap_or_default());
     } else {
         let list = pane_ids.iter().map(u32::to_string).collect::<Vec<_>>().join(" ");
         match tab_name {
             Some(name) => println!("tab {tab_id} ({name}): panes {list}"),
             None => println!("tab {tab_id}: panes {list}"),
+        }
+        if let Some(focus) = focus {
+            println!("{}", front_words(tab_id, focus));
         }
     }
     Ok(0)
@@ -3066,5 +3151,44 @@ mod tests {
         assert_eq!(find_tab(&tabs, "tab 4").unwrap().tab, 4);
         assert_eq!(find_tab(&tabs, "agent-fl").unwrap().tab, 4);
         assert!(SKILL_MARKDOWN.contains("cursio tab new"));
+    }
+
+    #[test]
+    fn what_is_said_of_a_tab_that_was_asked_to_come_to_the_front_names_the_key_and_says_what_happened() {
+        assert_eq!(front_words(4, Focus::Go), "tab 4 is in front");
+        let asked = front_words(4, Focus::Ask);
+        assert!(asked.starts_with("tab 4: the person was asked ("), "{asked}");
+        assert!(asked.contains("agents_may_focus is off"), "the flat key, which is the one in config.toml: {asked}");
+        assert!(asked.contains("stays where it is") && asked.contains("note with a Go button"), "what happened: {asked}");
+        // The rule is the window's: off, which is the default, asks the person; on goes.
+        assert_eq!(focus_for(Config::default().agents_may_focus, true), Focus::Ask);
+        assert_eq!(focus_for(true, true), Focus::Go);
+        let went = front_json(4, Focus::Go);
+        assert_eq!((went["in_front"].as_bool(), went["asked"].as_bool()), (Some(true), Some(false)));
+        let ask = front_json(4, Focus::Ask);
+        assert_eq!((ask["in_front"].as_bool(), ask["asked"].as_bool()), (Some(false), Some(true)));
+        assert_eq!(ask["says"], Value::String(asked));
+        // What an agent reads of the commands names them and the key.
+        for text in [USAGE, SKILL_MARKDOWN] {
+            assert!(text.contains("cursio tab go") && text.contains("agents_may_focus") && text.contains("--focus"), "{text}");
+        }
+        // The command wants a tab, and says which when there is none, before it asks anything of a server.
+        assert!(tab_go(&[]).unwrap_err().starts_with("which tab?"));
+        assert!(tab(&[]).unwrap_err().contains("cursio tab go TAB"));
+    }
+
+    #[test]
+    fn a_server_that_hangs_up_on_tab_go_is_an_older_one_and_that_is_said_in_words() {
+        use std::io::{Error, ErrorKind};
+        // A server of a build before this one cannot read the word and ends the conversation with whoever sent it.
+        let hung_up = show_tab_failed(Error::from(ErrorKind::UnexpectedEof));
+        assert!(
+            hung_up.contains("older Cursio") && hung_up.contains("`tab go`") && hung_up.contains("Quit and End All Panes"),
+            "{hung_up}"
+        );
+        assert_eq!(show_tab_failed(Error::from(ErrorKind::BrokenPipe)), hung_up);
+        assert_eq!(show_tab_failed(Error::from(ErrorKind::ConnectionReset)), hung_up);
+        // Any other trouble is the server's own, as it is for every command.
+        assert_eq!(show_tab_failed(Error::other("boom")), "the session server: boom");
     }
 }
