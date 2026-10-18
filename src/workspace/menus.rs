@@ -157,7 +157,7 @@ impl Workspace {
     }
 
     /// Does what was picked in the menu of a pane, and closes the menu.
-    fn pane_menu_do(&mut self, what: PaneDo, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pane_menu_do(&mut self, what: PaneDo, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         self.pane_menu = None;
         self.focus_current(window, cx);
         let Some(view) = self.panes.get(&pane).map(|pane| pane.view.clone()) else {
@@ -168,7 +168,9 @@ impl Workspace {
                 view.update(cx, |view, cx| view.copy_selection(cx));
             }
             PaneDo::Paste => view.update(cx, |view, cx| view.paste_text(cx)),
-            PaneDo::Ask | PaneDo::AskWhich => self.ask_agent(window, cx),
+            PaneDo::Ask | PaneDo::AskWhich => {
+                self.ask_agent_in(pane, window, cx);
+            }
             PaneDo::SelectAll => view.update(cx, |view, cx| view.select_everything(cx)),
             PaneDo::Clear => view.read(cx).terminal.read(cx).clear_screen(),
             PaneDo::Zoom => self.toggle_zoom(pane, window, cx),

@@ -54,6 +54,8 @@ mod editor_door;
 mod git_asks;
 mod pill;
 mod notice;
+#[cfg(all(test, feature = "offscreen"))]
+mod door_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

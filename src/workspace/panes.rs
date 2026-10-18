@@ -510,7 +510,9 @@ impl Workspace {
                     TerminalViewEvent::Menu(at) => this.open_pane_menu(id, *at, window, cx),
                     TerminalViewEvent::Dropped(files) => this.upload_dropped(id, files, cx),
                     TerminalViewEvent::NotTyped => this.say(id, crate::view::NOT_TYPED.to_string(), true, cx),
-                    TerminalViewEvent::FixInChat(prompt) => this.fix_in_chat(id, prompt.clone(), window, cx),
+                    TerminalViewEvent::AskAgent(text) => {
+                        this.ask_agent_with(id, text.clone(), window, cx);
+                    }
                 }
             }),
         ];
@@ -817,7 +819,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Vec<gpui_kit::AnyElement> {
         let mut overlays: Vec<gpui_kit::AnyElement> = Vec::new();
-        // The views of the panes are drawn after this: a failed block says "Fix with agent" at rest only when there is an agent.
+        // The views of the panes are drawn after this: a failed block says "Ask Agent" at rest only when there is an agent.
         crate::view::set_agent_around(self.agent_around(cx));
         // A list that is not open is not where it was (see `render_pane_header_hud`): the names of its controls go with it.
         let popover = pane_hud_popover().filter(|_| !dead);
@@ -859,7 +861,7 @@ impl Workspace {
     }
 
     /// Whether there is an agent in this window that the error of a failed command could be taken to: a pane that is one's (it
-    /// said how it is, tells a conversation, or runs a program that is known as one). A failed block has its "Fix with agent" at
+    /// said how it is, tells a conversation, or runs a program that is known as one). A failed block has its "Ask Agent" at
     /// rest only then; without one it is in the block's list, the same, for when one is started.
     pub(super) fn agent_around(&self, cx: &gpui_kit::App) -> bool {
         self.panes.values().any(|pane| {
@@ -1042,8 +1044,8 @@ impl Workspace {
         .into_any_element())
     }
 
-    /// What can be done with what is selected (`pane-selection-actions`): three ghost buttons on a floating capsule, the one that
-    /// takes the selection to the agent in the accent.
+    /// What can be done with what is selected (`pane-selection-actions`): two ghost buttons on a floating capsule, Ask Agent (the one
+    /// that puts the selection on the agent's line, in the accent) and Copy.
     fn render_selection_action_pill(
         &self,
         id: PaneId,
@@ -1088,20 +1090,11 @@ impl Workspace {
                 .gap(px(2.0))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
-                    action_btn(("pane-sel-send", id), "Send to Agent", "pane-sel-send", true).on_mouse_down(
+                    action_btn(("pane-sel-send", id), "Ask Agent", "pane-sel-send", true).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
-                            this.send_terminal_selection(id, false, window, cx);
-                        }),
-                    ),
-                )
-                .child(
-                    action_btn(("pane-sel-fix", id), "Fix Error", "pane-sel-fix", false).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.send_terminal_selection(id, true, window, cx);
+                            this.ask_agent_in(id, window, cx);
                         }),
                     ),
                 )
@@ -1323,69 +1316,6 @@ impl Workspace {
             Err(err) => self.say_for(id, err, true, SETTLED, cx),
         }
         cx.notify();
-    }
-
-    /// Delivers the selected terminal text in `from_pane` to the nearest active
-    /// agent or chat pane in the current tab (or falls back to workspace-wide
-    /// agent / chat delivery).
-    pub(super) fn send_terminal_selection(
-        &mut self,
-        from_pane: PaneId,
-        fix_error: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(selected) = self
-            .panes
-            .get(&from_pane)
-            .and_then(|pane| pane.terminal.read(cx).selection_text())
-        else {
-            self.say_here(ask::NOTHING_SELECTED.to_string(), true, cx);
-            return false;
-        };
-        let Some(prompt) = build_selection_prompt(&selected, fix_error) else {
-            self.say_here(ask::NOTHING_SELECTED.to_string(), true, cx);
-            return false;
-        };
-
-        let tab_leaves = self
-            .tabs
-            .get(self.active)
-            .map(|tab| tab.root.leaves())
-            .unwrap_or_default();
-        let mut candidates: Vec<PaneId> = self.agents(cx).into_iter().map(|a| a.key.1).collect();
-        for (&pid, pane) in &self.panes {
-            if pane.chat.is_some() && !candidates.contains(&pid) {
-                candidates.push(pid);
-            }
-        }
-        if let Some(target) = nearest_agent_pane_in_tab(from_pane, &tab_leaves, &candidates)
-            && (!prompt.contains('\n') || self.keeps_pastes(target, cx))
-        {
-            self.reveal(target, window, cx);
-            let text = if prompt.ends_with('\n') {
-                prompt
-            } else {
-                format!("{prompt} ")
-            };
-            if let Some(chat) = self.panes.get(&target).filter(|p| p.shows_chat()).and_then(|p| p.chat.clone()) {
-                chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
-            } else if let Some(found) = self.panes.get(&target) {
-                found.terminal.update(cx, |terminal, _| terminal.paste(&text));
-            }
-            self.say_for(target, Send::Ask(String::new()).said().to_string(), false, SETTLED, cx);
-            return true;
-        }
-
-        if fix_error {
-            self.fix_in_chat(from_pane, prompt, window, cx);
-            true
-        } else if self.send_to_agent(Send::Ask(prompt.clone()), window, cx) {
-            true
-        } else {
-            self.fix_in_chat(from_pane, prompt, window, cx);
-            true
-        }
     }
 }
 
@@ -1719,21 +1649,6 @@ pub(crate) fn selection_pill_top(selection_lines: usize, body_height: f32) -> f3
     preferred.min((body_height - 36.0).max(4.0))
 }
 
-/// Formats a terminal selection into a snippet for `"Send to Agent"` or a
-/// fenced error-fix request for `"Fix Error"`.
-pub(crate) fn build_selection_prompt(selected: &str, fix_error: bool) -> Option<String> {
-    let formatted = ask::for_agent(selected)?;
-    if fix_error {
-        if formatted.starts_with("```") {
-            Some(format!("Fix this terminal error:\n{formatted}"))
-        } else {
-            Some(format!("Fix this terminal error:\n```\n{formatted}\n```\n"))
-        }
-    } else {
-        Some(formatted)
-    }
-}
-
 /// Finds the nearest active agent or chat pane in the same tab as `from_pane`.
 pub(crate) fn nearest_agent_pane_in_tab(
     from_pane: PaneId,
@@ -1945,16 +1860,7 @@ mod tests {
     }
 
     #[test]
-    fn panes_selection_prompt_and_nearest_agent_in_tab_select_closest_pane() {
-        let send_prompt = build_selection_prompt("error[E0308]: mismatched types", false).expect("send prompt");
-        assert!(send_prompt.contains("error[E0308]: mismatched types"));
-        assert!(!send_prompt.starts_with("Fix this terminal error:"));
-
-        let fix_prompt = build_selection_prompt("error[E0308]: mismatched types", true).expect("fix prompt");
-        assert!(fix_prompt.starts_with("Fix this terminal error:\n```"));
-        assert!(fix_prompt.contains("error[E0308]: mismatched types"));
-        assert_eq!(build_selection_prompt("   \n  ", false), None);
-
+    fn the_nearest_agent_in_a_tab_is_the_closest_pane_and_the_selection_pill_keeps_to_the_pane() {
         let leaves = vec![10, 20, 30, 40];
         let candidates = vec![10, 40];
         assert_eq!(nearest_agent_pane_in_tab(20, &leaves, &candidates), Some(10));

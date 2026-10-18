@@ -172,8 +172,9 @@ pub enum TerminalViewEvent {
     Dropped(Vec<PathBuf>),
     /// Files were dropped and the name of one holds a control character: none of the drop is typed, and the pane says so.
     NotTyped,
-    /// A failed command block's `Fix in Chat` chip (`block-fix-{id}`) was clicked; carries the packaged error prompt.
-    FixInChat(String),
+    /// Something is to be put on an agent's line: the failed command of a block whose "Ask Agent" chip (`block-fix-{id}`) was
+    /// pressed, or the words that the bar over the prompt sends to an agent. Carries the text (`ask::text_for` made it).
+    AskAgent(String),
 }
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}
@@ -406,7 +407,7 @@ impl TerminalView {
                     this.close_prompt_bar(window, cx);
                 }
                 crate::workspace::prompt_bar::PromptBarEvent::SendToAgent(prompt) => {
-                    cx.emit(TerminalViewEvent::FixInChat(prompt.clone()));
+                    cx.emit(TerminalViewEvent::AskAgent(prompt.clone()));
                 }
             },
         ));
@@ -1944,7 +1945,7 @@ impl TerminalView {
             .into_any_element()
     }
 
-    /// "Fix with agent", the one chip a block that failed keeps while nothing points at it: a quiet button, and the only
+    /// "Ask Agent", the one chip a block that failed keeps while nothing points at it: a quiet button, and the only
     /// thing on the block that has words.
     fn fix_chip(&self, block: BlockAt, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -2068,7 +2069,7 @@ impl TerminalView {
             window.focus(&self.focus, cx);
         }
         match action {
-            Action::AskAgent => self.fix_block_in_chat(block.line, cx),
+            Action::AskAgent => self.ask_about_block(block.line, cx),
             Action::Rerun => self.rerun_block(block.line, cx),
             Action::Lens => {
                 if let Some(lens) = block.lens {
@@ -2081,9 +2082,11 @@ impl TerminalView {
         }
     }
 
-    fn fix_block_in_chat(&mut self, line: Line, cx: &mut Context<Self>) {
+    /// The "Ask Agent" chip of a failed block: its command, how it ended and what it printed go on an agent's line. The clipboard is
+    /// not touched.
+    fn ask_about_block(&mut self, line: Line, cx: &mut Context<Self>) {
         let terminal = self.terminal.read(cx);
-        let packaged = {
+        let text = {
             let term = terminal.term.lock();
             let fallback_cwd = terminal.cwd.as_deref().and_then(|p| p.to_str());
             cmdblocks::Blocks::of(&term)
@@ -2091,9 +2094,8 @@ impl TerminalView {
                 .and_then(|block| block.diagnostic_for_agent(&term, fallback_cwd))
         }
         .or_else(|| terminal.package_block_error(line));
-        if let Some(packaged) = packaged {
-            cx.write_to_clipboard(ClipboardItem::new_string(packaged.clone()));
-            cx.emit(TerminalViewEvent::FixInChat(packaged));
+        if let Some(text) = text {
+            cx.emit(TerminalViewEvent::AskAgent(text));
         }
     }
 
