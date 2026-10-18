@@ -892,7 +892,7 @@ impl Workspace {
         tab.root.leaves().into_iter().find(has_selection) == Some(id)
     }
 
-    /// What a project runs, as a list (`pane-services-popover-{id}`): a floating card of rows of 28 points. A click on a row runs it
+    /// What a project runs, as a list (`pane-services-popover-{id}`): a floating card of rows of one menu pitch (32 points). A click on a row runs it
     /// in this pane (with the Command or Option key, in a tab of its own); the ghost button at the row's end, which is there while
     /// the row is pointed at, runs it in a tab of its own.
     fn render_services_popover(
@@ -985,7 +985,7 @@ impl Workspace {
         .into_any_element())
     }
 
-    /// What runs under the pane's shell, as a list (`pane-proc-popover-{id}`): a floating card of rows of 28 points, each with the
+    /// What runs under the pane's shell, as a list (`pane-proc-popover-{id}`): a floating card of rows of one menu pitch (32 points), each with the
     /// memory it holds and one ghost button that stops it.
     fn render_processes_popover(&self, id: PaneId, cx: &Context<Self>) -> Option<gpui_kit::AnyElement> {
         let procs = self.cached_pane_procs(id, false);
