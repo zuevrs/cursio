@@ -82,8 +82,19 @@ pub(super) fn caption_of(picture: &chat::AskPicture) -> Option<&str> {
     (!alt.is_empty() && !alt.eq_ignore_ascii_case("image")).then_some(alt)
 }
 
-/// The words that stand in the place of a picture that cannot be drawn: in the box that the picture would have had, so that the card
-/// does not change its height for it, and named for a script.
+/// Whether there is anything to draw a picture from: its file says how big the picture is, or the bytes that came with it are an image's.
+/// A file that says nothing of itself (no picture, cut short, a kind the readers do not know) is still tried, in case the window can
+/// draw it, but it is not given the room of a picture.
+fn is_drawable(picture: &chat::AskPicture) -> bool {
+    match source_of(picture) {
+        Source::File(path) => file_pixels(&path).is_some(),
+        Source::Data(uri) => data_parts(uri).is_some(),
+        Source::Nothing => false,
+    }
+}
+
+/// The words that stand in the place of a picture that cannot be drawn: in the box of its tile (a low one when none of the pictures of
+/// the strip can be drawn, and the height of the others in a row where some can), and named for a script.
 fn unavailable(name: String, dim: gpui_kit::Hsla) -> AnyElement {
     named(
         div().size_full().flex().items_center().justify_center().text_size(px(META)).text_color(dim).child("Picture unavailable"),
@@ -106,6 +117,9 @@ const CODE_LINE: f32 = 18.0;
 const CODE_ROOM: f32 = 16.0;
 /// The least a picture is given of its height: a thumbnail that one page can still be told from another by.
 const LEAST_HEIGHT: f32 = 72.0;
+/// How tall the boxes are when none of the pictures can be drawn: the words need a line, and a card should not be pushed down by an empty
+/// panel of the size a picture would have had.
+const UNAVAILABLE_HEIGHT: f32 = 48.0;
 
 /// How tall the pictures of a card are, in points: as tall as `most` allows, and less where the card has so little room (`room`, what
 /// `room_of` says of the window) that its rows would be pushed out of view by them. What the card keeps in view is `kept` (`kept_of`); the
@@ -187,7 +201,8 @@ pub(super) fn strip(spec: &Spec, look: &Look<'_>) -> Option<AnyElement> {
     };
     let (theme, id) = (look.theme, spec.id);
     let caption = spec.pictures.iter().take(count).any(|picture| caption_of(picture).is_some());
-    let height = height_in(most, look.room, kept_of(spec), caption);
+    let drawable = spec.pictures.iter().take(count).any(is_drawable);
+    let height = if drawable { height_in(most, look.room, kept_of(spec), caption) } else { UNAVAILABLE_HEIGHT };
     let tiles = spec.pictures.iter().take(count).enumerate().map(|(at, picture)| tile(id, at, picture, height, theme, &look.on));
     let well = div().w_full().flex().items_start().gap(px(design::SM)).p(px(design::SM)).rounded(px(R_CONTROL)).tone(&theme, Tone::Sunken).children(tiles);
     Some(named(well, move || format!("chat-ask-{id}-pictures")).into_any_element())
@@ -307,6 +322,10 @@ fn file_pixels(path: &Path) -> Option<(u32, u32)> {
     type Kept = (PathBuf, u64, Option<std::time::SystemTime>, Option<(u32, u32)>);
     static KEPT: std::sync::Mutex<Vec<Kept>> = std::sync::Mutex::new(Vec::new());
     let meta = std::fs::metadata(path).ok()?;
+    // A pipe or a device is not read: opening one may never return.
+    if !meta.is_file() {
+        return None;
+    }
     let (len, written) = (meta.len(), meta.modified().ok());
     if let Some((.., size)) = KEPT.lock().ok()?.iter().find(|(kept, kept_len, kept_written, _)| kept == path && *kept_len == len && *kept_written == written) {
         return *size;
@@ -526,6 +545,25 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert_eq!(opens(&picture(&uri, Some(bytes))), None, "the file is on another computer: nothing here to open");
         assert_eq!(opens(&picture(&uri, None)), None, "and a picture that is gone has nothing to open");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_picture_is_drawable_when_its_file_says_how_big_it_is_or_its_bytes_came_and_are_an_images() {
+        let dir = scratch("drawable");
+        let (_, uri) = picture_file(&dir, "real.png");
+        let text = dir.join("text.png");
+        std::fs::write(&text, b"these words are no picture").unwrap();
+        let text_uri = format!("file://{}", text.display());
+        let gone = "file:///no/such/place/gone.png";
+        let bytes = format!("data:image/png;base64,{}", crate::mcp::base64(&crate::region::placeholder()));
+        assert!(is_drawable(&picture(&uri, None)), "a file that says how big its picture is");
+        assert!(is_drawable(&picture(&uri, Some("data:text/plain;base64,AAAA"))), "the file is the source, whatever came with it");
+        assert!(!is_drawable(&picture(&text_uri, None)), "a file that is no picture says nothing of its size");
+        assert!(!is_drawable(&picture(&format!("file://{}", dir.display()), None)), "a folder is no picture");
+        assert!(!is_drawable(&picture(gone, None)), "a file that is gone, and no bytes");
+        assert!(is_drawable(&picture(gone, Some(&bytes))), "a file that is gone, whose bytes came");
+        assert!(!is_drawable(&picture(gone, Some("data:text/plain;base64,AAAA"))), "bytes that are not an image's");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
