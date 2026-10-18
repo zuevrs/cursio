@@ -3759,14 +3759,19 @@ impl Render for SettingsView {
         let narrow = shape.narrow;
         let sidebar = self.sidebar(shape, window, cx);
         if shape.compact {
-            // The row of pages scrolls: the one that is open is brought into view when it changes.
+            // The row of pages scrolls: the one that is open is brought into view when it changes, and asked for once more in the frame after
+            // the row first stands (a window that came down to this size with a late page open: the first request is spent for nothing).
             let at = Page::ALL.iter().position(|page| *page == self.page);
-            if self.stops.chips_at.get() != at {
+            let frames = self.stops.chips_frames.get();
+            self.stops.chips_frames.set(frames.saturating_add(1));
+            if self.stops.chips_at.get() != at || frames < 2 {
                 if let Some(ix) = at {
                     self.stops.chips.scroll_to_item(ix);
                 }
                 self.stops.chips_at.set(at);
             }
+        } else {
+            self.stops.chips_frames.set(0);
         }
         let body = named(
             div()
