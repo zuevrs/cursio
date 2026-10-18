@@ -953,7 +953,9 @@ impl Workspace {
                     .rounded(px(design::R_CONTROL))
                     .text_size(px(11.5))
                     .text_color(theme.text_faint)
-                    .child(div().truncate().child(SharedString::from(name)))
+                    .child(div().truncate().child(SharedString::from(name.clone())))
+                    // A name that is cut with an ellipsis is told whole when it is rested on.
+                    .tooltip(widgets::tip_of(name, switchable.then_some("Switch the project"), theme))
                     .when(switchable, |this| {
                         this.cursor_pointer()
                             .hover_tone(&theme, Tone::Ground)
