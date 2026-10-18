@@ -11,12 +11,27 @@ use crate::runs::{self, Run, Status};
 use crate::schedule_cmd::next_due;
 use crate::schedule_words::{history_of, history_words, last_words, next_words, unix_now, what_words, when_words};
 use crate::scheduler::span;
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use std::time::Duration;
 
 /// How often the history is read again while the page is open.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
 /// How many runs of a schedule its history shows.
 const MOST_HISTORY: usize = 6;
+/// How many characters of what an automation starts a row shows before they may be cut with an ellipsis: a longer one has its whole
+/// words in the tooltip of the line.
+const WHAT_SHOWN: usize = 44;
+/// How wide the list at the end of a row is.
+const MENU_WIDTH: f32 = 168.0;
+
+/// What the list at the end of a row offers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowDo {
+    Run,
+    Edit,
+    Delete,
+}
 
 /// What the search of the settings finds the strip and the templates by, besides their words over them.
 const GLANCE_WORDS: &str = "schedules automations active runs ok failed next up due count";
@@ -134,6 +149,22 @@ fn glance_of(schedules: &[ScheduleConfig], refused: usize, history: &[Run], now:
         Glance { id: "runs", label: "Runs", value: history.len().to_string(), under: ran },
         Glance { id: "next", label: "Next Up", value, under: vec![(under.to_string(), Tone::Quiet)] },
     ]
+}
+
+/// The line under the name of a row that says when the automation runs and when it runs next, in plain words: "Every day at 03:00
+/// · next tomorrow 03:00". It is one short line: what the automation starts has a line of its own (`what_words`), and how long
+/// it is to the next time is said by the strip over the list, so the line fits the width that the text of a row has. An event has no
+/// next time, so its own words are all of it; one that is off, due at once or never due says that after the dot.
+fn timing_line(schedule: &ScheduleConfig, history: &[Run], now: i64) -> String {
+    let when = when_words(&schedule.when);
+    if schedule.enabled && schedule.spec().is_ok_and(|spec| spec.is_event()) {
+        return when;
+    }
+    let next = next_words(schedule, history, now);
+    match next.split_once(" (in ") {
+        Some((at, _)) => format!("{when} \u{b7} next {at}"),
+        None => format!("{when} \u{b7} {}", next.to_lowercase()),
+    }
 }
 
 /// The strip as a line, for tests and scripts: "Active Automations 2 of 3 (1 off) | Runs 5 (2 ok, 1 failed) | Next Up in 30m (often)".
@@ -365,153 +396,249 @@ impl SettingsView {
 
     /// A row for each schedule the config has, and one for each that its reader refused.
     fn schedule_list(&self, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
         let now = unix_now();
-        let history = &self.schedules.history;
         let mut rows: Vec<Div> = Vec::new();
         for (ix, schedule) in self.config.schedules.list.iter().enumerate() {
-            let n = ix + 1;
-            let name = schedule.name.clone();
-            let standing = standing_of(schedule.enabled, history, &name);
-            let asking = self.schedules.asking.contains(&name);
-            let open = self.schedules.open.as_deref() == Some(name.as_str());
-            let said = self.schedules.said.get(&name).cloned();
-            let (run_name, history_name, switch_name) = (name.clone(), name.clone(), name.clone());
-            let (edit, delete) = self.schedule_row_buttons(ix, &name, cx);
-            let dot = match standing {
-                Standing::Off => widgets::dot(theme.text_faint, 8.0),
-                Standing::Fine => widgets::dot(theme.ok, 8.0),
-                Standing::Asks => widgets::dot(theme.waiting, 8.0),
-                Standing::Failed => widgets::dot(theme.danger, 8.0),
-                Standing::Going => widgets::dot(theme.working(), 8.0),
-            };
-            let line = |text: String, color: Hsla| {
-                div().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text))
-            };
-            let when = format!("{} \u{b7} {}", when_words(&schedule.when), what_words(schedule));
-            let next = format!("Next: {}", next_words(schedule, history, now));
-            let last = format!("Last: {}", last_words(history, &name, now));
-            let runs_shown = history_of(history, &name, MOST_HISTORY);
-            rows.push(
-                div()
-                    .flex_none()
-                    .px(px(controls::MD))
-                    .py(px(controls::MD))
-                    .flex()
-                    .flex_col()
-                    .gap(px(controls::SM))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.0))
-                            .min_h(px(32.0))
-                            // The dot is at the name, whatever the lines under it come to.
-                            .child(div().self_start().mt(px(6.0)).child(dot))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .text_size(px(13.5))
-                                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                            .text_color(theme.text)
-                                            .child(SharedString::from(name.clone())),
-                                    )
-                                    .child(line(when, theme.text_dim))
-                                    .child(line(next, theme.text_dim))
-                                    // How it last went is what a person looks for, and a reason is long: it wraps, it is not cut.
-                                    .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(last))),
-                            )
-                            .child(named(
-                                widgets::button(("schedule-run", ix), "Run now", Kind::Secondary, theme)
-                                    .disabled(asking)
-                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.run_schedule_now(&run_name, cx))),
-                                move || format!("schedule-run-{n}"),
-                            ))
-                            .child(named(
-                                widgets::button(
-                                    ("schedule-history", ix),
-                                    if open { "Hide history" } else { "Show history" },
-                                    Kind::Quiet,
-                                    theme,
-                                )
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_schedule_history(&history_name, cx))),
-                                move || format!("schedule-history-{n}"),
-                            ))
-                            .child(edit)
-                            .child(delete)
-                            .child(self.switch_for(
-                                ("schedule-on", ix),
-                                format!("schedule-switch-{n}"),
-                                schedule.enabled,
-                                move |on| Pick::ScheduleEnabled(switch_name.clone(), on),
-                                cx,
-                            )),
-                    )
-                    .when_some(said, |column, (text, wrong)| {
-                        column.child(
-                            div()
-                                .pl(px(18.0))
-                                .text_size(px(12.0))
-                                .line_height(px(17.0))
-                                .text_color(if wrong { theme.danger } else { theme.ok })
-                                .child(SharedString::from(text)),
-                        )
-                    })
-                    .when(open, |column| {
-                        column.child(
-                            div()
-                                .pl(px(18.0))
-                                .flex()
-                                .flex_col()
-                                .gap(px(1.0))
-                                .text_size(px(12.0))
-                                .line_height(px(17.0))
-                                .text_color(theme.text_dim)
-                                .when(runs_shown.is_empty(), |lines| lines.child("No runs yet"))
-                                .children(runs_shown.iter().map(|run| div().child(SharedString::from(history_words(run, now))))),
-                        )
-                    }),
-            );
+            rows.push(self.schedule_row(ix, schedule, now, cx));
         }
         // What the reader of the config refused: each one with what is wrong with it, so that it is not lost without a word.
         for (ix, problem) in self.config.schedules.problems.iter().enumerate() {
-            let n = ix + 1;
-            rows.push(
-                div()
-                    .flex_none()
-                    .px(px(14.0))
-                    .py(px(10.0))
-                    .flex()
-                    .items_start()
-                    .gap(px(10.0))
-                    .child(div().mt(px(5.0)).child(widgets::dot(theme.danger, 8.0)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .child(
-                                named(
-                                    div().id(("schedule-refused", ix)).text_size(px(13.0)).line_height(px(18.0)).text_color(theme.danger),
-                                    move || format!("schedule-refused-{n}"),
-                                )
-                                .child(SharedString::from(problem.clone())),
-                            )
-                            .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child("It is not run until the file is mended")),
-                    ),
-            );
+            rows.push(self.refused_row(ix, problem));
         }
         div().flex_none().flex().flex_col().gap(px(8.0)).child(self.caption("Your automations")).child(self.list_card(rows))
+    }
+
+    /// The row of one automation: a dot that says how it stands, its name with three lines under it (when it runs, what it starts, how
+    /// it last went) and, at the end, what can be done to it: its history, the list of the rest (`schedule_more`) and its switch.
+    /// Under the row come what a person asked of it (a run, a delete) and, while it is open, its history.
+    fn schedule_row(&self, ix: usize, schedule: &ScheduleConfig, now: i64, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let history = &self.schedules.history;
+        let n = ix + 1;
+        let name = schedule.name.clone();
+        let asking = self.schedules.asking.contains(&name);
+        let open = self.schedules.open.as_deref() == Some(name.as_str());
+        let said = self.schedules.said.get(&name).cloned();
+        let sure = self.schedules.form.sure.as_deref() == Some(name.as_str());
+        let (history_name, switch_name) = (name.clone(), name.clone());
+        let dot = match standing_of(schedule.enabled, history, &name) {
+            Standing::Off => widgets::dot(theme.text_faint, 8.0),
+            Standing::Fine => widgets::dot(theme.ok, 8.0),
+            Standing::Asks => widgets::dot(theme.waiting, 8.0),
+            Standing::Failed => widgets::dot(theme.danger, 8.0),
+            Standing::Going => widgets::dot(theme.working(), 8.0),
+        };
+        // The words under the name have the width that the controls leave them and wrap in it: none of them is cut.
+        let line = |text: String, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text));
+        let what = what_words(schedule);
+        let runs_shown = history_of(history, &name, MOST_HISTORY);
+        let words = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(px(13.5))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(theme.text)
+                    .child(SharedString::from(name.clone())),
+            )
+            .child(named(line(timing_line(schedule, history, now), theme.text_dim), move || format!("schedule-when-{n}")))
+            // What it starts has a line of its own and a dimmer ink; one that is longer than the row is cut, and the tooltip says it whole.
+            .child(
+                div()
+                    .id(("schedule-what", ix))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(px(12.0))
+                    .line_height(px(17.0))
+                    .text_color(theme.text_faint)
+                    .when(what.chars().count() > WHAT_SHOWN, |line| line.tooltip(widgets::tip_of(what.clone(), None, theme)))
+                    .child(SharedString::from(what)),
+            )
+            // How it last went is what a person looks for, and a reason is long: it wraps, it is not cut.
+            .child(line(format!("Last: {}", last_words(history, &name, now)), theme.text_dim));
+        div()
+            .flex_none()
+            .px(px(controls::MD))
+            .py(px(controls::MD))
+            .flex()
+            .flex_col()
+            .gap(px(controls::SM))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .min_h(px(32.0))
+                    // The dot is at the name, whatever the lines under it come to.
+                    .child(div().self_start().mt(px(6.0)).child(dot))
+                    .child(named(words, move || format!("schedule-text-{n}")))
+                    .child(named(
+                        widgets::button(("schedule-history", ix), if open { "Hide history" } else { "Show history" }, Kind::Quiet, theme)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_schedule_history(&history_name, cx))),
+                        move || format!("schedule-history-{n}"),
+                    ))
+                    .child(self.schedule_more(ix, &name, asking, cx))
+                    .child(self.switch_for(
+                        ("schedule-on", ix),
+                        format!("schedule-switch-{n}"),
+                        schedule.enabled,
+                        move |on| Pick::ScheduleEnabled(switch_name.clone(), on),
+                        cx,
+                    )),
+            )
+            .when_some(said, |column, (text, wrong)| {
+                column.child(
+                    div()
+                        .pl(px(18.0))
+                        .text_size(px(12.0))
+                        .line_height(px(17.0))
+                        .text_color(if wrong { theme.danger } else { theme.ok })
+                        .child(SharedString::from(text)),
+                )
+            })
+            .when(sure, |column| column.child(self.schedule_confirm(ix, &name, cx)))
+            .when(open, |column| {
+                column.child(
+                    div()
+                        .pl(px(18.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(1.0))
+                        .text_size(px(12.0))
+                        .line_height(px(17.0))
+                        .text_color(theme.text_dim)
+                        .when(runs_shown.is_empty(), |lines| lines.child("No runs yet"))
+                        .children(runs_shown.iter().map(|run| div().child(SharedString::from(history_words(run, now))))),
+                )
+            })
+    }
+
+    /// The dots at the end of a row: Run now, Edit and Delete in one list. A row that held each of them as a button had no room left
+    /// for the words that say when it runs. The items keep the probe names that the buttons had, and exist while the list is open.
+    fn schedule_more(&self, ix: usize, name: &str, asking: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let n = ix + 1;
+        let this = cx.entity().downgrade();
+        let menu = {
+            let name = name.to_string();
+            move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+                let mut menu = menu.min_w(px(MENU_WIDTH));
+                for (label, what) in [("Run now", RowDo::Run), ("Edit", RowDo::Edit), ("Delete", RowDo::Delete)] {
+                    // What throws something away sits apart from what does not.
+                    if what == RowDo::Delete {
+                        menu = menu.separator();
+                    }
+                    let enabled = !(what == RowDo::Run && asking);
+                    let probe = match what {
+                        RowDo::Run => format!("schedule-run-{n}"),
+                        RowDo::Edit => format!("schedule-edit-{name}"),
+                        RowDo::Delete => format!("schedule-delete-{name}"),
+                    };
+                    let (this, name) = (this.clone(), name.clone());
+                    menu = menu.item(
+                        PopupMenuItem::element(move |_, _| {
+                            let look = controls::MenuLook { destructive: what == RowDo::Delete, ..controls::MenuLook::default() };
+                            let probe = probe.clone();
+                            named(controls::menu_line(label, look, enabled, theme), move || probe)
+                        })
+                        .disabled(!enabled)
+                        .on_click(move |_, window, cx| {
+                            this.update(cx, |this, cx| match what {
+                                RowDo::Run => this.run_schedule_now(&name, cx),
+                                RowDo::Edit => this.schedule_edit(&name, window, cx),
+                                RowDo::Delete => this.schedule_delete(&name, cx),
+                            })
+                            .ok();
+                        }),
+                    );
+                }
+                menu
+            }
+        };
+        let look = ButtonCustomVariant::new(cx)
+            .color(gpui_kit::transparent_black())
+            .foreground(theme.text_dim)
+            .hover(design::hover(&theme, design::Tone::Raised))
+            .active(design::pressed(&theme, design::Tone::Raised));
+        let button = Button::new(("schedule-more-menu", ix))
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .size(px(controls::CONTROL))
+            .px(px(0.0))
+            .rounded(px(controls::RADIUS))
+            .tab_stop(false)
+            .child(glyph(assets::MORE, 16.0, theme.text_dim));
+        let list = widgets::list_button(("schedule-more-list", ix), button, gpui_kit::Anchor::TopRight, menu, widgets::tip_for_icon("More", None, theme));
+        named(list, move || format!("schedule-more-{n}")).into_any_element()
+    }
+
+    /// The question under a row whose Delete was chosen. A list closes when an item is chosen, so the second press that a delete has
+    /// always needed is on a line of its own, with the way back.
+    fn schedule_confirm(&self, ix: usize, name: &str, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let n = name.to_string();
+        let delete_name = name.to_string();
+        div()
+            .pl(px(18.0))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .line_height(px(18.0))
+                    .text_color(theme.text)
+                    .child(SharedString::from(format!("Delete {name}? It is taken out of the config file."))),
+            )
+            .child(named(
+                controls::destructive_button(("schedule-delete", ix), "Delete", true, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.schedule_delete(&delete_name, cx))),
+                move || format!("schedule-delete-sure-{n}"),
+            ))
+            .child(named(
+                widgets::button(("schedule-keep", ix), "Keep", Kind::Quiet, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.schedule_keep(cx))),
+                move || format!("schedule-keep-{}", ix + 1),
+            ))
+    }
+
+    /// The row of an automation that the reader of the config refused: what is wrong with it, and that it is not run.
+    fn refused_row(&self, ix: usize, problem: &str) -> Div {
+        let theme = self.theme;
+        let n = ix + 1;
+        div()
+            .flex_none()
+            .px(px(14.0))
+            .py(px(10.0))
+            .flex()
+            .items_start()
+            .gap(px(10.0))
+            .child(div().mt(px(5.0)).child(widgets::dot(theme.danger, 8.0)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        named(
+                            div().id(("schedule-refused", ix)).text_size(px(13.0)).line_height(px(18.0)).text_color(theme.danger),
+                            move || format!("schedule-refused-{n}"),
+                        )
+                        .child(SharedString::from(problem.to_string())),
+                    )
+                    .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child("It is not run until the file is mended")),
+            )
     }
 
     /// The schedules, for tests: one line each, what is said of the ones that were refused, what Run now answered, and the form.
@@ -604,6 +731,37 @@ mod tests {
 
     fn said(under: &[(String, Tone)]) -> Vec<(&str, Tone)> {
         under.iter().map(|(text, tone)| (text.as_str(), *tone)).collect()
+    }
+
+    /// A command that runs every day at 03:00 on UTC, a clock that is the same on every computer.
+    fn daily() -> ScheduleConfig {
+        entries("[[schedule]]\nname = \"oops\"\nwhen = \"daily 03:00\"\ntz = \"UTC\"\ncommand = \"cargo test\"\nproject = \"~/proj\"\n").remove(0)
+    }
+
+    #[test]
+    fn the_line_of_when_it_runs_is_the_time_and_the_next_one_and_never_what_it_starts() {
+        // NOW is 08:53 on UTC, so the next 03:00 is tomorrow's.
+        let line = timing_line(&daily(), &[], NOW);
+        assert_eq!(line, "Every day at 03:00 \u{b7} next tomorrow 03:00");
+        assert!(!line.contains("cargo test") && !line.contains("Runs "), "what it starts has a line of its own: {line}");
+        assert!(!line.contains("(in "), "how long it is to the next time is told by the strip, and is not what makes the line long: {line}");
+        let every = entries("[[schedule]]\nname = \"s\"\nwhen = \"every 2h\"\ncommand = \"git status -sb\"\n").remove(0);
+        let line = timing_line(&every, &[], NOW);
+        assert!(line.starts_with("Every 2 hours \u{b7} next ") && !line.contains("git status"), "{line}");
+    }
+
+    #[test]
+    fn the_line_of_when_it_runs_says_off_and_due_now_after_the_dot_and_an_event_by_its_own_words() {
+        let off = ScheduleConfig { enabled: false, ..daily() };
+        assert_eq!(timing_line(&off, &[], NOW), "Every day at 03:00 \u{b7} off");
+        // It ran on its own two days ago and nothing ran it since: it is overdue.
+        let missed = [on_time(1, "oops", NOW - 2 * 86_400)];
+        assert_eq!(timing_line(&daily(), &missed, NOW), "Every day at 03:00 \u{b7} due now");
+        // An event has no next time to add to the words that say when it comes.
+        let event = entries("[[schedule]]\nname = \"watch\"\nwhen = 'on file_changed \"src/**\"'\ncommand = \"true\"\n").remove(0);
+        assert_eq!(timing_line(&event, &[], NOW), "When files that match src/** change and are quiet for 30 seconds");
+        let off_event = ScheduleConfig { enabled: false, ..event };
+        assert!(timing_line(&off_event, &[], NOW).ends_with(" \u{b7} off"), "an event that is off says so");
     }
 
     #[test]

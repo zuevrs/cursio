@@ -406,7 +406,8 @@ fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_a
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
     let (picked, _listening) = listen(cx, &view);
     let shut = drawn(cx, handle);
-    assert!(shut.has("schedule-new") && shut.has("schedule-edit-nightly") && shut.has("schedule-delete-nightly"));
+    assert!(shut.has("schedule-new") && shut.has("schedule-more-1"), "a row has one list for what can be done to it");
+    assert!(!shut.has("schedule-edit-nightly") && !shut.has("schedule-delete-nightly"), "whose items are not there while it is closed");
     assert!(!shut.has("schedule-form"), "the form is not there until it is asked for");
     assert!(said(cx, &view).contains("schedule form: closed"));
 
@@ -427,7 +428,7 @@ fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_a
     }
     assert!(!open.has("schedule-form-command"), "a new schedule starts an agent, so no command is asked for");
     assert!(open.at("schedule-form").y >= open.at("schedule-new").bottom(), "the form is under the button");
-    assert!(open.at("schedule-form").bottom() <= open.at("schedule-edit-nightly").y, "and over the list");
+    assert!(open.at("schedule-form").bottom() <= open.at("schedule-more-1").y, "and over the list");
 
     // A time that is a time lists when it comes, on the clock of this computer.
     for (field, text) in [("name", "tidy"), ("when", "daily 09:00"), ("agent", "claude"), ("prompt", "Review it.")] {
@@ -484,6 +485,7 @@ fn edit_opens_the_form_with_what_the_schedule_says_and_delete_takes_two_presses(
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
     let (picked, _listening) = listen(cx, &view);
     drawn(cx, handle);
+    click(cx, handle, "schedule-more-1");
     click(cx, handle, "schedule-edit-nightly");
     let told = said(cx, &view);
     assert!(told.contains("schedule form: changing nightly"), "{told}");
@@ -514,13 +516,24 @@ fn edit_opens_the_form_with_what_the_schedule_says_and_delete_takes_two_presses(
         }]
     );
 
-    // The first press of Delete says it will; the second does it.
+    // The Delete of the row's list asks, and the row says what its own Delete will do; Keep puts the question away.
     drawn(cx, handle);
+    click(cx, handle, "schedule-more-1");
     click(cx, handle, "schedule-delete-nightly");
     assert_eq!(picked.borrow().len(), 1, "one press is not enough");
     assert!(said(cx, &view).contains("delete asked once: nightly"));
-    drawn(cx, handle);
+    let asked = drawn(cx, handle);
+    assert!(asked.has("schedule-delete-sure-nightly") && asked.has("schedule-keep-1"), "the row asks, and offers the way back");
+    click(cx, handle, "schedule-keep-1");
+    assert!(!said(cx, &view).contains("delete asked once"), "Keep takes the question back");
+    assert!(!drawn(cx, handle).has("schedule-delete-sure-nightly"));
+    assert_eq!(picked.borrow().len(), 1, "and nothing was deleted");
+
+    // Asked again, the second press does it.
+    click(cx, handle, "schedule-more-1");
     click(cx, handle, "schedule-delete-nightly");
+    drawn(cx, handle);
+    click(cx, handle, "schedule-delete-sure-nightly");
     assert_eq!(picked.borrow().last(), Some(&Pick::ForgetSchedule("nightly".into())));
     assert_eq!(picked.borrow().len(), 2);
 }
@@ -654,7 +667,7 @@ fn a_page_with_schedules_has_a_strip_of_three_figures_between_the_form_and_the_l
     assert!(same(cards[0].y, cards[1].y) && same(cards[1].y, cards[2].y) && same(cards[0].h, cards[2].h), "side by side, as high as one another");
     assert!(cards[0].right() <= cards[1].x && cards[1].right() <= cards[2].x, "from left to right");
     assert!(same(cards[0].w, cards[1].w) && same(cards[1].w, cards[2].w), "of one width");
-    assert!(cards[0].y >= page.at("schedule-new").bottom() && cards[0].bottom() <= page.at("schedule-edit-nightly").y, "between the button and the list");
+    assert!(cards[0].y >= page.at("schedule-new").bottom() && cards[0].bottom() <= page.at("schedule-more-1").y, "between the button and the list");
     assert!(!page.has("schedule-tpl-triage"), "the templates are for a page with none");
     assert!(page.has("schedule-switch-1") && page.has("schedule-switch-2") && page.has("schedule-refused-1") && page.has("schedules-open-config"));
     let told = said(cx, &view);
@@ -666,6 +679,32 @@ fn a_page_with_schedules_has_a_strip_of_three_figures_between_the_form_and_the_l
     let open = drawn(cx, handle);
     assert!(open.at("schedule-form").bottom() <= open.at("schedule-glance-active").y, "the form is over the strip");
     assert!(open.at("schedule-form-save").bottom() <= open.at("settings-body").bottom(), "Save is in the first screen");
+}
+
+/// A row used to hold Run now, Show history, Edit, Delete and the switch, which left its own words 130 points and cut the ones that say
+/// when it runs. Run now, Edit and Delete are one list now, and the words have the room.
+#[gpui_kit::test]
+fn a_row_keeps_run_now_edit_and_delete_in_one_list_and_gives_its_own_words_the_width(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_few_schedules());
+    let page = drawn(cx, handle);
+    for n in 1..=2 {
+        let at = |what: &str| page.at(&format!("schedule-{what}-{n}"));
+        let (text, when, history, more, switch) = (at("text"), at("when"), at("history"), at("more"), at("switch"));
+        assert!(text.right() <= history.x && history.right() <= more.x && more.right() <= switch.x, "row {n}: words, history, list, switch");
+        assert!(text.w >= 280.0, "row {n}: its words have {} points, and had 130 beside five controls", text.w);
+        assert!(when.h <= 18.0, "row {n}: when it runs is one line, not cut and not broken: {} high", when.h);
+    }
+    for inside in ["schedule-run-1", "schedule-edit-nightly", "schedule-delete-nightly"] {
+        assert!(!page.has(inside), "{inside} is in the list, which is shut");
+    }
+    click(cx, handle, "schedule-more-1");
+    let open = drawn(cx, handle);
+    for inside in ["schedule-run-1", "schedule-edit-nightly", "schedule-delete-nightly"] {
+        assert!(open.has(inside), "{inside} is in the list when it is open; what is: {:?}", open.0.keys().collect::<Vec<_>>());
+    }
+    assert!(open.at("schedule-run-1").y < open.at("schedule-edit-nightly").y && open.at("schedule-edit-nightly").y < open.at("schedule-delete-nightly").y);
+    let told = said(cx, &view);
+    assert!(told.contains("1: nightly | on | Every day at 03:00"), "{told}");
 }
 
 /// The words of the settings changed (Automation for Schedule, Thread for Chat): a person who types an old word finds the row that
