@@ -326,7 +326,7 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
         // What shows of the card while it is shut goes the other way as the card opens, and comes as it shuts: the two are one move.
         .when_some(failure, |this, words| {
             let line = failure_el(words, ix, theme, look.mono);
-            this.child(motion::reveal(div().pl(px(16.0 + S2)).min_w_0().child(line), ("tool-preview", ix), moving.map(motion::Moving::inverse), widgets::Tempo::OPEN))
+            this.child(motion::reveal(div().pl(px(16.0 + S2)).min_w_0().child(line), ("tool-failure", ix), moving.map(motion::Moving::inverse), widgets::Tempo::OPEN))
         })
         .when_some(parts.line, |this, line| this.child(div().pl(px(16.0 + S2)).min_w_0().child(line)));
     let header = named(header, move || format!("chat-tool-{ix}"));
