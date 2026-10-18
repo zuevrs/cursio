@@ -1,0 +1,359 @@
+use super::*;
+
+// ---- how the rows are set among each other --------------------------------------------------
+
+/// How an item is shown among the others.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(super) enum Shown {
+    /// As a row of its own.
+    #[default]
+    Plain,
+    /// As the line of the work of a turn (`Worked for 6m 34s`), which opens to show what is in it: this many rows, itself the first of
+    /// them. When it is open, the row is the line and, under it, what the item is.
+    Run(usize),
+    /// One of the rows of a run, which is at this place: shut, unless the line of the run was opened.
+    Inside(usize),
+    /// Not as a row at all: the question that asks to let it is the row of both (see `paired`).
+    Hidden,
+}
+
+/// What an item is, for how much room is left above it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    User,
+    /// What the agent says.
+    Voice,
+    /// What the agent does or thinks.
+    Work,
+    /// A plan or a question.
+    Card,
+    /// How a turn ended.
+    End,
+    Note,
+}
+
+/// How an item is set in the list: the room above it, whether the head of the agent goes above it, and, for the work of a turn, how it
+/// is folded.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Slot {
+    pub(super) gap: f32,
+    pub(super) head: bool,
+    pub(super) shown: Shown,
+    /// For the line of a run and the rows in it: whether it is shut unless the user opened it. It is when the turn is over and the
+    /// agent said something after the work; while the turn goes on, or when the work is all there is of it, it is open.
+    pub(super) shut: bool,
+    /// For the line of a run: how long the agent worked, in seconds, when that is a thing to say of the run (the turn is over and
+    /// this is the only run of work in it); the line says what the run did, in words, where it is not.
+    pub(super) worked: Option<u64>,
+    /// The turn the row is of: the row after the message that the user said which began it. The rows of a turn have the pointer in
+    /// common.
+    pub(super) turn: usize,
+    /// Whether the `"New"` line stands above this row (`unread::carrier`).
+    pub(super) fresh: bool,
+    /// For the end of a turn that failed and was tried again: how it is folded into the line that counts the tries (`chat::Fold`).
+    pub(super) fold: chat::Fold,
+}
+
+impl Slot {
+    /// A row by itself, as when nothing is known of the ones around it.
+    pub(super) const ALONE: Slot = Slot { gap: 0.0, head: false, shown: Shown::Plain, shut: false, worked: None, turn: 0, fresh: false, fold: chat::Fold::Plain };
+}
+
+pub(super) fn kind_of(item: &Item) -> Kind {
+    match item {
+        Item::User { .. } => Kind::User,
+        Item::Said(_) => Kind::Voice,
+        Item::Thought(_) | Item::Tool(_) => Kind::Work,
+        Item::Plan(_) | Item::Ask(_) => Kind::Card,
+        // What stands under the end of a turn belongs to it: the turn after it begins as it does after the end.
+        Item::Footer { .. } | Item::Checkpoint { .. } | Item::Undone { .. } => Kind::End,
+        Item::Note { .. } => Kind::Note,
+    }
+}
+
+/// Whether the tool at `at` is the one that the question after it asks to let, and has nothing to show of its own: the question is
+/// the row of both, since it has the change that is to be made, and the way to answer. A tool that printed something keeps its row.
+pub(super) fn paired(items: &[Item], at: usize) -> bool {
+    matches!((items.get(at), items.get(at + 1)), (Some(Item::Tool(tool)), Some(Item::Ask(ask)))
+        if ask.what == AskKind::Permission && ask.title == tool.title && tool.details.is_empty() && tool.whole.is_empty())
+}
+
+/// Whether the item at `at` is an ask that waits for the user: it has no row, since the card that asks it is docked over the field
+/// (see `ask_card`), and the row it will be is the one line that is left of it once it is answered.
+pub(super) fn waits(items: &[Item], at: usize) -> bool {
+    matches!(items.get(at), Some(Item::Ask(ask)) if ask.answer.is_none())
+}
+
+/// Whether the item at `at` is a message that waits for its turn: it has no row in the conversation, since the line over the field is where
+/// it is shown (`queued_strip`), once; its row comes when the agent takes it (`Event::Started`), at the end of what has been said.
+pub(super) fn parked(items: &[Item], at: usize) -> bool {
+    items.get(at).is_some_and(is_parked)
+}
+
+pub(super) fn is_parked(item: &Item) -> bool {
+    matches!(item, Item::User { queued: true, .. })
+}
+
+/// The last item that has a row: where the conversation ends for the eye, since the messages that wait at the end of the items have none.
+pub(super) fn last_drawn(slots: &[Slot]) -> Option<usize> {
+    slots.iter().rposition(|slot| !matches!(slot.shown, Shown::Hidden))
+}
+
+/// Whether the item at `at` is of the work of a turn, which is folded into one line: a thought, or a tool (whatever came of it) that no
+/// question stands for. What the agent says, plans or asks is not work: it is read, and stays where it is (but for what it said while
+/// it worked in a turn that is over, which the fold takes in: see `turn::folded_narration`).
+pub(super) fn works(items: &[Item], at: usize) -> bool {
+    match items.get(at) {
+        Some(Item::Thought(_)) => true,
+        Some(Item::Tool(_)) => !paired(items, at),
+        _ => false,
+    }
+}
+
+/// The room above a row: a turn is set apart from the one before, the first row of an agent's turn is near the words it answers,
+/// what the agent did is a tight list, and the rest is a step of its own. `starts`: it is the first row of the agent's turn.
+pub(super) fn gap_above(before: Option<Kind>, kind: Kind, starts: bool) -> f32 {
+    match (before, kind) {
+        (None, _) => 0.0,
+        (_, Kind::User) => S5,
+        (Some(Kind::End), _) if starts => S5,
+        _ if starts => S4,
+        (_, Kind::End) | (Some(Kind::Note), _) | (_, Kind::Note) => S2,
+        (Some(Kind::Work), Kind::Work) => S1,
+        _ => S3,
+    }
+}
+
+/// How each item is set: the work of a turn is a run, one line (a thought, tools: whatever the agent did between what it said), the
+/// head of the agent where one is wanted (`heads`: the rows from which the agent's first turn has one, because the agent was
+/// another before, or the conversation was there before), and the room above each row. A row that has no place of its own (a tool in a
+/// shut run, one that a question stands for, a message that waits for its turn) takes none, and does not change what the ones around it
+/// are set by.
+#[cfg(test)]
+pub(super) fn slots(items: &[Item], heads: &[usize]) -> Vec<Slot> {
+    let tree = chat_tools::Tree::of(items);
+    slots_with_tree(items, heads, &tree)
+}
+
+pub(super) fn slots_with_tree(items: &[Item], heads: &[usize], tree: &chat_tools::Tree) -> Vec<Slot> {
+    slots_from(items, heads, tree, 0, &[], None)
+}
+
+/// Recomputes `slots` from `from` onward when earlier turns are unchanged.
+/// `from` must be the start of a turn (a non-queued `Item::User` or `0`), and the first of the tries of its question (`chat::first_try`):
+/// the ends of the tries before it are folded by what comes after them, so they are set again with it.
+pub(super) fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: usize, prev: &[Slot], read_mark: Option<usize>) -> Vec<Slot> {
+    let count = items.len();
+    if from > 0
+        && from <= prev.len()
+        && from <= count
+        && matches!(items.get(from), Some(Item::User { queued: false, .. }))
+        && heads.iter().all(|&h| h <= from)
+        && chat::first_try(items, from) == from
+    {
+        let tail_len = count - from;
+        let mut shown = vec![Shown::Plain; tail_len];
+        let mut shut = vec![false; tail_len];
+        let mut worked = vec![None; tail_len];
+        let mut turns = vec![0usize; tail_len];
+        let mut began = prev[from - 1].turn;
+        if matches!(items.get(from - 1), Some(Item::User { queued: false, .. })) {
+            began = from;
+        }
+        for (offset, item) in items[from..].iter().enumerate() {
+            let at = from + offset;
+            turns[offset] = began;
+            if matches!(item, Item::User { queued: false, .. }) {
+                began = at + 1;
+            }
+        }
+        let nested: Vec<bool> = (from..count).map(|at| tree.parent(at).is_some()).collect();
+        let narration = turn::folded_narration(&items[from..]);
+        let folds = chat::folds(&items[from..]);
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        let mut offset = 0;
+        while offset < tail_len {
+            let at = from + offset;
+            if paired(items, at) || nested[offset] || waits(items, at) || parked(items, at) || folds[offset] == chat::Fold::Again {
+                shown[offset] = Shown::Hidden;
+            }
+            let mut end = offset;
+            while end < tail_len && ((works(items, from + end) && (end > offset || !nested[end])) || narration.get(end).copied().unwrap_or(false)) {
+                end += 1;
+            }
+            if end > offset {
+                runs.push((offset, end));
+            }
+            offset = end.max(offset + 1);
+        }
+        let mut after: Vec<(bool, Option<u64>)> = vec![(false, None); tail_len + 1];
+        for (offset, item) in items[from..].iter().enumerate().rev() {
+            after[offset] = match item {
+                Item::Said(_) => (true, after[offset + 1].1),
+                Item::Footer { secs, .. } => {
+                    #[cfg(feature = "offscreen")]
+                    let secs = if widgets::deterministic_clock() { (*secs).max(1) } else { *secs };
+                    #[cfg(not(feature = "offscreen"))]
+                    let secs = *secs;
+                    (false, Some(secs))
+                }
+                Item::User { queued: false, .. } => (false, None),
+                _ => after[offset + 1],
+            };
+        }
+        let mut in_turn: HashMap<usize, usize> = HashMap::new();
+        for &(first, _) in &runs {
+            *in_turn.entry(turns[first]).or_default() += 1;
+        }
+        for &(first, end) in &runs {
+            let (said, over) = after[end];
+            let alone = in_turn[&turns[first]] == 1;
+            shown[first] = Shown::Run(end - first);
+            shown[first + 1..end].fill(Shown::Inside(from + first));
+            for (inside, hidden) in shown[first + 1..end].iter_mut().zip(&nested[first + 1..end]) {
+                if *hidden {
+                    *inside = Shown::Hidden;
+                }
+            }
+            shut[first..end].fill(over.is_some() && said);
+            worked[first] = over.filter(|_| alone);
+        }
+        let mut out = Vec::with_capacity(count);
+        out.extend_from_slice(&prev[..from]);
+        let before_in_prefix = items[..from]
+            .iter()
+            .zip(&prev[..from])
+            .rev()
+            .find_map(|(item, slot)| (!matches!(slot.shown, Shown::Hidden | Shown::Inside(_))).then(|| kind_of(item)));
+        let heads_used = prev[..from].iter().filter(|slot| slot.head).count();
+        let mut before = before_in_prefix;
+        let mut wanted = heads.iter().copied().skip(heads_used).peekable();
+        for (offset, (item, shown)) in items[from..].iter().zip(shown).enumerate() {
+            let at = from + offset;
+            out.push(match shown {
+                Shown::Hidden => Slot { shown, turn: turns[offset], ..Slot::ALONE },
+                Shown::Inside(_) => Slot { gap: S1, shown, shut: shut[offset], turn: turns[offset], ..Slot::ALONE },
+                _ => {
+                    let kind = kind_of(item);
+                    let starts = matches!(kind, Kind::Voice | Kind::Work | Kind::Card) && matches!(before, None | Some(Kind::User | Kind::End));
+                    let mut head = false;
+                    while starts && wanted.next_if(|from_h| *from_h <= at).is_some() {
+                        head = true;
+                    }
+                    let gap = gap_above(before, kind, starts);
+                    before = Some(kind);
+                    Slot { gap, head, shown, shut: shut[offset], worked: worked[offset], turn: turns[offset], fresh: false, fold: folds[offset] }
+                }
+            });
+        }
+        for slot in &mut out[..from] {
+            slot.fresh = false;
+        }
+        if let Some(first) = read_mark.and_then(|mark| unread::first_unread(items, mark)) {
+            let at = unread::carrier(items, &out, first);
+            if let Some(slot) = out.get_mut(at) {
+                slot.fresh = true;
+            }
+        }
+        return out;
+    }
+    let mut shown = vec![Shown::Plain; count];
+    let mut shut = vec![false; count];
+    let mut worked = vec![None; count];
+    // The turn of each row: where what the user said last ends.
+    let mut turns = vec![0usize; count];
+    let mut began = 0;
+    for (at, item) in items.iter().enumerate() {
+        turns[at] = began;
+        if matches!(item, Item::User { queued: false, .. }) {
+            began = at + 1;
+        }
+    }
+    // The calls of child agents are inside the call that began the child: they are no rows of the list, and do not begin a run of work
+    // (the call is the work; the run goes on over them).
+    let nested: Vec<bool> = (0..count).map(|at| tree.parent(at).is_some()).collect();
+    // A question that says again the one before it (`Try again`) has no row: its answer goes under the question that was asked first, and the
+    // ends of the tries that failed are one line.
+    let folds = chat::folds(items);
+    // The runs of work: a thought or a tool, and the next, with nothing else between but what the agent said while it worked, in a turn
+    // that is over (the fold takes that in: only the answer stays out of it).
+    let narration = turn::folded_narration(items);
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut at = 0;
+    while at < count {
+        if paired(items, at) || nested[at] || waits(items, at) || parked(items, at) || folds[at] == chat::Fold::Again {
+            shown[at] = Shown::Hidden;
+        }
+        let mut end = at;
+        while (works(items, end) && (end > at || !nested[end])) || narration.get(end).copied().unwrap_or(false) {
+            end += 1;
+        }
+        if end > at {
+            runs.push((at, end));
+        }
+        at = end.max(at + 1);
+    }
+    // What follows a place in the same turn, for each place, found from the end back in one pass (a look ahead from each run would
+    // read the rest of a long turn once for every run in it): whether the agent said something, which is what a turn is for, and
+    // whether the turn is over (its footer, which says how long it took).
+    let mut after: Vec<(bool, Option<u64>)> = vec![(false, None); count + 1];
+    for (at, item) in items.iter().enumerate().rev() {
+        after[at] = match item {
+            Item::Said(_) => (true, after[at + 1].1),
+            Item::Footer { secs, .. } => {
+                #[cfg(feature = "offscreen")]
+                let secs = if widgets::deterministic_clock() { (*secs).max(1) } else { *secs };
+                #[cfg(not(feature = "offscreen"))]
+                let secs = *secs;
+                (false, Some(secs))
+            }
+            Item::User { queued: false, .. } => (false, None),
+            _ => after[at + 1],
+        };
+    }
+    let mut in_turn: HashMap<usize, usize> = HashMap::new();
+    for &(first, _) in &runs {
+        *in_turn.entry(turns[first]).or_default() += 1;
+    }
+    for &(first, end) in &runs {
+        let (said, over) = after[end];
+        let alone = in_turn[&turns[first]] == 1;
+        shown[first] = Shown::Run(end - first);
+        shown[first + 1..end].fill(Shown::Inside(first));
+        for (inside, hidden) in shown[first + 1..end].iter_mut().zip(&nested[first + 1..end]) {
+            if *hidden {
+                *inside = Shown::Hidden;
+            }
+        }
+        shut[first..end].fill(over.is_some() && said);
+        worked[first] = over.filter(|_| alone);
+    }
+    let mut before: Option<Kind> = None;
+    let mut wanted = heads.iter().copied().peekable();
+    let mut slots = Vec::with_capacity(count);
+    for (at, (item, shown)) in items.iter().zip(shown).enumerate() {
+        slots.push(match shown {
+            Shown::Hidden => Slot { shown, turn: turns[at], ..Slot::ALONE },
+            Shown::Inside(_) => Slot { gap: S1, shown, shut: shut[at], turn: turns[at], ..Slot::ALONE },
+            _ => {
+                let kind = kind_of(item);
+                let starts = matches!(kind, Kind::Voice | Kind::Work | Kind::Card) && matches!(before, None | Some(Kind::User | Kind::End));
+                // A head that is wanted from a row is the first turn of the agent from there that begins.
+                let mut head = false;
+                while starts && wanted.next_if(|from| *from <= at).is_some() {
+                    head = true;
+                }
+                let gap = gap_above(before, kind, starts);
+                before = Some(kind);
+                Slot { gap, head, shown, shut: shut[at], worked: worked[at], turn: turns[at], fresh: false, fold: folds[at] }
+            }
+        });
+    }
+    if let Some(first) = read_mark.and_then(|mark| unread::first_unread(items, mark)) {
+        let at = unread::carrier(items, &slots, first);
+        if let Some(slot) = slots.get_mut(at) {
+            slot.fresh = true;
+        }
+    }
+    slots
+}
