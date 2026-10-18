@@ -162,7 +162,7 @@ pub(crate) fn decide(
             let extra = saved
                 .command
                 .as_deref()
-                .map(|cmd| cmd.split_whitespace().collect::<Vec<_>>())
+                .map(split_command_words)
                 .unwrap_or_default();
             if let Some(command) = product.chat_with_args(Some(session), &extra) {
                 return WhatToDo::Chat {
@@ -183,7 +183,7 @@ pub(crate) fn decide(
         let extra = saved
             .command
             .as_deref()
-            .map(|cmd| cmd.split_whitespace().collect::<Vec<_>>())
+            .map(split_command_words)
             .unwrap_or_default();
         if let Some(command) = product.resume_with_args(session, &extra) {
             return WhatToDo::Screen {
@@ -293,17 +293,32 @@ fn custom_acp_after_dash_dash(command: &str) -> Option<(&str, &str)> {
 }
 
 fn first_command_binary(command: &str) -> Option<&str> {
-    let command = command.trim_start();
-    let word = if let Some(rest) = command.strip_prefix('"') {
-        rest.split_once('"').map_or(rest, |(quoted, _)| quoted)
-    } else if let Some(rest) = command.strip_prefix('\'') {
-        rest.split_once('\'').map_or(rest, |(quoted, _)| quoted)
-    } else {
-        command.split_whitespace().next()?
-    };
+    let word = split_command_words(command).into_iter().next()?;
     let word = word.trim_matches(['"', '\'']);
     let base = word.rsplit('/').next().unwrap_or(word);
     (!base.is_empty()).then_some(base)
+}
+
+fn split_command_words(command: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = command.trim_start();
+    while !rest.is_empty() {
+        let first = rest.as_bytes()[0];
+        if first == b'"' || first == b'\'' {
+            let quote = first as char;
+            let after_open = &rest[1..];
+            if let Some(end) = after_open.find(quote) {
+                let token_len = 1 + end + 1;
+                out.push(&rest[..token_len]);
+                rest = rest[token_len..].trim_start();
+                continue;
+            }
+        }
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        out.push(&rest[..end]);
+        rest = rest[end..].trim_start();
+    }
+    out
 }
 
 /// Maximum number of concurrent agent resumes allowed for a machine with `cores` CPU cores.

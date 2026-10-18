@@ -759,12 +759,15 @@ mod tests {
             ws.session.unregister(p0);
             ws.panes[&p0].terminal.update(cx, |terminal, cx| {
                 terminal.hears(
-                    &[chat::Event::Hello {
-                        who: "Claude Code".to_string(),
-                        session: Some("sess-race".to_string()),
-                        cwd: "/tmp".to_string(),
-                        ready: true,
-                    }],
+                    &[
+                        chat::Event::Reset,
+                        chat::Event::Hello {
+                            who: "Claude Code".to_string(),
+                            session: Some("sess-race".to_string()),
+                            cwd: "/tmp".to_string(),
+                            ready: true,
+                        },
+                    ],
                     cx,
                 );
             });

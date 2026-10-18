@@ -314,7 +314,8 @@ impl Product {
                 idx += 1;
             }
         } else if let Some(&first) = slice.first() {
-            let base = first.rsplit('/').next().unwrap_or(first);
+            let trimmed = first.trim_matches(['"', '\'']);
+            let base = trimmed.rsplit('/').next().unwrap_or(trimmed);
             if matches!(
                 base,
                 "claude"
