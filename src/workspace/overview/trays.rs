@@ -708,6 +708,7 @@ impl Workspace {
             .overflow_hidden()
             .rounded(px(CARD_CORNER))
             .tone(&theme, Tone::Raised)
+            .edge(&theme, Tone::Raised)
             .hover_tone(&theme, Tone::Raised)
             .when(picked && overview.inbox.keyed.get(), |card| card.selected_tone(&theme, Tone::Raised))
             .child(title)
@@ -797,6 +798,7 @@ impl Workspace {
                     .pb(px(TRAY_PAD))
                     .rounded_b(px(TRAY_CORNER))
                     .tone(&self.theme, Tone::Sunken)
+                    .edge(&self.theme, Tone::Sunken)
                     // A tray with no card is blank: its head says how many it has (0), and the line over the trays says that nothing waits.
                     .children(cards);
                 probe::named(tray, move || column.probe_name().to_string()).into_any_element()

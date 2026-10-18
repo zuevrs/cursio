@@ -816,14 +816,16 @@ pub enum FieldState {
     Refused,
 }
 
-/// The well a text is typed in: sunken, a control tall, with the corners of one and no stroke of its own. The text field of the
-/// library goes in it bare (`field.rs`).
+/// The well a text is typed in: sunken, a control tall, with the corners of one and the edge of the design round it (`design::edge`: one
+/// solid point of the text mixed into the well's own fill, so that a field is found on a pane and on a card). The text field of the library
+/// goes in it bare (`field.rs`). The edge takes no room. The ring takes the edge's place while the keyboard is in the field; a refused well
+/// has its own fill and the edge of that.
 pub fn field_well(theme: &Theme, state: FieldState) -> Div {
     let well = div().h(px(CONTROL)).px(px(MD)).flex().items_center().gap(px(SM)).rounded(px(RADIUS_CARD)).text_size(px(12.5));
     match state {
-        FieldState::Rest => well.tone(theme, Tone::Sunken),
+        FieldState::Rest => well.tone(theme, Tone::Sunken).edge(theme, Tone::Sunken),
         FieldState::Focused => well.tone(theme, Tone::Sunken).shadow(focus_ring(theme)),
-        FieldState::Refused => well.bg(design::refused(theme)),
+        FieldState::Refused => well.bg(design::refused(theme)).edged(design::edge_on(theme, design::refused(theme))),
     }
 }
 
