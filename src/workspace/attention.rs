@@ -389,6 +389,10 @@ impl Workspace {
             zoomed: None,
         });
         self.touch(cx);
+        // Whoever started it did not ask for the window: the person is told, with a way to it.
+        let ix = self.tabs.len() - 1;
+        let who = self.tab_started_by(ix, cx);
+        self.announce(ix, who, cx);
         cx.notify();
     }
 
@@ -431,6 +435,9 @@ impl Workspace {
             zoomed: None,
         });
         self.touch(cx);
+        let ix = self.tabs.len() - 1;
+        let who = self.tab_started_by(ix, cx);
+        self.announce(ix, who, cx);
         cx.notify();
     }
 

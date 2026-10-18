@@ -52,6 +52,7 @@ pub(crate) mod plugin_panels;
 mod carry_on;
 mod editor_door;
 mod git_asks;
+mod pill;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -878,6 +879,8 @@ pub struct Workspace {
     plugin_state: plugins::State,
     /// Saved agents from the previous session waiting for staggered launch or on-demand resume (`Command::ResumeLastSessionAgents`).
     pending_carry_on: HashMap<PaneId, crate::config::SavedAgent>,
+    /// The note that says a program opened a tab, with its Go button (`pill.rs`).
+    tab_pill: pill::Pills,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
@@ -1391,6 +1394,10 @@ impl Render for Workspace {
         // The form of a task is under the palette, which is the one that is always on top.
         if let Some(task) = self.render_task(window, cx) {
             root = root.child(task);
+        }
+        // The note that says a program opened a tab stands over the panes, above the messages of plugins.
+        if let Some(pill) = self.render_tab_pill(area, cx) {
+            root = root.child(pill);
         }
         // The messages that plugins show stand over everything but the palette.
         if let Some(toasts) = self.render_plugin_toasts(cx) {
