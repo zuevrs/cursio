@@ -72,6 +72,7 @@ mod model_search;
 mod motion;
 mod notes;
 mod omp_settings;
+mod pictures;
 mod rest;
 mod rich;
 mod selection;
@@ -8642,6 +8643,8 @@ fn prose_view_shared(id: (&'static str, usize), words: SharedString, theme: Them
     let build = move |id: gpui_kit::ElementId, words: SharedString| {
         TextView::markdown(id, words)
             .style(prose_style(theme))
+            .markdown_block_parser(pictures::parse_block)
+            .markdown_block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme))
             .on_link_click(|url, _, _, cx| {
                 if crate::links::allowed(url) || crate::links::local_file(url).is_some() {
                     crate::links::open(url, cx);
@@ -9393,6 +9396,8 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
             let build_view = move |id: gpui_kit::ElementId, words: String| {
                 TextView::markdown(id, words)
                     .style(prose_style(theme))
+                    .markdown_block_parser(pictures::parse_block)
+                    .markdown_block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme))
                     .text_color(dim)
                     .on_link_click(|url, _, _, cx| {
                         if crate::links::allowed(url) || crate::links::local_file(url).is_some() {

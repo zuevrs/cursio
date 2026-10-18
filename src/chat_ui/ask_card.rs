@@ -43,6 +43,13 @@ pub(super) const FIELD_LINES: usize = 5;
 pub(super) const FIELD_PAD: f32 = 4.0;
 /// How many rows a card shows before its list scrolls.
 const ROWS_SHOWN: usize = 7;
+/// What a window keeps for what is not the card when the card has pictures: the bars and the tabs over the thread, a few lines of the
+/// thread, and the field under the card (`room_of`).
+const ROOM_KEPT: f32 = 250.0;
+/// The least and the most a card with pictures is given of a window, in points: enough for its words, a row or two and its buttons, and
+/// not more than a screen of rows would be.
+const ROOM_LEAST: f32 = 240.0;
+const ROOM_MOST: f32 = 560.0;
 
 /// What the card is filled with: the fill of the field under it, so that the two are of one family, a lit surface on the pane. (Raised is
 /// the pane itself in a dark scheme: a card of it would not stand off.)
@@ -127,6 +134,8 @@ pub(crate) struct Spec {
     pub notes: Vec<String>,
     /// A command or a change, in a sunken block.
     pub code: Vec<Detail>,
+    /// Pictures that go with the question or with the call that asks to be allowed: a well between the words and the block or the rows.
+    pub pictures: Vec<chat::AskPicture>,
     pub rows: Vec<Choice>,
     pub multi: bool,
     /// The answer may be written: the words that say so, for the field's placeholder and the last row.
@@ -182,6 +191,8 @@ pub(crate) enum Act {
     /// The long question, or the long block, is shown whole (`true`) or cut again.
     WholeQuestion(bool),
     WholeCode(bool),
+    /// The picture at this place of the card was pressed: it is shown the way a file is. Nothing is answered.
+    OpenPicture(usize),
 }
 
 /// What a card sends once it is answered.
@@ -513,6 +524,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         title: None,
         notes: Vec::new(),
         code: Vec::new(),
+        pictures: shape.pictures.clone(),
         rows: Vec::new(),
         multi: shape.multi,
         other: shape.free.clone(),
@@ -609,6 +621,8 @@ pub(crate) struct Look<'a> {
     pub focused: bool,
     /// Tells what the card does to whoever holds it.
     pub on: On,
+    /// How tall the card may be, in points (`room_of`), before what is in the middle of a card with pictures scrolls.
+    pub room: f32,
 }
 
 /// A button of the foot: what it says, how much it matters, what it is called for a script. `Quiet` is a tone with no line, `Ghost` a word.
@@ -966,7 +980,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         let shown = if cut_code { CODE_LINES + usize::from(matches!(spec.code.first(), Some(Detail::File(_)))) } else { usize::MAX };
         let on = on.clone();
         let whole = draft.whole_code;
-        div()
+        let block = div()
             .w_full()
             .flex()
             .flex_col()
@@ -985,8 +999,11 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                         .on_click(move |_: &ClickEvent, window, cx| on(Act::WholeCode(!whole), window, cx)),
                     move || format!("chat-ask-{id}-all"),
                 ))
-            })
+            });
+        named(block, move || format!("chat-ask-{id}-code"))
     });
+    // The pictures that go with it, in a well of their own between the words and the block or the rows.
+    let pictures = pictures::strip(spec, &look);
     // The rows, and the last of them for words of the user's own.
     let mut rows: Vec<AnyElement> = spec.rows.iter().enumerate().map(|(at, choice)| choice_row(spec, draft, at, choice, &look)).collect();
     if spec.other.is_some() {
@@ -1081,11 +1098,34 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         .bg(ground(theme))
         .border_1()
         .border_color(edge(theme))
-        .child(head)
-        .children(code)
-        .children(list)
-        .child(foot);
-    named(card, move || format!("chat-ask-{id}")).into_any_element()
+        .child(head);
+    // A card with pictures is the one that can be taller than the window has room for: what is between its words and its buttons scrolls,
+    // and the buttons stay in view. The other cards are as they were, a column that is as tall as it is.
+    let card = if pictures.is_some() {
+        card.max_h(px(look.room)).child(
+            div()
+                .id(("ask-body", id as usize))
+                .w_full()
+                .min_h(px(0.0))
+                .flex()
+                .flex_col()
+                .gap(px(design::MD))
+                .overflow_y_scroll()
+                .children(pictures)
+                .children(code)
+                .children(list),
+        )
+    } else {
+        card.children(code).children(list)
+    };
+    named(card.child(foot), move || format!("chat-ask-{id}")).into_any_element()
+}
+
+/// How tall a card may be in a window of this height (both in points) before the middle of a card with pictures scrolls: what is left of
+/// the window when the thread above the card keeps a few lines of its own and the field under it keeps its place. A short window gives
+/// a card no less than it needs for its words and its buttons, and a tall one no more than a screen of rows.
+pub(crate) fn room_of(window_height: f32) -> f32 {
+    (window_height - ROOM_KEPT).clamp(ROOM_LEAST, ROOM_MOST)
 }
 
 /// The line that is left of an ask that was answered: the question in the quiet words, the answer in the plain ones. A script finds it by
@@ -1123,6 +1163,7 @@ mod tests {
             title: None,
             notes: Vec::new(),
             code: Vec::new(),
+            pictures: Vec::new(),
             rows: rows.iter().enumerate().map(|(at, label)| Choice { label: label.to_string(), note: None, best: false, offer: at }).collect(),
             multi,
             other: other.then(|| "Other (type your own)".to_string()),
@@ -1383,6 +1424,51 @@ mod tests {
         // A set of one is not steps.
         let alone = Ask { shape: chat::Shape { step: Some((0, 1)), ..question.shape.clone() }, ..question };
         assert_eq!(spec_of(&alone, "", None, None).step, None);
+    }
+
+    #[test]
+    fn a_card_carries_the_pictures_of_its_ask_whether_it_is_a_question_or_a_permission_and_has_none_when_the_ask_has_none() {
+        let picture = |name: &str| chat::AskPicture { alt: name.into(), uri: format!("file:///tmp/{name}.png"), data_uri: Some(format!("data:image/png;base64,{name}")) };
+        let question = Ask {
+            id: 20,
+            what: AskKind::Question,
+            title: "Which of these?".into(),
+            details: vec![],
+            offers: strings(&["The first", "The second"]),
+            shape: chat::Shape { pictures: vec![picture("first"), picture("second")], ..chat::Shape::default() },
+            answer: None,
+        };
+        let spec = spec_of(&question, "", None, None);
+        assert_eq!(spec.pictures, vec![picture("first"), picture("second")], "in the order the agent put them");
+        assert_eq!(spec.rows.len(), 2, "and the rows are what they were");
+        let permission = Ask {
+            id: 21,
+            what: AskKind::Permission,
+            title: "Run cargo test".into(),
+            details: vec![Detail::Output("$ cargo test".into())],
+            offers: strings(&["Allow once", "Reject"]),
+            shape: chat::Shape { ways: strings(&["allow_once", "reject_once"]), pictures: vec![picture("shot")], ..chat::Shape::default() },
+            answer: None,
+        };
+        let spec = spec_of(&permission, "execute", None, None);
+        assert_eq!(spec.pictures, vec![picture("shot")]);
+        assert_eq!(spec.code, vec![Detail::Output("$ cargo test".into())], "the command is still its block");
+        // An ask that came with none is a card with none, which draws no well.
+        let plain = Ask { shape: chat::Shape { pictures: vec![], ..question.shape.clone() }, ..question };
+        assert_eq!(spec_of(&plain, "", None, None).pictures, vec![]);
+    }
+
+    #[test]
+    fn a_card_with_pictures_is_given_what_the_window_has_left_and_never_less_than_its_words_and_buttons_need_nor_more_than_a_screen_of_rows() {
+        // The two sizes of a dock the card is looked at in.
+        assert_eq!(room_of(700.0), 450.0);
+        assert_eq!(room_of(600.0), 350.0);
+        // A window shorter than that still gives the words, a row and the buttons their place; a tall one stops at a screen of rows.
+        assert_eq!(room_of(300.0), ROOM_LEAST);
+        assert_eq!(room_of(0.0), ROOM_LEAST);
+        assert_eq!(room_of(5000.0), ROOM_MOST);
+        // And in between, one point of window is one point of card.
+        assert_eq!(room_of(800.0) + 1.0, room_of(801.0));
     }
 
     #[test]
