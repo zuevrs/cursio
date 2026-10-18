@@ -50,38 +50,68 @@ pub enum Agent {
     Pi,
 }
 
+impl From<Agent> for crate::vendors::VendorId {
+    fn from(agent: Agent) -> Self {
+        match agent {
+            Agent::Claude => crate::vendors::VendorId::Claude,
+            Agent::Codex => crate::vendors::VendorId::Codex,
+            Agent::Cursor => crate::vendors::VendorId::Cursor,
+            Agent::Gemini => crate::vendors::VendorId::Gemini,
+            Agent::OpenCode => crate::vendors::VendorId::OpenCode,
+            Agent::Omp => crate::vendors::VendorId::Omp,
+            Agent::Pi => crate::vendors::VendorId::Pi,
+        }
+    }
+}
+
+impl TryFrom<crate::vendors::VendorId> for Agent {
+    type Error = ();
+
+    fn try_from(vendor: crate::vendors::VendorId) -> Result<Self, Self::Error> {
+        match vendor {
+            crate::vendors::VendorId::Claude => Ok(Agent::Claude),
+            crate::vendors::VendorId::Codex => Ok(Agent::Codex),
+            crate::vendors::VendorId::Cursor => Ok(Agent::Cursor),
+            crate::vendors::VendorId::Gemini => Ok(Agent::Gemini),
+            crate::vendors::VendorId::OpenCode => Ok(Agent::OpenCode),
+            crate::vendors::VendorId::Omp => Ok(Agent::Omp),
+            crate::vendors::VendorId::Pi => Ok(Agent::Pi),
+            crate::vendors::VendorId::Grok | crate::vendors::VendorId::Dsh => Err(()),
+        }
+    }
+}
+
 impl Agent {
     pub const ALL: [Agent; 7] =
         [Agent::Claude, Agent::Codex, Agent::Cursor, Agent::Gemini, Agent::OpenCode, Agent::Omp, Agent::Pi];
 
+    /// The vendor specification for this agent.
+    pub const fn spec(self) -> &'static crate::vendors::VendorSpec {
+        match self {
+            Agent::Claude => &crate::vendors::claude::SPEC,
+            Agent::Codex => &crate::vendors::codex::SPEC,
+            Agent::Cursor => &crate::vendors::cursor::SPEC,
+            Agent::Gemini => &crate::vendors::gemini::SPEC,
+            Agent::OpenCode => &crate::vendors::opencode::SPEC,
+            Agent::Omp => &crate::vendors::omp::SPEC,
+            Agent::Pi => &crate::vendors::pi::SPEC,
+        }
+    }
+
     /// What is typed for it after `--agent`.
     pub fn word(self) -> &'static str {
-        match self {
-            Agent::Claude => "claude",
-            Agent::Codex => "codex",
-            Agent::Cursor => "cursor",
-            Agent::Gemini => "gemini",
-            Agent::OpenCode => "opencode",
-            Agent::Omp => "omp",
-            Agent::Pi => "pi",
-        }
+        self.spec().key
     }
 
     pub fn title(self) -> &'static str {
-        match self {
-            Agent::Claude => "Claude Code",
-            Agent::Codex => "Codex",
-            Agent::Cursor => "Cursor Agent",
-            Agent::Gemini => "Gemini CLI",
-            Agent::OpenCode => "OpenCode",
-            Agent::Omp => "omp",
-            Agent::Pi => "pi",
-        }
+        self.spec().display_name
     }
 
     pub fn parse(word: &str) -> Option<Agent> {
-        let word = if word == "cursor-agent" { "cursor" } else { word };
-        Agent::ALL.into_iter().find(|agent| agent.word() == word.to_ascii_lowercase())
+        let vendor = crate::vendors::by_key(word)?;
+        Agent::try_from(vendor)
+            .ok()
+            .filter(|agent| word.eq_ignore_ascii_case(agent.word()) || word == "cursor-agent")
     }
 
     /// Whether the agent has a folder of skills to be linked into: Claude Code (`~/.claude/skills`), Codex
