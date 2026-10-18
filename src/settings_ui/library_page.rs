@@ -556,7 +556,7 @@ impl SettingsView {
         for problem in &self.library.problems {
             items.push(Item::Trouble(SharedString::from(problem.clone())));
         }
-        items.push(Item::About("Kept here once. No agent\u{2019}s files change until you give it one; taking one back removes only its entry"));
+        items.push(Item::About("Kept here once. No agent\u{2019}s files change until you give it one"));
         for (kind, words) in [
             (store::Kind::Prompt, "library prompts insert palette variables text snippets reuse"),
             (store::Kind::Skill, "library skills skill md folder link install agents claude codex cursor omp pi"),

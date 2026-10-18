@@ -170,6 +170,15 @@ fn fallback_names(font: &config::FontConfig) -> Vec<String> {
     font.fallback.clone().unwrap_or_else(|| crate::termfont::DEFAULT_FALLBACKS.iter().map(|name| name.to_string()).collect())
 }
 
+/// SF Mono, where the list has it, goes to the front: it is the family of the system's own Terminal. A list is only made of what
+/// the Mac has, so this offers nothing that it lacks.
+fn sf_mono_first(names: &mut Vec<String>) {
+    if let Some(at) = names.iter().position(|name| name.eq_ignore_ascii_case(config::SF_MONO)) {
+        let sf_mono = names.remove(at);
+        names.insert(0, sf_mono);
+    }
+}
+
 /// The fonts that are offered for the panes: the ones of this list that are
 /// installed (a few that programmers use), at most four, and the one that is
 /// set whatever it is, so that what is in use can be seen and kept.
