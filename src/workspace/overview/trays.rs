@@ -31,13 +31,29 @@ const HEAD_H: f32 = 28.0;
 /// is when the cards scroll (`board_heads`); the first card begins `CARD_GAP_Y` under it, as it always did.
 const TRAY_HEAD_H: f32 = TRAY_PAD + HEAD_H - design::XS;
 
-/// How wide each of the four trays of the Board is in a window `width` wide, and where the row of them begins. The heads over the scroll
-/// area and the trays in it are both laid by this, so that each head is over its own tray.
-fn board_row(width: f32) -> (f32, f32) {
+/// How wide each of the four trays of the Board is in a window `width` wide, how wide the row of them is, and where it begins. The heads
+/// over the scroll area and the trays in it are both laid by this, so that each head is over its own tray, and so is the line over them
+/// (`head_line`).
+fn board_row(width: f32) -> (f32, f32, f32) {
     let inner = (width - 2.0 * PANEL_PAD).max(320.0);
     let tray_w = ((inner - 3.0 * TRAY_GAP) / 4.0).clamp(TRAY_MIN, TRAY_MAX);
     let row_w = 4.0 * tray_w + 3.0 * TRAY_GAP;
-    (tray_w, ((width - row_w) / 2.0).max(PANEL_PAD))
+    (tray_w, row_w, ((width - row_w) / 2.0).max(PANEL_PAD))
+}
+
+/// The line over every way of telling the tabs, holding `row`: as high as the Board's header, so that the switch of the ways stands in one
+/// place in all four, and in a container that is at most as wide as the row of trays and centred as it is. In a very wide window "New
+/// task" is then over the first tray and the switch over the last, and not at the two edges of the window, hundreds of points from what
+/// they belong to.
+pub(super) fn head_line(width: f32, row: Div) -> Div {
+    div()
+        .w_full()
+        .h(px(HEADER_H))
+        .flex_none()
+        .px(px(PANEL_PAD))
+        .flex()
+        .justify_center()
+        .child(row.w_full().max_w(px(board_row(width).1)).h_full().flex().items_center())
 }
 /// A card at rest: the room round it, a line of title, two of words, a line of foot, and the air between.
 const CARD_PAD: f32 = design::MD;
@@ -619,7 +635,7 @@ impl Workspace {
             overview.inbox.settle(&[], on, now);
             return (None, self.render_list(&laid, open, overview, agents, many, cx));
         }
-        let (tray_w, left) = board_row(viewport.0);
+        let (tray_w, _, left) = board_row(viewport.0);
         // What the trays are at least as high as under their heads, so that they reach the foot of the window and a Board of few cards
         // does not scroll.
         let room = (viewport.1 - self.bar_height() - HEADER_H - TRAY_HEAD_H - PANEL_PAD).max(240.0 - TRAY_HEAD_H);
@@ -716,24 +732,22 @@ impl Workspace {
             }))
     }
 
-    /// The line over the trays: "New task", what waits for the person in a few words, and how the tabs are told.
-    pub(super) fn inbox_header(&self, agents: &[rail::Agent], modes: Div, cx: &mut Context<Self>) -> Div {
+    /// The line over the trays: "New task", what waits for the person in a few words, and how the tabs are told, in a window `width` wide.
+    pub(super) fn inbox_header(&self, width: f32, agents: &[rail::Agent], modes: Div, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let words = self.board_alerts(agents, cx).words();
         let new_task = widgets::button("overview-new-task", "New task", widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
             cx.stop_propagation();
             this.board_new_task(window, cx);
         }));
-        div()
-            .h(px(HEADER_H))
-            .flex_none()
-            .px(px(PANEL_PAD))
-            .flex()
-            .items_center()
-            .gap(px(design::MD))
-            .child(probe::named(new_task, || "overview-new-task".to_string()))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text_dim).child(SharedString::from(words)))
-            .child(modes)
+        head_line(
+            width,
+            div()
+                .gap(px(design::MD))
+                .child(probe::named(new_task, || "overview-new-task".to_string()))
+                .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text_dim).child(SharedString::from(words)))
+                .child(modes),
+        )
     }
 
     // ---- the List --------------------------------------------------------------------------------------------------------
@@ -873,6 +887,23 @@ mod tests {
 
     fn at(start: Instant, millis: u64) -> Instant {
         start + Duration::from_millis(millis)
+    }
+
+    #[test]
+    fn the_row_of_trays_fills_the_window_to_its_margins_and_stops_at_the_most_a_tray_is_let_be_and_is_centred_then() {
+        // 1440: the four fill the window between its margins.
+        let (tray, row, left) = board_row(1440.0);
+        assert!((tray - (1440.0 - 2.0 * PANEL_PAD - 3.0 * TRAY_GAP) / 4.0).abs() < 0.01 && TRAY_MIN < tray && tray < TRAY_MAX);
+        assert_eq!((row, left), (4.0 * tray + 3.0 * TRAY_GAP, PANEL_PAD));
+        // 2560: the trays stop at their most and the row is centred, with the same room at both ends: that is the row that the header over
+        // the trays is as wide as, so that it is not hundreds of points from them.
+        let (tray, row, left) = board_row(2560.0);
+        assert_eq!((tray, row), (TRAY_MAX, 4.0 * TRAY_MAX + 3.0 * TRAY_GAP));
+        assert_eq!(left, (2560.0 - row) / 2.0);
+        assert!(left > 10.0 * PANEL_PAD, "{left}");
+        // 640: not room for four trays at their least, and the margin is what is kept at the left.
+        let (tray, _, left) = board_row(640.0);
+        assert_eq!((tray, left), (TRAY_MIN, PANEL_PAD));
     }
 
     #[test]
@@ -1071,7 +1102,23 @@ mod window_tests {
     /// A window with a tab for each of `shells` plain shells. A shell says nothing of how it stands, so each is told in the last column of
     /// the Board: that column is the one that grows, and scrolls when there are enough of them.
     fn window_of(cx: &mut TestAppContext, shells: u32) -> Opened {
-        popover_kit::window(cx, move |window, cx| {
+        window_sized(cx, shells, None)
+    }
+
+    /// The same, in a window of this width and height in points (the platform's own size when none is given). A window is made this size
+    /// and not resized: the test platform keeps the size it began with.
+    fn window_sized(cx: &mut TestAppContext, shells: u32, size: Option<(f32, f32)>) -> Opened {
+        let guard = crate::probe::lock_window();
+        let options = gpui_kit::WindowOptions {
+            window_bounds: size.map(|(width, height)| {
+                gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
+                    gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)),
+                    gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)),
+                ))
+            }),
+            ..Default::default()
+        };
+        let make = move |window: &mut Window, cx: &mut Context<Workspace>| {
             let session = Session::connect(false).expect("test session");
             session.close();
             let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
@@ -1107,7 +1154,12 @@ mod window_tests {
             }
             ws.active = 0;
             ws
-        })
+        };
+        let (handle, view) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| make(window, cx))).expect("a window")
+        });
+        (guard, handle, view)
     }
 
     /// The overview, opened in this way of telling the tabs.
@@ -1149,6 +1201,8 @@ mod window_tests {
         popover_kit::spots(cx, *handle, "overview-")
     }
 
+    const SWITCH: [&str; 4] = ["overview-board", "overview-list", "overview-grid", "overview-timeline"];
+
     #[gpui_kit::test]
     fn the_names_of_the_columns_stay_where_they_are_while_only_the_cards_scroll(cx: &mut TestAppContext) {
         let opened = window_of(cx, 24);
@@ -1168,6 +1222,36 @@ mod window_tests {
         // And the heads are the tops of their trays: the first card of a tray begins under its head.
         let head = at_rest[Column::IdleDone.head_name()];
         assert!(at_rest.get("overview-card-0").is_none_or(|first| first[1] >= head[1] + head[3]), "a card under its head: {head:?}");
+    }
+
+    #[gpui_kit::test]
+    fn the_switch_of_the_ways_to_tell_the_tabs_stands_in_one_place_in_all_four(cx: &mut TestAppContext) {
+        let opened = window_of(cx, 3);
+        open(cx, &opened, ViewMode::Board);
+        let mut first: Option<Vec<[f32; 4]>> = None;
+        for mode in [ViewMode::Board, ViewMode::List, ViewMode::Grid, ViewMode::Timeline] {
+            pick(cx, &opened, mode);
+            let boxes = drawn(cx, &opened);
+            let segments: Vec<[f32; 4]> = SWITCH.iter().map(|name| *boxes.get(*name).unwrap_or_else(|| panic!("{name} in {mode:?}: {:?}", boxes.keys()))).collect();
+            let first = first.get_or_insert_with(|| segments.clone());
+            for (at, (was, now)) in first.iter().zip(&segments).enumerate() {
+                assert!(was.iter().zip(now).all(|(a, b)| (a - b).abs() < 0.5), "{} in {mode:?} is at {now:?}, in the Board at {was:?}", SWITCH[at]);
+            }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn in_a_very_wide_window_new_task_and_the_switch_stand_over_the_first_tray_and_the_last(cx: &mut TestAppContext) {
+        let opened = window_sized(cx, 3, Some((2560.0, 1000.0)));
+        open(cx, &opened, ViewMode::Board);
+        let boxes = drawn(cx, &opened);
+        let (first, last) = (boxes[Column::NeedsInput.head_name()], boxes[Column::IdleDone.head_name()]);
+        let (new_task, switch) = (boxes["overview-new-task"], boxes["overview-timeline"]);
+        assert!(first[0] > 400.0, "the window is wide and the trays are centred in it: {first:?}");
+        assert!((new_task[0] - first[0]).abs() < 1.0, "New task is over the first tray: {new_task:?} and {first:?}");
+        // The pill has a little room inside its track, after the last of its words.
+        let (tray_end, switch_end) = (last[0] + last[2], switch[0] + switch[2]);
+        assert!(tray_end - switch_end >= 0.0 && tray_end - switch_end < 10.0, "the switch ends at {switch_end}, the last tray at {tray_end}");
     }
 
     #[gpui_kit::test]
