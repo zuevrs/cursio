@@ -191,8 +191,9 @@ impl Theme {
             focus,
             card_shadow: black().opacity(0.06),
             text,
-            text_dim: hsla(0.0, 0.0, 0.0, 0.60),
-            text_faint: hsla(0.0, 0.0, 0.0, 0.44),
+            // The quiet words are worked out from the surfaces (`inked`, below), in black: they are not chosen.
+            text_dim: text,
+            text_faint: text,
             pill_active: white().opacity(0.92),
             pill_active_border: black().opacity(0.06),
             pill_hover: black().opacity(0.055),
@@ -241,6 +242,7 @@ impl Theme {
             pick: rgb(0x0a6bdc).into(),
             on_pick: white(),
         }
+        .inked(black())
     }
 
     fn dark() -> Self {
@@ -263,8 +265,9 @@ impl Theme {
             focus,
             card_shadow: transparent_black(),
             text,
-            text_dim: white().opacity(0.62),
-            text_faint: white().opacity(0.44),
+            // The quiet words are worked out from the surfaces (`inked`, below), in white: they are not chosen.
+            text_dim: text,
+            text_faint: text,
             pill_active: white().opacity(0.15),
             pill_active_border: white().opacity(0.10),
             pill_hover: white().opacity(0.08),
@@ -312,6 +315,7 @@ impl Theme {
             pick: rgb(0x1d49a3).into(),
             on_pick: white(),
         }
+        .inked(white())
     }
 }
 
@@ -357,8 +361,6 @@ impl Theme {
             mix(overlay, extreme, PRESSED_STEP),
         ];
         let text = readable(if dark { mix(fg, white(), 0.30) } else { mix(fg, black(), 0.25) }, &surfaces, 7.0);
-        let text_dim = firm(text, &surfaces, if dark { 0.62 } else { 0.60 }, 4.6);
-        let text_faint = firm(text, &surfaces, 0.44, 3.1);
         let focus = focus_of(text, &[sunken, overlay, raised, ground, field_ground_of(raised, chip, dark)], dark);
         // What is written on the accent: white when the accent is deep, a dark of the background's own tone when not.
         let ink = mix(bg, black(), 0.85);
@@ -397,8 +399,9 @@ impl Theme {
             focus,
             card_shadow: black().opacity(if dark { 0.0 } else { 0.06 }),
             text,
-            text_dim,
-            text_faint,
+            // The quiet words are worked out from the surfaces (`inked`, below), in the text's own colour: they are not chosen.
+            text_dim: text,
+            text_faint: text,
             pill_active,
             pill_active_border: fg.opacity(if dark { 0.10 } else { 0.06 }),
             pill_hover,
@@ -423,6 +426,7 @@ impl Theme {
             pick: pick_of(accent, dark),
             on_pick: white(),
         }
+        .inked(text)
     }
 
     /// The same look with the desktop meant to show through: the fills of the pane cards and of the strip at the top
@@ -444,8 +448,21 @@ impl Theme {
             let held = firm(Hsla { a: 1.0, ..old }, &worst, old.a, least);
             if contrast(over(held, worst[0]), worst[0]) >= least { held } else { firm(theme.text, &worst, old.a, least) }
         };
-        theme.text_dim = fit(self.text_dim, 4.6);
-        theme.text_faint = fit(self.text_faint, 3.1);
+        // The quiet words of a sidebar's row also stand on the middle of the picked tab's pill, which is thin on the glass: over each of the two
+        // worst desktops, the pill's fill half way down over the bar as the pill's own shadow has darkened it.
+        let look = crate::design::picked_look(&theme);
+        let pill = [white(), black()].map(|desktop| {
+            let bar = over(theme.bar, desktop);
+            let shaded = over(Hsla { a: look.shadow.color.a, ..black() }, bar);
+            over(mix(look.top, look.bottom, 0.5), shaded)
+        });
+        let held: Vec<Hsla> = worst.iter().copied().chain(pill).collect();
+        let fit_all = |old: Hsla, least: f32| {
+            let on_worst = fit(old, least);
+            firm(on_worst, &held, on_worst.a, least)
+        };
+        theme.text_faint = fit_all(self.text_faint, FAINT_LEAST);
+        theme.text_dim = apart(fit_all(self.text_dim, DIM_LEAST), theme.text_faint, &held);
         // The ring of the keyboard is held to its 3 : 1 on the worst desktop as well: it is the one cue of which field has the keyboard.
         theme.focus = fit(self.focus, FOCUS_LEAST);
         theme
@@ -549,6 +566,84 @@ fn firm(color: Hsla, surfaces: &[Hsla], alpha: f32, least: f32) -> Hsla {
         alpha = (alpha + 0.02).min(1.0);
     }
     Hsla { a: alpha, ..color }
+}
+
+/// The least that the faintest words (captions, hints, placeholders, the keys at the end of a row) read on any surface they are
+/// drawn on, as the web counts contrast: 4.5, what is asked of words of any size. The owner decided it on 2026-10-18 (`look_small`):
+/// a grey that is only 3 : 1 is a grey that is not read, and a thing that is worth drawing is worth reading. There is no fourth step
+/// beneath it: what is fainter than this is a decoration and keeps its 3 : 1 only where the code has a role for it.
+pub const FAINT_LEAST: f32 = 4.5;
+
+/// The least that the quiet words read on any surface, a press of the pointer included.
+const DIM_LEAST: f32 = 4.6;
+
+/// The faintest words while a surface is being pressed: the press is a moment and no one reads a caption through it, so these
+/// are held to the 3 : 1 that a mark is, and every other state to `FAINT_LEAST`.
+pub const FAINT_PRESSED_LEAST: f32 = 3.0;
+
+/// How far above 1 the quiet words read, as many times as the faintest do, on every surface: three steps that are three, `text`
+/// over `text_dim` over `text_faint`. Raising the faintest to 4.5 would close the step in a light look (Cursio Light's faintest had
+/// 3 : 1 under quiet words of 5.4 and has 4.5 now), so the quiet words are raised with them, until they are this much further out.
+pub const DIM_OVER_FAINT: f32 = 1.3;
+
+/// How far a colour is from the surface it is laid on, above 1: what makes a step of ink a step.
+fn above_one(ink: Hsla, on: Hsla) -> f32 {
+    contrast(over(ink, on), on) - 1.0
+}
+
+/// The quiet words, made more of themselves in small steps, no more than it takes, until on every surface they read at least
+/// `DIM_OVER_FAINT` times as far above 1 as the faint ones do, or are the colour whole.
+fn apart(dim: Hsla, faint: Hsla, surfaces: &[Hsla]) -> Hsla {
+    let mut dim = dim;
+    while dim.a < 1.0 && !surfaces.iter().all(|surface| above_one(dim, *surface) >= DIM_OVER_FAINT * above_one(faint, *surface)) {
+        dim.a = (dim.a + 0.02).min(1.0);
+    }
+    dim
+}
+
+impl Theme {
+    /// Every surface the quiet words are drawn on, as `(held, pressed)`: the five tones of the design (the ground, a pane, a well, what
+    /// floats and the card) each at rest, pointed at and picked, the sidebar, the terminal's own ground, a pane's card, a chip, the two pills
+    /// and the field of a conversation. `pressed` is what a press makes of each tone, where the faintest words are held to less
+    /// (`FAINT_PRESSED_LEAST`).
+    fn ink_surfaces(&self) -> (Vec<Hsla>, Vec<Hsla>) {
+        use crate::design::{self, Tone};
+        let ground = to_hsla(self.term.bg);
+        let mut held = vec![
+            ground,
+            self.sidebar,
+            over(self.card, ground),
+            over(self.chip, ground),
+            over(self.pill_active, ground),
+            over(self.pill_hover, ground),
+            self.field_ground(),
+        ];
+        let mut pressed = Vec::new();
+        for tone in [Tone::Ground, Tone::Raised, Tone::Sunken, Tone::Floating, Tone::Card] {
+            held.push(Hsla { a: 1.0, ..design::fill(self, tone) });
+            held.push(design::hover(self, tone));
+            held.push(design::selected(self, tone));
+            pressed.push(design::pressed(self, tone));
+        }
+        (held, pressed)
+    }
+
+    /// The quiet words and the faintest, which are not chosen but worked out, once for every theme, from what they lie on: the faintest
+    /// are `ink` at the alpha that reads `FAINT_LEAST` on every surface (`ink_surfaces`; starting from 44 per cent, so that a theme
+    /// with room gets no more than before), the quiet ones at 4.6 on every surface, a press included, and then further out until they
+    /// are `DIM_OVER_FAINT` times as far from the surface as the faintest are. `ink` is black or white for Cursio's two looks and the
+    /// text's own colour for the others. Call it once the surfaces are set.
+    fn inked(mut self, ink: Hsla) -> Theme {
+        let dark = self.appearance == Appearance::Dark;
+        let (held, pressed) = self.ink_surfaces();
+        let every: Vec<Hsla> = held.iter().chain(&pressed).copied().collect();
+        let faint = firm(ink, &held, 0.44, FAINT_LEAST);
+        let faint = firm(faint, &pressed, faint.a, FAINT_PRESSED_LEAST);
+        let dim = firm(ink, &every, if dark { 0.62 } else { 0.60 }, DIM_LEAST);
+        self.text_dim = apart(dim, faint, &every);
+        self.text_faint = faint;
+        self
+    }
 }
 
 /// Opens a window the way the library has it opened (its `Root` is what the
@@ -903,7 +998,7 @@ mod tests {
                 let name = scheme.name;
                 assert!(reads(theme.text, surface) >= 4.5, "{name}: text {}", reads(theme.text, surface));
                 assert!(reads(theme.text_dim, surface) >= 4.5, "{name}: dim {}", reads(theme.text_dim, surface));
-                assert!(reads(theme.text_faint, surface) >= 3.0, "{name}: faint {}", reads(theme.text_faint, surface));
+                assert!(reads(theme.text_faint, surface) >= FAINT_LEAST, "{name}: faint {}", reads(theme.text_faint, surface));
                 // Words of a state are read, so 4.5; the dot of a state is only seen, so 3.
                 for (what, color) in [("danger", theme.danger), ("warn", theme.warn), ("ok", theme.ok)] {
                     assert!(reads(color, surface) >= 4.5, "{name}: {what} {}", reads(color, surface));
@@ -915,6 +1010,76 @@ mod tests {
             assert!(contrast(theme.on_fill, theme.accent) >= 4.5, "{}: what is written on the accent", scheme.name);
             assert!(contrast(theme.accent, ground) >= 3.0, "{}: the accent on the ground", scheme.name);
         }
+    }
+
+    /// The table of the ink: on every surface that quiet words are drawn on (every tone at rest, pointed at and picked, a press apart),
+    /// in every scheme, the faintest read 4.5 : 1 and there are still three steps, the quiet words `DIM_OVER_FAINT` times as far above 1
+    /// as the faintest and the text further out than the quiet words. Run it with `-- --nocapture` for the numbers of the report.
+    #[test]
+    fn the_faintest_words_read_four_and_a_half_to_one_on_every_surface_of_every_scheme_and_the_three_steps_are_still_three() {
+        use crate::design::{self, Tone};
+        let mut misses = String::new();
+        let mut table = String::from("scheme             dim a  faint a  least dim  least faint  least faint pressed  steps dim/faint  steps text/dim\n");
+        for scheme in schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let ground = to_hsla(scheme.term.bg);
+            // Every surface, listed here apart from the rule's own list (`ink_surfaces`), which has to cover at least these.
+            let mut held = vec![ground, theme.sidebar, over(theme.card, ground), over(theme.chip, ground), over(theme.pill_hover, ground), theme.field_ground()];
+            let mut pressed = Vec::new();
+            for tone in Tone::ALL {
+                held.extend([Hsla { a: 1.0, ..design::fill(&theme, tone) }, design::hover(&theme, tone), design::selected(&theme, tone)]);
+                pressed.push(design::pressed(&theme, tone));
+            }
+            let (own, own_pressed) = theme.ink_surfaces();
+            for surface in &held {
+                assert!(own.iter().any(|one| one == surface), "{}: the rule does not know a surface the ink is drawn on", scheme.name);
+            }
+            for surface in &pressed {
+                assert!(own_pressed.iter().any(|one| one == surface), "{}: the rule does not know a pressed surface", scheme.name);
+            }
+            let least = |ink: Hsla, on: &[Hsla]| on.iter().map(|surface| reads(ink, *surface)).fold(f32::MAX, f32::min);
+            let steps = |ink: Hsla, on: &[Hsla]| on.iter().map(|surface| above_one(ink, *surface)).collect::<Vec<f32>>();
+            let every: Vec<Hsla> = held.iter().chain(&pressed).copied().collect();
+            let (faint_held, faint_pressed, dim_all) =
+                (least(theme.text_faint, &held), least(theme.text_faint, &pressed), least(theme.text_dim, &every));
+            let (faint_steps, dim_steps, text_steps) = (steps(theme.text_faint, &every), steps(theme.text_dim, &every), steps(theme.text, &every));
+            let over_faint = dim_steps.iter().zip(&faint_steps).map(|(dim, faint)| dim / faint).fold(f32::MAX, f32::min);
+            let over_dim = text_steps.iter().zip(&dim_steps).map(|(text, dim)| text / dim).fold(f32::MAX, f32::min);
+            table.push_str(&format!(
+                "{:<18} {:5.2}  {:5.2}    {dim_all:5.2}      {faint_held:5.2}        {faint_pressed:5.2}                {over_faint:5.2}           {over_dim:5.2}\n",
+                scheme.name, theme.text_dim.a, theme.text_faint.a
+            ));
+            if faint_held < FAINT_LEAST {
+                misses.push_str(&format!("{}: the faintest words read {faint_held:.2} on a surface (least {FAINT_LEAST})\n", scheme.name));
+            }
+            if faint_pressed < FAINT_PRESSED_LEAST {
+                misses.push_str(&format!("{}: the faintest words read {faint_pressed:.2} on a surface that is pressed (least {FAINT_PRESSED_LEAST})\n", scheme.name));
+            }
+            if dim_all < 4.5 {
+                misses.push_str(&format!("{}: the quiet words read {dim_all:.2} on a surface (least 4.5)\n", scheme.name));
+            }
+            if over_faint < DIM_OVER_FAINT - 0.005 {
+                misses.push_str(&format!("{}: the quiet words are only {over_faint:.2} times as far from a surface as the faintest (least {DIM_OVER_FAINT})\n", scheme.name));
+            }
+            if over_dim <= 1.0 {
+                misses.push_str(&format!("{}: the text is no further from a surface than the quiet words ({over_dim:.2} times)\n", scheme.name));
+            }
+        }
+        println!("{table}");
+        assert!(misses.is_empty(), "ink that is not read, or is not in three steps:\n{misses}");
+    }
+
+    #[test]
+    fn cursio_light_has_its_quiet_words_raised_so_that_the_faintest_could_come_up_to_four_and_a_half() {
+        let (light, dark) = (Theme::light(), Theme::dark());
+        // The faintest was 44 per cent of black and 3 : 1: the owner's floor takes it to about 55; the quiet words were 60 per cent and
+        // would have been 1.26 times as far out as the faintest, and are raised until they are 1.3.
+        assert!(light.text_faint.a > 0.50 && light.text_faint.a < 0.60, "light faint {}", light.text_faint.a);
+        assert!(light.text_dim.a > 0.60, "light dim is raised from 60 per cent: {}", light.text_dim.a);
+        assert!(dark.text_faint.a > 0.44 && dark.text_faint.a < 0.60, "dark faint {}", dark.text_faint.a);
+        assert!(dark.text_dim.a >= 0.62 && dark.text_dim.a < 0.80, "dark dim {}", dark.text_dim.a);
+        assert_eq!((light.text_faint.l, light.text_dim.l), (0.0, 0.0), "Cursio Light's quiet words are black at an alpha");
+        assert_eq!((dark.text_faint.l, dark.text_dim.l), (1.0, 1.0), "Cursio Dark's quiet words are white at an alpha");
     }
 
     #[test]
@@ -948,8 +1113,8 @@ mod tests {
         ];
         for (name, surface) in surfaces {
             pairs.push((format!("text on {name}"), theme.text, surface, 4.5));
-            pairs.push((format!("text_dim on {name}"), theme.text_dim, surface, 3.0));
-            pairs.push((format!("text_faint on {name}"), theme.text_faint, surface, 3.0));
+            pairs.push((format!("text_dim on {name}"), theme.text_dim, surface, 4.5));
+            pairs.push((format!("text_faint on {name}"), theme.text_faint, surface, FAINT_LEAST));
         }
         pairs.extend(picked_pairs(theme));
         // What an agent's state is written in, on the three surfaces it stands on.
@@ -991,7 +1156,8 @@ mod tests {
                 pairs.push((format!("{name} on {what}"), *colour, surface, *least));
             }
         };
-        let (text, dim, faint) = (("text", theme.text, 4.5), ("text_dim", theme.text_dim, 3.0), ("text_faint", theme.text_faint, 3.0));
+        let (text, dim, faint) =
+            (("text", theme.text, 4.5), ("text_dim", theme.text_dim, 4.5), ("text_faint", theme.text_faint, FAINT_LEAST));
         let behind: Vec<(String, Hsla)> = if theme.glass {
             [("white", white()), ("black", black())]
                 .iter()
@@ -1091,7 +1257,7 @@ mod tests {
                 let name = scheme.name;
                 assert!(reads(theme.text, ground) >= 4.5, "{name}: text on {desktop:?}: {}", reads(theme.text, ground));
                 assert!(reads(theme.text_dim, ground) >= 4.5, "{name}: dim on {desktop:?}: {}", reads(theme.text_dim, ground));
-                assert!(reads(theme.text_faint, ground) >= 3.0, "{name}: faint on {desktop:?}: {}", reads(theme.text_faint, ground));
+                assert!(reads(theme.text_faint, ground) >= FAINT_LEAST, "{name}: faint on {desktop:?}: {}", reads(theme.text_faint, ground));
             }
         }
     }
