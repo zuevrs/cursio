@@ -9574,7 +9574,8 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
                     let key = key.clone();
                     toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
                 })
-        });
+        })
+        .when(!more, |this| this.child(div().w(px(12.0)).flex_none()));
     let header = named(header, move || format!("chat-thought-{ix}"));
     // The gap between the line and its body is the top of the body, so that it goes with the body when the body folds.
     div()
@@ -9776,12 +9777,17 @@ fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedStri
     let all = can_open && view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
     if open || moving.is_some() {
         let whole: &[Detail] = if tool.whole.is_empty() { lines } else { &tool.whole };
-        let content = div()
-            .w_full()
-            .px(px(S2))
-            .py(px(S1))
-            .child(if all { details_lit(whole, usize::MAX, theme, mono, lang) } else { details_lit(lines, cut, theme, mono, lang) });
+        let content = named(
+            div()
+                .w_full()
+                .px(px(S2))
+                .py(px(S1))
+                .child(if all { details_lit(whole, usize::MAX, theme, mono, lang) } else { details_lit(lines, cut, theme, mono, lang) }),
+            move || format!("chat-tool-body-{ix}"),
+        );
         card = card.child(motion::reveal(content, ("tool-body", ix), moving, widgets::Tempo::OPEN));
+    } else {
+        forget_named(&format!("chat-tool-body-{ix}"));
     }
     let words = if all { "Show less".to_string() } else { all_words(kept, left) };
     card.children(all_control(ix, root, open && can_open, all, words, theme, view)).into_any_element()
