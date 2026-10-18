@@ -317,7 +317,7 @@ pub(super) fn composer_row(
                         .px(px(10.0))
                         .flex()
                         .items_center()
-                        .rounded(px(7.0))
+                        .rounded(px(crate::design::R_SMALL))
                         .bg(theme.chip)
                         .border_1()
                         .border_color(theme.accent.opacity(0.55))

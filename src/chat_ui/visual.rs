@@ -591,7 +591,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
                 .px(px(S2))
                 .flex()
                 .items_center()
-                .rounded(px((PILL - 6.0) / 2.0))
+                .rounded_full()
                 .text_size(px(META))
                 .font_weight(if chosen { FontWeight::MEDIUM } else { FontWeight::NORMAL })
                 .text_color(if chosen { theme.text } else if enabled { dim } else { theme.text_faint })
@@ -630,7 +630,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
                 .px(px(S2))
                 .flex()
                 .items_center()
-                .rounded(px((PILL - 6.0) / 2.0))
+                .rounded_full()
                 .text_size(px(META))
                 .text_color(dim)
                 .cursor_pointer()
@@ -712,7 +712,7 @@ fn figure_view(figure: &Figure, kind: Visual, id: usize, theme: Theme) -> AnyEle
         .overflow_x_scroll()
         .p(px(S3))
         .child(named(
-            div().flex_none().w(px(width)).h(px(height)).when(kind == Visual::Svg, |this| this.bg(paper).rounded(px(S1))).child(picture),
+            div().flex_none().w(px(width)).h(px(height)).when(kind == Visual::Svg, |this| this.bg(paper).rounded(px(crate::design::R_SMALL))).child(picture),
             move || format!("chat-visual-picture-{id}"),
         ))
         .into_any_element()
@@ -770,7 +770,7 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
                 .flex_none()
                 .px(px(S2))
                 .py(px(S1))
-                .rounded(px(S1))
+                .rounded(px(crate::design::R_SMALL))
                 .cursor_pointer()
                 .text_color(legible(theme.accent, theme))
                 .hover(|style| style.bg(theme.pill_hover))
@@ -790,7 +790,7 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
                 .flex_none()
                 .px(px(S2))
                 .py(px(S1))
-                .rounded(px(S1))
+                .rounded(px(crate::design::R_SMALL))
                 .cursor_pointer()
                 .text_color(dim)
                 .hover(|style| style.bg(theme.pill_hover))

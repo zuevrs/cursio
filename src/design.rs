@@ -36,9 +36,18 @@ pub const MD: f32 = 12.0;
 pub const LG: f32 = 16.0;
 pub const XL: f32 = 24.0;
 
+// The corners are four, and a shape takes the one of what it is and never a number of its own (`look_rules.rs` reads the sources and
+// fails on any other):
+//   a pill, and any shape under 8 points on its smaller side (a bar, a dot, an underline, a track and its fill): `rounded_full()`;
+//   a chip, a key, a tile, and what sits inside a card or a menu (a row's own highlight, a field in a menu): `R_SMALL`, 6;
+//   what is clicked or typed in on its own, a card, a menu, a banner: `R_CONTROL`, 10;
+//   a panel, a tray that holds cards, a sheet, a window: `R_PANEL`, 14.
+// A corner inside a box is the corner of the box minus the padding between them, taken down to the ladder: a tray of 14 round a card of
+// 10, a card of 10 round a chip of 6. It never goes below `R_SMALL`: under that the shape is a pill.
+
 /// The corners of what is small: a chip, a glyph tile, a key.
 pub const R_SMALL: f32 = 6.0;
-/// The corners of what is clicked or typed in: a row, a button, a field, a menu.
+/// The corners of what is clicked or typed in on its own: a button, a field, a card, a menu, a banner.
 pub const R_CONTROL: f32 = 10.0;
 /// The corners of a panel, a card, the sheet that comes down over the window.
 pub const R_PANEL: f32 = 14.0;

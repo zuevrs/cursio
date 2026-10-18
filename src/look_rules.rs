@@ -10,6 +10,11 @@
 //! Like `accent_rules` it is a grep. It reads the calls of `glyph(path, SIZE, colour)`, of `widgets::spinner(SIZE, ..)` and the
 //! `.size(px(SIZE))` that follows a `svg().path(..)`; a size that a function is handed (`fn tile(size: f32)`) is read where it is
 //! given, not where it is passed on. Comments and the unit tests of a file (wherever they stand in it) are not read.
+//!
+//! The same reading holds the other two ladders. A list's row is the height `scale::ROWS` tells (32 points for a line, 36 for two,
+//! 4 less in Compact), and no list works one out for itself. A corner is `design::R_SMALL` (6), `R_CONTROL` (10), `R_PANEL` (14) or a
+//! pill (`rounded_full()`): every `.rounded(px(..))` is worked out from the names and numbers it is written with (a `const` is read
+//! where it is defined, a `let` before the call in its own function) and fails when it is worth another number.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -353,4 +358,304 @@ fn the_unit_tests_of_a_file_are_not_its_program_wherever_they_stand() {
     for path in ["src/look_rules.rs", "src/acp/tests.rs", "src/testkit/git.rs", "src/words_test.rs", "src/chat_ui/window_tests.rs"] {
         assert!(!counted(path), "{path}");
     }
+}
+
+/// The corners a shape may have, in points: `design::R_SMALL`, `R_CONTROL` and `R_PANEL`, and none (a square corner on purpose: a body
+/// that sits in a card which cuts it). The fourth is a pill (`rounded_full()`, or a radius of `PILL` and more, which is what
+/// `design::R_FULL` is).
+const CORNERS: &[f32] = &[0.0, 6.0, 10.0, 14.0];
+const PILL: f32 = 99.0;
+
+/// (file, the radius as it is written, why it is not one of the four). A radius that a function is handed is read where it is given.
+const CORNER_EXCEPTIONS: &[(&str, &str, &str)] = &[
+    ("src/rail_ui.rs", "r", "the notch of the rail is a capsule of which half is out of the window, so its corner is half of its width"),
+];
+
+/// Every corner a program asks for: (where the call is, the radius as it is written). `.rounded(..)` and the one-sided
+/// `.rounded_t|b|l|r(..)`; `.rounded_full()` is a pill and has no number to read.
+fn corners_of(text: &str) -> Vec<(usize, String)> {
+    let mut found = Vec::new();
+    for (at, _) in text.match_indices(".rounded") {
+        let mut next = text[at + ".rounded".len()..].chars();
+        let open = match (next.next(), next.next(), next.next()) {
+            (Some('('), ..) => at + ".rounded".len(),
+            (Some('_'), Some('t' | 'b' | 'l' | 'r'), Some('(')) => at + ".rounded_t".len(),
+            _ => continue,
+        };
+        if text[..at].rsplit('\n').next().unwrap_or("").trim_start().starts_with("//") {
+            continue;
+        }
+        if let Some(radius) = argument(text, open, 0) {
+            found.push((at, radius));
+        }
+    }
+    found
+}
+
+/// The place of the bracket that closes the one at `open`.
+fn closing(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (at, byte) in text.bytes().enumerate().skip(open) {
+        match byte {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether one pair of brackets, the one at `open`, is round the whole of the text: `(a)` is, `(a) + (b)` is not.
+fn wraps(text: &str, open: usize) -> bool {
+    closing(text, open) == Some(text.len() - 1)
+}
+
+/// The place of the last `+ - * /` of `ops` that stands outside every bracket and has something before it to work on (so a minus sign
+/// is not one).
+fn operator(text: &str, ops: &[u8]) -> Option<usize> {
+    let (mut depth, mut found) = (0i32, None);
+    for (at, &byte) in text.as_bytes().iter().enumerate() {
+        match byte {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            _ if depth == 0 && ops.contains(&byte) => {
+                let before = text[..at].trim_end();
+                if !before.is_empty() && !before.ends_with(['+', '-', '*', '/', '(']) {
+                    found = Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// The place of the `;` that ends the statement which begins at `from`, outside every bracket.
+fn statement_end(text: &str, from: usize) -> Option<usize> {
+    let mut depth = 0i32;
+    for (at, byte) in text.bytes().enumerate().skip(from) {
+        match byte {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b';' if depth == 0 => return Some(at),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// What the `let` of a name says, from the function the call stands in: the value of the nearest `let name = ..;` before the call.
+fn let_value(name: &str, file: &str, at: usize, all: &[(String, String)], depth: usize) -> Option<Vec<f32>> {
+    let text = &all.iter().find(|(path, _)| path == file)?.1;
+    let before = &text[..at.min(text.len())];
+    // The function begins at the last line that starts one, at the left edge or inside an `impl`.
+    let mut start = 0;
+    let mut offset = 0;
+    for line in before.split_inclusive('\n') {
+        let bare = line.trim_start();
+        let indent = line.len() - bare.len();
+        let bare = bare.strip_prefix("pub").map_or(bare, |rest| rest.trim_start_matches(|c: char| c != ' ').trim_start());
+        if indent <= 4 && (bare.starts_with("fn ") || bare.starts_with("const fn ") || bare.starts_with("async fn ")) {
+            start = offset;
+        }
+        offset += line.len();
+    }
+    let body = &before[start..];
+    for pattern in [format!("let {name}"), format!("let mut {name}")] {
+        let mut from = body.len();
+        while let Some(place) = body[..from].rfind(&pattern) {
+            let after = &body[place + pattern.len()..];
+            if after.starts_with([' ', ':', '=']) {
+                let equals = after.find('=')?;
+                let value = &after[equals + 1..];
+                let end = statement_end(value, 0)?;
+                return worth(&value[..end], file, start + place, all, depth + 1);
+            }
+            from = place;
+        }
+    }
+    None
+}
+
+/// What a radius is worth in points, as the numbers and names it is written with give it: a number, a `const` (read where it is
+/// defined), a `let` before the call, sums, differences, products and halves of those; an `if` is worth both of its branches. `None`
+/// for a name that is handed in (a parameter, a closure's own): that one is read where it is given.
+fn worth(expr: &str, file: &str, at: usize, all: &[(String, String)], depth: usize) -> Option<Vec<f32>> {
+    if depth > 8 {
+        return None;
+    }
+    let cleaned = expr.replace(" as f32", "").replace(" as f64", "").replace(" as usize", "");
+    let e = cleaned.trim();
+    for open in ["gpui_kit::px(", "px(", "("] {
+        if e.starts_with(open) && wraps(e, open.len() - 1) {
+            return worth(&e[open.len()..e.len() - 1], file, at, all, depth + 1);
+        }
+    }
+    if let Some(rest) = e.strip_prefix("if ") {
+        let open = rest.find('{')?;
+        let close = closing(rest, open)?;
+        let tail = rest[close + 1..].trim_start().strip_prefix("else")?.trim_start();
+        let other = if tail.starts_with('{') && wraps(tail, 0) { &tail[1..tail.len() - 1] } else { tail };
+        let mut both = worth(&rest[open + 1..close], file, at, all, depth + 1)?;
+        both.extend(worth(other, file, at, all, depth + 1)?);
+        return Some(both);
+    }
+    for ops in [&b"+-"[..], &b"*/"[..]] {
+        if let Some(place) = operator(e, ops) {
+            let left = worth(&e[..place], file, at, all, depth + 1)?;
+            let right = worth(&e[place + 1..], file, at, all, depth + 1)?;
+            let op = e.as_bytes()[place];
+            let apply = |l: f32, r: f32| match op {
+                b'+' => l + r,
+                b'-' => l - r,
+                b'*' => l * r,
+                _ => l / r,
+            };
+            return Some(left.iter().flat_map(|&l| right.iter().map(move |&r| apply(l, r))).collect());
+        }
+    }
+    if let Ok(number) = e.parse::<f32>() {
+        return Some(vec![number]);
+    }
+    let mut parts = e.rsplit("::");
+    let (name, module) = (parts.next()?, parts.next());
+    if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    if name.starts_with(|c: char| c.is_lowercase() || c == '_') {
+        return let_value(name, file, at, all, depth);
+    }
+    // A const: where the module it is named through keeps it, else in this file, else in the files above it (a submodule reads
+    // them through `use super::*`), else the one place that has it.
+    let wanted = format!("const {name}:");
+    let mut places: Vec<(&str, &str)> = Vec::new();
+    for (path, text) in all {
+        for line in text.lines() {
+            let bare = line.trim_start();
+            let bare = if bare.starts_with("pub") { bare.split_once(' ').map_or(bare, |(_, rest)| rest) } else { bare };
+            if let Some(rest) = bare.strip_prefix(&wanted) {
+                if let (Some(equals), Some(end)) = (rest.find('='), rest.find(';')) {
+                    places.push((path.as_str(), &rest[equals + 1..end]));
+                }
+            }
+        }
+    }
+    let stem = |path: &str| path.rsplit('/').next().unwrap_or("").trim_end_matches(".rs").to_string();
+    let mut chosen: Vec<(&str, &str)> = module.map(|m| places.iter().filter(|(path, _)| stem(path) == m).copied().collect()).unwrap_or_default();
+    let mut above = file.to_string();
+    while chosen.is_empty() && !above.is_empty() {
+        chosen = places.iter().filter(|(path, _)| *path == above).copied().collect();
+        // `src/workspace/card/calm.rs` reads `src/workspace/card.rs`, then `src/workspace.rs`, and stops there
+        above = match above.rsplit_once('/') {
+            Some((dir, _)) if dir != "src" => format!("{dir}.rs"),
+            _ => String::new(),
+        };
+    }
+    if chosen.is_empty() {
+        chosen = places;
+    }
+    let mut distinct = std::collections::BTreeMap::new();
+    for (path, value) in &chosen {
+        distinct.entry(value.trim().to_string()).or_insert(*path);
+    }
+    let mut values = distinct.into_iter();
+    let (Some((value, path)), None) = (values.next(), values.next()) else { return None };
+    worth(&value, path, 0, all, depth + 1)
+}
+
+#[test]
+fn a_corner_is_6_10_14_or_a_pill_and_the_table_of_exceptions_only_gets_shorter() {
+    let all = programs();
+    let (mut off, mut handed, mut seen) = (Vec::new(), Vec::new(), 0usize);
+    let mut used = vec![false; CORNER_EXCEPTIONS.len()];
+    for (file, text) in &all {
+        for (at, radius) in corners_of(text) {
+            seen += 1;
+            let Some(values) = worth(&radius, file, at, &all, 0) else {
+                handed.push(format!("{file}:{}: {radius}", line_of(text, at)));
+                continue;
+            };
+            if values.iter().all(|value| CORNERS.contains(value) || *value >= PILL) {
+                continue;
+            }
+            let written = plain(&radius);
+            let written = written.strip_prefix("px(").and_then(|rest| rest.strip_suffix(')')).unwrap_or(&written).to_string();
+            match CORNER_EXCEPTIONS.iter().position(|(allowed, name, _)| *allowed == file && *name == written) {
+                Some(row) => used[row] = true,
+                None => off.push(format!("{file}:{}: `.rounded({radius})` is {values:?} points", line_of(text, at))),
+            }
+        }
+    }
+    let mut wrong = Vec::new();
+    if seen < 250 {
+        wrong.push(format!("the grep reads about 330 corners and found {seen}: it has stopped finding them"));
+    }
+    if handed.len() > 12 {
+        wrong.push(format!(
+            "the grep could not work out {} corners (a radius handed to a function is read where it is given, but not many are handed):\n{}",
+            handed.len(),
+            handed.join("\n")
+        ));
+    }
+    if !off.is_empty() {
+        wrong.push(format!(
+            "a corner is 6 (design::R_SMALL: a chip, a key, a tile, what sits inside a card or a menu), 10 (R_CONTROL: a button, a field, a card, a menu), 14 \
+             (R_PANEL: a panel, a tray, a sheet) or a pill (`rounded_full()`: a bar, a dot, anything under 8 points on its smaller side); a corner inside a box \
+             is the box's corner minus the padding, taken down to the ladder. Write one of those, or add the place to CORNER_EXCEPTIONS in src/look_rules.rs \
+             with the reason:\n{}",
+            off.join("\n")
+        ));
+    }
+    assert!(wrong.is_empty(), "{}\n(handed: {})", wrong.join("\n\n"), handed.len());
+    for (row, used) in used.iter().enumerate() {
+        let (file, name, _) = CORNER_EXCEPTIONS[row];
+        assert!(used, "{file} is in CORNER_EXCEPTIONS for the radius `{name}` and nothing writes it any more: take the row out");
+    }
+}
+
+#[test]
+fn every_exception_of_the_corner_table_has_a_reason_in_words_and_is_there_once() {
+    let mut seen = std::collections::BTreeSet::new();
+    for (file, radius, why) in CORNER_EXCEPTIONS {
+        assert!(why.split_whitespace().count() >= 5, "{file} `{radius}`: say why in plain words ({why:?})");
+        assert!(seen.insert((*file, *radius)), "{file} `{radius}` is in the table twice");
+        assert!(counted(file), "{file} is not read, so a row for it means nothing");
+    }
+}
+
+#[test]
+fn the_grep_for_corners_works_out_a_radius_through_names_sums_ifs_and_lets_and_leaves_a_handed_one() {
+    let file = |name: &str, text: &str| (name.to_string(), text.to_string());
+    let all = vec![
+        file("src/design.rs", "pub const R_SMALL: f32 = 6.0;\npub const R_PANEL: f32 = 14.0;\n"),
+        file("src/controls.rs", "pub const RADIUS: f32 = crate::design::R_SMALL;\n"),
+        file("src/widgets.rs", "pub const RADIUS: f32 = 10.0;\n"),
+        file("src/chat.rs", "const HALF: f32 = 24.0 / 2.0;\n"),
+        file(
+            "src/chat/part.rs",
+            "fn other() {\n    let radius = 3.0;\n}\n\nfn f(radius: f32) {\n    let r = if big { design::R_PANEL } else { 4.0 };\n    el.rounded(px(r));\n    el.rounded(px(radius));\n}\n",
+        ),
+    ];
+    let part = &all[4].1;
+    let at = part.find(".rounded(px(r))").unwrap();
+    let in_part = |expr: &str, at: usize| worth(expr, "src/chat/part.rs", at, &all, 0);
+    assert_eq!(in_part("px(design::R_SMALL)", 0), Some(vec![6.0]));
+    assert_eq!(in_part("px(R_PANEL - 4.0)", 0), Some(vec![10.0]), "a difference");
+    assert_eq!(in_part("px(R_SMALL as f32 * 2.0)", 0), Some(vec![12.0]), "a product and a cast");
+    assert_eq!(in_part("px(controls::RADIUS)", 0), Some(vec![6.0]), "the module it is named through keeps it, and it is a name of another const");
+    assert_eq!(in_part("px(widgets::RADIUS - 1.0)", 0), Some(vec![9.0]), "and a module of the same name in another file is not the one asked");
+    assert_eq!(in_part("px((R_PANEL - R_SMALL) / 2.0)", 0), Some(vec![4.0]), "brackets");
+    assert_eq!(in_part("px(HALF)", 0), Some(vec![12.0]), "a const of the file above this one");
+    assert_eq!(in_part("px(r)", at), Some(vec![14.0, 4.0]), "an `if` is worth both its branches, and a `let` is read from its function");
+    let handed = part.find(".rounded(px(radius))").unwrap();
+    assert_eq!(in_part("px(radius)", handed), None, "a parameter is handed in, and the `let radius` of another function is not its value");
+    assert_eq!(in_part("px(SOMETHING_UNKNOWN)", 0), None);
+    let text = "a.rounded(px(4.0)).rounded_full().rounded_t(px(R))\n// .rounded(px(3.0))\n.rounded_lg()\n.rounded(\n    px(6.0),\n)";
+    let read: Vec<String> = corners_of(text).into_iter().map(|(_, radius)| radius).collect();
+    assert_eq!(read, ["px(4.0)", "px(R)", "px(6.0)"], "the pill, a comment and a name that goes on are not corners");
 }

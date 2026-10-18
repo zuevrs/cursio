@@ -2467,14 +2467,14 @@ impl Workspace {
                                 .top(gpui_kit::px(by))
                                 .w(gpui_kit::px(bw))
                                 .h(gpui_kit::px(bh))
-                                .rounded(px(3.0))
+                                .rounded(px(crate::design::R_SMALL))
                                 .border_2()
                                 .border_color(theme.accent)
                                 .bg(theme.accent.opacity(0.20))
                                 .child(
                                     div()
                                         .size_full()
-                                        .rounded(px(1.5))
+                                        .rounded(px(crate::design::R_SMALL))
                                         .border_1()
                                         .border_color(theme.on_fill.opacity(0.75)),
                                 ),
@@ -2489,7 +2489,7 @@ impl Workspace {
                                 .max_w(gpui_kit::px((area_w - 12.0).max(120.0)))
                                 .px(px(6.0))
                                 .py(px(2.0))
-                                .rounded(px(4.0))
+                                .rounded(px(crate::design::R_SMALL))
                                 .border_1()
                                 .border_color(theme.on_fill.opacity(0.35))
                                 .bg(theme.accent)

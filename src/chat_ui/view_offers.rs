@@ -421,7 +421,7 @@ impl ChatView {
                         div()
                             .flex_none()
                             .px(px(S1 + 1.0))
-                            .rounded(px(S1))
+                            .rounded(px(crate::design::R_SMALL))
                             .bg(theme.pill_active)
                             .text_size(px(10.0))
                             .line_height(relative(1.5))

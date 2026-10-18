@@ -1276,7 +1276,7 @@ pub(super) fn corner_button(id: (&'static str, usize), icon: &'static str, theme
         .icon(Icon::empty().path(icon))
         // The library draws the picture at three quarters of the size it is given: this makes it half of the button.
         .with_size(Size::Size(px(STRIP * 2.0 / 3.0)))
-        .rounded(px(STRIP / 2.0))
+        .rounded_full()
         .size(px(STRIP))
         .p_0()
         .cursor_pointer()
@@ -1365,7 +1365,7 @@ pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Th
                         .id(("revert-confirm", ix))
                         .px(px(S2))
                         .py(px(2.0))
-                        .rounded(px(4.0))
+                        .rounded(px(crate::design::R_SMALL))
                         .bg(theme.warn.opacity(0.22))
                         .text_color(theme.text)
                         .cursor_pointer()
@@ -1386,7 +1386,7 @@ pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Th
                         .id(("revert-cancel", ix))
                         .px(px(S2))
                         .py(px(2.0))
-                        .rounded(px(4.0))
+                        .rounded(px(crate::design::R_SMALL))
                         .bg(theme.pill_hover)
                         .text_color(theme.text_dim)
                         .cursor_pointer()
@@ -1423,7 +1423,7 @@ pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme,
             .id((id, ix))
             .px(px(S2))
             .py(px(2.0))
-            .rounded(px(4.0))
+            .rounded(px(crate::design::R_SMALL))
             .bg(fill)
             .text_color(ink)
             .when(!live, |this| this.opacity(0.45))
@@ -1512,7 +1512,7 @@ pub(super) const REVERT_FILES_SHOWN: usize = 5;
 /// The small round button that opens a menu: three dots, no outline, a tone under it while the pointer is on it.
 pub(super) fn more_button(id: (&'static str, usize), theme: Theme, cx: &App) -> Button {
     let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(theme.text_faint).hover(theme.pill_hover).active(theme.pill_active);
-    Button::new(id).custom(look).compact().with_size(Size::XSmall).h(px(PILL)).w(px(PILL)).px(px(0.0)).rounded(px(PILL / 2.0)).tab_stop(false).child(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint))
+    Button::new(id).custom(look).compact().with_size(Size::XSmall).h(px(PILL)).w(px(PILL)).px(px(0.0)).rounded_full().tab_stop(false).child(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint))
 }
 
 /// The one thing that a message that waits offers: to be said now. The agent is asked to stop what it is doing, and this goes first;
@@ -1527,7 +1527,7 @@ pub(super) fn send_now_button(id: (&'static str, usize), place: usize, text: Str
             .with_size(Size::XSmall)
             .h(px(PILL))
             .px(px(S2))
-            .rounded(px(PILL / 2.0))
+            .rounded_full()
             .text_size(px(META))
             .text_color(theme.text)
             .tab_stop(false)
@@ -1824,7 +1824,7 @@ pub(super) fn attachment_card(name: String, tip: String, media: AttachmentMedia,
             div()
                 .flex_none()
                 .px(px(S1 + 1.0))
-                .rounded(px(S1))
+                .rounded(px(crate::design::R_SMALL))
                 .bg(theme.pill_active)
                 .text_size(px(10.0))
                 .line_height(relative(1.5))

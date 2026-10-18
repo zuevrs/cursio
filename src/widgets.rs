@@ -90,7 +90,7 @@ pub fn round_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme, 
         .icon(Icon::empty().path(icon))
         // The library draws the picture at three quarters of the size it is given: this makes it one of the three sizes of a picture.
         .with_size(Size::Size(px(crate::controls::round_picture(size) * 4.0 / 3.0)))
-        .rounded(px(size / 2.0))
+        .rounded_full()
         .size(px(size))
         .p_0()
         .cursor_pointer()
@@ -184,7 +184,7 @@ pub fn pill(id: impl Into<ElementId>, height: f32, colours: Colours) -> Pill {
         .h(px(height))
         .p_0()
         .gap(px(5.0))
-        .rounded(px(height / 2.0))
+        .rounded_full()
         .flex_none()
         .cursor_pointer()
         .tab_stop(false);

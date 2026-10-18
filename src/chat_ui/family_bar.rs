@@ -203,7 +203,7 @@ pub(super) fn word_button(
         .flex_none()
         .px(px(S1 + 2.0))
         .py(px(1.0))
-        .rounded(px(4.0))
+        .rounded(px(crate::design::R_SMALL))
         .border_1()
         .border_color(theme.card_border)
         .cursor_pointer()

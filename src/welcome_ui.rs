@@ -270,7 +270,7 @@ fn scheme_picture(look: &Theme) -> Div {
     let (width, height) = presets::PICTURE;
     let (bg, text) = (to_hsla(look.term.bg), to_hsla(look.term.fg));
     let line = move |x: f32, y: f32, w: f32, colour: Hsla| {
-        div().absolute().left(relative(x)).top(relative(y)).w(relative(w)).h(relative(0.07)).rounded(px(1.5)).bg(colour)
+        div().absolute().left(relative(x)).top(relative(y)).w(relative(w)).h(relative(0.07)).rounded_full().bg(colour)
     };
     div()
         .relative()
@@ -280,8 +280,8 @@ fn scheme_picture(look: &Theme) -> Div {
         .overflow_hidden()
         .bg(bg)
         .child(div().absolute().top_0().left_0().w_full().h(relative(0.22)).bg(design::fill(look, Tone::Ground)))
-        .child(div().absolute().left(relative(0.05)).top(relative(0.05)).w(relative(0.27)).h(relative(0.12)).rounded(px(2.5)).bg(design::fill(look, Tone::Raised)))
-        .child(div().absolute().left(relative(0.35)).top(relative(0.05)).w(relative(0.22)).h(relative(0.12)).rounded(px(2.5)).bg(design::selected(look, Tone::Ground)))
+        .child(div().absolute().left(relative(0.05)).top(relative(0.05)).w(relative(0.27)).h(relative(0.12)).rounded_full().bg(design::fill(look, Tone::Raised)))
+        .child(div().absolute().left(relative(0.35)).top(relative(0.05)).w(relative(0.22)).h(relative(0.12)).rounded_full().bg(design::selected(look, Tone::Ground)))
         .child(line(0.08, 0.36, 0.16, look.accent))
         .child(line(0.28, 0.36, 0.42, mix(bg, text, 0.6)))
         .child(line(0.08, 0.52, 0.58, mix(bg, text, 0.45)))

@@ -170,7 +170,7 @@ impl Render for ChatView {
                     .bg(theme.accent)
                     .border_color(theme.accent)
                     .text_color(theme.on_fill)
-                    .rounded(px(PILL / 2.0))
+                    .rounded_full()
                     .h(px(PILL + 2.0))
                     .px(px(S3))
                     // Clear of the pills that stand on the top edge of the field, which reach up into the list by half their height.

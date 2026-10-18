@@ -1582,7 +1582,7 @@ mod gui {
                 let mark = div()
                     .w(px(4.0))
                     .h(px((cell_h - 4.0).max(2.0)))
-                    .rounded(px(2.0))
+                    .rounded_full()
                     .bg(status_color);
                 let gutter = div()
                     .id(("tsp-gutter", at))
