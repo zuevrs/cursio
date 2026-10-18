@@ -2431,6 +2431,9 @@ pub struct ClosedTab {
     /// Whether that was as a conversation (a chat) and not in the agent's own screen.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub chat: bool,
+    /// The command that started the conversation in this tab, so reopening it uses the same adapter/stand-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_command: Option<String>,
 }
 
 /// Where the window was, in points on the screen.
@@ -3785,6 +3788,7 @@ mod tests {
                 agent: Some("claude".into()),
                 session: Some("5f2c".into()),
                 chat: false,
+                chat_command: None,
             }],
             sidebar_split: Some(0.4),
             sessions_folded: true,
@@ -4179,6 +4183,7 @@ mod tests {
                 agent: None,
                 session: None,
                 chat: false,
+                chat_command: None,
                 mark: None,
                 pinned: false,
             }],
