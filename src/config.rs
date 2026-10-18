@@ -3140,7 +3140,7 @@ mod tests {
         let thread_cmd = "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- npx -y @agentclientprotocol/claude-agent-acp";
         assert_eq!(
             crate::agents::with_chat_tools(thread_cmd, fresh.chat_tools()),
-            "\"$CURSIO_BIN\" acp --tools panes --name \"Claude Code\" -- npx -y @agentclientprotocol/claude-agent-acp"
+            "\"$CURSIO_BIN\" acp --name \"Claude Code\" --tools panes -- npx -y @agentclientprotocol/claude-agent-acp"
         );
         // What an agent starts for itself (`agent_start`) runs as given without `with_chat_tools`, and `cursio acp` without
         // `--tools` defaults to `ChatTools::None` (`serve() == None`), so a child never gets Cursio's tools unless explicitly given.
