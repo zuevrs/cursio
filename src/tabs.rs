@@ -365,6 +365,14 @@ pub fn strip_words(tabs: &[Wording]) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
+/// What a row of the sidebar says after its title when another row has that title: the folder its tab is in, else the name of
+/// its project. Never the title over again: a shell is named after its folder, and `alpha alpha` is one word said twice (the
+/// words are compared without the blanks round them and without their case).
+pub fn place_after(title: &str, folder: Option<&str>, project: Option<&str>) -> Option<String> {
+    let own = title.trim().to_lowercase();
+    [folder, project].into_iter().filter_map(non_empty).find(|place| place.to_lowercase() != own).map(str::to_string)
+}
+
 /// The offset to give a scrolled list so that one of its rows is seen whole, or `None` when it is seen whole already and
 /// nothing is to be moved.
 ///
@@ -962,6 +970,26 @@ mod tests {
         for room in [700.0_f32, 900.0, 1100.0, 1300.0] {
             assert!(cell_width(room, 12).is_some_and(|width| width >= 120.0), "{room}");
         }
+    }
+
+    #[test]
+    fn a_row_leaves_out_its_project_when_that_is_its_name_and_keeps_it_when_it_is_not() {
+        // A shell in a project's folder is named after it: the project would be the same word twice.
+        assert_eq!(place_after("alpha", None, Some("alpha")), None);
+        assert_eq!(place_after("alpha", Some("alpha"), Some("alpha")), None);
+        // Compared without the blanks round the words and without their case.
+        assert_eq!(place_after("  Alpha ", None, Some("alpha")), None);
+        assert_eq!(place_after("ALPHA", None, Some(" alpha\t")), None);
+        // A different name keeps the project after it.
+        assert_eq!(place_after("gamma", None, Some("alpha")).as_deref(), Some("alpha"));
+        assert_eq!(place_after("claude", None, Some("alpha")).as_deref(), Some("alpha"));
+        // The folder of the tab, when it has one that is not the name, is said before the project.
+        assert_eq!(place_after("claude", Some("src"), Some("alpha")).as_deref(), Some("src"));
+        // A folder that is the name is no place; the project may still be one.
+        assert_eq!(place_after("src", Some("src"), Some("alpha")).as_deref(), Some("alpha"));
+        // Nothing to say, nothing said.
+        assert_eq!(place_after("claude", None, None), None);
+        assert_eq!(place_after("claude", Some("  "), Some("")), None);
     }
 
     #[test]
