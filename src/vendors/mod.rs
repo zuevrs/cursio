@@ -474,6 +474,154 @@ mod tests {
         );
     }
 
+    #[test]
+    fn mcp_and_library_specs_round_trip_per_shape_and_per_agent_in_throwaway_home() {
+        use crate::library::{Agent as LibAgent, Folders, Library, Server};
+        use serde_json::{Value, json};
+
+        // Vendors without MCP support have no shape or config path.
+        for vendor in [VendorId::Grok, VendorId::Dsh] {
+            let spec = vendor.spec();
+            assert_eq!(spec.mcp_shape, None, "{vendor:?}");
+            assert_eq!(spec.mcp_config_rel, None, "{vendor:?}");
+            assert_eq!(spec.skills_subdir, None, "{vendor:?}");
+            assert!(!spec.can_take_session_start_hint, "{vendor:?}");
+            assert!(spec.prompt_folders.is_empty(), "{vendor:?}");
+        }
+
+        let temp = std::env::temp_dir().join(format!("cursio-vendors-mcp-lib-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(&temp).unwrap();
+        let home = temp.canonicalize().unwrap();
+
+        // Seed each agent's folder and a native MCP config file that the agent itself would have written.
+        for agent in LibAgent::ALL {
+            std::fs::create_dir_all(agent.spec().default_home_in(&home)).unwrap();
+        }
+        std::fs::write(
+            home.join(".claude.json"),
+            r#"{"numStartups":2,"mcpServers":{"native-claude":{"type":"stdio","command":"claude-srv","args":["--v"]}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".codex/config.toml"),
+            "model = \"o3\"\n\n[mcp_servers.native-codex]\ncommand = \"codex-srv\"\nargs = [\"--c\"]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".cursor/mcp.json"),
+            r#"{"mcpServers":{"native-cursor":{"command":"cursor-srv","args":["--u"]}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".gemini/settings.json"),
+            r#"{"theme":"Default","mcpServers":{"native-gemini":{"command":"gemini-srv","args":["--g"]}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".config/opencode/opencode.json"),
+            r#"{"$schema":"https://opencode.ai/config.json","mcp":{"native-opencode":{"type":"local","command":["oc-srv","--o"],"enabled":true}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".omp/agent/mcp.json"),
+            r#"{"mcpServers":{"native-omp":{"type":"stdio","command":"omp-srv","args":["--m"]}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".pi/agent/mcp.json"),
+            r#"{"mcpServers":{"native-pi":{"command":"pi-srv","args":["--p"]}}}"#,
+        )
+        .unwrap();
+
+        let folders = Folders::under(&home);
+        let library = Library::at(home.join("library"));
+        let mut stdio = Server::stdio("lib-stdio", "npx", &["-y", "srv-pkg"]);
+        stdio.env.insert("API_TOKEN".into(), "tok-1".into());
+        library.add_server(stdio, false).unwrap();
+        let mut remote = Server::remote("lib-http", "https://mcp.example.com/v1");
+        remote.headers.insert("Authorization".into(), "Bearer b-1".into());
+        library.add_server(remote, false).unwrap();
+
+        for (agent, expected_native, expected_shape) in [
+            (LibAgent::Claude, "native-claude", McpConfigShape::StandardMcpServers { top_key: "mcpServers" }),
+            (LibAgent::Codex, "native-codex", McpConfigShape::CodexToml),
+            (LibAgent::Cursor, "native-cursor", McpConfigShape::StandardMcpServers { top_key: "mcpServers" }),
+            (LibAgent::Gemini, "native-gemini", McpConfigShape::StandardMcpServers { top_key: "mcpServers" }),
+            (LibAgent::OpenCode, "native-opencode", McpConfigShape::OpenCodeMcp),
+            (LibAgent::Omp, "native-omp", McpConfigShape::StandardMcpServers { top_key: "mcpServers" }),
+            (LibAgent::Pi, "native-pi", McpConfigShape::StandardMcpServers { top_key: "mcpServers" }),
+        ] {
+            assert_eq!(agent.spec().mcp_shape, Some(expected_shape), "{agent:?}");
+            assert_eq!(crate::library_mcp::list_key(agent), expected_shape.top_key(), "{agent:?}");
+
+            // 1. Read the native config via library_import::scan.
+            let offer = crate::library_import::scan(agent, &folders, &library);
+            assert_eq!(
+                offer.servers.iter().map(|s| s.server.name.as_str()).collect::<Vec<_>>(),
+                vec![expected_native],
+                "import scan for {agent:?}"
+            );
+
+            // 2. Write both library servers into the agent's config and verify the resulting file & entries.
+            let names = vec!["lib-stdio".to_string(), "lib-http".to_string()];
+            let plan = crate::library_mcp::servers_plan(&library, &folders, agent, &names, false).unwrap();
+            assert!(plan.changes(), "plan must change for {agent:?}");
+            let lines = crate::library_mcp::apply(&library, &plan);
+            assert!(lines.iter().all(|l| !l.bad), "apply failed for {agent:?}: {lines:?}");
+
+            let mcp_path = folders.mcp_file(agent);
+            let raw = std::fs::read_to_string(&mcp_path).unwrap();
+            let entries: std::collections::BTreeMap<String, Value> =
+                crate::library_mcp::read_entries(agent, Some(&raw)).unwrap().into_iter().collect();
+            assert!(entries.contains_key(expected_native), "{agent:?} lost native entry");
+            assert_eq!(
+                entries.get("lib-stdio"),
+                Some(&crate::library_mcp::entry_for(agent, &library.server("lib-stdio").unwrap())),
+                "{agent:?} stdio entry mismatch"
+            );
+            assert_eq!(
+                entries.get("lib-http"),
+                Some(&crate::library_mcp::entry_for(agent, &library.server("lib-http").unwrap())),
+                "{agent:?} remote entry mismatch"
+            );
+
+            match expected_shape {
+                McpConfigShape::CodexToml => {
+                    assert!(raw.starts_with("model = \"o3\"\n\n[mcp_servers.native-codex]\n"));
+                    assert!(raw.contains("[mcp_servers.lib-stdio]\n"));
+                    assert!(raw.contains("[mcp_servers.lib-http]\n"));
+                    assert!(raw.contains("http_headers = { Authorization = \"Bearer b-1\" }"));
+                }
+                McpConfigShape::OpenCodeMcp => {
+                    let parsed: Value = serde_json::from_str(&raw).unwrap();
+                    assert_eq!(
+                        parsed["mcp"]["lib-stdio"],
+                        json!({"type":"local","command":["npx","-y","srv-pkg"],"enabled":true,"environment":{"API_TOKEN":"tok-1"}})
+                    );
+                    assert_eq!(
+                        parsed["mcp"]["lib-http"],
+                        json!({"type":"remote","url":"https://mcp.example.com/v1","enabled":true,"headers":{"Authorization":"Bearer b-1"}})
+                    );
+                }
+                McpConfigShape::StandardMcpServers { top_key } => {
+                    let parsed: Value = serde_json::from_str(&raw).unwrap();
+                    let url_key = agent.spec().mcp_remote_url_key;
+                    assert_eq!(parsed[top_key]["lib-http"][url_key], json!("https://mcp.example.com/v1"));
+                    if agent.spec().mcp_entry_has_type {
+                        assert_eq!(parsed[top_key]["lib-stdio"]["type"], json!("stdio"));
+                        assert_eq!(parsed[top_key]["lib-http"]["type"], json!("http"));
+                    } else {
+                        assert!(parsed[top_key]["lib-stdio"].get("type").is_none());
+                        assert!(parsed[top_key]["lib-http"].get("type").is_none());
+                    }
+                }
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     #[cfg(feature = "gui")]
     #[test]
     fn product_adapter_and_custom_acp_after_dash_dash_agree() {
