@@ -193,10 +193,11 @@ impl SettingsView {
                 "history zsh inc_append_history write save file",
                 at_once,
             ),
-            self.row(
-                "Tell me when a long command ends",
-                "Over ten seconds, while Cursio is behind",
-                "notify notification finished done exit status long command block osc 133 background shells",
+            // The same name and the same number as the row of Notifications: the number is read from there (`told_after`).
+            self.row_told(
+                "When a command ends",
+                Some((SharedString::from(told_after_words(config.notifications.finished_after)), self.theme.text_dim)),
+                "notify notification tell finished done exit status long command block osc 133 background shells",
                 notify_commands,
             ),
             self.advanced(
@@ -560,4 +561,10 @@ impl SettingsView {
         window.focus(&self.focus, cx);
         self.pick(Pick::HistoryFile(String::new()), cx);
     }
+}
+
+/// What the row of the Terminal says of the time a command has to run to be told of: the number of Notifications, which is the one
+/// number for it, or that it is Off there.
+pub(super) fn told_after_words(seconds: u64) -> String {
+    if seconds == 0 { "Off in Notifications".to_string() } else { format!("Over {seconds} seconds, while Cursio is behind") }
 }

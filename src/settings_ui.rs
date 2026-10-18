@@ -3137,7 +3137,7 @@ impl SettingsView {
         // The number on the Dock icon is of the asks that wait, and it is its own switch: it does not depend on the banners.
         let dock = self.switch("dock-badge", self.config.dock_badge(), Pick::DockBadge, cx);
         let mut items = vec![
-            self.row("Notifications", "", "alerts banner", notifications),
+            self.row("Banners", "Everything below, while you are elsewhere", "notifications alerts banner", notifications),
             self.row(
                 "Dock badge",
                 "Agents waiting",
@@ -3166,11 +3166,11 @@ impl SettingsView {
                 self.row("Bell", "A program’s bell, while you are elsewhere", "beep sound", told_bell),
                 self.row(
                     "Messages from programs",
-                    "",
+                    "A program’s own notices, while you are elsewhere",
                     "osc escape sequence",
                     told_programs,
                 ),
-                self.row("A command that ends", "Tells you if it ran this long", "finished long running", told_finished),
+                self.row("When a command ends", "Tells you if it ran this long", "finished long running command", told_finished),
                 self.row(
                     "An agent that goes quiet",
                     "Done or waiting, after this long",
@@ -4138,6 +4138,13 @@ mod tests {
         })
         .unwrap();
         assert!(closed.get());
+    }
+
+    #[test]
+    fn a_command_that_ends_has_one_name_and_one_number_and_the_rows_of_notifications_say_something() {
+        assert_eq!(terminal_page::told_after_words(10), "Over 10 seconds, while Cursio is behind");
+        assert_eq!(terminal_page::told_after_words(60), "Over 60 seconds, while Cursio is behind", "the number is the live one");
+        assert_eq!(terminal_page::told_after_words(0), "Off in Notifications");
     }
 
     #[test]
