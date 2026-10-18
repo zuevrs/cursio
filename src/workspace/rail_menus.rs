@@ -207,7 +207,7 @@ impl Workspace {
                                 .flex_col()
                                 .gap(px(6.0))
                                 .child(label(
-                                    "Colour",
+                                    "Color",
                                     mark.tint.and_then(|ix| mark::TINTS.get(ix)).map_or("its kind's own".to_string(), |(name, _)| (*name).to_string()),
                                 ))
                                 .child(div().flex().items_center().justify_between().children(swatches)),
