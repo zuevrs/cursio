@@ -140,7 +140,7 @@ fn what_a_person_set_is_never_behind_a_line_they_have_to_find() {
 #[test]
 fn a_search_looks_into_a_group_that_is_shut_and_says_which_it_is_in() {
     let row = |title: &'static str, words: &'static str| {
-        Item::Row(Row { title, detail: None, words, control: div().into_any_element(), tall: false })
+        Item::Row(Row { title, detail: None, words, control: div().into_any_element(), tall: false, flip: None })
     };
     let items = vec![
         Item::Heading("A heading is not looked for"),

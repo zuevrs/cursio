@@ -1170,6 +1170,7 @@ pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &
     let row = row_of_part(id);
     let inside = code_inside(lang, code, id, theme, mono, view, cx);
     let copy = Clipboard::new(SharedString::from(format!("copy-block-{id}")))
+        .with_size(Size::Small)
         .value(SharedString::from(code.to_string()))
         .tooltip("Copy the code");
     let card = div()

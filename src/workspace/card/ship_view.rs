@@ -24,10 +24,10 @@ fn foot_button(id: impl Into<ElementId>, label: impl Into<SharedString>, primary
     small_button(id, label, primary, theme).when(!enabled, |button| button.opacity(controls::DISABLED).cursor_default())
 }
 
-/// The box that a file is ticked in: a quiet tone, and the accent with a tick when it is in the next commit. No line round it.
+/// The box that a file is ticked in: a quiet tone, and the accent with a tick when it is in the next commit. No line round it. It is drawn
+/// 16 and found in 24 (`controls::hit_box`): the handlers the caller gives are of the whole box, and it takes the room of the drawn one.
 fn tick_box(id: impl Into<ElementId>, on: bool, locked: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
-    div()
-        .id(id)
+    let drawn = div()
         .size(px(16.0))
         .flex_none()
         .flex()
@@ -35,9 +35,11 @@ fn tick_box(id: impl Into<ElementId>, on: bool, locked: bool, theme: Theme) -> S
         .justify_center()
         .rounded(px(design::R_SMALL))
         .bg(if on { theme.accent } else { design::pressed(&theme, Tone::Raised) })
+        .when(on, |tick| tick.child(glyph(assets::CHECK, controls::ICON_SMALL, gpui_kit::white())));
+    controls::hit_box(id, (16.0, 16.0))
         .when(!locked, |tick| tick.cursor_pointer())
         .when(locked, |tick| tick.opacity(controls::DISABLED).cursor_default())
-        .when(on, |tick| tick.child(glyph(assets::CHECK, controls::ICON_SMALL, gpui_kit::white())))
+        .child(drawn)
 }
 
 /// What the Changes view says when there is nothing to list: that nothing has changed, or that the folder is not in a git
@@ -409,7 +411,7 @@ impl Workspace {
         let discarding = if armed {
             let button = div()
                 .id(("ship-discard", ix))
-                .h(px(20.0))
+                .h(px(controls::HIT))
                 .px(px(design::SM))
                 .flex_none()
                 .flex()

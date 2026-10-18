@@ -128,6 +128,11 @@ pub(super) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &'st
             })
         })
         .unwrap_or_else(|| panic!("{name} is not drawn"));
+    press(cx, handle, x, y);
+}
+
+/// A press and a let-go of the left button at a point of the window, in points.
+fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
     let position = gpui_kit::point(px(x), px(y));
     cx.update_window(handle, |_, window, cx| {
         window.dispatch_event(

@@ -908,7 +908,7 @@ pub(super) fn retry_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) 
             .custom(look)
             .compact()
             .with_size(Size::XSmall)
-            .h(px(PILL - 2.0))
+            .h(px(PILL))
             .px(px(S3))
             .rounded(px(crate::design::R_SMALL))
             .text_size(px(META))
@@ -933,7 +933,7 @@ pub(super) fn error_button(button: Button, theme: Theme, cx: &App) -> Button {
         .custom(look)
         .compact()
         .with_size(Size::XSmall)
-        .h(px(PILL - 2.0))
+        .h(px(PILL))
         .px(px(S3))
         .rounded(px(crate::design::R_SMALL))
         .text_size(px(META))
@@ -971,6 +971,10 @@ pub(super) fn turn_error_line(
             div()
                 .id(("chat-error-more", ix))
                 .flex_none()
+                .h(px(PILL))
+                .min_w(px(PILL))
+                .flex()
+                .items_center()
                 .cursor_pointer()
                 .text_size(px(META))
                 .text_color(dim(theme))
@@ -1507,7 +1511,7 @@ pub(super) const REVERT_FILES_SHOWN: usize = 5;
 /// The small round button that opens a menu: three dots, no outline, a tone under it while the pointer is on it.
 pub(super) fn more_button(id: (&'static str, usize), theme: Theme, cx: &App) -> Button {
     let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(theme.text_faint).hover(theme.pill_hover).active(theme.pill_active);
-    Button::new(id).custom(look).compact().with_size(Size::XSmall).h(px(20.0)).w(px(20.0)).px(px(0.0)).rounded(px(10.0)).tab_stop(false).child(glyph(assets::MORE, 14.0, theme.text_faint))
+    Button::new(id).custom(look).compact().with_size(Size::XSmall).h(px(PILL)).w(px(PILL)).px(px(0.0)).rounded(px(PILL / 2.0)).tab_stop(false).child(glyph(assets::MORE, 14.0, theme.text_faint))
 }
 
 /// The one thing that a message that waits offers: to be said now. The agent is asked to stop what it is doing, and this goes first;
@@ -1520,7 +1524,7 @@ pub(super) fn send_now_button(id: (&'static str, usize), place: usize, text: Str
             .ghost()
             .compact()
             .with_size(Size::XSmall)
-            .h(px(PILL - 2.0))
+            .h(px(PILL))
             .px(px(S2))
             .rounded(px(PILL / 2.0))
             .text_size(px(META))
@@ -1557,7 +1561,9 @@ pub(super) fn queue_menu(
         for (label, name) in rows {
             let (view, text, files) = (view.clone(), text.clone(), files.clone());
             menu = menu.item(
-                PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(12.5)).child(label), move || format!("{name}-{n}")))
+                PopupMenuItem::element(move |_, _| {
+                    named(div().w_full().min_h(px(crate::controls::MENU_ROW)).flex().items_center().text_size(px(12.5)).child(label), move || format!("{name}-{n}"))
+                })
                     .on_click(move |_, window, cx| {
                         view.update(cx, |this, cx| match name {
                             "queue-edit" => this.queue_edit(place, text.clone(), files.clone(), window, cx),
