@@ -315,20 +315,15 @@ impl Workspace {
         self.config.tabs == crate::config::TabsLayout::Vertical
     }
 
-    /// How wide the sidebar is in a window this wide: nothing where there is none, which is when the tabs are along the
-    /// top, and when a panel has the room (a window that is narrow, with the files and changes open: the sessions are a
-    /// section of the column, and take none of it).
+    /// How wide the sidebar is in a window this wide: nothing where there is none, which is when the tabs are along the top.
+    /// A panel never takes the column's room, in a narrow window either: the panel at the right is made narrower or put away
+    /// instead (`docks`), and says so when it is asked for (`say_if_no_room`).
     pub(super) fn side_width(&self, window_width: f32) -> f32 {
-        let vertical = self.vertical();
-        if !vertical || !model::drawn(window_width, model::crowded(self.files.open, self.files.sessions.open, vertical)) {
-            return 0.0;
-        }
-        let most = (window_width * 0.5).max(model::LEAST);
-        model::clamp_width(self.sidebar.width.unwrap_or(model::WIDTH)).min(most)
+        model::width(window_width, self.vertical(), self.sidebar.width)
     }
 
     /// The places of the tabs as the sidebar lists them, top to bottom, while it is what the window shows of its tabs; none
-    /// when they are along the top, or when a panel has the sidebar's room. The keys that go to the next tab, or to the
+    /// when they are along the top. The keys that go to the next tab, or to the
     /// third, count along this and not along the tabs, which the list has regrouped by project.
     pub(super) fn listed_tabs(&self, window: &Window, cx: &gpui_kit::App) -> Option<Vec<usize>> {
         if self.side_width(f32::from(crate::scale::viewport(window).width)) == 0.0 {

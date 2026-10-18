@@ -80,7 +80,8 @@ fn wanted_width(made: Option<f32>, begins: f32, avail: f32) -> f32 {
 /// The panes are left at least `PANES_LEAST` between the two margins and the panels' gaps. A window too narrow for that
 /// puts the panels away: the RIGHT panel gives way first, then the LEFT, and each is made narrower, as far as the least a
 /// panel is, before it goes. What the person opened stays opened: a panel that has no room comes back when the window is
-/// wide enough, as the sidebar does (see `sidebar::drawn`).
+/// wide enough. `avail` is the window less the column of the tabs, which is not asked to give way: in a narrow window it is the
+/// files at the right that are made narrower, and then go, and the column stays (`sidebar::width`).
 pub(super) fn fit_docks(avail: f32, left: Option<f32>, right: Option<f32>) -> (f32, f32) {
     let room = (avail - 2.0 * INSET).max(0.0);
     let mut sizes = [left, right];
@@ -990,6 +991,30 @@ mod tests {
         // A window with no room for the panes at all has no panel; it never goes below nothing.
         assert_eq!(fit_docks(0.0, Some(244.0), Some(244.0)), (0.0, 0.0));
         assert_eq!(fit_docks(f32::EPSILON, Some(FILES_LEAST), Some(FILES_LEAST)), (0.0, 0.0));
+    }
+
+    #[test]
+    fn the_column_of_the_tabs_stays_in_a_narrow_window_and_the_files_at_the_right_are_what_gives_way() {
+        // (the column, the files) as they are drawn in a window this wide with the tabs in the column and the files open.
+        let drawn_at = |window: f32| {
+            let column = crate::sidebar::width(window, true, None);
+            (column, fit_docks(window - column, None, Some(FILES_WIDTH)).1)
+        };
+        // 900 points: the column is drawn, the files keep their width and the panes have more than their least.
+        let (column, files) = drawn_at(900.0);
+        assert_eq!((column, files), (crate::sidebar::WIDTH, FILES_WIDTH));
+        assert!(room(900.0 - column) - (files + GAP) >= PANES_LEAST);
+        // Narrower: the files are made as much narrower as the panes are short of their least, and the column is not touched.
+        let (column, files) = drawn_at(800.0);
+        assert_eq!(column, crate::sidebar::WIDTH);
+        let short = PANES_LEAST - (room(800.0 - column) - (FILES_WIDTH + GAP));
+        assert!(short > 0.0 && (files - (FILES_WIDTH - short)).abs() < 0.01 && files >= FILES_LEAST, "{files} short by {short}");
+        // They cannot be made narrow enough: they go, and the column stays.
+        assert_eq!(drawn_at(760.0), (crate::sidebar::WIDTH, 0.0));
+        // At no width are the tabs given up for the files.
+        for window in (420..1400).step_by(13) {
+            assert!(drawn_at(window as f32).0 >= crate::sidebar::LEAST, "{window}");
+        }
     }
 
     #[test]

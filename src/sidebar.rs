@@ -10,10 +10,6 @@ pub const WIDTH: f32 = 240.0;
 pub const LEAST: f32 = 200.0;
 pub const MOST: f32 = 380.0;
 
-/// A window narrower than this has no room for the sidebar and the files and changes at the right at once: the panel is given the
-/// room (see `crowded`; the sessions are a section of the sidebar and ask for none).
-pub const NARROW: f32 = 960.0;
-
 /// What the heading of the tabs that are in no project says, and what the local machine is called in it.
 pub const OTHER: &str = crate::projects::NO_PROJECT;
 pub const THIS_MAC: &str = "This Mac";
@@ -25,18 +21,15 @@ pub fn clamp_width(width: f32) -> f32 {
     width.clamp(LEAST, MOST)
 }
 
-/// Whether the sidebar is drawn in a window of this width: always, except that a panel takes its room while one is
-/// open in a window that is narrow (`panel_open` is what `crowded` says of the panels that are open).
-pub fn drawn(window_width: f32, panel_open: bool) -> bool {
-    !(panel_open && window_width < NARROW)
-}
-
-/// Whether the panels that are open take the sidebar's room in a narrow window: the `panel_open` that `drawn` is asked with.
-/// The files and changes at the right do. The sessions do only as a panel of their own at the left of the panes, which they are
-/// with the tabs along the top: with the tabs in the sidebar they are a section of its column and take none of the room beside
-/// the panes, so a window of 900 points draws the column with them open.
-pub fn crowded(files_open: bool, sessions_open: bool, tabs_vertical: bool) -> bool {
-    files_open || (sessions_open && !tabs_vertical)
+/// How wide the column is in a window this wide, with the tabs in it (`vertical`) or not, and `chosen` the width its edge was
+/// taken to (`None`: it never was): nothing along the top, else what was chosen, in its bounds, and never more than half of the
+/// window. The column is there at every width and whatever panel is open: a window too narrow for the panes beside it takes the
+/// room of the panel at the right first (`fit_docks`), which says so when it is asked for, and never the room of the tabs.
+pub fn width(window_width: f32, vertical: bool, chosen: Option<f32>) -> f32 {
+    if !vertical {
+        return 0.0;
+    }
+    clamp_width(chosen.unwrap_or(WIDTH)).min((window_width * 0.5).max(LEAST))
 }
 
 /// How much of the column is left clear on each side of a row, and how round a row is when it is lit (the one in front,
@@ -53,8 +46,8 @@ pub struct Top {
     /// The button that opens the sessions of the project is in the sidebar's first row, level with the eye, and not
     /// in the bar over the panes, which keeps what is left (the project, the files, the search, the settings).
     pub sessions_in_sidebar: bool,
-    /// The bar over the panes names the tab in front, because the sidebar does not: it is away (a panel took its
-    /// room), or its list leaves that tab out (the eye shows only what is going on).
+    /// The bar over the panes names the tab in front, because the sidebar does not: it is away, or its list leaves that tab
+    /// out (the eye shows only what is going on).
     pub front_in_bar: bool,
 }
 
@@ -666,37 +659,23 @@ mod tests {
     }
 
     #[test]
-    fn the_card_takes_the_room_of_the_sidebar_in_a_narrow_window_only() {
-        assert!(drawn(800.0, false));
-        assert!(!drawn(800.0, true));
-        assert!(!drawn(NARROW - 1.0, true));
-        assert!(drawn(NARROW, true));
-        assert!(drawn(1400.0, true));
-    }
-
-    #[test]
-    fn only_the_files_crowd_the_column_while_the_sessions_are_a_section_of_it() {
-        // (files open, sessions open, tabs vertical) -> whether a narrow window gives the column's room to a panel.
-        let table = [
-            ((false, false, true), false),
-            ((true, false, true), true),
-            // The sessions are in the column: they have no panel beside the panes to take its room.
-            ((false, true, true), false),
-            ((true, true, true), true),
-            // Tabs along the top have no column to crowd, and the sessions are a panel there as they always were.
-            ((false, true, false), true),
-            ((true, false, false), true),
-            ((false, false, false), false),
-        ];
-        for ((files, sessions, vertical), want) in table {
-            assert_eq!(crowded(files, sessions, vertical), want, "files {files}, sessions {sessions}, vertical {vertical}");
+    fn the_column_is_there_at_every_width_with_the_tabs_in_it_and_never_without_them() {
+        // No panel takes part in what the column is: a window of 900 points has it, with the files open or not, as one of 1280 has.
+        for window in [480.0, 760.0, 900.0, 959.0, 960.0, 1280.0, 2560.0] {
+            let column = width(window, true, None);
+            assert!(column >= LEAST.min(window * 0.5) && column <= MOST, "{window}: {column}");
+            assert!(column <= (window * 0.5).max(LEAST), "{window}: {column} is more than half of it");
+            assert_eq!(width(window, false, None), 0.0, "{window}: tabs along the top have no column");
+            assert_eq!(width(window, false, Some(300.0)), 0.0);
         }
-        // At 900 points the column is drawn with the sessions open; with the files open it gives way as before; wide enough, it stays.
-        assert!(drawn(900.0, crowded(false, true, true)));
-        assert!(!drawn(900.0, crowded(true, false, true)));
-        assert!(!drawn(900.0, crowded(true, true, true)));
-        assert!(drawn(NARROW, crowded(true, true, true)));
-        assert!(drawn(NARROW - 1.0, crowded(false, false, true)));
+        assert_eq!((width(900.0, true, None), width(1280.0, true, None)), (WIDTH, WIDTH));
+        // What its edge was taken to is kept in the bounds and by half of the window.
+        assert_eq!(width(1280.0, true, Some(300.0)), 300.0);
+        assert_eq!(width(1280.0, true, Some(900.0)), MOST);
+        assert_eq!(width(1280.0, true, Some(10.0)), LEAST);
+        assert_eq!(width(500.0, true, Some(380.0)), 250.0);
+        assert_eq!(width(300.0, true, Some(380.0)), LEAST, "a window narrower than twice the least still has the least");
+        assert_eq!(width(700.0, true, Some(380.0)), 350.0);
     }
 
     #[test]
