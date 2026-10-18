@@ -1058,9 +1058,11 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
         .text_size(px(META))
         .child(glyph(assets::ZAP, 12.0, mark))
         .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(head).child(SharedString::from(words.head.clone())))
-        .child(div().flex_1().min_w_0().truncate().text_color(dim).child(SharedString::from(words.objective.clone())))
+        // What the goal is matters more than what is spent of it: where the pane is narrow the budget gives way first and the objective keeps
+        // a few words (the room is the whole line less the head and the ways, which do not shrink).
+        .child(div().flex_1().min_w(px(110.0)).truncate().text_color(dim).child(SharedString::from(words.objective.clone())))
         .when_some(words.budget.clone(), |this, budget| {
-            this.child(div().flex_none().font_family(mono.clone()).text_color(theme.text_faint).child(SharedString::from(budget)))
+            this.child(div().flex_shrink(1.0).min_w_0().truncate().font_family(mono.clone()).text_color(theme.text_faint).child(SharedString::from(budget)))
         })
         .children(words.ways.iter().map(|way| button(*way)));
     named(line, || "chat-goal-line".to_string()).into_any_element()
