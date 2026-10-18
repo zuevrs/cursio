@@ -1494,7 +1494,18 @@ pub struct Palette {
     narrow: Narrow,
     /// How many headings the rows have under them.
     groups: usize,
+    /// What the rows of some agents say when the pointer rests on them (`with_tips`).
+    tips: Vec<RowTip>,
     _subscription: Subscription,
+}
+
+/// What the pointer resting on the row of an agent says: a title and a line more, as every tooltip of the window has. The agent is told
+/// by the command that starts it, which is what tells one row of agents from another (two may have the one name).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowTip {
+    pub command: String,
+    pub label: String,
+    pub body: String,
 }
 
 /// An entry that matches the query: its place among the entries, and which characters of its title matched, to be shown.
@@ -1588,6 +1599,12 @@ impl Palette {
         Self::build(entries, "New thread with...", None, Some(nothing), theme, window, cx)
     }
 
+    /// The rows of these agents say something more when the pointer rests on them: how much of its plan an agent has left.
+    pub fn with_tips(mut self, tips: Vec<RowTip>) -> Self {
+        self.tips = tips;
+        self
+    }
+
     /// A palette of the schemes of colour, on the one that is in use. Moving to a row says so in
     /// `PaletteEvent::Preview`, so that the window can wear the scheme before it is chosen.
     pub fn themes(entries: Vec<Entry>, current: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -1655,6 +1672,7 @@ impl Palette {
             one: None,
             narrow: Narrow::All,
             groups: 0,
+            tips: Vec::new(),
             _subscription: subscription,
         };
         palette.rank();
@@ -1767,6 +1785,9 @@ impl Palette {
                 _ => String::new(),
             };
             out.push_str(&format!("  {} {}{how}\n", if ix == self.selected { ">" } else { " " }, entry.title));
+            if let Some(tip) = self.tip_of(entry) {
+                out.push_str(&format!("      tip: {}: {}\n", tip.label, tip.body));
+            }
         }
         out
     }
@@ -1904,9 +1925,16 @@ impl Palette {
                     },
                     trailing,
                     probe: probe_name(&entry.choice, &mut counts),
+                    tip: self.tip_of(entry).map(|tip| (SharedString::from(tip.label.clone()), SharedString::from(tip.body.clone()))),
                 }
             })
             .collect()
+    }
+
+    /// What the row of this entry says when the pointer rests on it, when it says anything: only the rows of agents have tips.
+    fn tip_of(&self, entry: &Entry) -> Option<&RowTip> {
+        let Choice::Agent(agent) = &entry.choice else { return None };
+        self.tips.iter().find(|tip| tip.command == agent.command)
     }
 
     /// The pointer is over a row: it is the chosen one, as if the keys had moved to it (and a list of schemes is previewed on it).
@@ -2492,6 +2520,8 @@ struct Line {
     trailing: Trailing,
     /// What a script calls it by.
     probe: String,
+    /// What it says when the pointer rests on it: a title and a line more.
+    tip: Option<(SharedString, SharedString)>,
 }
 
 /// A scheme in little: its ground, and the colours it is known by.
@@ -2825,6 +2855,13 @@ impl ListDelegate for Rows {
             )
             .when_some(trailing, |row, trailing| row.child(div().flex_none().child(trailing)));
         let content = probe::named(content, || line.probe.clone());
+        // An agent that has told how much of its plan is left says so, in the tip, when the pointer rests on its row.
+        let content = match line.tip.clone() {
+            Some((label, body)) => {
+                content.id(("palette-row-tip", row)).tooltip(crate::widgets::tip_with(label.to_string(), body.to_string(), theme)).into_any_element()
+            }
+            None => content.into_any_element(),
+        };
         Some(
             ListItem::new(("palette-row", row))
                 .h(px(row_height()))
@@ -3584,6 +3621,7 @@ mod tests {
             swatch: None,
             trailing: Trailing::None,
             probe: String::new(),
+            tip: None,
         }
     }
 
@@ -4267,6 +4305,38 @@ mod tests {
             for row in ["Claude Code  [Terminal  \u{b7}  claude]", "dsh  [Thread  \u{b7}  dsh --profile acp]", "Aider  [Terminal  \u{b7}  aider]"] {
                 assert!(told.contains(row), "{row} is not in {told}");
             }
+        }
+
+        #[gpui_kit::test]
+        fn the_row_of_an_agent_that_has_a_tip_says_it_when_rested_on_and_no_other_row_does(cx: &mut gpui_kit::TestAppContext) {
+            let _guard = crate::probe::lock_window();
+            let agents = offered(&["claude", "npx", "dsh", "aider"]);
+            let claude = named(&agents, "Claude Code");
+            let tip = RowTip {
+                command: claude.command.clone(),
+                label: "Claude Code: plan left".to_string(),
+                body: "Weekly: 55% left, resets Tue 08:59".to_string(),
+            };
+            let entries: Vec<Entry> = ["Claude Code", "dsh"].into_iter().map(|name| Entry::agent(named(&agents, name))).collect();
+            let (_handle, palette) = cx.update(|cx| {
+                gpui_kit::init(cx);
+                gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+                    cx.new(|cx| Palette::chat_agents(entries, "none".to_string(), Theme::new(Appearance::Dark), window, cx).with_tips(vec![tip]))
+                })
+                .expect("a window")
+            });
+            let drawn: Vec<Option<(String, String)>> = cx.update(|cx| {
+                palette.read(cx).lines().iter().map(|line| line.tip.as_ref().map(|(label, body)| (label.to_string(), body.to_string()))).collect()
+            });
+            assert_eq!(
+                drawn,
+                [Some(("Claude Code: plan left".to_string(), "Weekly: 55% left, resets Tue 08:59".to_string())), None],
+                "the tip is on the row of the agent that starts with that command, and on no other"
+            );
+            // A script reads it too, under the row it is of.
+            let told = cx.update(|cx| palette.read(cx).describe(cx));
+            assert!(told.contains("      tip: Claude Code: plan left: Weekly: 55% left, resets Tue 08:59\n"), "{told}");
+            assert_eq!(told.matches("tip:").count(), 1, "one row has a tip: {told}");
         }
 
         #[gpui_kit::test]

@@ -1,8 +1,8 @@
 //! Where the controls at the foot of the card stand, and what is left out when they do not all fit.
 //!
 //! One row of controls, each 28 high and 4 from the next, the whole row 8 in from the sides and the bottom of the card: the `+`, the model
-//! with how much it thinks, the mode, any other setting and the overflow at the left; the ring of the context, the voice and the Send (or
-//! Stop) at the right, where the eye ends. Nothing in it wraps and nothing is made smaller to fit: what does not fit goes behind the
+//! with how much it thinks, how much of the plan is left (where the agent has told, and the room is there), the mode, any other setting
+//! and the overflow at the left; the ring of the context, the voice and the Send (or Stop) at the right, where the eye ends. Nothing in it wraps and nothing is made smaller to fit: what does not fit goes behind the
 //! overflow, which opens the same menus as a list, and the order in which the controls are kept is the order in which they are missed
 //! least last (`Slot::keeping`). Only a bar too narrow for the model, the overflow and the send in one line (about 200 points of pane)
 //! has a second row, for the model alone: the last resort, and not the rule.
@@ -38,6 +38,9 @@ pub(super) enum Slot {
     Attach,
     /// The model, with how much it thinks inside the chip.
     Model,
+    /// How much of the plan is left, for an agent that has told (`limits::left_words`): a small quiet chip that is only read. It stands
+    /// where there is room for everything else and for it, and it is not listed behind the overflow where there is none (`plan`).
+    Left,
     /// How freely the agent acts, for an agent that has modes.
     Mode,
     /// Any other setting, by its place among the agent's others.
@@ -73,6 +76,8 @@ impl Slot {
         match self {
             Slot::Send | Slot::More => 0,
             Slot::Model => 1,
+            // Never kept by this order: it has what is over, and no more (see `plan`).
+            Slot::Left => usize::MAX / 4,
             Slot::Attach => 2,
             Slot::Mode => 3,
             Slot::Voice => 4,
@@ -131,9 +136,16 @@ pub(super) fn height(rows: usize) -> f32 {
 pub(super) fn plan(width: f32, items: &[Item]) -> Plan {
     let of = |slot: Slot| items.iter().find(|item| item.slot == slot).map(|item| item.width);
     let (send, model, more) = (of(Slot::Send).unwrap_or(0.0), of(Slot::Model), of(Slot::More).unwrap_or(MORE));
+    // The chip of what is left of the plan is not kept in the order of the others, for it has no place among them: it stands where the
+    // bar has room for everything else and for it, and is not there where it has not, and neither stands behind the overflow nor makes
+    // the overflow needed. So it never takes the room of a control that the bar had before it.
+    let left = of(Slot::Left);
     let menus: Vec<Slot> = items.iter().map(|item| item.slot).filter(|slot| matches!(slot, Slot::Menu(_))).collect();
-    let mut rest: Vec<Item> =
-        items.iter().filter(|item| !matches!(item.slot, Slot::Send | Slot::Model | Slot::More | Slot::Menu(_))).copied().collect();
+    let mut rest: Vec<Item> = items
+        .iter()
+        .filter(|item| !matches!(item.slot, Slot::Send | Slot::Model | Slot::More | Slot::Left | Slot::Menu(_)))
+        .copied()
+        .collect();
     rest.sort_by_key(|item| item.slot.keeping());
     let in_order = |mut slots: Vec<Slot>| {
         slots.sort();
@@ -170,6 +182,13 @@ pub(super) fn plan(width: f32, items: &[Item]) -> Plan {
     let behind = in_order(rest[kept..].iter().map(|item| item.slot).chain(menus.iter().copied()).collect());
     if !behind.is_empty() {
         shown.push(Slot::More);
+    }
+    if let Some(chip) = left
+        && kept == rest.len()
+        && cut.is_none()
+        && held(kept) + GAP + chip <= width + EPS
+    {
+        shown.push(Slot::Left);
     }
     Plan { rows: vec![in_order(shown)], behind, model: cut }
 }
@@ -424,7 +443,7 @@ impl ChatView {
         let view = cx.entity().downgrade();
         // A control that the bar leaves out is not drawn, and its box is not where it was: the names are made again by the ones drawn now.
         // (`render` does the same for the chips of the settings, `chat-setting-`, `chat-opt-` and `chat-model-`.)
-        for name in ["chat-attach", "chat-voice", "chat-usage", "chat-context-ring", "chat-more", "composer-plugin-"] {
+        for name in ["chat-attach", "chat-voice", "chat-usage", "chat-context-ring", "chat-more", "chat-plan-left", "composer-plugin-"] {
             forget_named(name);
         }
         let mut entries = Vec::new();
@@ -774,5 +793,86 @@ mod tests {
         assert!(plan.shown().contains(&Slot::More));
         // A bar that has room for the button has room for the whole of it: 702 and the button and its gap.
         assert_eq!(super::plan(734.0, &with_plugins(1)).behind, vec![]);
+    }
+
+    /// How wide the chip of how much is left is: `55% left` in 11 points, and the padding of a chip.
+    const LEFT: f32 = 60.0;
+
+    /// What a thread of Claude Code has in its bar: the `+`, the model, the mode, the ring, the voice and the send, and no other setting.
+    fn claude_bar() -> Vec<Item> {
+        five_settings().into_iter().filter(|item| !matches!(item.slot, Slot::Other(_))).collect()
+    }
+
+    /// `items` and the chip of how much is left.
+    fn and_left(mut items: Vec<Item>) -> Vec<Item> {
+        items.push(Item { slot: Slot::Left, width: LEFT });
+        items
+    }
+
+    #[test]
+    fn the_chip_of_what_is_left_stands_after_the_model_and_before_the_mode() {
+        let plan = plan(bar_in(860.0), &and_left(claude_bar()));
+        assert_eq!(plan.behind, vec![]);
+        assert_eq!(plan.rows, vec![vec![Slot::Attach, Slot::Model, Slot::Left, Slot::Mode, Slot::Ring, Slot::Voice, Slot::Send]]);
+        let mut slots = vec![Slot::Mode, Slot::Left, Slot::Attach, Slot::Model, Slot::Other(0)];
+        slots.sort();
+        assert_eq!(slots, vec![Slot::Attach, Slot::Model, Slot::Left, Slot::Mode, Slot::Other(0)], "the order of the type is the order of the bar");
+    }
+
+    #[test]
+    fn the_chip_of_what_is_left_is_the_first_to_go_and_has_the_room_that_is_over_and_no_more() {
+        let items = and_left(claude_bar());
+        // The bar that holds all the rest and not a point more has no chip, and no overflow for it.
+        let rest: f32 = claude_bar().iter().filter(|item| item.slot != Slot::More).map(|item| item.width).sum::<f32>() + GAP * 5.0;
+        let tight = plan(rest, &items);
+        assert!(!tight.shown().contains(&Slot::Left), "no room for it: {tight:?}");
+        assert_eq!(tight.behind, vec![], "and it is not behind the overflow: it is not listed anywhere");
+        assert!(!tight.shown().contains(&Slot::More), "so there is no overflow that would open an empty list: {tight:?}");
+        assert_eq!(tight.shown(), plan(rest, &claude_bar()).shown(), "the rest is what it was without the chip");
+        // With its own width and the gap before it, it stands, and not a point sooner.
+        assert!(!plan(rest + GAP + LEFT - 1.0, &items).shown().contains(&Slot::Left));
+        assert!(plan(rest + GAP + LEFT, &items).shown().contains(&Slot::Left));
+        // Where the mode and the voice have to go behind the overflow, it is long gone.
+        let narrow = plan(bar_in(360.0), &items);
+        assert!(!narrow.shown().contains(&Slot::Left), "{narrow:?}");
+        assert!(!narrow.behind.contains(&Slot::Left), "{narrow:?}");
+    }
+
+    #[test]
+    fn the_chip_never_takes_the_room_of_a_control_the_bar_had_without_it_at_any_width() {
+        // Whatever the bar holds, the chip makes no difference to what else stands, what is behind the overflow, or how wide the model is:
+        // the plan without it is the plan with it, less the chip.
+        for (what, plain) in [("five settings", five_settings()), ("Claude Code", claude_bar()), ("two plugins", with_plugins(2))] {
+            let items = and_left(plain.clone());
+            let mut stood = false;
+            for pane in 140..1000 {
+                let (with, without) = (plan(bar_in(pane as f32), &items), plan(bar_in(pane as f32), &plain));
+                assert_eq!(with.behind, without.behind, "{what} at {pane}: the chip is in no list, and it makes no other control go");
+                assert_eq!(with.model, without.model, "{what} at {pane}: the model is as wide as it was");
+                let rows: Vec<Vec<Slot>> = with.rows.iter().map(|row| row.iter().copied().filter(|slot| *slot != Slot::Left).collect()).collect();
+                assert_eq!(rows, without.rows, "{what} at {pane}: the rest stands where it stood");
+                // Where it stands, nothing is behind the overflow for want of room, and it stands once the room is there, for good.
+                let here = with.shown().contains(&Slot::Left);
+                if here {
+                    assert_eq!(with.rows.len(), 1, "{what} at {pane}: not in the second row of a bar that has no room");
+                    assert!(with.behind.iter().all(|slot| matches!(slot, Slot::Menu(_))), "{what} at {pane}: something stood behind the overflow before the chip");
+                }
+                assert!(!stood || here, "{what} at {pane}: the chip stood in a bar that was narrower, and a wider one has no room for it");
+                stood |= here;
+            }
+        }
+    }
+
+    #[test]
+    fn the_chip_does_not_make_the_last_setting_go_where_the_bar_was_just_wide_enough_for_all_of_them() {
+        // 702 points hold the five settings, the ring, the voice and the send and nothing more, so there is no overflow; the chip is
+        // not a reason for one.
+        let plan = plan(702.0, &and_left(five_settings()));
+        assert_eq!(plan.behind, vec![]);
+        assert!(!plan.shown().contains(&Slot::More) && !plan.shown().contains(&Slot::Left), "{plan:?}");
+        assert!(plan.shown().contains(&Slot::Other(1)), "the last setting is where it was: {plan:?}");
+        // The second row is the model alone and the overflow and the send: no chip there either.
+        let two = super::plan(bar_in(150.0), &and_left(claude_bar()));
+        assert_eq!(two.rows, vec![vec![Slot::Model], vec![Slot::More, Slot::Send]]);
     }
 }
