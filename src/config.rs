@@ -2548,6 +2548,11 @@ pub struct State {
     /// The tabs that were closed lately, the latest first: "Reopen Closed Tab" brings the first back.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub closed_tabs: Vec<ClosedTab>,
+    /// The share of the sidebar's column that the list of the tabs was given when the divider under it was dragged (the Sessions
+    /// section has the rest). A share and not a number of points, so that a window of another height keeps the proportion.
+    /// Not written while it is the automatic one (the tabs take what they need): a double click on the divider puts it back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sidebar_split: Option<f32>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -3720,9 +3725,15 @@ mod tests {
                 session: Some("5f2c".into()),
                 chat: false,
             }],
+            sidebar_split: Some(0.4),
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
+        // Where the divider under the tabs was put is written as a share of the column, and not at all while it is the automatic
+        // place (a double click puts it back); a layout from before the divider reads as that place.
+        assert!(text.contains(r#""sidebar_split":0.4"#), "{text}");
+        assert!(!serde_json::to_string(&State { sidebar_split: None, ..state.clone() }).unwrap().contains("sidebar_split"));
+        assert_eq!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().sidebar_split, None);
         // Which view the overview was in is not kept: the doors say which to open.
         assert!(!text.contains("overview"), "{text}");
         // The panel of the sessions has its own place in the layout, apart from the files' and the changes', and is written

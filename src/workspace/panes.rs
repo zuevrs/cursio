@@ -108,7 +108,8 @@ impl Workspace {
                     ..FilesPanel::default()
                 }
             },
-            sidebar: sidebar::SidebarState::new(state.sidebar_width, persist && state.sidebar_activity),
+            sidebar: sidebar::SidebarState::new(state.sidebar_width, persist && state.sidebar_activity)
+                .with_split(state.sidebar_split),
             projects: Projects { recents: Recents::new(&state.projects), ..Projects::default() },
             facts: Default::default(),
             files_menu: None,

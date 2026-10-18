@@ -107,6 +107,11 @@ pub(super) struct SidebarState {
     /// How high the last frame made the list of the tabs and the Sessions section under it, when the section was there: what
     /// a scripted run reads of how the column was shared (`model::split`).
     pub(super) split: Cell<Option<(f32, f32)>>,
+    /// The divider between the list of the tabs and the Sessions section is being dragged.
+    splitting: bool,
+    /// The share of the column that the person gave the list of the tabs with that divider (`model::share_at`), until a double
+    /// click on it puts it back to what the tabs need. Kept in the layout (`State::sidebar_split`).
+    pub(super) chosen: Option<f32>,
 }
 
 /// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
@@ -150,7 +155,15 @@ impl SidebarState {
             swayed: 0,
             end: None,
             split: Cell::new(None),
+            splitting: false,
+            chosen: None,
         }
+    }
+
+    /// With the place of the divider that a layout kept.
+    pub(super) fn with_split(mut self, chosen: Option<f32>) -> Self {
+        self.chosen = chosen;
+        self
     }
 }
 
@@ -380,11 +393,20 @@ impl Workspace {
     /// Whether an edge is being dragged now: the sidebar's, one of the two docks', or the divider between panes. The window's root hears the
     /// pointer for all of them, so nothing that occludes may stand in its way while one is.
     pub(super) fn edge_is_dragged(&self) -> bool {
-        self.sidebar.resizing || self.files.resizing || self.files.sessions.resizing || self.drag.is_some()
+        self.sidebar.resizing
+            || self.sidebar.splitting
+            || self.files.resizing
+            || self.files.sessions.resizing
+            || self.drag.is_some()
     }
 
-    /// The edge of the sidebar is being taken along: it is as wide as the pointer is from the left of the window.
+    /// The edge of the sidebar is being taken along: it is as wide as the pointer is from the left of the window. Or its divider
+    /// is: the list of the tabs ends where the pointer is.
     pub(super) fn drag_sidebar(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if self.sidebar.splitting {
+            self.drag_sidebar_split(event, cx);
+            return;
+        }
         if !self.sidebar.resizing {
             return;
         }
@@ -398,12 +420,41 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The button went up: the edge is let go.
+    /// The button went up: the edge, or the divider under the tabs, is let go.
     pub(super) fn let_go_of_sidebar_edge(&mut self, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.sidebar.resizing) {
+        if std::mem::take(&mut self.sidebar.resizing) | std::mem::take(&mut self.sidebar.splitting) {
             self.touch(cx);
             cx.notify();
         }
+    }
+
+    /// The divider under the tabs was pressed: a double click puts it back to what the tabs need (the automatic place); a
+    /// single press takes it, and the pointer then moves it.
+    fn grab_sidebar_split(&mut self, clicks: usize, cx: &mut Context<Self>) {
+        if clicks >= 2 {
+            self.sidebar.splitting = false;
+            if self.sidebar.chosen.take().is_some() {
+                self.touch(cx);
+            }
+        } else {
+            self.sidebar.splitting = true;
+        }
+        cx.notify();
+    }
+
+    /// The divider is being taken along: the list of the tabs is as tall as the pointer is under the first row, as far as the
+    /// least of each part lets it be (`model::share_at`). It is kept as a share of the column.
+    fn drag_sidebar_split(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some((tabs, section)) = self.sidebar.split.get().filter(|_| event.pressed_button == Some(MouseButton::Left)) else {
+            // The button went up where this window did not hear it, or the section has gone: nothing is held.
+            self.sidebar.splitting = false;
+            self.touch(cx);
+            cx.notify();
+            return;
+        };
+        let wanted = crate::scale::design(f32::from(event.position.y)) - BAR_HEIGHT;
+        self.sidebar.chosen = Some(model::share_at(tabs + section, wanted));
+        cx.notify();
     }
 
     /// While the window is in front and the tabs are in the sidebar, the ages in it are painted again once a minute. A
@@ -922,6 +973,47 @@ impl Workspace {
         .into_any_element()
     }
 
+    /// The divider between the list of the tabs and the Sessions section, `at` points under the top of the window: a place of
+    /// `model::SPLIT_HIT` points over the seam of the two, with a hairline of the ground's tone in the middle of it that is a
+    /// bar of two points while the pointer is on it or has it. It is laid over the seam and takes no room of the column. Taken
+    /// by it, the list of the tabs is as tall as the pointer says; a double click puts it back to what the tabs need.
+    fn side_split(&self, width: f32, at: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let group = SharedString::from("side-split");
+        let held = self.sidebar.splitting;
+        let lit = design::selected(&theme, Tone::Ground);
+        probe::named(
+            div()
+                .id("side-split")
+                .group(group.clone())
+                .absolute()
+                .top(px(at - model::SPLIT_HIT / 2.0))
+                .left_0()
+                // Not over the edge that makes the column wider, which takes the right of the column from top to bottom.
+                .w(px((width - EDGE).max(0.0)))
+                .h(px(model::SPLIT_HIT))
+                .px(px(SIDE))
+                .flex()
+                .items_center()
+                .cursor_row_resize()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &MouseDownEvent, _, cx| this.grab_sidebar_split(event.click_count, cx)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .h(px(1.0))
+                        .bg(design::line(&theme, Tone::Ground))
+                        .rounded_full()
+                        .when(held, |line| line.h(px(2.0)).bg(lit))
+                        .group_hover(group, move |style| style.h(px(2.0)).bg(lit)),
+                ),
+            || "side-split".to_string(),
+        )
+        .into_any_element()
+    }
+
     /// The sidebar: the eye over a list of the machines and their tabs, and the way to a new tab under it. It takes the
     /// left of the window from top to bottom, so that the traffic lights are on it.
     pub(super) fn render_sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -1073,11 +1165,15 @@ impl Workspace {
         let viewport = crate::scale::viewport(window);
         let shown = self.files.sessions.open && self.side_width(f32::from(viewport.width)) > 0.0;
         let column = (f32::from(viewport.height) - BAR_HEIGHT - FOOT).max(0.0);
-        let (tabs_room, section_height) = model::split(column, want, shown, self.files.sessions.folded);
-        // The list is no taller than its rows, so that a folded section stays under them, where its arrow was pressed.
-        let tabs_height = tabs_room.min(want);
+        let folded = self.files.sessions.folded;
+        // What the person made it with the divider, or what its rows take.
+        let asked = self.sidebar.chosen.map_or(model::Want::Rows(want), model::Want::Share);
+        let (tabs_room, section_height) = model::split(column, asked, shown, folded);
+        // A folded section is under the rows of the tabs, where its arrow was pressed, and not at the bottom of the room they have.
+        let tabs_height = if folded { tabs_room.min(want) } else { tabs_room };
         self.sidebar.split.set(shown.then_some((tabs_height, section_height)));
         let section = shown.then(|| self.side_sessions(width, BAR_HEIGHT + tabs_height, section_height, window, cx));
+        let divider = (shown && !folded).then(|| self.side_split(width, BAR_HEIGHT + tabs_height, cx));
         let scrolling = div()
             .id("side-list")
             .min_h_0()
@@ -1135,6 +1231,7 @@ impl Workspace {
                 // What a folded section leaves: the foot stays at the bottom of the column.
                 .when(shown, |this| this.child(div().flex_1().min_h_0()))
                 .child(foot)
+                .children(divider)
                 .child(edge),
             || "sidebar".to_string(),
         );
@@ -1409,8 +1506,10 @@ impl Workspace {
         // How the last frame shared the column, while the sessions were a section of it.
         if let Some((tabs, section)) = self.sidebar.split.get() {
             out.push_str(&format!(
-                "  sessions section: tabs {tabs:.0} | section {section:.0}{}\n",
-                if self.files.sessions.folded { " | folded" } else { "" }
+                "  sessions section: tabs {tabs:.0} | section {section:.0}{}{}\n",
+                if self.files.sessions.folded { " | folded" } else { "" },
+                // The place the person put the divider, as a share of the column; nothing while it is the automatic one.
+                self.sidebar.chosen.map(|share| format!(" | split {share:.2}")).unwrap_or_default()
             ));
         }
         let machines = self.machines.read(cx);

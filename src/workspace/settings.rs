@@ -84,6 +84,7 @@ impl Workspace {
                 open
             },
             closed_tabs: self.closed.clone(),
+            sidebar_split: self.sidebar.chosen,
         }
     }
 
