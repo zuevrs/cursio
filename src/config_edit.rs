@@ -100,8 +100,8 @@ pub enum Change {
     AddEntry { array: &'static str, fields: Vec<(&'static str, String)> },
     /// Takes out the `[[array]]` entries whose `key` is `value`.
     RemoveEntry { array: &'static str, key: &'static str, value: String },
-    /// Sets `chat_tools` to this level, but only where chats are given tools already (it is not `none`): what is off stays
-    /// off, and what is on follows what the Tools page chooses.
+    /// Sets `chat_tools` to this level when the key is written in the file and is not `none` (when the key is absent,
+    /// `Config::chat_tools` follows `tools.set` by itself; when it is `none`, what is off stays off).
     FollowTools(&'static str),
     /// In the `[[array]]` entry whose `name` is `name` (however its words are separated), sets `key`: a schedule is
     /// switched off, or on, where it is written, with what is said around it left as it is.
@@ -1555,8 +1555,23 @@ mod tests {
             }
         }
         // A comment after the key stays when it follows the page.
-        let after = apply("chat_tools = \"panes\"  # for the chats\n[tools]\nset = \"panes\"\n", &Pick::Tools(ToolsSet::Look).changes()).unwrap();
-        assert_eq!(after, "chat_tools = \"read\"  # for the chats\n[tools]\nset = \"look\"\n");
+        let after = apply("chat_tools = \"panes\"  # for the threads\n[tools]\nset = \"panes\"\n", &Pick::Tools(ToolsSet::Look).changes()).unwrap();
+        assert_eq!(after, "chat_tools = \"read\"  # for the threads\n[tools]\nset = \"look\"\n");
+        // Turning the switch off on a fresh config writes `chat_tools = "none"`, and that `"none"` survives a save and a load.
+        let dir = std::env::temp_dir().join(format!("cursio-chat-tools-off-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("config.toml");
+        save_in(&file, &Pick::ChatTools(ChatTools::None).changes()).unwrap();
+        let loaded = Config::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!((loaded.chat_tools, loaded.chat_tools()), (Some(ChatTools::None), ChatTools::None));
+        save_in(&file, &Pick::Tools(ToolsSet::Screen).changes()).unwrap();
+        let loaded = Config::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!((loaded.tools.set, loaded.chat_tools, loaded.chat_tools()), (ToolsSet::Screen, Some(ChatTools::None), ChatTools::None));
+        save_in(&file, &Pick::ChatTools(ChatTools::of(loaded.tools.set)).changes()).unwrap();
+        let loaded = Config::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!((loaded.chat_tools, loaded.chat_tools()), (Some(ChatTools::All), ChatTools::All));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
