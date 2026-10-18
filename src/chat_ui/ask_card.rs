@@ -142,6 +142,12 @@ pub(crate) struct Spec {
     pub other: Option<String>,
     /// Which of how many questions of a set this is, from 0.
     pub step: Option<(usize, usize)>,
+    /// The program keeps the answer of this question (`Shape::kept`): a pick goes with words of the user's own, and the questions of a set of
+    /// more than one are paged through (`pager`).
+    pub kept: bool,
+    /// What was chosen of this question when it was answered before (a question that was gone back to), and the words that went with it.
+    pub picked: Vec<usize>,
+    pub typed: Option<String>,
     /// How many more wait behind this one.
     pub behind: usize,
     pub foot: Foot,
@@ -166,6 +172,12 @@ impl Spec {
     /// How many asks there are in all, this one and what waits.
     pub fn pending(&self) -> usize {
         1 + self.behind
+    }
+
+    /// Where the pager is when the card has one: which question of how many, from 0. A question that is asked alone has none (`step` is
+    /// only given to a set of more than one), and nor has a form, whose fields are asked one after the other and are not kept.
+    pub fn pager(&self) -> Option<(usize, usize)> {
+        self.step.filter(|_| self.kept)
     }
 }
 
@@ -193,6 +205,8 @@ pub(crate) enum Act {
     WholeCode(bool),
     /// The picture at this place of the card was pressed: it is shown the way a file is. Nothing is answered.
     OpenPicture(usize),
+    /// The pager (an arrow, or the key at its side) goes to this question of the set. What is picked here is kept by the program.
+    Step(usize),
 }
 
 /// What a card sends once it is answered.
@@ -226,6 +240,17 @@ pub(crate) struct Draft {
     pub sent: bool,
     /// Why the answer did not go, when it did not (the card stays as it was and says so once).
     pub failed: Option<&'static str>,
+    /// How many times the pager moved this card, from a question to another: what tells one move from the one before it.
+    pub moved: usize,
+}
+
+/// What the arrows of the pager can do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Pages {
+    /// Back to the question before: not from the first.
+    pub back: bool,
+    /// On to the next: not from the last, and only when this one is answered (kept before, or picked now).
+    pub on: bool,
 }
 
 /// What a press on a row did.
@@ -242,6 +267,41 @@ pub(crate) enum Press {
 }
 
 impl Draft {
+    /// The card of a question as it first comes: what was kept of it (a question that was gone back to) is picked and written again, with
+    /// the keyboard where the pick is. `moved` is how many times the pager has moved the card of this ask, this move included.
+    pub fn seeded(spec: &Spec, moved: usize) -> Draft {
+        let mut picks: Vec<usize> = Vec::new();
+        // A row that is not there any more (the offers are the agent's, and may have changed) is not picked.
+        for &at in &spec.picked {
+            if at < spec.rows.len() && !picks.contains(&at) {
+                picks.push(at);
+            }
+        }
+        if !spec.multi {
+            picks.truncate(1);
+        }
+        let other = spec.other.is_some() && spec.typed.as_deref().is_some_and(|words| !words.trim().is_empty());
+        let cursor = picks.first().copied().or_else(|| other.then(|| spec.rows.len()));
+        Draft { moved, picks, other, cursor, ..Draft::default() }
+    }
+
+    /// What the arrows of the pager can do, when the card has one: back from every question but the first, and on from every one but the
+    /// last that is answered (kept before, or picked now). A card whose answer went takes no step.
+    pub fn pages(&self, spec: &Spec, words: &str) -> Option<Pages> {
+        let (at, of) = spec.pager()?;
+        Some(Pages { back: !self.sent && at > 0, on: at + 1 < of && self.can_send(spec, words) })
+    }
+
+    /// What is picked and written, as a question that is left for another keeps it: the rows in the order of the list, and the words when
+    /// they are part of the answer.
+    pub fn given(&self, spec: &Spec, words: &str) -> (Vec<usize>, Option<String>) {
+        let mut rows: Vec<usize> = self.picks.iter().copied().filter(|at| *at < spec.rows.len()).collect();
+        rows.sort_unstable();
+        rows.dedup();
+        let words = words.trim();
+        (rows, (!words.is_empty() && (self.other || spec.rows.is_empty())).then(|| words.to_string()))
+    }
+
     /// A press (a click, a digit, a letter) on row `at`. A single choice only selects; a second tap on the one that is selected sends it.
     pub fn press(&mut self, spec: &Spec, at: usize) -> Press {
         if self.sent || at >= spec.reach() {
@@ -253,7 +313,10 @@ impl Draft {
             if spec.multi {
                 self.other = !self.other;
             } else {
-                self.picks.clear();
+                // Where the answer is kept the pick stays: it goes with the words.
+                if !spec.kept {
+                    self.picks.clear();
+                }
                 self.other = true;
             }
             // Picked, the field has the keyboard; put back (where several may be picked), it is left as it is.
@@ -272,7 +335,10 @@ impl Draft {
             return Press::Send;
         }
         self.picks = vec![at];
-        self.other = false;
+        // The words that were written stay beside a pick where the answer is kept (and a second tap does not send them away unread).
+        if !spec.kept {
+            self.other = false;
+        }
         Press::Picked
     }
 
@@ -293,11 +359,15 @@ impl Draft {
         self.cursor = Some(at);
         if !spec.multi {
             if Some(at) == spec.other_row() {
-                self.picks.clear();
+                if !spec.kept {
+                    self.picks.clear();
+                }
                 self.other = true;
             } else {
                 self.picks = vec![at];
-                self.other = false;
+                if !spec.kept {
+                    self.other = false;
+                }
             }
         }
     }
@@ -344,6 +414,8 @@ impl Draft {
             return Some(Reply::Many(chosen, written));
         }
         match (written, self.picks.first()) {
+            // Where the answer is kept a pick and the words beside it are both the answer: the agent is given the row and the words.
+            (Some(words), Some(at)) if spec.kept => Some(Reply::Many(vec![*at], Some(words))),
             (Some(words), _) if self.other || self.picks.is_empty() => Some(Reply::Words(words)),
             (_, Some(at)) => Some(Reply::One(*at)),
             _ => None,
@@ -362,6 +434,16 @@ impl Draft {
             'a'..='z' => Some(first as usize - 'a' as usize).filter(|at| *at < LETTERS),
             _ => None,
         }
+    }
+}
+
+/// What the button that sends says: `Next` on every question of a set but the last, `Submit` on the last, and `Continue` on a question
+/// that is asked alone.
+pub(crate) fn send_label(spec: &Spec) -> &'static str {
+    match spec.pager() {
+        Some((at, of)) if at + 1 < of => "Next",
+        Some(_) => "Submit",
+        None => "Continue",
     }
 }
 
@@ -502,8 +584,14 @@ pub(crate) fn line_words(said: &str, from: Option<String>) -> String {
     }
 }
 
-/// The question as the line says it (the same words the card asked in).
+/// The question as the line says it (the same words the card asked in). A set of questions is one ask that stands at the last of them when
+/// it is answered, so it is said as how many were asked: the answers, one for each, are what the line says after it.
 pub(crate) fn line_question(ask: &Ask, kind: &str) -> String {
+    if let (AskKind::Question, true, Some((_, of))) = (&ask.what, ask.shape.kept, ask.shape.step) {
+        if of > 1 {
+            return format!("{of} questions");
+        }
+    }
     match ask.what {
         AskKind::Permission if ask.shape.head.is_some() => cut_to(first_line(&question_of(&ask.title).0), 100),
         AskKind::Permission => permission_question(kind, &ask.title, govern::command_of(&ask.details)),
@@ -529,6 +617,9 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         multi: shape.multi,
         other: shape.free.clone(),
         step: shape.step.filter(|(_, of)| *of > 1),
+        kept: shape.kept,
+        picked: shape.picked.clone(),
+        typed: shape.typed.clone(),
         behind: shape.behind,
         foot: Foot::Pick,
     };
@@ -855,14 +946,25 @@ pub(crate) fn pager_mix(since: Duration) -> f32 {
     Tempo::COME.curve.at(since.as_secs_f32() / Tempo::COME.time.as_secs_f32())
 }
 
-/// The rows of a question that the pager came to (the second of a set and on), coming as `pager_mix` says. The first question of a set
-/// comes with its card in one frame, as every card does, and where motion is not wanted none moves. The state of the move is
-/// kept by the id of the question: a new question is a new move, and the same one drawn again goes on with its own.
-fn paged(rows: Stateful<Div>, spec: &Spec) -> AnyElement {
-    let next = spec.step.is_some_and(|(at, _)| at > 0);
-    widgets::eased(next && widgets::moves(), rows, ("ask-page", spec.id as usize), Tempo::COME.time, |rows, done| {
+/// Whether the rows of a question come, as `pager_mix` says, when the card is drawn: the pager came to it (the second question of a set and
+/// on, and a card that the pager moved, back as well as on).
+pub(crate) fn fades(spec: &Spec, draft: &Draft) -> bool {
+    spec.step.is_some_and(|(at, _)| at > 0) || (spec.pager().is_some() && draft.moved > 0)
+}
+
+/// The rows of a question that the pager came to, coming as `pager_mix` says. The first question of a set comes with its card in one
+/// frame, as every card does, and where motion is not wanted none moves. The state of the move is kept by the id of the question and by
+/// how many times the pager moved the card: a new question is a new move, a question that is gone back to is one too, and the same one
+/// drawn again goes on with its own.
+fn paged(rows: Stateful<Div>, spec: &Spec, draft: &Draft) -> AnyElement {
+    widgets::eased(fades(spec, draft) && widgets::moves(), rows, ("ask-page", page_key(spec, draft)), Tempo::COME.time, |rows, done| {
         rows.opacity(pager_mix(Tempo::COME.time.mul_f32(done)))
     })
+}
+
+/// What the state of the fade of a card's rows is kept by: the card, and how many times the pager moved it.
+fn page_key(spec: &Spec, draft: &Draft) -> usize {
+    spec.id as usize * 1024 + draft.moved % 1024
 }
 
 /// A quiet word that is a button of the head: the chevron that shuts the card to its pill.
@@ -880,6 +982,51 @@ fn shut_button(id: u64, theme: Theme, on: On) -> AnyElement {
         .child(glyph(assets::CHEVRON_DOWN, 12.0, theme.text_faint))
         .on_click(move |_: &ClickEvent, window, cx| on(Act::Shut(true), window, cx));
     named(button, move || format!("chat-ask-{id}-shut")).into_any_element()
+}
+
+/// Where the card is in its set, between the two arrows that go back and on: `<  2 of 5  >`. An arrow that has nowhere to go stays, faint
+/// and with no press, so that the group does not move from one question to the next. `None` for a card that has no pager.
+fn pager_group(spec: &Spec, draft: &Draft, words: &str, theme: Theme, on: &On) -> Option<AnyElement> {
+    let (at, of) = spec.pager()?;
+    let pages = draft.pages(spec, words)?;
+    let id = spec.id;
+    let place = div().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1)));
+    Some(
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(design::XS))
+            .child(pager_arrow(id, true, pages.back, at.saturating_sub(1), theme, on.clone()))
+            .child(named(place, move || format!("chat-ask-{id}-steps")))
+            .child(pager_arrow(id, false, pages.on, at + 1, theme, on.clone()))
+            .into_any_element(),
+    )
+}
+
+/// One arrow of the pager, a chevron that is a quiet button of the foot: back to the question before, or on to the one after. Where there
+/// is nowhere to go it is faint, takes no press and shows no hand.
+fn pager_arrow(id: u64, back: bool, live: bool, to: usize, theme: Theme, on: On) -> AnyElement {
+    let (id_word, name) = if back { ("ask-prev", "prev") } else { ("ask-next", "next") };
+    let chevron = glyph(assets::CHEVRON_RIGHT, 12.0, if live { dim(theme) } else { theme.text_faint })
+        .when(back, |chevron| chevron.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(0.5))))
+        .when(!live, |chevron| chevron.opacity(0.5));
+    let button = div()
+        .id((id_word, id as usize))
+        .size(px(controls::ICON_BUTTON))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(R_CONTROL))
+        .when(live, |button| {
+            button
+                .cursor_pointer()
+                .hover(move |style| style.bg(lit(theme, HOVER_STEP)))
+                .on_click(move |_: &ClickEvent, window, cx| on(Act::Step(to), window, cx))
+        })
+        .child(chevron);
+    named(button, move || format!("chat-ask-{id}-{name}")).into_any_element()
 }
 
 /// The card, shut to a pill that says how many are asked.
@@ -1021,11 +1168,14 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             .when(scrolls, |this| this.max_h(px(ROW_HEIGHT * ROWS_SHOWN as f32 + 2.0 * (ROWS_SHOWN as f32 - 1.0) + ROW_HEIGHT / 2.0)).overflow_y_scroll())
             .children(rows)
     });
-    let list = list.map(|list| paged(list, spec));
+    let list = list.map(|list| paged(list, spec, draft));
     // The foot: where in a set it is, what is said once if the answer could not go, and the buttons.
     let note = draft.failed.map(|why| div().text_size(px(META)).text_color(red(theme)).child(why));
-    // Where it is in a set of questions is said in words. The engine asks them one at a time, so there is nothing to go back to: no arrows.
-    let steps = spec.step.map(|(at, of)| div().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1))));
+    // Where it is in a set of questions is said in words, between the two arrows that go back and on where the program keeps the answers
+    // (`pager_group`); the fields of a form are asked one after the other, and have the words alone.
+    let steps = pager_group(spec, draft, words, theme, &on).or_else(|| {
+        spec.step.map(|(at, of)| div().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1))).into_any_element())
+    });
     let pending = (spec.behind > 0).then(|| div().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("{} pending", spec.pending()))));
     let buttons = match &spec.foot {
         Foot::Pick => {
@@ -1039,7 +1189,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                     move |window, cx| skip(Act::Skip, window, cx),
                 ),
                 foot_button(
-                    Btn { id: ("ask-send", id as usize).into(), name: format!("chat-ask-{id}-send"), label: "Continue".to_string(), weight: Weight::Primary, tip: None, off: off || !sendable },
+                    Btn { id: ("ask-send", id as usize).into(), name: format!("chat-ask-{id}-send"), label: send_label(spec).to_string(), weight: Weight::Primary, tip: None, off: off || !sendable },
                     theme,
                     cx,
                     move |window, cx| send(Act::Send, window, cx),
@@ -1168,9 +1318,17 @@ mod tests {
             multi,
             other: other.then(|| "Other (type your own)".to_string()),
             step: None,
+            kept: false,
+            picked: Vec::new(),
+            typed: None,
             behind: 0,
             foot: Foot::Pick,
         }
+    }
+
+    /// Question `at` of a set of three, of three rows and one for words, that the program keeps the answers of.
+    fn paged_spec(at: usize) -> Spec {
+        Spec { step: Some((at, 3)), kept: true, ..spec(&["a", "b", "c"], false, true) }
     }
 
     fn strings(words: &[&str]) -> Vec<String> {
@@ -1624,12 +1782,193 @@ mod tests {
         let animates = |mut element: AnyElement| element.downcast_mut::<widgets::Eased<Stateful<Div>>>().is_some();
         let rows = || div().id(("ask-rows", 7usize));
         let mut asked = spec(&["a", "b"], false, false);
-        assert!(!animates(paged(rows(), &asked)), "a question that is alone comes with its card");
+        let new = Draft::default();
+        assert!(!animates(paged(rows(), &asked, &new)), "a question that is alone comes with its card");
         asked.step = Some((0, 3));
-        assert!(!animates(paged(rows(), &asked)), "the first question of a set comes with its card");
+        assert!(!animates(paged(rows(), &asked, &new)), "the first question of a set comes with its card");
         asked.step = Some((1, 3));
-        assert!(animates(paged(rows(), &asked)), "the second question of a set is paged to");
+        assert!(animates(paged(rows(), &asked, &new)), "the second question of a set is paged to");
         asked.step = Some((2, 3));
-        assert!(animates(paged(rows(), &asked)), "so is the third");
+        assert!(animates(paged(rows(), &asked, &new)), "so is the third");
+        // A set that the pager moves back in fades as it does on: the first question again is paged to.
+        let back = Draft { moved: 2, ..Draft::default() };
+        assert!(animates(paged(rows(), &paged_spec(0), &back)), "back to the first question of a set that was moved");
+    }
+
+    #[test]
+    fn the_rows_come_when_the_pager_moved_the_card_on_or_back_and_not_when_it_just_came() {
+        assert!(!fades(&paged_spec(0), &Draft::default()), "the first question comes with its card");
+        assert!(fades(&paged_spec(1), &Draft { moved: 1, ..Draft::default() }), "on");
+        assert!(fades(&paged_spec(0), &Draft { moved: 2, ..Draft::default() }), "back to the first: the same rule and the same fade");
+        assert!(fades(&paged_spec(2), &Draft { moved: 3, ..Draft::default() }));
+        assert!(!fades(&spec(&["a"], false, false), &Draft::default()));
+        // The question of a form that comes after the first comes as it did, though it has no pager.
+        let form = Spec { kept: false, ..paged_spec(1) };
+        assert!(fades(&form, &Draft::default()));
+        // Each move is a move of its own, and each card: what tells them apart is what the state of the fade is kept by.
+        assert_ne!(page_key(&paged_spec(0), &Draft { moved: 1, ..Draft::default() }), page_key(&paged_spec(0), &Draft { moved: 2, ..Draft::default() }));
+        assert_ne!(page_key(&paged_spec(0), &Draft::default()), page_key(&Spec { id: 8, ..paged_spec(0) }, &Draft::default()));
+        assert_eq!(page_key(&paged_spec(1), &Draft { moved: 1, ..Draft::default() }), page_key(&paged_spec(1), &Draft { moved: 1, ..Draft::default() }));
+    }
+
+    #[test]
+    fn a_set_that_the_program_keeps_has_a_pager_and_nothing_else_has() {
+        assert_eq!(paged_spec(1).pager(), Some((1, 3)));
+        // The questions of a form are asked one after the other and are not kept: they say where they are in words, and have no arrows.
+        assert_eq!(Spec { kept: false, ..paged_spec(1) }.pager(), None);
+        // A set of one is no set.
+        assert_eq!(Spec { step: None, ..paged_spec(0) }.pager(), None);
+        assert_eq!(spec(&["a"], false, false).pager(), None);
+    }
+
+    #[test]
+    fn the_arrows_go_back_from_every_question_but_the_first_and_on_only_from_one_that_is_answered_and_is_not_the_last() {
+        let first = paged_spec(0);
+        let mut draft = Draft::default();
+        assert_eq!(draft.pages(&first, ""), Some(Pages { back: false, on: false }), "nothing before it, and nothing picked");
+        draft.press(&first, 1);
+        assert_eq!(draft.pages(&first, ""), Some(Pages { back: false, on: true }), "picked: on, and still nothing before");
+        // The same pick on the second and the third: back always, on from the second and not from the last.
+        assert_eq!(draft.pages(&paged_spec(1), ""), Some(Pages { back: true, on: true }));
+        assert_eq!(draft.pages(&paged_spec(2), ""), Some(Pages { back: true, on: false }), "nothing comes after the last");
+        // Nothing picked: a way back and no way on.
+        assert_eq!(Draft::default().pages(&paged_spec(1), ""), Some(Pages { back: true, on: false }));
+        // Words alone are an answer where the row for them is picked.
+        let middle = paged_spec(1);
+        let mut writing = Draft::default();
+        writing.press(&middle, 3);
+        assert_eq!(writing.pages(&middle, "  "), Some(Pages { back: true, on: false }));
+        assert_eq!(writing.pages(&middle, "mine"), Some(Pages { back: true, on: true }));
+        // A card whose answer went takes no step.
+        draft.sent = true;
+        assert_eq!(draft.pages(&paged_spec(1), ""), Some(Pages { back: false, on: false }));
+        // A question with no pager has no arrows at all.
+        assert_eq!(Draft::default().pages(&spec(&["a"], false, false), ""), None);
+    }
+
+    #[test]
+    fn the_button_that_sends_says_next_until_the_last_question_and_submit_on_it() {
+        assert_eq!(send_label(&paged_spec(0)), "Next");
+        assert_eq!(send_label(&paged_spec(1)), "Next");
+        assert_eq!(send_label(&paged_spec(2)), "Submit");
+        assert_eq!(send_label(&spec(&["a"], false, false)), "Continue", "a question that is asked alone");
+        assert_eq!(send_label(&Spec { kept: false, ..paged_spec(2) }), "Continue", "a form is asked as it was");
+    }
+
+    #[test]
+    fn a_pick_and_words_are_one_answer_where_the_answer_is_kept_and_take_the_place_of_each_other_where_it_is_not() {
+        let set = paged_spec(0);
+        let mut draft = Draft::default();
+        draft.press(&set, 1);
+        assert_eq!(draft.press(&set, 3), Press::Typing);
+        assert_eq!((draft.picks.clone(), draft.other), (vec![1], true), "the words do not take the pick away");
+        assert_eq!(draft.reply(&set, " and the docs "), Some(Reply::Many(vec![1], Some("and the docs".to_string()))));
+        // Another row does not take the words away either.
+        assert_eq!(draft.press(&set, 0), Press::Picked);
+        assert_eq!((draft.picks.clone(), draft.other), (vec![0], true));
+        assert_eq!(draft.reply(&set, "mine"), Some(Reply::Many(vec![0], Some("mine".to_string()))));
+        // A second tap on the picked row, with words beside it, is no send: there is more to the answer than the row.
+        assert_eq!(draft.press(&set, 0), Press::Picked);
+        // Without words the row goes alone as it always did, and words with no row go alone.
+        assert_eq!(draft.reply(&set, "  "), Some(Reply::One(0)));
+        let mut only = Draft::default();
+        only.press(&set, 3);
+        assert_eq!(only.reply(&set, "mine"), Some(Reply::Words("mine".to_string())));
+        // The keys that go from row to row do the same: reaching the row for words leaves the pick where it is.
+        let mut keyed = Draft::default();
+        for _ in 0..3 {
+            keyed.step(&set, true);
+        }
+        assert_eq!((keyed.cursor, keyed.picks.clone(), keyed.other), (Some(2), vec![2], false));
+        keyed.step(&set, true);
+        assert_eq!((keyed.cursor, keyed.picks.clone(), keyed.other), (Some(3), vec![2], true));
+        keyed.step(&set, false);
+        assert_eq!((keyed.picks.clone(), keyed.other), (vec![2], true), "and leaving it leaves the words");
+        // A kept question that is asked alone has no pager and the same rule for its pick and its words.
+        let alone_kept = Spec { step: None, ..paged_spec(0) };
+        let mut draft = Draft::default();
+        draft.press(&alone_kept, 2);
+        draft.press(&alone_kept, 3);
+        assert_eq!(draft.reply(&alone_kept, "why"), Some(Reply::Many(vec![2], Some("why".to_string()))));
+        // Where the answer is not kept (the field of a form, which has one value) one takes the place of the other, as before.
+        let alone = spec(&["a", "b"], false, true);
+        let mut draft = Draft::default();
+        draft.press(&alone, 0);
+        draft.press(&alone, 2);
+        assert!(draft.picks.is_empty() && draft.other);
+    }
+
+    #[test]
+    fn a_question_that_is_gone_back_to_comes_with_what_was_kept_of_it() {
+        let mut set = Spec { multi: true, ..paged_spec(1) };
+        assert_eq!(Draft::seeded(&set, 0), Draft::default(), "nothing was kept: a card as it comes");
+        set.picked = vec![2, 0];
+        set.typed = Some("and more".to_string());
+        let draft = Draft::seeded(&set, 3);
+        assert_eq!((draft.picks.clone(), draft.other, draft.moved, draft.sent, draft.shut), (vec![2, 0], true, 3, false, false));
+        // It is answered already: it can be sent as it is, and the arrow on is lit.
+        assert_eq!(draft.reply(&set, "and more"), Some(Reply::Many(vec![0, 2], Some("and more".to_string()))));
+        assert_eq!(draft.pages(&set, "and more"), Some(Pages { back: true, on: true }));
+        // Words that were kept with no rows are the row for words, picked.
+        let only_words = Spec { typed: Some("mine".to_string()), ..paged_spec(0) };
+        let draft = Draft::seeded(&only_words, 1);
+        assert!(draft.picks.is_empty() && draft.other);
+        assert_eq!(draft.reply(&only_words, "mine"), Some(Reply::Words("mine".to_string())));
+        // What was kept of a row that is not there any more is not picked.
+        let stale = Spec { picked: vec![1, 9], ..paged_spec(0) };
+        assert_eq!(Draft::seeded(&stale, 0).picks, [1]);
+    }
+
+    #[test]
+    fn what_is_given_when_a_question_is_left_is_what_is_picked_and_written_now() {
+        let set = Spec { multi: true, ..paged_spec(0) };
+        let mut draft = Draft::default();
+        assert_eq!(draft.given(&set, ""), (vec![], None));
+        draft.press(&set, 2);
+        draft.press(&set, 0);
+        assert_eq!(draft.given(&set, "words of a row that is not picked"), (vec![0, 2], None));
+        draft.press(&set, 3);
+        assert_eq!(draft.given(&set, "  and more "), (vec![0, 2], Some("and more".to_string())));
+        assert_eq!(draft.given(&set, "   "), (vec![0, 2], None));
+        // A line to write and nothing else is given as words.
+        let line = Spec { rows: Vec::new(), ..paged_spec(1) };
+        assert_eq!(Draft::default().given(&line, " 42 "), (vec![], Some("42".to_string())));
+    }
+
+    #[test]
+    fn the_line_of_a_set_that_was_answered_says_how_many_questions_it_held_and_the_answers_are_its_words() {
+        let set = Ask {
+            id: 11,
+            what: AskKind::Question,
+            title: "Which parser?".into(),
+            details: vec![],
+            offers: strings(&["a", "b"]),
+            shape: chat::Shape { step: Some((2, 3)), kept: true, ..chat::Shape::default() },
+            answer: None,
+        };
+        // The ask is the last question of the set when it is answered, and it stands for all of them: one line, as many questions as there were.
+        assert_eq!(line_question(&set, ""), "3 questions");
+        let said = chat::Answer { label: Some("Plan \u{b7} Yes \u{b7} nom, then pest".into()), ok: true };
+        assert_eq!(answer_words(&set, &said), "Plan \u{b7} Yes \u{b7} nom, then pest");
+        // A question that is asked alone, and the field of a form, are the question itself.
+        let alone = Ask { shape: chat::Shape { kept: true, ..chat::Shape::default() }, ..set.clone() };
+        assert_eq!(line_question(&alone, ""), "Which parser?");
+        let form = Ask { shape: chat::Shape { step: Some((2, 3)), ..chat::Shape::default() }, ..set };
+        assert_eq!(line_question(&form, ""), "Which parser?");
+    }
+
+    #[test]
+    fn a_card_is_made_with_what_the_program_keeps_of_a_set_and_a_form_is_not_one() {
+        let question = |shape: chat::Shape| Ask { id: 10, what: AskKind::Question, title: "Which parser?".into(), details: vec![], offers: strings(&["a", "b"]), shape, answer: None };
+        let kept = chat::Shape { step: Some((1, 3)), kept: true, picked: vec![1], typed: Some("words".into()), free: Some("Other".into()), ..chat::Shape::default() };
+        let spec = spec_of(&question(kept), "", None, None);
+        assert_eq!((spec.pager(), spec.picked.as_slice(), spec.typed.as_deref()), (Some((1, 3)), &[1][..], Some("words")));
+        let form = chat::Shape { step: Some((1, 3)), free: Some("Other".into()), ..chat::Shape::default() };
+        let spec = spec_of(&question(form), "", None, None);
+        assert_eq!((spec.step, spec.pager(), spec.picked.is_empty()), (Some((1, 3)), None, true));
+        // A set of one is no set (it has no pager), and what is asked alone is still kept: its pick goes with words.
+        let one = chat::Shape { step: Some((0, 1)), kept: true, ..chat::Shape::default() };
+        let spec = spec_of(&question(one), "", None, None);
+        assert_eq!((spec.kept, spec.pager()), (true, None));
     }
 }

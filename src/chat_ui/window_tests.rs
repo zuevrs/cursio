@@ -5503,11 +5503,11 @@ pub(super) fn told(input: &chat::Input) {
 }
 
 /// What was said to the agent since `forget_told`.
-fn said_so() -> Vec<chat::Input> {
+pub(super) fn said_so() -> Vec<chat::Input> {
     TOLD.with(|told| told.borrow().clone())
 }
 
-fn forget_told() {
+pub(super) fn forget_told() {
     TOLD.with(|told| told.borrow_mut().clear());
 }
 

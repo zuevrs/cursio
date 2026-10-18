@@ -22,10 +22,18 @@ use std::rc::Rc;
 /// sent would otherwise leave a card that nothing can be done with).
 const SENT_WAIT: Duration = Duration::from_millis(2500);
 
+/// Which question of which ask a card is of: the ask's number, and its place in its set (0 for one that is asked alone). The pager moves a
+/// card from a question to another of one ask, and each question is a card of its own.
+type Place = (u64, usize);
+
+fn place_of(ask: &Ask) -> Place {
+    (ask.id, ask.shape.step.map_or(0, |(at, _)| at))
+}
+
 /// What the window keeps of the card between frames.
 pub(super) struct AskState {
-    /// The ask that `draft` is of: a new one starts from nothing.
-    pub of: Option<u64>,
+    /// The question that `draft` is of: a new one starts from what the program kept of it, or from nothing.
+    pub of: Option<Place>,
     pub draft: Draft,
     /// Where the keyboard is when it is in the card.
     pub focus: FocusHandle,
@@ -105,6 +113,16 @@ impl AskField {
         if !self.text.is_empty() {
             self.input.update(cx, |input, cx| input.set_value("", window, cx));
             self.read_words("", cx);
+        }
+        cx.notify();
+    }
+
+    /// Puts these words in the field in place of what is there, saying so to whoever listens: what a question that was gone back to was
+    /// given.
+    pub(super) fn fill(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.text != words {
+            self.input.update(cx, |input, cx| input.set_value(words.to_string(), window, cx));
+            self.read_words(words, cx);
         }
         cx.notify();
     }
@@ -198,10 +216,11 @@ fn written(keys: &Keystroke) -> Option<String> {
 }
 
 /// Where a key goes while a question waits and the keyboard is in the card (not in its field): what the card uses is its own (`reach` rows
-/// can be keyed; `permits` is a permission, which has buttons and no rows to step through), a character it has no use for begins a
-/// message in the field of the message, Command-V pastes there, and any other key is nobody's. This is the one place that says which
-/// keys are the card's, so a key that the card gets is never taken for a message, and one that it does not get is never lost.
-pub(super) fn ask_key_target(keys: &Keystroke, reach: usize, permits: bool) -> Keyed {
+/// can be keyed; `permits` is a permission, which has buttons and no rows to step through; `pages` is a card with a pager, whose arrow
+/// keys go back and on), a character it has no use for begins a message in the field of the message, Command-V pastes there, and any other
+/// key is nobody's. This is the one place that says which keys are the card's, so a key that the card gets is never taken for a message,
+/// and one that it does not get is never lost.
+pub(super) fn ask_key_target(keys: &Keystroke, reach: usize, permits: bool, pages: bool) -> Keyed {
     let modifiers = &keys.modifiers;
     if modifiers.platform && !modifiers.control && !modifiers.alt && !modifiers.shift && keys.key == "v" {
         return Keyed::Paste;
@@ -213,6 +232,7 @@ pub(super) fn ask_key_target(keys: &Keystroke, reach: usize, permits: bool) -> K
     match keys.key.as_str() {
         "escape" | "enter" => return Keyed::Card,
         "up" | "down" | "space" if !permits => return Keyed::Card,
+        "left" | "right" if pages => return Keyed::Card,
         _ => {}
     }
     if row_of(keys, reach).is_some() {
@@ -260,22 +280,28 @@ impl ChatView {
     /// words: the letters of the new card pick its rows, they do not go into the field). A card that is gone gives the keyboard back to the
     /// field, when it had it.
     pub(super) fn ask_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let asked = self.terminal.read(cx).chat().and_then(|log| log.asked().map(|ask| ask.id));
-        if asked == self.ask.of {
+        let place = self.terminal.read(cx).chat().and_then(|log| log.asked().map(place_of));
+        if place == self.ask.of {
             return;
         }
+        let asked = self.ask_now(cx).map(|(ask, ix)| self.ask_spec(&ask, ix, cx));
         let had_the_keyboard = self.ask.focus.contains_focused(window, cx);
-        self.ask.of = asked;
-        self.ask.draft = Draft::default();
-        self.ask.field.update(cx, |field, cx| field.clear(window, cx));
+        // The pager moved the card from a question of the ask to another: it is a card of its own, and counts the moves (what its fade is
+        // keyed by).
+        let moved = match (self.ask.of, place) {
+            (Some((was, _)), Some((now, _))) if was == now => self.ask.draft.moved + 1,
+            _ => 0,
+        };
+        self.ask.of = place;
+        // A question that was answered before comes with its pick and its words; a new one with nothing.
+        self.ask.draft = asked.as_ref().map_or_else(Draft::default, |spec| Draft::seeded(spec, moved));
+        let words = asked.as_ref().and_then(|spec| spec.typed.clone()).unwrap_or_default();
+        self.ask.field.update(cx, |field, cx| field.fill(&words, window, cx));
         match asked {
-            Some(_) if had_the_keyboard || (self.empty && self.focus.is_focused(window)) => {
+            Some(spec) if had_the_keyboard || (self.empty && self.focus.is_focused(window)) => {
                 // A line to write and nothing else takes the keyboard into itself: what is typed next is the answer, and the keys of the
                 // card have no row to pick there.
-                let alone = self.ask_now(cx).is_some_and(|(ask, ix)| {
-                    let spec = self.ask_spec(&ask, ix, cx);
-                    spec.rows.is_empty() && spec.other.is_some() && !spec.permits()
-                });
+                let alone = spec.rows.is_empty() && spec.other.is_some() && !spec.permits();
                 let focus = if alone { self.ask.field.read(cx).focus.clone() } else { self.ask.focus.clone() };
                 window.focus(&focus, cx);
             }
@@ -293,7 +319,8 @@ impl ChatView {
         let spec = self.ask_spec(&ask, ix, cx);
         let written = focused || !self.ask.field.read(cx).text().trim().is_empty();
         if written && spec.other.is_some() && !self.ask.draft.other && !self.ask.draft.sent {
-            if !spec.multi {
+            // A pick stays beside the words where the answer is kept.
+            if !spec.multi && !spec.kept {
                 self.ask.draft.picks.clear();
             }
             self.ask.draft.other = true;
@@ -307,7 +334,7 @@ impl ChatView {
         let Some((ask, ix)) = self.ask_now(cx) else { return };
         let spec = self.ask_spec(&ask, ix, cx);
         let words = self.ask.field.read(cx).text().to_string();
-        if self.ask.of == Some(ask.id) && self.ask.draft.can_send(&spec, &words) {
+        if self.ask.of == Some(place_of(&ask)) && self.ask.draft.can_send(&spec, &words) {
             self.ask_act(Act::Send, window, cx);
         }
     }
@@ -318,7 +345,7 @@ impl ChatView {
         let spec = self.ask_spec(&ask, ix, cx);
         let theme = self.theme;
         // A card whose conversation was changed before `ask_sync` came to it is drawn from nothing.
-        let draft = if self.ask.of == Some(ask.id) { self.ask.draft.clone() } else { Draft::default() };
+        let draft = if self.ask.of == Some(place_of(&ask)) { self.ask.draft.clone() } else { Draft::default() };
         let view = cx.entity().downgrade();
         let on: On = Rc::new(move |act, window, cx| {
             view.update(cx, |this, cx| this.ask_act(act, window, cx)).ok();
@@ -360,10 +387,8 @@ impl ChatView {
     pub(super) fn ask_act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         let Some((ask, ix)) = self.ask_now(cx) else { return };
         let spec = self.ask_spec(&ask, ix, cx);
-        if self.ask.of != Some(ask.id) {
-            self.ask.of = Some(ask.id);
-            self.ask.draft = Draft::default();
-        }
+        self.ask_is_here(&ask, &spec);
+        let place = place_of(&ask);
         match act {
             Act::Row(at) => match self.ask.draft.press(&spec, at) {
                 Press::Send => self.ask_send(&ask, &spec, cx),
@@ -380,21 +405,21 @@ impl ChatView {
                     Foot::Permit { reject, .. } => reject.as_ref().map(|reject| reject.offer),
                     Foot::Pick => None,
                 };
-                self.ask_tell(ask.id, chat::Input::Answer { ask: ask.id, choice: offer }, cx);
+                self.ask_tell(place, chat::Input::Answer { ask: ask.id, choice: offer }, cx);
             }
             Act::Allow => {
                 if let Foot::Permit { allow, .. } = &spec.foot {
-                    self.ask_tell(ask.id, chat::Input::Answer { ask: ask.id, choice: Some(allow.offer) }, cx);
+                    self.ask_tell(place, chat::Input::Answer { ask: ask.id, choice: Some(allow.offer) }, cx);
                 }
             }
             Act::Always => {
                 if let Foot::Permit { always: Some(always), .. } = &spec.foot {
                     match always.offer {
-                        Some(offer) => self.ask_tell(ask.id, chat::Input::Answer { ask: ask.id, choice: Some(offer) }, cx),
+                        Some(offer) => self.ask_tell(place, chat::Input::Answer { ask: ask.id, choice: Some(offer) }, cx),
                         None => {
                             self.allow_always(ix, cx);
                             if self.govern.answered.contains(&ask.id) {
-                                self.ask_waits(ask.id, cx);
+                                self.ask_waits(place, cx);
                             }
                         }
                     }
@@ -408,6 +433,7 @@ impl ChatView {
             }
             Act::WholeQuestion(whole) => self.ask.draft.whole_question = whole,
             Act::WholeCode(whole) => self.ask.draft.whole_code = whole,
+            Act::Step(to) => self.ask_page(&ask, &spec, to, cx),
             // Shown the way a file is. Nothing is answered, and a picture that is only bytes here has no file to show.
             Act::OpenPicture(at) => {
                 if let Some(uri) = spec.pictures.get(at).and_then(pictures::opens) {
@@ -428,14 +454,38 @@ impl ChatView {
             Reply::Words(text) => chat::Input::Reply { ask: ask.id, text },
             Reply::Many(chosen, text) => chat::Input::Pick { ask: ask.id, chosen, text },
         };
-        self.ask_tell(ask.id, input, cx);
+        self.ask_tell(place_of(ask), input, cx);
+    }
+
+    /// The pager goes to question `to` of the set. What is picked and written in this one goes to the program, which keeps it and tells the
+    /// question that is gone to (with what it kept of that one); nothing goes to the agent. Only where there is a way: not back from the first,
+    /// not on from a question that has no answer yet, and not from a card whose answer went.
+    fn ask_page(&mut self, ask: &Ask, spec: &Spec, to: usize, cx: &mut Context<Self>) {
+        let Some((at, of)) = spec.pager() else { return };
+        let words = self.ask.field.read(cx).text().to_string();
+        let Some(pages) = self.ask.draft.pages(spec, &words) else { return };
+        let way = if to < at { pages.back } else { to > at && pages.on };
+        if !way || to >= of {
+            return;
+        }
+        let (chosen, text) = self.ask.draft.given(spec, &words);
+        self.ask_tell(place_of(ask), chat::Input::Step { ask: ask.id, to, chosen, text }, cx);
+    }
+
+    /// The card is of this ask and question: one that the conversation changed before `ask_sync` came to it starts from what the program
+    /// kept of it.
+    fn ask_is_here(&mut self, ask: &Ask, spec: &Spec) {
+        if self.ask.of != Some(place_of(ask)) {
+            self.ask.of = Some(place_of(ask));
+            self.ask.draft = Draft::seeded(spec, 0);
+        }
     }
 
     /// Says it to the agent. The card stays until the agent says it took it, with nothing in it to press; where the answer could not go
     /// it stays as it was and says why, once, and what was picked is still picked.
-    fn ask_tell(&mut self, ask: u64, input: chat::Input, cx: &mut Context<Self>) {
+    fn ask_tell(&mut self, place: Place, input: chat::Input, cx: &mut Context<Self>) {
         if self.tell(&input, cx) {
-            self.ask_waits(ask, cx);
+            self.ask_waits(place, cx);
             return;
         }
         let why = if chat::too_long_to_say(&input) {
@@ -450,13 +500,13 @@ impl ChatView {
 
     /// The answer went: the card is shut to presses until the agent says it took it, and for no longer than `SENT_WAIT` (an agent that does
     /// not take it leaves a card that can be pressed again).
-    fn ask_waits(&mut self, ask: u64, cx: &mut Context<Self>) {
+    fn ask_waits(&mut self, place: Place, cx: &mut Context<Self>) {
         self.ask.draft.sent = true;
         self.ask.draft.failed = None;
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SENT_WAIT).await;
             this.update(cx, |this, cx| {
-                if this.ask.of == Some(ask) && this.ask.draft.sent {
+                if this.ask.of == Some(place) && this.ask.draft.sent {
                     this.ask.draft.sent = false;
                     cx.notify();
                 }
@@ -477,15 +527,12 @@ impl ChatView {
     pub(super) fn ask_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((ask, ix)) = self.ask_now(cx) else { return false };
         let spec = self.ask_spec(&ask, ix, cx);
-        if self.ask.of != Some(ask.id) {
-            self.ask.of = Some(ask.id);
-            self.ask.draft = Draft::default();
-        }
+        self.ask_is_here(&ask, &spec);
         let keys = &event.keystroke;
         let in_field = self.ask.field.read(cx).focus.is_focused(window);
         // The card is no place for words of the user's own: a character it has no use for, and a paste, are the start of a message.
         if !in_field {
-            match ask_key_target(keys, spec.reach(), spec.permits()) {
+            match ask_key_target(keys, spec.reach(), spec.permits(), spec.pager().is_some()) {
                 Keyed::Message(text) => return self.ask_to_message(Some(&text), window, cx),
                 Keyed::Paste => return self.ask_to_message(None, window, cx),
                 Keyed::Card | Keyed::Past => {}
@@ -535,6 +582,16 @@ impl ChatView {
                 cx.notify();
                 true
             }
+            // The arrows of the pager: back and on, where the card has one and the keyboard is not in the field (there they move the caret).
+            "left" | "right" if spec.pager().is_some() => {
+                if let Some((at, _)) = spec.pager() {
+                    let to = if keys.key == "left" { at.checked_sub(1) } else { Some(at + 1) };
+                    if let Some(to) = to {
+                        self.ask_act(Act::Step(to), window, cx);
+                    }
+                }
+                true
+            }
             "space" if !spec.permits() => {
                 if self.ask.draft.toggle(&spec) == Press::Typing {
                     let focus = self.ask.field.read(cx).focus.clone();
@@ -582,7 +639,7 @@ mod tests {
 
     /// Where `text` (a keystroke, as `Keystroke::parse` has it: `shift-a->A` is a capital A) goes, on a card with `reach` rows.
     fn goes(text: &str, reach: usize) -> Keyed {
-        ask_key_target(&key(text), reach, false)
+        ask_key_target(&key(text), reach, false, false)
     }
 
     fn message(text: &str) -> Keyed {
@@ -623,17 +680,17 @@ mod tests {
             assert_eq!(goes(key, 3), Keyed::Card, "{key}");
         }
         // Enter and Escape are the card's on a permission too (allow, let go of); the arrows and Space have nothing to move there.
-        assert_eq!(ask_key_target(&key("enter"), 0, true), Keyed::Card);
-        assert_eq!(ask_key_target(&key("escape"), 0, true), Keyed::Card);
-        assert_eq!(ask_key_target(&key("up"), 0, true), Keyed::Past);
-        assert_eq!(ask_key_target(&key("down"), 0, true), Keyed::Past);
+        assert_eq!(ask_key_target(&key("enter"), 0, true, false), Keyed::Card);
+        assert_eq!(ask_key_target(&key("escape"), 0, true, false), Keyed::Card);
+        assert_eq!(ask_key_target(&key("up"), 0, true, false), Keyed::Past);
+        assert_eq!(ask_key_target(&key("down"), 0, true, false), Keyed::Past);
     }
 
     #[test]
     fn a_space_never_begins_a_message() {
         // On a permission a space is nobody's, and a blank is not a word that moves the keyboard.
-        assert_eq!(ask_key_target(&key("space->\u{20}"), 0, true), Keyed::Past);
-        assert_eq!(ask_key_target(&key("space"), 0, true), Keyed::Past);
+        assert_eq!(ask_key_target(&key("space->\u{20}"), 0, true, false), Keyed::Past);
+        assert_eq!(ask_key_target(&key("space"), 0, true, false), Keyed::Past);
     }
 
     #[test]
@@ -649,7 +706,7 @@ mod tests {
     fn command_v_is_a_paste_and_only_it() {
         assert_eq!(goes("cmd-v", 3), Keyed::Paste);
         assert_eq!(goes("cmd-v->v", 0), Keyed::Paste);
-        assert_eq!(ask_key_target(&key("cmd-v"), 0, true), Keyed::Paste);
+        assert_eq!(ask_key_target(&key("cmd-v"), 0, true, false), Keyed::Paste);
         // With another modifier it is another command; without Command it is the letter V.
         assert_eq!(goes("cmd-shift-v", 3), Keyed::Past);
         assert_eq!(goes("ctrl-cmd-v", 3), Keyed::Past);
@@ -679,13 +736,30 @@ mod tests {
         assert_eq!(goes("é->é", 3), message("é"));
         assert_eq!(goes("5->5", 3), message("5"));
     }
+
+    #[test]
+    fn left_and_right_are_the_cards_where_it_has_a_pager_and_nobodys_where_it_has_none() {
+        for named in ["left", "right"] {
+            assert_eq!(ask_key_target(&key(named), 3, false, true), Keyed::Card, "{named}");
+            assert_eq!(ask_key_target(&key(named), 3, false, false), Keyed::Past, "{named}");
+        }
+        // With Command, Control or Option they are commands whatever the card has.
+        for chord in ["cmd-left", "ctrl-right", "alt-left"] {
+            assert_eq!(ask_key_target(&key(chord), 3, false, true), Keyed::Past, "{chord}");
+        }
+        // The other keys are what they were: a letter that no row has still begins a message.
+        assert_eq!(ask_key_target(&key("d->d"), 3, false, true), message("d"));
+        assert_eq!(ask_key_target(&key("up"), 3, false, true), Keyed::Card);
+        assert_eq!(ask_key_target(&key("home"), 3, false, true), Keyed::Past);
+    }
 }
 
 /// The keys of the card in a window of GPUI's test context, through the path the platform's keyboard takes: a key that nothing took is text
 /// for the input handler of the last frame.
 #[cfg(all(test, feature = "offscreen"))]
 mod in_a_window {
-    use super::super::window_tests::chat_window;
+    use super::super::window_tests::{chat_window, forget_told, said_so};
+    use crate::probe::WindowGuard;
     use super::*;
     use crate::chat::Event;
     use gpui_kit::test::TestWindowExt as _;
@@ -1370,5 +1444,274 @@ mod in_a_window {
         let (first, second) = (boxed(&boxes, "chat-ask-12-pic-0"), boxed(&boxes, "chat-ask-12-pic-1"));
         assert!((first[3] - 140.0).abs() <= 0.5 && (second[3] - 140.0).abs() <= 0.5, "tiles of one height: {first:?} {second:?}");
         assert!(boxes.contains_key("chat-ask-12-pic-1-unavailable"), "the words are in the box of the one that is gone");
+    }
+
+    /// Question `at` of a set of three, as the program tells it when it comes to it, with what it kept of that question. One id stands for
+    /// the whole set.
+    fn of_three(at: usize, picked: &[usize], typed: Option<&str>) -> Event {
+        Event::Ask {
+            id: 11,
+            what: AskKind::Question,
+            title: format!("Question {}?", at + 1),
+            details: vec![],
+            offers: vec!["Alpha".into(), "Beta".into(), "Gamma".into()],
+            shape: chat::Shape {
+                free: Some("Other (type your own)".into()),
+                step: Some((at, 3)),
+                kept: true,
+                picked: picked.to_vec(),
+                typed: typed.map(str::to_string),
+                ..chat::Shape::default()
+            },
+        }
+    }
+
+    /// A window over question `at` of the set of three, wide enough for a dock, with the card up and drawn.
+    fn at_question(cx: &mut TestAppContext, at: usize, picked: &[usize], typed: Option<&str>) -> (WindowGuard, gpui_kit::AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+        let (guard, handle, terminal, view) = chat_window(cx, true, vec![at_work(), of_three(at, picked, typed)]);
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(900.0), px(760.0)));
+            window.bounds_changed(cx);
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+            });
+            drawn(window, cx);
+        })
+        .unwrap();
+        (guard, handle, terminal, view)
+    }
+
+    /// The program tells question `at` of the set (what it does after a `Step`, or after the answer of the question before), and the window
+    /// takes it up.
+    fn goes_to(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, at: usize, picked: &[usize], typed: Option<&str>) {
+        cx.update_window(handle, |_, window, cx| {
+            terminal.update(cx, |terminal, cx| terminal.hears(&[of_three(at, picked, typed)], cx));
+            view.update(cx, |view, cx| view.ask_sync(window, cx));
+            drawn(window, cx);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_set_has_an_arrow_back_and_an_arrow_on_with_its_place_between_them_at_the_left_of_the_foot_and_its_buttons_at_the_right(cx: &mut TestAppContext) {
+        let (_guard, handle, _terminal, _view) = at_question(cx, 1, &[], None);
+        cx.update_window(handle, |_, window, cx| {
+            let boxes = drawn(window, cx);
+            let (prev, steps, next) = (boxed(&boxes, "chat-ask-11-prev"), boxed(&boxes, "chat-ask-11-steps"), boxed(&boxes, "chat-ask-11-next"));
+            let (skip, send) = (boxed(&boxes, "chat-ask-11-skip"), boxed(&boxes, "chat-ask-11-send"));
+            // `<  2 of 3  >` in that order, then the buttons, all in one line.
+            assert!(prev[0] + prev[2] <= steps[0] + 0.5 && steps[0] + steps[2] <= next[0] + 0.5, "back, the place, on: {prev:?} {steps:?} {next:?}");
+            assert!(next[0] + next[2] <= skip[0] && skip[0] + skip[2] <= send[0], "and the buttons after them: {next:?} {skip:?} {send:?}");
+            let middle = |b: [f32; 4]| b[1] + b[3] / 2.0;
+            for (name, part) in [("prev", prev), ("steps", steps), ("next", next), ("skip", skip)] {
+                assert!((middle(part) - middle(send)).abs() <= 2.0, "{name} is on the line of the buttons: {part:?} {send:?}");
+            }
+            // The arrows are as big as the card's other small buttons, and a person can hit them.
+            assert!(prev[2] >= 20.0 && prev[3] >= 20.0 && (prev[2] - next[2]).abs() <= 0.5, "{prev:?} {next:?}");
+            let card = boxed(&boxes, "chat-ask-11");
+            assert!(prev[0] >= card[0] && next[0] + next[2] <= card[0] + card[2], "inside the card");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_question_that_is_alone_and_a_field_of_a_form_have_no_arrows(cx: &mut TestAppContext) {
+        let field = Event::Ask {
+            id: 15,
+            what: AskKind::Question,
+            title: "Which license?".into(),
+            details: vec![],
+            offers: vec!["MIT".into(), "Apache".into()],
+            shape: chat::Shape { step: Some((1, 3)), ..chat::Shape::default() },
+        };
+        for (event, id) in [(which_parts(), 7), (field, 15)] {
+            let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), event]);
+            cx.update_window(handle, |_, window, cx| {
+                view.update(cx, |view, cx| {
+                    window.focus(&view.focus, cx);
+                    view.ask_sync(window, cx);
+                });
+                let boxes = drawn(window, cx);
+                assert!(boxes.contains_key(&format!("chat-ask-{id}-send")), "the card is drawn: {:?}", boxes.keys().collect::<Vec<_>>());
+                let strays: Vec<_> = boxes.keys().filter(|name| name.ends_with("-prev") || name.ends_with("-next") || name.ends_with("-steps")).collect();
+                assert!(strays.is_empty(), "no pager on ask {id}: {strays:?}");
+            })
+            .unwrap();
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_arrow_on_tells_the_program_what_is_picked_and_waits_for_the_next_question_and_the_arrow_back_does_the_same(cx: &mut TestAppContext) {
+        forget_told();
+        let (_guard, handle, terminal, view) = at_question(cx, 0, &[], None);
+        cx.update_window(handle, |_, window, cx| {
+            // Nothing is picked: the arrow on does nothing, and the first question has nothing before it.
+            click(window, cx, "chat-ask-11-next");
+            click(window, cx, "chat-ask-11-prev");
+            assert!(said_so().is_empty(), "no step was asked for: {:?}", said_so());
+            // A row is picked: the arrow on says so, with the pick, and the card waits for the question that comes.
+            view.update(cx, |view, cx| view.ask_act(Act::Row(1), window, cx));
+            drawn(window, cx);
+            click(window, cx, "chat-ask-11-next");
+            assert_eq!(said_so(), [chat::Input::Step { ask: 11, to: 1, chosen: vec![1], text: None }]);
+            assert!(view.read(cx).ask.draft.sent, "the card waits for the question that comes");
+            click(window, cx, "chat-ask-11-next");
+            assert_eq!(said_so().len(), 1, "a card that waits is not pressed twice");
+        })
+        .unwrap();
+        // The program tells the second question: a card of its own, with nothing picked, that can go back and cannot go on.
+        goes_to(cx, handle, &terminal, &view, 1, &[], None);
+        cx.update_window(handle, |_, window, cx| {
+            let draft = view.read(cx).ask.draft.clone();
+            assert_eq!((draft.picks.is_empty(), draft.other, draft.sent, draft.moved), (true, false, false, 1), "{draft:?}");
+            click(window, cx, "chat-ask-11-next");
+            assert_eq!(said_so().len(), 1, "nothing is picked here, so there is no way on");
+            click(window, cx, "chat-ask-11-prev");
+            assert_eq!(said_so()[1], chat::Input::Step { ask: 11, to: 0, chosen: vec![], text: None }, "going back says that nothing is given here");
+        })
+        .unwrap();
+        // The first again, as it was kept: the pick is picked, and it is the second move.
+        goes_to(cx, handle, &terminal, &view, 0, &[1], None);
+        cx.update_window(handle, |_, _, cx| {
+            let draft = view.read(cx).ask.draft.clone();
+            assert_eq!((draft.picks.clone(), draft.sent, draft.moved), (vec![1], false, 2), "{draft:?}");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_card_that_is_told_again_where_it_is_keeps_what_was_picked_in_it(cx: &mut TestAppContext) {
+        let (_guard, handle, terminal, view) = at_question(cx, 1, &[], None);
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| view.ask_act(Act::Row(2), window, cx));
+        })
+        .unwrap();
+        // A window that comes late, or the program that says it all again: the same question, as it was.
+        goes_to(cx, handle, &terminal, &view, 1, &[], None);
+        cx.update_window(handle, |_, _, cx| {
+            let draft = view.read(cx).ask.draft.clone();
+            assert_eq!((draft.picks.clone(), draft.moved), (vec![2], 0), "the card is the same one: {draft:?}");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn left_and_right_page_while_the_card_has_the_keyboard_and_only_move_the_caret_in_the_field(cx: &mut TestAppContext) {
+        forget_told();
+        let (_guard, handle, terminal, view) = at_question(cx, 1, &[2], None);
+        cx.update_window(handle, |_, window, cx| {
+            assert!(view.read(cx).ask.focus.is_focused(window), "the card has the keyboard");
+            assert_eq!(view.read(cx).ask.draft.picks, [2], "the second question was answered before");
+            window.press("left", cx);
+            assert_eq!(said_so(), [chat::Input::Step { ask: 11, to: 0, chosen: vec![2], text: None }], "left goes back");
+        })
+        .unwrap();
+        goes_to(cx, handle, &terminal, &view, 0, &[0], None);
+        cx.update_window(handle, |_, window, cx| {
+            window.press("left", cx);
+            assert_eq!(said_so().len(), 1, "there is nothing before the first");
+            window.press("right", cx);
+            assert_eq!(said_so()[1], chat::Input::Step { ask: 11, to: 1, chosen: vec![0], text: None }, "right goes on, from a question that is answered");
+        })
+        .unwrap();
+        // Where the field of words has the keyboard the arrows are the caret's.
+        goes_to(cx, handle, &terminal, &view, 1, &[2], None);
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| view.ask_act(Act::Row(3), window, cx));
+            drawn(window, cx);
+            assert!(view.read(cx).ask.field.read(cx).focus.is_focused(window), "the row for words has the keyboard");
+            window.input("ab", cx);
+        })
+        .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            window.press("left", cx);
+            window.press("right", cx);
+            assert_eq!(said_so().len(), 2, "no step: {:?}", said_so());
+            assert_eq!(view.read(cx).ask.field.read(cx).text(), "ab");
+            assert!(view.read(cx).ask.field.read(cx).focus.is_focused(window), "and the keyboard stays in the field");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_pick_and_words_written_beside_it_go_together_from_the_last_question_of_a_set(cx: &mut TestAppContext) {
+        forget_told();
+        let (_guard, handle, _terminal, view) = at_question(cx, 2, &[], None);
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                view.ask_act(Act::Row(0), window, cx);
+                view.ask_act(Act::Row(3), window, cx);
+            });
+            drawn(window, cx);
+            window.input("because", cx);
+        })
+        .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            let draft = view.read(cx).ask.draft.clone();
+            assert_eq!((draft.picks.clone(), draft.other), (vec![0], true), "writing does not take the pick away");
+            view.update(cx, |view, cx| view.ask_act(Act::Send, window, cx));
+            assert_eq!(said_so(), [chat::Input::Pick { ask: 11, chosen: vec![0], text: Some("because".into()) }]);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_pick_and_words_written_beside_it_go_together_from_a_question_that_is_asked_alone(cx: &mut TestAppContext) {
+        forget_told();
+        let alone = Event::Ask {
+            id: 16,
+            what: AskKind::Question,
+            title: "Which mode?".into(),
+            details: vec![],
+            offers: vec!["Agent".into(), "Plan".into()],
+            shape: chat::Shape { free: Some("Other".into()), kept: true, ..chat::Shape::default() },
+        };
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), alone]);
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(900.0), px(760.0)));
+            window.bounds_changed(cx);
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+                view.ask_act(Act::Row(1), window, cx);
+                view.ask_act(Act::Row(2), window, cx);
+            });
+            drawn(window, cx);
+            window.input("but twice", cx);
+        })
+        .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| view.ask_act(Act::Send, window, cx));
+            assert_eq!(said_so(), [chat::Input::Pick { ask: 16, chosen: vec![1], text: Some("but twice".into()) }]);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_button_that_goes_on_answers_the_question_and_what_was_kept_of_a_question_comes_back_with_its_words(cx: &mut TestAppContext) {
+        forget_told();
+        let (_guard, handle, terminal, view) = at_question(cx, 0, &[], None);
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| view.ask_act(Act::Row(1), window, cx));
+            drawn(window, cx);
+            click(window, cx, "chat-ask-11-send");
+            assert_eq!(said_so(), [chat::Input::Answer { ask: 11, choice: Some(1) }], "`Next` is the answer of this question");
+        })
+        .unwrap();
+        // The second question had been answered with a pick and words: it comes with both, and the words are in the field.
+        goes_to(cx, handle, &terminal, &view, 1, &[2], Some("kept words"));
+        cx.update_window(handle, |_, _, cx| {
+            let view = view.read(cx);
+            assert_eq!((view.ask.draft.picks.clone(), view.ask.draft.other, view.ask.field.read(cx).text().to_string()), (vec![2], true, "kept words".to_string()));
+        })
+        .unwrap();
+        // The third has none of it: the words of the second are not carried over.
+        goes_to(cx, handle, &terminal, &view, 2, &[], None);
+        cx.update_window(handle, |_, _, cx| {
+            let view = view.read(cx);
+            assert_eq!((view.ask.draft.picks.is_empty(), view.ask.draft.other, view.ask.field.read(cx).text().to_string()), (true, false, String::new()));
+        })
+        .unwrap();
     }
 }
