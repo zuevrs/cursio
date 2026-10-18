@@ -1178,12 +1178,12 @@ pub(super) struct Reading {
 }
 
 impl Reading {
-    fn new(lang: highlight::Lang, theme: Theme) -> Reading {
+    pub(super) fn new(lang: highlight::Lang, theme: Theme) -> Reading {
         Reading { lines: highlight::Highlighter::new(lang), palette: highlight::palette_on(&theme, over(theme.chip, pane(theme))) }
     }
 
     /// A printed line as an element, with the colours of its words (those after the number that the tool put before it, if it did).
-    fn line(&mut self, text: &str) -> AnyElement {
+    pub(super) fn line(&mut self, text: &str) -> AnyElement {
         let skip = number_width(text);
         let spans = self.lines.line(&text[skip..]);
         let runs: Vec<_> = spans
