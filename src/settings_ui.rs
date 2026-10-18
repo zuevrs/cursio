@@ -297,6 +297,9 @@ enum Item {
     Pointer(Row),
 }
 
+/// What a press does that is not the press on a control itself: the row of a switch hears the press on its words as a press on the switch.
+type Flip = Rc<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)>;
+
 struct Row {
     title: &'static str,
     detail: Option<(SharedString, Hsla)>,
@@ -307,7 +310,7 @@ struct Row {
     /// centred on it.
     tall: bool,
     /// What a press on the row's words does when its control is a switch: it puts the switch at its other end (`Switched`).
-    flip: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)>>,
+    flip: Option<Flip>,
 }
 
 /// How big the library's switch is drawn, in points.
@@ -318,7 +321,7 @@ const SWITCH: (f32, f32) = (36.0, 20.0);
 /// It is the element of the switch to whatever takes it as one.
 struct Switched {
     el: Stateful<Div>,
-    flip: Rc<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)>,
+    flip: Flip,
 }
 
 impl IntoElement for Switched {
@@ -1884,7 +1887,7 @@ impl SettingsView {
     ) -> Switched {
         let stop = self.stop(&name, cx);
         let change = Rc::new(change);
-        let flip: Rc<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)> = {
+        let flip: Flip = {
             let change = change.clone();
             Rc::new(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
