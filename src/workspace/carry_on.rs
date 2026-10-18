@@ -389,88 +389,29 @@ pub(crate) fn plan_stagger(
         .collect()
 }
 
-/// Checks whether `session` of `product` still exists on disk when the agent's session storage directory is present under `HOME`.
-/// When the agent's storage directory does not exist at all (e.g. a stand-in script in a test that never creates `~/.claude`),
-/// returns `true` so the launch proceeds and any runtime `--resume` failure is caught by `carry_on_pending`.
+#[cfg(test)]
+thread_local! {
+    static CHECK_DISK_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Checks whether `session` of `product` still exists on disk when the agent's session storage directory (`Homes::here()`) is
+/// present. When the agent's storage directory does not exist at all (e.g. a stand-in script in a test that never creates
+/// `~/.claude`), returns `true` so the launch proceeds and any runtime `--resume` failure is caught by `carry_on_pending`.
 pub(crate) fn session_exists_on_disk(product: Product, session: &str) -> bool {
     if !crate::sessions::valid_session_id(session) {
         return false;
     }
     #[cfg(test)]
-    {
-        let _ = product;
-        true
+    if !CHECK_DISK_IN_TEST.with(std::cell::Cell::get) {
+        return true;
     }
-    #[cfg(not(test))]
-    {
-        if !product.keeps_files() {
-            return true;
-        }
-        let Some(home) = crate::procinfo::home() else {
-            return true;
-        };
-        let root = match product {
-            Product::Claude => home.join(".claude").join("projects"),
-            Product::Codex => home.join(".codex").join("sessions"),
-            Product::Omp => home.join(".omp").join("agent").join("sessions"),
-            Product::Pi => home.join(".pi").join("agent").join("sessions"),
-            Product::Cursor | Product::OpenCode => return true,
-        };
-        if !root.is_dir() || !contains_any_jsonl(&root, 4) {
-            return true;
-        }
-        contains_session_file(&root, session, 4)
-    }
-}
-
-#[cfg(not(test))]
-fn contains_any_jsonl(dir: &Path, depth: usize) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
+    let Some(store) = product.spec().sessions else {
+        return true;
     };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if depth > 0 && contains_any_jsonl(&path, depth - 1) {
-                return true;
-            }
-            continue;
-        }
-        if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
-            return true;
-        }
-    }
-    false
-}
-
-#[cfg(not(test))]
-fn contains_session_file(dir: &Path, session: &str, depth: usize) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
+    let Some(homes) = crate::sessions::Homes::here() else {
+        return true;
     };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if depth > 0 && contains_session_file(&path, session, depth - 1) {
-                return true;
-            }
-            continue;
-        }
-        if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
-            continue;
-        }
-        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        if stem == session
-            || stem
-                .strip_suffix(session)
-                .is_some_and(|before| before.ends_with(['_', '-']))
-        {
-            return true;
-        }
-    }
-    false
+    store.session_exists(store.home_in(&homes), session)
 }
 
 impl Workspace {
@@ -1133,5 +1074,84 @@ mod tests {
             custom_acp_after_dash_dash("\"$CURSIO_BIN\" acp -- /opt/custom-agent --stdio"),
             Some(("custom-agent", "/opt/custom-agent --stdio"))
         );
+    }
+
+    #[test]
+    fn session_exists_on_disk_respects_vendor_home_env_vars_in_throwaway_home() {
+        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        CHECK_DISK_IN_TEST.with(|c| c.set(true));
+
+        let tmp = std::env::temp_dir().join(format!(
+            "cursio-carry-on-env-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&tmp).expect("create temp dir");
+
+        let cases = [
+            (
+                Product::Claude,
+                "CLAUDE_CONFIG_DIR",
+                "projects/-tmp-proj",
+                "sess-claude-ok.jsonl",
+                "sess-claude-ok",
+            ),
+            (
+                Product::Codex,
+                "CODEX_HOME",
+                "sessions/2026/10/18",
+                "rollout-2026-10-18T10-00-00-sess-codex-ok.jsonl",
+                "sess-codex-ok",
+            ),
+            (
+                Product::Omp,
+                "OMP_CODING_AGENT_DIR",
+                "sessions/--tmp-proj--",
+                "2026-10-18T10-00-00_sess-omp-ok.jsonl",
+                "sess-omp-ok",
+            ),
+        ];
+
+        for (product, var, rel_dir, file_name, existing_id) in cases {
+            let vendor_home = tmp.join(product.key());
+            std::fs::create_dir_all(&vendor_home).expect("create vendor home");
+            let prev = std::env::var_os(var);
+            unsafe {
+                std::env::set_var(var, &vendor_home);
+            }
+
+            // Before any session files exist under the vendor's home, `session_exists_on_disk` returns `true` so
+            // launch proceeds.
+            assert!(
+                session_exists_on_disk(product, "any-session-id"),
+                "{product:?} with empty {var} should allow resume"
+            );
+
+            // Once a `.jsonl` session file exists under the vendor's session directory, only existing sessions match.
+            let sub = vendor_home.join(rel_dir);
+            std::fs::create_dir_all(&sub).expect("create session subdir");
+            std::fs::write(sub.join(file_name), "{}\n").expect("write session file");
+
+            assert!(
+                session_exists_on_disk(product, existing_id),
+                "{product:?} should find {existing_id} under {var}"
+            );
+            assert!(
+                !session_exists_on_disk(product, "missing-session-id"),
+                "{product:?} should reject missing session when {var} has session files"
+            );
+
+            match prev {
+                Some(val) => unsafe { std::env::set_var(var, val) },
+                None => unsafe { std::env::remove_var(var) },
+            }
+        }
+
+        CHECK_DISK_IN_TEST.with(|c| c.set(false));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
