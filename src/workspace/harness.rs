@@ -486,17 +486,7 @@ impl Workspace {
         if let Some(door) = self.pane_menu.as_ref().and_then(|menu| menu.door.as_ref()) {
             out.push_str(&self.door_describe(door, cx));
         } else if let Some(menu) = &self.pane_menu {
-            let items: Vec<String> = Self::pane_menu_items(menu.selected, &menu.ask)
-                .into_iter()
-                .filter(|_| !menu.own_only)
-                .map(|(label, _, _, _, enabled)| (label, enabled))
-                // Then what is done to the pane itself: zoom, the moves.
-                .chain(self.move_rows(menu.pane, cx).into_iter().map(|(label, _, _, _, enabled)| (label, enabled)))
-                // And what it says of managers: a line that the server cannot take is there, and not now.
-                .chain(self.manager_lines(menu.pane, cx).into_iter().filter(|_| !menu.own_only).map(|line| (line.label, line.why_not.is_none())))
-                .map(|(label, enabled)| if enabled { label } else { format!("{label} (not now)") })
-                .collect();
-            out.push_str(&format!("pane menu: open (pane {}): {}\n", menu.pane, items.join(", ")));
+            out.push_str(&format!("pane menu: open (pane {}): {}\n", menu.pane, menu.says));
         }
         if let Some(pick) = &self.pick {
             let names: Vec<String> = pick

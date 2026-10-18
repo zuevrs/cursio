@@ -193,9 +193,7 @@ impl Workspace {
         self.pane_menu = Some(PaneMenu {
             pane,
             at: (f32::from(at.x), f32::from(at.y)),
-            selected: false,
-            ask: Who::Nobody,
-            own_only: false,
+            says: String::new(),
             door: Some(door),
             popup,
             _let_go: let_go,

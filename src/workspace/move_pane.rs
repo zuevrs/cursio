@@ -4,6 +4,7 @@
 //! nothing. How the trees are cut and joined is `layout::move_pane`; this is the window's side of it. A window is one computer's,
 //! so every tab it has is on the same computer as the pane: a pane of another computer can only go to a tab of that computer.
 
+use super::menus::MenuLine;
 use super::*;
 use crate::layout::{Place, Refused, Side};
 
@@ -57,38 +58,69 @@ fn can_move_pane(id: PaneId, to: Option<&Node>) -> bool {
         && to.is_none_or(|root| root.leaves().into_iter().all(|pane| crate::tmuxcc::tmux_pane(pane).is_none()))
 }
 
+/// What the menu of a pane has to say of moving it, as lines.
+#[derive(Default)]
+pub(super) struct Moves {
+    pub zoom: Option<MenuLine>,
+    /// One line for each other tab the pane can go to, in the order of the row.
+    pub tabs: Vec<MenuLine>,
+    pub break_out: Option<MenuLine>,
+}
+
+/// The names of the tabs of the list as the list says them: a name that more than one tab has is numbered, "api", "api 2", "api 3", in
+/// the order of the row, so that two lines are never the same words. A number that another tab already has in its own name is skipped.
+pub(super) fn numbered(names: &[String]) -> Vec<String> {
+    let mut given: Vec<String> = Vec::new();
+    for name in names {
+        let (mut label, mut count) = (name.clone(), 1);
+        while given.contains(&label) || (count > 1 && names.contains(&label)) {
+            count += 1;
+            label = format!("{name} {count}");
+        }
+        given.push(label);
+    }
+    given
+}
+
 impl Workspace {
     /// The tab a pane is in, by its place in the row.
     pub(super) fn tab_of_pane(&self, id: PaneId) -> Option<usize> {
         self.tabs.iter().position(|tab| tab.root.contains(id))
     }
 
-    /// What the menu of a pane has besides what is done to its screen: zoom, a move to each other tab, a break out to a tab of
-    /// its own. The label, the name the probes know it by, the keys that do the same, what it does, and whether it can be done now.
-    pub(super) fn move_rows(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<(String, String, &'static str, PaneDo, bool)> {
+    /// What the menu of a pane has besides what is done to its screen: zoom, a move to each other tab (the list that "Move to…" opens), a
+    /// break out to a tab of its own.
+    pub(super) fn move_lines(&self, id: PaneId, cx: &gpui_kit::App) -> Moves {
+        let mut moves = Moves::default();
         let Some(from) = self.tab_of_pane(id) else {
-            return Vec::new();
+            return moves;
         };
         let alone = self.tabs[from].root.leaves().len() == 1;
-        let mut rows = Vec::new();
-        match self.zoom_state(id) {
-            Some(true) => rows.push(("Unzoom Pane".to_string(), "unzoom".to_string(), "\u{21e7}\u{2318}\u{21a9}", PaneDo::Zoom, true)),
-            Some(false) => rows.push(("Zoom Pane".to_string(), "zoom".to_string(), "\u{21e7}\u{2318}\u{21a9}", PaneDo::Zoom, true)),
-            None => {}
-        }
+        moves.zoom = self.zoom_state(id).map(|zoomed| {
+            let (label, key) = if zoomed { ("Unzoom Pane", "unzoom") } else { ("Zoom Pane", "zoom") };
+            MenuLine::new(label, key, "⇧⌘↩", menus::LineDo::Pane(PaneDo::Zoom))
+        });
         if !can_move_pane(id, None) {
-            return rows;
+            return moves;
         }
-        for (ix, tab) in self.tabs.iter().enumerate().filter(|(ix, tab)| *ix != from && can_move_pane(id, Some(&tab.root))).take(MENU_TABS) {
-            let name = menu_name(&self.tab_label(ix, cx).0);
+        let others: Vec<(usize, u64)> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .filter(|(ix, tab)| *ix != from && can_move_pane(id, Some(&tab.root)))
+            .take(MENU_TABS)
+            .map(|(ix, tab)| (ix, tab.id))
+            .collect();
+        let names: Vec<String> = others.iter().map(|(ix, _)| menu_name(&self.tab_label(*ix, cx).0)).collect();
+        for ((ix, tab), name) in others.into_iter().zip(numbered(&names)) {
             // The only pane of a tab takes the tab with it: the line says so, and choosing it is the asking for it.
-            let label = if alone { format!("Move to {name} (closes this tab)") } else { format!("Move to {name}") };
-            rows.push((label, format!("move-{ix}"), "", PaneDo::MoveTo(tab.id), true));
+            let label = if alone { format!("{name} (closes this tab)") } else { name };
+            moves.tabs.push(MenuLine::new(label, format!("move-{ix}"), "", menus::LineDo::Pane(PaneDo::MoveTo(tab))));
         }
         if !alone {
-            rows.push(("Break Pane Out to a Tab".to_string(), "break-out".to_string(), "", PaneDo::BreakOut, true));
+            moves.break_out = Some(MenuLine::new("Break Pane Out to a Tab", "break-out", "", menus::LineDo::Pane(PaneDo::BreakOut)));
         }
-        rows
+        moves
     }
 
     /// Moves the pane `id` into the tab with the id `tab` and goes there with it: it stands to the right of the pane that has the
@@ -271,6 +303,22 @@ mod tests {
     fn the_sides_have_the_words_the_scripts_say() {
         let words: Vec<&str> = [Side::Left, Side::Right, Side::Up, Side::Down].into_iter().map(side_word).collect();
         assert_eq!(words, ["left", "right", "top", "bottom"]);
+    }
+
+    #[test]
+    fn tabs_with_one_name_are_numbered_in_the_order_of_the_row() {
+        let names = |words: &[&str]| words.iter().map(|word| word.to_string()).collect::<Vec<_>>();
+        assert_eq!(numbered(&names(&["api", "web", "api", "api", "web"])), ["api", "web", "api 2", "api 3", "web 2"]);
+        // Names that are all different are as they are.
+        assert_eq!(numbered(&names(&["api", "web", "docs"])), ["api", "web", "docs"]);
+        assert!(numbered(&[]).is_empty());
+        // A number that another tab already has in its own name is not given again: no two lines say the same words.
+        let tricky = numbered(&names(&["api", "api", "api 2"]));
+        assert_eq!(tricky, ["api", "api 3", "api 2"]);
+        let mut sorted = tricky.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(sorted.len(), tricky.len());
     }
 
     #[test]

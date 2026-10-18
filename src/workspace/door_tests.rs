@@ -201,3 +201,75 @@ fn asking_an_agent_leaves_the_clipboard_as_it_was(cx: &mut TestAppContext) {
     cx.update(|cx| assert_eq!(note_of(workspace.read(cx), ids.shells[0]).as_deref(), Some(ask::NO_AGENT)));
     assert_eq!(kept(cx).as_deref(), Some("what I copied"));
 }
+
+/// The labels of the list that "Move to…" opens for `pane`.
+fn move_list(ws: &Workspace, pane: PaneId, cx: &gpui_kit::App) -> Vec<String> {
+    ws.move_lines(pane, cx).tabs.into_iter().map(|line| line.label).collect()
+}
+
+#[gpui_kit::test]
+fn tabs_with_one_name_are_numbered_in_the_move_to_list(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        // The pane that is moved is in "main", with a pane beside it; "api" is the name of three other tabs.
+        tab_of(&mut ws, &[31, 32], "main", window, cx);
+        for (ix, name) in ["api", "web", "api", "api"].into_iter().enumerate() {
+            tab_of(&mut ws, &[40 + ix as PaneId], name, window, cx);
+        }
+        // And a pane that is all its tab has.
+        tab_of(&mut ws, &[50], "solo", window, cx);
+        ws
+    });
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(move_list(ws, 31, cx), ["api", "web", "api 2", "api 3", "solo"]);
+        // The rows keep the names the scripts know them by: the place of the tab in the row.
+        let keys: Vec<String> = ws.move_lines(31, cx).tabs.into_iter().map(|line| line.key).collect();
+        assert_eq!(keys, ["move-1", "move-2", "move-3", "move-4", "move-5"]);
+        // The only pane of a tab takes the tab with it, and each line says so.
+        assert_eq!(move_list(ws, 50, cx), ["main", "api", "web", "api 2", "api 3"].map(|name| format!("{name} (closes this tab)")));
+        // The numbers are of the list that is shown: a pane is not offered its own tab, so for one that is in the first "api" the others are
+        // "api" and "api 2".
+        assert_eq!(move_list(ws, 41, cx), ["main", "api", "api 2", "api 3", "solo"].map(|name| format!("{name} (closes this tab)")));
+        assert_eq!(move_list(ws, 40, cx), ["main", "web", "api", "api 2", "solo"].map(|name| format!("{name} (closes this tab)")));
+    });
+}
+
+#[gpui_kit::test]
+fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_of_tabs(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[61, 62], "main", window, cx);
+        tab_of(&mut ws, &[63], "api", window, cx);
+        tab_of(&mut ws, &[64], "api", window, cx);
+        ws
+    });
+    let at = gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0));
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_pane_menu(61, at, window, cx))).unwrap();
+    let drawn = super::popover_kit::drawn(cx, handle, "pane-menu-");
+    assert_eq!(drawn, ["pane-menu-clear", "pane-menu-move", "pane-menu-paste", "pane-menu-select-all"]);
+    cx.update(|cx| assert_eq!(workspace.read(cx).pane_menu.as_ref().map(|menu| menu.says.clone()).as_deref(), Some("Paste, Select all, Clear screen, Move to\u{2026}")));
+    // The one line opens the list in the menu's place, under a caption that says what it is for.
+    super::popover_kit::click(cx, handle, "pane-menu-", "pane-menu-move");
+    let drawn = super::popover_kit::drawn(cx, handle, "pane-menu-");
+    assert_eq!(drawn, ["pane-menu-move-1", "pane-menu-move-2", "pane-menu-move-title"]);
+    cx.update(|cx| {
+        let menu = workspace.read(cx).pane_menu.as_ref().expect("the list is open");
+        assert_eq!(menu.says, "Move to: api, api 2");
+        assert_eq!(menu.at, (300.0, 200.0), "in the place of the menu");
+    });
+    // A line of the list moves the pane (it stands beside the one that has the keyboard in that tab) and the menu is put away.
+    super::popover_kit::click(cx, handle, "pane-menu-", "pane-menu-move-2");
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        assert!(ws.pane_menu.is_none());
+        assert_eq!(ws.tab_of_pane(61).map(|ix| ws.tab_label(ix, cx).0), Some("api".to_string()));
+        assert_eq!(ws.tabs.len(), 3, "the pane of the first tab had a neighbour: the tab stays");
+    });
+    // The head's menu has the whole of it, from the button of the head.
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_head_menu(63, at, window, cx))).unwrap();
+    let drawn = super::popover_kit::drawn(cx, handle, "pane-menu-");
+    for name in ["pane-menu-paste", "pane-menu-select-all", "pane-menu-clear", "pane-menu-move"] {
+        assert!(drawn.contains(&name.to_string()), "{name} is not in the head's menu: {drawn:?}");
+    }
+}

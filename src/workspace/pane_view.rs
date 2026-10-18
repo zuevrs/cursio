@@ -109,7 +109,7 @@ pub(super) enum HeaderMenuDo {
     Plugin { plugin: String, action: String },
 }
 
-/// The lines of the pane's menu for the buttons of the head that had no room: zoom is in the pane's menu already (`move_rows`) and the
+/// The lines of the pane's menu for the buttons of the head that had no room: zoom is in the pane's menu already (`move_lines`) and the
 /// close button stays in the head, so the splits are what the `...` has to add.
 fn button_rows(buttons: Buttons) -> Vec<(String, String, HeaderMenuDo, bool)> {
     match buttons {
@@ -976,7 +976,7 @@ impl Workspace {
                     .tooltip(widgets::tip("More", Some("Move, services, programs"), None, theme))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.open_pane_menu(id, event.position(), window, cx);
+                        this.open_head_menu(id, event.position(), window, cx);
                     })),
                 move || format!("pane-move-{id}"),
             ))
@@ -1050,12 +1050,12 @@ impl Workspace {
                     this.focus_pane(id, window, cx);
                 }),
             )
-            // The header opens the menu of the pane as the screen does: it holds what the header does not show.
+            // The header opens the whole menu of the pane, as its `...` does: it holds what the header does not show.
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.open_pane_menu(id, event.position, window, cx);
+                    this.open_head_menu(id, event.position, window, cx);
                 }),
             )
             // The tile the tab has for the pane, before its name: an agent's own, or the picture of the program that runs in it, and how the

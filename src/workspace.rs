@@ -582,12 +582,8 @@ struct PaneMenu {
     pane: PaneId,
     /// Where, across the window and down it.
     at: (f32, f32),
-    /// Something is selected in it.
-    selected: bool,
-    /// Which agent would be asked about the selection.
-    ask: Who,
-    /// It has only what is done to the pane itself (zoom, the moves): it was opened by the button that moves the pane.
-    own_only: bool,
+    /// What `describe` says it has: the words of its lines.
+    says: String,
     /// It is the door of a hand-off (`handoff_door`) and not the menu of the pane: whose door it is.
     door: Option<handoff_door::Door>,
     /// The menu itself, the library's: it has the keys, and says when it is let go.
@@ -600,9 +596,9 @@ struct PaneMenu {
 enum PaneDo {
     Copy,
     Paste,
-    /// What is selected is put on the line of the agent that is in front, or the only one there is.
+    /// What is selected is put on the line of the agent that takes it (`send::Taker`): "Ask Agent".
     Ask,
-    /// The same, to an agent that is picked from a list of them.
+    /// The same, to an agent that is picked from a list of them: "Ask Agent…".
     AskWhich,
     SelectAll,
     Clear,
@@ -1440,28 +1436,6 @@ fn start_directory() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// What the menu of a pane has: the name each line is known by, and whether it can be done now.
-    fn pane_lines(selected: bool, ask: &Who) -> Vec<(&'static str, bool)> {
-        Workspace::pane_menu_items(selected, ask).into_iter().map(|(_, key, _, _, enabled)| (key, enabled)).collect()
-    }
-
-    #[test]
-    fn the_menu_of_a_pane_has_what_can_be_done_with_what_is_selected() {
-        // Nothing is selected: there is nothing to copy, and the ask is there as what it will be, not for now.
-        assert_eq!(pane_lines(false, &Who::Nobody), [("paste", true), ("ask", false), ("select-all", true), ("clear", true)]);
-        // Something is, and an agent could be asked: Copy is there, and so is the ask, which can be done.
-        assert_eq!(
-            pane_lines(true, &Who::One("Claude Code".into())),
-            [("copy", true), ("paste", true), ("ask", true), ("select-all", true), ("clear", true)]
-        );
-        // With several agents, one is picked from a list, and the line says so.
-        let several = Workspace::pane_menu_items(true, &Who::Many);
-        assert_eq!(several[2].0, "Ask an agent about this\u{2026}");
-        assert_eq!(several[2].3, PaneDo::AskWhich);
-        // Something selected and nobody to ask: the line is there, and cannot be taken.
-        assert_eq!(pane_lines(true, &Who::Nobody)[2], ("ask", false));
-    }
 
     #[test]
     fn the_menu_of_a_file_is_for_the_computer_it_is_on() {
