@@ -3277,6 +3277,127 @@ fn composer_draft_persists_across_chat_view_reopen_with_caret_at_end_and_clears_
 }
 
 #[gpui_kit::test]
+fn two_threads_in_one_folder_never_share_a_draft(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal1, view1) = chat_window(
+        cx,
+        true,
+        vec![Event::Hello {
+            who: "Claude".into(),
+            cwd: "/w-same-folder".into(),
+            ready: true,
+            session: Some("s-thread-1".into()),
+        }],
+    );
+    cx.update_window(handle, |_, window, cx| {
+        view1.update(cx, |view, cx| {
+            view.type_text("unsent draft in thread one", window, cx);
+            assert_eq!(view.draft(cx), "unsent draft in thread one");
+        });
+    })
+    .unwrap();
+
+    let session = Session::connect(false).expect("a server inside the test");
+    session.close();
+    let info2 = PaneInfo {
+        id: 4,
+        pid: 1,
+        cols: 80,
+        rows: 24,
+        scrollback: 100,
+        process: "cursio".into(),
+        cwd: Some("/w-same-folder".into()),
+        title: None,
+        exited: None,
+        status: None,
+        name: None,
+        ports: Vec::new(),
+        parent: None,
+        children: Vec::new(),
+        manager: false,
+        tab: None,
+    };
+    let theme = Theme::new(Appearance::Dark);
+    let view2 = cx
+        .update_window(handle, |_, window, cx| {
+            let terminal2 = cx.new(|cx| Terminal::attach(&session, &info2, theme.term, cx));
+            terminal2.update(cx, |terminal, cx| {
+                terminal.hears(
+                    &[
+                        Event::Reset,
+                        Event::Hello {
+                            who: "Claude".into(),
+                            cwd: "/w-same-folder".into(),
+                            ready: true,
+                            session: Some("s-thread-2".into()),
+                        },
+                    ],
+                    cx,
+                );
+            });
+            cx.new(|cx| ChatView::new(terminal2, theme, "Menlo".into(), true, window, cx))
+        })
+        .unwrap();
+    cx.update(|cx| {
+        assert_eq!(view2.read(cx).draft(cx), "", "a second Thread in the same folder starts empty");
+        assert_eq!(view1.read(cx).draft(cx), "unsent draft in thread one");
+    });
+}
+
+#[gpui_kit::test]
+fn a_restart_with_the_old_pane_id_restores_the_old_draft(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal1, view1) = chat_window(
+        cx,
+        true,
+        vec![Event::Hello {
+            who: "Claude".into(),
+            cwd: "/w-revive".into(),
+            ready: true,
+            session: None,
+        }],
+    );
+    cx.update_window(handle, |_, window, cx| {
+        view1.update(cx, |view, cx| {
+            view.type_text("draft before server restart", window, cx);
+            assert_eq!(view.draft(cx), "draft before server restart");
+        });
+    })
+    .unwrap();
+
+    // After a restart, the new Terminal gets a fresh pane id (19) and `revive: Some(3)`, and `Terminal::new`
+    // launches the shell before `ChatView::new` reads `term.revive`.
+    let session = Session::connect(false).expect("a server inside the test");
+    session.close();
+    let theme = Theme::new(Appearance::Dark);
+    let view2 = cx
+        .update_window(handle, |_, window, cx| {
+            let terminal2 = cx.new(|cx| {
+                let mut t = Terminal::spawn(&session, 19, Some(PathBuf::from("/w-revive")), None, 100, theme.term, cx);
+                t.revive = Some(3);
+                t.set_size(80, 24, 8.0, 16.0);
+                t.hears(
+                    &[
+                        Event::Reset,
+                        Event::Hello {
+                            who: "Claude".into(),
+                            cwd: "/w-revive".into(),
+                            ready: true,
+                            session: None,
+                        },
+                    ],
+                    cx,
+                );
+                t
+            });
+            assert_eq!(terminal2.read(cx).revive, Some(3), "launch keeps revive readable for ChatView::new");
+            cx.new(|cx| ChatView::new(terminal2, theme, "Menlo".into(), true, window, cx))
+        })
+        .unwrap();
+    cx.update(|cx| {
+        assert_eq!(view2.read(cx).draft(cx), "draft before server restart");
+    });
+}
+
+#[gpui_kit::test]
 fn header_bar_has_no_pins_chip_even_when_a_pins_file_for_the_session_exists(cx: &mut TestAppContext) {
     let pins_dir = crate::config::data_dir().join("pins");
     std::fs::create_dir_all(&pins_dir).unwrap();
