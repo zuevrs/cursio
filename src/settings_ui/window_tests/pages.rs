@@ -1,0 +1,264 @@
+use super::*;
+
+
+#[gpui_kit::test]
+fn the_pictures_of_a_look_are_cards_of_one_size_side_by_side_inside_the_page(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
+    let boxes = drawn(cx, handle);
+    let body = boxes.at("settings-body");
+    let theme = ["theme-dark", "theme-light", "theme-auto"].map(|name| boxes.at(name));
+    let tabs = ["tabs-layout-horizontal", "tabs-layout-vertical"].map(|name| boxes.at(name));
+    for row in [&theme[..], &tabs[..]] {
+        for pair in row.windows(2) {
+            assert!(same(pair[0].w, pair[1].w) && same(pair[0].h, pair[1].h), "{pair:?}: not one size");
+            assert!(same(pair[0].y, pair[1].y), "{pair:?}: not on one line");
+            assert!(pair[0].right() < pair[1].x, "{pair:?}: not apart, in the order of the words");
+        }
+        assert!(row.iter().all(|card| card.x >= body.x && card.right() <= body.right()), "{row:?}: outside of the page");
+    }
+    // The pictures of the tabs are of the same size as those of the theme, and come after them.
+    assert!(same(tabs[0].w, theme[0].w) && same(tabs[0].h, theme[0].h));
+    assert!(tabs[0].y > theme[0].bottom());
+    // A picture is a window that is wider than it is tall, with its word under it.
+    assert!(theme[0].w > theme[0].h);
+}
+
+#[gpui_kit::test]
+fn the_dots_of_the_colour_scheme_are_on_the_line_of_the_button_that_opens_the_list(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
+    let boxes = drawn(cx, handle);
+    let (dots, button) = (boxes.at("settings-scheme"), boxes.at("theme-picker"));
+    assert!(dots.right() <= button.x, "{dots:?} is not left of {button:?}");
+    assert!(same(dots.middle(), button.middle()), "{dots:?} and {button:?} are not on one line");
+    assert!(dots.w > 0.0 && dots.h > 0.0);
+}
+
+#[gpui_kit::test]
+fn a_click_on_a_picture_is_the_choice_it_shows(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let picked = Rc::new(RefCell::new(Vec::<Pick>::new()));
+    let heard = picked.clone();
+    let _listening = cx.update(|cx| {
+        cx.subscribe(&view, move |_, event: &SettingsEvent, _| {
+            if let SettingsEvent::Pick(pick) = event {
+                heard.borrow_mut().push(pick.clone());
+            }
+        })
+    });
+    drawn(cx, handle);
+    for name in ["theme-light", "theme-auto", "tabs-layout-vertical", "tabs-layout-horizontal", "theme-dark"] {
+        click(cx, handle, name);
+    }
+    assert_eq!(
+        *picked.borrow(),
+        [
+            Pick::Theme(ThemeChoice::Light),
+            Pick::Theme(ThemeChoice::Auto),
+            Pick::Tabs(config::TabsLayout::Vertical),
+            Pick::Tabs(config::TabsLayout::Horizontal),
+            Pick::Theme(ThemeChoice::Dark),
+        ]
+    );
+}
+
+/// The scripts of the e2e suite click `ctl NAME` where a control was last drawn and never scroll to it: what they click first is in view
+/// on the page of the window they run in, and what they click after the page was taken to its end is near that end. The numbers are
+/// what the page was before the pictures came, as far as those controls go (`scale_gui.sh` runs in a window 700 high, where the page
+/// is 543 high; `settings_gui.sh` takes the page to its end and clicks the size of the text). A restyle that moves a control
+/// further from where its script looks says so here, and not in a run that is three minutes long.
+#[gpui_kit::test]
+fn what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let boxes = drawn(cx, handle);
+    let body = boxes.at("settings-body");
+    let page = page_length(cx, &view, body);
+    const PAGE_AT_700: f32 = 543.0;
+    for name in ["theme-light", "theme-picker", "glass", "ui-scale-up", "density-compact", "density-comfortable"] {
+        let seen = boxes.at(name).bottom() - body.y;
+        assert!(seen <= PAGE_AT_700, "{name} ends {seen} down the page; a page of 543 shows no more");
+    }
+    for (name, was) in [("size-up", 542.0), ("font-menlo", 482.0)] {
+        let spot = boxes.at(name);
+        let from_the_end = page - (spot.middle() - body.y);
+        assert!(from_the_end <= was, "{name} is {from_the_end} from the end of the page; it was {was}");
+    }
+    // The import, which is an act and not a setting, is the last thing on the page.
+    let last = boxes.at("import-terminal");
+    assert!(boxes.0.iter().filter(|(name, _)| !name.starts_with("page-") && !name.starts_with("settings-")).all(|(_, spot)| spot.y <= last.y + 0.5));
+}
+
+#[gpui_kit::test]
+fn the_advanced_line_opens_and_shuts_what_is_under_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    drawn(cx, handle);
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.scroll.set_offset(gpui_kit::point(px(0.0), px(-100.0)));
+            cx.notify();
+        });
+    })
+    .unwrap();
+    let shut = drawn(cx, handle);
+    assert!(shut.has("settings-advanced-terminal"), "the line is there");
+    assert!(!shut.has("history-file-field") && !shut.has("history-file-use"), "and what is behind it is not");
+    click(cx, handle, "settings-advanced-terminal");
+    let open = drawn(cx, handle);
+    let (line, field) = (open.at("settings-advanced-terminal"), open.at("history-file-field"));
+    assert!(open.has("history-file-use") && open.has("history-file-clear"));
+    // Under its line and in the same place as the line was; the fonts, which came after the line, are lower.
+    assert!(field.y >= line.bottom() && same(line.y, shut.at("settings-advanced-terminal").y));
+    assert!(open.at("font-family").y > field.bottom());
+    click(cx, handle, "settings-advanced-terminal");
+    let shut_again = drawn(cx, handle);
+    assert!(!shut_again.has("history-file-field"));
+    assert!(
+        (shut_again.at("font-family").y - shut.at("font-family").y).abs() <= 4.0,
+        "the page is as long as it was: shut_again={:?} shut={:?}",
+        shut_again.at("font-family"),
+        shut.at("font-family")
+    );
+}
+
+#[gpui_kit::test]
+fn what_a_person_set_is_open_behind_its_advanced_line_from_the_first_frame(cx: &mut TestAppContext) {
+    let mut config = Config::default();
+    config.terminal.history_file = "/somewhere/history".into();
+    let (_guard, handle, _view) = settings_window(cx, Page::Terminal, &config);
+    let open = drawn(cx, handle);
+    assert!(open.has("history-file-field") && open.has("history-file-clear"), "a file that was named is in view, and can be taken back");
+}
+
+#[gpui_kit::test]
+fn the_pages_are_down_the_side_in_groups_that_room_keeps_apart_and_the_file_is_below_them(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
+    let boxes = drawn(cx, handle);
+    let page = |page: Page| boxes.at(&format!("page-{}", page.name()));
+    let words = Page::ALL.iter().map(|page| page.group()).fold(Vec::<&str>::new(), |mut seen, group| {
+        if !seen.contains(&group) {
+            seen.push(group);
+        }
+        seen
+    });
+    assert_eq!(words.len(), 5, "{words:?}");
+    // The groups have no word over them: the room between the last page of one and the first of the next is more than the room
+    // between two pages of a group, and that is all that tells them apart.
+    let (mut within, mut between) = (Vec::<f32>::new(), Vec::<f32>::new());
+    for pair in Page::ALL.windows(2) {
+        assert!(page(pair[0]).bottom() <= page(pair[1]).y + 0.5, "{:?} is not over {:?}", pair[0], pair[1]);
+        assert!(same(page(pair[0]).x, page(pair[1]).x), "the pages are one column");
+        let room = page(pair[1]).y - page(pair[0]).bottom();
+        if pair[0].group() == pair[1].group() { within.push(room) } else { between.push(room) }
+    }
+    let (most_within, least_between) =
+        (within.iter().cloned().fold(f32::MIN, f32::max), between.iter().cloned().fold(f32::MAX, f32::min));
+    assert!(most_within < least_between, "within a group {most_within}, between groups {least_between}");
+    assert!(!boxes.0.keys().any(|name| name.starts_with("settings-group-")), "a group has no word over it");
+    assert!(page(*Page::ALL.last().unwrap()).bottom() <= boxes.at("open-config").y, "the list runs into the file under it");
+}
+/// The words of the settings changed (Automation for Schedule, Thread for Chat): a person who types an old word finds the row that
+/// has the new one, and the new word finds it too.
+#[gpui_kit::test]
+fn the_old_word_finds_the_row_that_has_the_new_one_in_the_settings(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &a_schedule());
+    let search = |cx: &mut TestAppContext, text: &str| {
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                view.search.update(cx, |field, cx| field.clear(window, cx));
+                view.type_search(text, window, cx);
+            })
+        })
+        .expect("the window is open");
+        drawn(cx, handle);
+        said(cx, &view)
+    };
+    for (typed, row) in [
+        ("schedule", "schedules/New automation"),
+        ("schedules", "schedules/Automations at a glance"),
+        ("automation", "schedules/New automation"),
+        ("chat", "agents/Thread agents"),
+        ("thread", "agents/Thread agents"),
+        ("chat", "tools/In Cursio's threads"),
+        ("chat", "agents/Add a thread agent"),
+    ] {
+        let seen = search(cx, typed);
+        assert!(seen.contains(row), "{typed:?} must find {row:?}: {seen}");
+    }
+}
+
+/// The first row that a search finds is the one the keyboard is on, and its page is the first page of the results: "chat" goes to the
+/// rows about threads, and not to Density (the words it keeps out of sight have "changes", a letter from "chat") on the page that
+/// stands highest in the list.
+#[gpui_kit::test]
+fn the_best_row_of_a_search_is_the_first_and_so_is_its_page(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.search.update(cx, |field, cx| field.clear(window, cx));
+            view.type_search("chat", window, cx);
+        })
+    })
+    .expect("the window is open");
+    drawn(cx, handle);
+    let seen = said(cx, &view);
+    let results = seen.lines().find_map(|line| line.trim_start().strip_prefix("results: ")).expect("a search lists what it found");
+    let first = results.split(';').next().unwrap_or_default();
+    assert!(first.to_lowercase().contains("thread"), "the first of the results is about threads: {results}");
+    assert!(!results.contains("Density"), "a near miss of a hidden word is not a result: {results}");
+}
+
+#[gpui_kit::test]
+fn the_browser_section_picks_when_the_panel_opens_and_asks_twice_before_it_resets_the_profile(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Tools, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    // The section is under the region's rows: the page is taken down to it, as a script would scroll.
+    let first = drawn(cx, handle);
+    let (body, reset) = (first.at("settings-body"), first.at("settings-browser-reset"));
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.scroll.set_offset(gpui_kit::point(px(0.0), px(-(reset.y - body.y - 150.0).max(0.0))));
+            cx.notify();
+        });
+    })
+    .unwrap();
+    let boxes = drawn(cx, handle);
+    for name in ["settings-browser-panel-auto", "settings-browser-panel-manual", "settings-browser-reset"] {
+        assert!(boxes.has(name), "{name} is not on the page; what is: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    }
+    let (auto, manual) = (boxes.at("settings-browser-panel-auto"), boxes.at("settings-browser-panel-manual"));
+    assert!(same(auto.middle(), manual.middle()) && auto.right() <= manual.x, "Auto and Manual are one choice on a line");
+    assert!(boxes.at("settings-browser-reset").y >= auto.bottom(), "the reset is under the choice of the panel");
+    click(cx, handle, "settings-browser-panel-manual");
+    assert_eq!(*picked.borrow(), [Pick::BrowserPanel(config::BrowserPanel::Manual)]);
+
+    // One press only: the second would clear the real profile of this computer's agents' browser.
+    assert!(said(cx, &view).contains("reset ready"));
+    click(cx, handle, "settings-browser-reset");
+    let told = said(cx, &view);
+    assert!(told.contains("browser: panel auto") && told.contains("reset asked once"), "{told}");
+}
+
+#[gpui_kit::test]
+fn at_the_smallest_window_the_pages_are_one_row_the_file_is_beside_the_search_and_the_page_keeps_most_of_the_height(
+    cx: &mut TestAppContext,
+) {
+    let (_guard, handle, _view) = settings_window(cx, Page::Plugins, &Config::default());
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(560.0), px(360.0)));
+        window.bounds_changed(cx);
+    })
+    .expect("the window is open");
+    // (The row of pages is brought to the page that is open one frame after it is known where each chip stands.)
+    drawn(cx, handle);
+    let boxes = drawn(cx, handle);
+    let (body, search, link) = (boxes.at("settings-body"), boxes.at("search"), boxes.at("open-config"));
+    assert!(body.h >= 0.6 * 360.0, "the page has {} of 360 points", body.h);
+    // The way to the file is in the row of the search, after the field and on its line.
+    assert!(same(search.middle(), link.middle()) && search.right() <= link.x + 0.5, "{search:?} {link:?}");
+    // The pages are one row, over the page, with the one that is open in view although the row is longer than the card.
+    let chips: Vec<Spot> = Page::ALL.iter().map(|page| boxes.at(&format!("page-{}", page.name()))).collect();
+    assert!(chips.iter().all(|chip| same(chip.y, chips[0].y)), "{chips:?}: not one row");
+    assert!(chips[0].bottom() <= body.y, "the row is over the page");
+    let open = boxes.at("page-plugins");
+    // (In a narrow window the page is as wide as the card.)
+    assert!(open.x >= body.x - 0.5 && open.right() <= body.right() + 0.5, "the page that is open is out of view: {open:?} in {body:?}");
+}
