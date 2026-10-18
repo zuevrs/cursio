@@ -965,6 +965,11 @@ impl Shell {
                 let (folder, command) = (folder.clone(), command.clone());
                 self.local().update(cx, |workspace, cx| workspace.open_tab_running(folder, command, window, cx));
             }
+            WelcomeEvent::StartBare { folder } => {
+                self.close_welcome(window, cx);
+                let folder = folder.clone();
+                self.local().update(cx, |workspace, cx| workspace.open_first_tab_bare(folder, window, cx));
+            }
             WelcomeEvent::Import(source) => self.open_import(Some(*source), window, cx),
             WelcomeEvent::Picks(picks) => self.picks(picks, window, cx),
             WelcomeEvent::Recording(on) => self.pause_shortcuts(*on, cx),

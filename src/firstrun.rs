@@ -479,6 +479,44 @@ pub fn default_agent(rows: &[Row]) -> Option<Agent> {
     by(Phase::Ready).or_else(|| by(Phase::Found)).or_else(|| by(Phase::NeedsSignIn))
 }
 
+// ---- when no agent is here ----------------------------------------------------------------------------------------------
+
+/// Whether no agent is on this Mac: every program was asked for (`asking` is over) and none is here. An agent that is still being
+/// looked for is not one that was not found, so nothing says "not found" before the looking is done.
+pub fn none_found(rows: &[Row], asking: bool) -> bool {
+    !asking && !rows.iter().any(|row| row.here)
+}
+
+/// What is said, on the step that starts the first tab and on the tab it opens, when there is no agent to start in it: the same
+/// words in both places, so that the tab is what the step said it would be.
+pub const NONE_FOUND_START: &str = "No agent found. Start opens a shell";
+
+/// The word on the action that goes with `NONE_FOUND_START`: it shows how to get an agent, and runs nothing.
+pub const SHOW_HOW_TO_INSTALL: &str = "Show how to install";
+
+/// What the step that starts the first tab says Start opens: the line that says no agent was found, or the tab with the agent
+/// that is chosen (by its name), or with a shell.
+pub fn start_sentence(none_found: bool, chosen: Option<&str>) -> String {
+    match (none_found, chosen) {
+        (true, _) => NONE_FOUND_START.to_string(),
+        (false, Some(agent)) => format!("Start opens a tab with {agent}"),
+        (false, None) => "Start opens a tab with a shell".to_string(),
+    }
+}
+
+/// How each agent that has a known way is installed, in the order the rows are in: what `SHOW_HOW_TO_INSTALL` shows. These lines
+/// are only ever shown; the person runs one, in a terminal of their own.
+pub fn install_lines() -> Vec<(Agent, &'static str)> {
+    Agent::ALL.into_iter().filter_map(|agent| install_line(agent).map(|line| (agent, line))).collect()
+}
+
+/// Whether a terminal screen is still as a new tab leaves it: a prompt, and at most one line more (a prompt of two lines, or a
+/// line the shell printed first), nothing the person ran. Said of the first tab that was opened with no agent found, which says
+/// so over its empty place until the person has used it.
+pub fn screen_is_bare(screen: &str) -> bool {
+    screen.lines().filter(|line| !line.trim().is_empty()).count() <= 2
+}
+
 // ---- all of them at once, and how they start ---------------------------------------------------------------------------
 
 /// The agents that "Set up all found agents" is about: the ones that are here and whose hooks a click could set up or finish. Whether
@@ -871,6 +909,66 @@ mod tests {
         assert_eq!(bulk_targets(&rows), [Agent::Claude, Agent::Codex, Agent::Pi]);
         assert!(bulk_targets(&rows[3..]).is_empty());
         assert!(bulk_targets(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_step_that_starts_the_first_tab_says_there_is_no_agent_when_none_is_found_and_names_the_agent_when_one_is() {
+        // (none found, the agent chosen) -> what Start is said to open.
+        let table: [(bool, Option<&str>, &str); 4] = [
+            (true, None, "No agent found. Start opens a shell"),
+            // Nothing is chosen where nothing is found, and a name that was chosen before the agents were looked for is not said.
+            (true, Some("Claude Code"), "No agent found. Start opens a shell"),
+            (false, Some("Claude Code"), "Start opens a tab with Claude Code"),
+            (false, None, "Start opens a tab with a shell"),
+        ];
+        for (none, chosen, line) in table {
+            assert_eq!(start_sentence(none, chosen), line, "{none} {chosen:?}");
+        }
+        // The one that is never said is the old line that sends the person to an agent that is not there.
+        for (none, chosen, _) in table {
+            assert!(!start_sentence(none, chosen).contains("the agent"), "{none} {chosen:?}");
+        }
+    }
+
+    #[test]
+    fn no_agent_is_found_only_when_all_were_asked_for_and_none_is_here_and_one_still_being_looked_for_is_not_missing() {
+        let none = [row_of(Agent::Claude, false, Standing::Absent, Probe::Pending), row_of(Agent::Codex, false, Standing::Absent, Probe::Pending)];
+        let one = [row_of(Agent::Claude, false, Standing::Absent, Probe::Pending), row_of(Agent::Pi, true, Standing::Open, Probe::Pending)];
+        assert!(none_found(&none, false));
+        assert!(none_found(&[], false));
+        // The person's own shell may still find one, and until it has answered nothing is said to be missing.
+        assert!(!none_found(&none, true));
+        assert!(!none_found(&one, false));
+        assert!(!none_found(&one, true));
+    }
+
+    #[test]
+    fn show_how_to_install_shows_a_line_for_each_agent_whose_row_offers_to_show_one_and_for_no_other() {
+        let lines = install_lines();
+        let offered: Vec<Agent> = Agent::ALL.into_iter().filter(|agent| row_of(*agent, false, Standing::Absent, Probe::Pending).next() == Next::Install).collect();
+        assert_eq!(lines.iter().map(|(agent, _)| *agent).collect::<Vec<_>>(), offered);
+        assert!(lines.iter().any(|(agent, line)| *agent == Agent::Claude && line.contains("claude.ai/install.sh")), "{lines:?}");
+        // An agent that has no known way is not given a line made up for it.
+        assert!(lines.iter().all(|(agent, _)| !matches!(agent, Agent::Grok | Agent::Dsh)), "{lines:?}");
+    }
+
+    #[test]
+    fn a_screen_with_a_prompt_and_at_most_a_line_more_is_bare_and_one_with_something_run_is_not() {
+        let table: [(&str, bool); 7] = [
+            ("", true),
+            ("% \n\n\n\n", true),
+            ("user@mac ~ % \n", true),
+            // A prompt of two lines, or a line that the shell printed before it.
+            ("~/work\n> \n\n", true),
+            // A command that printed nothing leaves a line more, as a second prompt does: the line is still the prompt's.
+            ("% cd src\n% \n  \n", true),
+            // A command, what it printed and the prompt that came back: the person has used the tab.
+            ("% ls\nREADME.md\n% \n", false),
+            ("% ls\nREADME.md\nsrc\n% \n", false),
+        ];
+        for (screen, bare) in table {
+            assert_eq!(screen_is_bare(screen), bare, "{screen:?}");
+        }
     }
 
     #[test]

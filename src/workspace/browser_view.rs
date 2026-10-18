@@ -3405,6 +3405,7 @@ mod tests {
                     pending_carry_on: HashMap::new(),
                     tab_pill: super::pill::Pills::default(),
                     notices: super::notice::Notices::default(),
+                    bare_tab: None,
                 }
             })
         }

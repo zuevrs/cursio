@@ -886,6 +886,8 @@ pub struct Workspace {
     tab_pill: pill::Pills,
     /// The line at the foot of the window that says what the window just did (`notice.rs`).
     notices: notice::Notices,
+    /// The first tab that Start opened with no agent found, while it says so (`firstrun.rs`).
+    bare_tab: Option<firstrun::BareTab>,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

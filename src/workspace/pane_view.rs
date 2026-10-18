@@ -1440,6 +1440,7 @@ impl Workspace {
                     // select all) are not the find field's.
                     .children(pane.view.read(cx).find.clone().filter(|_| !shows_chat))
                     .children(self.render_pane_hud_overlays(id, rect, focused, shows_chat, exited.is_some() || lost, cx))
+                    .children(self.bare_tab_block(id, cx).filter(|_| !shows_chat))
                     .when_some(pane.note.as_ref().filter(|n| n.id != u64::MAX), |this, note| {
                         this.child(pane_note(note, theme, cx.reduce_motion()))
                     })

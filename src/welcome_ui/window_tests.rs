@@ -85,6 +85,7 @@ fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<He
                     "picked".to_string()
                 }
                 WelcomeEvent::Start { command, .. } => format!("start {}", command.clone().unwrap_or_default()),
+                WelcomeEvent::StartBare { .. } => "start bare".to_string(),
                 WelcomeEvent::AllowVoice => "allow voice".to_string(),
                 WelcomeEvent::Done => "done".to_string(),
                 WelcomeEvent::Settings => "settings".to_string(),
@@ -337,6 +338,64 @@ fn an_install_command_is_run_in_a_tab_only_by_the_button_under_it(cx: &mut TestA
     // Open in Terminal is the click that runs it, in a tab with no folder of its own.
     click(cx, handle, &view, "welcome-install-run-cursor-agent");
     assert_eq!(heard.borrow().others, ["start curl https://cursor.com/install -fsS | bash"]);
+}
+
+/// A Mac with no agent on it: the three the stand-in facts know are all away.
+fn facts_of_none() -> Facts {
+    let mut facts = facts();
+    facts.rows = vec![
+        row(Agent::Claude, false, Standing::Absent),
+        row(Agent::Codex, false, Standing::Absent),
+        row(Agent::Cursor, false, Standing::Absent),
+    ];
+    facts
+}
+
+#[gpui_kit::test]
+fn with_no_agent_found_the_first_tab_step_says_so_in_one_line_with_one_action_that_shows_how_to_install_and_runs_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts_of_none());
+    let (heard, _listening) = listen(cx, &view);
+    go(cx, handle, &view, Step::FirstTab);
+    let said = describe(cx, &view);
+    assert!(said.contains("  start: No agent found. Start opens a shell [Show how to install]\n"), "{said}");
+    // There is no choice of an agent to make, and the agent that is not there is not named.
+    assert!(!said.contains("  agent: ") && !said.contains("the agent"), "{said}");
+    let names = drawn(cx, handle);
+    assert!(names.iter().any(|name| name == "first-tab-install"), "{names:?}");
+    assert!(!names.iter().any(|name| name.starts_with("first-agent-")), "{names:?}");
+    assert!(!said.contains("    install:"), "the lines wait for the click: {said}");
+
+    // The click shows the lines that the first step knows, one for each agent that has one; nothing is typed, run or copied.
+    click(cx, handle, &view, "first-tab-install");
+    let said = describe(cx, &view);
+    for (agent, line) in firstrun::install_lines() {
+        assert!(said.contains(&format!("    install: {}: {line}\n", agent.title())), "{agent:?}\n{said}");
+    }
+    assert!(heard.borrow().others.is_empty() && heard.borrow().picks.is_empty(), "{:?}", heard.borrow().others);
+    // A second click puts them away.
+    click(cx, handle, &view, "first-tab-install");
+    assert!(!describe(cx, &view).contains("    install:"), "{}", describe(cx, &view));
+
+    // Start opens the tab that says so over its empty place, and types nothing into it.
+    click(cx, handle, &view, "welcome-start");
+    assert_eq!(heard.borrow().others, ["start bare"]);
+}
+
+#[gpui_kit::test]
+fn with_agents_found_the_first_tab_step_names_the_one_that_starts_and_offers_no_install(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = welcome_window(cx, &Config::default(), facts());
+    let (heard, _listening) = listen(cx, &view);
+    go(cx, handle, &view, Step::FirstTab);
+    let said = describe(cx, &view);
+    assert!(said.contains("  agent: Claude Code [chosen]\n") && said.contains("  start: Start opens a tab with Claude Code\n"), "{said}");
+    assert!(!said.contains("No agent found") && !drawn(cx, handle).iter().any(|name| name == "first-tab-install"), "{said}");
+    // The sentence follows the choice, and Start types the agent's line, as it did.
+    click(cx, handle, &view, "first-agent-shell");
+    assert!(describe(cx, &view).contains("  start: Start opens a tab with a shell\n"), "{}", describe(cx, &view));
+    click(cx, handle, &view, "first-agent-codex");
+    assert!(describe(cx, &view).contains("  start: Start opens a tab with Codex\n"), "{}", describe(cx, &view));
+    click(cx, handle, &view, "welcome-start");
+    assert_eq!(heard.borrow().others, ["start codex"]);
 }
 
 /// The pointer goes down on a control and stays there, or comes up over it: the two halves of a click, for what is done by each.

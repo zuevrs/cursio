@@ -116,11 +116,29 @@ pub enum WelcomeEvent {
     PointAtScreen,
     /// The dictation key went down, or came up: the pointer on the button that tries dictation is that key.
     VoiceKey(bool),
+    /// The first tab is to be opened in this folder with a shell and nothing else, because no agent was found: the tab says so in
+    /// a line, over its empty place, with one action that shows how to get an agent.
+    StartBare { folder: Option<PathBuf> },
 }
 
 impl EventEmitter<WelcomeEvent> for WelcomeView {}
 
 const WIDTH: f32 = 560.0;
+
+/// The command that installs an agent, in its box. It is shown, and never run from here.
+fn command_box(theme: &Theme, line: &'static str) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .px(px(controls::SM))
+        .py(px(5.0))
+        .rounded(px(controls::RADIUS))
+        .tone(theme, Tone::Sunken)
+        .text_size(px(11.5))
+        .text_color(theme.text)
+        .truncate()
+        .child(SharedString::from(line))
+}
 
 /// The end of a long path, the part that says where it is: `…/projects/cursio`.
 fn tail(text: &str, most: usize) -> String {
@@ -340,6 +358,8 @@ pub struct WelcomeView {
     teach_done: bool,
     /// Where skills, agent folders and the "not now" marker live when running against a folder (real Mac or test).
     teach_storage: Option<(crate::library::Library, crate::library::Folders, PathBuf)>,
+    /// Whether the first tab's step, which says no agent was found, shows how each agent is installed.
+    first_tab_install: bool,
 }
 
 /// What the welcome shows of this Mac, looked at once when it opens: the agents and how each stands, the folders for a first tab,
@@ -409,6 +429,7 @@ impl WelcomeView {
             teach_dismissed: facts.teach_dismissed,
             teach_done: false,
             teach_storage: facts.teach_storage,
+            first_tab_install: false,
         };
         window.focus(&view.focus, cx);
         view
@@ -629,11 +650,21 @@ impl WelcomeView {
             let chosen = if ix == self.folder { " [chosen]" } else { "" };
             out.push_str(&format!("  folder: {} ({}){chosen}\n", folder.label, crate::install::shown(&folder.path)));
         }
+        if firstrun::none_found(&self.rows, self.asking) {
+            out.push_str(&format!("  start: {} [{}]\n", self.start_says(), firstrun::SHOW_HOW_TO_INSTALL));
+            if self.first_tab_install {
+                for (agent, line) in firstrun::install_lines() {
+                    out.push_str(&format!("    install: {}: {line}\n", agent.title()));
+                }
+            }
+            return;
+        }
         for row in self.rows.iter().filter(|row| row.here) {
             let chosen = if self.agent == Some(row.agent) { " [chosen]" } else { "" };
             out.push_str(&format!("  agent: {}{chosen}\n", row.agent.title()));
         }
         out.push_str(&format!("  agent: a shell{}\n", if self.agent.is_none() { " [chosen]" } else { "" }));
+        out.push_str(&format!("  start: {}\n", self.start_says()));
     }
 
     fn describe_hints(&self, out: &mut String) {
@@ -700,8 +731,20 @@ impl WelcomeView {
     /// Opens the first tab: in the folder that is chosen, with the agent that is chosen started in it.
     fn start(&mut self, cx: &mut Context<Self>) {
         let folder = self.folders.get(self.folder).map(|folder| folder.path.clone());
+        // With no agent found the tab is a shell that says so (the step said it would be), not a bare prompt.
+        if firstrun::none_found(&self.rows, self.asking) {
+            cx.emit(WelcomeEvent::StartBare { folder });
+            return;
+        }
         let command = self.agent.map(|agent| firstrun::start_line(agent, &self.config));
         cx.emit(WelcomeEvent::Start { folder, command });
+    }
+
+    /// A click on Show how to install, on the step that says no agent was found: the lines that install each agent are shown, or
+    /// put away again. Nothing is run and nothing is copied.
+    fn toggle_install_lines(&mut self, cx: &mut Context<Self>) {
+        self.first_tab_install = !self.first_tab_install;
+        cx.notify();
     }
 
     /// A click on Install: the command is shown and copied. It is never run from here.
@@ -1258,19 +1301,7 @@ impl WelcomeView {
                                     .flex()
                                     .items_center()
                                     .gap(px(6.0))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .px(px(controls::SM))
-                                            .py(px(5.0))
-                                            .rounded(px(controls::RADIUS))
-                                            .tone(&theme, Tone::Sunken)
-                                            .text_size(px(11.5))
-                                            .text_color(theme.text)
-                                            .truncate()
-                                            .child(SharedString::from(line)),
-                                    )
+                                    .child(command_box(&theme, line))
                                     .children(run),
                             )
                             .child(
@@ -1567,7 +1598,8 @@ impl WelcomeView {
             .children(agent_rows)
     }
 
-    /// Step 2: a folder, and an agent to start in it.
+    /// Step 3: a folder, and an agent to start in it. With no agent found there is no choice of one to make: the step says so in a
+    /// line, and its one action shows how to get one.
     fn first_tab_body(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = self.theme;
         let folders = self.folders.iter().enumerate().map(|(ix, folder)| {
@@ -1585,6 +1617,22 @@ impl WelcomeView {
                 move || format!("folder-{ix}"),
             )
         });
+        let body = self
+            .body()
+            .child(self.section("Folder"))
+            .child(div().flex().flex_col().items_start().gap(px(6.0)).py(px(4.0)).children(folders));
+        if firstrun::none_found(&self.rows, self.asking) {
+            let action = named(
+                widgets::button("first-tab-install", firstrun::SHOW_HOW_TO_INSTALL, Kind::Secondary, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_install_lines(cx))),
+                || "first-tab-install".to_string(),
+            );
+            return body
+                .child(self.section("Agent"))
+                .child(self.note(firstrun::start_sentence(true, None)))
+                .child(div().flex_none().pt(px(4.0)).flex().child(action))
+                .when(self.first_tab_install, |body| body.child(self.install_lines()));
+        }
         let mut choices: Vec<(Option<Agent>, &'static str)> =
             self.rows.iter().filter(|row| row.here).map(|row| (Some(row.agent), row.agent.title())).collect();
         choices.push((None, "Just a shell"));
@@ -1607,15 +1655,31 @@ impl WelcomeView {
             .agent
             .and_then(|agent| self.rows.iter().find(|row| row.agent == agent))
             .is_some_and(|row| row.phase() == Phase::NeedsSignIn);
-        self.body()
-            .child(self.section("Folder"))
-            .child(div().flex().flex_col().items_start().gap(px(6.0)).py(px(4.0)).children(folders))
-            .child(self.section("Agent"))
+        body.child(self.section("Agent"))
             .child(div().flex().flex_wrap().items_start().gap(px(6.0)).py(px(4.0)).children(agents))
             .when(signed_out, |body| {
                 body.child(self.note("It says it is signed out: go back to sign in first, or sign in inside it."))
             })
-            .child(self.note("Start opens a tab with the agent. You can change it all in Settings later."))
+            .child(self.note(self.start_says()))
+    }
+
+    /// What Start opens, in one line (`firstrun::start_sentence`), for the agent that is chosen now.
+    fn start_says(&self) -> String {
+        let chosen = self.agent.map(|agent| agent.title());
+        firstrun::start_sentence(firstrun::none_found(&self.rows, self.asking), chosen)
+    }
+
+    /// How each agent is installed, one line each, under the action that shows them. They are only shown: the person runs one.
+    fn install_lines(&self) -> Div {
+        let theme = self.theme;
+        div().flex_none().flex().flex_col().gap(px(6.0)).pt(px(10.0)).children(firstrun::install_lines().into_iter().map(|(agent, line)| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .child(div().flex_none().w(px(104.0)).text_size(px(12.0)).text_color(theme.text_dim).child(agent.title()))
+                .child(command_box(&theme, line))
+        }))
     }
 
     /// The terminals that left settings, each with the click that reads it. Nothing is read before.

@@ -165,6 +165,7 @@ impl Workspace {
             pending_carry_on: HashMap::new(),
             tab_pill: pill::Pills::default(),
             notices: notice::Notices::default(),
+            bare_tab: None,
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);
