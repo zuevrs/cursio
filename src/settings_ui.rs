@@ -3021,7 +3021,7 @@ impl SettingsView {
             ),
             self.row(
                 "In Cursio's threads",
-                "New threads get them too; a running thread keeps what it began with",
+                "New threads get them; one that is running keeps what it began with",
                 "mcp tools thread threads chat chats acp give agents panes browser screen",
                 self.switch_for(
                     "chat-tools",
