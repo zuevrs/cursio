@@ -62,6 +62,16 @@ pub(super) struct PluginsPage {
     pub(super) catalog_entries: Vec<crate::plugin_install::CatalogEntry>,
 }
 
+/// Below this width of the window the page stacks: the lead has a full-width line of its own with its buttons under it, and what a
+/// card or a setting does goes under its words and not beside them. At 420 points the lead was left about 90 points beside its two
+/// buttons (seven lines), and a card's description wrapped to "Stops the / moment it" beside Reload, Logs and the switch.
+pub(crate) const STACK_BELOW: f32 = 500.0;
+
+/// Whether the page stacks in a window this wide (in points).
+pub(crate) fn stacked(width: f32) -> bool {
+    width < STACK_BELOW
+}
+
 /// The step of a number setting: a whole one unless its default is not whole.
 fn step_of(setting: &PluginSettingSummary) -> f64 {
     match setting.default.as_f64() {
@@ -115,6 +125,11 @@ impl SettingsView {
         self.plugins.list = list;
         self.plugins.known = known;
         cx.notify();
+    }
+
+    /// Whether the page is stacked in this window (see `STACK_BELOW`).
+    pub(super) fn plugins_stacked(window: &Window) -> bool {
+        stacked(f32::from(crate::scale::viewport(window).width))
     }
 
     /// The page of the plugins.
@@ -242,7 +257,7 @@ impl SettingsView {
             label: "Plugins",
             words: "plugins plugin small programs commands chips tabs extensions new write agent reload all folder",
             // The buttons end where the rows' controls do: the head has the right-hand room of a row, as its words have the left.
-            body: div().w_full().flex_none().pr(px(controls::MD)).child(self.plugins_head(cx)).into_any_element(),
+            body: div().w_full().flex_none().pr(px(controls::MD)).child(self.plugins_head(window, cx)).into_any_element(),
         });
         if let Some(asking) = self.plugins.asking.clone()
             && let Some(plugin) = self.plugins.list.iter().find(|plugin| plugin.id == asking).cloned()
@@ -277,7 +292,7 @@ impl SettingsView {
     }
 
     /// The line about plugins, and the two things that are done to all of them.
-    fn plugins_head(&self, cx: &mut Context<Self>) -> Div {
+    fn plugins_head(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         // Quiet, as `Reload all` beside it is: the one primary of the page is `Install` (one accent, one thing to do first).
         let new = named(
             widgets::button("plugins-new", "New plugin\u{2026}", Kind::Secondary, self.theme)
@@ -289,14 +304,14 @@ impl SettingsView {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::ReloadAll, cx))),
             || "plugins-reload-all".to_string(),
         );
-        div()
-            .w_full()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(controls::MD))
-            .child(div().flex_1().min_w_0().child(self.lead("Small programs that add commands, chips and tabs to Cursio. An agent can write one for you.")))
-            .child(div().flex_none().flex().items_center().gap(px(controls::SM)).child(reload).child(new))
+        let lead = self.lead("Small programs that add commands, chips and tabs to Cursio. An agent can write one for you.");
+        let buttons = div().flex_none().flex().items_center().gap(px(controls::SM)).child(reload).child(new);
+        if Self::plugins_stacked(window) {
+            // The lead has the whole width, and its buttons are on the line under it.
+            div().w_full().flex_none().flex().flex_col().gap(px(controls::SM)).child(lead).child(buttons)
+        } else {
+            div().w_full().flex_none().flex().items_center().gap(px(controls::MD)).child(div().flex_1().min_w_0().child(lead)).child(buttons)
+        }
     }
 
     /// What the page says when there is no plugin: where they live, and that one can be written.
@@ -491,6 +506,18 @@ impl SettingsView {
                 move || name
             },
         );
+        // Reload and Logs stand beside the switch, and where the window is narrow (`STACK_BELOW`) under the words, in their column,
+        // so that the description keeps its width.
+        let buttons = (offers_reload || offers_logs).then(|| {
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(controls::XS))
+                .when(offers_reload, |buttons| buttons.child(reload))
+                .when(offers_logs, |buttons| buttons.child(logs))
+        });
+        let (beside, under) = if Self::plugins_stacked(window) { (None, buttons) } else { (buttons, None) };
         let mut card = controls::settings_group()
             .gap(px(controls::SM))
             .p(px(controls::MD))
@@ -498,26 +525,7 @@ impl SettingsView {
             .bg(design::fill(&theme, Tone::Raised))
             .border_1()
             .border_color(if failed { theme.danger.opacity(0.7) } else { gpui_kit::transparent_black() })
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::MD))
-                    .child(head)
-                    .when(offers_reload || offers_logs, |row| {
-                        row.child(
-                            div()
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .gap(px(controls::XS))
-                                .when(offers_reload, |buttons| buttons.child(reload))
-                                .when(offers_logs, |buttons| buttons.child(logs)),
-                        )
-                    })
-                    .child(toggle),
-            );
+            .child(div().w_full().flex().items_center().gap(px(controls::MD)).child(head).children(beside).child(toggle));
         // What went wrong, whole, under the name (the pill says only that it did); what a plugin that changed has to say.
         if let Some(line) = plugin_words::failure_line(&plugin.status) {
             card = card.child(div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.danger).child(SharedString::from(line)));
@@ -526,6 +534,10 @@ impl SettingsView {
             card = card.child(
                 div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.waiting).child("Its manifest changed since you turned it on. Turn it on again to approve the change."),
             );
+        }
+        if let Some(under) = under {
+            // 44 points is the column of the words; the buttons have 14 of their own before theirs, so that Reload starts where they do.
+            card = card.child(div().pl(px(44.0 - 14.0)).child(under));
         }
         if let Some(provenance) = self.plugin_card_provenance(plugin, cx) {
             card = card.child(provenance);
@@ -659,24 +671,21 @@ impl SettingsView {
             }
         };
         let title = if setting.title.is_empty() { setting.key.clone() } else { setting.title.clone() };
-        div()
-            .w_full()
+        let stacked = Self::plugins_stacked(window);
+        let words = div()
+            .min_w_0()
             .flex()
-            .items_center()
-            .gap(px(controls::MD))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(div().text_size(px(13.0)).text_color(theme.text).child(SharedString::from(title)))
-                    .children(setting.description.clone().filter(|about| !about.is_empty()).map(|about| {
-                        div().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(about))
-                    })),
-            )
-            .child(control)
-            .into_any_element()
+            .flex_col()
+            .child(div().text_size(px(13.0)).text_color(theme.text).child(SharedString::from(title)))
+            .children(setting.description.clone().filter(|about| !about.is_empty()).map(|about| {
+                div().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(about))
+            }));
+        if stacked {
+            // The control goes under its words: beside them, a field of 220 points left the words about 50.
+            div().w_full().flex().flex_col().items_start().gap(px(controls::XS)).child(words.w_full()).child(control).into_any_element()
+        } else {
+            div().w_full().flex().items_center().gap(px(controls::MD)).child(words.flex_1()).child(control).into_any_element()
+        }
     }
 }
 
@@ -710,6 +719,12 @@ mod tests {
         // A default that is not whole steps by a tenth, and the sum is kept clean.
         let tenth = number(0.3, Some(0.0), Some(1.0), 0.5);
         assert_eq!(stepped(&tenth, true), Some(0.4));
+    }
+
+    /// Under 500 points the lead, its buttons and a row's controls stand one above the other; at 500 and more they stand side by side.
+    #[test]
+    fn the_page_stacks_below_five_hundred_points_and_not_at_five_hundred() {
+        assert_eq!([320.0, 420.0, 499.0, 500.0, 560.0, 1320.0].map(stacked), [true, true, true, false, false, false]);
     }
 
     #[test]

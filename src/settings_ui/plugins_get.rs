@@ -262,6 +262,7 @@ impl SettingsView {
     /// - configured catalog rows (`catalog-install-ID`)
     pub(super) fn plugins_get_section(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
+        let stacked = Self::plugins_stacked(window);
         let busy_install = self
             .plugins
             .progress
@@ -343,9 +344,10 @@ impl SettingsView {
                 div()
                     .w_full()
                     .flex()
-                    .items_center()
-                    .justify_between()
                     .gap(px(controls::MD))
+                    // Narrow, the check of updates goes under the words and not beside them (see `plugins_page::STACK_BELOW`).
+                    .when(stacked, |row| row.flex_col().items_start())
+                    .when(!stacked, |row| row.items_center().justify_between())
                     .child(
                         div()
                             .flex()
