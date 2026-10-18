@@ -149,6 +149,11 @@ impl Workspace {
             if !attached.is_empty() {
                 out.push_str(&format!("attached: {attached:?}\n"));
             }
+            // What the error rows say in words, which are not among the probes (`chat_ui`).
+            for line in chat.read(cx).errors_describe(cx) {
+                out.push_str(&line);
+                out.push('\n');
+            }
             // The strip over the field of a manager's chat: how its panes stand and what they did (`feed_bar`).
             for line in chat.read(cx).feed_describe(cx) {
                 out.push_str(&line);
