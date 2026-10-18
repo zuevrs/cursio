@@ -120,20 +120,17 @@ impl Agent {
     /// folders are read from. Gemini CLI keeps skills behind an experimental flag, so it is not offered: a link in a
     /// folder that is not read is noise.
     pub fn has_skills(self) -> bool {
-        matches!(self, Agent::Claude | Agent::Codex | Agent::Cursor | Agent::OpenCode | Agent::Omp | Agent::Pi)
+        self.spec().skills_subdir.is_some()
     }
 
     /// Whether the agent has a start-of-session hook in its own settings that can take Cursio's hint.
     pub fn can_take_hint(self) -> bool {
-        matches!(self, Agent::Claude | Agent::Codex | Agent::Cursor | Agent::Gemini)
+        self.spec().can_take_session_start_hint
     }
 
     /// Why an agent is not offered skills, for the places that list what is supported.
     pub fn no_skills_because(self) -> Option<&'static str> {
-        match self {
-            Agent::Gemini => Some("its skills are behind an experimental flag and have no settled folder"),
-            _ => None,
-        }
+        self.spec().no_skills_reason
     }
 }
 
@@ -156,28 +153,27 @@ impl Folders {
     #[cfg(test)]
     pub fn under(home: &Path) -> Folders {
         Folders {
-            claude: home.join(".claude"),
-            claude_json: home.join(".claude.json"),
-            codex: home.join(".codex"),
-            cursor: home.join(".cursor"),
-            gemini: home.join(".gemini"),
-            opencode: home.join(".config").join("opencode"),
-            omp: home.join(".omp").join("agent"),
-            pi: home.join(".pi").join("agent"),
+            claude: Agent::Claude.spec().default_home_in(home),
+            claude_json: Agent::Claude.spec().mcp_file_under_home(home).unwrap_or_else(|| home.join(".claude.json")),
+            codex: Agent::Codex.spec().default_home_in(home),
+            cursor: Agent::Cursor.spec().default_home_in(home),
+            gemini: Agent::Gemini.spec().default_home_in(home),
+            opencode: Agent::OpenCode.spec().default_home_in(home),
+            omp: Agent::Omp.spec().default_home_in(home),
+            pi: Agent::Pi.spec().default_home_in(home),
         }
     }
 
     pub fn current() -> Folders {
-        use crate::{install, mcp_setup, plugins};
         Folders {
-            claude: install::claude_folder(),
-            claude_json: mcp_setup::list_of(mcp_setup::Agent::Claude),
-            codex: install::codex_folder(),
-            cursor: install::cursor_folder(),
-            gemini: install::gemini_folder(),
-            opencode: plugins::Which::OpenCode.folder(),
-            omp: mcp_setup::omp_folder(),
-            pi: plugins::Which::Pi.folder(),
+            claude: Agent::Claude.spec().current_home(),
+            claude_json: Agent::Claude.spec().current_mcp_file().unwrap_or_default(),
+            codex: Agent::Codex.spec().current_home(),
+            cursor: Agent::Cursor.spec().current_home(),
+            gemini: Agent::Gemini.spec().current_home(),
+            opencode: Agent::OpenCode.spec().current_home(),
+            omp: Agent::Omp.spec().current_home(),
+            pi: Agent::Pi.spec().current_home(),
         }
     }
 
@@ -197,9 +193,10 @@ impl Folders {
     /// Whether the agent has been here: its folder is (Claude Code's list of servers is a file beside its folder).
     /// Nothing is made for an agent that is not, for a folder of its own would only make it look as if it were.
     pub fn here(&self, agent: Agent) -> bool {
+        let spec = agent.spec();
         self.folder(agent).is_dir()
-            || (agent == Agent::Claude && self.claude_json.is_file())
-            || (matches!(agent, Agent::Omp | Agent::Pi) && self.folder(agent).parent().is_some_and(Path::is_dir))
+            || (spec.mcp_config_in_home_root && self.mcp_file(agent).is_file())
+            || (spec.parent_dir_marks_presence && self.folder(agent).parent().is_some_and(Path::is_dir))
     }
 
     /// Where the agent looks for skills, when it has such a folder. Each agent gets its own private folder rather
@@ -209,20 +206,16 @@ impl Folders {
     /// `~/.agents/skills` to unticked Pi, omp, OpenCode or Cursor; and Cursor's Cloud Agents only sync
     /// `~/.cursor/skills` (not `~/.agents/skills`), making `~/.cursor/skills` the right primary target.
     pub fn skills_dir(&self, agent: Agent) -> Option<PathBuf> {
-        agent.has_skills().then(|| self.folder(agent).join("skills"))
+        agent.spec().skills_subdir.map(|sub| self.folder(agent).join(sub))
     }
 
     /// The file in which the agent keeps its list of MCP servers.
     pub fn mcp_file(&self, agent: Agent) -> PathBuf {
-        match agent {
-            Agent::Claude => self.claude_json.clone(),
-            Agent::Codex => self.codex.join("config.toml"),
-            Agent::Cursor => self.cursor.join("mcp.json"),
-            Agent::Gemini => self.gemini.join("settings.json"),
-            Agent::OpenCode => crate::mcp_setup::opencode_file(&self.opencode),
-            Agent::Omp => self.omp.join("mcp.json"),
-            Agent::Pi => self.pi.join("mcp.json"),
+        let spec = agent.spec();
+        if spec.mcp_config_in_home_root {
+            return self.claude_json.clone();
         }
+        spec.mcp_file_in_folder(self.folder(agent)).unwrap_or_default()
     }
 }
 

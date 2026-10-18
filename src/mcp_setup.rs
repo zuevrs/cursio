@@ -16,8 +16,7 @@ use serde_json::{Value, json};
 use crate::agents;
 use crate::install::{self, Wrote};
 use crate::mcp::Options;
-use crate::plugins;
-use crate::procinfo;
+use crate::vendors::McpConfigShape;
 
 /// What Cursio is called on an agent's list.
 pub const NAME: &str = "cursio";
@@ -101,91 +100,66 @@ impl Agent {
     /// for every user of the computer, not only for a folder. An agent that has
     /// no such command has none here: its file is written (`entry`).
     pub fn commands(self, exe: &Path, serve: &[String]) -> Option<(Vec<String>, Vec<String>)> {
+        let cli = self.spec().mcp_cli_setup?;
         let words = |items: &[&str]| items.iter().map(|item| item.to_string()).collect::<Vec<_>>();
-        let mut add = match self {
-            Agent::Claude => words(&["mcp", "add", "--scope", "user", NAME, "--"]),
-            Agent::Codex => words(&["mcp", "add", NAME, "--"]),
-            // Over 30 tools are too many to put before the model on every turn:
-            // pi finds them when it needs them.
-            Agent::Pi => {
-                let mut add = words(&["mcp", "add", NAME, "--exposure", "deferred", "--description"]);
-                add.push(about(serve));
-                add.push("--".to_string());
-                add
-            }
-            Agent::Cursor | Agent::Omp | Agent::OpenCode => return None,
-        };
+        let mut add = words(cli.add_prefix);
+        // Over 30 tools are too many to put before the model on every turn:
+        // pi finds them when it needs them.
+        if cli.deferred_description {
+            add.push(about(serve));
+            add.push("--".to_string());
+        }
         add.push(exe.display().to_string());
         add.push("mcp".to_string());
         add.extend(serve.iter().cloned());
-        let remove = match self {
-            Agent::Claude => words(&["mcp", "remove", NAME, "--scope", "user"]),
-            Agent::Codex | Agent::Pi => words(&["mcp", "remove", NAME]),
-            Agent::Cursor | Agent::Omp | Agent::OpenCode => return None,
-        };
+        let remove = words(cli.remove_args);
         Some((remove, add))
     }
 
     /// The word of the agent's file that has the list of its tool servers in it.
     fn key(self) -> &'static str {
-        match self {
-            Agent::Claude | Agent::Cursor | Agent::Pi | Agent::Omp => "mcpServers",
-            Agent::Codex => "mcp_servers",
-            Agent::OpenCode => "mcp",
-        }
+        self.spec().mcp_top_key()
     }
 
     /// What is written in the list of an agent that has no command for it.
     pub fn entry(self, exe: &Path, serve: &[String]) -> Option<Value> {
+        let spec = self.spec();
+        if spec.mcp_cli_setup.is_some() {
+            return None;
+        }
         let mut command = vec![exe.display().to_string(), "mcp".to_string()];
         command.extend(serve.iter().cloned());
-        match self {
-            Agent::Omp => Some(json!({ "type": "stdio", "command": command[0], "args": command[1..] })),
+        match spec.mcp_shape? {
+            McpConfigShape::StandardMcpServers { .. } if spec.mcp_entry_has_type => {
+                Some(json!({ "type": "stdio", "command": command[0], "args": command[1..] }))
+            }
             // What its file says of any program it starts: the program, and what it is given.
-            Agent::Cursor => Some(json!({ "command": command[0], "args": command[1..] })),
-            Agent::OpenCode => Some(json!({ "type": "local", "command": command, "enabled": true })),
-            _ => None,
+            McpConfigShape::StandardMcpServers { .. } => {
+                Some(json!({ "command": command[0], "args": command[1..] }))
+            }
+            McpConfigShape::OpenCodeMcp => Some(json!({ "type": "local", "command": command, "enabled": true })),
+            McpConfigShape::CodexToml => None,
         }
     }
 }
 
-/// Where omp keeps its things: in the folder `PI_CODING_AGENT_DIR` names, or
-/// `agent` in the one `PI_CONFIG_DIR` names (`.omp`) in the home folder.
-pub(crate) fn omp_folder() -> PathBuf {
-    let given = |variable: &str| std::env::var_os(variable).filter(|path| !path.is_empty());
-    omp_folder_in(&procinfo::home().unwrap_or_default(), given("PI_CODING_AGENT_DIR"), given("PI_CONFIG_DIR"))
-}
-
+#[cfg(test)]
 fn omp_folder_in(home: &Path, agent_dir: Option<std::ffi::OsString>, config_dir: Option<std::ffi::OsString>) -> PathBuf {
-    match agent_dir {
-        Some(dir) => PathBuf::from(dir),
-        None => home.join(config_dir.map_or_else(|| PathBuf::from(".omp"), PathBuf::from)).join("agent"),
-    }
+    crate::vendors::omp::omp_folder_in(home, agent_dir, config_dir)
 }
 
 /// The file of OpenCode's settings in its folder: the one that is there (it may
 /// have comments in it, and be called `.jsonc`), or else the one it would be.
-pub(crate) fn opencode_file(folder: &Path) -> PathBuf {
-    ["opencode.json", "opencode.jsonc"]
-        .into_iter()
-        .map(|name| folder.join(name))
-        .find(|file| file.exists())
+#[cfg(test)]
+fn opencode_file(folder: &Path) -> PathBuf {
+    crate::vendors::opencode::SPEC
+        .mcp_file_in_folder(folder)
         .unwrap_or_else(|| folder.join("opencode.json"))
 }
 
 /// Where the agent keeps the list of its tool servers.
 pub fn list_of(agent: Agent) -> PathBuf {
-    match agent {
-        Agent::Claude => match std::env::var_os("CLAUDE_CONFIG_DIR").filter(|path| !path.is_empty()) {
-            Some(dir) => PathBuf::from(dir).join(".claude.json"),
-            None => procinfo::home().unwrap_or_default().join(".claude.json"),
-        },
-        Agent::Codex => crate::install::codex_path(),
-        Agent::Cursor => procinfo::home().unwrap_or_default().join(".cursor").join("mcp.json"),
-        Agent::Pi => plugins::Which::Pi.folder().join("mcp.json"),
-        Agent::Omp => omp_folder().join("mcp.json"),
-        Agent::OpenCode => opencode_file(&plugins::Which::OpenCode.folder()),
-    }
+    agent.spec().current_mcp_file().unwrap_or_default()
 }
 
 /// What a `.jsonc` file says: the text without its comments, and without the
@@ -266,13 +240,16 @@ pub fn listed_in(agent: Agent, path: &Path) -> Listed {
     if text.trim().is_empty() {
         return Listed::Not;
     }
-    let (command, args) = match agent {
-        Agent::Claude | Agent::Cursor | Agent::Pi | Agent::Omp => {
+    let Some(shape) = agent.spec().mcp_shape else {
+        return Listed::Not;
+    };
+    let (command, args) = match shape {
+        McpConfigShape::StandardMcpServers { top_key } => {
             let settings: Value = match serde_json::from_str(&text) {
                 Ok(settings) => settings,
                 Err(error) => return Listed::Unreadable(format!("is not valid JSON ({error})")),
             };
-            let Some(server) = settings.get(agent.key()).and_then(|servers| servers.get(NAME)) else {
+            let Some(server) = settings.get(top_key).and_then(|servers| servers.get(NAME)) else {
                 return Listed::Not;
             };
             let command = server.get("command").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -284,12 +261,12 @@ pub fn listed_in(agent: Agent, path: &Path) -> Listed {
             (command, args)
         }
         // OpenCode has the program and its arguments in one list.
-        Agent::OpenCode => {
+        McpConfigShape::OpenCodeMcp => {
             let settings = match parse_lenient(&text) {
                 Ok((settings, _)) => settings,
                 Err(error) => return Listed::Unreadable(format!("is not valid JSON ({error})")),
             };
-            let Some(server) = settings.get(agent.key()).and_then(|servers| servers.get(NAME)) else {
+            let Some(server) = settings.get(shape.top_key()).and_then(|servers| servers.get(NAME)) else {
                 return Listed::Not;
             };
             let words: Vec<String> = server
@@ -299,12 +276,12 @@ pub fn listed_in(agent: Agent, path: &Path) -> Listed {
                 .unwrap_or_default();
             (words.first().cloned().unwrap_or_default(), words.iter().skip(1).cloned().collect())
         }
-        Agent::Codex => {
+        McpConfigShape::CodexToml => {
             let settings = match toml::from_str::<toml::Table>(&text) {
                 Ok(settings) => settings,
                 Err(error) => return Listed::Unreadable(format!("is not valid TOML ({})", error.message())),
             };
-            let Some(server) = settings.get(agent.key()).and_then(|servers| servers.get(NAME)) else {
+            let Some(server) = settings.get(shape.top_key()).and_then(|servers| servers.get(NAME)) else {
                 return Listed::Not;
             };
             let command = server.get("command").and_then(toml::Value::as_str).unwrap_or_default().to_string();

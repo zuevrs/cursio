@@ -71,16 +71,13 @@ impl Offer {
 
 /// The folders where an agent keeps commands that are prompts, and how they are written.
 fn prompt_folders(agent: Agent, folders: &Folders) -> Vec<(PathBuf, bool)> {
-    let dir = |base: &Path, name: &str| base.join(name);
-    match agent {
-        Agent::Claude => vec![(dir(&folders.claude, "commands"), false)],
-        Agent::Codex => vec![(dir(&folders.codex, "prompts"), false)],
-        Agent::Cursor => vec![(dir(&folders.cursor, "commands"), false)],
-        Agent::Gemini => vec![(dir(&folders.gemini, "commands"), true)],
-        Agent::OpenCode => vec![(dir(&folders.opencode, "command"), false), (dir(&folders.opencode, "commands"), false)],
-        Agent::Pi => vec![(dir(&folders.pi, "prompts"), false)],
-        Agent::Omp => Vec::new(),
-    }
+    let base = folders.folder(agent);
+    agent
+        .spec()
+        .prompt_folders
+        .iter()
+        .map(|&(name, toml_files)| (base.join(name), toml_files))
+        .collect()
 }
 
 /// Everything an agent has of the three kinds, in the folders given.
@@ -284,25 +281,33 @@ fn from_entry(name: &str, entry: &Value, opencode: bool) -> Result<Server, Strin
 /// The servers in what an agent's file says, and a line for each that could not be taken. The one called `cursio` is
 /// Cursio's own, which `cursio mcp install` looks after: it is left out.
 pub fn servers_in(agent: Agent, text: &str) -> Result<(Vec<FoundServer>, Vec<String>), String> {
+    use crate::vendors::McpConfigShape;
+    let shape = agent.spec().mcp_shape.unwrap_or(McpConfigShape::StandardMcpServers { top_key: "mcpServers" });
     let mut entries: Vec<(String, Value)> = Vec::new();
-    match agent {
-        Agent::Codex => {
+    match shape {
+        McpConfigShape::CodexToml => {
             let table = toml::from_str::<toml::Table>(text).map_err(|error| format!("is not valid TOML ({})", error.message()))?;
-            if let Some(servers) = table.get("mcp_servers").and_then(toml::Value::as_table) {
+            if let Some(servers) = table.get(shape.top_key()).and_then(toml::Value::as_table) {
                 for (name, entry) in servers {
                     entries.push((name.clone(), serde_json::to_value(entry).unwrap_or(Value::Null)));
                 }
             }
         }
-        _ => {
+        McpConfigShape::StandardMcpServers { top_key } => {
             let (root, _) = crate::mcp_setup::parse_lenient(text).map_err(|error| format!("is not valid JSON ({error})"))?;
-            let key = if agent == Agent::OpenCode { "mcp" } else { "mcpServers" };
-            if let Some(servers) = root.get(key).and_then(Value::as_object) {
+            if let Some(servers) = root.get(top_key).and_then(Value::as_object) {
+                entries.extend(servers.iter().map(|(name, entry)| (name.clone(), entry.clone())));
+            }
+        }
+        McpConfigShape::OpenCodeMcp => {
+            let (root, _) = crate::mcp_setup::parse_lenient(text).map_err(|error| format!("is not valid JSON ({error})"))?;
+            if let Some(servers) = root.get(shape.top_key()).and_then(Value::as_object) {
                 entries.extend(servers.iter().map(|(name, entry)| (name.clone(), entry.clone())));
             }
         }
     }
     let (mut found, mut notes) = (Vec::new(), Vec::new());
+    let is_opencode = shape == McpConfigShape::OpenCodeMcp;
     for (original, entry) in entries {
         if original == "cursio" {
             continue;
@@ -312,7 +317,7 @@ pub fn servers_in(agent: Agent, text: &str) -> Result<(Vec<FoundServer>, Vec<Str
             notes.push(format!("server {original}: its name cannot be made into one the library keeps"));
             continue;
         }
-        match from_entry(&name, &entry, agent == Agent::OpenCode) {
+        match from_entry(&name, &entry, is_opencode) {
             Ok(server) => found.push(FoundServer { server, original }),
             Err(why) => notes.push(format!("server {original}: {why}")),
         }

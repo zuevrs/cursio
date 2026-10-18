@@ -29,6 +29,7 @@ use crate::install::{backup_path, shown};
 use crate::library::{Agent, Folders, Library, Line, MASK, Server, State, write_atomic};
 use crate::mcp_setup::parse_lenient;
 use crate::sha256;
+use crate::vendors::McpConfigShape;
 
 /// The most of an agent's file that is read: Claude Code's `~/.claude.json` carries a person's whole history and is
 /// big, but not this big.
@@ -38,11 +39,7 @@ const MOST: u64 = 64 * 1024 * 1024;
 
 /// The key under which the agent lists its servers.
 pub fn list_key(agent: Agent) -> &'static str {
-    match agent {
-        Agent::Codex => "mcp_servers",
-        Agent::OpenCode => "mcp",
-        _ => "mcpServers",
-    }
+    agent.spec().mcp_top_key()
 }
 
 /// What the agent is given for a server: the entry as that agent writes it. Claude Code and omp say `type`; Gemini
@@ -50,47 +47,43 @@ pub fn list_key(agent: Agent) -> &'static str {
 /// calls the environment `environment`; Codex writes its list in TOML and calls the headers `http_headers`; Cursor
 /// and pi take a `command` and `args`, or a `url`.
 pub fn entry_for(agent: Agent, server: &Server) -> Value {
+    let spec = agent.spec();
+    let shape = spec.mcp_shape.unwrap_or(McpConfigShape::StandardMcpServers { top_key: "mcpServers" });
     let strings = |map: &BTreeMap<String, String>| -> Value {
         Value::Object(map.iter().map(|(key, value)| (key.clone(), Value::String(value.clone()))).collect())
     };
     let mut entry = Map::new();
     if server.url.is_empty() {
-        if agent == Agent::OpenCode {
+        if shape == McpConfigShape::OpenCodeMcp {
             let mut command = vec![json!(server.command)];
             command.extend(server.args.iter().map(|arg| json!(arg)));
             entry.insert("type".into(), json!("local"));
             entry.insert("command".into(), Value::Array(command));
             entry.insert("enabled".into(), json!(true));
         } else {
-            if matches!(agent, Agent::Claude | Agent::Omp) {
+            if spec.mcp_entry_has_type {
                 entry.insert("type".into(), json!("stdio"));
             }
             entry.insert("command".into(), json!(server.command));
             entry.insert("args".into(), json!(server.args));
         }
         if !server.env.is_empty() {
-            entry.insert(if agent == Agent::OpenCode { "environment" } else { "env" }.into(), strings(&server.env));
+            let key = if shape == McpConfigShape::OpenCodeMcp { "environment" } else { "env" };
+            entry.insert(key.into(), strings(&server.env));
         }
     } else {
-        match agent {
-            Agent::OpenCode => {
-                entry.insert("type".into(), json!("remote"));
-                entry.insert("url".into(), json!(server.url));
-                entry.insert("enabled".into(), json!(true));
-            }
-            Agent::Gemini => {
-                entry.insert("httpUrl".into(), json!(server.url));
-            }
-            Agent::Claude | Agent::Omp => {
+        if shape == McpConfigShape::OpenCodeMcp {
+            entry.insert("type".into(), json!("remote"));
+            entry.insert(spec.mcp_remote_url_key.into(), json!(server.url));
+            entry.insert("enabled".into(), json!(true));
+        } else {
+            if spec.mcp_entry_has_type {
                 entry.insert("type".into(), json!("http"));
-                entry.insert("url".into(), json!(server.url));
             }
-            _ => {
-                entry.insert("url".into(), json!(server.url));
-            }
+            entry.insert(spec.mcp_remote_url_key.into(), json!(server.url));
         }
         if !server.headers.is_empty() {
-            let key = if agent == Agent::Codex { "http_headers" } else { "headers" };
+            let key = if shape == McpConfigShape::CodexToml { "http_headers" } else { "headers" };
             entry.insert(key.into(), strings(&server.headers));
         }
     }
@@ -157,20 +150,21 @@ pub fn masked_entry(entry: &Value) -> Value {
 /// What an agent's file lists, as JSON, by name. Nothing for a file that is not there or is empty.
 pub fn read_entries(agent: Agent, text: Option<&str>) -> Result<Vec<(String, Value)>, String> {
     let Some(text) = text.filter(|text| !text.trim().is_empty()) else { return Ok(Vec::new()) };
-    if agent == Agent::Codex {
+    let shape = agent.spec().mcp_shape.unwrap_or(McpConfigShape::StandardMcpServers { top_key: "mcpServers" });
+    let key = shape.top_key();
+    if shape == McpConfigShape::CodexToml {
         let table: toml::Table = toml::from_str(text).map_err(|error| format!("is not valid TOML ({})", error.message()))?;
-        return match table.get("mcp_servers") {
+        return match table.get(key) {
             None => Ok(Vec::new()),
             Some(toml::Value::Table(servers)) => Ok(servers
                 .iter()
                 .map(|(name, entry)| (name.clone(), serde_json::to_value(entry).unwrap_or(Value::Null)))
                 .collect()),
-            Some(_) => Err("has an `mcp_servers` that is not a table".to_string()),
+            Some(_) => Err(format!("has an `{key}` that is not a table")),
         };
     }
     let (root, _) = parse_lenient(text).map_err(|error| format!("is not valid JSON ({error})"))?;
     let Some(object) = root.as_object() else { return Err("is not a JSON object".to_string()) };
-    let key = list_key(agent);
     match object.get(key) {
         None => Ok(Vec::new()),
         Some(Value::Object(servers)) => Ok(servers.iter().map(|(name, entry)| (name.clone(), entry.clone())).collect()),
@@ -215,7 +209,9 @@ fn json_to_toml(value: &Value) -> toml_edit::Value {
 /// its keys in the order they had, which is why a file with comments in it is refused rather than spoiled).
 fn edit_text(agent: Agent, before: Option<&str>, changes: &[Change]) -> Result<String, String> {
     let before = before.filter(|text| !text.trim().is_empty());
-    if agent == Agent::Codex {
+    let shape = agent.spec().mcp_shape.unwrap_or(McpConfigShape::StandardMcpServers { top_key: "mcpServers" });
+    let key = shape.top_key();
+    if shape == McpConfigShape::CodexToml {
         let mut doc: toml_edit::DocumentMut = match before {
             None => toml_edit::DocumentMut::new(),
             Some(text) => text.parse().map_err(|error: toml_edit::TomlError| format!("is not valid TOML ({})", error.message()))?,
@@ -223,24 +219,24 @@ fn edit_text(agent: Agent, before: Option<&str>, changes: &[Change]) -> Result<S
         for change in changes {
             match change {
                 Change::Put(name, entry) => {
-                    let servers = doc.entry("mcp_servers").or_insert_with(|| {
+                    let servers = doc.entry(key).or_insert_with(|| {
                         let mut table = toml_edit::Table::new();
                         table.set_implicit(true);
                         toml_edit::Item::Table(table)
                     });
                     let Some(servers) = servers.as_table_mut() else {
-                        return Err("has an `mcp_servers` that is not a table".to_string());
+                        return Err(format!("has an `{key}` that is not a table"));
                     };
                     let mut table = toml_edit::Table::new();
                     if let Some(map) = entry.as_object() {
-                        for (key, inner) in map {
-                            table.insert(key, toml_edit::Item::Value(json_to_toml(inner)));
+                        for (k, inner) in map {
+                            table.insert(k, toml_edit::Item::Value(json_to_toml(inner)));
                         }
                     }
                     servers.insert(name, toml_edit::Item::Table(table));
                 }
                 Change::Take(name) => {
-                    if let Some(servers) = doc.get_mut("mcp_servers").and_then(|item| item.as_table_mut()) {
+                    if let Some(servers) = doc.get_mut(key).and_then(|item| item.as_table_mut()) {
                         servers.remove(name);
                     }
                 }
@@ -261,7 +257,6 @@ fn edit_text(agent: Agent, before: Option<&str>, changes: &[Change]) -> Result<S
         },
     };
     let Some(object) = root.as_object_mut() else { return Err("is not a JSON object".to_string()) };
-    let key = list_key(agent);
     for change in changes {
         match change {
             Change::Put(name, entry) => {

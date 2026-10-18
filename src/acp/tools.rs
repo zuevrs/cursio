@@ -518,10 +518,14 @@ pub fn discover_native_agent_mcp(
     project_root: Option<&Path>,
     home: &Path,
 ) -> (Vec<McpServerSpec>, BTreeSet<String>) {
-    use crate::sessions::Product;
+    use crate::vendors::McpConfigShape;
     let mut specs = Vec::new();
     let mut names = BTreeSet::new();
     let Some(product) = product else {
+        return (specs, names);
+    };
+    let spec = product.spec();
+    let Some(shape) = spec.mcp_shape else {
         return (specs, names);
     };
     let mut add = |(file_specs, file_names): (Vec<McpServerSpec>, BTreeSet<String>)| {
@@ -534,67 +538,23 @@ pub fn discover_native_agent_mcp(
             }
         }
     };
-    match product {
-        Product::Claude => {
-            for path in [
-                home.join(".claude.json"),
-                home.join(".claude").join("settings.local.json"),
-                home.join(".claude").join("settings.json"),
-            ] {
-                if let Some(text) = read_bounded_mcp(&path) {
-                    add(parse_mcp_json_entries(&text, false, project_root));
-                }
+    let parse_file = |text: &str| match shape {
+        McpConfigShape::CodexToml => parse_codex_toml_entries(text),
+        McpConfigShape::OpenCodeMcp => parse_mcp_json_entries(text, true, None),
+        McpConfigShape::StandardMcpServers { .. } => {
+            parse_mcp_json_entries(text, false, spec.mcp_has_embedded_projects_table.then_some(project_root).flatten())
+        }
+    };
+    if let Some(root) = project_root {
+        for rel in spec.mcp_project_discovery_rels {
+            if let Some(text) = read_bounded_mcp(&root.join(rel)) {
+                add(parse_file(&text));
             }
         }
-        Product::Cursor => {
-            let path = home.join(".cursor").join("mcp.json");
-            if let Some(text) = read_bounded_mcp(&path) {
-                add(parse_mcp_json_entries(&text, false, None));
-            }
-        }
-        Product::Codex => {
-            if let Some(root) = project_root {
-                let proj_codex = root.join(".codex").join("config.toml");
-                if let Some(text) = read_bounded_mcp(&proj_codex) {
-                    add(parse_codex_toml_entries(&text));
-                }
-            }
-            let user_codex = home.join(".codex").join("config.toml");
-            if let Some(text) = read_bounded_mcp(&user_codex) {
-                add(parse_codex_toml_entries(&text));
-            }
-        }
-        Product::Omp => {
-            if let Some(root) = project_root {
-                let proj_omp = root.join(".omp").join("mcp.json");
-                if let Some(text) = read_bounded_mcp(&proj_omp) {
-                    add(parse_mcp_json_entries(&text, false, None));
-                }
-            }
-            for path in [home.join(".omp").join("agent").join("mcp.json"), home.join(".omp").join("mcp.json")] {
-                if let Some(text) = read_bounded_mcp(&path) {
-                    add(parse_mcp_json_entries(&text, false, None));
-                }
-            }
-        }
-        Product::Pi => {
-            for path in [home.join(".pi").join("agent").join("mcp.json"), home.join(".pi").join("mcp.json")] {
-                if let Some(text) = read_bounded_mcp(&path) {
-                    add(parse_mcp_json_entries(&text, false, None));
-                }
-            }
-        }
-        Product::OpenCode => {
-            if let Some(root) = project_root {
-                let proj_oc = root.join("opencode.json");
-                if let Some(text) = read_bounded_mcp(&proj_oc) {
-                    add(parse_mcp_json_entries(&text, true, None));
-                }
-            }
-            let user_oc = home.join(".config").join("opencode").join("opencode.json");
-            if let Some(text) = read_bounded_mcp(&user_oc) {
-                add(parse_mcp_json_entries(&text, true, None));
-            }
+    }
+    for rel in spec.mcp_home_discovery_rels {
+        if let Some(text) = read_bounded_mcp(&home.join(rel)) {
+            add(parse_file(&text));
         }
     }
     (specs, names)
@@ -1001,6 +961,124 @@ mod tests {
         let sentry = merged.iter().find(|s| s.name == "sentry").unwrap();
         assert_eq!(sentry.command, "npx");
         assert_eq!(sentry.args, vec!["-y", "@sentry/mcp-server"]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn discover_native_agent_mcp_reads_every_products_spec_paths_and_shapes() {
+        use crate::sessions::Product;
+        let dir = std::env::temp_dir().join(format!("cursio-acp-native-all-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let project = dir.join("project");
+        let home = dir.join("home");
+        for sub in [
+            project.join(".codex"),
+            project.join(".omp"),
+            home.join(".claude"),
+            home.join(".cursor"),
+            home.join(".codex"),
+            home.join(".omp/agent"),
+            home.join(".pi/agent"),
+            home.join(".config/opencode"),
+        ] {
+            std::fs::create_dir_all(sub).unwrap();
+        }
+
+        // Claude: ~/.claude.json with embedded projects[project_root].mcpServers + ~/.claude/settings.local.json + ~/.claude/settings.json
+        let proj_key = project.to_string_lossy().into_owned();
+        std::fs::write(
+            home.join(".claude.json"),
+            serde_json::to_string(&json!({
+                "projects": { proj_key: { "mcpServers": { "claude-proj": { "command": "cp-bin" } } } },
+                "mcpServers": { "claude-user": { "command": "cu-bin" } }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".claude/settings.local.json"),
+            r#"{"mcpServers":{"claude-local":{"command":"cl-bin"}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".claude/settings.json"),
+            r#"{"mcpServers":{"claude-settings":{"command":"cs-bin"}}}"#,
+        )
+        .unwrap();
+
+        // Cursor: ~/.cursor/mcp.json
+        std::fs::write(
+            home.join(".cursor/mcp.json"),
+            r#"{"mcpServers":{"cursor-user":{"command":"cur-bin"}}}"#,
+        )
+        .unwrap();
+
+        // Codex: <project>/.codex/config.toml + ~/.codex/config.toml
+        std::fs::write(
+            project.join(".codex/config.toml"),
+            "[mcp_servers.codex-proj]\ncommand = \"cxp-bin\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".codex/config.toml"),
+            "[mcp_servers.codex-user]\ncommand = \"cxu-bin\"\n",
+        )
+        .unwrap();
+
+        // Omp: <project>/.omp/mcp.json + ~/.omp/agent/mcp.json + ~/.omp/mcp.json
+        std::fs::write(
+            project.join(".omp/mcp.json"),
+            r#"{"mcpServers":{"omp-proj":{"command":"op-bin"}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".omp/agent/mcp.json"),
+            r#"{"mcpServers":{"omp-agent":{"command":"oa-bin"}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".omp/mcp.json"),
+            r#"{"mcpServers":{"omp-root":{"command":"or-bin"}}}"#,
+        )
+        .unwrap();
+
+        // Pi: ~/.pi/agent/mcp.json + ~/.pi/mcp.json
+        std::fs::write(
+            home.join(".pi/agent/mcp.json"),
+            r#"{"mcpServers":{"pi-agent":{"command":"pa-bin"}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".pi/mcp.json"),
+            r#"{"mcpServers":{"pi-root":{"command":"pr-bin"}}}"#,
+        )
+        .unwrap();
+
+        // OpenCode: <project>/opencode.json + ~/.config/opencode/opencode.json
+        std::fs::write(
+            project.join("opencode.json"),
+            r#"{"mcp":{"oc-proj":{"type":"local","command":["ocp-bin"]}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".config/opencode/opencode.json"),
+            r#"{"mcp":{"oc-user":{"type":"local","command":["ocu-bin"]}}}"#,
+        )
+        .unwrap();
+
+        for (product, expected) in [
+            (Product::Claude, vec!["claude-proj", "claude-user", "claude-local", "claude-settings"]),
+            (Product::Cursor, vec!["cursor-user"]),
+            (Product::Codex, vec!["codex-proj", "codex-user"]),
+            (Product::Omp, vec!["omp-proj", "omp-agent", "omp-root"]),
+            (Product::Pi, vec!["pi-agent", "pi-root"]),
+            (Product::OpenCode, vec!["oc-proj", "oc-user"]),
+        ] {
+            let (specs, _) = discover_native_agent_mcp(Some(product), Some(&project), &home);
+            let got: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
+            assert_eq!(got, expected, "native discovery for {product:?}");
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }
