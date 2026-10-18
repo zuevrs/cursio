@@ -1,6 +1,16 @@
 //! Vendor specification for Claude Code.
 
-use super::{McpCliSetup, McpConfigShape, VendorId, VendorSpec};
+use super::{McpCliSetup, McpConfigShape, VendorHooks, VendorId, VendorSpec};
+use crate::hooks::{Told, Verdict, run_for, step, text, wants};
+use crate::install::{
+    Hooked, agent_folder, hooks_add, hooks_has, hooks_remove, json_command, read_for_status, shown, status_json,
+};
+use crate::wire::{AgentState, SubagentNote};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+pub struct ClaudeHooks;
+pub static HOOKS: ClaudeHooks = ClaudeHooks;
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Claude,
@@ -40,4 +50,699 @@ pub const SPEC: VendorSpec = VendorSpec {
     parent_dir_marks_presence: false,
     can_take_session_start_hint: true,
     prompt_folders: &[("commands", false)],
+    hooks: Some(&HOOKS),
 };
+
+impl VendorHooks for ClaudeHooks {
+    fn parse_hook_stdin(&self, report: &Value) -> Verdict {
+        claude(report)
+    }
+
+    fn folder(&self) -> PathBuf {
+        claude_folder()
+    }
+
+    fn is_installed_in(&self, folder: &Path) -> (Hooked, String) {
+        let path = folder.join("settings.json");
+        let place = shown(&path);
+        if !folder.exists() {
+            return (Hooked::NotHere, place);
+        }
+        let text = match read_for_status(&path) {
+            Ok(text) => text,
+            Err(problem) => return (Hooked::Unreadable(problem), place),
+        };
+        let state = match claude_has(text.as_deref()) {
+            Err(problem) => Hooked::Unreadable(format!("{place} {problem}")),
+            Ok(have) if have.is_empty() => Hooked::No,
+            Ok(have) if have.len() == CLAUDE_EVENTS.len() => Hooked::Yes,
+            Ok(have) => Hooked::Partly(have.len(), CLAUDE_EVENTS.len()),
+        };
+        (state, place)
+    }
+
+    fn install_or_remove(&self, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
+        claude_command(verb, dry)
+    }
+
+    fn install_or_remove_in(&self, folder: &Path, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
+        claude_command_at(&folder.join("settings.json"), verb, dry)
+    }
+
+    fn session_start_reply(&self, report: &Value, hint: &str) -> Option<String> {
+        if report.get("hookEventName").is_some() {
+            return None;
+        }
+        if text(report, "hook_event_name") != Some("SessionStart") {
+            return None;
+        }
+        if !matches!(text(report, "source"), None | Some("startup" | "resume" | "clear" | "compact" | "fork")) {
+            return None;
+        }
+        Some(
+            json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "SessionStart",
+                    "additionalContext": hint,
+                }
+            })
+            .to_string(),
+        )
+    }
+}
+
+/// The same, as the command itself, rather than as it is written in JSON.
+pub const RUN_CLAUDE: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook claude"#;
+
+/// The events of Claude Code that Cursio is told of: a turn begins and ends, a
+/// tool is done, it is about to ask the user (`PermissionRequest`, at once; the
+/// `Notification` comes after a few seconds, and is for the rest of what it
+/// needs), the session ends, and a helper (a subagent) starts and stops.
+pub const CLAUDE_EVENTS: [&str; 9] = [
+    "UserPromptSubmit",
+    "PostToolUse",
+    "PermissionRequest",
+    "Notification",
+    "Stop",
+    "SessionEnd",
+    "SubagentStart",
+    "SubagentStop",
+    "SessionStart",
+];
+
+/// The part of Claude Code's `~/.claude/settings.json` that tells Cursio.
+pub fn claude_settings() -> String {
+    let command = serde_json::to_string(&run_for("claude")).unwrap_or_default();
+    let hook = |event: &str| {
+        format!(
+            r#"    "{event}": [{{ "hooks": [{{ "type": "command", "command": {command} }}] }}]"#
+        )
+    };
+    format!(
+        "{{\n  \"hooks\": {{\n{}\n  }}\n}}\n",
+        CLAUDE_EVENTS.map(hook).join(",\n")
+    )
+}
+
+/// Which helper a report of Claude Code's is about: the hooks that run inside
+/// a helper carry its `agent_id`, and the ones of the agent itself do not.
+pub(crate) fn subagent_id(report: &Value) -> Option<String> {
+    text(report, "agent_id").map(str::to_string)
+}
+
+/// What Claude Code puts to an agent when a helper of it is done: a prompt
+/// of its own kind, that begins with `<agent-message from="ID">`, and has
+/// the report of the helper, indented, after a line that says what it is:
+///
+/// ```text
+/// <agent-message from="a5bd">
+/// [Subagent hand-back] ... The report follows:
+///   What the helper found.
+/// </agent-message>
+/// ```
+///
+/// Says which helper it is the end of, and the first line of what it found.
+/// `None` for any prompt that is a prompt.
+pub(crate) fn hand_back(prompt: &str) -> Option<SubagentNote> {
+    let rest = prompt.trim_start().strip_prefix("<agent-message")?;
+    let from = rest
+        .split('>')
+        .next()
+        .and_then(|tag| tag.split("from=\"").nth(1))
+        .and_then(|from| from.split('"').next())
+        .unwrap_or("");
+    let found = prompt
+        .split_once("The report follows:")
+        .and_then(|(_, report)| {
+            report
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty() && !line.starts_with("</agent-message"))
+        })
+        .map(str::to_string);
+    Some(SubagentNote { id: from.to_string(), activity: found, done: true, ..SubagentNote::default() })
+}
+
+/// What Claude Code's hooks are told, on standard input, when something
+/// happens: which event, and its particulars.
+pub fn claude(report: &Value) -> Verdict {
+    let Some(event) = text(report, "hook_event_name") else {
+        return Verdict::Nothing;
+    };
+    // Grok and Cursor read the settings of Claude Code too, and run the hooks
+    // in them: with what happened told in their own words.
+    if report.get("hookEventName").is_some() {
+        return super::grok::grok(report);
+    }
+    if event.starts_with(|first: char| first.is_ascii_lowercase()) {
+        return super::cursor::cursor(report);
+    }
+    match event {
+        // Work begins, with what it was asked... (When a helper is done, what it
+        // found is put to the agent as if it were a prompt, and that is no
+        // new thing that the user asked: the agent goes on with its work.)
+        "UserPromptSubmit" => match text(report, "prompt").and_then(hand_back) {
+            Some(note) => Verdict::Say(Told {
+                state: Some(AgentState::Working),
+                subagent: Some(note),
+                ..Told::default()
+            }),
+            None => Verdict::Say(Told {
+                state: Some(AgentState::Working),
+                task: text(report, "prompt").map(str::to_string),
+                ..Told::default()
+            }),
+        },
+        // ...or goes on after the user said yes to a tool. A tool that a
+        // helper used is a step of the helper's, and not of the agent's.
+        "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => {
+            let step = text(report, "tool_name")
+                .filter(|_| event != "PreToolUse")
+                .and_then(|tool| step(tool, report.get("tool_input").unwrap_or(&Value::Null)));
+            match subagent_id(report) {
+                Some(id) => Verdict::Say(Told {
+                    state: Some(AgentState::Working),
+                    subagent: Some(SubagentNote {
+                        id,
+                        name: text(report, "agent_type").map(str::to_string),
+                        activity: step,
+                        ..SubagentNote::default()
+                    }),
+                    ..Told::default()
+                }),
+                None => Verdict::Say(Told { state: Some(AgentState::Working), activity: step, ..Told::default() }),
+            }
+        }
+        // A helper was started, and has ended: the agent is as it was.
+        "SubagentStart" => match subagent_id(report) {
+            Some(id) => Verdict::Say(Told {
+                subagent: Some(SubagentNote {
+                    id,
+                    name: text(report, "agent_type").map(str::to_string),
+                    ..SubagentNote::default()
+                }),
+                ..Told::default()
+            }),
+            None => Verdict::Nothing,
+        },
+        "SubagentStop" => match subagent_id(report) {
+            Some(id) => Verdict::Say(Told {
+                subagent: Some(SubagentNote {
+                    id,
+                    name: text(report, "agent_type").map(str::to_string),
+                    activity: text(report, "last_assistant_message").map(str::to_string),
+                    done: true,
+                    ..SubagentNote::default()
+                }),
+                ..Told::default()
+            }),
+            None => Verdict::Nothing,
+        },
+        "Notification" => match text(report, "notification_type") {
+            Some("permission_prompt" | "elicitation_dialog" | "agent_needs_input") | None => {
+                Verdict::state(AgentState::Waiting, text(report, "message").map(str::to_string))
+            }
+            // The turn is over (the Stop hook said so); this is a reminder.
+            Some(_) => Verdict::Nothing,
+        },
+        // Said as the dialog is about to be shown, with what the tool is given: sooner than the `Notification` that
+        // comes of it, which Claude Code sends after the user has been away from the keyboard for a few seconds.
+        "PermissionRequest" => Verdict::state(
+            AgentState::Waiting,
+            Some(match text(report, "tool_name") {
+                Some(tool) => wants(tool, report.get("tool_input").unwrap_or(&Value::Null))
+                    .unwrap_or_else(|| format!("Wants to use {tool}")),
+                None => "Wants a permission".to_string(),
+            }),
+        ),
+        "Stop" => Verdict::state(AgentState::Done, text(report, "last_assistant_message").map(str::to_string)),
+        "StopFailure" => Verdict::state(
+            AgentState::Error,
+            text(report, "message")
+                .or_else(|| text(report, "error"))
+                .map(str::to_string),
+        ),
+        "SessionStart" => match text(report, "source") {
+            Some("startup" | "resume" | "clear") | None => Verdict::Clear,
+            // Compacting happens in the middle of the work.
+            Some(_) => Verdict::Nothing,
+        },
+        "SessionEnd" => Verdict::Clear,
+        _ => Verdict::Nothing,
+    }
+}
+
+/// Where Claude Code keeps its things.
+pub fn claude_folder() -> PathBuf {
+    agent_folder("CLAUDE_CONFIG_DIR", ".claude")
+}
+
+/// Where Claude Code keeps its settings.
+pub fn claude_path() -> PathBuf {
+    claude_folder().join("settings.json")
+}
+
+pub fn claude_hook() -> Value {
+    json!({ "type": "command", "command": run_for("claude") })
+}
+
+/// The settings with Cursio's hooks in them, and which events were added to.
+/// `None` when they were all there already.
+pub fn claude_add(text: Option<&str>) -> Result<Option<(String, Vec<&'static str>)>, String> {
+    hooks_add(text, "claude", &CLAUDE_EVENTS, &claude_hook())
+}
+
+/// The settings without Cursio's hooks, and which events had them. `None` when
+/// there were none.
+pub fn claude_remove(text: Option<&str>) -> Result<Option<(String, Vec<String>)>, String> {
+    hooks_remove(text, "claude")
+}
+
+/// Which of Cursio's hooks the settings have.
+pub fn claude_has(text: Option<&str>) -> Result<Vec<&'static str>, String> {
+    hooks_has(text, "claude", &CLAUDE_EVENTS)
+}
+
+/// What the verb comes to for Claude Code: its settings are one file.
+pub(crate) fn claude_command(verb: &str, dry: bool) -> (Vec<String>, Option<String>) {
+    claude_command_at(&claude_path(), verb, dry)
+}
+
+pub(crate) fn claude_command_at(path: &Path, verb: &str, dry: bool) -> (Vec<String>, Option<String>) {
+    json_command(
+        path,
+        verb,
+        dry,
+        |path| status_json(path, "claude", &CLAUDE_EVENTS.len(), claude_has),
+        |text| claude_add(text).map(|done| done.map(|(text, _)| text)),
+        |text| claude_remove(text).map(|done| done.map(|(text, _)| text)),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::install::hooked_in_folder;
+
+    fn said(report: Value) -> Verdict {
+        claude(&report)
+    }
+
+    fn state(state: AgentState, message: Option<&str>) -> Verdict {
+        Verdict::state(state, message.map(str::to_string))
+    }
+
+    fn events(settings: &str) -> Vec<String> {
+        let value: Value = serde_json::from_str(settings).unwrap();
+        value["hooks"].as_object().unwrap().keys().cloned().collect()
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-claude-install-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn the_command_is_the_same_as_written_and_as_run() {
+        let settings: Value = serde_json::from_str(&claude_settings()).unwrap();
+        assert_eq!(settings["hooks"]["Stop"][0]["hooks"][0]["command"], run_for("claude"));
+        assert_eq!(settings["hooks"].as_object().unwrap().len(), CLAUDE_EVENTS.len());
+    }
+
+    #[test]
+    fn claude_at_work_is_working() {
+        for event in ["UserPromptSubmit", "PreToolUse", "PostToolUse"] {
+            assert_eq!(
+                said(json!({"hook_event_name": event})),
+                state(AgentState::Working, None),
+                "{event}"
+            );
+        }
+    }
+
+    #[test]
+    fn claude_says_what_it_was_asked_and_what_it_did() {
+        assert_eq!(
+            said(json!({"hook_event_name": "UserPromptSubmit", "prompt": "fix the build"})),
+            Verdict::Say(Told {
+                state: Some(AgentState::Working),
+                task: Some("fix the build".into()),
+                ..Told::default()
+            })
+        );
+        let did = |tool: &str, input: Value| match said(json!({
+            "hook_event_name": "PostToolUse",
+            "tool_name": tool,
+            "tool_input": input,
+        })) {
+            Verdict::Say(told) => told.activity,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(did("Bash", json!({"command": "cargo test --release\nand more"})).as_deref(), Some("Ran cargo test --release"));
+        assert_eq!(did("Read", json!({"file_path": "/src/app/main.rs"})).as_deref(), Some("Read main.rs"));
+        assert_eq!(did("Edit", json!({"file_path": "/src/lib.rs"})).as_deref(), Some("Edited lib.rs"));
+        assert_eq!(did("Write", json!({"file_path": "notes.md"})).as_deref(), Some("Wrote notes.md"));
+        assert_eq!(did("Grep", json!({"pattern": "TODO"})).as_deref(), Some("Searched for TODO"));
+        assert_eq!(did("WebFetch", json!({"url": "https://docs.rs/serde/latest"})).as_deref(), Some("Fetched docs.rs"));
+        assert_eq!(did("mcp__github__create_issue", json!({})).as_deref(), Some("Used github create_issue"));
+        // A long command is shortened, and what has no input still says something.
+        let long = did("Bash", json!({"command": "x".repeat(200)})).unwrap();
+        assert_eq!(long.chars().count(), 48);
+        assert_eq!(did("Bash", json!({})).as_deref(), Some("Ran a command"));
+        assert_eq!(did("Task", json!({"subagent_type": "Explore", "prompt": "find it"})).as_deref(), Some("Ran the Explore subagent"));
+        assert_eq!(did("Agent", json!({})).as_deref(), Some("Ran a subagent"));
+        // The step is told after it was taken, not before.
+        assert_eq!(
+            said(json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}})),
+            state(AgentState::Working, None)
+        );
+    }
+
+    #[test]
+    fn claude_starting_and_stopping_a_helper_is_told_of_it_and_the_agent_is_as_it_was() {
+        assert_eq!(
+            said(json!({"hook_event_name": "SubagentStart", "agent_id": "agent-abc", "agent_type": "Explore"})),
+            Verdict::Say(Told {
+                subagent: Some(SubagentNote {
+                    id: "agent-abc".into(),
+                    name: Some("Explore".into()),
+                    ..SubagentNote::default()
+                }),
+                ..Told::default()
+            })
+        );
+        assert_eq!(
+            said(json!({
+                "hook_event_name": "SubagentStop",
+                "agent_id": "agent-abc",
+                "agent_type": "Explore",
+                "last_assistant_message": "Found it in parser.rs",
+            })),
+            Verdict::Say(Told {
+                subagent: Some(SubagentNote {
+                    id: "agent-abc".into(),
+                    name: Some("Explore".into()),
+                    activity: Some("Found it in parser.rs".into()),
+                    done: true,
+                    ..SubagentNote::default()
+                }),
+                ..Told::default()
+            })
+        );
+        // Without an id of a helper there is nobody to tell of. (Claude Code
+        // stops some agents of its own, which no one asked for, so as well.)
+        assert_eq!(said(json!({"hook_event_name": "SubagentStart", "agent_type": "Explore"})), Verdict::Nothing);
+        assert_eq!(said(json!({"hook_event_name": "SubagentStop", "agent_id": "  "})), Verdict::Nothing);
+    }
+
+    #[test]
+    fn what_a_helper_found_is_put_to_the_agent_as_a_prompt_and_is_no_task() {
+        // As Claude Code 2.1 does it.
+        let prompt = "<agent-message from=\"a5bdb53e157806d94\">\n[Subagent hand-back] The text below is the final \
+            report of a subagent this session delegated to. The report follows:\n  Contents of /tmp/work: three \
+            files.\n  \n  1. a.txt\n</agent-message>\n";
+        assert_eq!(
+            said(json!({"hook_event_name": "UserPromptSubmit", "prompt": prompt})),
+            Verdict::Say(Told {
+                state: Some(AgentState::Working),
+                subagent: Some(SubagentNote {
+                    id: "a5bdb53e157806d94".into(),
+                    activity: Some("Contents of /tmp/work: three files.".into()),
+                    done: true,
+                    ..SubagentNote::default()
+                }),
+                ..Told::default()
+            })
+        );
+        // One without a report, or without who it is from, is no task either.
+        let Verdict::Say(bare) = said(json!({"hook_event_name": "UserPromptSubmit", "prompt": "<agent-message>\nhi"})) else {
+            panic!("it says");
+        };
+        assert_eq!((bare.task, bare.state), (None, Some(AgentState::Working)));
+        assert_eq!(bare.subagent.map(|note| (note.id, note.activity)), Some((String::new(), None)));
+        // What the user types is a task, whatever it looks like.
+        let Verdict::Say(typed) = said(json!({"hook_event_name": "UserPromptSubmit", "prompt": "what is <agent-message> in html"}))
+        else {
+            panic!("it says");
+        };
+        assert_eq!(typed.task.as_deref(), Some("what is <agent-message> in html"));
+        assert_eq!(typed.subagent, None);
+    }
+
+    #[test]
+    fn a_tool_that_a_helper_used_is_a_step_of_the_helper_and_not_of_the_agent() {
+        let told = said(json!({
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Read",
+            "tool_input": {"file_path": "/src/main.rs"},
+            "agent_id": "agent-abc",
+            "agent_type": "Explore",
+        }));
+        assert_eq!(
+            told,
+            Verdict::Say(Told {
+                state: Some(AgentState::Working),
+                subagent: Some(SubagentNote {
+                    id: "agent-abc".into(),
+                    name: Some("Explore".into()),
+                    activity: Some("Read main.rs".into()),
+                    ..SubagentNote::default()
+                }),
+                ..Told::default()
+            })
+        );
+        // Before the tool is done, nothing is said of what it was.
+        let Verdict::Say(before) = said(json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Read",
+            "agent_id": "agent-abc",
+        })) else {
+            panic!("it says");
+        };
+        assert_eq!(before.activity, None);
+        assert_eq!(before.subagent.unwrap().activity, None);
+        // The agent's own are the agent's, as ever.
+        let Verdict::Say(own) = said(json!({"hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {"file_path": "x.rs"}}))
+        else {
+            panic!("it says");
+        };
+        assert_eq!((own.activity.as_deref(), own.subagent), (Some("Read x.rs"), None));
+    }
+
+    #[test]
+    fn claude_asking_is_waiting_with_its_words() {
+        assert_eq!(
+            said(json!({
+                "hook_event_name": "Notification",
+                "notification_type": "permission_prompt",
+                "message": "Claude needs your permission to use Bash",
+            })),
+            state(AgentState::Waiting, Some("Claude needs your permission to use Bash"))
+        );
+        // An older Claude has no type: any notification is it asking.
+        assert_eq!(
+            said(json!({"hook_event_name": "Notification", "message": "Claude is waiting"})),
+            state(AgentState::Waiting, Some("Claude is waiting"))
+        );
+        // It is told as the dialog is about to be shown, with what the tool is given.
+        for (input, said_so) in [
+            (json!({"command": "cargo test --workspace\nrm x"}), "Wants to run cargo test --workspace"),
+            (json!({}), "Wants to run a command"),
+        ] {
+            assert_eq!(
+                said(json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": input})),
+                state(AgentState::Waiting, Some(said_so))
+            );
+        }
+        for (tool, input, said_so) in [
+            ("Edit", json!({"file_path": "/work/src/main.rs"}), "Wants to edit main.rs"),
+            ("Write", json!({"file_path": "/work/notes.md"}), "Wants to write notes.md"),
+            ("Read", json!({"file_path": "/etc/hosts"}), "Wants to read hosts"),
+            ("WebFetch", json!({"url": "https://docs.rs/serde/latest"}), "Wants to fetch docs.rs"),
+            ("WebSearch", json!({"query": "x"}), "Wants to search the web"),
+            ("mcp__fs__read", json!({}), "Wants to use fs read"),
+            // A tool without what it is given says what it is.
+            ("Edit", json!({}), "Wants to use Edit"),
+        ] {
+            assert_eq!(
+                said(json!({"hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input})),
+                state(AgentState::Waiting, Some(said_so)),
+                "{tool}"
+            );
+        }
+        assert_eq!(
+            said(json!({"hook_event_name": "PermissionRequest"})),
+            state(AgentState::Waiting, Some("Wants a permission"))
+        );
+        // A reminder after the turn, and a login, are not asking.
+        for kind in ["idle_prompt", "auth_success"] {
+            assert_eq!(
+                said(json!({"hook_event_name": "Notification", "notification_type": kind})),
+                Verdict::Nothing
+            );
+        }
+    }
+
+    #[test]
+    fn claude_stopping_is_done_or_failed() {
+        assert_eq!(
+            said(json!({"hook_event_name": "Stop", "stop_hook_active": false})),
+            state(AgentState::Done, None)
+        );
+        assert_eq!(
+            said(json!({"hook_event_name": "Stop", "last_assistant_message": "All green."})),
+            state(AgentState::Done, Some("All green."))
+        );
+        assert_eq!(
+            said(json!({"hook_event_name": "StopFailure", "error": "rate limit"})),
+            state(AgentState::Error, Some("rate limit"))
+        );
+        assert_eq!(
+            said(json!({"hook_event_name": "StopFailure"})),
+            state(AgentState::Error, None)
+        );
+    }
+
+    #[test]
+    fn claude_sessions_clear_the_word() {
+        assert_eq!(said(json!({"hook_event_name": "SessionEnd"})), Verdict::Clear);
+        assert_eq!(
+            said(json!({"hook_event_name": "SessionStart", "source": "startup"})),
+            Verdict::Clear
+        );
+        assert_eq!(
+            said(json!({"hook_event_name": "SessionStart", "source": "compact"})),
+            Verdict::Nothing
+        );
+    }
+
+    #[test]
+    fn what_an_agent_has_of_cursio_hooks_is_told_without_changing_anything() {
+        let dir = folder("claude");
+        let path = dir.join("settings.json");
+        assert_eq!(hooked_in_folder("claude", &dir.join("nowhere")).0, Hooked::NotHere);
+        assert_eq!(hooked_in_folder("claude", &dir).0, Hooked::No, "a folder and no file");
+        let (text, _) = claude_add(None).unwrap().unwrap();
+        std::fs::write(&path, &text).unwrap();
+        assert_eq!(hooked_in_folder("claude", &dir).0, Hooked::Yes);
+        let mut value: Value = serde_json::from_str(&text).unwrap();
+        value["hooks"].as_object_mut().unwrap().shift_remove("Notification");
+        std::fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+        assert_eq!(hooked_in_folder("claude", &dir).0, Hooked::Partly(CLAUDE_EVENTS.len() - 1, CLAUDE_EVENTS.len()));
+        std::fs::write(&path, r#"{"model": "opus"}"#).unwrap();
+        assert_eq!(hooked_in_folder("claude", &dir).0, Hooked::No);
+        std::fs::write(&path, "{ not json").unwrap();
+        let (state, place) = hooked_in_folder("claude", &dir);
+        assert!(matches!(&state, Hooked::Unreadable(problem) if problem.contains("not valid JSON")), "{state:?}");
+        assert!(place.ends_with("settings.json"));
+        // Looking left it as it was.
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hooks_are_added_to_settings_that_have_none() {
+        let (text, added) = claude_add(None).unwrap().unwrap();
+        assert_eq!(added, CLAUDE_EVENTS);
+        assert_eq!(events(&text), CLAUDE_EVENTS);
+        assert!(text.ends_with("}\n"));
+        // What it says is what `cursio hooks` prints.
+        let printed: Value = serde_json::from_str(&claude_settings()).unwrap();
+        let written: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(printed, written);
+        // An empty file is the same as none.
+        assert_eq!(claude_add(Some("  \n")).unwrap().unwrap().1, CLAUDE_EVENTS);
+    }
+
+    #[test]
+    fn what_was_there_stays_where_it_was() {
+        let before = r#"{
+  "model": "opus",
+  "permissions": { "allow": ["Bash(ls)"], "deny": [] },
+  "hooks": {
+    "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }] }],
+    "PreCompact": [{ "hooks": [{ "type": "command", "command": "echo compacting" }] }]
+  },
+  "env": { "A": "1" }
+}"#;
+        let (text, added) = claude_add(Some(before)).unwrap().unwrap();
+        assert_eq!(added, CLAUDE_EVENTS);
+        let value: Value = serde_json::from_str(&text).unwrap();
+        // The order of the keys is the order they had.
+        let keys: Vec<&String> = value.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["model", "permissions", "hooks", "env"]);
+        let hooks = value["hooks"].as_object().unwrap();
+        let order: Vec<&String> = hooks.keys().collect();
+        assert_eq!(&order[..2], ["Stop", "PreCompact"]);
+        assert_eq!(value["permissions"]["allow"][0], "Bash(ls)");
+        assert_eq!(value["env"]["A"], "1");
+        // The user's own hook for the same event is still first.
+        assert_eq!(value["hooks"]["Stop"][0]["hooks"][0]["command"], "say done");
+        assert_eq!(value["hooks"]["Stop"].as_array().unwrap().len(), 2);
+        assert_eq!(value["hooks"]["PreCompact"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn hooks_are_not_added_twice() {
+        let (text, _) = claude_add(None).unwrap().unwrap();
+        assert_eq!(claude_add(Some(&text)).unwrap(), None);
+        // Some are there: the rest are added.
+        let mut value: Value = serde_json::from_str(&text).unwrap();
+        value["hooks"].as_object_mut().unwrap().shift_remove("Notification");
+        let partial = serde_json::to_string(&value).unwrap();
+        let (_, added) = claude_add(Some(&partial)).unwrap().unwrap();
+        assert_eq!(added, ["Notification"]);
+        assert_eq!(claude_has(Some(&partial)).unwrap().len(), CLAUDE_EVENTS.len() - 1);
+        assert_eq!(claude_has(Some(&text)).unwrap(), CLAUDE_EVENTS);
+        assert_eq!(claude_has(None).unwrap(), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn settings_that_cannot_be_understood_are_not_touched() {
+        assert!(claude_add(Some("{ not json")).unwrap_err().contains("not valid JSON"));
+        assert!(claude_add(Some("[1, 2]")).unwrap_err().contains("not a JSON object"));
+        assert!(claude_add(Some(r#"{"hooks": 3}"#)).unwrap_err().contains("not an object"));
+        assert!(claude_add(Some(r#"{"hooks": {"Stop": {}}}"#)).unwrap_err().contains("not a list"));
+        assert!(claude_remove(Some("{ not json")).is_err());
+    }
+
+    #[test]
+    fn taking_the_hooks_out_leaves_the_rest() {
+        let before = r#"{
+  "model": "opus",
+  "hooks": {
+    "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }] }]
+  }
+}"#;
+        let (added, _) = claude_add(Some(before)).unwrap().unwrap();
+        let (removed, events) = claude_remove(Some(&added)).unwrap().unwrap();
+        assert_eq!(events.len(), CLAUDE_EVENTS.len());
+        let value: Value = serde_json::from_str(&removed).unwrap();
+        let original: Value = serde_json::from_str(before).unwrap();
+        // As if it had never been: the user's hook, and the key order.
+        assert_eq!(value, original);
+        // Nothing more to take out.
+        assert_eq!(claude_remove(Some(&removed)).unwrap(), None);
+
+        // From a file that was only Cursio's, the hooks go and so does the key.
+        let (only, _) = claude_add(None).unwrap().unwrap();
+        let (empty, _) = claude_remove(Some(&only)).unwrap().unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&empty).unwrap(), json!({}));
+
+        // A hook of the user's beside Cursio's in one entry stays.
+        let mixed = json!({"hooks": {"Stop": [{"hooks": [
+            {"type": "command", "command": "say done"},
+            {"type": "command", "command": RUN_CLAUDE},
+        ]}]}})
+        .to_string();
+        let (left, _) = claude_remove(Some(&mixed)).unwrap().unwrap();
+        let value: Value = serde_json::from_str(&left).unwrap();
+        assert_eq!(value["hooks"]["Stop"][0]["hooks"].as_array().unwrap().len(), 1);
+        assert_eq!(value["hooks"]["Stop"][0]["hooks"][0]["command"], "say done");
+        // Settings with no hooks at all: nothing to do.
+        assert_eq!(claude_remove(Some(r#"{"model": "x"}"#)).unwrap(), None);
+        assert_eq!(claude_remove(None).unwrap(), None);
+    }
+}

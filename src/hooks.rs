@@ -18,6 +18,19 @@ use serde_json::Value;
 use std::io::Read as _;
 use std::path::PathBuf;
 
+#[allow(unused_imports)]
+pub use crate::vendors::claude::{CLAUDE_EVENTS, RUN_CLAUDE, claude, claude_settings};
+#[allow(unused_imports)]
+pub use crate::vendors::codex::{CODEX_EVENTS, CODEX_TIMEOUT, RUN_CODEX, codex, codex_hook, codex_settings};
+#[allow(unused_imports)]
+pub use crate::vendors::cursor::{CURSOR_EVENTS, CURSOR_TIMEOUT, RUN_CURSOR, cursor, cursor_hook, cursor_settings};
+#[allow(unused_imports)]
+pub use crate::vendors::dsh::dsh;
+#[allow(unused_imports)]
+pub use crate::vendors::gemini::{GEMINI_EVENTS, GEMINI_TIMEOUT, RUN_GEMINI, gemini, gemini_hook, gemini_settings};
+#[allow(unused_imports)]
+pub use crate::vendors::grok::{GROK_EVENTS, GROK_TIMEOUT, RUN_GROK, grok, grok_hook, grok_settings};
+
 /// What an agent's report has to say about it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Told {
@@ -52,19 +65,19 @@ pub enum Verdict {
 }
 
 impl Verdict {
-    fn state(state: AgentState, message: Option<String>) -> Verdict {
+    pub(crate) fn state(state: AgentState, message: Option<String>) -> Verdict {
         Verdict::Say(Told { state: Some(state), message, ..Told::default() })
     }
 }
 
 /// The last part of a path: what a person calls the file.
-fn base(path: &str) -> &str {
+pub(crate) fn base(path: &str) -> &str {
     path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
 }
 
 /// What a patch of Codex's does, by the files it names: `Wrote notes.md`,
 /// `Edited lib.rs`, `Edited 3 files`.
-fn patch_step(input: &Value) -> String {
+pub(crate) fn patch_step(input: &Value) -> String {
     let mut files: Vec<(&str, &str)> = Vec::new();
     let patch = input
         .get("command")
@@ -90,7 +103,7 @@ fn patch_step(input: &Value) -> String {
 
 /// A tool's input, shortened to what a person would say it did: `Ran cargo
 /// test`, `Read main.rs`.
-fn step(tool: &str, input: &Value) -> Option<String> {
+pub(crate) fn step(tool: &str, input: &Value) -> Option<String> {
     let field = |name: &str| input.get(name).and_then(Value::as_str).filter(|text| !text.trim().is_empty());
     let first_line = |text: &str| text.lines().next().unwrap_or("").trim().to_string();
     let said = match tool {
@@ -142,7 +155,7 @@ fn step(tool: &str, input: &Value) -> Option<String> {
 
 /// What a tool that waits to be allowed means to do, in the words of the rail: `Wants to run cargo test`, `Wants to
 /// edit main.rs`. Said as the dialog is about to be shown, with what the tool is given.
-fn wants(tool: &str, input: &Value) -> Option<String> {
+pub(crate) fn wants(tool: &str, input: &Value) -> Option<String> {
     let field = |name: &str| input.get(name).and_then(Value::as_str).filter(|text| !text.trim().is_empty());
     let first_line = |text: &str| text.lines().next().unwrap_or("").trim().to_string();
     let said = match tool {
@@ -186,7 +199,7 @@ fn wants(tool: &str, input: &Value) -> Option<String> {
 }
 
 /// What a step says, kept to what a line of the rail has room for.
-fn shorten(said: &str) -> Option<String> {
+pub(crate) fn shorten(said: &str) -> Option<String> {
     tidy_message(said).map(|said| {
         if said.chars().count() > 48 {
             let mut cut: String = said.chars().take(47).collect();
@@ -198,205 +211,8 @@ fn shorten(said: &str) -> Option<String> {
     })
 }
 
-fn text<'a>(report: &'a Value, key: &str) -> Option<&'a str> {
+pub(crate) fn text<'a>(report: &'a Value, key: &str) -> Option<&'a str> {
     report.get(key)?.as_str().filter(|text| !text.trim().is_empty())
-}
-
-/// Which helper a report of Claude Code's is about: the hooks that run inside
-/// a helper carry its `agent_id`, and the ones of the agent itself do not.
-fn subagent_id(report: &Value) -> Option<String> {
-    text(report, "agent_id").map(str::to_string)
-}
-
-/// What Claude Code puts to an agent when a helper of it is done: a prompt
-/// of its own kind, that begins with `<agent-message from="ID">`, and has
-/// the report of the helper, indented, after a line that says what it is:
-///
-/// ```text
-/// <agent-message from="a5bd">
-/// [Subagent hand-back] ... The report follows:
-///   What the helper found.
-/// </agent-message>
-/// ```
-///
-/// Says which helper it is the end of, and the first line of what it found.
-/// `None` for any prompt that is a prompt.
-fn hand_back(prompt: &str) -> Option<SubagentNote> {
-    let rest = prompt.trim_start().strip_prefix("<agent-message")?;
-    let from = rest
-        .split('>')
-        .next()
-        .and_then(|tag| tag.split("from=\"").nth(1))
-        .and_then(|from| from.split('"').next())
-        .unwrap_or("");
-    let found = prompt
-        .split_once("The report follows:")
-        .and_then(|(_, report)| {
-            report
-                .lines()
-                .map(str::trim)
-                .find(|line| !line.is_empty() && !line.starts_with("</agent-message"))
-        })
-        .map(str::to_string);
-    Some(SubagentNote { id: from.to_string(), activity: found, done: true, ..SubagentNote::default() })
-}
-
-/// What Claude Code's hooks are told, on standard input, when something
-/// happens: which event, and its particulars.
-pub fn claude(report: &Value) -> Verdict {
-    let Some(event) = text(report, "hook_event_name") else {
-        return Verdict::Nothing;
-    };
-    // Grok and Cursor read the settings of Claude Code too, and run the hooks
-    // in them: with what happened told in their own words.
-    if report.get("hookEventName").is_some() {
-        return grok(report);
-    }
-    if event.starts_with(|first: char| first.is_ascii_lowercase()) {
-        return cursor(report);
-    }
-    match event {
-        // Work begins, with what it was asked... (When a helper is done, what it
-        // found is put to the agent as if it were a prompt, and that is no
-        // new thing that the user asked: the agent goes on with its work.)
-        "UserPromptSubmit" => match text(report, "prompt").and_then(hand_back) {
-            Some(note) => Verdict::Say(Told {
-                state: Some(AgentState::Working),
-                subagent: Some(note),
-                ..Told::default()
-            }),
-            None => Verdict::Say(Told {
-                state: Some(AgentState::Working),
-                task: text(report, "prompt").map(str::to_string),
-                ..Told::default()
-            }),
-        },
-        // ...or goes on after the user said yes to a tool. A tool that a
-        // helper used is a step of the helper's, and not of the agent's.
-        "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => {
-            let step = text(report, "tool_name")
-                .filter(|_| event != "PreToolUse")
-                .and_then(|tool| step(tool, report.get("tool_input").unwrap_or(&Value::Null)));
-            match subagent_id(report) {
-                Some(id) => Verdict::Say(Told {
-                    state: Some(AgentState::Working),
-                    subagent: Some(SubagentNote {
-                        id,
-                        name: text(report, "agent_type").map(str::to_string),
-                        activity: step,
-                        ..SubagentNote::default()
-                    }),
-                    ..Told::default()
-                }),
-                None => Verdict::Say(Told { state: Some(AgentState::Working), activity: step, ..Told::default() }),
-            }
-        }
-        // A helper was started, and has ended: the agent is as it was.
-        "SubagentStart" => match subagent_id(report) {
-            Some(id) => Verdict::Say(Told {
-                subagent: Some(SubagentNote {
-                    id,
-                    name: text(report, "agent_type").map(str::to_string),
-                    ..SubagentNote::default()
-                }),
-                ..Told::default()
-            }),
-            None => Verdict::Nothing,
-        },
-        "SubagentStop" => match subagent_id(report) {
-            Some(id) => Verdict::Say(Told {
-                subagent: Some(SubagentNote {
-                    id,
-                    name: text(report, "agent_type").map(str::to_string),
-                    activity: text(report, "last_assistant_message").map(str::to_string),
-                    done: true,
-                    ..SubagentNote::default()
-                }),
-                ..Told::default()
-            }),
-            None => Verdict::Nothing,
-        },
-        "Notification" => match text(report, "notification_type") {
-            Some("permission_prompt" | "elicitation_dialog" | "agent_needs_input") | None => {
-                Verdict::state(AgentState::Waiting, text(report, "message").map(str::to_string))
-            }
-            // The turn is over (the Stop hook said so); this is a reminder.
-            Some(_) => Verdict::Nothing,
-        },
-        // Said as the dialog is about to be shown, with what the tool is given: sooner than the `Notification` that
-        // comes of it, which Claude Code sends after the user has been away from the keyboard for a few seconds.
-        "PermissionRequest" => Verdict::state(
-            AgentState::Waiting,
-            Some(match text(report, "tool_name") {
-                Some(tool) => wants(tool, report.get("tool_input").unwrap_or(&Value::Null))
-                    .unwrap_or_else(|| format!("Wants to use {tool}")),
-                None => "Wants a permission".to_string(),
-            }),
-        ),
-        "Stop" => Verdict::state(AgentState::Done, text(report, "last_assistant_message").map(str::to_string)),
-        "StopFailure" => Verdict::state(
-            AgentState::Error,
-            text(report, "message")
-                .or_else(|| text(report, "error"))
-                .map(str::to_string),
-        ),
-        "SessionStart" => match text(report, "source") {
-            Some("startup" | "resume" | "clear") | None => Verdict::Clear,
-            // Compacting happens in the middle of the work.
-            Some(_) => Verdict::Nothing,
-        },
-        "SessionEnd" => Verdict::Clear,
-        _ => Verdict::Nothing,
-    }
-}
-
-/// What Codex tells, in either of the two ways it can. A hook (`hooks.json`)
-/// is told what happened on standard input, the way Claude Code's are, and
-/// says more; `notify` runs a program with one argument, once a turn is over.
-pub fn codex(report: &Value) -> Verdict {
-    if let Some(event) = text(report, "hook_event_name") {
-        return match event {
-            // What it wants to do, in the words it gives when it gives some.
-            "PermissionRequest" => {
-                let why = report.get("tool_input").and_then(|input| text(input, "description"));
-                Verdict::state(
-                    AgentState::Waiting,
-                    Some(match (why, text(report, "tool_name")) {
-                        (Some(why), _) => why.to_string(),
-                        (None, Some(tool)) => format!("Wants to use {tool}"),
-                        (None, None) => "Wants a permission".to_string(),
-                    }),
-                )
-            }
-            // The user stopped the turn (Escape): there is no `Stop` after that,
-            // and what is asked of it is done, as far as it will go.
-            "Interrupt" => Verdict::state(AgentState::Done, Some("Interrupted".to_string())),
-            // The rest are told the way Claude Code tells them.
-            _ => claude(report),
-        };
-    }
-    match text(report, "type") {
-        Some("agent-turn-complete") => Verdict::Say(Told {
-            state: Some(AgentState::Done),
-            message: text(report, "last-assistant-message").map(str::to_string),
-            // What it was asked is the last of what it was given.
-            task: report
-                .get("input-messages")
-                .and_then(Value::as_array)
-                .and_then(|messages| messages.iter().rev().find_map(Value::as_str))
-                .filter(|text| !text.trim().is_empty())
-                .map(str::to_string),
-            activity: None,
-            agent: None,
-            subagent: None,
-            session: None,
-            act: None,
-        }),
-        Some(other) if other.contains("approval") || other.contains("input") => {
-            Verdict::state(AgentState::Waiting, text(report, "message").map(str::to_string))
-        }
-        _ => Verdict::Nothing,
-    }
 }
 
 /// What an agent that says its name in Warp's way is called, for the ones
@@ -524,7 +340,7 @@ pub fn warp(report: &Value) -> Verdict {
 // call the events, and the fields of what they say, are their own.
 
 /// The first of the fields that has text in it.
-fn first_text<'a>(report: &'a Value, keys: &[&str]) -> Option<&'a str> {
+pub(crate) fn first_text<'a>(report: &'a Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter().find_map(|key| text(report, key))
 }
 
@@ -554,7 +370,7 @@ pub fn with_session(verdict: Verdict, report: &Value) -> Verdict {
 /// A tool of an agent that is not Claude Code, said as one of Claude Code's is
 /// (`Ran cargo test`, `Read main.rs`): what it is called, and what it is given,
 /// are put in the words that `step` knows.
-fn other_step(tool: &str, input: &Value) -> Option<String> {
+pub(crate) fn other_step(tool: &str, input: &Value) -> Option<String> {
     let lowered = tool.to_ascii_lowercase().replace('-', "_");
     if matches!(lowered.as_str(), "delete" | "delete_file") {
         return shorten(&format!("Deleted {}", base(first_text(input, &PATH_KEYS)?)));
@@ -564,11 +380,11 @@ fn other_step(tool: &str, input: &Value) -> Option<String> {
 }
 
 /// The fields in which agents give the file a tool is about.
-const PATH_KEYS: [&str; 5] = ["file_path", "absolute_path", "path", "target_file", "filePath"];
+pub(crate) const PATH_KEYS: [&str; 5] = ["file_path", "absolute_path", "path", "target_file", "filePath"];
 
 /// A tool of an agent that is not Claude Code, as Claude Code's tool of the same work, with the input it would be given: what
 /// `step` and `act_of` know the tools of Claude Code and Codex by.
-fn normal(tool: &str, input: &Value) -> (String, Value) {
+pub(crate) fn normal(tool: &str, input: &Value) -> (String, Value) {
     let path = first_text(input, &PATH_KEYS);
     let word = |value: Option<&str>| value.map_or(Value::Null, |text| Value::String(text.to_string()));
     let lowered = tool.to_ascii_lowercase().replace('-', "_");
@@ -780,243 +596,6 @@ pub fn note_of(report: &Value) -> Option<Note> {
     }
 }
 
-/// What Gemini CLI's hooks are told: Claude Code's way, with events of its own
-/// (`BeforeAgent` when a turn begins, `AfterAgent` when it ends).
-pub fn gemini(report: &Value) -> Verdict {
-    let Some(event) = text(report, "hook_event_name") else {
-        return Verdict::Nothing;
-    };
-    match event {
-        "BeforeAgent" => Verdict::Say(Told {
-            state: Some(AgentState::Working),
-            task: text(report, "prompt").map(str::to_string),
-            ..Told::default()
-        }),
-        // A tool is done: the user said yes to it, or it needed no one's say.
-        "BeforeTool" | "AfterTool" => Verdict::Say(Told {
-            state: Some(AgentState::Working),
-            activity: text(report, "tool_name")
-                .filter(|_| event == "AfterTool")
-                .and_then(|tool| other_step(tool, report.get("tool_input").unwrap_or(&Value::Null))),
-            ..Told::default()
-        }),
-        "Notification" => Verdict::state(AgentState::Waiting, text(report, "message").map(str::to_string)),
-        "AfterAgent" => Verdict::state(AgentState::Done, text(report, "prompt_response").map(str::to_string)),
-        "SessionStart" => match text(report, "source") {
-            Some("startup" | "resume" | "clear") | None => Verdict::Clear,
-            Some(_) => Verdict::Nothing,
-        },
-        "SessionEnd" => Verdict::Clear,
-        _ => Verdict::Nothing,
-    }
-}
-
-/// What Cursor Agent's hooks are told, by the names of its own events
-/// (`beforeSubmitPrompt`, `stop`). It has none for asking the user, which its
-/// screen says.
-pub fn cursor(report: &Value) -> Verdict {
-    // Grok reads Cursor's hooks too, and tells them in its words.
-    if report.get("hookEventName").is_some() {
-        return grok(report);
-    }
-    let Some(event) = text(report, "hook_event_name") else {
-        return Verdict::Nothing;
-    };
-    let working = |activity: Option<String>| {
-        Verdict::Say(Told { state: Some(AgentState::Working), activity, ..Told::default() })
-    };
-    let input = report.get("tool_input").unwrap_or(&Value::Null);
-    match event {
-        "beforeSubmitPrompt" => Verdict::Say(Told {
-            state: Some(AgentState::Working),
-            task: text(report, "prompt").map(str::to_string),
-            ..Told::default()
-        }),
-        "preToolUse" | "beforeShellExecution" | "beforeMCPExecution" | "afterAgentThought" => working(None),
-        "postToolUse" | "postToolUseFailure" => working(text(report, "tool_name").and_then(|tool| other_step(tool, input))),
-        "afterMCPExecution" => working(text(report, "tool_name").and_then(|tool| other_step(&format!("MCP:{tool}"), &Value::Null))),
-        "afterShellExecution" => working(
-            text(report, "command").and_then(|command| step("Bash", &serde_json::json!({ "command": command }))),
-        ),
-        "afterFileEdit" => working(
-            text(report, "file_path").and_then(|path| step("Edit", &serde_json::json!({ "file_path": path }))),
-        ),
-        // A helper: what it was asked is what it is known by, for the end of
-        // it does not say which helper it is.
-        "subagentStart" | "subagentStop" => {
-            let id = first_text(report, &["task", "subagent_id", "subagent_type"]).unwrap_or("helper");
-            let ended = event == "subagentStop";
-            Verdict::Say(Told {
-                subagent: Some(SubagentNote {
-                    id: id.to_string(),
-                    name: text(report, "subagent_type").map(str::to_string),
-                    task: text(report, "task").map(str::to_string),
-                    activity: if ended { text(report, "summary").map(str::to_string) } else { None },
-                    done: ended,
-                }),
-                ..Told::default()
-            })
-        }
-        "stop" => match text(report, "status") {
-            Some("error") => Verdict::state(AgentState::Error, None),
-            Some("aborted") => Verdict::state(AgentState::Done, Some("Interrupted".to_string())),
-            _ => Verdict::state(AgentState::Done, None),
-        },
-        "sessionStart" | "sessionEnd" => Verdict::Clear,
-        _ => Verdict::Nothing,
-    }
-}
-
-/// An event named the way Grok names it (`user_prompt_submit`) in Claude
-/// Code's words (`UserPromptSubmit`).
-fn pascal(snake: &str) -> String {
-    snake
-        .split('_')
-        .map(|word| {
-            let mut letters = word.chars();
-            letters.next().map(|first| first.to_uppercase().chain(letters).collect::<String>()).unwrap_or_default()
-        })
-        .collect()
-}
-
-/// What Grok's hooks are told: the events of Claude Code, by its names, and
-/// the fields in camelCase, with the tools it has of its own. What happens in a
-/// helper's session carries the kind of helper it is (`subagentType`).
-pub fn grok(report: &Value) -> Verdict {
-    let event = text(report, "hook_event_name")
-        .map(str::to_string)
-        .or_else(|| text(report, "hookEventName").map(pascal));
-    let Some(event) = event else {
-        return Verdict::Nothing;
-    };
-    let helper = first_text(report, &["subagentType", "subagent_type"]);
-    let said = first_text(report, &["lastAssistantMessage", "last_assistant_message"]).map(str::to_string);
-    let tool = || {
-        first_text(report, &["toolName", "tool_name"]).and_then(|tool| {
-            other_step(tool, report.get("toolInput").or_else(|| report.get("tool_input")).unwrap_or(&Value::Null))
-        })
-    };
-    // What a helper is known by, wherever it is told of: its kind, when it has
-    // no number of its own.
-    let note = |done: bool, activity: Option<String>| SubagentNote {
-        id: first_text(report, &["subagentId", "agentId"]).or(helper).unwrap_or("helper").to_string(),
-        name: helper.map(str::to_string),
-        task: None,
-        activity,
-        done,
-    };
-    let helper_says = |note: SubagentNote| Verdict::Say(Told { subagent: Some(note), ..Told::default() });
-    match event.as_str() {
-        "UserPromptSubmit" => Verdict::Say(Told {
-            state: Some(AgentState::Working),
-            task: text(report, "prompt").map(str::to_string),
-            ..Told::default()
-        }),
-        "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => {
-            let step = tool().filter(|_| event != "PreToolUse");
-            if helper.is_some() {
-                Verdict::Say(Told {
-                    state: Some(AgentState::Working),
-                    subagent: Some(note(false, step)),
-                    ..Told::default()
-                })
-            } else {
-                Verdict::Say(Told { state: Some(AgentState::Working), activity: step, ..Told::default() })
-            }
-        }
-        "SubagentStart" => helper_says(note(false, None)),
-        "SubagentStop" | "SubagentEnd" => helper_says(note(true, said)),
-        // Only what waits for the user is told of: `idle_prompt` and
-        // `task_complete` come after a turn is over, which `Stop` said.
-        "Notification" => {
-            let kind = first_text(report, &["notificationType", "notification_type", "type"]).unwrap_or("");
-            if ["permission", "approval", "question", "input", "elicit"].iter().any(|word| kind.contains(word)) {
-                Verdict::state(AgentState::Waiting, first_text(report, &["message", "body", "title"]).map(str::to_string))
-            } else {
-                Verdict::Nothing
-            }
-        }
-        // `Stop` is told once more as the session ends, with another reason.
-        "Stop" => match (helper, text(report, "reason")) {
-            (Some(_), _) => helper_says(note(true, said)),
-            (None, Some(reason)) if reason != "end_turn" => Verdict::Nothing,
-            (None, _) => Verdict::state(AgentState::Done, said),
-        },
-        "StopFailure" => Verdict::state(
-            AgentState::Error,
-            first_text(report, &["errorDetails", "error_details"])
-                .map(str::to_string)
-                .or(said)
-                .or_else(|| text(report, "error").map(str::to_string)),
-        ),
-        "StopCancelled" if helper.is_none() => Verdict::state(
-            AgentState::Done,
-            Some(
-                match text(report, "reason") {
-                    Some("permission_rejected") => "A tool was declined",
-                    Some("max_turns") => "Reached its turn limit",
-                    Some("no_progress") => "Gave up: no progress",
-                    Some("user_interrupt" | "permission_cancelled") => "Interrupted",
-                    _ => "Stopped",
-                }
-                .to_string(),
-            ),
-        ),
-        "SessionStart" => match text(report, "source") {
-            Some("startup" | "resume" | "clear") | None => Verdict::Clear,
-            Some(_) => Verdict::Nothing,
-        },
-        "SessionEnd" if helper.is_none() => Verdict::Clear,
-        _ => Verdict::Nothing,
-    }
-}
-
-// ---- dsh ------------------------------------------------------------------------------
-
-/// What Cursio's plugin for dsh tells (`extensions/dsh.mjs`, which `cursio hooks install dsh` puts in dsh's home). dsh
-/// has no hook that runs a command, so the plugin listens where its agent loop says what it does and runs
-/// `cursio hook dsh` with one of these on standard input, in the order they happened. `event` says which:
-///
-/// - `session-start` (`source`): a session began or was taken up again.
-/// - `running`: a turn began (dsh's `agent/status`); `prompt` (`prompt`): what the user asked it (`agent/pre-step`).
-/// - `tool` (`tool_name`, `tool_input`): a step is done (`tools/result`).
-/// - `waiting` (`kind`: `approval` or `question`, `tool_name`, `message`): it stopped for the user (`approval/request`,
-///   `user-questions/request`); `resumed`: the user answered.
-/// - `done` (`message`: what it answered): the turn is over. `error` (`message`): it is over because of an error
-///   (`agent/error`).
-///
-/// And `session_id` with all that the agent itself does, which is what `dsh --resume` is given.
-pub fn dsh(report: &Value) -> Verdict {
-    let working = |task: Option<String>, activity: Option<String>| {
-        Verdict::Say(Told { state: Some(AgentState::Working), task, activity, ..Told::default() })
-    };
-    let said = |key: &str| text(report, key).map(str::to_string);
-    match text(report, "event") {
-        Some("session-start") => match text(report, "source") {
-            Some("startup" | "resume" | "clear") | None => Verdict::Clear,
-            Some(_) => Verdict::Nothing,
-        },
-        Some("running" | "resumed") => working(None, None),
-        Some("prompt") => working(said("prompt"), None),
-        Some("tool") => {
-            let input = report.get("tool_input").unwrap_or(&Value::Null);
-            working(None, text(report, "tool_name").and_then(|tool| other_step(tool, input)))
-        }
-        Some("waiting") => Verdict::state(
-            AgentState::Waiting,
-            said("message").or_else(|| match (text(report, "kind"), text(report, "tool_name")) {
-                (Some("question"), _) => Some("Has a question".to_string()),
-                (_, Some(tool)) => Some(format!("Wants to use {tool}")),
-                // Nothing is known of what it waits for: `Needs you` says it.
-                _ => None,
-            }),
-        ),
-        Some("done") => Verdict::state(AgentState::Done, said("message")),
-        Some("error") => Verdict::state(AgentState::Error, said("message")),
-        _ => Verdict::Nothing,
-    }
-}
-
 // ---- finding the pane --------------------------------------------------------
 
 /// The pane this program runs in, and the server that has it; none when it
@@ -1185,18 +764,17 @@ pub fn hook_command(args: &[String]) -> i32 {
         eprintln!("usage: cursio hook claude|codex|gemini|cursor|grok|warp|dsh [report]\n  (the report is read from standard input unless given)");
         return 2;
     };
-    let read: fn(&Value) -> Verdict = match agent {
-        "claude" => claude,
-        "codex" => codex,
-        "gemini" => gemini,
-        "cursor" => cursor,
-        "grok" => grok,
-        "warp" => warp,
-        "dsh" => dsh,
+    let vendor_hooks = match agent {
+        "claude" | "codex" | "gemini" | "cursor" | "grok" | "dsh" => crate::vendors::by_key(agent).and_then(|v| v.spec().hooks),
+        "warp" => None,
         other => {
             eprintln!("cursio: no hook for `{other}`; there are claude, codex, gemini, cursor, grok, warp and dsh");
             return 2;
         }
+    };
+    let read = |report: &Value| match vendor_hooks {
+        Some(hooks) => hooks.parse_hook_stdin(report),
+        None => warp(report),
     };
     // Outside a pane there is nobody in it to tell, and nothing to read for: but a server may be listening, to be told
     // of an agent that was started in iTerm, and the agents that want an answer on standard output are given it.
@@ -1290,179 +868,15 @@ pub fn run_for(agent: &str) -> String {
     )
 }
 
-/// The same, as the command itself, rather than as it is written in JSON.
-pub const RUN_CLAUDE: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook claude"#;
-
-/// The events of Claude Code that Cursio is told of: a turn begins and ends, a
-/// tool is done, it is about to ask the user (`PermissionRequest`, at once; the
-/// `Notification` comes after a few seconds, and is for the rest of what it
-/// needs), the session ends, and a helper (a subagent) starts and stops.
-pub const CLAUDE_EVENTS: [&str; 9] = [
-    "UserPromptSubmit",
-    "PostToolUse",
-    "PermissionRequest",
-    "Notification",
-    "Stop",
-    "SessionEnd",
-    "SubagentStart",
-    "SubagentStop",
-    "SessionStart",
-];
-
-/// The part of Claude Code's `~/.claude/settings.json` that tells Cursio.
-pub fn claude_settings() -> String {
-    let command = serde_json::to_string(&run_for("claude")).unwrap_or_default();
-    let hook = |event: &str| {
-        format!(
-            r#"    "{event}": [{{ "hooks": [{{ "type": "command", "command": {command} }}] }}]"#
-        )
-    };
-    format!(
-        "{{\n  \"hooks\": {{\n{}\n  }}\n}}\n",
-        CLAUDE_EVENTS.map(hook).join(",\n")
-    )
-}
-
-/// What Codex is set to run: the same, for Codex.
-pub const RUN_CODEX: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook codex"#;
-
-/// The events of Codex that Cursio is told of: a session begins and ends, a turn
-/// starts and ends (or is stopped by the user, which `Stop` is not told of), a
-/// tool is done, and the user is asked. A Codex that does not know one of them
-/// goes by without it.
-pub const CODEX_EVENTS: [&str; 7] =
-    ["SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "Interrupt", "SessionEnd"];
-
-/// How many seconds Codex lets one of Cursio's hooks take. Each one tells a
-/// socket and is done; a hook that hangs would hang the agent with it. Three
-/// is the most that Codex gives the hooks of `SessionEnd` (it would say so, and
-/// use three, for any more), and the same for all is simplest.
-pub const CODEX_TIMEOUT: u64 = 3;
-
-/// One of Cursio's hooks, as it stands in Codex's `~/.codex/hooks.json`.
-pub fn codex_hook() -> Value {
-    serde_json::json!({ "type": "command", "command": run_for("codex"), "timeout": CODEX_TIMEOUT })
-}
-
-/// Codex's `~/.codex/hooks.json`, with only what tells Cursio in it.
-pub fn codex_settings() -> String {
-    let hooks: serde_json::Map<String, Value> = CODEX_EVENTS
-        .into_iter()
-        .map(|event| (event.to_string(), serde_json::json!([{ "hooks": [codex_hook()] }])))
-        .collect();
-    let mut text = serde_json::to_string_pretty(&serde_json::json!({ "hooks": hooks })).unwrap_or_default();
-    text.push('\n');
-    text
-}
-
-/// What Gemini CLI is set to run. Gemini CLI wants a JSON object on standard
-/// output from every hook, whoever runs it, so outside Cursio it is `{}`.
-pub const RUN_GEMINI: &str = r#"if [ -n "$CURSIO_BIN" ]; then "$CURSIO_BIN" hook gemini; else echo '{}'; fi"#;
-
-/// The events of Gemini CLI that Cursio is told of: a session begins and ends,
-/// a turn begins and ends, a tool is done, and the user is asked.
-pub const GEMINI_EVENTS: [&str; 6] =
-    ["SessionStart", "BeforeAgent", "AfterTool", "Notification", "AfterAgent", "SessionEnd"];
-
-/// How many milliseconds Gemini CLI lets one of Cursio's hooks take (it gives
-/// a minute): each one tells a socket and is done.
-pub const GEMINI_TIMEOUT: u64 = 5000;
-
-/// One of Cursio's hooks, as it stands in Gemini CLI's `settings.json`.
-pub fn gemini_hook() -> Value {
-    serde_json::json!({ "name": "cursio", "type": "command", "command": run_for("gemini"), "timeout": GEMINI_TIMEOUT })
-}
-
-/// What Cursor Agent is set to run: nothing at all outside a Cursio pane.
-pub const RUN_CURSOR: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook cursor"#;
-
-/// The events of Cursor Agent that Cursio is told of: a session begins and
-/// ends, a prompt is sent, a tool or a command or an edit is done, a helper
-/// starts and stops, and the turn ends. Cursor has no event for asking the
-/// user, so that is read off the screen. Nothing that can allow or refuse an
-/// action is among them: what Cursio is told is what has happened.
-pub const CURSOR_EVENTS: [&str; 9] = [
-    "sessionStart",
-    "beforeSubmitPrompt",
-    "postToolUse",
-    "afterShellExecution",
-    "afterFileEdit",
-    "subagentStart",
-    "subagentStop",
-    "stop",
-    "sessionEnd",
-];
-
-/// How many seconds Cursor lets one of Cursio's hooks take.
-pub const CURSOR_TIMEOUT: u64 = 5;
-
-/// One of Cursio's hooks, as it stands in Cursor's `~/.cursor/hooks.json`.
-pub fn cursor_hook() -> Value {
-    serde_json::json!({ "command": run_for("cursor"), "timeout": CURSOR_TIMEOUT })
-}
-
-/// What Grok is set to run: nothing at all outside a Cursio pane.
-pub const RUN_GROK: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook grok"#;
-
-/// The events of Grok that Cursio is told of: a session begins and ends, a
-/// turn begins and ends (done, failed, or stopped by the user), a tool is done,
-/// the user is asked, and a helper starts and stops.
-pub const GROK_EVENTS: [&str; 10] = [
-    "SessionStart",
-    "UserPromptSubmit",
-    "PostToolUse",
-    "Notification",
-    "Stop",
-    "StopFailure",
-    "StopCancelled",
-    "SubagentStart",
-    "SubagentStop",
-    "SessionEnd",
-];
-
-/// How many seconds Grok lets one of Cursio's hooks take (it gives five, and
-/// ten minutes to the ones that can hold a turn back).
-pub const GROK_TIMEOUT: u64 = 5;
-
-/// One of Cursio's hooks, as it stands in a file of Grok's `hooks` folder.
-pub fn grok_hook() -> Value {
-    serde_json::json!({ "type": "command", "command": run_for("grok"), "timeout": GROK_TIMEOUT })
-}
-
-fn pretty_json(value: &Value) -> String {
+pub(crate) fn pretty_json(value: &Value) -> String {
     let mut text = serde_json::to_string_pretty(value).unwrap_or_default();
     text.push('\n');
     text
 }
 
-/// Gemini CLI's `~/.gemini/settings.json`, with only what tells Cursio in it.
-pub fn gemini_settings() -> String {
-    let hooks: serde_json::Map<String, Value> = GEMINI_EVENTS
-        .into_iter()
-        .map(|event| (event.to_string(), serde_json::json!([{ "matcher": "*", "hooks": [gemini_hook()] }])))
-        .collect();
-    pretty_json(&serde_json::json!({ "hooks": hooks }))
-}
-
-/// Cursor's `~/.cursor/hooks.json`, with only what tells Cursio in it.
-pub fn cursor_settings() -> String {
-    let hooks: serde_json::Map<String, Value> =
-        CURSOR_EVENTS.into_iter().map(|event| (event.to_string(), serde_json::json!([cursor_hook()]))).collect();
-    pretty_json(&serde_json::json!({ "version": 1, "hooks": hooks }))
-}
-
-/// The file of Cursio's in Grok's `hooks` folder.
-pub fn grok_settings() -> String {
-    let hooks: serde_json::Map<String, Value> = GROK_EVENTS
-        .into_iter()
-        .map(|event| (event.to_string(), serde_json::json!([{ "hooks": [grok_hook()] }])))
-        .collect();
-    pretty_json(&serde_json::json!({ "hooks": hooks }))
-}
-
 /// Whether a report is a `SessionStart` (`sessionStart` for Cursor Agent) where the session just started,
 /// resumed, or had its context dropped (`clear`, `compact`, `fork`, or no `source` field).
-fn is_session_start_for_hint(agent: &str, report: &Value) -> bool {
+pub(crate) fn is_session_start_for_hint(agent: &str, report: &Value) -> bool {
     if report.get("hookEventName").is_some() {
         return false;
     }
@@ -1493,41 +907,18 @@ pub fn session_start_reply(
     if !is_session_start_for_hint(agent, report) || !tell_agents() {
         return None;
     }
-    let hint = crate::hint::TEXT;
-    match agent {
-        "claude" | "gemini" => Some(
-            serde_json::json!({
-                "hookSpecificOutput": {
-                    "hookEventName": "SessionStart",
-                    "additionalContext": hint,
-                }
-            })
-            .to_string(),
-        ),
-        "codex" => Some(hint.to_string()),
-        "cursor" => Some(
-            serde_json::json!({
-                "additional_context": hint,
-            })
-            .to_string(),
-        ),
-        _ => None,
-    }
+    crate::vendors::by_key(agent)
+        .and_then(|v| v.spec().hooks)
+        .and_then(|h| h.session_start_reply(report, crate::hint::TEXT))
 }
 
 /// What Cursor and Gemini CLI want on standard output after a hook of Cursio's
 /// ran: a JSON object, and for the events of Cursor that can hold something
 /// back, that nothing is held back.
 fn reply_of(agent: &str, report: Option<&Value>) -> Option<&'static str> {
-    match agent {
-        "gemini" => Some("{}"),
-        "cursor" => Some(match report.and_then(|report| text(report, "hook_event_name")) {
-            Some("beforeSubmitPrompt") => r#"{"continue":true}"#,
-            Some("subagentStart") => r#"{"permission":"allow"}"#,
-            _ => "{}",
-        }),
-        _ => None,
-    }
+    crate::vendors::by_key(agent)
+        .and_then(|v| v.spec().hooks)
+        .and_then(|h| h.reply_of(report))
 }
 
 fn piped_hook_report() -> Option<String> {
@@ -1672,13 +1063,6 @@ mod tests {
     use std::time::{Duration, Instant};
 
     #[test]
-    fn the_command_is_the_same_as_written_and_as_run() {
-        let settings: Value = serde_json::from_str(&claude_settings()).unwrap();
-        assert_eq!(settings["hooks"]["Stop"][0]["hooks"][0]["command"], run_for("claude"));
-        assert_eq!(settings["hooks"].as_object().unwrap().len(), CLAUDE_EVENTS.len());
-    }
-
-    #[test]
     fn the_command_reaches_a_server_from_outside_a_pane_and_costs_a_test_of_a_file_when_there_is_none() {
         let command = run_for("claude");
         // In a pane it is what it was; outside one it is told only where a socket is, and the program is there.
@@ -1821,166 +1205,6 @@ mod tests {
     }
 
     #[test]
-    fn claude_at_work_is_working() {
-        for event in ["UserPromptSubmit", "PreToolUse", "PostToolUse"] {
-            assert_eq!(
-                said(json!({"hook_event_name": event})),
-                state(AgentState::Working, None),
-                "{event}"
-            );
-        }
-    }
-
-    #[test]
-    fn claude_says_what_it_was_asked_and_what_it_did() {
-        assert_eq!(
-            said(json!({"hook_event_name": "UserPromptSubmit", "prompt": "fix the build"})),
-            Verdict::Say(Told {
-                state: Some(AgentState::Working),
-                task: Some("fix the build".into()),
-                ..Told::default()
-            })
-        );
-        let did = |tool: &str, input: Value| match said(json!({
-            "hook_event_name": "PostToolUse",
-            "tool_name": tool,
-            "tool_input": input,
-        })) {
-            Verdict::Say(told) => told.activity,
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(did("Bash", json!({"command": "cargo test --release\nand more"})).as_deref(), Some("Ran cargo test --release"));
-        assert_eq!(did("Read", json!({"file_path": "/src/app/main.rs"})).as_deref(), Some("Read main.rs"));
-        assert_eq!(did("Edit", json!({"file_path": "/src/lib.rs"})).as_deref(), Some("Edited lib.rs"));
-        assert_eq!(did("Write", json!({"file_path": "notes.md"})).as_deref(), Some("Wrote notes.md"));
-        assert_eq!(did("Grep", json!({"pattern": "TODO"})).as_deref(), Some("Searched for TODO"));
-        assert_eq!(did("WebFetch", json!({"url": "https://docs.rs/serde/latest"})).as_deref(), Some("Fetched docs.rs"));
-        assert_eq!(did("mcp__github__create_issue", json!({})).as_deref(), Some("Used github create_issue"));
-        // A long command is shortened, and what has no input still says something.
-        let long = did("Bash", json!({"command": "x".repeat(200)})).unwrap();
-        assert_eq!(long.chars().count(), 48);
-        assert_eq!(did("Bash", json!({})).as_deref(), Some("Ran a command"));
-        assert_eq!(did("Task", json!({"subagent_type": "Explore", "prompt": "find it"})).as_deref(), Some("Ran the Explore subagent"));
-        assert_eq!(did("Agent", json!({})).as_deref(), Some("Ran a subagent"));
-        // The step is told after it was taken, not before.
-        assert_eq!(
-            said(json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}})),
-            state(AgentState::Working, None)
-        );
-    }
-
-    #[test]
-    fn claude_starting_and_stopping_a_helper_is_told_of_it_and_the_agent_is_as_it_was() {
-        assert_eq!(
-            said(json!({"hook_event_name": "SubagentStart", "agent_id": "agent-abc", "agent_type": "Explore"})),
-            Verdict::Say(Told {
-                subagent: Some(SubagentNote {
-                    id: "agent-abc".into(),
-                    name: Some("Explore".into()),
-                    ..SubagentNote::default()
-                }),
-                ..Told::default()
-            })
-        );
-        assert_eq!(
-            said(json!({
-                "hook_event_name": "SubagentStop",
-                "agent_id": "agent-abc",
-                "agent_type": "Explore",
-                "last_assistant_message": "Found it in parser.rs",
-            })),
-            Verdict::Say(Told {
-                subagent: Some(SubagentNote {
-                    id: "agent-abc".into(),
-                    name: Some("Explore".into()),
-                    activity: Some("Found it in parser.rs".into()),
-                    done: true,
-                    ..SubagentNote::default()
-                }),
-                ..Told::default()
-            })
-        );
-        // Without an id of a helper there is nobody to tell of. (Claude Code
-        // stops some agents of its own, which no one asked for, so as well.)
-        assert_eq!(said(json!({"hook_event_name": "SubagentStart", "agent_type": "Explore"})), Verdict::Nothing);
-        assert_eq!(said(json!({"hook_event_name": "SubagentStop", "agent_id": "  "})), Verdict::Nothing);
-    }
-
-    #[test]
-    fn what_a_helper_found_is_put_to_the_agent_as_a_prompt_and_is_no_task() {
-        // As Claude Code 2.1 does it.
-        let prompt = "<agent-message from=\"a5bdb53e157806d94\">\n[Subagent hand-back] The text below is the final \
-            report of a subagent this session delegated to. The report follows:\n  Contents of /tmp/work: three \
-            files.\n  \n  1. a.txt\n</agent-message>\n";
-        assert_eq!(
-            said(json!({"hook_event_name": "UserPromptSubmit", "prompt": prompt})),
-            Verdict::Say(Told {
-                state: Some(AgentState::Working),
-                subagent: Some(SubagentNote {
-                    id: "a5bdb53e157806d94".into(),
-                    activity: Some("Contents of /tmp/work: three files.".into()),
-                    done: true,
-                    ..SubagentNote::default()
-                }),
-                ..Told::default()
-            })
-        );
-        // One without a report, or without who it is from, is no task either.
-        let Verdict::Say(bare) = said(json!({"hook_event_name": "UserPromptSubmit", "prompt": "<agent-message>\nhi"})) else {
-            panic!("it says");
-        };
-        assert_eq!((bare.task, bare.state), (None, Some(AgentState::Working)));
-        assert_eq!(bare.subagent.map(|note| (note.id, note.activity)), Some((String::new(), None)));
-        // What the user types is a task, whatever it looks like.
-        let Verdict::Say(typed) = said(json!({"hook_event_name": "UserPromptSubmit", "prompt": "what is <agent-message> in html"}))
-        else {
-            panic!("it says");
-        };
-        assert_eq!(typed.task.as_deref(), Some("what is <agent-message> in html"));
-        assert_eq!(typed.subagent, None);
-    }
-
-    #[test]
-    fn a_tool_that_a_helper_used_is_a_step_of_the_helper_and_not_of_the_agent() {
-        let told = said(json!({
-            "hook_event_name": "PostToolUse",
-            "tool_name": "Read",
-            "tool_input": {"file_path": "/src/main.rs"},
-            "agent_id": "agent-abc",
-            "agent_type": "Explore",
-        }));
-        assert_eq!(
-            told,
-            Verdict::Say(Told {
-                state: Some(AgentState::Working),
-                subagent: Some(SubagentNote {
-                    id: "agent-abc".into(),
-                    name: Some("Explore".into()),
-                    activity: Some("Read main.rs".into()),
-                    ..SubagentNote::default()
-                }),
-                ..Told::default()
-            })
-        );
-        // Before the tool is done, nothing is said of what it was.
-        let Verdict::Say(before) = said(json!({
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Read",
-            "agent_id": "agent-abc",
-        })) else {
-            panic!("it says");
-        };
-        assert_eq!(before.activity, None);
-        assert_eq!(before.subagent.unwrap().activity, None);
-        // The agent's own are the agent's, as ever.
-        let Verdict::Say(own) = said(json!({"hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {"file_path": "x.rs"}}))
-        else {
-            panic!("it says");
-        };
-        assert_eq!((own.activity.as_deref(), own.subagent), (Some("Read x.rs"), None));
-    }
-
-    #[test]
     fn what_the_extensions_say_of_a_helper_is_told_by_its_session() {
         let said = |report: Value| warp(&report);
         assert_eq!(
@@ -2049,172 +1273,12 @@ mod tests {
     }
 
     #[test]
-    fn the_session_that_cursor_agent_is_in_reaches_the_pane_with_what_it_does_and_is_the_one_to_go_back_to() {
-        let id = "5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44";
-        // What the installed Cursor Agent puts in every report: the common fields, with `session_id` the conversation's.
-        let report = |event: &str| {
-            json!({
-                "conversation_id": id, "session_id": id, "generation_id": "g-1", "model": "composer", "hook_event_name": event,
-                "cursor_version": "2026.10.01", "workspace_roots": ["/w/app"], "user_email": null, "transcript_path": null,
-                "prompt": "fix it", "command": "ls", "file_path": "/w/app/a.rs", "tool_name": "Shell", "status": "completed",
-            })
-        };
-        for event in ["beforeSubmitPrompt", "postToolUse", "afterShellExecution", "afterFileEdit", "stop"] {
-            let report = report(event);
-            let Verdict::Say(told) = with_session(cursor(&report), &report) else { panic!("{event} says something") };
-            assert_eq!(told.session.as_deref(), Some(id), "{event}");
-            // The way a report is run when it goes through Claude Code's settings, which Cursor reads too.
-            let Verdict::Say(through) = with_session(claude(&report), &report) else { panic!("{event} says something") };
-            assert_eq!(through, told, "{event}");
-        }
-        // An older Cursor Agent tells the conversation alone, and that is the session as well.
-        let older = json!({"hook_event_name": "beforeSubmitPrompt", "conversation_id": "c-1_x", "prompt": "go"});
-        let Verdict::Say(told) = with_session(cursor(&older), &older) else { panic!("it says") };
-        assert_eq!((told.session.as_deref(), told.state), (Some("c-1_x"), Some(AgentState::Working)));
-        // When it says both, the session is the one it calls so.
-        let both = json!({"hook_event_name": "stop", "conversation_id": "c-2", "session_id": "s-2", "status": "completed"});
-        let Verdict::Say(told) = with_session(cursor(&both), &both) else { panic!("it says") };
-        assert_eq!(told.session.as_deref(), Some("s-2"));
-        // A helper's report is not the agent's: it may be a session of its own.
-        let helper = json!({"hook_event_name": "subagentStart", "conversation_id": "c-1", "session_id": "c-1", "subagent_id": "a1", "task": "look"});
-        let Verdict::Say(told) = with_session(cursor(&helper), &helper) else { panic!("it says") };
-        assert_eq!(told.session, None);
-        // What is not an id is not typed into a shell to go back to it, from either field.
-        for bad in ["a b", "x;rm -rf ~", "", "$(id)", "a/b"] {
-            for key in ["session_id", "conversation_id"] {
-                let mut report = json!({"hook_event_name": "stop", "status": "completed"});
-                report[key] = json!(bad);
-                let Verdict::Say(told) = with_session(cursor(&report), &report) else { panic!("it says") };
-                assert_eq!(told.session, None, "{key} {bad:?}");
-            }
-        }
-        // Where the session ends or begins there is nothing to say, as for the others.
-        let begins = report("sessionStart");
-        assert_eq!(with_session(cursor(&begins), &begins), Verdict::Clear);
-    }
-
-    #[test]
-    fn claude_asking_is_waiting_with_its_words() {
-        assert_eq!(
-            said(json!({
-                "hook_event_name": "Notification",
-                "notification_type": "permission_prompt",
-                "message": "Claude needs your permission to use Bash",
-            })),
-            state(AgentState::Waiting, Some("Claude needs your permission to use Bash"))
-        );
-        // An older Claude has no type: any notification is it asking.
-        assert_eq!(
-            said(json!({"hook_event_name": "Notification", "message": "Claude is waiting"})),
-            state(AgentState::Waiting, Some("Claude is waiting"))
-        );
-        // It is told as the dialog is about to be shown, with what the tool is given.
-        for (input, said_so) in [
-            (json!({"command": "cargo test --workspace\nrm x"}), "Wants to run cargo test --workspace"),
-            (json!({}), "Wants to run a command"),
-        ] {
-            assert_eq!(
-                said(json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": input})),
-                state(AgentState::Waiting, Some(said_so))
-            );
-        }
-        for (tool, input, said_so) in [
-            ("Edit", json!({"file_path": "/work/src/main.rs"}), "Wants to edit main.rs"),
-            ("Write", json!({"file_path": "/work/notes.md"}), "Wants to write notes.md"),
-            ("Read", json!({"file_path": "/etc/hosts"}), "Wants to read hosts"),
-            ("WebFetch", json!({"url": "https://docs.rs/serde/latest"}), "Wants to fetch docs.rs"),
-            ("WebSearch", json!({"query": "x"}), "Wants to search the web"),
-            ("mcp__fs__read", json!({}), "Wants to use fs read"),
-            // A tool without what it is given says what it is.
-            ("Edit", json!({}), "Wants to use Edit"),
-        ] {
-            assert_eq!(
-                said(json!({"hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input})),
-                state(AgentState::Waiting, Some(said_so)),
-                "{tool}"
-            );
-        }
-        assert_eq!(
-            said(json!({"hook_event_name": "PermissionRequest"})),
-            state(AgentState::Waiting, Some("Wants a permission"))
-        );
-        // A reminder after the turn, and a login, are not asking.
-        for kind in ["idle_prompt", "auth_success"] {
-            assert_eq!(
-                said(json!({"hook_event_name": "Notification", "notification_type": kind})),
-                Verdict::Nothing
-            );
-        }
-    }
-
-    #[test]
-    fn claude_stopping_is_done_or_failed() {
-        assert_eq!(
-            said(json!({"hook_event_name": "Stop", "stop_hook_active": false})),
-            state(AgentState::Done, None)
-        );
-        assert_eq!(
-            said(json!({"hook_event_name": "Stop", "last_assistant_message": "All green."})),
-            state(AgentState::Done, Some("All green."))
-        );
-        assert_eq!(
-            said(json!({"hook_event_name": "StopFailure", "error": "rate limit"})),
-            state(AgentState::Error, Some("rate limit"))
-        );
-        assert_eq!(
-            said(json!({"hook_event_name": "StopFailure"})),
-            state(AgentState::Error, None)
-        );
-    }
-
-    #[test]
-    fn claude_sessions_clear_the_word() {
-        assert_eq!(said(json!({"hook_event_name": "SessionEnd"})), Verdict::Clear);
-        assert_eq!(
-            said(json!({"hook_event_name": "SessionStart", "source": "startup"})),
-            Verdict::Clear
-        );
-        assert_eq!(
-            said(json!({"hook_event_name": "SessionStart", "source": "compact"})),
-            Verdict::Nothing
-        );
-    }
-
-    #[test]
     fn what_is_not_understood_is_left_alone() {
         assert_eq!(said(json!({})), Verdict::Nothing);
         assert_eq!(said(json!({"hook_event_name": "SomethingNew"})), Verdict::Nothing);
         assert_eq!(said(json!([1, 2])), Verdict::Nothing);
         assert_eq!(codex(&json!({"type": "something-else"})), Verdict::Nothing);
         assert_eq!(codex(&json!("text")), Verdict::Nothing);
-    }
-
-    #[test]
-    fn codex_turn_complete_is_done_with_what_it_said() {
-        assert_eq!(
-            codex(&json!({
-                "type": "agent-turn-complete",
-                "thread-id": "abc",
-                "turn-id": "1",
-                "cwd": "/tmp",
-                "input-messages": ["fix it"],
-                "last-assistant-message": "Fixed the test.",
-            })),
-            Verdict::Say(Told {
-                state: Some(AgentState::Done),
-                message: Some("Fixed the test.".into()),
-                task: Some("fix it".into()),
-                activity: None,
-                agent: None,
-                subagent: None,
-                session: None,
-                act: None,
-            })
-        );
-        assert_eq!(
-            codex(&json!({"type": "agent-turn-complete"})),
-            state(AgentState::Done, None)
-        );
     }
 
     #[test]
@@ -2237,135 +1301,6 @@ mod tests {
         }
         // Codex lets a hook take ten minutes unless told: Cursio's say how long.
         assert_eq!(codex_hook()["timeout"], CODEX_TIMEOUT);
-    }
-
-    // What Codex 0.160 really sent a hook, from a run of it: the same
-    // fields as Claude Code's, and its own names for what it uses.
-    fn real(event: &str) -> Value {
-        let mut report = json!({
-            "session_id": "01a116de-20ee-7c10-acd5-216bcb088237",
-            "transcript_path": "/tmp/codex/sessions/rollout.jsonl",
-            "cwd": "/private/tmp/work",
-            "model": "gpt-6.1-sol",
-            "permission_mode": "default",
-        });
-        // Only what happens in a turn says which turn.
-        if !matches!(event, "SessionStart" | "SessionEnd") {
-            report["turn_id"] = json!("01a116de-215e-7bc0-960c-ebfae1ca6082");
-        }
-        let extra = match event {
-            "SessionStart" => json!({ "hook_event_name": event, "source": "startup" }),
-            "UserPromptSubmit" => json!({
-                "hook_event_name": event,
-                "prompt": "Run the shell command: echo hello. Then reply with exactly: done",
-            }),
-            "PostToolUse" => json!({
-                "hook_event_name": event,
-                "tool_name": "Bash",
-                "tool_input": { "command": "echo hello" },
-                "tool_response": "hello\n",
-                "tool_use_id": "exec-193ab019-8524-4d52-b8e5-3150f829adea",
-            }),
-            "ApplyPatch" => json!({
-                "hook_event_name": "PostToolUse",
-                "tool_name": "apply_patch",
-                "tool_input": {
-                    "command": "*** Begin Patch\n*** Add File: /private/tmp/work/note.txt\n+hi\n*** End Patch",
-                },
-                "tool_response": "Exit code: 0\nOutput:\nSuccess. Updated the following files:\nA /private/tmp/work/note.txt\n",
-            }),
-            "Stop" => json!({ "hook_event_name": event, "stop_hook_active": false, "last_assistant_message": "done" }),
-            "SessionEnd" => json!({ "hook_event_name": event, "reason": "other" }),
-            other => panic!("{other}"),
-        };
-        for (key, value) in extra.as_object().unwrap() {
-            report[key] = value.clone();
-        }
-        report
-    }
-
-    #[test]
-    fn codex_hooks_say_what_claudes_say() {
-        assert_eq!(codex(&real("SessionStart")), Verdict::Clear);
-        assert_eq!(codex(&real("SessionEnd")), Verdict::Clear);
-        assert_eq!(
-            codex(&real("UserPromptSubmit")),
-            Verdict::Say(Told {
-                state: Some(AgentState::Working),
-                task: Some("Run the shell command: echo hello. Then reply with exactly: done".into()),
-                ..Told::default()
-            })
-        );
-        assert_eq!(
-            codex(&real("PostToolUse")),
-            Verdict::Say(Told {
-                state: Some(AgentState::Working),
-                activity: Some("Ran echo hello".into()),
-                ..Told::default()
-            })
-        );
-        assert_eq!(codex(&real("Stop")), state(AgentState::Done, Some("done")));
-        // Escape in the middle of a turn: no `Stop` comes, `Interrupt` does.
-        assert_eq!(
-            codex(&json!({ "hook_event_name": "Interrupt", "session_id": "x", "turn_id": "y" })),
-            state(AgentState::Done, Some("Interrupted"))
-        );
-    }
-
-    #[test]
-    fn codex_patches_are_told_by_the_files() {
-        let did = |patch: &str| match codex(&json!({
-            "hook_event_name": "PostToolUse",
-            "tool_name": "apply_patch",
-            "tool_input": { "command": patch },
-        })) {
-            Verdict::Say(told) => told.activity,
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(did("*** Begin Patch\n*** Add File: /a/b/note.txt\n+hi\n*** End Patch").as_deref(), Some("Wrote note.txt"));
-        assert_eq!(did("*** Begin Patch\n*** Update File: src/lib.rs\n@@\n-a\n+b\n*** End Patch").as_deref(), Some("Edited lib.rs"));
-        assert_eq!(did("*** Begin Patch\n*** Delete File: old.rs\n*** End Patch").as_deref(), Some("Deleted old.rs"));
-        assert_eq!(
-            did("*** Begin Patch\n*** Update File: a.rs\n*** Add File: b.rs\n*** Delete File: c.rs\n*** End Patch").as_deref(),
-            Some("Edited 3 files")
-        );
-        assert_eq!(did("not a patch").as_deref(), Some("Edited files"));
-        assert_eq!(real("ApplyPatch")["tool_name"], "apply_patch");
-        assert_eq!(
-            codex(&real("ApplyPatch")),
-            Verdict::Say(Told {
-                state: Some(AgentState::Working),
-                activity: Some("Wrote note.txt".into()),
-                ..Told::default()
-            })
-        );
-    }
-
-    #[test]
-    fn codex_asking_is_waiting_with_its_reason_or_the_tool() {
-        assert_eq!(
-            codex(&json!({
-                "hook_event_name": "PermissionRequest",
-                "tool_name": "Bash",
-                "tool_input": { "command": "touch /etc/x", "description": "Do you want to allow writing outside the workspace?" },
-            })),
-            state(AgentState::Waiting, Some("Do you want to allow writing outside the workspace?"))
-        );
-        assert_eq!(
-            codex(&json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": {"command": "ls"}})),
-            state(AgentState::Waiting, Some("Wants to use Bash"))
-        );
-        assert_eq!(
-            codex(&json!({"hook_event_name": "PermissionRequest", "tool_name": "mcp__fs__read", "tool_input": {"description": " "}})),
-            state(AgentState::Waiting, Some("Wants to use mcp__fs__read"))
-        );
-        assert_eq!(
-            codex(&json!({"hook_event_name": "PermissionRequest"})),
-            state(AgentState::Waiting, Some("Wants a permission"))
-        );
-        // What a Codex of the future has, and this does not know, is left.
-        assert_eq!(codex(&json!({"hook_event_name": "SomethingNew"})), Verdict::Nothing);
-        assert_eq!(codex(&json!({"hook_event_name": "SubagentStop"})), Verdict::Nothing);
     }
 
     /// What the agents run does nothing, and succeeds, where there is no Cursio:
@@ -2505,216 +1440,6 @@ mod tests {
     }
 
     #[test]
-    fn gemini_works_waits_and_answers() {
-        let said = |report: Value| said_by(gemini, report);
-        assert_eq!(
-            said(json!({"hook_event_name": "BeforeAgent", "prompt": "fix the build"})),
-            Verdict::Say(Told {
-                state: Some(AgentState::Working),
-                task: Some("fix the build".into()),
-                ..Told::default()
-            })
-        );
-        // A tool is told of once it is done, with what it did.
-        assert_eq!(
-            said(json!({"hook_event_name": "AfterTool", "tool_name": "run_shell_command", "tool_input": {"command": "cargo test\nmore"}})),
-            working_at("Ran cargo test")
-        );
-        assert_eq!(
-            said(json!({"hook_event_name": "AfterTool", "tool_name": "read_file", "tool_input": {"file_path": "/src/main.rs"}})),
-            working_at("Read main.rs")
-        );
-        assert_eq!(
-            said(json!({"hook_event_name": "AfterTool", "tool_name": "replace", "tool_input": {"file_path": "/src/lib.rs"}})),
-            working_at("Edited lib.rs")
-        );
-        assert_eq!(
-            said(json!({"hook_event_name": "AfterTool", "tool_name": "google_web_search", "tool_input": {"query": "rust"}})),
-            working_at("Searched the web")
-        );
-        // Before the tool is only work: it may be asked about next.
-        assert_eq!(
-            said(json!({"hook_event_name": "BeforeTool", "tool_name": "run_shell_command"})),
-            state(AgentState::Working, None)
-        );
-        assert_eq!(
-            said(json!({"hook_event_name": "Notification", "notification_type": "ToolPermission", "message": "Allow ls?"})),
-            state(AgentState::Waiting, Some("Allow ls?"))
-        );
-        assert_eq!(
-            said(json!({"hook_event_name": "AfterAgent", "prompt": "q", "prompt_response": "All green."})),
-            state(AgentState::Done, Some("All green."))
-        );
-        assert_eq!(said(json!({"hook_event_name": "AfterAgent"})), state(AgentState::Done, None));
-        for source in ["startup", "resume", "clear"] {
-            assert_eq!(said(json!({"hook_event_name": "SessionStart", "source": source})), Verdict::Clear);
-        }
-        assert_eq!(said(json!({"hook_event_name": "SessionEnd", "reason": "exit"})), Verdict::Clear);
-        assert_eq!(said(json!({"hook_event_name": "PreCompress"})), Verdict::Nothing);
-        assert_eq!(said(json!({"prompt": "no event"})), Verdict::Nothing);
-    }
-
-    #[test]
-    fn cursor_works_and_is_done_and_says_what_it_did() {
-        let said = |report: Value| said_by(cursor, report);
-        assert_eq!(
-            said(json!({"hook_event_name": "beforeSubmitPrompt", "prompt": "fix it", "attachments": []})),
-            Verdict::Say(Told { state: Some(AgentState::Working), task: Some("fix it".into()), ..Told::default() })
-        );
-        assert_eq!(
-            said(json!({"hook_event_name": "postToolUse", "tool_name": "Shell", "tool_input": {"command": "npm test"}})),
-            working_at("Ran npm test")
-        );
-        assert_eq!(
-            said(json!({"hook_event_name": "postToolUse", "tool_name": "Read", "tool_input": {"path": "/a/b.rs"}})),
-            working_at("Read b.rs")
-        );
-        assert_eq!(
-            said(json!({"hook_event_name": "postToolUse", "tool_name": "Delete", "tool_input": {"path": "/a/old.rs"}})),
-            working_at("Deleted old.rs")
-        );
-        assert_eq!(
-            said(json!({"hook_event_name": "postToolUse", "tool_name": "MCP:linear_list"})),
-            working_at("Used linear_list")
-        );
-        assert_eq!(said(json!({"hook_event_name": "afterShellExecution", "command": "ls -la", "output": "x"})), working_at("Ran ls -la"));
-        assert_eq!(said(json!({"hook_event_name": "afterFileEdit", "file_path": "/p/q.rs", "edits": []})), working_at("Edited q.rs"));
-        assert_eq!(said(json!({"hook_event_name": "stop", "status": "completed", "loop_count": 0})), state(AgentState::Done, None));
-        assert_eq!(
-            said(json!({"hook_event_name": "stop", "status": "aborted"})),
-            state(AgentState::Done, Some("Interrupted"))
-        );
-        assert_eq!(
-            said(json!({"hook_event_name": "stop", "status": "error"})),
-            state(AgentState::Error, None)
-        );
-        assert_eq!(said(json!({"hook_event_name": "sessionStart", "session_id": "s"})), Verdict::Clear);
-        assert_eq!(said(json!({"hook_event_name": "sessionEnd", "reason": "completed"})), Verdict::Clear);
-        // What is not told of, and what is not Cursor's.
-        assert_eq!(said(json!({"hook_event_name": "preCompact"})), Verdict::Nothing);
-        assert_eq!(said(json!({"hook_event_name": "Stop"})), Verdict::Nothing);
-    }
-
-    #[test]
-    fn cursor_says_which_helper_by_what_it_was_asked() {
-        let started = cursor(&json!({
-            "hook_event_name": "subagentStart", "subagent_id": "abc", "subagent_type": "explore",
-            "task": "Look at the auth flow"
-        }));
-        let ended = cursor(&json!({
-            "hook_event_name": "subagentStop", "status": "completed", "subagent_type": "explore",
-            "task": "Look at the auth flow", "summary": "It is in auth.rs"
-        }));
-        let (Verdict::Say(started), Verdict::Say(ended)) = (started, ended) else { panic!() };
-        let (started, ended) = (started.subagent.unwrap(), ended.subagent.unwrap());
-        assert_eq!(started.id, ended.id, "the end has no number of its own: the task is what it is known by");
-        assert_eq!(started.name.as_deref(), Some("explore"));
-        assert!(!started.done && ended.done);
-        assert_eq!(ended.activity.as_deref(), Some("It is in auth.rs"));
-    }
-
-    #[test]
-    fn a_helper_of_cursors_alone_leaves_the_agent_as_it_was() {
-        for event in ["subagentStart", "subagentStop"] {
-            let Verdict::Say(told) = cursor(&json!({"hook_event_name": event, "task": "t", "subagent_type": "explore"})) else {
-                panic!("{event}")
-            };
-            assert_eq!(told.state, None, "{event}");
-        }
-    }
-
-    #[test]
-    fn grok_works_waits_is_done_failed_or_stopped() {
-        let said = |report: Value| said_by(grok, report);
-        let event = |snake: &str, pascal: &str, more: Value| {
-            let mut report = json!({"hookEventName": snake, "hook_event_name": pascal, "sessionId": "s", "cwd": "/w"});
-            for (key, value) in more.as_object().unwrap() {
-                report[key] = value.clone();
-            }
-            report
-        };
-        assert_eq!(
-            said(event("user_prompt_submit", "UserPromptSubmit", json!({"prompt": "fix it"}))),
-            Verdict::Say(Told { state: Some(AgentState::Working), task: Some("fix it".into()), ..Told::default() })
-        );
-        assert_eq!(
-            said(event("post_tool_use", "PostToolUse", json!({"toolName": "run_terminal_command", "toolInput": {"command": "npm test"}}))),
-            working_at("Ran npm test")
-        );
-        assert_eq!(
-            said(event("post_tool_use", "PostToolUse", json!({"toolName": "search_replace", "toolInput": {"file_path": "/a/x.rs"}}))),
-            working_at("Edited x.rs")
-        );
-        assert_eq!(
-            said(event("notification", "Notification", json!({"notificationType": "permission_prompt", "message": "Run rm?"}))),
-            state(AgentState::Waiting, Some("Run rm?"))
-        );
-        // A reminder after the turn is over is not news.
-        for kind in ["idle_prompt", "task_complete"] {
-            assert_eq!(said(event("notification", "Notification", json!({"notificationType": kind}))), Verdict::Nothing, "{kind}");
-        }
-        assert_eq!(
-            said(event("stop", "Stop", json!({"reason": "end_turn", "lastAssistantMessage": "All done."}))),
-            state(AgentState::Done, Some("All done."))
-        );
-        assert_eq!(said(event("stop", "Stop", json!({}))), state(AgentState::Done, None));
-        // The Stop that comes as the session ends is not a turn that ended.
-        assert_eq!(said(event("stop", "Stop", json!({"reason": "shutdown"}))), Verdict::Nothing);
-        assert_eq!(
-            said(event("stop_failure", "StopFailure", json!({"error": "rate_limit", "errorDetails": "Too many requests"}))),
-            state(AgentState::Error, Some("Too many requests"))
-        );
-        assert_eq!(said(event("stop_failure", "StopFailure", json!({"error": "unknown"}))), state(AgentState::Error, Some("unknown")));
-        for (reason, said_of_it) in [
-            ("user_interrupt", "Interrupted"),
-            ("permission_rejected", "A tool was declined"),
-            ("max_turns", "Reached its turn limit"),
-            ("something_new", "Stopped"),
-        ] {
-            assert_eq!(
-                said(event("stop_cancelled", "StopCancelled", json!({"reason": reason}))),
-                state(AgentState::Done, Some(said_of_it)),
-                "{reason}"
-            );
-        }
-        assert_eq!(said(event("session_start", "SessionStart", json!({"source": "startup"}))), Verdict::Clear);
-        assert_eq!(said(event("session_end", "SessionEnd", json!({}))), Verdict::Clear);
-        // Told by its own name for the event only, it is the same.
-        assert_eq!(
-            said(json!({"hookEventName": "user_prompt_submit", "prompt": "go"})),
-            Verdict::Say(Told { state: Some(AgentState::Working), task: Some("go".into()), ..Told::default() })
-        );
-        assert_eq!(said(json!({"hookEventName": "pre_compact"})), Verdict::Nothing);
-    }
-
-    #[test]
-    fn grok_tells_of_its_helpers_and_not_as_if_they_were_it() {
-        let said = |report: Value| said_by(grok, report);
-        let (Verdict::Say(started), Verdict::Say(step), Verdict::Say(ended)) = (
-            said(json!({"hook_event_name": "SubagentStart", "subagentType": "explore"})),
-            said(json!({"hook_event_name": "PostToolUse", "subagentType": "explore", "toolName": "read_file", "toolInput": {"path": "/a/b.rs"}})),
-            said(json!({"hook_event_name": "SubagentStop", "subagentType": "explore", "lastAssistantMessage": "Found it"})),
-        ) else {
-            panic!()
-        };
-        assert_eq!(started.state, None, "a helper starting leaves the agent as it was");
-        assert_eq!(step.state, Some(AgentState::Working), "a step of a helper says the agent is at work");
-        assert_eq!(step.activity, None, "but it is the helper's step, not the agent's");
-        assert_eq!(step.subagent.as_ref().and_then(|note| note.activity.as_deref()), Some("Read b.rs"));
-        assert_eq!(ended.state, None);
-        let ended = ended.subagent.unwrap();
-        assert!(ended.done);
-        assert_eq!(ended.id, started.subagent.unwrap().id);
-        // What a helper's session ends with is not the end of the agent's turn.
-        assert!(matches!(
-            said(json!({"hook_event_name": "Stop", "subagentType": "explore", "lastAssistantMessage": "x"})),
-            Verdict::Say(Told { state: None, subagent: Some(_), .. })
-        ));
-        assert_eq!(said(json!({"hook_event_name": "SessionEnd", "subagentType": "explore"})), Verdict::Nothing);
-        assert_eq!(said(json!({"hook_event_name": "StopCancelled", "subagentType": "explore", "reason": "user_interrupt"})), Verdict::Nothing);
-    }
-
-    #[test]
     fn what_cursor_and_grok_tell_of_the_hooks_of_claude_code_is_understood() {
         // Both read `~/.claude/settings.json` too, and the command in it is Claude Code's.
         assert_eq!(
@@ -2796,100 +1521,6 @@ mod tests {
         assert_eq!(did("linear__save_issue", json!({})).as_deref(), Some("Used linear save_issue"));
         let long = did("Shell", json!({"command": "x".repeat(200)})).unwrap();
         assert_eq!(long.chars().count(), 48);
-    }
-
-    #[test]
-    fn grok_names_the_events_in_its_own_way() {
-        assert_eq!(pascal("user_prompt_submit"), "UserPromptSubmit");
-        assert_eq!(pascal("stop"), "Stop");
-        assert_eq!(pascal("StopFailure"), "StopFailure");
-        assert_eq!(pascal(""), "");
-    }
-
-    // ---- dsh ---------------------------------------------------------------------------
-
-    #[test]
-    fn dsh_works_asks_is_done_or_failed_in_the_words_of_the_others() {
-        let said = |report: Value| said_by(dsh, report);
-        assert_eq!(said(json!({"event": "running", "session_id": "s1"})), state(AgentState::Working, None));
-        assert_eq!(said(json!({"event": "resumed"})), state(AgentState::Working, None));
-        // What it was asked starts a turn, as it does for the others.
-        assert_eq!(
-            said(json!({"event": "prompt", "prompt": "fix the build"})),
-            Verdict::Say(Told { state: Some(AgentState::Working), task: Some("fix the build".into()), ..Told::default() })
-        );
-        assert_eq!(said(json!({"event": "prompt", "prompt": "  "})), state(AgentState::Working, None));
-        // It stops for the user: for a permission, in its own words when it has them, and for a question.
-        assert_eq!(
-            said(json!({"event": "waiting", "kind": "approval", "tool_name": "bash", "message": "run cargo publish"})),
-            state(AgentState::Waiting, Some("run cargo publish"))
-        );
-        assert_eq!(
-            said(json!({"event": "waiting", "kind": "approval", "tool_name": "bash"})),
-            state(AgentState::Waiting, Some("Wants to use bash"))
-        );
-        assert_eq!(said(json!({"event": "waiting", "kind": "approval"})), state(AgentState::Waiting, None));
-        assert_eq!(
-            said(json!({"event": "waiting", "kind": "question", "message": "Which branch?"})),
-            state(AgentState::Waiting, Some("Which branch?"))
-        );
-        assert_eq!(said(json!({"event": "waiting", "kind": "question"})), state(AgentState::Waiting, Some("Has a question")));
-        // The turn is over: with what it answered, or with what went wrong.
-        assert_eq!(said(json!({"event": "done", "message": "Fixed it."})), state(AgentState::Done, Some("Fixed it.")));
-        assert_eq!(said(json!({"event": "done"})), state(AgentState::Done, None));
-        assert_eq!(said(json!({"event": "error", "message": "rate limited"})), state(AgentState::Error, Some("rate limited")));
-        assert_eq!(said(json!({"event": "error"})), state(AgentState::Error, None));
-    }
-
-    #[test]
-    fn dsh_steps_are_said_as_the_others_say_them() {
-        let said = |tool: &str, input: Value| said_by(dsh, json!({"event": "tool", "tool_name": tool, "tool_input": input}));
-        assert_eq!(said("bash", json!({"command": "cargo test --release"})), working_at("Ran cargo test --release"));
-        assert_eq!(said("pwsh", json!({"command": "dir"})), working_at("Ran dir"));
-        assert_eq!(said("read", json!({"path": "/w/src/main.rs"})), working_at("Read main.rs"));
-        assert_eq!(said("write", json!({"file_path": "/w/notes.md"})), working_at("Wrote notes.md"));
-        assert_eq!(said("edit", json!({"path": "/w/src/lib.rs"})), working_at("Edited lib.rs"));
-        assert_eq!(said("grep", json!({"pattern": "TODO"})), working_at("Searched for TODO"));
-        assert_eq!(said("glob", json!({"pattern": "**/*.rs"})), working_at("Searched for **/*.rs"));
-        assert_eq!(said("web_fetch", json!({"url": "https://example.com/a/b"})), working_at("Fetched example.com"));
-        assert_eq!(said("web_search", json!({})), working_at("Searched the web"));
-        assert_eq!(said("todo_write", json!({})), working_at("Updated the plan"));
-        // One tool for looking at, making and changing a file: what it does is the `command`.
-        assert_eq!(said("str_replace_editor", json!({"command": "view", "path": "/w/a.py"})), working_at("Read a.py"));
-        assert_eq!(said("str_replace_editor", json!({"command": "create", "path": "/w/a.py"})), working_at("Wrote a.py"));
-        assert_eq!(said("str_replace_editor", json!({"command": "str_replace", "path": "/w/a.py"})), working_at("Edited a.py"));
-        assert_eq!(said("skill", json!({})), working_at("Used skill"));
-        // No tool named is no step to say, but still at work.
-        assert_eq!(said_by(dsh, json!({"event": "tool"})), state(AgentState::Working, None));
-    }
-
-    #[test]
-    fn dsh_clears_the_pane_when_a_session_begins_and_says_nothing_of_what_it_does_not_know() {
-        let said = |report: Value| said_by(dsh, report);
-        for source in ["startup", "resume", "clear"] {
-            assert_eq!(said(json!({"event": "session-start", "source": source})), Verdict::Clear, "{source}");
-        }
-        assert_eq!(said(json!({"event": "session-start"})), Verdict::Clear);
-        assert_eq!(said(json!({"event": "session-start", "source": "compact"})), Verdict::Nothing);
-        for odd in [json!({}), json!({"event": "mystery"}), json!({"event": 3}), json!("running"), json!(null)] {
-            assert_eq!(said(odd.clone()), Verdict::Nothing, "{odd}");
-        }
-    }
-
-    #[test]
-    fn dsh_says_which_session_it_is_in_and_its_own_command_is_known() {
-        // The session is added to what it says, the way it is for every agent.
-        let report = json!({"event": "running", "session_id": "1f2e3d4c-aaaa-bbbb-cccc-0123456789ab", "cwd": "/w"});
-        let Verdict::Say(told) = with_session(dsh(&report), &report) else { panic!("said something") };
-        assert_eq!(told.session.as_deref(), Some("1f2e3d4c-aaaa-bbbb-cccc-0123456789ab"));
-        // What is not a plain id is not taken.
-        let odd = json!({"event": "running", "session_id": "a b; rm -rf /"});
-        let Verdict::Say(told) = with_session(dsh(&odd), &odd) else { panic!("said something") };
-        assert_eq!(told.session, None);
-        // `cursio hook dsh` is a hook that is there (it is not "no hook for dsh"). What is told is not said to a pane here:
-        // a report that is nothing is all that is tried.
-        assert_eq!(hook_command(&["dsh".to_string(), "{\"event\":\"mystery\"}".to_string()]), 0);
-        assert_eq!(hook_command(&["nonesuch".to_string()]), 2);
     }
 
     // ---- the checkpoints of a turn -----------------------------------------------------

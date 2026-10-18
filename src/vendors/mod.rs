@@ -129,7 +129,58 @@ pub struct VendorSpec {
     pub can_take_session_start_hint: bool,
     /// Subdirectories under the agent's home folder where slash commands / prompts live (`(subdir, is_toml)`), used by `library_import`.
     pub prompt_folders: &'static [(&'static str, bool)],
+    /// Hook parsing and installation behavior for this vendor (`None` when the agent speaks Warp's protocol natively with nothing to install, i.e. `omp`).
+    pub hooks: Option<&'static dyn VendorHooks>,
 }
+
+/// How a vendor reports its state to Cursio and how Cursio's hooks or extensions are installed, checked, and removed.
+pub trait VendorHooks: Send + Sync {
+    /// Parses a hook report JSON value sent by this agent on `cursio hook <agent>` stdin into a [`crate::hooks::Verdict`].
+    fn parse_hook_stdin(&self, report: &serde_json::Value) -> crate::hooks::Verdict;
+
+    /// Resolves the active folder where this vendor keeps its hook/extension files in the current process environment.
+    fn folder(&self) -> PathBuf;
+
+    /// Checks whether Cursio's hooks or extension are installed in the vendor's active folder, returning `(Hooked, displayed_place)`.
+    fn is_installed(&self) -> (crate::install::Hooked, String) {
+        self.is_installed_in(&self.folder())
+    }
+
+    /// Checks whether Cursio's hooks or extension are installed inside `folder`, without changing anything.
+    fn is_installed_in(&self, folder: &Path) -> (crate::install::Hooked, String);
+
+    /// Runs `install`, `uninstall`, or `status` on the vendor's active folder (`trust` applies to Codex's `config.toml`).
+    fn install_or_remove(&self, verb: &str, dry: bool, trust: bool) -> (Vec<String>, Option<String>) {
+        self.install_or_remove_in(&self.folder(), verb, dry, trust)
+    }
+
+    /// Runs `install`, `uninstall`, or `status` inside `folder` (`trust` applies to Codex's `config.toml`).
+    fn install_or_remove_in(&self, folder: &Path, verb: &str, dry: bool, trust: bool) -> (Vec<String>, Option<String>);
+
+    /// Standard-output reply required by the agent after a hook runs (`Some("{}")` for Gemini, event-specific JSON for Cursor, `None` for the rest).
+    fn reply_of(&self, _report: Option<&serde_json::Value>) -> Option<&'static str> {
+        None
+    }
+
+    /// Standard-output reply printed on `SessionStart` when running inside a Cursio pane with `tell_agents` enabled.
+    fn session_start_reply(&self, _report: &serde_json::Value, _hint: &str) -> Option<String> {
+        None
+    }
+}
+
+impl std::fmt::Debug for &'static dyn VendorHooks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("VendorHooks")
+    }
+}
+
+impl PartialEq for &'static dyn VendorHooks {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(*self, *other)
+    }
+}
+
+impl Eq for &'static dyn VendorHooks {}
 
 impl VendorSpec {
     /// Default configuration/session directory under a given home directory (`home.join(self.default_home_rel)`).
@@ -139,16 +190,12 @@ impl VendorSpec {
 
     /// Resolves the vendor's active configuration/session directory in the current process environment.
     pub fn current_home(&self) -> PathBuf {
-        match self.id {
-            VendorId::Claude => crate::install::claude_folder(),
-            VendorId::Codex => crate::install::codex_folder(),
-            VendorId::Cursor => crate::install::cursor_folder(),
-            VendorId::Gemini => crate::install::gemini_folder(),
-            VendorId::Grok => crate::install::grok_folder(),
-            VendorId::OpenCode => crate::plugins::Which::OpenCode.folder(),
-            VendorId::Omp => omp::omp_folder(),
-            VendorId::Pi => crate::plugins::Which::Pi.folder(),
-            VendorId::Dsh => crate::procinfo::home().unwrap_or_default().join(self.default_home_rel),
+        match self.hooks {
+            Some(hooks) if self.id != VendorId::Dsh => hooks.folder(),
+            _ => match self.id {
+                VendorId::Omp => omp::omp_folder(),
+                _ => crate::procinfo::home().unwrap_or_default().join(self.default_home_rel),
+            },
         }
     }
 
@@ -617,6 +664,159 @@ mod tests {
                     }
                 }
             }
+        }
+
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn hooks_install_in_temp_home_matches_captured_pre_change_output_for_every_agent() {
+        assert!(VendorId::Omp.spec().hooks.is_none());
+
+        let temp = std::env::temp_dir().join(format!("cursio-vendors-hooks-install-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(&temp).unwrap();
+        let home = temp.canonicalize().unwrap();
+
+        for &vendor in &[
+            VendorId::Claude,
+            VendorId::Codex,
+            VendorId::Gemini,
+            VendorId::Cursor,
+            VendorId::Grok,
+            VendorId::Dsh,
+            VendorId::Pi,
+            VendorId::OpenCode,
+        ] {
+            let hooks = vendor.spec().hooks.unwrap_or_else(|| panic!("{vendor:?} must have hooks"));
+            let agent_dir = match vendor {
+                VendorId::Pi => home.join(".pi/agent"),
+                VendorId::OpenCode => home.join(".config/opencode"),
+                _ => home.join(format!(".{}", vendor.spec().key)),
+            };
+            assert_eq!(
+                hooks.is_installed_in(&agent_dir).0,
+                crate::install::Hooked::NotHere,
+                "{vendor:?} before folder exists"
+            );
+            let (notes, err) = hooks.install_or_remove_in(&agent_dir, "install", false, true);
+            assert!(err.is_none(), "install {vendor:?}: {err:?}");
+            assert!(!notes.is_empty(), "{vendor:?} install notes");
+            assert_eq!(
+                hooks.is_installed_in(&agent_dir).0,
+                crate::install::Hooked::Yes,
+                "{vendor:?} after install"
+            );
+        }
+
+        // Exact file contents captured from the pre-change code before moving anything into src/vendors/*.
+        let run_claude = crate::hooks::run_for("claude");
+        let expected_claude = format!(
+            "{{\n  \"hooks\": {{\n    \"UserPromptSubmit\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\"\n          }}\n        ]\n      }}\n    ],\n    \"PostToolUse\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\"\n          }}\n        ]\n      }}\n    ],\n    \"PermissionRequest\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\"\n          }}\n        ]\n      }}\n    ],\n    \"Notification\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\"\n          }}\n        ]\n      }}\n    ],\n    \"Stop\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\"\n          }}\n        ]\n      }}\n    ],\n    \"SessionEnd\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\"\n          }}\n        ]\n      }}\n    ],\n    \"SubagentStart\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\"\n          }}\n        ]\n      }}\n    ],\n    \"SubagentStop\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\"\n          }}\n        ]\n      }}\n    ],\n    \"SessionStart\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\"\n          }}\n        ]\n      }}\n    ]\n  }}\n}}\n",
+            cmd = run_claude.replace('\\', "\\\\").replace('"', "\\\"")
+        );
+        assert_eq!(
+            std::fs::read_to_string(home.join(".claude/settings.json")).unwrap(),
+            expected_claude
+        );
+
+        let run_codex = crate::hooks::run_for("codex");
+        let expected_codex_json = format!(
+            "{{\n  \"hooks\": {{\n    \"SessionStart\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 3\n          }}\n        ]\n      }}\n    ],\n    \"UserPromptSubmit\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 3\n          }}\n        ]\n      }}\n    ],\n    \"PermissionRequest\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 3\n          }}\n        ]\n      }}\n    ],\n    \"PostToolUse\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 3\n          }}\n        ]\n      }}\n    ],\n    \"Stop\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 3\n          }}\n        ]\n      }}\n    ],\n    \"Interrupt\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 3\n          }}\n        ]\n      }}\n    ],\n    \"SessionEnd\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 3\n          }}\n        ]\n      }}\n    ]\n  }}\n}}\n",
+            cmd = run_codex.replace('\\', "\\\\").replace('"', "\\\"")
+        );
+        assert_eq!(
+            std::fs::read_to_string(home.join(".codex/hooks.json")).unwrap(),
+            expected_codex_json
+        );
+        let codex_toml = std::fs::read_to_string(home.join(".codex/config.toml")).unwrap();
+        for event in [
+            "session_start",
+            "user_prompt_submit",
+            "permission_request",
+            "post_tool_use",
+            "stop",
+            "interrupt",
+            "session_end",
+        ] {
+            let key = format!(
+                "[hooks.state.\"{}:{event}:0:0\"]\ntrusted_hash = \"sha256:",
+                home.join(".codex/hooks.json").display()
+            );
+            assert!(codex_toml.contains(&key), "missing {key} in {codex_toml}");
+        }
+
+        let run_gemini = crate::hooks::run_for("gemini");
+        let expected_gemini = format!(
+            "{{\n  \"hooks\": {{\n    \"SessionStart\": [\n      {{\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {{\n            \"name\": \"cursio\",\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5000\n          }}\n        ]\n      }}\n    ],\n    \"BeforeAgent\": [\n      {{\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {{\n            \"name\": \"cursio\",\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5000\n          }}\n        ]\n      }}\n    ],\n    \"AfterTool\": [\n      {{\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {{\n            \"name\": \"cursio\",\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5000\n          }}\n        ]\n      }}\n    ],\n    \"Notification\": [\n      {{\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {{\n            \"name\": \"cursio\",\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5000\n          }}\n        ]\n      }}\n    ],\n    \"AfterAgent\": [\n      {{\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {{\n            \"name\": \"cursio\",\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5000\n          }}\n        ]\n      }}\n    ],\n    \"SessionEnd\": [\n      {{\n        \"matcher\": \"*\",\n        \"hooks\": [\n          {{\n            \"name\": \"cursio\",\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5000\n          }}\n        ]\n      }}\n    ]\n  }}\n}}\n",
+            cmd = run_gemini.replace('\\', "\\\\").replace('"', "\\\"")
+        );
+        assert_eq!(
+            std::fs::read_to_string(home.join(".gemini/settings.json")).unwrap(),
+            expected_gemini
+        );
+
+        let run_cursor = crate::hooks::run_for("cursor");
+        let expected_cursor = format!(
+            "{{\n  \"version\": 1,\n  \"hooks\": {{\n    \"sessionStart\": [\n      {{\n        \"command\": \"{cmd}\",\n        \"timeout\": 5\n      }}\n    ],\n    \"beforeSubmitPrompt\": [\n      {{\n        \"command\": \"{cmd}\",\n        \"timeout\": 5\n      }}\n    ],\n    \"postToolUse\": [\n      {{\n        \"command\": \"{cmd}\",\n        \"timeout\": 5\n      }}\n    ],\n    \"afterShellExecution\": [\n      {{\n        \"command\": \"{cmd}\",\n        \"timeout\": 5\n      }}\n    ],\n    \"afterFileEdit\": [\n      {{\n        \"command\": \"{cmd}\",\n        \"timeout\": 5\n      }}\n    ],\n    \"subagentStart\": [\n      {{\n        \"command\": \"{cmd}\",\n        \"timeout\": 5\n      }}\n    ],\n    \"subagentStop\": [\n      {{\n        \"command\": \"{cmd}\",\n        \"timeout\": 5\n      }}\n    ],\n    \"stop\": [\n      {{\n        \"command\": \"{cmd}\",\n        \"timeout\": 5\n      }}\n    ],\n    \"sessionEnd\": [\n      {{\n        \"command\": \"{cmd}\",\n        \"timeout\": 5\n      }}\n    ]\n  }}\n}}\n",
+            cmd = run_cursor.replace('\\', "\\\\").replace('"', "\\\"")
+        );
+        assert_eq!(
+            std::fs::read_to_string(home.join(".cursor/hooks.json")).unwrap(),
+            expected_cursor
+        );
+
+        let run_grok = crate::hooks::run_for("grok");
+        let expected_grok = format!(
+            "{{\n  \"hooks\": {{\n    \"SessionStart\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5\n          }}\n        ]\n      }}\n    ],\n    \"UserPromptSubmit\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5\n          }}\n        ]\n      }}\n    ],\n    \"PostToolUse\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5\n          }}\n        ]\n      }}\n    ],\n    \"Notification\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5\n          }}\n        ]\n      }}\n    ],\n    \"Stop\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5\n          }}\n        ]\n      }}\n    ],\n    \"StopFailure\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5\n          }}\n        ]\n      }}\n    ],\n    \"StopCancelled\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5\n          }}\n        ]\n      }}\n    ],\n    \"SubagentStart\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5\n          }}\n        ]\n      }}\n    ],\n    \"SubagentStop\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5\n          }}\n        ]\n      }}\n    ],\n    \"SessionEnd\": [\n      {{\n        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"{cmd}\",\n            \"timeout\": 5\n          }}\n        ]\n      }}\n    ]\n  }}\n}}\n",
+            cmd = run_grok.replace('\\', "\\\\").replace('"', "\\\"")
+        );
+        assert_eq!(
+            std::fs::read_to_string(home.join(".grok/hooks/cursio.json")).unwrap(),
+            expected_grok
+        );
+
+        assert_eq!(
+            std::fs::read_to_string(home.join(".dsh/cordis.patch.yml")).unwrap(),
+            "# cursio-dsh begin: what tells Cursio how dsh is; `cursio hooks uninstall dsh` takes this block out\n- insert:\n    - id: cursio-status\n      name: ./cursio-status.mjs\n# cursio-dsh end\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(home.join(".dsh/cursio-status.mjs")).unwrap(),
+            include_str!("../../extensions/dsh.mjs")
+        );
+        assert_eq!(
+            std::fs::read_to_string(home.join(".pi/agent/extensions/cursio.ts")).unwrap(),
+            include_str!("../../extensions/pi.ts")
+        );
+        assert_eq!(
+            std::fs::read_to_string(home.join(".config/opencode/plugins/cursio.js")).unwrap(),
+            include_str!("../../extensions/opencode.js")
+        );
+
+        // And uninstalling removes all of them cleanly.
+        for &vendor in &[
+            VendorId::Claude,
+            VendorId::Codex,
+            VendorId::Gemini,
+            VendorId::Cursor,
+            VendorId::Grok,
+            VendorId::Dsh,
+            VendorId::Pi,
+            VendorId::OpenCode,
+        ] {
+            let hooks = vendor.spec().hooks.unwrap();
+            let agent_dir = match vendor {
+                VendorId::Pi => home.join(".pi/agent"),
+                VendorId::OpenCode => home.join(".config/opencode"),
+                _ => home.join(format!(".{}", vendor.spec().key)),
+            };
+            let (_, err) = hooks.install_or_remove_in(&agent_dir, "uninstall", false, true);
+            assert!(err.is_none(), "uninstall {vendor:?}: {err:?}");
+            assert_eq!(
+                hooks.is_installed_in(&agent_dir).0,
+                crate::install::Hooked::No,
+                "{vendor:?} after uninstall"
+            );
         }
 
         let _ = std::fs::remove_dir_all(&home);

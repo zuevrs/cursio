@@ -1,6 +1,17 @@
 //! Vendor specification for Gemini CLI.
 
-use super::{McpConfigShape, VendorId, VendorSpec};
+use super::{McpConfigShape, VendorHooks, VendorId, VendorSpec};
+use crate::hooks::{Told, Verdict, other_step, pretty_json, run_for, text};
+use crate::install::{
+    Hooked, hooks_add_matching, hooks_has, hooks_remove, json_command, read_for_status, shown, status_json,
+};
+use crate::procinfo;
+use crate::wire::AgentState;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+pub struct GeminiHooks;
+pub static HOOKS: GeminiHooks = GeminiHooks;
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Gemini,
@@ -36,4 +47,257 @@ pub const SPEC: VendorSpec = VendorSpec {
     parent_dir_marks_presence: false,
     can_take_session_start_hint: true,
     prompt_folders: &[("commands", true)],
+    hooks: Some(&HOOKS),
 };
+
+impl VendorHooks for GeminiHooks {
+    fn parse_hook_stdin(&self, report: &Value) -> Verdict {
+        gemini(report)
+    }
+
+    fn folder(&self) -> PathBuf {
+        gemini_folder()
+    }
+
+    fn is_installed_in(&self, folder: &Path) -> (Hooked, String) {
+        let path = folder.join("settings.json");
+        let place = shown(&path);
+        if !folder.exists() {
+            return (Hooked::NotHere, place);
+        }
+        let text = match read_for_status(&path) {
+            Ok(text) => text,
+            Err(problem) => return (Hooked::Unreadable(problem), place),
+        };
+        let state = match gemini_has(text.as_deref()) {
+            Err(problem) => Hooked::Unreadable(format!("{place} {problem}")),
+            Ok(have) if have.is_empty() => Hooked::No,
+            Ok(have) if have.len() == GEMINI_EVENTS.len() => Hooked::Yes,
+            Ok(have) => Hooked::Partly(have.len(), GEMINI_EVENTS.len()),
+        };
+        (state, place)
+    }
+
+    fn install_or_remove(&self, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
+        gemini_command(verb, dry)
+    }
+
+    fn install_or_remove_in(&self, folder: &Path, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
+        gemini_command_at(&folder.join("settings.json"), verb, dry)
+    }
+
+    fn reply_of(&self, _report: Option<&Value>) -> Option<&'static str> {
+        Some("{}")
+    }
+
+    fn session_start_reply(&self, report: &Value, hint: &str) -> Option<String> {
+        if report.get("hookEventName").is_some() {
+            return None;
+        }
+        if text(report, "hook_event_name") != Some("SessionStart") {
+            return None;
+        }
+        if !matches!(text(report, "source"), None | Some("startup" | "resume" | "clear" | "compact" | "fork")) {
+            return None;
+        }
+        Some(
+            json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "SessionStart",
+                    "additionalContext": hint,
+                }
+            })
+            .to_string(),
+        )
+    }
+}
+
+/// What Gemini CLI is set to run. Gemini CLI wants a JSON object on standard
+/// output from every hook, whoever runs it, so outside Cursio it is `{}`.
+pub const RUN_GEMINI: &str = r#"if [ -n "$CURSIO_BIN" ]; then "$CURSIO_BIN" hook gemini; else echo '{}'; fi"#;
+
+/// The events of Gemini CLI that Cursio is told of: a session begins and ends,
+/// a turn begins and ends, a tool is done, and the user is asked.
+pub const GEMINI_EVENTS: [&str; 6] =
+    ["SessionStart", "BeforeAgent", "AfterTool", "Notification", "AfterAgent", "SessionEnd"];
+
+/// How many milliseconds Gemini CLI lets one of Cursio's hooks take (it gives
+/// a minute): each one tells a socket and is done.
+pub const GEMINI_TIMEOUT: u64 = 5000;
+
+/// One of Cursio's hooks, as it stands in Gemini CLI's `settings.json`.
+pub fn gemini_hook() -> Value {
+    json!({ "name": "cursio", "type": "command", "command": run_for("gemini"), "timeout": GEMINI_TIMEOUT })
+}
+
+/// Gemini CLI's `~/.gemini/settings.json`, with only what tells Cursio in it.
+pub fn gemini_settings() -> String {
+    let hooks: serde_json::Map<String, Value> = GEMINI_EVENTS
+        .into_iter()
+        .map(|event| (event.to_string(), json!([{ "matcher": "*", "hooks": [gemini_hook()] }])))
+        .collect();
+    pretty_json(&json!({ "hooks": hooks }))
+}
+
+/// What Gemini CLI's hooks are told: Claude Code's way, with events of its own
+/// (`BeforeAgent` when a turn begins, `AfterAgent` when it ends).
+pub fn gemini(report: &Value) -> Verdict {
+    let Some(event) = text(report, "hook_event_name") else {
+        return Verdict::Nothing;
+    };
+    match event {
+        "BeforeAgent" => Verdict::Say(Told {
+            state: Some(AgentState::Working),
+            task: text(report, "prompt").map(str::to_string),
+            ..Told::default()
+        }),
+        // A tool is done: the user said yes to it, or it needed no one's say.
+        "BeforeTool" | "AfterTool" => Verdict::Say(Told {
+            state: Some(AgentState::Working),
+            activity: text(report, "tool_name")
+                .filter(|_| event == "AfterTool")
+                .and_then(|tool| other_step(tool, report.get("tool_input").unwrap_or(&Value::Null))),
+            ..Told::default()
+        }),
+        "Notification" => Verdict::state(AgentState::Waiting, text(report, "message").map(str::to_string)),
+        "AfterAgent" => Verdict::state(AgentState::Done, text(report, "prompt_response").map(str::to_string)),
+        "SessionStart" => match text(report, "source") {
+            Some("startup" | "resume" | "clear") | None => Verdict::Clear,
+            Some(_) => Verdict::Nothing,
+        },
+        "SessionEnd" => Verdict::Clear,
+        _ => Verdict::Nothing,
+    }
+}
+
+/// Where Gemini CLI keeps its things: `.gemini` in the folder it is told to
+/// treat as home (`GEMINI_CLI_HOME`), or in the home of the user.
+pub fn gemini_folder() -> PathBuf {
+    match std::env::var_os("GEMINI_CLI_HOME").filter(|path| !path.is_empty()) {
+        Some(root) => PathBuf::from(root).join(".gemini"),
+        None => procinfo::home().unwrap_or_default().join(".gemini"),
+    }
+}
+
+/// Where Gemini CLI keeps its settings.
+pub fn gemini_path() -> PathBuf {
+    gemini_folder().join("settings.json")
+}
+
+/// The settings with Cursio's hooks in them, and which events were added to.
+/// Gemini CLI has them the way Claude Code does, for everything.
+pub fn gemini_add(text: Option<&str>) -> Result<Option<(String, Vec<&'static str>)>, String> {
+    hooks_add_matching(text, "gemini", &GEMINI_EVENTS, &gemini_hook(), Some("*"))
+}
+
+pub fn gemini_remove(text: Option<&str>) -> Result<Option<(String, Vec<String>)>, String> {
+    hooks_remove(text, "gemini")
+}
+
+pub fn gemini_has(text: Option<&str>) -> Result<Vec<&'static str>, String> {
+    hooks_has(text, "gemini", &GEMINI_EVENTS)
+}
+
+/// The same for Gemini CLI: its settings are one file.
+pub(crate) fn gemini_command(verb: &str, dry: bool) -> (Vec<String>, Option<String>) {
+    gemini_command_at(&gemini_path(), verb, dry)
+}
+
+pub(crate) fn gemini_command_at(path: &Path, verb: &str, dry: bool) -> (Vec<String>, Option<String>) {
+    json_command(
+        path,
+        verb,
+        dry,
+        |path| status_json(path, "gemini", &GEMINI_EVENTS.len(), gemini_has),
+        |text| gemini_add(text).map(|done| done.map(|(text, _)| text)),
+        |text| gemini_remove(text).map(|done| done.map(|(text, _)| text)),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(state: AgentState, message: Option<&str>) -> Verdict {
+        Verdict::state(state, message.map(str::to_string))
+    }
+
+    fn working_at(activity: &str) -> Verdict {
+        Verdict::Say(Told { state: Some(AgentState::Working), activity: Some(activity.into()), ..Told::default() })
+    }
+
+    #[test]
+    fn gemini_works_waits_and_answers() {
+        let said = |report: Value| gemini(&report);
+        assert_eq!(
+            said(json!({"hook_event_name": "BeforeAgent", "prompt": "fix the build"})),
+            Verdict::Say(Told {
+                state: Some(AgentState::Working),
+                task: Some("fix the build".into()),
+                ..Told::default()
+            })
+        );
+        // A tool is told of once it is done, with what it did.
+        assert_eq!(
+            said(json!({"hook_event_name": "AfterTool", "tool_name": "run_shell_command", "tool_input": {"command": "cargo test\nmore"}})),
+            working_at("Ran cargo test")
+        );
+        assert_eq!(
+            said(json!({"hook_event_name": "AfterTool", "tool_name": "read_file", "tool_input": {"file_path": "/src/main.rs"}})),
+            working_at("Read main.rs")
+        );
+        assert_eq!(
+            said(json!({"hook_event_name": "AfterTool", "tool_name": "replace", "tool_input": {"file_path": "/src/lib.rs"}})),
+            working_at("Edited lib.rs")
+        );
+        assert_eq!(
+            said(json!({"hook_event_name": "AfterTool", "tool_name": "google_web_search", "tool_input": {"query": "rust"}})),
+            working_at("Searched the web")
+        );
+        // Before the tool is only work: it may be asked about next.
+        assert_eq!(
+            said(json!({"hook_event_name": "BeforeTool", "tool_name": "run_shell_command"})),
+            state(AgentState::Working, None)
+        );
+        assert_eq!(
+            said(json!({"hook_event_name": "Notification", "notification_type": "ToolPermission", "message": "Allow ls?"})),
+            state(AgentState::Waiting, Some("Allow ls?"))
+        );
+        assert_eq!(
+            said(json!({"hook_event_name": "AfterAgent", "prompt": "q", "prompt_response": "All green."})),
+            state(AgentState::Done, Some("All green."))
+        );
+        assert_eq!(said(json!({"hook_event_name": "AfterAgent"})), state(AgentState::Done, None));
+        for source in ["startup", "resume", "clear"] {
+            assert_eq!(said(json!({"hook_event_name": "SessionStart", "source": source})), Verdict::Clear);
+        }
+        assert_eq!(said(json!({"hook_event_name": "SessionEnd", "reason": "exit"})), Verdict::Clear);
+        assert_eq!(said(json!({"hook_event_name": "PreCompress"})), Verdict::Nothing);
+        assert_eq!(said(json!({"prompt": "no event"})), Verdict::Nothing);
+    }
+
+    #[test]
+    fn gemini_has_entries_that_match_everything_and_the_rest_of_its_settings_stay() {
+        let before = r#"{"ui": {"theme": "dark"}, "hooks": {"AfterAgent": [{"matcher": "*", "hooks": [{"name": "mine", "type": "command", "command": "./log.sh"}]}]}}"#;
+        let (after, added) = gemini_add(Some(before)).unwrap().unwrap();
+        assert_eq!(added, GEMINI_EVENTS);
+        let value: Value = serde_json::from_str(&after).unwrap();
+        assert_eq!(value["ui"]["theme"], "dark");
+        let after_agent = value["hooks"]["AfterAgent"].as_array().unwrap();
+        assert_eq!(after_agent.len(), 2, "his entry is kept, and ours is beside it");
+        assert_eq!(after_agent[0]["hooks"][0]["name"], "mine");
+        assert_eq!(after_agent[1]["matcher"], "*");
+        assert_eq!(after_agent[1]["hooks"][0]["name"], "cursio");
+        // Not added twice.
+        assert!(gemini_add(Some(&after)).unwrap().is_none());
+        assert_eq!(gemini_has(Some(&after)).unwrap().len(), GEMINI_EVENTS.len());
+        // Taken out, his are left.
+        let (gone, removed) = gemini_remove(Some(&after)).unwrap().unwrap();
+        assert_eq!(removed.len(), GEMINI_EVENTS.len());
+        let value: Value = serde_json::from_str(&gone).unwrap();
+        assert_eq!(value["hooks"]["AfterAgent"].as_array().unwrap().len(), 1);
+        assert_eq!(value["hooks"].as_object().unwrap().len(), 1, "the lists that were only ours are gone");
+        assert_eq!(value["ui"]["theme"], "dark");
+        assert!(gemini_remove(Some(&gone)).unwrap().is_none());
+    }
+}
