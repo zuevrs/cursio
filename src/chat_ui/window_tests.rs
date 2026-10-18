@@ -4092,13 +4092,171 @@ fn escape_and_cancel_close_the_box_and_what_was_written_in_it_is_gone(cx: &mut T
         let closed = frames_of(window, cx);
         assert!(closed.contains_key("msg-box-3") && !closed.contains_key("msg-edit-box-3"), "his message is as he said it: {:?}", closed.keys().collect::<Vec<_>>());
         click_named(window, cx, "msg-box-3");
-        assert_eq!(the_edit_of(&view, cx), Some((3, "second".to_string(), 6)), "opened again it holds what he said and not what was written");
+        assert_eq!(
+            the_edit_of(&view, cx),
+            Some((3, "something else".to_string(), 14)),
+            "opened again it holds the changed edit draft"
+        );
+        view.update(cx, |view, cx| {
+            let field = view.editing.as_ref().expect("open").field.clone();
+            field.update(cx, |input, cx| input.set_value("", window, cx));
+        });
         let _ = frames_of(window, cx);
         click_named(window, cx, "msg-edit-cancel-3");
         assert_eq!(the_edit_of(&view, cx), None, "Cancel closes it too");
         assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 9);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-3");
+        assert_eq!(
+            the_edit_of(&view, cx),
+            Some((3, "second".to_string(), 6)),
+            "emptying the box on purpose cleared the edit draft"
+        );
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn edit_draft_survives_escape_and_click_at_another_message_and_unchanged_leaves_no_trace(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, three_turns(false));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+
+        // 1. An edit that was not changed leaves no trace on Escape.
+        click_named(window, cx, "msg-box-0");
+        assert_eq!(the_edit_of(&view, cx), Some((0, "first".to_string(), 5)));
+        window.press("escape", cx);
+        assert!(view.read(cx).edit_drafts.is_empty(), "unchanged edit leaves no edit draft");
+        let keys = view.read(cx).current_draft_keys(cx);
+        assert!(
+            crate::scrollsave::read_chat_draft_in(&crate::config::data_dir(), &keys).is_none(),
+            "unchanged edit leaves no file in the draft store"
+        );
+
+        // 2. Escape after changing the text keeps it as that message's edit draft.
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-0");
+        view.update(cx, |view, cx| {
+            let field = view.editing.as_ref().expect("open").field.clone();
+            field.update(cx, |input, cx| input.set_value("first revised", window, cx));
+        });
+        window.press("escape", cx);
+        assert_eq!(the_edit_of(&view, cx), None);
+
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-0");
+        assert_eq!(the_edit_of(&view, cx), Some((0, "first revised".to_string(), 13)));
+
+        // 3. Clicking another message keeps the first message's edit draft and opens the other message.
+        view.update(cx, |view, cx| {
+            let field = view.editing.as_ref().expect("open").field.clone();
+            field.update(cx, |input, cx| input.set_value("first revised again", window, cx));
+        });
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-3");
+        assert_eq!(the_edit_of(&view, cx), Some((3, "second".to_string(), 6)));
+        view.update(cx, |view, cx| {
+            let field = view.editing.as_ref().expect("open").field.clone();
+            field.update(cx, |input, cx| input.set_value("second revised", window, cx));
+        });
+
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-0");
+        assert_eq!(
+            the_edit_of(&view, cx),
+            Some((0, "first revised again".to_string(), 19)),
+            "clicking another message kept the first message's edit draft"
+        );
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-3");
+        assert_eq!(
+            the_edit_of(&view, cx),
+            Some((3, "second revised".to_string(), 14)),
+            "and switching back kept the second message's edit draft"
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn open_edit_survives_a_switch_and_a_restart(cx: &mut TestAppContext) {
+    let mut events = vec![Event::Hello {
+        who: "Claude".into(),
+        cwd: "/w-edit-persist".into(),
+        ready: true,
+        session: Some("s-edit-persist".into()),
+    }];
+    events.extend(three_turns(false));
+    let (_guard, handle, terminal1, view1) = chat_window(cx, true, events.clone());
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-3");
+        view1.update(cx, |view, cx| {
+            let field = view.editing.as_ref().expect("open").field.clone();
+            field.update(cx, |input, cx| input.set_value("second in flight", window, cx));
+        });
+        // Flush on Thread -> Terminal switch (`drop_pane`).
+        view1.read(cx).draft_save_now(cx);
+        terminal1.read(cx).close();
+    })
+    .unwrap();
+
+    // 1. Switching back Terminal -> Thread (new pane 31, resuming `s-edit-persist`) reopens the edit box with its edited words.
+    let session = Session::connect(false).expect("a server inside the test");
+    session.close();
+    let theme = Theme::new(Appearance::Dark);
+    let (terminal2, view2) = cx
+        .update_window(handle, |_, window, cx| {
+            let terminal2 = cx.new(|cx| {
+                let mut t = Terminal::spawn(&session, 31, Some(PathBuf::from("/w-edit-persist")), None, 100, theme.term, cx);
+                t.resumes("s-edit-persist".into());
+                let mut replay = vec![Event::Reset];
+                replay.extend(events.clone());
+                replay.push(Event::Resumed { loaded: true, told: 9 });
+                t.hears(&replay, cx);
+                t
+            });
+            let view2 = cx.new(|cx| ChatView::new(terminal2.clone(), theme, "Menlo".into(), true, window, cx));
+            (terminal2, view2)
+        })
+        .unwrap();
+    cx.update_window(handle, |_, _, cx| {
+        assert_eq!(
+            the_edit_of(&view2, cx),
+            Some((3, "second in flight".to_string(), 16)),
+            "open edit survives the Thread | Terminal switch"
+        );
+        view2.read(cx).draft_save_now(cx);
+        terminal2.read(cx).close();
+    })
+    .unwrap();
+
+    // 2. Restarting (`revive: Some(31)`) also reopens the edit box with its edited words.
+    let view3 = cx
+        .update_window(handle, |_, window, cx| {
+            let terminal3 = cx.new(|cx| {
+                let mut t = Terminal::spawn(&session, 42, Some(PathBuf::from("/w-edit-persist")), None, 100, theme.term, cx);
+                t.revive = Some(31);
+                t.set_size(80, 24, 8.0, 16.0);
+                let mut replay = vec![Event::Reset];
+                replay.extend(events);
+                t.hears(&replay, cx);
+                t
+            });
+            cx.new(|cx| ChatView::new(terminal3, theme, "Menlo".into(), true, window, cx))
+        })
+        .unwrap();
+    cx.update(|cx| {
+        assert_eq!(
+            the_edit_of(&view3, cx),
+            Some((3, "second in flight".to_string(), 16)),
+            "open edit survives a restart"
+        );
+    });
 }
 
 #[gpui_kit::test]
