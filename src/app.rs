@@ -485,7 +485,7 @@ fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::os_action("Paste", PasteClipboard, OsAction::Paste),
             MenuItem::os_action("Select All", SelectAllText, OsAction::SelectAll),
             MenuItem::separator(),
-            MenuItem::action("Ask an Agent About the Selection", AskAgent),
+            MenuItem::action("Ask Agent", AskAgent),
             MenuItem::separator(),
             MenuItem::action("Find…", OpenFind),
             MenuItem::action("Find Next", FindNext),

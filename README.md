@@ -222,7 +222,7 @@ more than once (`[[machine]]`):
 | Find in the pane | ⌘F |
 | Next and previous match | ⌘G, ⇧⌘G |
 | History | ⌘R |
-| Ask an agent | ⇧⌘A |
+| Ask Agent | ⇧⌘A |
 | Next tab where an agent waits | ⌘J |
 | Next and previous computer | ⌃⌘] and ⌃⌘[ |
 | Settings | ⌘, |
