@@ -601,9 +601,7 @@ pub struct ChatView {
     took: HashMap<usize, Took>,
     /// How the calls belong to each other (the calls of child agents are in the call that began the child), when it was last looked at.
     tree: chat_tools::Tree,
-    /// What was seen of the plan, for the moment that the strip over the field says it is done; and whether the strip is open: both
-    /// are of this conversation, for as long as it is shown.
-    seen: chat_tools::Seen,
+    /// Whether the plan over the field is open to its steps: of this conversation, for as long as it is shown.
     strip_open: bool,
     /// How many messages the agent wrote while the reader was away from the end of the conversation.
     unread: usize,
@@ -1018,8 +1016,7 @@ impl ChatView {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let alive = this.update(cx, |this, cx| {
-                    // The strip over the field goes a moment after the plan is done, and the turn may be over by then.
-                    if this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some()) || this.seen.flashing(widgets::now()) {
+                    if this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some()) {
                         cx.notify();
                     }
                 });
@@ -1047,7 +1044,6 @@ impl ChatView {
             spoke: false,
             took,
             tree,
-            seen: chat_tools::Seen::default(),
             strip_open: false,
             unread: 0,
             told,
@@ -4162,22 +4158,27 @@ impl ChatView {
 
     // ---- the line under the messages
 
-    /// The plan of the turn, pinned over the field while the agent is at it and it has steps to take, and for a moment after it is done (`chat_tools::strip`):
-    /// how far it has come and which step is at work, in a line, that opens to all of it (`rich::plan_strip`).
+    /// The plan of the turn, pinned over the field while the agent is at it and it has steps to take (`chat_tools::strip`), and only while the
+    /// card of the plan in the conversation is out of sight (`strip_wants`): how far it has come and which step is at work, in a line, that
+    /// opens to all of it (`rich::plan_strip`). It is gone when the plan is done, the card says how it came out.
     fn plan_strip(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let found = self.terminal.read(cx).chat().and_then(|log| {
-            let strip = chat_tools::strip(&log.items, log.working.is_some(), &mut self.seen, widgets::now())?;
+            let strip = chat_tools::strip(&log.items, log.working.is_some())?;
             match log.items.get(strip.item) {
                 Some(Item::Plan(steps)) => Some((strip, steps.clone())),
                 _ => None,
             }
         });
-        let Some((strip, steps)) = found else {
+        let wanted = found.as_ref().is_some_and(|(strip, _)| {
+            let card_in_view = self.spans.borrow_mut().watch(strip.item);
+            strip::strip_wants(card_in_view, true, false).plan
+        });
+        let Some((strip, steps)) = found.filter(|_| wanted) else {
             forget_named("plan-strip");
             forget_named("plan-toggle");
             return None;
         };
-        Some(rich::plan_strip(&strip, &steps, self.strip_open && !strip.finished, self.theme, &cx.entity().downgrade()))
+        Some(rich::plan_strip(&strip, &steps, self.strip_open, self.theme, &cx.entity().downgrade()))
     }
 
     /// Opens the plan over the field to all its steps, or shuts it to a line. What was chosen stays for this conversation.
@@ -4992,6 +4993,9 @@ impl Render for ChatView {
         let feed = self.feed_bar(cx).filter(|_| calm);
         let status = self.edge(cx);
         let footer = self.footer_bar(cx);
+        // The line over the field stands in for a card of the conversation (the plan's while the agent works, the changes' once it has
+        // ended) and watches whether the card is in sight: the first to say which card it is, is the one that is asked.
+        self.spans.borrow_mut().unwatch();
         let above = self.pills_above(working, cx).filter(|_| calm);
         let goal = self.goal_line(cx).filter(|_| calm);
         let strip = self.plan_strip(cx).filter(|_| calm);
@@ -5231,6 +5235,7 @@ impl Render for ChatView {
                                     .child(cursor::top_of_list(&self.spans))
                                     .child(rest::card_mark(&marks, &view))
                                     .child(rows)
+                                    .child(cursor::end_of_list(&self.spans, &view))
                                     // The message that is being answered sticks to the top, with the drawer of to-dos docked under it.
                                     .when(sticky.is_some() || todos.is_some(), |this| {
                                         this.child(

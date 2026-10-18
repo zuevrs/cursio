@@ -1149,6 +1149,9 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
             details: vec![Detail::Output("Finished release\n".into())],
             stopped: false,
         },
+        // A long answer before the plan: the card of the plan is far below the start of the conversation, where this test stands, so the
+        // plan is over the field (it stands in for its card only while the card is out of sight) and docks with the queued lines.
+        Event::Said { text: "A line of the answer, which goes on a little.\n\n".repeat(40), fresh: true },
         Event::Plan {
             steps: vec![
                 Step { what: "Read src/main.rs".into(), status: StepStatus::Done },
@@ -2187,7 +2190,7 @@ fn accept_suggested_file_resolves_relative_path_against_session_cwd(cx: &mut Tes
 }
 
 #[gpui_kit::test]
-fn the_card_of_a_turn_and_the_pills_over_the_field_have_their_places_and_their_names(cx: &mut TestAppContext) {
+fn the_card_of_a_turn_has_its_places_and_names_and_the_commit_is_over_the_field_only_while_that_card_is_out_of_sight(cx: &mut TestAppContext) {
     let edit = |id: &str, path: &str| {
         [
             Event::ToolBegan { id: id.into(), title: format!("Editing {path}"), kind: "edit".into(), parent: None, agent: None, args: None },
@@ -2204,7 +2207,7 @@ fn the_card_of_a_turn_and_the_pills_over_the_field_have_their_places_and_their_n
     said.extend(edit("t1", "src/app.rs"));
     said.extend(edit("t2", "web/app.tsx"));
     said.extend([Event::Said { text: "Done.".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 2 }]);
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
     for width in [360.0f32, 860.0] {
         cx.update_window(handle, |_, window, cx| {
             window.resize(gpui_kit::size(px(width), px(760.0)));
@@ -2213,18 +2216,11 @@ fn the_card_of_a_turn_and_the_pills_over_the_field_have_their_places_and_their_n
             crate::probe::forget();
             window.render_frame(cx);
             let boxes = boxes_drawn();
-            let field = boxes["chat-field"];
-            // The pills stand over the field, at its left, the changes first.
-            let (changes, commit) = (boxes["chat-above-changes"], boxes["chat-above-commit"]);
-            for (name, pill) in [("chat-above-changes", changes), ("chat-above-commit", commit)] {
-                assert!(pill.1 + pill.3 <= field.1 + 1.0, "{name} is over the field at {width}px: {pill:?} {field:?}");
-                assert!(pill.0 >= field.0 - 1.0 && pill.0 + pill.2 <= field.0 + field.2 + 1.0, "{name} is inside the width of the field at {width}px");
+            // The card of the turn is on screen: it has the files, the numbers and the three things to do, and nothing over the field says
+            // them a second time (not the numbers, which were a pill of their own, and not the commit).
+            for gone in ["chat-above-changes", "chat-above-commit"] {
+                assert!(!boxes.contains_key(gone), "{gone} is not drawn while the card of the changes is on screen, at {width}px: {:?}", names_with(&boxes, "chat-above"));
             }
-            assert!(
-                changes.0 + changes.2 <= commit.0 + 1.0 || commit.1 >= changes.1 + changes.3 - 1.0,
-                "Changes is before Create Branch & Commit, or over it where the pane is narrow, at {width}px: {changes:?} {commit:?}"
-            );
-            assert!(changes.0 <= field.0 + 8.0, "the pills begin at the left of the field at {width}px: {changes:?} {field:?}");
             // The line of the turn: its names, the title at the left, and the ways on at the right in the order review, undo all, keep all.
             let at = boxes.keys().find_map(|name| name.strip_prefix("chat-turn-edits-")).expect("the card of the turn").to_string();
             let card = boxes[&format!("chat-turn-edits-{at}")];
@@ -2261,6 +2257,37 @@ fn the_card_of_a_turn_and_the_pills_over_the_field_have_their_places_and_their_n
             assert!(!boxes.contains_key(&format!("chat-edit-{at}-0")), "the files of the turn are shut when the card is pressed, at {width}px");
             // Open again for the next width.
             view.update(cx, |view, cx| view.toggle(&format!("edits-{ix}"), ix, cx));
+        })
+        .unwrap();
+    }
+    // The next turn is a long answer: the card of the changes is scrolled out of sight, and the one thing that it does not have, the
+    // commit, is over the field at the left, in the width of the field. The numbers are still not there.
+    let next = [
+        Event::User { text: "and now tell me about it".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "A line of the answer, which goes on a little.\n\n".repeat(40), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 2 },
+    ];
+    cx.update_window(handle, |_, _, cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&next, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+    })
+    .unwrap();
+    for width in [360.0f32, 860.0] {
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(width), px(760.0)));
+            window.bounds_changed(cx);
+            for _ in 0..3 {
+                window.render_frame(cx);
+            }
+            crate::probe::forget();
+            window.render_frame(cx);
+            let boxes = boxes_drawn();
+            let field = boxes["chat-field"];
+            assert!(!boxes.contains_key("chat-above-changes"), "the numbers of the changes are in the card and not over the field, at {width}px");
+            let commit = *boxes.get("chat-above-commit").unwrap_or_else(|| panic!("the commit is over the field when the card is out of sight, at {width}px: {:?}", names_with(&boxes, "chat-")));
+            assert!(commit.1 + commit.3 <= field.1 + 1.0, "the commit is over the field at {width}px: {commit:?} {field:?}");
+            assert!(commit.0 >= field.0 - 1.0 && commit.0 + commit.2 <= field.0 + field.2 + 1.0, "it is inside the width of the field at {width}px");
+            assert!(commit.0 <= field.0 + 8.0, "it begins at the left of the field at {width}px: {commit:?} {field:?}");
         })
         .unwrap();
     }
@@ -4754,6 +4781,8 @@ fn at_work_with_everything_over_the_card() -> Vec<Event> {
                 Step { what: "Run the tests".into(), status: StepStatus::Pending },
             ],
         },
+        // The agent has gone on with a long answer since: the card of the plan is scrolled out of sight, which is when the plan is over the field.
+        Event::Said { text: "A line of the answer, which goes on a little.\n\n".repeat(40), fresh: true },
         Event::Subagents { items: vec![agent("a-1", "Read the parser", AgentStatus::Running), agent("a-2", "Write the tests", AgentStatus::Completed)] },
         Event::Working { doing: Some("Editing".into()), secs: 2 },
         Event::User { text: "a message that waits".into(), queued: true, files: Vec::new() },
@@ -4809,6 +4838,53 @@ fn the_roster_the_plan_and_the_queue_are_as_wide_as_the_card_flush_with_it_and_e
             .unwrap();
         }
     }
+}
+
+#[gpui_kit::test]
+fn the_plan_is_over_the_field_only_while_its_card_is_out_of_sight_and_is_gone_when_the_plan_is_done(cx: &mut TestAppContext) {
+    let plan = |statuses: [StepStatus; 3]| Event::Plan {
+        steps: ["Look at the code", "Change it", "Run the tests"].into_iter().zip(statuses).map(|(what, status)| Step { what: what.into(), status }).collect(),
+    };
+    let said = vec![
+        Event::Hello { who: "omp".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-omp".into()) },
+        Event::User { text: "do it".into(), queued: false, files: Vec::new() },
+        plan([StepStatus::Done, StepStatus::Doing, StepStatus::Pending]),
+        Event::Working { doing: Some("Editing".into()), secs: 2 },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    let at = cx.update(|cx| view.read(cx).terminal.read(cx).chat().unwrap().items.iter().position(|item| matches!(item, Item::Plan(_))).unwrap());
+    // The card of the plan is on screen: it is the one place that says the plan, and nothing over the field says it again.
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_at(window, cx, 860.0);
+        assert!(boxes.contains_key(&format!("chat-plan-{at}")), "the card of the plan is in the conversation: {:?}", names_with(&boxes, "chat-"));
+        assert!(!boxes.contains_key("plan-strip") && !boxes.contains_key("plan-toggle"), "the plan is not over the field while its card is on screen: {:?}", names_with(&boxes, "plan-"));
+    })
+    .unwrap();
+    // The agent goes on with a long answer: the card is scrolled out of sight, and the plan is over the field, as wide as the card of the field.
+    let long = [Event::Said { text: "A line of the answer, which goes on a little.\n\n".repeat(40), fresh: true }];
+    cx.update_window(handle, |_, _, cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&long, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_at(window, cx, 860.0);
+        as_wide_as_the_card(&boxes, "plan-strip", "with the card of the plan out of sight");
+        assert!(boxes["plan-strip"].1 + boxes["plan-strip"].3 <= boxes["chat-field"].1 + 1.0, "the plan is over the field");
+        // Back at the card, the strip is gone.
+        view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(at, cx)));
+        let boxes = drawn_at(window, cx, 860.0);
+        assert!(!boxes.contains_key("plan-strip"), "scrolled to its card, the plan is not over the field: {:?}", names_with(&boxes, "plan-"));
+        // Away again, and the plan is done while the agent still writes: the card says that, and nothing over the field does.
+        view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_end(cx)));
+        let boxes = drawn_at(window, cx, 860.0);
+        assert!(boxes.contains_key("plan-strip"), "away from its card, the plan is over the field again");
+        terminal.update(cx, |terminal, cx| terminal.hears(&[plan([StepStatus::Done, StepStatus::Done, StepStatus::Done])], cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        let boxes = drawn_at(window, cx, 860.0);
+        assert!(!boxes.contains_key("plan-strip") && !boxes.contains_key("plan-toggle"), "a plan that is done is gone from over the field, with no `Plan done`: {:?}", names_with(&boxes, "plan-"));
+    })
+    .unwrap();
 }
 
 /// Types an `@` in the field, which opens the list of what can be named, draws the window at this width, lets `then` look at the boxes,

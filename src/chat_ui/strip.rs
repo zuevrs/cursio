@@ -6,6 +6,9 @@
 //! second time here. The branch is in the pane header already and never in the strip. The Checkpoints chip comes when the person asked
 //! for checkpoints, or when the thread has a turn that changed files (so that there is something to put back): a thread that began and
 //! changed nothing has no line under its field, whatever the folder is.
+//!
+//! The lines OVER the field (the plan that is pinned there while the agent is at it, the offer to commit what it changed) are decided here
+//! too, by `strip_wants`: each stands in for a card of the conversation, and is there only while that card cannot be seen.
 
 /// How the link to the session stands, read from the terminal (`lost`, `reconnecting`) and the chat log (`over`, `working`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +91,24 @@ pub(super) fn strip_items(facts: &StripFacts) -> Vec<StripItem> {
         items.push(StripItem::Checkpoints);
     }
     items
+}
+
+/// What the line over the field says on top of what the conversation already shows. The plan and the changes of a turn are cards in
+/// the conversation; the line over the field stands in for the card only while the card cannot be seen, so that each is on screen once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Wants {
+    /// `Plan 2/6 · the step`, over the field.
+    pub(super) plan: bool,
+    /// `Create branch and commit`, over the field: the one thing to do with the changes that the card does not have.
+    pub(super) commit: bool,
+}
+
+/// The pure rule for the line over the field. `card_in_view` is whether the card that it would stand in for is on screen: the card of the
+/// plan while the agent is at it, the card of the changes when it has ended (the two are never wanted together, the plan is pinned only
+/// while the turn runs and the commit is offered only after it). `plan` is whether a plan is at work and `changes` whether there are
+/// changes that nothing was asked to commit. A card that is on screen says the numbers and the steps itself.
+pub(super) fn strip_wants(card_in_view: bool, plan: bool, changes: bool) -> Wants {
+    Wants { plan: plan && !card_in_view, commit: changes && !card_in_view }
 }
 
 #[cfg(test)]
@@ -289,5 +310,30 @@ mod tests {
         assert_eq!(LinkState::from_flags(false, false, true, true), LinkState::Ended);
         assert_eq!(LinkState::from_flags(false, false, false, true), LinkState::Working);
         assert_eq!(LinkState::from_flags(false, false, false, false), LinkState::Up);
+    }
+
+    #[test]
+    fn the_line_over_the_field_stands_in_for_a_card_only_while_the_card_is_out_of_sight() {
+        // (card in view, a plan at work, changes to commit) -> (the plan over the field, the commit over the field)
+        let table = [
+            (false, false, false, false, false),
+            // The card of the plan is on screen: it says the steps, so the line over the field does not.
+            (true, true, false, false, false),
+            // It is scrolled out of sight: the line says how far the plan has come.
+            (false, true, false, true, false),
+            // The card of the changes is on screen: it has the files, the numbers and Review, Undo All and Keep All.
+            (true, false, true, false, false),
+            // It is out of sight: the one thing the card has not, the commit, is over the field.
+            (false, false, true, false, true),
+            // With nothing to say, a card out of sight makes nothing appear, and one in sight keeps it so.
+            (true, false, false, false, false),
+        ];
+        for (card_in_view, plan, changes, wants_plan, wants_commit) in table {
+            assert_eq!(
+                strip_wants(card_in_view, plan, changes),
+                Wants { plan: wants_plan, commit: wants_commit },
+                "card in view {card_in_view}, plan at work {plan}, changes to commit {changes}"
+            );
+        }
     }
 }
