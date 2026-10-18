@@ -100,9 +100,13 @@ pub fn round_picture(button: f32) -> f32 {
 
 /// How tall a control in a form is: a choice of a few, a stepper, a button, a field.
 pub const CONTROL: f32 = 28.0;
-/// How tall a row of the palette is. It is the lower of what a 24 point tile and a line of words fit in with a point of air above and
-/// below: the rows are a list to run the eye down, not buttons.
-pub const ROW: f32 = 30.0;
+/// How tall a row of a list is when it has one line: Sessions, Files, Changes, the tabs, the palette and the choices of a question, the
+/// same in all of them so that the eye runs down any list at one pace (`scale::ROWS` says what each is when the density is compact, 4
+/// less). The menus have the pitch of their own, which is this (`MENU_PITCH`). A row with 24 points of tile or button has 4 round it.
+pub const ROW: f32 = 32.0;
+/// How tall a row is that has two lines (a tab that says what its agent does, a recent session of the welcome page): the only other
+/// height a row of a list has.
+pub const ROW_TWO: f32 = 36.0;
 /// How far one row of a menu or a popover is from the next: the same in every one of them, so that the eye runs down any menu at one pace.
 pub const MENU_PITCH: f32 = 32.0;
 /// What the menu of the component library (`PopupMenu`) leaves between two of its rows. The library has no setting for it, so its rows

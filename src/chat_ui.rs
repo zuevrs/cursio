@@ -202,8 +202,8 @@ const NOT_SENT_TOO_LONG: &str = "not sent: too long";
 /// The most commands or files that are offered while a message is written, and how many of them are in sight.
 const OFFERS_MOST: usize = 40;
 const OFFERS_SHOWN: usize = 7;
-/// How tall a row of the offers is.
-const OFFER_ROW: f32 = 30.0;
+/// How tall a row of the offers is: as tall as every row of a list.
+const OFFER_ROW: f32 = crate::controls::ROW;
 
 /// What is offered while a message is written: the word that is completed, and what goes in its place.
 struct Offering {
