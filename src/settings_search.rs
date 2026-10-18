@@ -374,7 +374,7 @@ mod tests {
                 "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
             ),
             row("Appearance", "Translucent window", "", "glass blur transparent translucent frosted vibrancy desktop see through contrast text"),
-            row("Notifications", "A command that ends", "Tells you if it ran this long", "finished long running"),
+            row("Notifications", "When a command ends", "Tells you if it ran this long", "finished long running command"),
             row(
                 "Shortcuts",
                 "Next agent that waits",

@@ -414,6 +414,7 @@ impl Workspace {
             self.config.terminal.transient_prompts,
             self.config.terminal.notify_commands,
         );
+        let told_after = crate::terminal::told_after_of(self.config.notifications.finished_after);
         let suggest = self.config.terminal.suggest;
         // The list of what Tab offers is the shell's, asked on this Mac: a pane
         // on another computer has its own Tab, unless that computer tells of its own.
@@ -437,6 +438,7 @@ impl Workspace {
             terminal.command_blocks = command_blocks;
             terminal.transient_prompts = transient_prompts;
             terminal.notify_commands = notify_commands;
+            terminal.told_after = told_after;
         });
         let subscriptions = vec![
             cx.subscribe_in(&terminal, window, move |this, _, event: &TerminalEvent, window, cx| {

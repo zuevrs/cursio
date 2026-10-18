@@ -232,17 +232,20 @@ impl Workspace {
         if new.terminal.command_blocks != old.terminal.command_blocks
             || new.terminal.transient_prompts != old.terminal.transient_prompts
             || new.terminal.notify_commands != old.terminal.notify_commands
+            || new.notifications.finished_after != old.notifications.finished_after
         {
             let (command_blocks, transient_prompts, notify_commands) = (
                 new.terminal.command_blocks,
                 new.terminal.transient_prompts,
                 new.terminal.notify_commands,
             );
+            let told_after = crate::terminal::told_after_of(new.notifications.finished_after);
             for pane in self.panes.values() {
                 pane.terminal.update(cx, |terminal, cx| {
                     terminal.command_blocks = command_blocks;
                     terminal.transient_prompts = transient_prompts;
                     terminal.notify_commands = notify_commands;
+                    terminal.told_after = told_after;
                     cx.notify();
                 });
             }

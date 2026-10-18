@@ -62,8 +62,20 @@ pub enum TerminalEvent {
     Surface,
 }
 
-/// How long a command has to run to be news when it is over.
+/// How long a command has to run to be news when it is over, until the window says otherwise (it gives the number of the
+/// Notifications page: `told_after`).
 const COMMAND_TOLD_AFTER: Duration = Duration::from_secs(10);
+
+/// The time a command has to run to be told of, from the seconds of the config (`notifications.finished_after`): none when it is Off.
+pub fn told_after_of(seconds: u64) -> Option<Duration> {
+    (seconds > 0).then(|| Duration::from_secs(seconds))
+}
+
+/// Whether a command that took `took` is news when it is over: the person asked to be told of the long ones, and this one ran
+/// as long as `told_after` says (which is nothing at all while the number is Off).
+fn is_news(took: Duration, told_after: Option<Duration>, asked: bool) -> bool {
+    asked && told_after.is_some_and(|after| took >= after)
+}
 
 impl EventEmitter<TerminalEvent> for Terminal {}
 
@@ -193,6 +205,9 @@ pub struct Terminal {
     pub transient_prompts: bool,
     /// Whether a command that ran long and is over is news (`notify_commands` of the config).
     pub notify_commands: bool,
+    /// How long it has to have run: the number of the Notifications page (`finished_after`), which is the one number for a command that
+    /// ends; none while that is Off.
+    pub told_after: Option<Duration>,
     /// The shell has said a command was over: what it said is then the word on how long a command took, and the foreground
     /// program's change that says the same is not told again.
     commands_heard: bool,
@@ -425,6 +440,7 @@ impl Terminal {
             command_blocks: true,
             transient_prompts: crate::config::Config::load().0.terminal.transient_prompts,
             notify_commands: false,
+            told_after: Some(COMMAND_TOLD_AFTER),
             commands_heard: false,
             tsp: false,
             tsp_cards: true,
@@ -1182,7 +1198,7 @@ impl Terminal {
         }
     }
 
-    /// The shell said a command is over. A command that ran longer than `COMMAND_TOLD_AFTER` is news when the person
+    /// The shell said a command is over. A command that ran longer than `told_after` is news when the person
     /// asked for that, once: the shell says each command's end once, and `osc` lets only the first of two through.
     fn command_done(&mut self, done: Finished, cx: &mut Context<Self>) {
         if !self.tsp {
@@ -1215,7 +1231,7 @@ impl Terminal {
         };
         self.commands_heard = true;
         let took = Duration::from_millis(done.ended.saturating_sub(began));
-        if !self.notify_commands || took < COMMAND_TOLD_AFTER {
+        if !is_news(took, self.told_after, self.notify_commands) {
             return;
         }
         let failed = matches!(done.exit, Some(code) if code != 0);
@@ -1814,6 +1830,22 @@ impl Drop for Terminal {
 mod tests {
     use super::*;
     use crate::term_images::{APC_MAX_PAYLOAD, ApcEvent, ApcParser};
+
+    #[test]
+    fn a_command_is_news_when_it_ran_as_long_as_the_number_of_notifications_says_and_never_while_that_is_off() {
+        let secs = Duration::from_secs;
+        // The seconds of the config: none when Off.
+        assert_eq!((told_after_of(0), told_after_of(10), told_after_of(60)), (None, Some(secs(10)), Some(secs(60))));
+        // The number is the one: ten and sixty are not the same command, where a fixed ten would have told both.
+        assert!(is_news(secs(30), told_after_of(10), true));
+        assert!(!is_news(secs(30), told_after_of(60), true), "raising the number holds back what ran 30 s");
+        assert!(is_news(secs(60), told_after_of(60), true), "as long as it says is long enough");
+        assert!(!is_news(secs(9), told_after_of(10), true));
+        // Off is off, and the switch of the Terminal page is still the person's asking.
+        assert!(!is_news(secs(3600), told_after_of(0), true));
+        assert!(!is_news(secs(30), told_after_of(10), false));
+    }
+
     use alacritty_terminal::event::EventListener;
     use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 
