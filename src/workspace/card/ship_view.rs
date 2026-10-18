@@ -46,6 +46,19 @@ fn empty_changes(in_repository: bool, theme: Theme) -> StateBlock {
     state_block(Phase::Empty, Room::Panel, nothing_changed(in_repository), &theme).icon(assets::GIT_BRANCH).named("state-changes-empty")
 }
 
+/// What the Changes view says when git is not there to ask: the sentence names the computer that lacks it (this Mac, or the name that
+/// was given to the other one), and the line under it says what to do.
+fn no_git_words(machine: Option<&str>) -> (String, &'static str) {
+    (format!("Git is not installed on {}", machine.unwrap_or("this Mac")), "Install Git, then try again")
+}
+
+/// What the button of a Changes view that could not ask git does to what is kept: it forgets that git failed, and that it was left
+/// alone for a few seconds after it, so that the next look asks at once.
+fn forget_the_failure(ship: &mut ship::Ship) {
+    ship.failed_at = None;
+    ship.stale = true;
+}
+
 /// A line of what went wrong or what is to be known, in a soft box: a tone of its own, the red's when it went wrong. No line round it.
 fn notice(theme: Theme, bad: bool) -> gpui_kit::Div {
     div()
@@ -82,6 +95,13 @@ fn check_colour(state: CheckState, theme: Theme) -> gpui_kit::Hsla {
 impl Workspace {
     // ---- the view ---------------------------------------------------------------------
 
+    /// The button of a Changes view that could not ask git: git is asked again now, and not when the few seconds are up.
+    fn ship_again(&mut self, cx: &mut Context<Self>) {
+        forget_the_failure(&mut self.files.card.ship);
+        self.card_follow(cx);
+        cx.notify();
+    }
+
     /// What the Changes view shows: the files in groups, and at the foot the box for the message and the row of the push.
     pub(in crate::workspace) fn card_changes(&self, width: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -92,25 +112,26 @@ impl Workspace {
                 .into_any_element();
         };
         let ship = &self.files.card.ship;
+        let again = |cx: &mut Context<Self>| Way::retry("changes-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.ship_again(cx)));
         match &ship.trouble {
             Some(gitops::Error::NotARepo) => return empty_changes(false, theme).into_any_element(),
             Some(gitops::Error::NoGit) => {
-                return state_block(Phase::Failed, Room::Panel, "git is not installed on this computer", &theme)
-                    .named("state-changes-nogit")
-                    .into_any_element();
+                let (title, line) = no_git_words(self.machine.as_deref());
+                return StateBlock::failed(Room::Panel, title, Why::plain(line), again(cx), &theme).named("state-changes-nogit").into_any_element();
             }
             _ => {}
         }
         let list = match &ship.read {
             Some(_) => self.ship_list(width, cx),
             None if tree.changes().is_empty() && ship.trouble.is_none() => empty_changes(self.in_repository(tree), theme).into_any_element(),
-            // What git said is in the tooltip of the line: the line itself says only that it could not.
+            // What git said is the line under the sentence, in the font of the terminal.
             None => match &ship.trouble {
-                Some(error) => div()
-                    .id("state-changes-failed")
-                    .tooltip(widgets::tip_of(controls::reason_line(&error.to_string()), None, theme))
-                    .child(state_block(Phase::Failed, Room::Panel, "Git could not say what has changed", &theme))
-                    .into_any_element(),
+                Some(error) => {
+                    let why = Why::said(&error.to_string(), SharedString::from(self.config.font.family.clone()));
+                    StateBlock::failed(Room::Panel, "Git could not say what has changed", why, again(cx), &theme)
+                        .named("state-changes-failed")
+                        .into_any_element()
+                }
                 None => state_block(Phase::Loading, Room::Panel, "Reading what has changed\u{2026}", &theme).into_any_element(),
             },
         };
@@ -1527,8 +1548,25 @@ mod tests {
         }
     }
 
-    use super::{PullRequest, ShipDo, ship_lines};
-    use crate::workspace::ship::PushRow;
+    use super::{PullRequest, ShipDo, forget_the_failure, no_git_words, ship_lines};
+    use crate::workspace::ship::{PushRow, Ship};
+
+    #[test]
+    fn git_that_is_missing_is_said_with_a_capital_names_the_computer_and_says_what_to_install() {
+        assert_eq!(no_git_words(None), ("Git is not installed on this Mac".to_string(), "Install Git, then try again"));
+        // On another computer it is that computer that lacks it, by the name it was given.
+        assert_eq!(no_git_words(Some("devbox")).0, "Git is not installed on devbox");
+    }
+
+    #[test]
+    fn try_again_in_the_changes_view_forgets_that_git_failed_so_that_the_next_look_asks_at_once() {
+        let mut ship = Ship::default();
+        ship.failed_at = Some((std::path::PathBuf::from("/work/app"), std::time::Instant::now()));
+        ship.stale = false;
+        forget_the_failure(&mut ship);
+        assert!(ship.failed_at.is_none(), "the six seconds that git is left alone after a failure are over");
+        assert!(ship.stale, "what git said last is not believed: it is asked again");
+    }
 
     fn standing(upstream: Option<&str>, ahead: usize, behind: usize) -> PushRow {
         PushRow {

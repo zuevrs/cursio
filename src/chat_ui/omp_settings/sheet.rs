@@ -868,11 +868,15 @@ impl Sheet {
                     .items_center()
                     .justify_center()
                     .child(
-                        controls::state_block(controls::Phase::Failed, controls::Room::Page, title.clone(), &theme)
-                            .reason(why, mono)
-                            .retry("omp-retry", cx.listener(|this, _: &ClickEvent, _, cx| this.read(cx)))
-                            .also("omp-open-terminal", "Open omp's own screen", cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::OpenTerminal)))
-                            .named("omp-failed"),
+                        controls::StateBlock::failed(
+                            controls::Room::Page,
+                            title.clone(),
+                            controls::Why::said(why, mono),
+                            controls::Way::retry("omp-retry", cx.listener(|this, _: &ClickEvent, _, cx| this.read(cx))),
+                            &theme,
+                        )
+                        .also("omp-open-terminal", "Open omp's own screen", cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::OpenTerminal)))
+                        .named("omp-failed"),
                     )
                     .into_any_element();
             }

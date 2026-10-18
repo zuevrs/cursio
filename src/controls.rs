@@ -1127,12 +1127,13 @@ mod tests {
 
 // ---- the state block ---------------------------------------------------------------------------------------------------
 
-/// How a place that has nothing to list came to have nothing: there is nothing in it, it is being read, or reading it failed.
+/// How a place that has nothing to list came to have nothing: there is nothing in it, or it is being read. A place whose reading
+/// failed is not a phase: it is `StateBlock::failed`, the one way to make one, which asks for why it failed and a button to do
+/// something about it, so that a failure with a title and nothing else cannot be written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     Empty,
     Loading,
-    Failed,
 }
 
 /// How much room the place has: a panel beside the panes (the block is one row of its list, at the left) or a page of its
@@ -1143,34 +1144,114 @@ pub enum Room {
     Page,
 }
 
-/// What the button of a failure says.
+/// What the button of a failure says when all there is to do is ask again.
 pub const RETRY: &str = "Try again";
 
 /// The longest reason that is shown, in letters: it is a line, and what is left is in the log of whatever failed.
 const REASON_LETTERS: usize = 140;
 
+/// What a failure says under its sentence when the program that failed said nothing at all: a block is never without a reason line.
+const SAID_NOTHING: &str = "It did not say why";
+
 type OnAction = Box<dyn Fn(&gpui_kit::ClickEvent, &mut Window, &mut App)>;
 
-/// What a place says when it has nothing to show: a small picture, one sentence, what to do about it in a line under it, and
-/// for a failure the reason in a quiet line of its own and a button to try again. Every place that is empty, being read or
-/// failed is this, so they look the same wherever they are.
+/// A button of a place that has nothing to show: the words on it, the name scripted runs know it by, and what it does. Its
+/// words say what it does ("Open Computers", "New thread"), and for a failure that has nothing to do but ask again they are
+/// `RETRY`.
+pub struct Way {
+    name: SharedString,
+    label: &'static str,
+    on_click: OnAction,
+}
+
+impl Way {
+    pub fn new(
+        name: impl Into<SharedString>,
+        label: &'static str,
+        on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        Way { name: name.into(), label, on_click: Box::new(on_click) }
+    }
+
+    /// The button of a failure that is mended by asking again.
+    pub fn retry(name: impl Into<SharedString>, on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        Way::new(name, RETRY, on_click)
+    }
+
+    /// The words on the button.
+    #[cfg(test)]
+    fn label(&self) -> &'static str {
+        self.label
+    }
+}
+
+/// The line that says why a place failed, under its sentence: it is never left out and never hidden in a tooltip. It is either
+/// what the window knows and says in its own plain words, or the first line of what a program said, in the font of the
+/// terminal, because that is not for us to reword.
+pub struct Why {
+    line: SharedString,
+    /// The font that a program's words are set in; none for the window's own.
+    mono: Option<SharedString>,
+}
+
+impl Why {
+    /// The window's own words: what is wrong, or what to do about it. They may be as long as the room they are in.
+    pub fn plain(line: impl Into<SharedString>) -> Self {
+        Why { line: line.into(), mono: None }
+    }
+
+    /// What a program said, cut to its first line and to the length of a line (`reason_line`). A program that said nothing
+    /// still leaves a line.
+    pub fn said(text: &str, mono: impl Into<SharedString>) -> Self {
+        let line = reason_line(text);
+        if line.is_empty() {
+            return Why::plain(SAID_NOTHING);
+        }
+        Why { line: line.into(), mono: Some(mono.into()) }
+    }
+
+    /// The words of the line.
+    #[cfg(test)]
+    fn line(&self) -> &str {
+        &self.line
+    }
+}
+
+/// What is in a place that has nothing to list. Which of the three it is decides what it can carry: only a place that is empty
+/// has a picture of its own, and a failed one has no way to be made without a reason and a button.
+enum Body {
+    Empty { icon: Option<&'static str>, hint: Option<SharedString>, action: Option<Way> },
+    Loading,
+    Failed {
+        why: Why,
+        /// What else is worth knowing, under the reason, in a quiet line of its own.
+        hint: Option<SharedString>,
+        way: Way,
+        /// A second way out, under the first.
+        also: Option<Way>,
+    },
+}
+
+/// What a place says when it has nothing to show: a small picture, one sentence, and under it what to do about it. A place that
+/// is empty says what it is for in that line, and has one button when there is something the person can do from there; a place
+/// that failed says why in a line of its own and has the button that mends it. Every place that is empty, being read or failed
+/// is this, so they look the same wherever they are.
 #[derive(IntoElement)]
 pub struct StateBlock {
-    phase: Phase,
     room: Room,
     theme: Theme,
     title: SharedString,
-    icon: Option<&'static str>,
-    hint: Option<SharedString>,
-    reason: Option<(SharedString, SharedString)>,
-    action: Option<(SharedString, &'static str, OnAction)>,
     name: Option<SharedString>,
-    /// A second way out, under the first.
-    also: Option<(SharedString, &'static str, OnAction)>,
+    body: Body,
 }
 
+/// A place that is empty or being read. A place that failed is `StateBlock::failed`.
 pub fn state_block(phase: Phase, room: Room, title: impl Into<SharedString>, theme: &Theme) -> StateBlock {
-    StateBlock { phase, room, theme: *theme, title: title.into(), icon: None, hint: None, reason: None, action: None, name: None, also: None }
+    let body = match phase {
+        Phase::Empty => Body::Empty { icon: None, hint: None, action: None },
+        Phase::Loading => Body::Loading,
+    };
+    StateBlock { room, theme: *theme, title: title.into(), name: None, body }
 }
 
 /// The reason of a failure as one line: its first line with words, cut where a line should end.
@@ -1184,44 +1265,47 @@ pub fn reason_line(text: &str) -> String {
 }
 
 impl StateBlock {
+    /// A place whose reading failed: what happened as its sentence, why in the line under it, and the button that does something
+    /// about it. This is the only way to make one, so a failure always says why and what to do.
+    pub fn failed(room: Room, title: impl Into<SharedString>, why: Why, way: Way, theme: &Theme) -> Self {
+        let body = Body::Failed { why, hint: None, way, also: None };
+        StateBlock { room, theme: *theme, title: title.into(), name: None, body }
+    }
+
     /// The small picture of a place with nothing in it. A place that failed has the alert, and one that is being read a
     /// spinner, whatever this says.
     pub fn icon(mut self, icon: &'static str) -> Self {
-        self.icon = Some(icon);
+        if let Body::Empty { icon: slot, .. } = &mut self.body {
+            *slot = Some(icon);
+        }
         self
     }
 
-    /// What to do about it, in a line under the sentence.
-    pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
-        self.hint = Some(hint.into());
+    /// What the place is for, or what to do about it, in a line under the sentence (of a failure, under its reason). A place
+    /// that is being read has none.
+    pub fn hint(mut self, line: impl Into<SharedString>) -> Self {
+        match &mut self.body {
+            Body::Empty { hint, .. } | Body::Failed { hint, .. } => *hint = Some(line.into()),
+            Body::Loading => {}
+        }
         self
     }
 
-    /// Why it failed, in a quiet line of its own, in the font of the terminal (it is what a program said).
-    pub fn reason(mut self, why: &str, mono: impl Into<SharedString>) -> Self {
-        let line = reason_line(why);
-        self.reason = (!line.is_empty()).then(|| (SharedString::from(line), mono.into()));
-        self
-    }
-
-    /// A button to do something about it, known to the scripted runs as `name`.
+    /// The one thing the person can do from a place that is empty: a button, known to the scripted runs as `name`. A place says
+    /// one line and has at most one action; where nothing exists to do it stays a line.
     pub fn action(
         mut self,
         name: impl Into<SharedString>,
         label: &'static str,
         on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.action = Some((name.into(), label, Box::new(on_click)));
+        if let Body::Empty { action, .. } = &mut self.body {
+            *action = Some(Way::new(name, label, on_click));
+        }
         self
     }
 
-    /// The button of a failure.
-    pub fn retry(self, name: impl Into<SharedString>, on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static) -> Self {
-        self.action(name, RETRY, on_click)
-    }
-
-    /// A second button under the first, for a failure that has two ways out. The panels do not use it: a place says one line and
-    /// has at most one action (it stays so that what is written beside this branch still builds).
+    /// A second button of a failure, under the first, for one that has two ways out.
     #[allow(dead_code)]
     pub fn also(
         mut self,
@@ -1229,7 +1313,9 @@ impl StateBlock {
         label: &'static str,
         on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.also = Some((name.into(), label, Box::new(on_click)));
+        if let Body::Failed { also, .. } = &mut self.body {
+            *also = Some(Way::new(name, label, on_click));
+        }
         self
     }
 
@@ -1245,25 +1331,9 @@ impl RenderOnce for StateBlock {
         let theme = self.theme;
         let page = self.room == Room::Page;
         let size = if page { ICON_LARGE } else { ICON };
-        let picture: Option<AnyElement> = match self.phase {
-            Phase::Loading if widgets::moves() => Some(widgets::spinner(size, theme.text_faint, "state-block-wait")),
-            Phase::Loading => Some(
-                div()
-                    .flex_none()
-                    .h(px(size))
-                    .flex()
-                    .items_center()
-                    .text_size(px(12.0))
-                    .text_color(theme.text_faint)
-                    .child("...")
-                    .into_any_element(),
-            ),
-            Phase::Failed => Some(glyph(crate::assets::ALERT, size, theme.danger).into_any_element()),
-            Phase::Empty => self.icon.map(|icon| glyph(icon, size, theme.text_faint).into_any_element()),
-        };
         let (title_size, hint_size) = if page { (13.0, 12.0) } else { (12.0, 11.5) };
-        let button = |slot: Option<(SharedString, &'static str, OnAction)>| {
-            slot.map(|(name, label, on_click)| {
+        let button = |slot: Option<Way>| {
+            slot.map(|Way { name, label, on_click }| {
                 let known = name.to_string();
                 crate::probe::named(
                     widgets::button(ElementId::from(name), label, widgets::Kind::Secondary, theme)
@@ -1272,11 +1342,52 @@ impl RenderOnce for StateBlock {
                 )
             })
         };
+        let line = |text: SharedString| div().text_size(px(hint_size)).line_height(px(16.0)).text_color(theme.text_faint).child(text);
+        let (picture, why, hint, first, second): (Option<AnyElement>, Option<Div>, Option<SharedString>, Option<Way>, Option<Way>) =
+            match self.body {
+                Body::Loading if widgets::moves() => {
+                    (Some(widgets::spinner(size, theme.text_faint, "state-block-wait")), None, None, None, None)
+                }
+                Body::Loading => {
+                    let dots = div()
+                        .flex_none()
+                        .h(px(size))
+                        .flex()
+                        .items_center()
+                        .text_size(px(12.0))
+                        .text_color(theme.text_faint)
+                        .child("...")
+                        .into_any_element();
+                    (Some(dots), None, None, None, None)
+                }
+                Body::Empty { icon, hint, action } => {
+                    (icon.map(|icon| glyph(icon, size, theme.text_faint).into_any_element()), None, hint, action, None)
+                }
+                Body::Failed { why, hint, way, also } => {
+                    let Why { line: text, mono } = why;
+                    let why = match mono {
+                        // What a program said stays on one line, as the program said it.
+                        Some(mono) => div()
+                            .max_w_full()
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .font_family(mono)
+                            .text_size(px(11.0))
+                            .line_height(px(15.0))
+                            .text_color(theme.text_faint)
+                            .child(text),
+                        // The window's own words may take the room they need.
+                        None => line(text),
+                    };
+                    (Some(glyph(crate::assets::ALERT, size, theme.danger).into_any_element()), Some(why), hint, Some(way), also)
+                }
+            };
         // A button is as wide as its words, whatever the room: a column that does not say where its children stand makes each
         // as wide as the column, and in a panel that is the whole width of the window (a page centres them, a panel starts them
         // at the left like the words over them). Two stand one over the other.
         let column = || div().pt(px(XS)).flex().flex_col().when(page, |column| column.items_center()).when(!page, |column| column.items_start());
-        let buttons = match (button(self.action), button(self.also)) {
+        let buttons = match (button(first), button(second)) {
             (Some(first), Some(second)) => Some(column().gap(px(SM)).child(first).child(second)),
             (Some(only), None) | (None, Some(only)) => Some(column().child(only)),
             (None, None) => None,
@@ -1289,21 +1400,8 @@ impl RenderOnce for StateBlock {
             .when(page, |words| words.items_center().max_w(px(340.0)))
             .when(!page, |words| words.flex_1())
             .child(div().text_size(px(title_size)).line_height(px(16.0)).text_color(theme.text_dim).child(self.title))
-            .children(self.hint.map(|hint| {
-                div().text_size(px(hint_size)).line_height(px(16.0)).text_color(theme.text_faint).child(hint)
-            }))
-            .children(self.reason.map(|(why, mono)| {
-                div()
-                    .max_w_full()
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .font_family(mono)
-                    .text_size(px(11.0))
-                    .line_height(px(15.0))
-                    .text_color(theme.text_faint)
-                    .child(why)
-            }))
+            .children(why)
+            .children(hint.map(line))
             .children(buttons);
         let block = if page {
             div()
@@ -1396,6 +1494,52 @@ mod state_block_tests {
         assert_eq!(RETRY, "Try again");
     }
 
+    fn a_failure(why: Why) -> StateBlock {
+        let theme = Theme::new(crate::theme::Appearance::Dark);
+        StateBlock::failed(Room::Panel, "Could not read the files", why, Way::retry("state-test-retry", |_, _, _| {}), &theme)
+    }
+
+    #[test]
+    fn a_failure_carries_the_line_that_says_why_and_the_button_that_does_something_about_it() {
+        let block = a_failure(Why::said("\n  ssh: connect to host devbox port 22: Connection refused\nsecond line", "Menlo"));
+        let Body::Failed { why, way, .. } = &block.body else { panic!("a failure is a Failed body") };
+        // The first line with words of what the program said, in the font of the terminal, and a button that is named and worded.
+        assert_eq!(why.line(), "ssh: connect to host devbox port 22: Connection refused");
+        assert_eq!(why.mono.as_deref(), Some("Menlo"));
+        assert_eq!(way.label(), RETRY);
+        assert_eq!(&*way.name, "state-test-retry");
+        // The window's own words are plain, and not in the font of a program.
+        let block = a_failure(Why::plain("Install Git, then try again"));
+        let Body::Failed { why, .. } = &block.body else { panic!("a failure is a Failed body") };
+        assert_eq!((why.line(), why.mono.is_none()), ("Install Git, then try again", true));
+    }
+
+    #[test]
+    fn a_program_that_said_nothing_still_leaves_the_failure_a_line() {
+        for silence in ["", "   ", "\n \n"] {
+            let why = Why::said(silence, "Menlo");
+            assert_eq!(why.line(), SAID_NOTHING, "{silence:?}");
+            assert!(why.mono.is_none(), "{silence:?}: what the window says itself is not set as a program's words");
+        }
+    }
+
+    #[test]
+    fn a_builder_that_does_not_belong_to_a_kind_of_place_leaves_it_as_it_was() {
+        let theme = Theme::new(crate::theme::Appearance::Dark);
+        let no = |_: &gpui_kit::ClickEvent, _: &mut Window, _: &mut App| {};
+        // A place that is being read has no picture of its own, no line and no button.
+        let reading = state_block(Phase::Loading, Room::Panel, "Looking", &theme).icon("x").hint("y").action("a", "B", no);
+        assert!(matches!(reading.body, Body::Loading));
+        // A place that failed keeps its own button and picture: the one button of an empty place does not replace them.
+        let failed = a_failure(Why::plain("why")).icon("x").action("a", "B", no).hint("what else");
+        let Body::Failed { way, hint, also, .. } = &failed.body else { panic!("a failure stays a failure") };
+        assert_eq!((way.label(), hint.as_deref(), also.is_none()), (RETRY, Some("what else"), true));
+        // A place that is empty has its picture, its line and its one button; it cannot be given a second way out.
+        let empty = state_block(Phase::Empty, Room::Panel, "Nothing", &theme).icon("x").hint("y").action("a", "B", no).also("c", "D", no);
+        let Body::Empty { icon, hint, action } = &empty.body else { panic!("an empty place stays empty") };
+        assert_eq!((*icon, hint.as_deref(), action.as_ref().map(Way::label)), (Some("x"), Some("y"), Some("B")));
+    }
+
     #[test]
     fn the_words_of_a_state_are_plain() {
         // Every title, hint and reason that is given to a state block, in the source: no shouting, and no "oops".
@@ -1411,7 +1555,7 @@ mod state_block_tests {
             for line in source.lines().filter(|line| {
                 let line = line.trim_start();
                 !line.starts_with("//") && !line.contains("fn the_words_of_a_state_are_plain") && !line.contains("assert!")
-                    && (line.contains("state_block(") || line.contains(".hint(") || line.contains(".reason("))
+                    && (line.contains("state_block(") || line.contains(".hint(") || line.contains("Why::plain("))
             }) {
                 let lower = line.to_lowercase();
                 assert!(!lower.contains("oops") && !lower.contains("whoops") && !line.contains("!\"") && !line.contains("! "), "{line}");
@@ -1436,14 +1580,10 @@ mod state_block_tests {
         impl Render for Stage {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
                 let theme = Theme::new(crate::theme::Appearance::Dark);
-                let block = state_block(Phase::Failed, self.room, "Could not read the files", &theme)
-                    .reason("ssh: connect to host devbox port 22: Connection refused", "Menlo")
-                    .named("state-test-block");
-                let block = if self.two {
-                    block.action("state-test-first", "Update there", |_, _, _| {}).also("state-test-second", RETRY, |_, _, _| {})
-                } else {
-                    block.retry("state-test-first", |_, _, _| {})
-                };
+                let why = Why::said("ssh: connect to host devbox port 22: Connection refused", "Menlo");
+                let way = if self.two { Way::new("state-test-first", "Update there", |_, _, _| {}) } else { Way::retry("state-test-first", |_, _, _| {}) };
+                let block = StateBlock::failed(self.room, "Could not read the files", why, way, &theme).named("state-test-block");
+                let block = if self.two { block.also("state-test-second", RETRY, |_, _, _| {}) } else { block };
                 div().w(px(800.0)).h(px(300.0)).flex().flex_col().child(block)
             }
         }

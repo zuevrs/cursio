@@ -9,7 +9,7 @@
 
 use super::peek::{Peek, Review};
 use super::*;
-use crate::controls::{Phase, Room, StateBlock, state_block};
+use crate::controls::{Phase, Room, StateBlock, Way, Why, state_block};
 use crate::design::{self, Surface as _, Tone};
 use crate::{asked, diff, family, gitops, limits, pricing, sessions};
 use std::collections::BTreeMap;
@@ -701,6 +701,20 @@ pub(super) fn said(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div
 /// What a group says when there is nothing in it: a quiet picture and one line (`controls::state_block`).
 fn quiet(icon: &'static str, text: impl Into<SharedString>, theme: Theme) -> StateBlock {
     state_block(Phase::Empty, Room::Panel, text, &theme).icon(icon)
+}
+
+/// What a panel says of a tab whose computer is not in the config any more: the sentence, and the line under it that says what to do
+/// about it. `what` is what the panel cannot read without the computer ("sessions", "files").
+fn computer_gone_words(machine: &str, what: &str) -> (String, String) {
+    (format!("{machine} is not in the config any more"), format!("Add it again to read its {what}"))
+}
+
+/// The panel of a tab whose computer is not in the config any more: a failure whose button opens Settings at Computers, where it is
+/// added again. `name` is the button's name for scripted runs.
+pub(super) fn computer_gone(machine: &str, what: &str, name: &'static str, theme: Theme, cx: &mut Context<Workspace>) -> StateBlock {
+    let (title, line) = computer_gone_words(machine, what);
+    let open = Way::new(name, "Open Computers", cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::AddComputer)));
+    StateBlock::failed(Room::Panel, title, Why::plain(line), open, &theme)
 }
 
 /// What the Changes list says when there is nothing in it, in one line: that nothing has changed, or, in a folder that is in no git
@@ -1936,7 +1950,8 @@ impl Workspace {
         let mut items = Vec::new();
         if self.machine.is_some() && self.far.is_none() {
             list = list.child(heading("Earlier", theme));
-            list = list.child(state_block(Phase::Failed, Room::Panel, "This computer is not in the config any more", &theme));
+            let machine = self.machine.clone().unwrap_or_default();
+            list = list.child(computer_gone(&machine, "sessions", "sessions-open-computers", theme, cx));
         } else {
             (list, items) = self.earlier_section(list, &root, rect, window, cx);
         }
@@ -2782,6 +2797,15 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_computer_that_is_not_in_the_config_is_named_and_the_line_says_what_to_add_it_for() {
+        assert_eq!(
+            computer_gone_words("devbox", "sessions"),
+            ("devbox is not in the config any more".to_string(), "Add it again to read its sessions".to_string())
+        );
+        assert_eq!(computer_gone_words("Mac mini", "files").1, "Add it again to read its files");
+    }
 
     #[test]
     fn the_files_are_what_the_panel_at_the_right_shows_when_nothing_is_said_and_so_are_not_written() {

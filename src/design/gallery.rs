@@ -733,9 +733,13 @@ fn states(theme: &Theme) -> Div {
             .gap(px(LG))
             .child(controls::state_block(Phase::Empty, Room::Page, "No sessions yet", theme).icon(assets::CHAT).hint("Start one with a new thread."))
             .child(
-                controls::state_block(Phase::Failed, Room::Page, "Could not load the session", theme)
-                    .reason("connection reset by peer", "Menlo")
-                    .retry("gallery-retry", |_, _, _| {}),
+                controls::StateBlock::failed(
+                    Room::Page,
+                    "Could not load the session",
+                    controls::Why::said("connection reset by peer", "Menlo"),
+                    controls::Way::retry("gallery-retry", |_, _, _| {}),
+                    theme,
+                ),
             ),
     )
 }
