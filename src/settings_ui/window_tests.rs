@@ -1065,8 +1065,7 @@ fn at_the_smallest_window_the_pages_are_one_row_the_file_is_beside_the_search_an
     let (_guard, handle, _view) = settings_window(cx, Page::Plugins, &Config::default());
     cx.update_window(handle, |_, window, _| window.resize(gpui_kit::size(px(560.0), px(360.0)))).expect("the window is open");
     let boxes = drawn(cx, handle);
-    let (body, search, link, card) =
-        (boxes.at("settings-body"), boxes.at("search"), boxes.at("open-config"), boxes.at("settings-card"));
+    let (body, search, link) = (boxes.at("settings-body"), boxes.at("search"), boxes.at("open-config"));
     assert!(body.h >= 0.6 * 360.0, "the page has {} of 360 points", body.h);
     // The way to the file is in the row of the search, after the field and on its line.
     assert!(same(search.middle(), link.middle()) && search.right() <= link.x + 0.5, "{search:?} {link:?}");
@@ -1075,5 +1074,97 @@ fn at_the_smallest_window_the_pages_are_one_row_the_file_is_beside_the_search_an
     assert!(chips.iter().all(|chip| same(chip.y, chips[0].y)), "{chips:?}: not one row");
     assert!(chips[0].bottom() <= body.y, "the row is over the page");
     let open = boxes.at("page-plugins");
-    assert!(open.x >= card.x - 0.5 && open.right() <= card.right() + 0.5, "the page that is open is out of view: {open:?} in {card:?}");
+    // (In a narrow window the page is as wide as the card.)
+    assert!(open.x >= body.x - 0.5 && open.right() <= body.right() + 0.5, "the page that is open is out of view: {open:?} in {body:?}");
+}
+
+/// A key as a person presses it, through the window's own dispatch: the bindings of the library first, then the listeners.
+fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(gpui_kit::Keystroke::parse(keys).expect("a keystroke"), cx);
+    })
+    .expect("the window is open");
+    drawn(cx, handle);
+}
+
+/// Who has the keyboard, as the window says it, and whether its ring is drawn.
+fn keyboard_is(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (String, bool) {
+    let said = said(cx, view);
+    let line = said.lines().find_map(|line| line.trim().strip_prefix("keyboard: ")).expect("the window says where the keyboard is");
+    match line.strip_suffix(" (ring)") {
+        Some(name) => (name.to_string(), true),
+        None => (line.to_string(), false),
+    }
+}
+
+/// Tab until the keyboard is on `name`, as far as `most` presses: whether it got there.
+fn tab_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str, most: usize) -> bool {
+    (0..most).any(|_| {
+        press(cx, handle, "tab");
+        keyboard_is(cx, view).0 == name
+    })
+}
+
+#[gpui_kit::test]
+fn tab_goes_from_the_search_to_the_list_of_pages_to_the_file_and_on_to_the_page_and_round_and_never_out(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    drawn(cx, handle);
+    assert_eq!(keyboard_is(cx, &view), ("settings".to_string(), false), "the window itself has it to begin with");
+    let mut walked = Vec::new();
+    for _ in 0..60 {
+        press(cx, handle, "tab");
+        walked.push(keyboard_is(cx, &view));
+    }
+    // The pages are one stop between the search and the file; the controls of the page come after them.
+    assert_eq!(walked[..3].iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["search", "pages", "open-config"], "{walked:?}");
+    assert!(walked[3..].iter().any(|(name, _)| name == "density"), "the controls of the page are stops too: {walked:?}");
+    assert!(walked[3..].iter().any(|(name, _)| name == "size"), "the steppers are stops too: {walked:?}");
+    // The ring is drawn wherever a key put the keyboard, and it never leaves the settings: it comes round to the search again.
+    assert!(walked.iter().skip(1).all(|(_, ring)| *ring), "{walked:?}");
+    assert!(walked.iter().all(|(name, _)| name != "other" && name != "none"), "the keyboard left the settings: {walked:?}");
+    let again = walked[3..].iter().position(|(name, _)| name == "search").expect("round to the first stop") + 3;
+    assert!(again < 40, "round at the end of the page: {again}");
+    // Shift-Tab goes back along the same way.
+    press(cx, handle, "tab");
+    press(cx, handle, "shift-tab");
+    let (name, ring) = keyboard_is(cx, &view);
+    assert!(ring && name != "search", "{name}");
+    press(cx, handle, "shift-tab");
+    assert_eq!(keyboard_is(cx, &view).0, "search");
+}
+
+#[gpui_kit::test]
+fn the_arrows_open_the_pages_while_the_list_has_the_keyboard_and_leave_a_row_of_choices_to_itself(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    drawn(cx, handle);
+    let (picked, _listening) = listen(cx, &view);
+    assert!(tab_to(cx, handle, &view, "pages", 4));
+    let page = |cx: &mut TestAppContext| said(cx, &view).lines().find_map(|line| line.trim().strip_prefix("page: ")).unwrap().to_string();
+    assert_eq!(page(cx), "appearance");
+    press(cx, handle, "down");
+    assert_eq!(page(cx), "notifications");
+    assert_eq!(keyboard_is(cx, &view), ("pages".to_string(), true), "the keyboard stays on the list");
+    press(cx, handle, "end");
+    assert_eq!(page(cx), "plugins");
+    press(cx, handle, "down");
+    assert_eq!(page(cx), "appearance", "round at the end, as the arrows always went");
+    press(cx, handle, "up");
+    assert_eq!(page(cx), "plugins");
+    press(cx, handle, "home");
+    assert_eq!(page(cx), "appearance");
+    // On a row of choices the arrows choose inside the row, and the page stays.
+    assert!(tab_to(cx, handle, &view, "density", 40), "a row of choices is a stop");
+    press(cx, handle, "right");
+    assert_eq!(*picked.borrow(), [Pick::Density(config::Density::Compact)]);
+    assert_eq!(page(cx), "appearance", "the arrows did not turn the page");
+    press(cx, handle, "left");
+    assert_eq!(picked.borrow().len(), 1, "at its first choice a left arrow goes nowhere: it is the row's and is taken");
+    assert_eq!(page(cx), "appearance");
+    // A stepper goes up and down with them.
+    assert!(tab_to(cx, handle, &view, "size", 40), "a stepper is a stop");
+    press(cx, handle, "up");
+    press(cx, handle, "down");
+    let sizes: Vec<f32> = picked.borrow().iter().filter_map(|pick| if let Pick::FontSize(size) = pick { Some(*size) } else { None }).collect();
+    let now = Config::default().font.size;
+    assert_eq!(sizes, [now + 1.0, now - 1.0]);
 }

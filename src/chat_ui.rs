@@ -5206,7 +5206,7 @@ impl Render for ChatView {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .key_context("Chat")
+                .key_context(if self.ask.permit { "Chat Permit" } else { "Chat" })
                 // Command-F, Command-G and Shift-Command-G are the window's find of a terminal; with the keyboard in the chat they are the
                 // chat's own (asked before the window is: the one that stops it takes it).
                 .capture_action(cx.listener(|this, _: &OpenFind, window, cx| {
@@ -5250,6 +5250,19 @@ impl Render for ChatView {
                     // keyboard, and this is the field's (see `ask_dock`).
                     if keys.key == "escape" && plain && this.empty && this.terminal.read(cx).chat().is_some_and(|log| log.asked().is_some()) {
                         this.ask_act(ask_card::Act::Skip, window, cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                    // A permission waits and the keyboard is not in its card: Tab brings it there (`app.rs` leaves Tab to the chat while one
+                    // waits), at the primary button, or at the first for Shift-Tab. The card's own keys go on from there.
+                    if keys.key == "tab"
+                        && !keys.modifiers.control
+                        && !keys.modifiers.platform
+                        && !keys.modifiers.alt
+                        && this.ask.permit
+                        && !this.ask.focus.contains_focused(window, cx)
+                        && this.ask_take_keyboard(keys.modifiers.shift, window, cx)
+                    {
                         cx.stop_propagation();
                         return;
                     }

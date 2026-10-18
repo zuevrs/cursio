@@ -169,6 +169,18 @@ impl Spec {
         matches!(self.foot, Foot::Permit { .. })
     }
 
+    /// What the buttons of a permission do, in the order they are drawn, which is the order Tab and the side arrows walk them in:
+    /// `Always allow` when the agent offers it, `Reject` when it offers a refusal, and `Allow once` last, the primary one. A card with
+    /// rows has none.
+    pub fn permit_acts(&self) -> Vec<Act> {
+        match &self.foot {
+            Foot::Permit { reject, always, .. } => {
+                always.iter().map(|_| Act::Always).chain(reject.iter().map(|_| Act::Reject)).chain([Act::Allow]).collect()
+            }
+            Foot::Pick => Vec::new(),
+        }
+    }
+
     /// How many asks there are in all, this one and what waits.
     pub fn pending(&self) -> usize {
         1 + self.behind
@@ -227,7 +239,7 @@ pub(crate) struct Draft {
     pub picks: Vec<usize>,
     /// The row of `Other…` is picked: what is in the field is the answer, or part of it.
     pub other: bool,
-    /// Where the keyboard is among the rows.
+    /// Where the keyboard is among the rows, or among the buttons of a permission (`Spec::permit_acts`).
     pub cursor: Option<usize>,
     /// The keyboard moved something in the card: a ring is drawn where it is, and not before.
     pub keys: bool,
@@ -722,6 +734,18 @@ enum Weight {
     Primary,
     Quiet,
     Ghost,
+}
+
+/// A button of a permission, with the ring of the keyboard over it when the keyboard is on it.
+fn permit_ring(button: AnyElement, on: bool, theme: Theme) -> AnyElement {
+    div()
+        .relative()
+        .flex_none()
+        .child(button)
+        .when(on, |wrap| {
+            wrap.child(div().absolute().top_0().left_0().size_full().rounded(px(R_CONTROL)).shadow(design::focus_ring(&theme)))
+        })
+        .into_any_element()
 }
 
 /// What a button of the foot says and what a script calls it; how it is drawn and what it does come from the card.
@@ -1227,7 +1251,9 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                 cx,
                 move |window, cx| tap(Act::Allow, window, cx),
             ));
-            buttons
+            // The ring of the keyboard is on the button it is on, while the card has it (as the rows have theirs).
+            let ring = look.focused && draft.keys;
+            buttons.into_iter().enumerate().map(|(at, button)| permit_ring(button, ring && draft.cursor == Some(at), theme)).collect()
         }
     };
     let foot = div()
@@ -1476,6 +1502,37 @@ mod tests {
         let strange = strings(&["Allow", "Allow, and edit the command first", "Reject"]);
         let plan = plan_of(&strange, &strings(&["allow_once", "other", "reject_once"]));
         assert!(plan.strays);
+    }
+
+    #[test]
+    fn the_buttons_of_a_permission_are_walked_in_the_order_they_are_drawn_and_the_primary_one_is_last() {
+        let ask = |offers: &[&str], ways: &[&str]| Ask {
+            id: 30,
+            what: AskKind::Permission,
+            title: "Run cargo test".into(),
+            details: vec![],
+            offers: strings(offers),
+            shape: chat::Shape { ways: strings(ways), ..chat::Shape::default() },
+            answer: None,
+        };
+        let acts = |ask: Ask| spec_of(&ask, "execute", None, None).permit_acts();
+        assert_eq!(
+            acts(ask(&["Allow once", "Allow always", "Reject"], &["allow_once", "allow_always", "reject_once"])),
+            [Act::Always, Act::Reject, Act::Allow]
+        );
+        assert_eq!(acts(ask(&["Allow once", "Reject"], &["allow_once", "reject_once"])), [Act::Reject, Act::Allow]);
+        assert_eq!(acts(ask(&["Allow once"], &["allow_once"])), [Act::Allow]);
+        // A question has rows and no buttons to walk.
+        let question = Ask {
+            id: 31,
+            what: AskKind::Question,
+            title: "Which parser?".into(),
+            details: vec![],
+            offers: strings(&["Hand-written", "nom"]),
+            shape: chat::Shape::default(),
+            answer: None,
+        };
+        assert_eq!(spec_of(&question, "", None, None).permit_acts(), []);
     }
 
     #[test]
