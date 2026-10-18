@@ -118,7 +118,8 @@ const HEADER_HEIGHT: f32 = 36.0;
 const FILES_WIDTH: f32 = 244.0;
 /// How wide the sessions are at the other side of the panes, until their edge is taken.
 const SESSIONS_WIDTH: f32 = 244.0;
-/// The least a panel is made, and the most, of the width of the window.
+/// The least the panel at the left is made, which is also the least a head of a panel is laid out for (the panel at the right has its
+/// own, `files_panel::CHANGES_LEAST`), and the most, of the width of the window, that either is made.
 const FILES_LEAST: f32 = 180.0;
 const FILES_MOST: f32 = 0.5;
 /// The least the panes are left between the two panels: a window too narrow for that puts the panels away (see
