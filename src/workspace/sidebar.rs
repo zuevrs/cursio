@@ -19,7 +19,7 @@ const SIDE: f32 = model::INSET;
 const EDGE: f32 = 6.0;
 /// How tall the foot of the column is (the way to a new tab), and how much room the list of the tabs keeps under its last row.
 const FOOT: f32 = 46.0;
-const LIST_END: f32 = 6.0;
+const LIST_END: f32 = 20.0;
 /// How tall the one block is that the list says when no tab is listed (the eye is on and nothing is going on).
 const NO_ROWS: f32 = 64.0;
 /// How often the ages are painted again while the window is in front.
@@ -978,6 +978,8 @@ impl Workspace {
                 .child(probe::named(
                     controls::icon_button("side-sessions-search", assets::SEARCH, theme)
                         .on(Tone::Ground)
+                        // Lit while the row it opens is there.
+                        .selected(!folded && model::filter_row_shown(self.sidebar.searching, self.side_filter_typed(cx)))
                         .tooltip(widgets::tip_for_icon("Filter sessions", None, theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.side_sessions_search(window, cx))),
                     || "side-sessions-search".to_string(),
