@@ -1,13 +1,11 @@
 //! The parts of a turn that are logic and no drawing: what a thought is called, which of what the agent said a finished turn takes into
-//! the fold of its work, the last lines of a command, and the file that the path of a tool opens. `chat_ui` and `rich` draw them.
+//! the fold of its work, how a tool ended and the one line that says why, and the file that the path of a tool opens. `chat_ui` and `rich`
+//! draw them.
 
 use super::*;
 
 /// The most characters of the title of a thought: it shares its line with the words that say how long the thought took.
 const TITLE_MOST: usize = 48;
-
-/// How many of the last lines of a command show under it while its row is shut.
-pub(super) const PREVIEW: usize = 5;
 
 /// What the line at the end of a turn calls what the turn changed, in Cursor's words: `1 File Changed`, `3 Files Changed`.
 pub(super) fn changed_words(files: usize) -> String {
@@ -154,15 +152,43 @@ pub(super) fn is_bare(count: usize, open: bool, shut_of_itself: bool, worked: Op
     count == 1 && open && !shut_of_itself && worked.is_none()
 }
 
-/// What shows of a command under its row while the row is shut: the last `PREVIEW` lines that it printed (without the escapes of a
-/// terminal, and with no empty lines at the end), and how many came before them.
-pub(super) fn command_preview(details: &[Detail]) -> (Vec<String>, usize) {
-    let (mut printed, left) = chat_tools::printed(lines_of(details));
-    while printed.last().is_some_and(|line| line.trim().is_empty()) {
-        printed.pop();
+/// How a tool ended when it did not go well, as its row says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Ended {
+    /// A command ended with this code, which was not 0.
+    Code(i32),
+    /// The agent said that the tool failed, and no code says more.
+    Failed,
+}
+
+/// How a tool ended, when it did not go well: by the code of a command that ended with one that was not 0 (OpenCode says `completed` of
+/// such a command and the code is what tells), else by the agent's own word that it failed. A tool that was stopped did not fail.
+pub(super) fn ended(state: ToolState, details: &[Detail]) -> Option<Ended> {
+    match (exit_of(details), state) {
+        (Some(code), _) => Some(Ended::Code(code)),
+        (None, ToolState::Failed) => Some(Ended::Failed),
+        _ => None,
     }
-    let (before, tail) = chat_tools::tail(&printed, PREVIEW);
-    (tail.to_vec(), before + left)
+}
+
+/// What a row says under itself of a tool that did not go well, so that a failure is not behind a press: the last line that it printed
+/// with something in it, without the escapes of a terminal. What a command ends with is what says why it ended (`error: test failed,
+/// to rerun pass ...`), so it is the end that is looked for and not the start. Nothing for a tool that went well, one that was stopped,
+/// and one that printed no word.
+pub(super) fn failure_line(state: ToolState, details: &[Detail]) -> Option<String> {
+    if state == ToolState::Stopped || ended(state, details).is_none() {
+        return None;
+    }
+    let (printed, _) = chat_tools::printed(lines_of(details));
+    printed.iter().rev().map(|line| line.trim()).find(|line| !line.is_empty()).map(str::to_string)
+}
+
+/// Whether a row opens to anything that its line does not say already (a row that does not has no chevron and no press). What a tool
+/// printed is not on its line at rest, so any word of it is more; but the line of a tool that did not go well is the last line that it
+/// printed (`failure_line`), so one that printed that line and no more has nothing else to open to. Empty lines are not words.
+pub(super) fn opens(state: ToolState, details: &[Detail]) -> bool {
+    let words = lines_of(details).iter().filter(|line| !matches!(line, Detail::Output(text) if text.trim().is_empty())).count();
+    words > usize::from(failure_line(state, details).is_some())
 }
 
 /// What the path of a tool opens in the window: the file, made whole with the folder the conversation works in, and the line when the
@@ -308,26 +334,6 @@ mod tests {
         });
         let asked = [user(), said("a"), ask, tool("read"), said("answer"), footer()];
         assert!(!folded_narration(&asked)[1], "what is said before a question stays");
-    }
-
-    #[test]
-    fn a_command_shows_its_last_five_lines_and_says_how_many_came_before() {
-        let printed = |n: usize| (1..=n).map(|at| Detail::Output(format!("line {at}"))).collect::<Vec<_>>();
-        let (shown, before) = command_preview(&printed(9));
-        assert_eq!((shown.len(), before), (5, 4));
-        assert_eq!(shown.first().map(String::as_str), Some("line 5"));
-        assert_eq!(shown.last().map(String::as_str), Some("line 9"));
-        assert_eq!(command_preview(&printed(3)), (vec!["line 1".to_string(), "line 2".into(), "line 3".into()], 0));
-        assert_eq!(command_preview(&[]), (Vec::new(), 0), "a command that printed nothing shows nothing");
-        // The lines that were left out of what it told are counted, the end is kept, the escapes and the empty lines at the end go.
-        let mut cut = printed(2);
-        cut.insert(0, Detail::Left(30));
-        cut.push(Detail::Output("\u{1b}[32mgreen\u{1b}[0m".into()));
-        cut.push(Detail::Output("  ".into()));
-        cut.push(Detail::Exit(1));
-        let (shown, before) = command_preview(&cut);
-        assert_eq!(shown, vec!["line 1".to_string(), "line 2".into(), "green".into()]);
-        assert_eq!(before, 30);
     }
 
     #[test]

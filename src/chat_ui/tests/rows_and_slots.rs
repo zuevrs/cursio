@@ -88,17 +88,6 @@ use super::*;
     }
 
     #[test]
-    fn the_shut_row_of_a_command_says_the_first_line_that_it_printed_that_has_something_in_it() {
-        let said = |text: &str| Detail::Output(text.to_string());
-        // What Claude Code ran and what it printed: the line itself (the fence that it came in is taken off in `acp::dialect`).
-        assert_eq!(first_line(&[said("EFFORT=xhigh")]), Some("EFFORT=xhigh".to_string()));
-        assert_eq!(first_line(&[said(""), said("   "), said("  second  "), said("third")]), Some("second".to_string()));
-        // A command that printed nothing and ended badly has no line to say, and nor has one that has not printed yet.
-        assert_eq!(first_line(&[Detail::Exit(2)]), None);
-        assert_eq!(first_line(&[]), None);
-    }
-
-    #[test]
     fn the_arrow_up_brings_back_what_was_sent_and_the_arrow_down_goes_forward_again() {
         let mut recall = Recall::default();
         assert_eq!(recall.older("", 0), None, "nothing was sent: the arrow is the editor's");
