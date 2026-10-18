@@ -31,8 +31,10 @@ const CARD_MAX: f32 = 280.0;
 const CARD_GAP: f32 = 12.0;
 /// The room between the panel's edge and the cards.
 const PANEL_PAD: f32 = 24.0;
-/// Where the grid's first row begins: under the pill that chooses how the tabs are told (it stands 4 pt from the top and is 30 high), not under it.
-const GRID_TOP: f32 = PANEL_PAD + 20.0;
+/// Where the grid's first row begins: under the line that the pill of the ways to tell the tabs stands in. That line is as high as the
+/// header of the Board (`trays::HEADER_H`, where "New task" is), so that the pill is in one place in all four ways and not 10 points
+/// higher in this one.
+const GRID_TOP: f32 = trays::HEADER_H;
 /// The room under the last row, for the line of keys.
 const FOOT_ROOM: f32 = PANEL_PAD + 14.0;
 /// How much of the panes behind the panel hides: all but a shade.
@@ -786,13 +788,13 @@ impl Workspace {
         let Some(overview) = self.overview.as_mut() else {
             return;
         };
-        overview.mode = mode;
-        if mode.inbox() {
         if overview.mode != mode {
             // All four ways of telling the tabs share one scroll area, so the one that is picked would begin wherever the last was left (a
             // Board of two cards under a Grid that was scrolled to its fifth row shows nothing at all): each begins at its top.
             overview.scroll.set_offset(point(px(0.0), px(0.0)));
         }
+        overview.mode = mode;
+        if mode.inbox() {
             // The board has no card after the tabs for a new one.
             overview.cursor = overview.cursor.min(tabs.saturating_sub(1));
         }
@@ -1118,7 +1120,7 @@ impl Workspace {
                 .size_full()
                 .flex()
                 .flex_col()
-                .child(self.inbox_header(&agents, modes, cx))
+                .child(self.inbox_header(viewport.0, &agents, modes, cx))
                 .children(heads)
                 .child(widgets::scrolling(area, &overview.scroll))
         } else {
@@ -1128,10 +1130,11 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .child(widgets::scrolling(area, &overview.scroll))
+                // The pill is in the line that the header of the Board has, at its end, and what scrolls goes under it.
                 .child(crate::probe::with_opacity(
                     veil,
                     (0.0, 0.0),
-                    div().absolute().top(px(4.0)).right(px(PANEL_PAD)).opacity(veil).child(modes),
+                    trays::head_line(viewport.0, div().justify_end().child(modes)).absolute().top_0().left_0().opacity(veil),
                 ))
         };
         let root = div()
