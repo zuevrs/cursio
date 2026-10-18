@@ -280,15 +280,14 @@ fn line(
     away: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> gpui_kit::AnyElement {
     let words = SharedString::from(notice.text.clone());
-    // A click on the button is not also a click on the words, which put the line away.
+    // A click on the button is not also a click on the words, which put the line away. The button stands in a well of its own, so that it
+    // is not read as the last words of the sentence.
     let button = notice.action.as_ref().map(|action| {
-        probe::named(
-            controls::chip("window-notice-action", action.label(), theme).on(Tone::Floating).bright(true).on_click(move |event, window, cx| {
-                cx.stop_propagation();
-                press(event, window, cx);
-            }),
-            || "window-notice-action".to_string(),
-        )
+        let chip = controls::chip("window-notice-action", action.label(), theme).on(Tone::Sunken).bright(true).on_click(move |event, window, cx| {
+            cx.stop_propagation();
+            press(event, window, cx);
+        });
+        div().flex_none().rounded_full().tone(&theme, Tone::Sunken).child(probe::named(chip, || "window-notice-action".to_string()))
     });
     let body = div()
         .id("window-notice")
