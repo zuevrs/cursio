@@ -245,6 +245,13 @@ pub(super) struct QuietWords {
     pub sentence: Option<String>,
 }
 
+/// What the agent said last, as the grey line of the head shows it: in the words a person reads it with (a stop is `Stopped`) and
+/// without the marks of Markdown the answer was written with (`# Heading one` is `Heading one`). An answer with no words says nothing.
+fn head_sentence(message: &str) -> Option<String> {
+    let line = crate::facts::plain_line(&crate::activity::said_words(message));
+    (!line.is_empty()).then_some(line)
+}
+
 /// The words of the quiet line: where the pane is, its branch, and what the agent said last. What became of a pane is all it says:
 /// where the pane was and what it said are over.
 pub(super) fn quiet_words(ended: Option<String>, folder: Option<String>, branch: Option<String>, sentence: Option<String>) -> QuietWords {
@@ -542,7 +549,7 @@ impl Workspace {
         let sentence = status
             .as_ref()
             .and_then(|status| status.message.as_deref())
-            .map(|message| crate::activity::said_words(message).into_owned())
+            .and_then(head_sentence)
             .filter(|_| !asking && keeps_line);
         let waits_for_a_person = matches!(self.session.condition(), crate::session::Condition::Stuck { .. });
         let quiet = quiet_words(ended_words(exited, lost, reconnecting, waits_for_a_person), dir, branch, sentence);
@@ -861,11 +868,11 @@ impl Workspace {
             Some("stopped") => Some(("stopped", theme.text_dim)),
             _ => said,
         };
-        // What the agent said it ended with, in the words a person reads it with (a stop is `Stopped`).
+        // What the agent said it ended with, in the words a person reads it with (a stop is `Stopped`, and no mark of Markdown shows).
         let said_message = status
             .as_ref()
             .and_then(|status| status.message.as_deref())
-            .map(|message| crate::activity::said_words(message).into_owned())
+            .and_then(head_sentence)
             .filter(|_| !asking && keeps_line);
         // The branch of the project it is in.
         let branch = pane.project.as_ref().and_then(|project| project.branch.clone()).filter(|_| exited.is_none() && !lost);
@@ -1871,6 +1878,21 @@ mod tests {
         assert_eq!((well.place.as_deref(), well.branch.as_deref(), well.sentence.as_deref()), (Some("~/projects/alpha"), Some("main"), Some("Done")));
         let ended = quiet_words(ended_words(Some(1), false, false, false), Some("~/projects/alpha".into()), Some("main".into()), Some("Done".into()));
         assert_eq!((ended.place.as_deref(), ended.branch, ended.sentence), (Some("exited with code 1"), None, None));
+    }
+
+    #[test]
+    fn the_grey_line_of_the_head_says_what_the_agent_said_in_plain_words_and_nothing_when_it_said_no_words() {
+        let line = |message: &str| head_sentence(message);
+        // A heading, a list and some emphasis are read as the words they are, not as the marks they were written with.
+        assert_eq!(line("# Heading one").as_deref(), Some("Heading one"));
+        assert_eq!(line("## Part 1").as_deref(), Some("Part 1"));
+        assert_eq!(line("- **Fixed** the `parse` step").as_deref(), Some("Fixed the parse step"));
+        // A `#` that belongs to the sentence stays, and a stop is the one word it is everywhere.
+        assert_eq!(line("Closed issue #42 for good").as_deref(), Some("Closed issue #42 for good"));
+        assert_eq!(line("Cancelled").as_deref(), Some("Stopped"));
+        // What began with a fence, or with nothing, has no words to show.
+        assert_eq!(line("```rust"), None);
+        assert_eq!(line("  "), None);
     }
 
     fn told_log(events: Vec<crate::chat::Event>) -> crate::chat::ChatLog {

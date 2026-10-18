@@ -727,92 +727,239 @@ const LAST_MOST: usize = 200;
 /// formatting are left out (`**bold**`, `` `code` ``, `# Heading`, `- item`, `[a link](url)`), and the text is cut at the
 /// first full stop that ends a sentence. An empty answer is `None`.
 pub fn first_sentence(markdown: &str) -> Option<String> {
+    let text = plain_line(markdown);
+    let first = end_of_sentence(&text).map_or(text.as_str(), |end| &text[..end]);
+    let first = cut_chars(first.trim(), LAST_MOST);
+    (!first.is_empty()).then_some(first)
+}
+
+/// The first line of what an agent said that has words in it, as a person reads it and not as it was written: no mark of a heading, a
+/// quote, a bullet or a number in front of it, none of emphasis or code round its words, a link as its text, the box of a task as
+/// `\u{2610}` or `\u{2611}`. A `#`, a `*` or a `~` that is part of the words stays (`issue #42`, `C#`, `2 * 3`, `~/app`). Fenced code,
+/// a rule and the blank lines before the words are passed over. Nothing said is an empty line.
+pub fn plain_line(markdown: &str) -> String {
     let mut fenced = false;
-    let mut text = String::new();
     for line in markdown.lines() {
         let line = line.trim();
         if line.starts_with("```") || line.starts_with("~~~") {
             fenced = !fenced;
             continue;
         }
-        if fenced || line.is_empty() || line.chars().all(|c| matches!(c, '-' | '=' | '*' | '_' | '|' | ' ')) {
+        if fenced || line.is_empty() || line.chars().all(|c| matches!(c, '-' | '=' | '*' | '_' | '|' | ':' | ' ')) {
             continue;
         }
-        let line = line.trim_start_matches(['#', '>', ' ']);
-        let line = line
-            .strip_prefix("- ")
-            .or_else(|| line.strip_prefix("* "))
-            .or_else(|| line.strip_prefix("+ "))
-            .unwrap_or(line);
-        let line = strip_numbering(line);
-        let plain = strip_marks(line);
-        let plain = plain.trim();
-        if plain.is_empty() {
-            continue;
+        let plain = plain_words(line);
+        if !plain.is_empty() {
+            return plain;
         }
-        text = plain.to_string();
-        break;
     }
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let first = end_of_sentence(&text).map_or(text.as_str(), |end| &text[..end]);
-    let first = cut_chars(first.trim(), LAST_MOST);
-    (!first.is_empty()).then_some(first)
+    String::new()
 }
 
-/// `3. text` and `3) text` without their number.
-fn strip_numbering(line: &str) -> &str {
+/// One line of Markdown as its words: what stands in front of it is taken off first, then what is round the words.
+fn plain_words(line: &str) -> String {
+    let mut rest = line;
+    let (mut heading, mut item) = (false, false);
+    loop {
+        let here = rest.trim_start();
+        if let Some(quoted) = here.strip_prefix('>') {
+            rest = quoted;
+        } else if let Some(titled) = heading_text(here) {
+            (rest, heading) = (titled, true);
+        } else if let Some(bulleted) = ["- ", "* ", "+ "].iter().find_map(|bullet| here.strip_prefix(bullet)) {
+            (rest, item) = (bulleted, true);
+        } else if let Some(numbered) = numbered_text(here) {
+            (rest, item) = (numbered, true);
+        } else {
+            rest = here;
+            break;
+        }
+    }
+    let text = if heading { without_closing_hashes(rest) } else { rest };
+    // The box of a task is only one at the start of a list item: `[x]` in the middle of a line is what it says.
+    let (boxed, text) = match (item, text) {
+        (true, text) if text.starts_with("[ ] ") => (Some('\u{2610}'), &text[4..]),
+        (true, text) if text.starts_with("[x] ") || text.starts_with("[X] ") => (Some('\u{2611}'), &text[4..]),
+        (_, text) => (None, text),
+    };
+    let words = plain_inline(text).split_whitespace().collect::<Vec<_>>().join(" ");
+    match boxed {
+        Some(mark) if !words.is_empty() => format!("{mark} {words}"),
+        _ => words,
+    }
+}
+
+/// The text of a heading, when the line is one: one to six `#` and then a blank. A `#` that is stuck to its word (`#42`, `C#`) is a word.
+fn heading_text(line: &str) -> Option<&str> {
+    let hashes = line.chars().take_while(|c| *c == '#').count();
+    let rest = &line[hashes..];
+    ((1..=6).contains(&hashes) && rest.chars().next().is_none_or(char::is_whitespace)).then_some(rest)
+}
+
+/// A heading may end in hashes of its own (`## Part 1 ##`): they are no words of it, as the `#` of `C#` is.
+fn without_closing_hashes(text: &str) -> &str {
+    let text = text.trim_end();
+    match text.rsplit_once(char::is_whitespace) {
+        Some((head, tail)) if !tail.is_empty() && tail.chars().all(|c| c == '#') => head.trim_end(),
+        _ => text,
+    }
+}
+
+/// The text of a numbered item, when the line is one: `3. text` and `3) text` without their number.
+fn numbered_text(line: &str) -> Option<&str> {
     let digits = line.chars().take_while(char::is_ascii_digit).count();
-    if digits > 0 && digits <= 3 {
-        let rest = &line[digits..];
-        if let Some(rest) = rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")) {
-            return rest;
-        }
+    let rest = &line[digits..];
+    if digits == 0 || digits > 3 {
+        return None;
     }
-    line
+    rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") "))
 }
 
-/// The text of a line of Markdown without its marks: links and images are their text, code is its code, and the
-/// stars, underscores of emphasis and ticks are gone.
-fn strip_marks(line: &str) -> String {
-    let chars: Vec<char> = line.chars().collect();
-    let mut out = String::new();
+/// A part of a line of Markdown while its emphasis is not settled: words as they are, or a run of `*`, `_` or `~` that is a mark
+/// only where another run of the same kind closes it.
+enum Part {
+    Words(String),
+    Run { ch: char, len: usize, opens: bool, closes: bool },
+}
+
+/// The words of a line of Markdown: code as it was written, a link as its text, an emphasis without its marks, an escaped mark as itself.
+/// A run of marks with nothing to close it (`src/*.rs`, `2 * 3`) is words, and so is a `_` inside a word (`snake_case`).
+fn plain_inline(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut parts: Vec<Part> = Vec::new();
+    let mut words = String::new();
     let mut at = 0;
     while at < chars.len() {
-        match chars[at] {
-            '`' | '*' | '~' => at += 1,
-            '!' if chars.get(at + 1) == Some(&'[') => at += 1,
-            '[' => {
-                // `[text](url)`: the text.
-                let close = chars[at..].iter().position(|c| *c == ']').map(|n| at + n);
-                match close.filter(|close| chars.get(close + 1) == Some(&'(')) {
+        let ch = chars[at];
+        let next = chars.get(at + 1).copied();
+        match ch {
+            '\\' if next.is_some_and(|next| next.is_ascii_punctuation()) => {
+                words.push(chars[at + 1]);
+                at += 2;
+            }
+            '`' => {
+                let len = chars[at..].iter().take_while(|c| **c == '`').count();
+                match closing_ticks(&chars, at + len, len) {
                     Some(close) => {
-                        out.extend(&chars[at + 1..close]);
-                        let end = chars[close..].iter().position(|c| *c == ')').map_or(chars.len(), |n| close + n + 1);
+                        words.extend(&chars[at + len..close]);
+                        at = close + len;
+                    }
+                    None => {
+                        words.extend(&chars[at..at + len]);
+                        at += len;
+                    }
+                }
+            }
+            '[' | '!' if ch == '[' || next == Some('[') => {
+                let open = if ch == '!' { at + 1 } else { at };
+                match link_end(&chars, open) {
+                    Some((label_end, end)) => {
+                        let label: String = chars[open + 1..label_end].iter().collect();
+                        words.push_str(&plain_inline(&label));
                         at = end;
                     }
                     None => {
-                        out.push('[');
+                        words.push(ch);
                         at += 1;
                     }
                 }
             }
-            // An underscore inside a word (`snake_case`) is part of it; one that stands alone is emphasis.
-            '_' => {
-                let inside = at > 0
-                    && chars.get(at + 1).is_some_and(|next| next.is_alphanumeric())
-                    && chars[at - 1].is_alphanumeric();
-                if inside {
-                    out.push('_');
+            '<' => match chars[at + 1..].iter().position(|c| *c == '>').map(|n| at + 1 + n) {
+                Some(close) if is_address(&chars[at + 1..close]) => {
+                    words.extend(&chars[at + 1..close]);
+                    at = close + 1;
                 }
-                at += 1;
+                _ => {
+                    words.push('<');
+                    at += 1;
+                }
+            },
+            '*' | '_' | '~' => {
+                let len = chars[at..].iter().take_while(|c| **c == ch).count();
+                let (before, after) = (at.checked_sub(1).map(|before| chars[before]), chars.get(at + len).copied());
+                let spaced = |side: Option<char>| side.is_none_or(char::is_whitespace);
+                let in_word = |side: Option<char>| ch == '_' && side.is_some_and(char::is_alphanumeric);
+                let mark = if ch == '~' { len == 2 } else { len <= 3 };
+                let opens = mark && !spaced(after) && !in_word(before);
+                let closes = mark && !spaced(before) && !in_word(after);
+                if opens || closes {
+                    parts.push(Part::Words(std::mem::take(&mut words)));
+                    parts.push(Part::Run { ch, len, opens, closes });
+                } else {
+                    words.extend(&chars[at..at + len]);
+                }
+                at += len;
             }
             c => {
-                out.push(c);
+                words.push(c);
                 at += 1;
             }
         }
     }
+    parts.push(Part::Words(words));
+    // A run that closes is a mark with the nearest run of its kind before it that opened; both go, and what stood between them is left.
+    let mut gone = vec![false; parts.len()];
+    let mut open: Vec<usize> = Vec::new();
+    for (at, part) in parts.iter().enumerate() {
+        let Part::Run { ch, len, opens, closes } = part else { continue };
+        let same = |earlier: &usize| matches!(&parts[*earlier], Part::Run { ch: c, len: l, .. } if c == ch && l == len);
+        if *closes {
+            if let Some(found) = open.iter().rposition(same) {
+                gone[open[found]] = true;
+                gone[at] = true;
+                open.truncate(found);
+                continue;
+            }
+        }
+        if *opens {
+            open.push(at);
+        }
+    }
+    let mut out = String::new();
+    for (at, part) in parts.iter().enumerate() {
+        match part {
+            Part::Words(words) => out.push_str(words),
+            Part::Run { ch, len, .. } if !gone[at] => out.push_str(&ch.to_string().repeat(*len)),
+            Part::Run { .. } => {}
+        }
+    }
     out
+}
+
+/// Where the run of exactly `len` ticks that closes the code which began before `from` is, if there is one.
+fn closing_ticks(chars: &[char], from: usize, len: usize) -> Option<usize> {
+    let mut at = from;
+    while at < chars.len() {
+        if chars[at] == '`' {
+            let run = chars[at..].iter().take_while(|c| **c == '`').count();
+            if run == len {
+                return Some(at);
+            }
+            at += run;
+        } else {
+            at += 1;
+        }
+    }
+    None
+}
+
+/// Where the label of the link that opens at `open` ends (its `]`) and where the link does: `[text](url)` and `[text][ref]` are
+/// links, `[text]` alone is not.
+fn link_end(chars: &[char], open: usize) -> Option<(usize, usize)> {
+    let close = open + chars[open..].iter().position(|c| *c == ']')?;
+    let closer = match chars.get(close + 1)? {
+        '(' => ')',
+        '[' => ']',
+        _ => return None,
+    };
+    let end = close + 2 + chars[close + 2..].iter().position(|c| *c == closer)? + 1;
+    Some((close, end))
+}
+
+/// Whether what stands between `<` and `>` is an address that Markdown writes that way (`<https://example.com>`), not a tag.
+fn is_address(inside: &[char]) -> bool {
+    let inside: String = inside.iter().collect();
+    !inside.contains(char::is_whitespace) && (inside.contains("://") || inside.contains('@'))
 }
 
 /// Where the first sentence of `text` ends (after its full stop): a `.`, `!` or `?` that is followed by a blank and by
@@ -1341,6 +1488,60 @@ mod tests {
         assert_eq!(first_sentence("---\n***"), None);
         // And it is not longer than a card can hold.
         assert!(said(&"word ".repeat(200)).chars().count() <= 200);
+    }
+
+    #[test]
+    fn the_line_of_what_an_agent_said_has_no_marks_of_markdown_and_words_that_look_like_marks_stay() {
+        let cases: &[(&str, &str)] = &[
+            // What stands in front of a line.
+            ("# Heading one", "Heading one"),
+            ("## Part 1", "Part 1"),
+            ("###### The sixth", "The sixth"),
+            ("## Part 1 ##", "Part 1"),
+            ("> quoted words", "quoted words"),
+            ("- one item", "one item"),
+            ("* another item", "another item"),
+            ("+ a third", "a third"),
+            ("12. a numbered one", "a numbered one"),
+            ("3) with a bracket", "with a bracket"),
+            ("- [x] a task that is done", "\u{2611} a task that is done"),
+            ("1. [ ] a task to do", "\u{2610} a task to do"),
+            // What is round the words.
+            ("**Bold** and *italic* and __strong__ and _em_ and ~~gone~~", "Bold and italic and strong and em and gone"),
+            ("***both*** at once", "both at once"),
+            ("run `cargo test` now", "run cargo test now"),
+            ("``a `tick` inside`` the code", "a `tick` inside the code"),
+            ("[the docs](https://example.com/a_b) say so", "the docs say so"),
+            ("![a logo](logo.png) first", "a logo first"),
+            ("[the docs][1] say so", "the docs say so"),
+            ("**[a bold link](u)** ends it", "a bold link ends it"),
+            ("see <https://example.com/x> now", "see https://example.com/x now"),
+            // Words that look like marks are words.
+            ("Fixed issue #42 in the parser", "Fixed issue #42 in the parser"),
+            ("The C# and F# tests pass", "The C# and F# tests pass"),
+            ("#42 was the one", "#42 was the one"),
+            ("####### seven hashes are no heading", "####### seven hashes are no heading"),
+            ("2 * 3 * 4 is 24", "2 * 3 * 4 is 24"),
+            ("snake_case and a_b_c stay", "snake_case and a_b_c stay"),
+            ("~/projects/alpha is the folder", "~/projects/alpha is the folder"),
+            ("the glob src/*.rs is left alone", "the glob src/*.rs is left alone"),
+            ("`ls *.rs` is code", "ls *.rs is code"),
+            ("a [x] box in the middle", "a [x] box in the middle"),
+            ("- a [x] box in the middle", "a [x] box in the middle"),
+            ("[x] no item, no box", "[x] no item, no box"),
+            ("\\*not emphasis\\*", "*not emphasis*"),
+            // Which line is the first that says something.
+            ("\n\n  \n## Title\n\nBody", "Title"),
+            ("```rust\nfn main() {}\n```\nIt compiles", "It compiles"),
+            ("---\n***\nAfter the rules", "After the rules"),
+            ("  many \t blanks   here  ", "many blanks here"),
+            ("", ""),
+            ("```rust", ""),
+            ("#", ""),
+        ];
+        for (markdown, plain) in cases {
+            assert_eq!(plain_line(markdown), *plain, "{markdown:?}");
+        }
     }
 
     #[test]
