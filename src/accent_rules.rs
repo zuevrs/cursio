@@ -28,8 +28,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     // The twelve lines of what was `src/chat_ui.rs` (the split of 2026-10-18): where each went, with its role.
     ("src/chat_ui/code_blocks.rs", 1, "press: the word button that shows more of a code block"),
     ("src/chat_ui/cursor.rs", 2, "press: the Open word of a browser line and the edge round its chip"),
-    ("src/chat_ui/family_bar.rs", 2, "press: the Open and Send word buttons of a family's bar"),
-    ("src/chat_ui/feed_bar.rs", 1, "press: the Open word button of a row of the feed"),
+    ("src/chat_ui/family_bar.rs", 2, "press: the Open and Send word buttons of the bar of the panes a thread started"),
     (
         "src/chat_ui/render.rs",
         6,

@@ -158,8 +158,8 @@ impl Workspace {
             for line in chat.read(cx).pasted_lines(cx) {
                 out.push_str(&format!("pasted: {line}\n"));
             }
-            // The strip over the field of a manager's chat: how its panes stand and what they did (`feed_bar`).
-            for line in chat.read(cx).feed_describe(cx) {
+            // The bar over the field of a chat that started panes: how they stand and the latest event of each (`family_bar`).
+            for line in chat.read(cx).family_describe(cx) {
                 out.push_str(&line);
                 out.push('\n');
             }

@@ -365,7 +365,6 @@ impl Render for ChatView {
         let calm = asking.is_none();
         let subagents = self.subagents_roster(cx).filter(|_| calm);
         let family = self.family_bar(window, cx).filter(|_| calm);
-        let feed = self.feed_bar(cx).filter(|_| calm);
         let status = self.edge(cx);
         let footer = self.footer_bar(cx);
         // The line over the field stands in for a card of the conversation (the plan's while the agent works, the changes' once it has
@@ -377,7 +376,7 @@ impl Render for ChatView {
         let strip = self.plan_strip(cx).filter(|_| calm);
         let queued = self.queued_strip(strip.is_none(), cx);
         let has_cap = strip.is_some() || queued.is_some();
-        let (status_above, edge) = if has_cap || subagents.is_some() || family.is_some() || feed.is_some() {
+        let (status_above, edge) = if has_cap || subagents.is_some() || family.is_some() {
             (
                 status.map(|pill| div().w_full().px(px(S3)).mb(px(S1)).flex().items_center().gap(px(S2)).child(pill)),
                 None,
@@ -492,7 +491,6 @@ impl Render for ChatView {
                 .children(goal)
                 .children(subagents)
                 .children(family)
-                .children(feed)
                 // What stands on the card, with the working line when it is over the strips: the list of offers is as wide as it is, and ends
                 // 8 points over the top of it.
                 .child(
