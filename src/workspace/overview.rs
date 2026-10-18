@@ -1564,6 +1564,8 @@ impl Workspace {
                 if let Some(laid) = &laid {
                     out.push_str(&format!("      kin: {}, own tray {}\n", self.kin_words(ix, laid, &agents), laid.own[ix].label()));
                     out.push_str(&format!("      foot: {}\n", self.foot_words(ix, laid, &agents)));
+                    // What the foot is set in: the colour of what asks for the person, or the quiet one (`FootInk`).
+                    out.push_str(&format!("      ink: {}\n", self.foot_ink_words(ix, &agents)));
                 }
             }
         }

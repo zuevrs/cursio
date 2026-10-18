@@ -13,6 +13,7 @@ use super::steps;
 use super::*;
 use crate::design::{self, Tone};
 use crate::manager::Count;
+use crate::theme::{contrast, luminance, over};
 use std::cell::RefCell;
 
 // ---- the sizes ----------------------------------------------------------------------------------------------------------
@@ -138,7 +139,71 @@ fn count_chip(theme: &Theme, count: usize) -> Div {
         .child(SharedString::from(count.to_string()))
 }
 
-/// The picture at the foot of a card, which says where its agent stands without a colour of its own. The first column is also where an
+/// The least contrast that small words need to be read, as the web counts it.
+const READABLE: f32 = 4.5;
+
+/// What the foot of a card is set in (its picture, its words, and the dot of a card that asks): the one colour that tells what asks for
+/// the person, and the quiet text for everything else. The accent is not for this (calm rule 5: state is told by words and the status
+/// colours), and a card's foot is the one place on the Board where a state is a colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FootInk {
+    /// The card asks for the person (`Face::asks`): the amber the whole app has for "needs you", as the dots of the tabs have it.
+    Asks,
+    /// Any other card, a failed one too: its words say it, and no colour does.
+    Quiet,
+}
+
+impl FootInk {
+    fn of(asks: bool) -> FootInk {
+        if asks { FootInk::Asks } else { FootInk::Quiet }
+    }
+
+    /// The word of it for a script (`describe`).
+    fn word(self) -> &'static str {
+        match self {
+            FootInk::Asks => "asks",
+            FootInk::Quiet => "quiet",
+        }
+    }
+
+    /// The colour, the same for a card of the Board and a row of the List, at rest, under the pointer and picked by the keys.
+    fn colour(self, theme: &Theme) -> Hsla {
+        match self {
+            FootInk::Asks => amber_words(theme),
+            FootInk::Quiet => theme.text_dim,
+        }
+    }
+}
+
+/// The amber of "needs you" (`Theme::waiting`) as words and as a dot: that colour itself where it can be read on every ground that a
+/// foot stands on, and where it cannot (a light scheme's amber is a mark of 3 : 1 at best, and words need 4.5) its lightness moved, by as
+/// little as makes it so: deeper on a light ground, paler on a dark one. Its hue and its strength stay, so it is still an orange and not
+/// the brown that a mix with the text makes of it.
+fn amber_words(theme: &Theme) -> Hsla {
+    // A card of the Board is on Raised and a row of the List on the window's Ground; each is lit a step under the pointer and by the keys.
+    let grounds: Vec<Hsla> = [Tone::Raised, Tone::Ground]
+        .into_iter()
+        .flat_map(|tone| [design::fill(theme, tone), design::hover(theme, tone), design::selected(theme, tone)])
+        .collect();
+    let dark = grounds.iter().map(|ground| luminance(*ground)).sum::<f32>() / (grounds.len() as f32) < 0.4;
+    (0..=60)
+        .map(|step| {
+            let moved = step as f32 * 0.01;
+            Hsla { l: (if dark { theme.waiting.l + moved } else { theme.waiting.l - moved }).clamp(0.0, 1.0), a: 1.0, ..theme.waiting }
+        })
+        .find(|ink| grounds.iter().all(|ground| contrast(*ink, *ground) >= READABLE))
+        .unwrap_or(theme.text)
+}
+
+/// A colour as a script reads it: `#rrggbb`.
+fn hex_of(colour: Hsla) -> String {
+    let rgb = colour.to_rgb();
+    let byte = |part: f32| (part.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!("#{:02x}{:02x}{:02x}", byte(rgb.r), byte(rgb.g), byte(rgb.b))
+}
+
+/// The picture at the foot of a card, which says where its agent stands; it is drawn in the ink of the card's foot (`FootInk`), so the
+/// alert of a run that failed is as quiet as its words and only a card that asks has colour. The first column is also where an
 /// agent that ended while nobody looked stands: it is not in trouble, so it has the check of what is done and not the alert. A run that
 /// failed has the alert in every column, as it says `stopped` in every column (`steps::foot_words`): the check is for what went well. A
 /// head of a family (a manager) has the alert when any pane under it asks or failed, whatever it does itself, for its foot says how they
@@ -438,6 +503,14 @@ impl Workspace {
         format!("{} | {}", foot_glyph_name(glyph), self.card_foot(ix, column, &kin, &stand, agents))
     }
 
+    /// What the foot of the card of the tab at `ix` is set in, in words for a script (`describe`): `asks` and the colour that is drawn for
+    /// a card that asks for the person, `quiet` and its colour for any other, as they come out on the card (the dim text is a text colour
+    /// with some of itself let through, so it is laid on the card's tone first).
+    pub(in crate::workspace) fn foot_ink_words(&self, ix: usize, agents: &[rail::Agent]) -> String {
+        let ink = FootInk::of(self.card_stand(ix, agents).asks);
+        format!("{} {}", ink.word(), hex_of(over(ink.colour(&self.theme), design::fill(&self.theme, Tone::Raised))))
+    }
+
     /// The project the tab at `ix` belongs to, by name: the folder it is grouped under (a task is in the project it was made from, not
     /// in the folder of its copy), else the folder its shell is in. A tab that is in no folder has none.
     fn card_project(&self, ix: usize, cx: &gpui_kit::App) -> Option<String> {
@@ -508,6 +581,7 @@ impl Workspace {
         let Face { ix, id, column, .. } = face;
         let picked = overview.cursor == ix;
         let kid = face.kin == Kin::Kid;
+        let ink = FootInk::of(face.asks).colour(&theme);
         let room = grown_room(face.steps.len(), face.glance.offer.acts().next().is_some());
         let height = motion::height_of(if kid { KID_REST_H } else { REST_H }, room, grown);
         let noted = face.glance.noted;
@@ -538,10 +612,8 @@ impl Workspace {
             )
             .when(face.manager, |row| row.child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_faint)))
             // A card that has no foot says how it stands at the end of its title.
-            .when(kid, |row| {
-                row.child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(face.foot.clone())))
-            })
-            .when(face.asks, |row| row.child(widgets::dot(theme.accent, 6.0)));
+            .when(kid, |row| row.child(div().flex_none().text_size(px(11.0)).text_color(ink).child(SharedString::from(face.foot.clone()))))
+            .when(face.asks, |row| row.child(widgets::dot(ink, 6.0)));
         let summary = div()
             .h(px(if kid { KID_SUMMARY_H } else { SUMMARY_H }))
             .flex_none()
@@ -558,9 +630,10 @@ impl Workspace {
             .items_center()
             .gap(px(6.0))
             .text_size(px(11.5))
+            // The project and the counts are quiet beside the picture and the words, which are the card's state and take its ink.
             .text_color(theme.text_faint)
-            .child(glyph(foot_glyph(column, face.asks, face.failed, face.family), controls::ICON_SMALL + 2.0, theme.text_faint))
-            .child(div().min_w_0().truncate().child(SharedString::from(face.foot.clone())))
+            .child(glyph(foot_glyph(column, face.asks, face.failed, face.family), controls::ICON_SMALL + 2.0, ink))
+            .child(div().min_w_0().truncate().text_color(ink).child(SharedString::from(face.foot.clone())))
             .child(div().flex_1())
             .children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
             .children(counts.map(|counts| div().flex_none().child(SharedString::from(counts))));
@@ -831,6 +904,7 @@ impl Workspace {
         let picked = overview.cursor == ix;
         let kid = face.kin == Kin::Kid;
         let told = face.glance.told.clone();
+        let ink = FootInk::of(face.asks).colour(&theme);
         let meta = if hot {
             self.inbox_buttons(&face, cx).into_any_element()
         } else {
@@ -842,7 +916,7 @@ impl Workspace {
                 .text_size(px(11.5))
                 .text_color(theme.text_faint)
                 .children(face.project.clone().map(|name| div().max_w(px(120.0)).truncate().child(SharedString::from(name))))
-                .child(SharedString::from(face.foot.clone()))
+                .child(div().text_color(ink).child(SharedString::from(face.foot.clone())))
                 .into_any_element()
         };
         let row = div()
@@ -894,7 +968,7 @@ impl Workspace {
                     .child(SharedString::from(face.title)),
             })
             .when(face.manager, |row| row.child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_faint)))
-            .when(face.asks, |row| row.child(widgets::dot(theme.accent, 6.0)))
+            .when(face.asks, |row| row.child(widgets::dot(ink, 6.0)))
             .child(meta);
         let row = self.inbox_reach(row, ix, id, cx);
         let row = probe::named(row, move || format!("overview-card-{ix}"));
@@ -1005,6 +1079,68 @@ mod tests {
             ["alert", "check", "play", "eye"],
             "a script is told which one"
         );
+    }
+
+    /// Every scheme that the app has, as a theme.
+    fn every_theme() -> Vec<Theme> {
+        let mut themes = Vec::new();
+        for scheme in crate::theme::schemes::all() {
+            themes.push(Theme::from_scheme(scheme));
+        }
+        themes
+    }
+
+    #[test]
+    fn only_the_card_that_asks_has_the_amber_in_its_foot_and_every_other_card_has_the_dim_text_and_never_the_accent() {
+        assert_eq!((FootInk::of(true), FootInk::of(false)), (FootInk::Asks, FootInk::Quiet));
+        assert_eq!([FootInk::Asks.word(), FootInk::Quiet.word()], ["asks", "quiet"], "a script is told which");
+        let themes = every_theme();
+        assert!(themes.len() >= 16, "every scheme is looked at: {}", themes.len());
+        for theme in themes {
+            assert_eq!(FootInk::Quiet.colour(&theme), theme.text_dim, "{}: a card that asks nothing is in the dim text", theme.scheme);
+            assert_ne!(FootInk::Asks.colour(&theme), theme.text_dim, "{}: what asks is not in the colour of what does not", theme.scheme);
+            assert_ne!(FootInk::Asks.colour(&theme), theme.accent, "{}: state is told by the status colours and never by the accent", theme.scheme);
+        }
+    }
+
+    #[test]
+    fn the_amber_of_a_foot_is_read_at_four_and_a_half_to_one_on_every_ground_a_foot_stands_on_in_every_scheme() {
+        for theme in every_theme() {
+            let ink = FootInk::Asks.colour(&theme);
+            for tone in [Tone::Raised, Tone::Ground] {
+                let grounds = [("at rest", design::fill(&theme, tone)), ("under the pointer", design::hover(&theme, tone)), ("picked", design::selected(&theme, tone))];
+                for (state, ground) in grounds {
+                    let seen = contrast(ink, ground);
+                    assert!(seen >= READABLE, "{}: the amber on {tone:?} {state} is {seen:.2} to 1", theme.scheme);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_amber_of_a_foot_is_the_amber_of_the_tabs_where_it_reads_and_deeper_with_its_hue_and_strength_where_it_does_not() {
+        use crate::theme::schemes;
+        // Cursio Dark: the dots of the tabs and the foot of the card that asks are one colour.
+        let dark = Theme::from_scheme(schemes::default_for(Appearance::Dark));
+        assert_eq!(FootInk::Asks.colour(&dark), Hsla { a: 1.0, ..dark.waiting });
+        // Cursio Light: its amber is a mark (1.9 to 1 on its lit rows), so the words are a deeper orange of the same hue and strength.
+        let light = Theme::from_scheme(schemes::default_for(Appearance::Light));
+        let ink = FootInk::Asks.colour(&light);
+        assert!(contrast(light.waiting, design::selected(&light, Tone::Ground)) < READABLE, "the amber of the tabs is a mark and does not read as words");
+        assert!(ink.l < light.waiting.l, "deeper on a light ground: {} against {}", ink.l, light.waiting.l);
+        // The same in every scheme: the hue and the strength of the app's amber, and only its lightness moved.
+        for theme in every_theme() {
+            let ink = FootInk::Asks.colour(&theme);
+            assert!((ink.h - theme.waiting.h).abs() < 1e-4 && (ink.s - theme.waiting.s).abs() < 1e-4, "{}: {ink:?} is not {:?} made lighter or deeper", theme.scheme, theme.waiting);
+            assert_eq!(ink.a, 1.0, "{}: words are solid", theme.scheme);
+        }
+    }
+
+    #[test]
+    fn a_colour_is_told_to_a_script_as_the_six_hex_digits_that_are_drawn() {
+        assert_eq!(hex_of(gpui_kit::rgb(0x9a4a04).into()), "#9a4a04");
+        assert_eq!(hex_of(gpui_kit::rgb(0x000000).into()), "#000000");
+        assert_eq!(hex_of(gpui_kit::rgb(0xffffff).into()), "#ffffff");
     }
 
     #[test]
