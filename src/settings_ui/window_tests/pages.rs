@@ -217,10 +217,12 @@ fn the_terminal_page_offers_sf_mono_first_where_the_mac_has_it(cx: &mut TestAppC
 #[gpui_kit::test]
 fn the_advanced_line_opens_and_shuts_what_is_under_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    drawn(cx, handle);
+    // The line is under the rows of the page, and the page is taken down to it (150 under the top, where a press finds it).
+    let first = drawn(cx, handle);
+    let (body, at) = (first.at("settings-body"), first.at("settings-advanced-terminal"));
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
-            view.scroll.set_offset(gpui_kit::point(px(0.0), px(-100.0)));
+            view.scroll.set_offset(gpui_kit::point(px(0.0), px(-(at.y - body.y - 150.0).max(0.0))));
             cx.notify();
         });
     })
