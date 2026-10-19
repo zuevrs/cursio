@@ -1,11 +1,11 @@
-//! The list of the sessions that are over, the way the person arranges it: the ones they pinned over the others, the ones they hid
-//! out of it, a filter by words and by agent, and the folders of all projects when "All folders" is asked for. A row can be
+//! The list of the sessions that are over, the way the person arranges it: the ones they pinned over the others, the ones they
+//! archived out of it, a filter by words and by agent, and the folders of all projects when "All folders" is asked for. A row can be
 //! named (a double click, or the pencil), and has a menu (the three dots, or the right button).
 //!
 //! What the person did is in `session_marks` (a file of Cursio's own, never in a folder of an agent); here is what the list
-//! makes of it: the pure part first (`arrange`: which rows, in which order, how many hidden), and under it what is drawn.
+//! makes of it: the pure part first (`arrange`: which rows, in which order, how many archived), and under it what is drawn.
 
-use super::session_marks::{self, Edit, Marks};
+use super::session_marks::{self, Edit, Marks, Standing};
 use super::*;
 use std::collections::BTreeSet;
 
@@ -73,24 +73,25 @@ pub(super) struct Filter {
     pub text: String,
     /// The agents that are shown (`agent_key`): none is all of them.
     pub agents: BTreeSet<String>,
-    /// The sessions that were hidden are listed too.
-    pub hidden: bool,
+    /// The sessions that were archived are listed too (the fold at the foot of the list is open).
+    pub archived: bool,
 }
 
 impl Filter {
-    /// Whether it leaves some of the sessions out (the hidden ones aside).
+    /// Whether it leaves some of the sessions out (the archived ones aside).
     pub(super) fn narrows(&self) -> bool {
         !self.text.trim().is_empty() || !self.agents.is_empty()
     }
 }
 
-/// The rows of the list, by their place in the items: the pinned ones, the others, and how many were hidden.
+/// The rows of the list, by their place in the items: the pinned ones, the others, and how many were archived.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Arranged {
     pub pinned: Vec<usize>,
     pub rest: Vec<usize>,
-    /// How many of the sessions that the filter lets through are hidden.
-    pub hidden: usize,
+    /// How many of the sessions that the filter lets through are archived and have not been worked on since: the count of the fold
+    /// at the foot. A session that came back (`Standing::Back`) is a row of the list and is not counted.
+    pub archived: usize,
 }
 
 /// Cached merged, sorted, and filtered sessions list on `Card`.
@@ -134,9 +135,9 @@ pub(super) fn arrange(items: &[Item], marks: &Marks, filter: &Filter, home: Opti
                 continue;
             }
         }
-        if marks.hidden(&item.key) {
-            out.hidden += 1;
-            if !filter.hidden {
+        if marks.standing(&item.key, item.at) == Standing::Archived {
+            out.archived += 1;
+            if !filter.archived {
                 continue;
             }
         }
@@ -281,7 +282,7 @@ pub(super) enum SessionDo {
     Chat,
     Rename,
     Pin,
-    Hide,
+    Archive,
     CopyId,
     CopyCommand,
     Reveal,
@@ -298,7 +299,7 @@ pub(super) fn menu_lines(
     command: bool,
     file: bool,
     pinned: bool,
-    hidden: bool,
+    archived: bool,
 ) -> Vec<(&'static str, &'static str, SessionDo)> {
     let mut lines = Vec::new();
     if terminal {
@@ -309,7 +310,7 @@ pub(super) fn menu_lines(
     }
     lines.push(("Rename\u{2026}", "rename", SessionDo::Rename));
     lines.push((if pinned { "Unpin" } else { "Pin to the top" }, "pin", SessionDo::Pin));
-    lines.push((if hidden { "Show in the list" } else { "Hide from the list" }, "hide", SessionDo::Hide));
+    lines.push((if archived { "Unarchive" } else { "Archive" }, "hide", SessionDo::Archive));
     lines.push(("Copy session id", "copy-id", SessionDo::CopyId));
     if command {
         lines.push(("Copy resume command", "copy-command", SessionDo::CopyCommand));
@@ -368,7 +369,7 @@ impl Workspace {
         if self.files.card.marks_at.is_some_and(|at| at.elapsed() < MARKS_FOR) {
             return;
         }
-        let (marks, safe) = session_marks::import(&session_marks::path(), &self.files.card.names);
+        let (marks, safe) = session_marks::import(&session_marks::path(), &self.files.card.names, session_marks::now_ms());
         let card = &mut self.files.card;
         let changed = card.marks != marks;
         card.marks = marks;
@@ -405,6 +406,30 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Pins the session, or lets go of its pin: what the menu line and the hover button of a row both do.
+    pub(super) fn toggle_session_pin(&mut self, key: &str, cx: &mut Context<Self>) {
+        let pinned = self.files.card.marks.pinned(key);
+        self.mark_session(key, Edit::Pin(!pinned), cx);
+    }
+
+    /// Archives the session, or takes it out of the fold when it is in it: what the menu line and the hover button of a row both
+    /// do. A session that came back (`Standing::Back`) is archived again, from now: its agent's work up to now is put away with it.
+    pub(super) fn toggle_session_archive(&mut self, item: &Item, cx: &mut Context<Self>) {
+        let archive = self.files.card.marks.standing(&item.key, item.at) != Standing::Archived;
+        self.mark_session(&item.key, Edit::Archive(archive), cx);
+        if archive {
+            cx.emit(WorkspaceEvent::Tell("Hidden from the list, not deleted: Show hidden at the foot of the list brings it back.".to_string()));
+        }
+    }
+
+    /// A session that was gone back to is taken up again: it is no longer put away, and has no "Back" mark to say that it came back.
+    /// Whatever opens a session (a click, a key, the menu, the thread button) comes here by `resume_session` and `resume_asked`.
+    pub(super) fn session_taken_up(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self.files.card.marks.archived(key) {
+            self.mark_session(key, Edit::Archive(false), cx);
+        }
+    }
+
     // ---- the head: the filter, the scope, the agents ---------------------------------------------------------------------
 
     /// What was typed to filter the sessions.
@@ -415,7 +440,7 @@ impl Workspace {
     /// What the head of the list asks for.
     fn session_filter(&self, cx: &gpui_kit::App) -> Filter {
         let card = &self.files.card;
-        Filter { text: self.session_query(cx), agents: card.chips.clone(), hidden: card.show_hidden }
+        Filter { text: self.session_query(cx), agents: card.chips.clone(), archived: card.show_archived }
     }
 
     /// The place the filter is typed in, made the first time the panel is drawn; and the keyboard is given back from a menu
@@ -717,7 +742,7 @@ impl Workspace {
                 if cached.filter == filter {
                     return Some(cached.clone());
                 }
-                // Only the filter (query text, chosen agent chips, or show_hidden) changed: reuse `rows` and `items`.
+                // Only the filter (query text, chosen agent chips, or show_archived) changed: reuse `rows` and `items`.
                 let rows = cached.rows.clone();
                 let items = cached.items.clone();
                 drop(guard);
@@ -820,7 +845,7 @@ impl Workspace {
 
     // ---- the section: the rows under "Earlier" ---------------------------------------------------------------------------
 
-    /// The sessions that are over, as the list shows them: the pinned ones, then the days, and at the foot the hidden ones, and
+    /// The sessions that are over, as the list shows them: the pinned ones, then the days, and at the foot the archived ones, and
     /// what the agents that are asked have to say. The rows are what was read (`earlier_all`) arranged by the marks and the filter.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn earlier_section(
@@ -956,8 +981,8 @@ impl Workspace {
             list = list.child(self.more_row(arranged.rest.len() - most, cx));
         }
         list = list.children(self.asked_notes(root, cx));
-        if arranged.hidden > 0 {
-            list = list.child(self.hidden_row(arranged.hidden, filter.hidden, cx));
+        if arranged.archived > 0 {
+            list = list.child(self.hidden_row(arranged.archived, filter.archived, cx));
         }
         (list, cached.items)
     }
@@ -999,7 +1024,7 @@ impl Workspace {
                     theme,
                 ))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.files.card.show_hidden = !this.files.card.show_hidden;
+                    this.files.card.show_archived = !this.files.card.show_archived;
                     cx.notify();
                 }))
                 .child(fold_row(words, theme)),
@@ -1032,7 +1057,8 @@ impl Workspace {
             None => widgets::Face::Initials(rail::monogram(name)),
         };
         let given = self.session_given(&item.key);
-        let (pinned, hidden) = (card.marks.pinned(&item.key), card.marks.hidden(&item.key));
+        let pinned = card.marks.pinned(&item.key);
+        let archived = card.marks.standing(&item.key, item.at) == Standing::Archived;
         let target = NameFor::Session(item.key.clone());
         let field = self.naming_field(&target, cx);
         let naming = field.is_some();
@@ -1101,7 +1127,7 @@ impl Workspace {
                         .truncate()
                         .text_size(px(13.0))
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(if hidden { theme.text_faint } else { theme.text })
+                        .text_color(if archived { theme.text_faint } else { theme.text })
                         .child(SharedString::from(title.clone())),
                 )
                 .into_any_element(),
@@ -1375,7 +1401,7 @@ impl Workspace {
     fn open_session_menu(&mut self, item: Item, seen: Seen, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let card = &self.files.card;
-        let (pinned, hidden) = (card.marks.pinned(&item.key), card.marks.hidden(&item.key));
+        let (pinned, archived) = (card.marks.pinned(&item.key), card.marks.standing(&item.key, item.at) == Standing::Archived);
         let (product, id, file) = match &seen {
             Seen::File(past) => (Some(past.product), past.id.clone(), past.file.clone()),
             Seen::Said(told) => (sessions::Product::named(&told.agent), told.id.clone(), None),
@@ -1388,7 +1414,7 @@ impl Workspace {
         };
         let local = self.machine.is_none();
         let mut lines: Vec<(String, String, SessionDo)> =
-            menu_lines(terminal, chat, own.is_some(), file.is_some() && local, pinned, hidden).into_iter().map(|(label, key, what)| (label.to_string(), key.to_string(), what)).collect();
+            menu_lines(terminal, chat, own.is_some(), file.is_some() && local, pinned, archived).into_iter().map(|(label, key, what)| (label.to_string(), key.to_string(), what)).collect();
         // What carries the session on (a fork, a hand-off to another agent) comes after the rest, apart.
         let first_carry = lines.len();
         if let Some(product) = product {
@@ -1471,19 +1497,8 @@ impl Workspace {
                 let current = self.session_given(&item.key).unwrap_or_default();
                 self.start_naming(NameFor::Session(item.key.clone()), &current, window, cx);
             }
-            SessionDo::Pin => {
-                let pinned = self.files.card.marks.pinned(&item.key);
-                self.mark_session(&item.key, Edit::Pin(!pinned), cx);
-            }
-            SessionDo::Hide => {
-                let hidden = self.files.card.marks.hidden(&item.key);
-                self.mark_session(&item.key, Edit::Hide(!hidden), cx);
-                if !hidden {
-                    cx.emit(WorkspaceEvent::Tell(
-                        "Hidden from the list, not deleted: Show hidden at the foot of the list brings it back.".to_string(),
-                    ));
-                }
-            }
+            SessionDo::Pin => self.toggle_session_pin(&item.key, cx),
+            SessionDo::Archive => self.toggle_session_archive(item, cx),
             SessionDo::CopyId => {
                 cx.write_to_clipboard(ClipboardItem::new_string(id));
                 cx.emit(WorkspaceEvent::Tell("Copied the session id".to_string()));
@@ -1519,17 +1534,17 @@ impl Workspace {
     // ---- for the scripted runs ---------------------------------------------------------------------------------------------
 
     /// What the list of sessions is, in words, for the harness: how it is asked to be (scope, words, agents), how many rows
-    /// are listed, pinned and hidden, and a line for each row with what was done to it.
+    /// are listed, pinned and archived, and a line for each row with what was done to it.
     pub(super) fn sessions_describe(&self, out: &mut String, cx: &gpui_kit::App) {
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
         let card = &self.files.card;
         let filter = self.session_filter(cx);
         out.push_str(&format!(
-            "sessions list: scope {}; filter \"{}\"; agents {}; hidden {}\n",
+            "sessions list: scope {}; filter \"{}\"; agents {}; archived {}\n",
             if self.session_all() { "all folders" } else { "this project" },
             filter.text,
             if filter.agents.is_empty() { "all".to_string() } else { filter.agents.iter().cloned().collect::<Vec<_>>().join(",") },
-            if filter.hidden { "listed" } else { "not listed" },
+            if filter.archived { "listed" } else { "not listed" },
         ));
         let Some(cached) = self.cached_sessions(&root, cx) else { return };
         let items = &cached.items;
@@ -1544,10 +1559,10 @@ impl Workspace {
         out.push_str(&format!("sessions chips: {chips}\n"));
         let arranged = &cached.arranged;
         out.push_str(&format!(
-            "sessions listed: {} ({} pinned, {} more hidden)\n",
+            "sessions listed: {} ({} pinned, {} more archived)\n",
             arranged.pinned.len() + arranged.rest.len(),
             arranged.pinned.len(),
-            arranged.hidden
+            arranged.archived
         ));
         for (ix, &at) in arranged.pinned.iter().chain(arranged.rest.iter()).enumerate() {
             let item = &items[at];
@@ -1555,7 +1570,11 @@ impl Workspace {
             out.push_str(&format!(
                 "session {ix}: {}{}{} \"{}\" ({}, {})\n",
                 if mark.is_some_and(|mark| mark.pinned) { "pinned " } else { "" },
-                if mark.is_some_and(|mark| mark.hidden) { "hidden " } else { "" },
+                match card.marks.standing(&item.key, item.at) {
+                    Standing::Archived => "archived ",
+                    Standing::Back => "back ",
+                    Standing::Listed => "",
+                },
                 if mark.is_some_and(|mark| mark.name.is_some()) { "named " } else { "" },
                 tabs::first_non_empty([self.session_given(&item.key).as_deref(), Some(item.title.as_str())], &item.agent),
                 item.agent,
@@ -1589,10 +1608,13 @@ mod tests {
         ]
     }
 
+    /// The time (ms) the edits of `marked` are made at: later than every session of `items()`, so an archived one stays archived.
+    const MADE_AT: u64 = 1_000_000_000;
+
     fn marked(edits: &[(&Item, Edit)]) -> Marks {
         let mut marks = Marks::default();
         for (item, edit) in edits {
-            marks.apply(&item.key, edit, 1);
+            marks.apply(&item.key, edit, MADE_AT);
         }
         marks
     }
@@ -1618,7 +1640,7 @@ mod tests {
         let out = arrange(&items, &Marks::default(), &Filter::default(), None);
         assert!(out.pinned.is_empty());
         assert_eq!(out.rest, vec![0, 1, 2, 3]);
-        assert_eq!(out.hidden, 0);
+        assert_eq!(out.archived, 0);
     }
 
     #[test]
@@ -1639,18 +1661,54 @@ mod tests {
     }
 
     #[test]
-    fn a_hidden_session_is_out_of_the_list_and_counted_until_the_hidden_are_asked_for() {
+    fn an_archived_session_is_out_of_the_list_and_counted_until_the_archived_are_asked_for() {
         let items = items();
-        let marks = marked(&[(&items[0], Edit::Hide(true)), (&items[2], Edit::Hide(true)), (&items[2], Edit::Pin(true))]);
+        let marks = marked(&[(&items[0], Edit::Archive(true)), (&items[2], Edit::Archive(true)), (&items[2], Edit::Pin(true))]);
         let out = arrange(&items, &marks, &Filter::default(), None);
         assert_eq!(ids(&items, &out.rest), ["Write the changelog", "Tune the build"]);
-        assert!(out.pinned.is_empty());
-        assert_eq!(out.hidden, 2);
-        // Asked for, they are in their places (a pinned one stays pinned) and are still counted.
-        let all = arrange(&items, &marks, &Filter { hidden: true, ..Filter::default() }, None);
+        assert!(out.pinned.is_empty(), "archiving a pinned session takes it out of the list with its pin");
+        assert_eq!(out.archived, 2, "the foot counts the archived");
+        // Asked for, they are in their places (a pinned one keeps its pin) and are still counted.
+        let all = arrange(&items, &marks, &Filter { archived: true, ..Filter::default() }, None);
         assert_eq!(ids(&items, &all.pinned), ["Add the cache"]);
         assert_eq!(ids(&items, &all.rest), ["Fix the loader", "Write the changelog", "Tune the build"]);
-        assert_eq!(all.hidden, 2);
+        assert_eq!(all.archived, 2);
+    }
+
+    #[test]
+    fn an_archived_session_comes_back_when_its_agent_works_on_it_again() {
+        let mut items = items();
+        let marks = marked(&[(&items[0], Edit::Archive(true)), (&items[1], Edit::Archive(true))]);
+        let out = arrange(&items, &marks, &Filter::default(), None);
+        assert_eq!(ids(&items, &out.rest), ["Add the cache", "Tune the build"]);
+        assert_eq!(out.archived, 2);
+        // The agent worked on the first one after it was archived: the file says a later time, and the row is in the list again,
+        // newest first, and the foot counts one less. The other one, not touched, stays where it was put.
+        items[0].at = Some(UNIX_EPOCH + Duration::from_millis(MADE_AT + 1));
+        let back = arrange(&items, &marks, &Filter::default(), None);
+        assert_eq!(ids(&items, &back.rest), ["Fix the loader", "Add the cache", "Tune the build"]);
+        assert_eq!(back.archived, 1, "a session that came back is not counted by the foot");
+        assert_eq!(marks.standing(&items[0].key, items[0].at), Standing::Back);
+        assert_eq!(marks.standing(&items[1].key, items[1].at), Standing::Archived);
+        // Archived again, it is put away from that moment on.
+        let mut marks = marks;
+        marks.apply(&items[0].key, &Edit::Archive(true), MADE_AT + 2);
+        let again = arrange(&items, &marks, &Filter::default(), None);
+        assert_eq!(ids(&items, &again.rest), ["Add the cache", "Tune the build"]);
+        assert_eq!(again.archived, 2);
+    }
+
+    #[test]
+    fn the_foot_counts_only_the_archived_of_the_agents_the_panel_shows() {
+        let items = items();
+        let marks = marked(&[(&items[0], Edit::Archive(true)), (&items[1], Edit::Archive(true))]);
+        let only = |keys: &[&str]| Filter { agents: keys.iter().map(|key| key.to_string()).collect(), ..Filter::default() };
+        assert_eq!(arrange(&items, &marks, &Filter::default(), None).archived, 2);
+        assert_eq!(arrange(&items, &marks, &only(&["claude"]), None).archived, 1, "one Claude Code session and one Codex session");
+        assert_eq!(arrange(&items, &marks, &only(&["omp"]), None).archived, 0, "no foot at all where none is archived");
+        // Words narrow it the same way.
+        let words = Filter { text: "changelog".into(), ..Filter::default() };
+        assert_eq!(arrange(&items, &marks, &words, None).archived, 1);
     }
 
     #[test]
@@ -1672,13 +1730,13 @@ mod tests {
     }
 
     #[test]
-    fn the_chips_leave_the_agents_that_are_not_chosen_out_and_a_hidden_session_stays_hidden_through_them() {
+    fn the_chips_leave_the_agents_that_are_not_chosen_out_and_an_archived_session_stays_archived_through_them() {
         let items = items();
-        let marks = marked(&[(&items[0], Edit::Hide(true))]);
+        let marks = marked(&[(&items[0], Edit::Archive(true))]);
         let only = |keys: &[&str]| Filter { agents: keys.iter().map(|key| key.to_string()).collect(), ..Filter::default() };
         let out = arrange(&items, &marks, &only(&["claude"]), None);
         assert_eq!(ids(&items, &out.rest), ["Add the cache"]);
-        assert_eq!(out.hidden, 1);
+        assert_eq!(out.archived, 1);
         let two = arrange(&items, &marks, &only(&["claude", "omp"]), None);
         assert_eq!(ids(&items, &two.rest), ["Add the cache", "Tune the build"]);
         // Only the agents that have a row get a chip, each with its count.
@@ -1841,7 +1899,7 @@ mod tests {
         assert_eq!(keys, ["resume", "chat", "rename", "pin", "hide", "copy-id", "copy-command", "reveal"]);
         let marked = menu_lines(true, true, true, true, true, true);
         assert_eq!(marked.iter().find(|line| line.1 == "pin").map(|line| line.0), Some("Unpin"));
-        assert_eq!(marked.iter().find(|line| line.1 == "hide").map(|line| line.0), Some("Show in the list"));
+        assert_eq!(marked.iter().find(|line| line.1 == "hide").map(|line| line.0), Some("Unarchive"));
         // An agent that has to be asked has no screen of its own, no command to type and no file.
         let asked = menu_lines(false, true, false, false, false, false);
         let keys: Vec<&str> = asked.iter().map(|line| line.1).collect();

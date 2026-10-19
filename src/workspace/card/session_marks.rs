@@ -1,6 +1,8 @@
-//! What the person did to the list of sessions: a name, a pin, a hiding. Cursio keeps it, next to its other state, in
+//! What the person did to the list of sessions: a name, a pin, an archiving. Cursio keeps it, next to its other state, in
 //! `session-marks.json` (private to the user, bounded), under the agent and the id the agent wrote. It is never written in a
-//! folder of an agent, and nothing here deletes a session: hiding one only takes it out of the list.
+//! folder of an agent, and nothing here deletes a session: archiving one only takes it out of the list, until its agent works
+//! on it again (`Marks::standing`). The key of the file still says `hidden`, which is what an archived session was called when
+//! the file was first written: the key, the file's name and its shape are the format on disk and do not change.
 //!
 //! Two windows may write the file. A change is made on what the file says now and not on what the window read a while ago
 //! (`edit`: read, change one session, write through a temporary file, rename), so a pin made in one window and a name made in
@@ -48,12 +50,21 @@ pub(super) struct Mark {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
-    /// Left out of the list (not deleted).
+    /// Archived: left out of the list (not deleted). The key on disk is `hidden` still.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// When it was archived, in milliseconds since 1970; 0 when no time was kept (an entry that a build before this one wrote, or
+    /// that one read and wrote again, which dropped the field). It is its own number and not `at`: `at` is the last change of any
+    /// kind, and a rename or a pin of an archived session must not move the moment from which its agent's later work brings it back.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub hidden_at: u64,
     /// When it was last changed, in milliseconds since 1970: of two changes to one session the later one stands.
     #[serde(default)]
     pub at: u64,
+}
+
+fn is_zero(number: &u64) -> bool {
+    *number == 0
 }
 
 impl Mark {
@@ -69,7 +80,20 @@ pub(super) enum Edit {
     /// A name; none gives back what the agent calls it.
     Name(Option<String>),
     Pin(bool),
-    Hide(bool),
+    /// Archive it (true: its time is kept) or unarchive it (false: the time goes): the one change that both of them are.
+    Archive(bool),
+}
+
+/// Where a session stands in the list that the person keeps (`Marks::standing`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Standing {
+    /// Not archived: a row of the list.
+    Listed,
+    /// Archived, and its agent has not worked on it since: out of the list, in the fold at its foot.
+    Archived,
+    /// Archived, and its agent has written to it since: a row of the list again, with a mark, until the person opens it or
+    /// archives it again.
+    Back,
 }
 
 /// What the file says, by the key of each session.
@@ -92,8 +116,22 @@ impl Marks {
         self.marks.get(key).is_some_and(|mark| mark.pinned)
     }
 
-    pub fn hidden(&self, key: &str) -> bool {
+    /// Whether the person archived it and has not unarchived it, whether or not it is back in the list since (`standing`): what
+    /// the menu says, Archive or Unarchive, and what opening it undoes.
+    pub fn archived(&self, key: &str) -> bool {
         self.marks.get(key).is_some_and(|mark| mark.hidden)
+    }
+
+    /// Where a session stands, given when its agent last wrote to it (`at`; none when that is not known). An archived session
+    /// comes back to the list when that is LATER than the time it was archived at: equal or earlier is the work that was there
+    /// when it was put away. One with no time of its own to be told by never comes back by itself, and neither does an entry that
+    /// has no archived time yet (`stamp_unstamped` gives it one at the first look).
+    pub fn standing(&self, key: &str, at: Option<std::time::SystemTime>) -> Standing {
+        let Some(mark) = self.marks.get(key).filter(|mark| mark.hidden) else {
+            return Standing::Listed;
+        };
+        let worked_on = at.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX));
+        if mark.hidden_at > 0 && worked_on > mark.hidden_at { Standing::Back } else { Standing::Archived }
     }
 
     /// How many sessions carry a mark.
@@ -108,13 +146,28 @@ impl Marks {
         match edit {
             Edit::Name(name) => mark.name = name.as_deref().and_then(clean_name),
             Edit::Pin(pinned) => mark.pinned = *pinned,
-            Edit::Hide(hidden) => mark.hidden = *hidden,
+            Edit::Archive(archive) => {
+                mark.hidden = *archive;
+                mark.hidden_at = if *archive { now } else { 0 };
+            }
         }
         mark.at = now;
         if !mark.is_plain() {
             self.marks.insert(key.to_string(), mark);
         }
         self.bound();
+    }
+
+    /// Gives `now` to each archived session that has no archived time: an entry that a build before this one wrote (it had the
+    /// flag and no time), or that one read and wrote again. It is the time of the first look at it, so that a session that was put
+    /// away a while ago does not come back at once for work that was there before anyone could tell. Whether any was given.
+    pub fn stamp_unstamped(&mut self, now: u64) -> bool {
+        let mut given = false;
+        for mark in self.marks.values_mut().filter(|mark| mark.hidden && mark.hidden_at == 0) {
+            mark.hidden_at = now;
+            given = true;
+        }
+        given
     }
 
     /// Takes the names that an older Cursio kept with its layout (see `State::session_names`), for the sessions that have no
@@ -275,18 +328,23 @@ pub(super) fn edit(path: &Path, key: &str, edit: &Edit, now: u64) -> (Option<Mar
         return (None, Err(why));
     }
     let mut marks = found.marks();
+    // What an older build left with no archived time is given one with this write: the file is not left to be stamped again.
+    marks.stamp_unstamped(now);
     marks.apply(key, edit, now);
     let saved = save(path, &marks);
     (Some(marks), saved)
 }
 
-/// Takes in what an older layout kept (see `Marks::import_names`), and writes the file when anything came of it. The marks
-/// as they are, and whether what was in the layout is now safe in the file (nothing to take is safe as well).
-pub(super) fn import(path: &Path, names: &BTreeMap<String, String>) -> (Marks, bool) {
+/// Takes in what an older layout kept (see `Marks::import_names`) and gives the archived time that an older build did not keep
+/// (`Marks::stamp_unstamped`, as of `now`), and writes the file when anything came of either. The marks as they are, and whether
+/// what was in the layout is now safe in the file (nothing to take is safe as well).
+pub(super) fn import(path: &Path, names: &BTreeMap<String, String>, now: u64) -> (Marks, bool) {
     let found = read(path);
     let unread = matches!(found, Found::Unread);
     let mut marks = found.marks();
-    if names.is_empty() || !marks.import_names(names) {
+    let taken = !names.is_empty() && marks.import_names(names);
+    let stamped = marks.stamp_unstamped(now);
+    if !taken && !stamped {
         return (marks, true);
     }
     let saved = keep_before_writing(path, unread).and_then(|()| save(path, &marks)).is_ok();
@@ -325,13 +383,13 @@ mod tests {
         assert_eq!(marks.name("claude:a"), Some("The parser rewrite"));
         assert!(marks.pinned("claude:a"));
         assert_eq!(marks.get("claude:a").unwrap().at, 20);
-        marks.apply("claude:a", &Edit::Hide(true), 30);
-        assert!(marks.hidden("claude:a") && marks.pinned("claude:a"));
+        marks.apply("claude:a", &Edit::Archive(true), 30);
+        assert!(marks.archived("claude:a") && marks.pinned("claude:a"));
         // A name with nothing in it gives the agent's own back; nothing marked is nothing kept.
         marks.apply("claude:a", &Edit::Name(Some("   ".into())), 40);
         assert_eq!(marks.name("claude:a"), None);
         marks.apply("claude:a", &Edit::Pin(false), 50);
-        marks.apply("claude:a", &Edit::Hide(false), 60);
+        marks.apply("claude:a", &Edit::Archive(false), 60);
         assert_eq!(marks.len(), 0);
         assert!(marks.get("claude:a").is_none());
     }
@@ -362,12 +420,12 @@ mod tests {
         let mut marks = Marks::default();
         marks.apply("a:pinned", &Edit::Pin(true), 1);
         for i in 0..MOST + 5 {
-            marks.apply(&format!("a:{i}"), &Edit::Hide(true), 100 + i as u64);
+            marks.apply(&format!("a:{i}"), &Edit::Archive(true), 100 + i as u64);
         }
         assert_eq!(marks.len(), MOST);
         assert!(marks.pinned("a:pinned"), "the oldest change is a pin, which stays");
-        assert!(!marks.hidden("a:0") && !marks.hidden("a:4"), "the oldest of the others went");
-        assert!(marks.hidden(&format!("a:{}", MOST + 4)));
+        assert!(!marks.archived("a:0") && !marks.archived("a:4"), "the oldest of the others went");
+        assert!(marks.archived(&format!("a:{}", MOST + 4)));
     }
 
     #[test]
@@ -425,7 +483,7 @@ mod tests {
             assert_eq!(std::fs::metadata(bad(&file, 0)).unwrap().permissions().mode() & 0o777, 0o600, "the copy is the user's alone");
         }
         // The file is read now, so the next change makes no other copy.
-        edit(&file, "codex:d", &Edit::Hide(true), 10).1.unwrap();
+        edit(&file, "codex:d", &Edit::Archive(true), 10).1.unwrap();
         assert!(!bad(&file, 1).exists());
         // A second file that is not read does not take the place of the first copy.
         std::fs::write(&file, "[1, 2").unwrap();
@@ -467,10 +525,10 @@ mod tests {
         let dir = folder("import-unread");
         let file = dir.join(FILE);
         std::fs::write(&file, CUT_OFF).unwrap();
-        let (_, safe) = import(&file, &BTreeMap::new());
+        let (_, safe) = import(&file, &BTreeMap::new(), 100);
         assert!(safe && !bad(&file, 0).exists() && std::fs::read_to_string(&file).unwrap() == CUT_OFF, "nothing to take: nothing is written, nothing is copied");
         let names: BTreeMap<String, String> = [("claude:z".to_string(), "Old".to_string())].into();
-        let (marks, safe) = import(&file, &names);
+        let (marks, safe) = import(&file, &names, 100);
         assert!(safe && marks.name("claude:z") == Some("Old"));
         assert_eq!(std::fs::read_to_string(bad(&file, 0)).unwrap(), CUT_OFF);
         let _ = std::fs::remove_dir_all(dir);
@@ -484,9 +542,9 @@ mod tests {
         let (window_a, window_b) = (load(&file), load(&file));
         assert_eq!((window_a.len(), window_b.len()), (0, 0));
         edit(&file, "claude:a", &Edit::Pin(true), 10).1.unwrap();
-        edit(&file, "codex:b", &Edit::Hide(true), 11).1.unwrap();
+        edit(&file, "codex:b", &Edit::Archive(true), 11).1.unwrap();
         let after = load(&file);
-        assert!(after.pinned("claude:a") && after.hidden("codex:b"), "both are there");
+        assert!(after.pinned("claude:a") && after.archived("codex:b"), "both are there");
         // The same session named in both: the one that wrote last.
         edit(&file, "claude:a", &Edit::Name(Some("From A".into())), 12).1.unwrap();
         edit(&file, "claude:a", &Edit::Name(Some("From B".into())), 13).1.unwrap();
@@ -494,7 +552,7 @@ mod tests {
         assert_eq!(after.name("claude:a"), Some("From B"));
         assert!(after.pinned("claude:a"), "what the other change did not touch is kept");
         // A change that removes the last mark of a session removes it from the file, and the others stay.
-        edit(&file, "codex:b", &Edit::Hide(false), 14).1.unwrap();
+        edit(&file, "codex:b", &Edit::Archive(false), 14).1.unwrap();
         let after = load(&file);
         assert!(after.get("codex:b").is_none() && after.pinned("claude:a"));
         let _ = std::fs::remove_dir_all(dir);
@@ -505,15 +563,15 @@ mod tests {
         let dir = folder("import");
         let file = dir.join(FILE);
         let names: BTreeMap<String, String> = [("claude:a".to_string(), "Old".to_string())].into();
-        let (marks, safe) = import(&file, &names);
+        let (marks, safe) = import(&file, &names, 100);
         assert!(safe && marks.name("claude:a") == Some("Old"));
         assert_eq!(load(&file).name("claude:a"), Some("Old"));
-        let (again, safe) = import(&file, &names);
+        let (again, safe) = import(&file, &names, 100);
         assert!(safe && again == marks);
         // A file that cannot be written says so, and what was meant for it is still in the marks.
         let nowhere = dir.join("not-a-folder");
         std::fs::write(&nowhere, "x").unwrap();
-        let (marks, safe) = import(&nowhere.join(FILE), &names);
+        let (marks, safe) = import(&nowhere.join(FILE), &names, 100);
         assert!(!safe && marks.name("claude:a") == Some("Old"));
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -556,5 +614,166 @@ mod tests {
             "the backup copy of an oversized file must be bounded to MOST_BYTES"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // ---- archiving keeps its time, and its agent's later work brings the session back -----------------------------------------
+
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    /// The time a session's agent last wrote to it, as the list is told, at `ms` milliseconds since 1970.
+    fn worked_on(ms: u64) -> Option<SystemTime> {
+        Some(UNIX_EPOCH + Duration::from_millis(ms))
+    }
+
+    /// What a build before this one wrote for sessions that were hidden: the flag and no time of its own.
+    const OLD_FILE: &str = "{\n  \"marks\": {\n    \"claude:a\": { \"hidden\": true, \"at\": 5 },\n    \"codex:b\": { \"name\": \"Tests\", \"pinned\": true, \"hidden\": true, \"at\": 7 }\n  }\n}";
+
+    #[test]
+    fn archiving_keeps_the_time_it_was_done_at_and_unarchiving_takes_it_away() {
+        let mut marks = Marks::default();
+        marks.apply("claude:a", &Edit::Archive(true), 1_000);
+        assert!(marks.archived("claude:a"));
+        assert_eq!(marks.get("claude:a").unwrap().hidden_at, 1_000);
+        // A pin and a name are changes, and the time of archiving is not moved by them: work that came after the archiving and
+        // before the rename is still the work that brings it back.
+        marks.apply("claude:a", &Edit::Pin(true), 5_000);
+        marks.apply("claude:a", &Edit::Name(Some("Parser".into())), 6_000);
+        let mark = marks.get("claude:a").unwrap();
+        assert_eq!((mark.hidden_at, mark.at), (1_000, 6_000), "its own time, and the time of the last change of any kind");
+        assert_eq!(marks.standing("claude:a", worked_on(2_000)), Standing::Back);
+        // Archived again it is a new time; unarchived there is none, and what else was marked stays.
+        marks.apply("claude:a", &Edit::Archive(true), 9_000);
+        assert_eq!(marks.get("claude:a").unwrap().hidden_at, 9_000);
+        marks.apply("claude:a", &Edit::Archive(false), 9_500);
+        let mark = marks.get("claude:a").unwrap();
+        assert!(!mark.hidden && mark.hidden_at == 0 && mark.pinned && mark.name.as_deref() == Some("Parser"));
+        assert_eq!(marks.standing("claude:a", worked_on(99_000)), Standing::Listed);
+    }
+
+    #[test]
+    fn an_archived_session_comes_back_when_its_agent_works_on_it_again() {
+        let mut marks = Marks::default();
+        marks.apply("claude:a", &Edit::Archive(true), 10_000);
+        assert_eq!(marks.standing("claude:a", worked_on(9_999)), Standing::Archived, "earlier work was there when it was put away");
+        assert_eq!(marks.standing("claude:a", worked_on(10_000)), Standing::Archived, "the same moment is the same work");
+        assert_eq!(marks.standing("claude:a", worked_on(10_001)), Standing::Back, "later work brings it back");
+        assert_eq!(marks.standing("claude:a", None), Standing::Archived, "with no time of its own to be told by it stays where it was put");
+        assert_eq!(marks.standing("claude:other", worked_on(99_000)), Standing::Listed, "what was not archived is in the list");
+        // Back, and archived once more: it is put away at the new time, and the work it had is behind it.
+        marks.apply("claude:a", &Edit::Archive(true), 20_000);
+        assert_eq!(marks.standing("claude:a", worked_on(10_001)), Standing::Archived);
+        assert_eq!(marks.standing("claude:a", worked_on(20_001)), Standing::Back);
+        // Opened, it is unarchived: a plain row.
+        marks.apply("claude:a", &Edit::Archive(false), 30_000);
+        assert_eq!(marks.standing("claude:a", worked_on(40_000)), Standing::Listed);
+    }
+
+    #[test]
+    fn archiving_a_pinned_session_unpins_nothing() {
+        let mut marks = Marks::default();
+        marks.apply("claude:a", &Edit::Pin(true), 1_000);
+        marks.apply("claude:a", &Edit::Archive(true), 2_000);
+        assert!(marks.pinned("claude:a") && marks.archived("claude:a"));
+        marks.apply("claude:a", &Edit::Archive(false), 3_000);
+        assert!(marks.pinned("claude:a") && !marks.archived("claude:a"));
+    }
+
+    #[test]
+    fn an_old_hidden_mark_does_not_come_back_at_once_and_is_given_its_time_where_it_is_first_seen() {
+        let dir = folder("old-hidden");
+        let file = dir.join(FILE);
+        std::fs::write(&file, OLD_FILE).unwrap();
+        // Read as it is, it says archived and has no time: the work an agent did a minute ago does not bring it back.
+        let as_it_is = load(&file);
+        assert_eq!(as_it_is.get("claude:a").unwrap().hidden_at, 0);
+        assert_eq!(as_it_is.standing("claude:a", worked_on(60_000)), Standing::Archived);
+        // The first load that sees it gives the time, and writes it down.
+        let (marks, safe) = import(&file, &BTreeMap::new(), 50_000);
+        assert!(safe);
+        assert_eq!((marks.get("claude:a").unwrap().hidden_at, marks.get("codex:b").unwrap().hidden_at), (50_000, 50_000));
+        assert_eq!(marks.get("claude:a").unwrap().at, 5, "it is no change of the person's: the time of the last one stays");
+        assert_eq!(load(&file), marks, "it is in the file, so the next load gives no other");
+        let (again, _) = import(&file, &BTreeMap::new(), 90_000);
+        assert_eq!(again, marks);
+        assert_eq!(again.standing("claude:a", worked_on(49_000)), Standing::Archived, "the work it had is not new");
+        assert_eq!(again.standing("claude:a", worked_on(50_001)), Standing::Back, "the work after that first look is");
+        // It survives a round trip: a change to another session writes the file again, with the entry and its pin as they were.
+        let (after, saved) = edit(&file, "claude:z", &Edit::Pin(true), 95_000);
+        saved.unwrap();
+        assert_eq!(after.unwrap().get("claude:a").unwrap().hidden_at, 50_000);
+        let on_disk = load(&file);
+        assert!(on_disk.pinned("codex:b") && on_disk.archived("codex:b") && on_disk.pinned("claude:z"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_change_made_before_any_load_gives_the_old_entries_their_time_as_well() {
+        let dir = folder("old-hidden-edit");
+        let file = dir.join(FILE);
+        std::fs::write(&file, OLD_FILE).unwrap();
+        edit(&file, "claude:z", &Edit::Pin(true), 70_000).1.unwrap();
+        let marks = load(&file);
+        assert_eq!(marks.get("claude:a").unwrap().hidden_at, 70_000);
+        assert_eq!(marks.standing("claude:a", worked_on(69_000)), Standing::Archived);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The mark as the build before this one had it: it knows no `hidden_at`, and keeps nothing it does not know.
+    #[derive(Serialize, Deserialize)]
+    struct OldMark {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pinned: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hidden: bool,
+        #[serde(default)]
+        at: u64,
+    }
+
+    #[derive(Serialize, Deserialize)]
+    struct OldMarks {
+        #[serde(default)]
+        marks: BTreeMap<String, OldMark>,
+    }
+
+    #[test]
+    fn a_build_that_does_not_know_the_time_reads_the_file_and_writes_it_again_with_the_session_still_archived() {
+        let dir = folder("older-build");
+        let file = dir.join(FILE);
+        edit(&file, "claude:a", &Edit::Archive(true), 12_000).1.unwrap();
+        edit(&file, "claude:a", &Edit::Pin(true), 13_000).1.unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("\"hidden\": true") && text.contains("\"hidden_at\": 12000"), "{text}");
+        // The older build reads it (a key it does not know is no error) and writes it back: the session is hidden there still, and
+        // the time is gone.
+        let old: OldMarks = serde_json::from_str(&text).expect("a build that does not know the time reads the file");
+        assert!(old.marks["claude:a"].hidden && old.marks["claude:a"].pinned && old.marks["claude:a"].name.is_none());
+        std::fs::write(&file, serde_json::to_string_pretty(&old).unwrap()).unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("hidden_at"));
+        // This build reads it again: archived, from the time of that look.
+        let (marks, _) = import(&file, &BTreeMap::new(), 20_000);
+        assert!(marks.archived("claude:a") && marks.pinned("claude:a"));
+        assert_eq!(marks.get("claude:a").unwrap().hidden_at, 20_000);
+        assert_eq!(marks.standing("claude:a", worked_on(15_000)), Standing::Archived);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_file_keeps_its_key_and_its_shape_and_a_session_that_is_not_archived_has_no_time() {
+        let mut marks = Marks::default();
+        marks.apply("claude:a", &Edit::Archive(true), 4_000);
+        marks.apply("claude:b", &Edit::Pin(true), 5_000);
+        let text = serde_json::to_string_pretty(&marks).unwrap();
+        assert!(text.contains("\"hidden\": true") && !text.contains("archived"), "the key on disk is the old one:\n{text}");
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let keys = |key: &str| -> Vec<String> {
+            let mut keys: Vec<String> = value["marks"][key].as_object().unwrap().keys().cloned().collect();
+            keys.sort();
+            keys
+        };
+        assert_eq!(value.as_object().unwrap().keys().collect::<Vec<_>>(), ["marks"], "the shape of the file is as it was");
+        assert_eq!(keys("claude:a"), ["at", "hidden", "hidden_at"]);
+        assert_eq!(keys("claude:b"), ["at", "pinned"], "no time is written for what is not archived");
     }
 }
