@@ -75,6 +75,28 @@ pub(super) fn thinned(n: usize, active: usize, most: usize) -> Vec<usize> {
     keep
 }
 
+// ---- the panel's two lists --------------------------------------------------------------------------------------------------------
+
+/// The panel's two lists: what the person wrote, and what the agent answered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Tab {
+    #[default]
+    You,
+    Agent,
+}
+
+/// The tab that is shown for the one that was asked for: the agent's list only where the agent has said something (`answers` of them), as the
+/// tab cannot be pressed without; the panel opens on the person's own.
+pub(super) fn tab_shown(asked: Tab, answers: usize) -> Tab {
+    if answers == 0 { Tab::You } else { asked }
+}
+
+/// How many rows the panel is made tall for: the longer of the two lists, so that a press on the other tab does not make the panel taller or
+/// shorter, which, as it stands centred, would move the tabs from under the pointer that pressed one.
+pub(super) fn panel_rows(you: usize, agent: usize) -> usize {
+    you.max(agent)
+}
+
 // ---- where the person is ----------------------------------------------------------------------------------------------------------
 
 /// Where the rows of the list were drawn the last time: each as its item and the heights it reaches from and to (`cursor::Spans`).
@@ -272,6 +294,8 @@ pub(super) struct Told {
 struct Reading {
     /// Which of the person's messages is read: an index into `marks`.
     you: usize,
+    /// Which of the agent's answers: an index into `says`.
+    said: usize,
     /// The whole Thread is in view.
     fits: bool,
 }
@@ -300,8 +324,9 @@ pub(super) struct HistoryRail {
     spans: cursor::Seen,
     list: Entity<MessageScrollerState>,
     told: Told,
-    /// The items that are the person's messages, as of the last frame of the Thread.
+    /// The items that are the person's messages, and the items that are the agent's answers, as of the last frame of the Thread.
     marks: Rc<Vec<usize>>,
+    says: Rc<Vec<usize>>,
     /// How many items the Thread had then.
     items: usize,
     reading: Reading,
@@ -319,7 +344,9 @@ pub(super) struct HistoryRail {
     shut: bool,
     /// Whether the panel was drawn at the last frame, to know when it opens.
     was_open: bool,
-    /// The panel's list, and whether it was brought to the message that is read since the panel opened.
+    /// The tab that was asked for (the panel opens on the person's own list), the panel's list, and whether it was brought to the message that
+    /// is read since the panel opened or the tab changed.
+    tab: Tab,
     handle: UniformListScrollHandle,
     centred: bool,
     /// The message the panel's list was last brought to (an index into `marks`): when the marked row changes while the panel is up (a press took the
@@ -351,6 +378,7 @@ impl HistoryRail {
             list,
             told: Told { theme, from: 0, inset: S4, first: None, last: None },
             marks: Rc::default(),
+            says: Rc::default(),
             items: 0,
             reading: Reading::default(),
             room: None,
@@ -361,6 +389,7 @@ impl HistoryRail {
             linger: None,
             shut: false,
             was_open: false,
+            tab: Tab::You,
             handle: UniformListScrollHandle::new(),
             centred: false,
             shown_at: None,
@@ -372,9 +401,14 @@ impl HistoryRail {
     pub(super) fn tell(&mut self, told: Told, cx: &mut Context<Self>) {
         let mut changed = told != self.told;
         self.told = told;
-        let (marks, items) = self.terminal.read(cx).chat().map_or((Vec::new(), 0), |log| (marks_of(&log.items), log.items.len()));
+        let (marks, says, items) =
+            self.terminal.read(cx).chat().map_or((Vec::new(), Vec::new(), 0), |log| (marks_of(&log.items), answers_of(&log.items), log.items.len()));
         if *self.marks != marks {
             self.marks = Rc::new(marks);
+            changed = true;
+        }
+        if *self.says != says {
+            self.says = Rc::new(says);
             changed = true;
         }
         self.items = items;
@@ -438,10 +472,19 @@ impl HistoryRail {
         .detach();
     }
 
-    /// The Thread goes to the message `k` of the person (an index into `marks`).
-    fn go(&mut self, k: usize, cx: &mut Context<Self>) {
-        let Some(&item) = self.marks.get(k) else { return };
+    /// The Thread goes to the item `item`: a message of the person or an answer of the agent.
+    fn go(&mut self, item: usize, cx: &mut Context<Self>) {
         self.chat.update(cx, |chat, cx| chat.reveal(item, cx)).ok();
+        cx.notify();
+    }
+
+    /// A tab was pressed: the list it holds is brought to where the person is.
+    fn pick(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        if self.tab != tab {
+            self.tab = tab;
+            self.centred = false;
+            self.shown_at = None;
+        }
         cx.notify();
     }
 
@@ -449,7 +492,7 @@ impl HistoryRail {
     /// asks for one more frame when either is not what the frame that is being drawn was made with (the first frame knows neither).
     fn measure(&self, cx: &mut Context<Self>) -> AnyElement {
         let (rail, spans, list) = (cx.entity().downgrade(), self.spans.clone(), self.list.clone());
-        let (marks, told) = (self.marks.clone(), self.told);
+        let (marks, says, told) = (self.marks.clone(), self.says.clone(), self.told);
         let (room_then, reading_then) = (self.room, self.reading);
         canvas(
             move |bounds, _, cx| {
@@ -459,8 +502,10 @@ impl HistoryRail {
                     let spans = spans.borrow();
                     let below = told.last.and_then(|last| spans.end_of(last)).map(|(below, _)| below);
                     let line = spans.top() + told.inset + SLACK;
+                    let end = at_end(scrolled_up, below);
                     Reading {
-                        you: reading_at(&marks, told.from, spans.rows(), line, at_end(scrolled_up, below)).unwrap_or(0),
+                        you: reading_at(&marks, told.from, spans.rows(), line, end).unwrap_or(0),
+                        said: reading_at(&says, told.from, spans.rows(), line, end).unwrap_or(0),
                         fits: fits_on_screen(told.from, told.first, spans.rows(), spans.top(), below),
                     }
                 };
@@ -488,13 +533,21 @@ impl HistoryRail {
 }
 
 impl HistoryRail {
-    /// The panel: the head with its tabs, and the list of the messages, one row for each, of which only the rows in sight are built. The row
-    /// of the message that is read is marked and the list is brought to it when the panel opens. It opens to the left of the frame with a
-    /// bridge of its own (no gap between them for the pointer to fall through) and is opaque, so that what is under it is not pointed at.
-    fn panel(&mut self, room: (f32, f32), at: usize, cx: &mut Context<Self>) -> AnyElement {
+    /// The tab that is shown: the one asked for, where the agent has said something to list.
+    fn tab_now(&self) -> Tab {
+        tab_shown(self.tab, self.says.len())
+    }
+
+    /// The panel: the head with its two tabs, and the list of the tab that is shown, one row for each message or answer, of which only the rows
+    /// in sight are built. The row of the one that is read is marked and the list is brought to it when the panel opens or the tab changes. The
+    /// panel opens to the left of the frame with a bridge of its own (no gap between them for the pointer to fall through) and is opaque, so that
+    /// what is under it is not pointed at. It is as tall for one tab as for the other.
+    fn panel(&mut self, room: (f32, f32), cx: &mut Context<Self>) -> AnyElement {
         let theme = self.told.theme;
-        let list = self.marks.clone();
-        let body = body_height(list.len(), room.1);
+        let tab = self.tab_now();
+        let list = if tab == Tab::You { self.marks.clone() } else { self.says.clone() };
+        let at = if tab == Tab::You { self.reading.you } else { self.reading.said }.min(list.len().saturating_sub(1));
+        let body = body_height(panel_rows(self.marks.len(), self.says.len()), room.1);
         let panel_h = HEAD + body + 2.0 * S1;
         let top = ((room.1 - panel_h) / 2.0).max(S2);
         let handle = self.handle.clone();
@@ -525,6 +578,7 @@ impl HistoryRail {
                         .clone()
                         .map(|n| match log.items.get(list[n]) {
                             Some(Item::User { text, files, .. }) => your_words(text, files),
+                            Some(Item::Said(text)) => answer_words(text),
                             _ => String::new(),
                         })
                         .collect()
@@ -532,7 +586,7 @@ impl HistoryRail {
                 range
                     .zip(texts)
                     .map(|(n, text)| {
-                        let (rail, on) = (rail.clone(), n == at);
+                        let (rail, to, on) = (rail.clone(), list[n], n == at);
                         let row = div()
                             .id(("history-rail-row", n))
                             .w_full()
@@ -546,7 +600,7 @@ impl HistoryRail {
                             .hover(move |style| style.bg(design::hover(&theme, Tone::Floating)))
                             .child(div().min_w_0().text_size(px(ROW)).line_height(px(16.0)).text_color(if on { theme.text } else { words }).line_clamp(2).text_ellipsis().child(text))
                             .on_click(move |_: &ClickEvent, _, cx| {
-                                rail.update(cx, |this, cx| this.go(n, cx)).ok();
+                                rail.update(cx, |this, cx| this.go(to, cx)).ok();
                             });
                         let row = named(row, move || format!("history-rail-row-{n}"));
                         if on { named(row, || "history-rail-marked".to_string()) } else { row }.into_any_element()
@@ -562,9 +616,22 @@ impl HistoryRail {
             let (offset, max) = (state.base_handle.offset().y, state.base_handle.max_offset().y);
             (f32::from(offset) < -0.5, f32::from(-offset) < f32::from(max) - 0.5)
         };
-        let tabs = crate::controls::segmented(theme)
-            .child(named(crate::controls::segment("history-rail-tab-you", "Your messages", true, theme), || "history-rail-tab-you".to_string()))
-            .child(named(dead_tab("Agent messages", theme), || "history-rail-tab-agent".to_string()));
+        let tab_of = |label: &'static str, mine: Tab, name: &'static str| {
+            let rail = rail.clone();
+            let on = tab == mine;
+            let segment = crate::controls::segment(name, label, on, theme).on_click(move |_: &ClickEvent, _, cx| {
+                rail.update(cx, |this, cx| this.pick(mine, cx)).ok();
+            });
+            let segment = named(segment, move || name.to_string());
+            if on { named(segment, || "history-rail-tab-active".to_string()).into_any_element() } else { segment.into_any_element() }
+        };
+        // The agent's tab is there to be pressed where it has a list; where it has none it is greyed, and says why when it is rested on.
+        let agent_tab = if self.says.is_empty() {
+            named(dead_tab("Agent messages", theme), || "history-rail-tab-agent".to_string()).into_any_element()
+        } else {
+            tab_of("Agent messages", Tab::Agent, "history-rail-tab-agent")
+        };
+        let tabs = crate::controls::segmented(theme).child(tab_of("Your messages", Tab::You, "history-rail-tab-you")).child(agent_tab);
         let inner = named(div(), || "history-rail-panel".to_string())
             .relative()
             .w(px(PANEL))
@@ -601,9 +668,11 @@ pub(super) fn words_on(theme: Theme) -> gpui_kit::Hsla {
     if contrast(dim(theme), ground) >= READABLE { dim(theme) } else { theme.text }
 }
 
-/// A tab that cannot be pressed (the agent has said nothing yet): the same pill as a tab, in the faint ink of what is off.
-fn dead_tab(label: &'static str, theme: Theme) -> Div {
+/// A tab that cannot be pressed (the agent has said nothing yet): the same pill as a tab, in the faint ink of what is off, and when it is rested
+/// on it says why.
+fn dead_tab(label: &'static str, theme: Theme) -> gpui_kit::Stateful<Div> {
     div()
+        .id("history-rail-tab-off")
         .h(px(crate::controls::ICON_BUTTON))
         .px(px(design::MD))
         .mx(px(1.0))
@@ -613,6 +682,7 @@ fn dead_tab(label: &'static str, theme: Theme) -> Div {
         .text_size(px(12.5))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(crate::controls::ink(crate::controls::State::Disabled, &theme))
+        .tooltip(widgets::tip("No answers yet", None, None, theme))
         .child(label)
 }
 
@@ -642,8 +712,10 @@ impl Render for HistoryRail {
         let room = self.room.unwrap_or_default();
         let open = self.open();
         if open != self.was_open {
-            // The panel opens at the message that is read, and what it is closed by is forgotten.
+            // The panel opens at the message that is read, on the list of the person's own, and what it was closed by is forgotten.
             self.centred = false;
+            self.tab = Tab::You;
+            self.shown_at = None;
         }
         self.was_open = open;
         if !open {
@@ -651,7 +723,8 @@ impl Render for HistoryRail {
         }
         let at = self.reading.you.min(self.marks.len() - 1);
         let shown = thinned(self.marks.len(), at, fit_most(room.1));
-        let marks_shown = shown.clone();
+        // What a press on the frame goes to: the item of the message of the dash that is nearest.
+        let items: Vec<usize> = shown.iter().map(|&k| self.marks[k]).collect();
         let bounds = self.frame.clone();
         let mut frame = div()
             .id("history-rail")
@@ -680,7 +753,7 @@ impl Render for HistoryRail {
             .on_hover(cx.listener(|this, over: &bool, _, cx| this.over(Place::Frame, *over, cx)))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 let y = f32::from(event.position().y) - this.frame.get().1;
-                this.go(marks_shown[nearest(y, marks_shown.len())], cx);
+                this.go(items[nearest(y, items.len())], cx);
             }));
         for &k in &shown {
             let on = k == at;
@@ -692,7 +765,7 @@ impl Render for HistoryRail {
         // Centred in the room, at the edge of the pane beside the scroll bar's track.
         let mut side = div().absolute().top_0().bottom_0().right(px(TRACK)).w(px(FRAME)).flex().flex_col().justify_center().child(named(frame, || "history-rail".to_string()));
         if open {
-            side = side.child(self.panel(room, at, cx));
+            side = side.child(self.panel(room, cx));
         }
         root.child(side)
     }

@@ -13,11 +13,19 @@ type Boxes = BTreeMap<String, (f32, f32, f32, f32)>;
 /// `count` turns as the window hears them: a message of the person (its text is `message N`), an answer of `paragraphs` paragraphs and the
 /// end of the turn. His messages are the items 0, 3, 6 and so on.
 fn turns(count: usize, paragraphs: usize) -> Vec<Event> {
+    chatty(count, 1, paragraphs)
+}
+
+/// `count` turns that each have `answers` answers of `paragraphs` paragraphs between the message of the person and the end of the turn
+/// (an agent that says something, works and says more): a turn is `answers + 2` items, his message first.
+fn chatty(count: usize, answers: usize, paragraphs: usize) -> Vec<Event> {
     let mut said = Vec::new();
     for n in 0..count {
         said.push(Event::User { text: format!("message {n}"), queued: false, files: Vec::new() });
-        let answer: Vec<String> = (0..paragraphs).map(|line| format!("Answer {n}, paragraph {line}: what was found in the files, in a few words.")).collect();
-        said.push(Event::Said { text: answer.join("\n\n"), fresh: true });
+        for a in 0..answers {
+            let answer: Vec<String> = (0..paragraphs).map(|line| format!("Answer {n}.{a}, paragraph {line}: what was found in the files, in a few words.")).collect();
+            said.push(Event::Said { text: answer.join("\n\n"), fresh: true });
+        }
         said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
     }
     said
@@ -255,6 +263,13 @@ fn a_move_of_the_pointer_over_the_strip_does_not_draw_the_thread(cx: &mut TestAp
 fn point_on_the_strip(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     let frame = boxes(cx, handle)["history-rail"];
     cx.update_window(handle, |_, window, cx| move_to(window, cx, frame.0 + frame.2 / 2.0, frame.1 + frame.3 / 2.0)).unwrap();
+    settle(cx, handle);
+}
+
+/// A press by the real input path on the middle of what is drawn under `name`.
+fn press_on(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+    let at = *boxes(cx, handle).get(name).unwrap_or_else(|| panic!("{name} is drawn"));
+    cx.update_window(handle, |_, window, cx| press_at(window, cx, at.0 + at.2 / 2.0, at.1 + at.3 / 2.0)).unwrap();
     settle(cx, handle);
 }
 
@@ -500,4 +515,88 @@ fn escape_shuts_a_panel_that_the_pointer_opened_and_it_comes_again_when_the_poin
     cx.executor().advance_clock(Duration::from_millis(400));
     point_on_the_strip(cx, handle);
     assert!(boxes(cx, handle).contains_key("history-rail-panel"), "the pointer came back: the panel is up again");
+}
+
+#[gpui_kit::test]
+fn the_agents_tab_lists_the_answers_marks_the_last_one_that_is_read_and_a_press_on_a_row_goes_to_that_answer(cx: &mut TestAppContext) {
+    // Twelve turns of two answers: the answer 2t + a is the item 4t + 1 + a (his message is the item 4t).
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, chatty(12, 2, 4));
+    size_to(cx, handle, 1280.0, 700.0);
+    point_on_the_strip(cx, handle);
+    let you = boxes(cx, handle);
+    assert_eq!(you["history-rail-tab-active"], you["history-rail-tab-you"], "the panel opens on his own messages: {:?}", panel_names(&you));
+    assert_eq!(you["history-rail-marked"], you["history-rail-row-11"], "the last of his twelve messages is the one that is marked at the end of the Thread");
+    press_on(cx, handle, "history-rail-tab-agent");
+    let agent = boxes(cx, handle);
+    assert_eq!(agent["history-rail-tab-active"], agent["history-rail-tab-agent"], "the press took the second tab");
+    assert_eq!(agent["history-rail-panel"], you["history-rail-panel"], "the panel is where it was and as tall: it is made for the longer of the two lists");
+    assert_eq!(agent["history-rail-tab-agent"], you["history-rail-tab-agent"], "so the tab that was pressed is still under the pointer");
+    assert_eq!(agent["history-rail-marked"], agent["history-rail-row-23"], "of the 24 answers the last is marked at the end of the Thread: {:?}", panel_names(&agent));
+    // A press on the row of the answer 17 (the second answer of the ninth turn: the item 34) goes there.
+    let row = agent.get("history-rail-row-17").copied().unwrap_or_else(|| panic!("the answer 17 is in sight: {:?}", panel_names(&agent)));
+    cx.update_window(handle, |_, window, cx| press_at(window, cx, row.0 + row.2 / 2.0, row.1 + row.3 / 2.0)).unwrap();
+    settle(cx, handle);
+    settle(cx, handle);
+    let at = cx.update_window(handle, |_, _, cx| row_under_top(&view, 34, cx)).unwrap();
+    assert!(at.is_some_and(|top| (top - S4).abs() <= 2.0), "the Thread went to that answer (the item 34): {at:?}");
+    let after = boxes(cx, handle);
+    assert_eq!(after["history-rail-tab-active"], after["history-rail-tab-agent"], "the panel stays on the tab that was pressed");
+    assert_eq!(after["history-rail-marked"], after["history-rail-row-17"], "and its row is the one that is marked now: {:?}", panel_names(&after));
+}
+
+#[gpui_kit::test]
+fn the_panel_opens_on_his_own_messages_each_time_it_opens_whatever_tab_it_was_left_on(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, chatty(8, 2, 4));
+    size_to(cx, handle, 1280.0, 700.0);
+    point_on_the_strip(cx, handle);
+    press_on(cx, handle, "history-rail-tab-agent");
+    let agent = boxes(cx, handle);
+    assert_eq!(agent["history-rail-tab-active"], agent["history-rail-tab-agent"]);
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, 200.0, 300.0)).unwrap();
+    cx.executor().advance_clock(Duration::from_millis(400));
+    settle(cx, handle);
+    assert!(panel_names(&boxes(cx, handle)).is_empty(), "the pointer left and the panel went");
+    point_on_the_strip(cx, handle);
+    let again = boxes(cx, handle);
+    assert_eq!(again["history-rail-tab-active"], again["history-rail-tab-you"], "it comes again on his own: {:?}", panel_names(&again));
+}
+
+#[gpui_kit::test]
+fn a_thread_that_has_no_answers_has_a_greyed_agent_tab_and_a_press_on_it_takes_nothing(cx: &mut TestAppContext) {
+    // Twelve messages of five lines and no answer to any of them.
+    let said: Vec<Event> = (0..12)
+        .map(|n| Event::User { text: format!("message {n}\nline two\nline three\nline four\nline five"), queued: false, files: Vec::new() })
+        .collect();
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    size_to(cx, handle, 1280.0, 700.0);
+    let rest = boxes(cx, handle);
+    assert!(rest.contains_key("history-rail"), "twelve messages of five lines do not fit on one screen: {:?}", rest.keys().collect::<Vec<_>>());
+    point_on_the_strip(cx, handle);
+    let before = boxes(cx, handle);
+    assert!(before.contains_key("history-rail-tab-agent"), "the tab is there, greyed: {:?}", panel_names(&before));
+    assert_eq!(before["history-rail-tab-active"], before["history-rail-tab-you"]);
+    press_on(cx, handle, "history-rail-tab-agent");
+    let after = boxes(cx, handle);
+    assert_eq!(after["history-rail-tab-active"], after["history-rail-tab-you"], "a press on it takes nothing: {:?}", panel_names(&after));
+    assert!(after.contains_key("history-rail-marked") && after.contains_key("history-rail-row-11"), "and the list is still his twelve messages: {:?}", panel_names(&after));
+}
+
+#[gpui_kit::test]
+fn the_first_answer_of_a_thread_of_500_is_shown_after_a_press_on_its_row_in_the_agent_tab(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, turns(500, 1));
+    size_to(cx, handle, 1280.0, 900.0);
+    assert!(view.read_with(cx, |view, _| view.from) > 0, "a Thread of 1,500 items is built from its last rows on");
+    point_on_the_strip(cx, handle);
+    press_on(cx, handle, "history-rail-tab-agent");
+    let panel = boxes(cx, handle)["history-rail-panel"];
+    cx.update_window(handle, |_, window, cx| wheel_at(window, cx, panel.0 + panel.2 / 2.0, panel.1 + panel.3 / 2.0, 400_000.0)).unwrap();
+    settle(cx, handle);
+    let open = boxes(cx, handle);
+    let row = open.get("history-rail-row-0").copied().unwrap_or_else(|| panic!("the first answer is in sight: {:?}", panel_names(&open)));
+    cx.update_window(handle, |_, window, cx| press_at(window, cx, row.0 + row.2 / 2.0, row.1 + row.3 / 2.0)).unwrap();
+    settle(cx, handle);
+    settle(cx, handle);
+    assert_eq!(view.read_with(cx, |view, _| view.from), 0, "the earlier rows were built first");
+    let at = cx.update_window(handle, |_, _, cx| row_under_top(&view, 1, cx)).unwrap();
+    assert!(at.is_some_and(|top| (top - S4).abs() <= 2.0), "and the first answer (the item 1) landed under the top of the list: {at:?}");
 }
