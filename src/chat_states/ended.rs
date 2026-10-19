@@ -159,8 +159,6 @@ pub fn state_buttons(kind: DeadEnd, who: &str, has_install: bool, program_missin
             out.push(DeadEndButton::TryAgain);
             if has_screen && !program_missing {
                 out.push(DeadEndButton::OpenInTerminal);
-            } else if !has_screen {
-                out.push(DeadEndButton::StartNewThread);
             }
         }
         DeadEnd::Stopped => {

@@ -439,7 +439,7 @@ fn try_again_asks_for_the_same_session_again_and_open_in_terminal_for_the_agents
 }
 
 #[gpui_kit::test]
-fn a_program_that_is_not_known_has_no_screen_of_its_own_and_is_offered_a_new_thread_beside_try_again(cx: &mut TestAppContext) {
+fn a_program_that_is_not_known_has_no_screen_of_its_own_and_is_offered_try_again_only(cx: &mut TestAppContext) {
     let events = vec![
         Event::Reset,
         Event::Hello { who: "Acme".into(), cwd: "/w".into(), ready: false, session: Some("old-1".into()) },
@@ -448,10 +448,10 @@ fn a_program_that_is_not_known_has_no_screen_of_its_own_and_is_offered_a_new_thr
     ];
     let room = room_of(cx, true, events);
     let seen = spots(cx, room.handle);
-    for name in ["chat-state-card", "chat-state-retry", "chat-state-new"] {
+    for name in ["chat-state-card", "chat-state-retry"] {
         assert!(seen.contains_key(name), "{name} is not drawn: {seen:?}");
     }
-    assert!(!seen.contains_key("chat-state-terminal"), "{seen:?}");
+    assert!(!seen.contains_key("chat-state-terminal") && !seen.contains_key("chat-state-new"), "{seen:?}");
 }
 
 #[gpui_kit::test]

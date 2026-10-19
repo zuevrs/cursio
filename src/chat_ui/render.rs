@@ -88,6 +88,7 @@ impl Render for ChatView {
         if room_under_offers {
             forget_named("chat-state-");
         }
+        self.address(window, cx);
         let restarting = self.restarting;
         let (who, cwd, usable, nothing, starting, working, hints) = terminal
             .read(cx)

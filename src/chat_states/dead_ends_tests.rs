@@ -182,3 +182,87 @@ fn no_button_of_a_dead_end_state_is_drawn_outside_its_card_at_360_pt(cx: &mut Te
         );
     }
 }
+
+#[gpui_kit::test]
+fn a_thread_of_an_agent_with_no_screen_has_no_start_a_new_thread(cx: &mut TestAppContext) {
+    // Table check over all nine vendors plus an unknown agent ("Helper").
+    for &vendor in crate::vendors::all() {
+        let spec = vendor.spec();
+        let has_screen = crate::sessions::Product::named(spec.display_name).is_some();
+        let buttons = state_buttons(DeadEnd::DidNotOpen, spec.display_name, false, false);
+        assert!(
+            !buttons.contains(&DeadEndButton::StartNewThread),
+            "{} must never offer StartNewThread: {buttons:?}",
+            spec.display_name
+        );
+        if has_screen {
+            assert_eq!(buttons, vec![DeadEndButton::TryAgain, DeadEndButton::OpenInTerminal], "{}", spec.display_name);
+        } else {
+            assert_eq!(buttons, vec![DeadEndButton::TryAgain], "{}", spec.display_name);
+        }
+    }
+    assert_eq!(state_buttons(DeadEnd::DidNotOpen, "Helper", false, false), vec![DeadEndButton::TryAgain]);
+
+    // Window check: `chat-state-new` is not drawn for an agent without its own screen ("Helper" and "Gemini CLI").
+    for who in ["Helper", "Gemini CLI"] {
+        let failed = room_of(
+            cx,
+            true,
+            vec![
+                Event::Reset,
+                Event::Hello { who: who.into(), cwd: "/tmp".into(), ready: false, session: Some("sess-9".into()) },
+                Event::Note { text: "no session: Internal error (the session is gone)".into(), bad: true },
+                Event::Over,
+            ],
+        );
+        let seen = spots(cx, failed.handle);
+        assert!(seen.contains_key("chat-state-card") && seen.contains_key("chat-state-retry"), "{who}: {seen:?}");
+        assert!(!seen.contains_key("chat-state-new"), "{who} must not draw chat-state-new: {seen:?}");
+        assert!(!seen.contains_key("chat-state-terminal"), "{who} has no screen of its own: {seen:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn details_lines_of_a_failed_thread_wrap_at_360_pt_instead_of_truncating(cx: &mut TestAppContext) {
+    let long_line = "no session: Internal error (Error: session sess-999999999999 could not be opened because the database file is locked by another process in /Users/example/project/.agent/state.sqlite)";
+    let single = room_of(
+        cx,
+        true,
+        vec![
+            Event::Reset,
+            Event::Hello { who: "Claude Code".into(), cwd: "/tmp".into(), ready: false, session: Some("s1".into()) },
+            Event::Note { text: "no session: Internal error (Error: the session file is locked)".into(), bad: true },
+            Event::Over,
+        ],
+    );
+    single.resize(cx, 360.0, 620.0);
+    click(cx, single.handle, "chat-state-details");
+    let one_line_height = spots(cx, single.handle)["chat-state-detail-lines"][3];
+    drop(single);
+
+    let wrapped = room_of(
+        cx,
+        true,
+        vec![
+            Event::Reset,
+            Event::Hello { who: "Claude Code".into(), cwd: "/tmp".into(), ready: false, session: Some("s1".into()) },
+            Event::Note { text: long_line.into(), bad: true },
+            Event::Over,
+        ],
+    );
+    wrapped.resize(cx, 360.0, 620.0);
+    click(cx, wrapped.handle, "chat-state-details");
+    let seen = spots(cx, wrapped.handle);
+    let box_rect = seen["chat-state-detail-lines"];
+    let card_rect = seen["chat-state-card"];
+    assert!(
+        box_rect[3] > one_line_height + 10.0,
+        "long detail line should wrap to multiple lines at 360 pt (height {} vs single-line {})",
+        box_rect[3],
+        one_line_height
+    );
+    assert!(
+        box_rect[0] >= card_rect[0] - 0.5 && box_rect[0] + box_rect[2] <= card_rect[0] + card_rect[2] + 0.5,
+        "detail lines ({box_rect:?}) stay inside card ({card_rect:?}) at 360 pt"
+    );
+}
