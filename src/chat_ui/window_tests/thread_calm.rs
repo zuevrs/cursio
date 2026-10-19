@@ -214,6 +214,38 @@ fn each_kind_of_note_is_a_word_of_the_footer_or_one_short_line_with_the_rest_beh
     }
 }
 
+/// A note is as long as the pane lets it be: what a child agent said in one sentence stands whole in a pane of 860 points, and in one of
+/// 360 it is cut at a word with `Details` at the end of the line; in both the line is one line high, and Details has all of the words.
+#[gpui_kit::test]
+fn a_note_stands_whole_in_a_wide_pane_and_is_cut_behind_details_in_a_narrow_one(cx: &mut TestAppContext) {
+    let said = "reviewer needs input: which of the three folders do you want the tests to run in first?";
+    let events = vec![
+        Event::User { text: "go".into(), queued: false, files: Vec::new() },
+        note(said, false),
+        Event::Said { text: "Done.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, events);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(900.0)));
+        window.bounds_changed(cx);
+        let wide = frames_of(window, cx);
+        assert!(view.read(cx).note_room.get() > 400.0, "the list said how wide it is: {}", view.read(cx).note_room.get());
+        assert!(!wide.contains_key("chat-note-more-1"), "the whole sentence stands in a wide pane, and no `Details` is needed: {:?}", wide.keys().collect::<Vec<_>>());
+        assert!(wide["chat-note-1"].3 <= 20.0, "on one line: {:?}", wide["chat-note-1"]);
+        window.resize(gpui_kit::size(px(360.0), px(900.0)));
+        window.bounds_changed(cx);
+        let narrow = frames_of(window, cx);
+        assert!(view.read(cx).note_room.get() < 340.0, "the list said how wide it is now: {}", view.read(cx).note_room.get());
+        assert!(narrow.contains_key("chat-note-more-1"), "the sentence is longer than a line of a narrow pane: it is cut, with `Details`");
+        assert!(narrow["chat-note-1"].3 <= 20.0, "and what stays is one line: {:?}", narrow["chat-note-1"]);
+        click_on(window, cx, "chat-note-more-1");
+        let open = frames_of(window, cx);
+        assert!(open.contains_key("chat-note-1-more"), "and `Details` says it whole");
+    })
+    .unwrap();
+}
+
 /// A press on `Details` opens what the note said besides under its line, a second press shuts it, and the line does not move.
 #[gpui_kit::test]
 fn a_press_on_details_opens_the_rest_of_a_note_under_its_line_and_a_second_press_shuts_it(cx: &mut TestAppContext) {

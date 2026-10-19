@@ -376,7 +376,7 @@ pub(super) fn head_row(who: &str, theme: Theme) -> AnyElement {
 
 /// One thing of the conversation, as a row of the list: in the column, with the room above it that its place asks for and, where it
 /// begins a turn of the agent that has one, the head of the turn (see `slots`).
-pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, _window: &mut Window, cx: &mut App) -> AnyElement {
+pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, window: &mut Window, cx: &mut App) -> AnyElement {
     let slot = view.read_with(cx, |this, _| this.slots.get(ix).copied()).ok().flatten().unwrap_or(Slot::ALONE);
     // Whether the work that this row is of, or the line of, is shown, and the move that its opening or shutting is in: the line and the
     // rows under it are one disclosure, and move as one.
@@ -438,7 +438,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             Item::Note { text, bad } => {
                 // What the note said besides its line is shut, until it is pressed.
                 let expanded = view.read_with(cx, |this, _| this.is_open(&format!("note-{ix}"), false)).unwrap_or(false);
-                notes::row(ix, text, *bad, expanded, theme, view, cx)
+                notes::row(ix, text, *bad, expanded, theme, view, window, cx)
             }
             Item::Checkpoint { turn, scope, root, files } => {
                 // The line at the end of a turn that changed files has the way back (`Undo All`, through this very checkpoint): a second
