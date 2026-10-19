@@ -5,8 +5,10 @@
 //! draft that is the card's own state (`Draft`), and one thing out (`Act`): it knows nothing of the window that holds it, so any view can
 //! draw it from a `Spec` of its own.
 //!
-//! What it does that the old card did not: a pick only SELECTS (the row takes the selected tone and its letter is filled; `Continue`, Enter
-//! or a second tap on the picked row sends it), a card that has been answered does not vanish but leaves one quiet line of the conversation,
+//! What it does that the old card did not: a pick on a question that is one of several only SELECTS (the row takes the selected tone and its
+//! letter is filled; `Next`, `Submit`, `Continue`, Enter or a second tap on the picked row sends it), but a question that is asked ALONE with
+//! choices to pick one of is answered by the pick itself (`Spec::answers_by_pick`: no button for it, no second press), a card that has been
+//! answered does not vanish but leaves one quiet line of the conversation,
 //! and nothing about it is said twice (no kind label, no pill, no hint line, one `Always allow` and never two). Every row of the list is of
 //! one family, the one for words of the user's own too: the field is inside its row, with no box of its own.
 //!
@@ -143,6 +145,9 @@ pub(crate) struct Spec {
     /// How many more wait behind this one.
     pub behind: usize,
     pub foot: Foot,
+    /// The card is the agent's permission that could not be told as buttons: a list of its offers in the agent's own words. A press on a
+    /// row of it only selects and `Continue` lets the call go (`answers_by_pick`).
+    pub permission_list: bool,
 }
 
 impl Spec {
@@ -182,6 +187,16 @@ impl Spec {
     /// only given to a set of more than one), and nor has a form, whose fields are asked one after the other and are not kept.
     pub fn pager(&self) -> Option<(usize, usize)> {
         self.step.filter(|_| self.kept)
+    }
+
+    /// Whether a press on a row IS the answer: the question is asked ALONE (`step` is only given to the questions of a set of more than one
+    /// and to the fields of a form of more than one, so a lone question and the one field of a form have none) and it has choices to pick
+    /// ONE of. Nothing is left for a second press to settle: no question to go on to and no second choice to add. What stays as it was: the
+    /// questions of a set and the fields of a form (paged through, and sent at the last), several choices (toggled, and sent together), a
+    /// line to write (sent when it is written), and the agent's permission, which has its buttons, or its list (`permission_list`): a call
+    /// is not let go by a slip of the hand on a row.
+    pub fn answers_by_pick(&self) -> bool {
+        !self.permits() && !self.permission_list && !self.multi && self.step.is_none() && !self.rows.is_empty()
     }
 }
 
@@ -262,7 +277,8 @@ pub(crate) struct Pages {
 pub(crate) enum Press {
     /// The row is picked, or not any more.
     Picked,
-    /// It was the picked one already, and a second tap sends it.
+    /// The press is the answer: a question that is asked alone is sent by its pick (`Spec::answers_by_pick`), and a second tap on the
+    /// picked row sends any other.
     Send,
     /// The row for words of the user's own: the field has the keyboard now.
     Typing,
@@ -306,7 +322,8 @@ impl Draft {
         (rows, (!words.is_empty() && (self.other || spec.rows.is_empty())).then(|| words.to_string()))
     }
 
-    /// A press (a click, a digit, a letter) on row `at`. A single choice only selects; a second tap on the one that is selected sends it.
+    /// A press (a click, a digit, a letter) on row `at`. A single choice asked alone is answered by it (`Press::Send`, with the row picked);
+    /// one of a set or of a form only selects, and a second tap on the one that is selected sends it.
     pub fn press(&mut self, spec: &Spec, at: usize) -> Press {
         if self.sent || at >= spec.reach() {
             return Press::Nothing;
@@ -343,7 +360,7 @@ impl Draft {
         if !spec.kept {
             self.other = false;
         }
-        Press::Picked
+        if spec.answers_by_pick() { Press::Send } else { Press::Picked }
     }
 
     /// The arrow up or down: the keyboard moves a row. Where one is to be chosen, it picks the row it comes to (as the keys of a list of
@@ -626,6 +643,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         typed: shape.typed.clone(),
         behind: shape.behind,
         foot: Foot::Pick,
+        permission_list: false,
     };
     let rows_of = |spec: &mut Spec, leave: Option<usize>| {
         spec.rows = ask
@@ -668,6 +686,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
                 // What the card cannot tell as a button is a list, so that nothing that was offered is lost.
                 _ => {
                     spec.question = permission_question(kind, &ask.title, command);
+                    spec.permission_list = true;
                     rows_of(&mut spec, None);
                 }
             }
@@ -887,6 +906,15 @@ struct Frame {
     /// It has a letter that picks it. A line to write that is the whole of the card has none, and has a tone of its own at rest: there is
     /// no other row for it to be like.
     letter: bool,
+    /// The card settles on another row: it is the answer of a pick (`settles`) and this is not the row that was picked.
+    quiet: bool,
+}
+
+/// Whether the card is that of a question that a pick answers (`Spec::answers_by_pick`), now that the answer went: the row that was picked
+/// stays lit as a picked row is, and every other row is quieter (`controls::DISABLED`, the look of what cannot be used), so that the eye
+/// has the one thing that was chosen while the agent takes it. No new colour, and nothing moves.
+pub(crate) fn settles(spec: &Spec, draft: &Draft) -> bool {
+    spec.answers_by_pick() && draft.sent
 }
 
 /// The letter of a row: faint on a step lit until the row is picked, and then filled, the card's ground on the text's colour. It says
@@ -899,7 +927,7 @@ fn letter_of(theme: Theme, at: usize, picked: bool) -> Div {
 /// A row of the list, round what it says (`inside`). It has no fill at rest; pointed at it is one step lit, picked it is the selected
 /// tone, and the letter is where the first line of its words is.
 fn row_of(frame: Frame, inside: impl IntoElement) -> AnyElement {
-    let Frame { theme, on, id, at, name, picked, ring, off, letter } = frame;
+    let Frame { theme, on, id, at, name, picked, ring, off, letter, quiet } = frame;
     let (row_name, letter_name) = (format!("chat-ask-{id}-{name}"), format!("chat-ask-{id}-{name}-badge"));
     let row = div()
         .id(("ask-row", id as usize * 64 + at))
@@ -919,6 +947,7 @@ fn row_of(frame: Frame, inside: impl IntoElement) -> AnyElement {
                 .active(move |style| style.bg(lit(theme, PRESSED_STEP)))
         })
         .when(picked, |this| this.bg(lit(theme, SELECTED_STEP)))
+        .when(quiet, |this| this.opacity(controls::DISABLED))
         .when(ring, |this| this.shadow(design::focus_ring(&theme)))
         .when(letter, |this| {
             this.child(named(
@@ -944,6 +973,7 @@ fn choice_row(spec: &Spec, draft: &Draft, at: usize, choice: &Choice, look: &Loo
         ring: look.focused && draft.keys && draft.cursor == Some(at),
         off: draft.sent,
         letter: true,
+        quiet: settles(spec, draft) && !draft.picks.contains(&at),
     };
     let inside = div()
         .flex_1()
@@ -983,6 +1013,7 @@ fn other_row(spec: &Spec, draft: &Draft, look: &mut Look<'_>) -> AnyElement {
         ring: look.focused && draft.keys && draft.cursor == Some(at),
         off: draft.sent,
         letter: !alone,
+        quiet: settles(spec, draft) && !draft.other,
     };
     let inside = match look.field.take() {
         // A press in the field is the field's own (the caret, a selection): it is no press on the row, which would put a picked row back.
@@ -1238,20 +1269,22 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         Foot::Pick => {
             let (skip, send) = (on.clone(), on.clone());
             let sendable = draft.can_send(spec, words);
-            let buttons = vec![
-                foot_button(
-                    Btn { id: ("ask-skip", id as usize).into(), name: format!("chat-ask-{id}-skip"), label: "Skip".to_string(), weight: Weight::Ghost, tip: None, off },
-                    theme,
-                    cx,
-                    move |window, cx| skip(Act::Skip, window, cx),
-                ),
-                foot_button(
+            let mut buttons = vec![foot_button(
+                Btn { id: ("ask-skip", id as usize).into(), name: format!("chat-ask-{id}-skip"), label: "Skip".to_string(), weight: Weight::Ghost, tip: None, off },
+                theme,
+                cx,
+                move |window, cx| skip(Act::Skip, window, cx),
+            )];
+            // A question that a pick answers has no button to send it: the press is the answer. The row for words keeps its `Continue` while
+            // that row is the one that is open, since words are sent when the person says they are done.
+            if !spec.answers_by_pick() || draft.other {
+                buttons.push(foot_button(
                     Btn { id: ("ask-send", id as usize).into(), name: format!("chat-ask-{id}-send"), label: send_label(spec).to_string(), weight: Weight::Primary, tip: None, off: off || !sendable },
                     theme,
                     cx,
                     move |window, cx| send(Act::Send, window, cx),
-                ),
-            ];
+                ));
+            }
             div().flex_none().flex().items_center().gap(px(design::SM)).children(buttons).into_any_element()
         }
         Foot::Permit { allow, reject, always } => {
@@ -1395,6 +1428,7 @@ mod tests {
             typed: None,
             behind: 0,
             foot: Foot::Pick,
+            permission_list: false,
         }
     }
 
@@ -1407,9 +1441,16 @@ mod tests {
         words.iter().map(|word| word.to_string()).collect()
     }
 
+    /// The field of a form of two: asked one after the other, with no pager, and not alone.
+    fn form_field(rows: &[&str]) -> Spec {
+        Spec { step: Some((0, 2)), ..spec(rows, false, true) }
+    }
+
+    // A press on a choice of a question that is asked alone is the answer now (`a_question_asked_alone_is_answered_by_the_press_on_a_choice`);
+    // this is what is left of the older rule, for the choice of a form's field, where nothing is sent until it is the last that is answered.
     #[test]
-    fn a_press_on_a_single_choice_only_selects_and_the_second_press_sends() {
-        let spec = spec(&["Hand-written", "nom", "pest"], false, true);
+    fn a_press_on_a_choice_of_a_form_only_selects_and_the_second_press_sends() {
+        let spec = form_field(&["Hand-written", "nom", "pest"]);
         let mut draft = Draft::default();
         assert_eq!(draft.press(&spec, 1), Press::Picked);
         assert_eq!(draft.picks, [1]);
@@ -1422,6 +1463,63 @@ mod tests {
         assert_eq!(draft.reply(&spec, ""), Some(Reply::One(0)));
         // A row that is not there is nothing.
         assert_eq!(draft.press(&spec, 9), Press::Nothing);
+    }
+
+    #[test]
+    fn a_question_asked_alone_is_answered_by_the_press_on_a_choice() {
+        let alone = spec(&["Hand-written", "nom", "pest"], false, true);
+        assert!(alone.answers_by_pick());
+        let mut draft = Draft::default();
+        // The press is the answer, with the row picked, and what is sent is that row: the one way that `Continue` sends by.
+        assert_eq!(draft.press(&alone, 1), Press::Send);
+        assert_eq!(draft.picks, [1]);
+        assert_eq!(draft.reply(&alone, ""), Some(Reply::One(1)));
+        // The same where the program keeps the answer (a question of Cursor's that is asked alone), and with no row for words.
+        let kept = Spec { kept: true, ..spec(&["Agent", "Plan"], false, false) };
+        assert!(kept.answers_by_pick());
+        assert_eq!(Draft::default().press(&kept, 0), Press::Send);
+        // The row for words is no answer: it opens the field, and what is written there goes with `Continue` or Return.
+        let mut words = Draft::default();
+        assert_eq!(words.press(&alone, 3), Press::Typing);
+        assert!(words.other && !words.can_send(&alone, ""));
+        assert_eq!(words.reply(&alone, "mine"), Some(Reply::Words("mine".to_string())));
+        // A row that is not there is nothing, and a card that was sent takes no second press.
+        assert_eq!(Draft::default().press(&alone, 9), Press::Nothing);
+        let mut sent = Draft { sent: true, ..Draft::default() };
+        assert_eq!(sent.press(&alone, 1), Press::Nothing);
+    }
+
+    #[test]
+    fn what_is_not_asked_alone_with_choices_to_pick_one_of_is_not_answered_by_a_press() {
+        let permit = Foot::Permit { allow: Verb { label: "Allow".to_string(), offer: 0 }, reject: None, always: None };
+        let cases = [
+            ("a question of a set", paged_spec(0)),
+            ("the last question of a set", paged_spec(2)),
+            ("the field of a form", form_field(&["a", "b", "c"])),
+            ("several choices", spec(&["a", "b", "c"], true, true)),
+            ("a line to write and nothing else", spec(&[], false, true)),
+            ("the list of a permission that has no buttons", Spec { permission_list: true, ..spec(&["a", "b"], false, false) }),
+            ("the buttons of a permission", Spec { foot: permit, ..spec(&[], false, false) }),
+        ];
+        for (what, spec) in cases {
+            assert!(!spec.answers_by_pick(), "{what}");
+            let mut draft = Draft::default();
+            assert_ne!(draft.press(&spec, 0), Press::Send, "the first press on a row of {what} sends nothing");
+        }
+    }
+
+    #[test]
+    fn the_card_of_a_pick_that_answered_keeps_the_row_lit_and_quiets_the_rest_and_no_other_card_does() {
+        let alone = spec(&["a", "b", "c"], false, true);
+        let mut draft = Draft::default();
+        assert_eq!(draft.press(&alone, 1), Press::Send);
+        assert!(!settles(&alone, &draft), "until the answer went it is a card like the others");
+        draft.sent = true;
+        assert!(settles(&alone, &draft));
+        // A set, a form and several choices are as they were when they are sent.
+        for other in [paged_spec(0), form_field(&["a", "b"]), spec(&["a", "b"], true, false)] {
+            assert!(!settles(&other, &draft), "{other:?}");
+        }
     }
 
     #[test]
