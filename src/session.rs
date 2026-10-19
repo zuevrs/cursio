@@ -895,12 +895,10 @@ impl Session {
         }
         let fate = match request {
             Request::Spawn(spawn) => Fate::Start(spawn.pane),
-            // A mark is small, and said again does no harm: it waits for a link that is being mended.
             Request::Close { .. }
             | Request::CloseSubtree { .. }
             | Request::ReplacePane { .. }
-            | Request::ReadRuns { .. }
-            | Request::Manager { .. } => Fate::Keep,
+            | Request::ReadRuns { .. } => Fate::Keep,
             _ => Fate::Drop,
         };
         self.send(wire::control(request), fate);
@@ -959,11 +957,19 @@ impl Session {
         lock(&self.shared.feeds).get(&pane).cloned().unwrap_or_default()
     }
 
+    /// Whether a dropped connection is being mended or stuck (as opposed to talking, or closed in a stand-in test).
+    fn link_down(&self) -> bool {
+        *lock(&self.shared.condition) != Condition::Up
+            || matches!(*lock(&self.shared.link), Link::Mending(_))
+            || (matches!(*lock(&self.shared.link), Link::Down) && !self.shared.closed.load(Ordering::Acquire))
+    }
+
     /// Marks the agent in `pane` as a manager, or takes the mark away: known here at once, and told to the server, which tells the
-    /// other windows. The mark changes nothing about the pane but what is shown of it.
+    /// other windows. Refused while the conversation is down (like typing: never sent late when the computer comes back).
     pub fn set_manager(&self, pane: u32, on: bool) {
-        // A mark that the server cannot keep would be known here only, and no other window would see it.
-        if !self.serves_managers() {
+        // A mark that the server cannot keep would be known here only, and no other window would see it; while the connection
+        // is down, it is refused rather than kept to be sent late.
+        if !self.serves_managers() || self.link_down() {
             return;
         }
         {
@@ -981,6 +987,9 @@ impl Session {
     /// (`News::Parent`: it tells every window): it may refuse (`News::Refused`, a circle, the depth or the children of the settings).
     /// Not kept for a link that is being mended: the person did it a moment ago, and a late adoption would be a surprise.
     pub fn adopt(&self, pane: u32, parent: u32) {
+        if !self.serves_managers() || self.link_down() {
+            return;
+        }
         self.request(&Request::Adopt { pane, parent });
     }
 
@@ -2959,6 +2968,48 @@ sleep 30
         assert!(heard.contains(&Heard::Request(1, Request::Manager { pane: 181, on: true })), "{heard:?}");
         assert!(heard.contains(&Heard::Request(1, Request::Adopt { pane: 181, parent: 180 })), "{heard:?}");
         assert!(session.is_manager(181));
+    }
+
+    #[test]
+    fn marking_a_manager_or_adopting_while_the_connection_is_down_is_refused_and_never_sent_late() {
+        let server = fake(50);
+        let mut lead = info(200, Some("lead"));
+        lead.manager = true;
+        lock(&server.panes).extend([lead, info(201, Some("other")), info(202, Some("worker"))]);
+        let session = server.session(Duration::from_secs(2));
+        let mut pane = sink(&session, 200);
+        assert!(session.is_manager(200) && !session.is_manager(201));
+
+        // Cut the connection and keep the server down while the person tries to mark/unmark a manager and adopt a pane.
+        server.up.store(false, Ordering::SeqCst);
+        session.sever();
+        assert_eq!(next(&mut pane), Some("reconnecting"));
+
+        session.set_manager(200, false);
+        session.set_manager(201, true);
+        session.adopt(202, 200);
+        assert!(
+            session.is_manager(200) && !session.is_manager(201),
+            "marks are refused while the connection is down"
+        );
+        assert_eq!(session.parent_pane(202), None);
+
+        // Bring the server back: none of those requests is sent late on reconnect.
+        let _ = server.heard_within(Duration::from_millis(50));
+        server.up.store(true, Ordering::SeqCst);
+        session.reconnect_now();
+        assert_eq!(next(&mut pane), Some("reconnected"));
+        session.request(&Request::List);
+        let heard = server.heard_within(Duration::from_millis(500));
+        assert!(heard.contains(&Heard::Request(1, Request::List)), "{heard:?}");
+        assert!(
+            !heard.iter().any(|h| matches!(
+                h,
+                Heard::Request(_, Request::Manager { .. } | Request::Adopt { .. })
+            )),
+            "neither Manager nor Adopt is sent late when the connection comes back: {heard:?}"
+        );
+        assert!(session.is_manager(200) && !session.is_manager(201));
     }
 
     #[test]
