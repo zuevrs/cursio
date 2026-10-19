@@ -4,7 +4,9 @@
 
 use super::*;
 use crate::palette::goto::Recent;
-use crate::sessions;
+use crate::{asked, config, sessions};
+use std::collections::BTreeMap;
+use std::time::SystemTime;
 
 /// How long what was read of the sessions is believed, and the files that this search read for itself.
 const SESSIONS_FRESH: Duration = Duration::from_secs(30);
@@ -187,19 +189,9 @@ impl Workspace {
                         let Some(homes) = sessions::Homes::here() else {
                             return Vec::new();
                         };
+                        let dir = config::data_dir();
                         let now = sessions::wall_now();
-                        let mut heard: Vec<Heard> = Vec::new();
-                        for root in &roots {
-                            let project = projects::name_of(root);
-                            for past in sessions::earlier(root, &homes, SESSIONS_EACH, now) {
-                                if !heard.iter().any(|known| known.past.product == past.product && known.past.id == past.id) {
-                                    heard.push(Heard { past, project: project.clone() });
-                                }
-                            }
-                        }
-                        heard.sort_by_key(|found| std::cmp::Reverse(found.past.at));
-                        heard.truncate(SESSIONS_ALL);
-                        heard
+                        read_goto_sessions(&roots, &homes, &dir, SESSIONS_EACH, SESSIONS_ALL, now)
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| {
@@ -218,14 +210,7 @@ impl Workspace {
             return Vec::new();
         };
         let now = sessions::wall_now();
-        heard
-            .iter()
-            .map(|found| {
-                let named = self.files.card.names.get(&sessions::name_key(found.past.product, &found.past.id));
-                let title = named.map_or(found.past.title.as_str(), String::as_str);
-                Entry::session(&found.past, title, &found.project, &crate::elapsed::ago_at(now, found.past.at))
-            })
-            .collect()
+        session_entries_of(heard, &self.files.card.names, now)
     }
 
     /// The tabs for the one search: those that ask first, then those that were in front lately (the one in front last), so that
@@ -293,6 +278,64 @@ impl Workspace {
     }
 }
 
+/// Reads the earlier sessions of `root` from both file-backed stores (`homes`) and the `asked` cache in `dir`,
+/// ranked together by time and capped at `limit`.
+fn project_sessions(
+    root: &Path,
+    homes: &sessions::Homes,
+    dir: &Path,
+    limit: usize,
+    now: SystemTime,
+) -> Vec<sessions::Past> {
+    let mut list = sessions::earlier(root, homes, limit, now);
+    let known: HashSet<String> = list.iter().map(|past| past.id.clone()).collect();
+    let known_refs: HashSet<&str> = known.iter().map(String::as_str).collect();
+    list.extend(asked::earlier(dir, root, &known_refs, limit));
+    list.sort_by_key(|past| std::cmp::Reverse(past.at));
+    list.dedup_by(|a, b| a.product == b.product && a.id == b.id);
+    list.truncate(limit);
+    list
+}
+
+/// Reads the sessions of `roots` (the project in front and the recent ones), up to `each` per project and `all` in all.
+fn read_goto_sessions(
+    roots: &[PathBuf],
+    homes: &sessions::Homes,
+    dir: &Path,
+    each: usize,
+    all: usize,
+    now: SystemTime,
+) -> Vec<Heard> {
+    let mut heard: Vec<Heard> = Vec::new();
+    for root in roots {
+        let project = projects::name_of(root);
+        for past in project_sessions(root, homes, dir, each, now) {
+            if !heard.iter().any(|known| known.past.product == past.product && known.past.id == past.id) {
+                heard.push(Heard { past, project: project.clone() });
+            }
+        }
+    }
+    heard.sort_by_key(|found| std::cmp::Reverse(found.past.at));
+    heard.truncate(all);
+    heard
+}
+
+/// Builds the palette session entries from `heard`, applying any user-given names in `names`.
+fn session_entries_of(
+    heard: &[Heard],
+    names: &BTreeMap<String, String>,
+    now: SystemTime,
+) -> Vec<Entry> {
+    heard
+        .iter()
+        .map(|found| {
+            let named = names.get(&sessions::name_key(found.past.product, &found.past.id));
+            let title = named.map_or(found.past.title.as_str(), String::as_str);
+            Entry::session(&found.past, title, &found.project, &crate::elapsed::ago_at(now, found.past.at))
+        })
+        .collect()
+}
+
 /// What is typed into a new shell to go to a folder and run a command there, with the line break that sends it. None when the name
 /// of the folder holds a control character (see `view::shell_quote`): nothing is typed for it.
 fn cd_then(folder: &Path, command: &str) -> Option<String> {
@@ -345,3 +388,8 @@ mod tests {
         assert_eq!(goto.visit_rank(199), 0);
     }
 }
+
+#[cfg(test)]
+#[path = "goto_asked_tests.rs"]
+mod goto_asked_tests;
+
