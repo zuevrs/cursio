@@ -1010,6 +1010,14 @@ impl Terminal {
         }
     }
 
+    /// Something that happened, which the window says in the conversation as a plain note and not as a failure (`note` is red).
+    pub fn note_plainly(&mut self, text: &str, cx: &mut Context<Self>) {
+        if let Some(chat) = self.chat.as_mut() {
+            chat.say_plainly(text);
+            cx.notify();
+        }
+    }
+
     /// Output inside a synchronized update waits for its end; this makes sure
     /// that an end that never comes does not freeze the screen.
     fn hold_until(&mut self, until: Instant, cx: &mut Context<Self>) {

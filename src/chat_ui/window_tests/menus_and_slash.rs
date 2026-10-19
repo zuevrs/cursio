@@ -783,7 +783,7 @@ fn revert_to_here_and_edit_send_emit_restart_from_when_local_and_not_when_remote
 fn a_drag_along_a_note_selects_its_words_and_brings_no_bar(cx: &mut TestAppContext) {
     let said = vec![
         Event::User { text: "go".into(), queued: false, files: Vec::new() },
-        Event::Note { text: "Undo is not available here: this folder is not a git repository.".into(), bad: false },
+        Event::Note { text: "Handed off to Codex".into(), bad: false },
         Event::Said { text: "The answer is forty-two, said plainly.".into(), fresh: true },
         Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
     ];
@@ -931,7 +931,7 @@ fn chat_rows_overlap_never_draws_sticky_prompt_over_short_turns_or_inter_turn_no
 /// drag was let go, and it holds all that was selected.
 #[gpui_kit::test]
 fn a_drag_from_a_note_down_over_the_answer_takes_the_words_of_both_in_order(cx: &mut TestAppContext) {
-    let note = "Undo is not available here: this folder is not a git repository.";
+    let note = "Handed off to Codex";
     let said = vec![
         Event::User { text: "go".into(), queued: false, files: Vec::new() },
         Event::Note { text: note.into(), bad: false },
@@ -953,7 +953,7 @@ fn a_drag_from_a_note_down_over_the_answer_takes_the_words_of_both_in_order(cx: 
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         let words = view.read(cx).picked.as_ref().map(|picked| picked.text.clone()).expect("the bar is up over the answer, where the drag was let go");
-        let (first, second) = (words.find("not a git repository"), words.find("The answer"));
+        let (first, second) = (words.find("Handed off to Codex"), words.find("The answer"));
         assert!(first.is_some() && second.is_some() && first < second, "the note's words and then the answer's, in order: {words:?}");
     })
     .unwrap();

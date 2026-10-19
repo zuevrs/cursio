@@ -532,14 +532,16 @@ fn an_agent_that_takes_no_tools_is_asked_again_without_them_once_and_the_chat_sa
     talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"sessionId": "s1"}}));
     told.extend(talk.heard());
     let up = told.iter().position(|event| matches!(event, chat::Event::Hello { ready: true, .. })).expect("up");
-    let said = told.iter().position(|event| matches!(event, chat::Event::Note { text, bad: false } if text.contains("does not take tools")));
+    // It is a state of the thread, not something that happened in it: the footer's word, said once the chat is up, and no row.
+    let said = told.iter().position(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::Tools, quiet: Some(quiet) } if quiet.word == "No tools"));
     assert!(said > Some(up), "{told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Note { .. })), "no note of it: {told:?}");
     let mut log = chat::ChatLog::default();
     for event in told {
         log.apply(event);
     }
-    let kept = log.items.iter().filter(|item| matches!(item, chat::Item::Note { text, bad: false } if text.contains("does not take tools")));
-    assert_eq!(kept.count(), 1, "{:?}", log.describe());
+    assert!(log.items.iter().all(|item| !matches!(item, chat::Item::Note { .. })), "{:?}", log.describe());
+    assert_eq!(log.quiet_of(chat::QuietKey::Tools).map(|quiet| quiet.word.as_str()), Some("No tools"), "{:?}", log.describe());
     talk.says(chat::Input::Say { text: "hello".into(), files: vec![] });
     assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
     assert_eq!(talk.exit, None);
@@ -626,15 +628,8 @@ pub(crate) fn an_agent_that_refuses_mcp_servers_still_opens_its_thread() {
     }
     assert!(log.ready, "thread opens cleanly");
     let bad_notes = log.items.iter().filter(|item| matches!(item, chat::Item::Note { bad: true, .. })).count();
-    let quiet_notes: Vec<&str> = log
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            chat::Item::Note { text, bad: false } if text.contains("does not take tools") => Some(text.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!((bad_notes, quiet_notes.len()), (0, 1), "{:?}", log.describe());
+    let notes = log.items.iter().filter(|item| matches!(item, chat::Item::Note { .. })).count();
+    assert_eq!((bad_notes, notes, log.quiet_of(chat::QuietKey::Tools).is_some()), (0, 0, true), "{:?}", log.describe());
 }
 
 #[test]
