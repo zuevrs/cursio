@@ -325,11 +325,16 @@ impl Element for Bar {
                 x += width + gap;
             }
             let mut end = bounds.origin.x + bounds.size.width;
+            let mut right = Vec::new();
             for &slot in row.iter().rev().filter(|slot| slot.right()) {
                 let width = at(slot).map_or(gpui_kit::px(0.0), |ix| sizes[ix].width);
                 end -= width;
-                put(slot, end, window, cx);
+                right.push((slot, end));
                 end -= gap;
+            }
+            // Put from the left to the right, as the bar is read: the Tab key visits the controls in the order they were put in.
+            for (slot, x) in right.into_iter().rev() {
+                put(slot, x, window, cx);
             }
         }
         placed

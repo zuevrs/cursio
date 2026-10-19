@@ -127,6 +127,7 @@ mod menus_and_slash;
 mod bars;
 mod light_rows;
 mod fold_failures;
+mod keyboard;
 use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;
