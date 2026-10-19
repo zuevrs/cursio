@@ -77,6 +77,11 @@ actions!(
         NewThread,
         ToggleSessions,
         ToggleTabLayout,
+        // Application and Help menus.
+        Hide,
+        HideOthers,
+        ShowAll,
+        OpenConfigFile,
     ]
 );
 
