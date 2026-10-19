@@ -2193,6 +2193,19 @@ impl Render for WelcomeView {
             // The click that is not on the card does nothing: the first thing
             // a person sees is not to be lost by a stray click.
             .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+            // The top strip moves or zooms the window while the welcome is open.
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(28.0))
+                    .on_mouse_down(MouseButton::Left, |event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        crate::workspace::drag_window(event, window, cx);
+                    }),
+            )
             .child(
                 widgets::card(theme)
                     .w(px(WIDTH))

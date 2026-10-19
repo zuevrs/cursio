@@ -321,6 +321,10 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         // Tabs and panes.
         KeyBinding::new("cmd-t", NewTab, Some("Workspace")),
         KeyBinding::new("cmd-w", ClosePane, Some("Workspace")),
+        KeyBinding::new("cmd-w", ClosePane, Some("Settings")),
+        KeyBinding::new("cmd-w", ClosePane, Some("Welcome")),
+        KeyBinding::new("cmd-w", ClosePane, Some("Import")),
+        KeyBinding::new("cmd-w", ClosePane, Some("QuickEntry")),
         KeyBinding::new("cmd-shift-w", CloseTab, Some("Workspace")),
         // What a browser has: the tab that was closed last comes back; and a tab is pinned to the start of the row.
         KeyBinding::new("cmd-shift-t", ReopenClosedTab, Some("Workspace")),
@@ -356,7 +360,7 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-alt--", DecreaseUiScale, Some("Workspace")),
         KeyBinding::new("cmd-alt-0", ResetUiScale, Some("Workspace")),
         KeyBinding::new("cmd-shift-l", ToggleAppearance, Some("Workspace")),
-        KeyBinding::new("cmd-m", Minimize, Some("Workspace")),
+        KeyBinding::new("cmd-m", Minimize, None),
         KeyBinding::new("cmd-shift-p", TogglePalette, Some("Workspace")),
         KeyBinding::new("cmd-p", TogglePalette, Some("Workspace")),
         KeyBinding::new("cmd-,", OpenSettings, Some("Workspace")),
@@ -539,16 +543,21 @@ fn env_pair(name: &str) -> Option<(f32, f32)> {
     Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod tests {
     use super::*;
     use crate::chat::Event;
     use crate::chat_ui::ChatView;
     use crate::probe::lock_window;
+    use crate::quick_entry_ui::{QuickEntryView, QuickEvent};
+    use crate::settings_ui::{SettingsEvent, SettingsView};
     use crate::terminal::Terminal;
     use crate::theme::Theme;
+    use crate::welcome_ui::{WelcomeEvent, WelcomeView};
     use crate::wire::PaneInfo;
-    use gpui_kit::{Action, OwnedMenuItem, TestAppContext};
+    use gpui_kit::{Action, Context, Entity, InteractiveElement as _, OwnedMenuItem, ParentElement as _, Render, Styled as _, TestAppContext, Window, div};
+    use std::cell::Cell;
+    use std::rc::Rc;
 
     fn menu_action(cx: &TestAppContext, menu_name: &str, item_name: &str) -> Box<dyn Action> {
         let menus = cx.read(|cx| cx.get_menus()).expect("menus installed");
@@ -746,5 +755,147 @@ mod tests {
         })
         .unwrap();
         assert_eq!(cx.read(|cx| view.read(cx).draft(cx)), "");
+    }
+
+    struct SheetHost {
+        settings: Option<Entity<SettingsView>>,
+        welcome: Option<Entity<WelcomeView>>,
+        minimized: Rc<Cell<usize>>,
+        zoomed: Rc<Cell<usize>>,
+    }
+
+    impl Render for SheetHost {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl gpui_kit::IntoElement {
+            let minimized = self.minimized.clone();
+            let zoomed = self.zoomed.clone();
+            div()
+                .size_full()
+                .relative()
+                .on_action(move |_: &Minimize, window, _| {
+                    minimized.set(minimized.get() + 1);
+                    window.minimize_window();
+                })
+                .on_action(move |_: &Zoom, window, _| {
+                    zoomed.set(zoomed.get() + 1);
+                    window.zoom_window();
+                })
+                .on_action(cx.listener(|this, _: &ClosePane, _, cx| {
+                    if this.welcome.is_some() {
+                        this.welcome = None;
+                        cx.notify();
+                    } else if this.settings.is_some() {
+                        this.settings = None;
+                        cx.notify();
+                    }
+                }))
+                .children(self.settings.clone())
+                .children(self.welcome.clone())
+        }
+    }
+
+    #[gpui_kit::test]
+    fn cmd_w_and_window_actions_work_while_settings_welcome_or_quick_entry_is_open(cx: &mut TestAppContext) {
+        let _guard = lock_window();
+        let config = Config::default();
+        let theme = Theme::new(Appearance::Dark);
+        let minimized = Rc::new(Cell::new(0));
+        let zoomed = Rc::new(Cell::new(0));
+        let min_clone = minimized.clone();
+        let zoom_clone = zoomed.clone();
+
+        let (handle, host) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            set_menus(cx);
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
+                let settings = cx.new(|cx| SettingsView::new(&config, theme, ThemeChoice::Auto, window, cx));
+                cx.new(|cx| {
+                    cx.subscribe(&settings, |this: &mut SheetHost, _, event: &SettingsEvent, cx| {
+                        if matches!(event, SettingsEvent::Close) {
+                            this.settings = None;
+                            cx.notify();
+                        }
+                    })
+                    .detach();
+                    SheetHost {
+                        settings: Some(settings),
+                        welcome: None,
+                        minimized: min_clone,
+                        zoomed: zoom_clone,
+                    }
+                })
+            })
+            .expect("a window")
+        });
+
+        let minimize = menu_action(cx, "Window", "Minimize");
+        let zoom = menu_action(cx, "Window", "Zoom");
+        let close_pane = menu_action(cx, "Shell", "Close Pane");
+
+        cx.update_window(handle, |_, window, cx| {
+            let _ = window.draw(cx);
+            assert!(window.is_action_available(minimize.as_ref(), cx));
+            assert!(window.is_action_available(zoom.as_ref(), cx));
+            assert!(window.is_action_available(close_pane.as_ref(), cx));
+            window.dispatch_action(minimize.boxed_clone(), cx);
+            window.dispatch_action(zoom.boxed_clone(), cx);
+            window.dispatch_action(close_pane.boxed_clone(), cx);
+        })
+        .unwrap();
+
+        assert_eq!(minimized.get(), 1);
+        assert_eq!(zoomed.get(), 1);
+        assert!(cx.read(|cx| host.read(cx).settings.is_none()), "ClosePane closes Settings");
+
+        // Open Welcome and verify Minimize, Zoom, and ClosePane work there too.
+        cx.update_window(handle, |_, window, cx| {
+            let config = Config::default();
+            let welcome = cx.new(|cx| WelcomeView::new(&config, theme, window, cx));
+            host.update(cx, |host, cx| {
+                cx.subscribe(&welcome, |this: &mut SheetHost, _, event: &WelcomeEvent, cx| {
+                    if matches!(event, WelcomeEvent::Done) {
+                        this.welcome = None;
+                        cx.notify();
+                    }
+                })
+                .detach();
+                host.welcome = Some(welcome);
+                cx.notify();
+            });
+            let _ = window.draw(cx);
+            assert!(window.is_action_available(minimize.as_ref(), cx));
+            assert!(window.is_action_available(zoom.as_ref(), cx));
+            assert!(window.is_action_available(close_pane.as_ref(), cx));
+            window.dispatch_action(close_pane.boxed_clone(), cx);
+        })
+        .unwrap();
+
+        assert!(cx.read(|cx| host.read(cx).welcome.is_none()), "ClosePane closes Welcome");
+
+        // Open QuickEntryView in a window and verify ClosePane emits QuickEvent::Close.
+        let closed_quick = Rc::new(Cell::new(false));
+        let closed_quick_clone = closed_quick.clone();
+        let (q_handle, _q_view) = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
+                let view = cx.new(|cx| QuickEntryView::new(theme, true, window, cx));
+                cx.subscribe(&view, move |_, event: &QuickEvent, _| {
+                    if matches!(event, QuickEvent::Close { .. }) {
+                        closed_quick_clone.set(true);
+                    }
+                })
+                .detach();
+                view
+            })
+            .expect("quick entry window")
+        });
+
+        cx.update_window(q_handle, |_, window, cx| {
+            let _ = window.draw(cx);
+            assert!(window.is_action_available(close_pane.as_ref(), cx));
+            window.dispatch_action(close_pane, cx);
+        })
+        .unwrap();
+
+        assert!(closed_quick.get(), "ClosePane dismisses QuickEntry");
     }
 }

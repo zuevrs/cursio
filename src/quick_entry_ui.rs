@@ -853,6 +853,10 @@ impl Render for QuickEntryView {
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
                 this.press("escape", Mods::default(), window, cx);
             }))
+            .on_action(cx.listener(|this, _: &crate::actions::ClosePane, _, cx| {
+                let (text, chips) = this.draft(cx);
+                cx.emit(QuickEvent::Close { text, chips });
+            }))
             // Files or a picture on the clipboard become chips; words are pasted by the field as ever.
             .capture_action(cx.listener(|this, _: &Paste, window, cx| {
                 if this.paste_files(window, cx) {

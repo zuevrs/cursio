@@ -3725,6 +3725,17 @@ impl Render for Shell {
         div()
             .size_full()
             .relative()
+            .on_action(|_: &Minimize, window, _| window.minimize_window())
+            .on_action(|_: &Zoom, window, _| window.zoom_window())
+            .on_action(cx.listener(|this, _: &ClosePane, window, cx| {
+                if this.import.is_some() {
+                    this.close_import(window, cx);
+                } else if this.welcome.is_some() {
+                    this.close_welcome(window, cx);
+                } else if this.settings.is_some() {
+                    this.close_settings(window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
             .on_action(cx.listener(|this, _: &QuitAndEndSessions, window, cx| {
                 this.quit_and_end(window, cx)

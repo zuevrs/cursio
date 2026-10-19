@@ -4274,6 +4274,19 @@ impl Render for SettingsView {
                 MouseButton::Left,
                 cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(SettingsEvent::Close)),
             )
+            // The top strip moves or zooms the window instead of closing the sheet.
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(28.0))
+                    .on_mouse_down(MouseButton::Left, |event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        crate::workspace::drag_window(event, window, cx);
+                    }),
+            )
             .child(widgets::arrive(
                 widgets::card(theme)
                     .rounded(px(controls::RADIUS_BIG))
