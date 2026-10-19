@@ -1291,6 +1291,7 @@ mod tests {
                 usage: Some(crate::sessions::Usage { fresh: 5, out: 6, cached: 7 }),
                 models: Vec::new(),
                 recap: Some("Done it.".into()),
+                cost_nanos: 0,
             }],
             ..Told::default()
         };

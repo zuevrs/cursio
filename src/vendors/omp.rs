@@ -334,19 +334,20 @@ pub(crate) fn omp_head_to(path: &Path, product: Product, limit: u64) -> Option<O
     Some(head)
 }
 
-/// omp and pi say what each assistant message used in `message.usage` (`input`, `output`, `cacheRead`, `cacheWrite`;
-/// verified in a real Pi 0.73.1 session in `src/sessions/pi_0.73.1_real_session.jsonl`).
-#[derive(Default)]
+/// omp and pi say what each assistant message used in `message.usage` (`input`, `output`, `cacheRead`, `cacheWrite`,
+/// and `cost.total` when recorded; verified in a real Pi 0.73.1 session in `src/sessions/pi_0.73.1_real_session.jsonl`).
+#[derive(Clone, Default)]
 pub(crate) struct OmpFold {
     all: Usage,
     any: bool,
+    cost_nanos: u64,
     /// What each model used, by the name the messages say (none: the messages that say none).
     parts: Vec<ByModel>,
     said: Option<String>,
 }
 
-impl SessionFold for OmpFold {
-    fn line(&mut self, text: &str) {
+impl OmpFold {
+    pub(crate) fn fold_line(&mut self, text: &str) {
         if !text.contains("\"usage\"") {
             return;
         }
@@ -365,6 +366,14 @@ impl SessionFold for OmpFold {
             cached: count(usage, "cacheRead"),
         };
         self.all.add(used);
+        if let Some(total) = usage
+            .get("cost")
+            .and_then(|cost| cost.get("total"))
+            .and_then(Value::as_f64)
+            .filter(|total| total.is_finite() && *total > 0.0)
+        {
+            self.cost_nanos = self.cost_nanos.saturating_add((total * 1_000_000_000.0).round() as u64);
+        }
         let model = message.get("model").and_then(Value::as_str).and_then(model_named).map(str::to_string);
         add_part(&mut self.parts, model, used);
         if let Some(words) = message.get("content").and_then(last_words) {
@@ -372,9 +381,20 @@ impl SessionFold for OmpFold {
         }
     }
 
+    pub(crate) fn snapshot(&self) -> (Option<Usage>, Vec<ByModel>, Option<String>, u64) {
+        let models = parts_of(self.parts.iter().map(|part| (part.model.clone(), part.usage)));
+        (self.any.then_some(self.all), models, self.said.clone(), self.cost_nanos)
+    }
+}
+
+impl SessionFold for OmpFold {
+    fn line(&mut self, text: &str) {
+        self.fold_line(text);
+    }
+
     fn done(self: Box<Self>) -> (Option<Usage>, Vec<ByModel>, Option<String>) {
-        let models = parts_of(self.parts.into_iter().map(|part| (part.model, part.usage)));
-        (self.any.then_some(self.all), models, self.said)
+        let (usage, models, said, _) = self.snapshot();
+        (usage, models, said)
     }
 }
 
