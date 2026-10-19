@@ -154,7 +154,7 @@ pub struct Out {
 }
 
 /// How `omp` is run: locally on this computer, on another computer over `ssh`, or in a test.
-pub trait Runner {
+pub trait Runner: Sync {
     fn run(&self, args: &[String]) -> Result<Out, Error>;
 }
 
@@ -681,11 +681,19 @@ fn args_of(words: &[&str]) -> Vec<String> {
 
 /// Reads all visible settings of `omp` by joining `omp config list --json` and `omp config list`.
 pub fn list(runner: &dyn Runner) -> Result<Parsed, Error> {
-    let json_out = runner.run(&args_of(&["config", "list", "--json"]))?;
+    let (json_res, text_res) = std::thread::scope(|scope| {
+        let json_job = scope.spawn(|| runner.run(&args_of(&["config", "list", "--json"])));
+        let text_out = runner.run(&args_of(&["config", "list"]));
+        let json_out = json_job
+            .join()
+            .unwrap_or_else(|_| Err(Error::Failed("omp config list --json thread panicked".to_string())));
+        (json_out, text_out)
+    });
+    let json_out = json_res?;
     if json_out.status != 0 {
         return Err(classify_error(&json_out));
     }
-    let text_out = runner.run(&args_of(&["config", "list"]))?;
+    let text_out = text_res?;
     if text_out.status != 0 {
         return Err(classify_error(&text_out));
     }
@@ -1182,5 +1190,31 @@ esac
         let runner = Local::with_program(&slow_bin, Vec::new()).with_timeout(Duration::from_millis(80));
         let err = list(&runner).unwrap_err();
         assert_eq!(err.kind(), "timeout");
+    }
+
+    #[test]
+    fn list_runs_json_and_text_calls_in_parallel_and_joins_both_outputs() {
+        struct SlowRunner;
+
+        impl Runner for SlowRunner {
+            fn run(&self, args: &[String]) -> Result<Out, Error> {
+                std::thread::sleep(Duration::from_millis(300));
+                let stdout = if args.iter().any(|arg| arg == "--json") {
+                    SAMPLE_JSON.to_string()
+                } else {
+                    SAMPLE_TEXT.to_string()
+                };
+                Ok(Out { stdout, stderr: String::new(), status: 0 })
+            }
+        }
+
+        let started = Instant::now();
+        let parsed = list(&SlowRunner).expect("parallel list");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(500),
+            "two 300 ms calls ran sequentially in {elapsed:?} (expected < 500 ms)"
+        );
+        assert_eq!(parsed, parse(SAMPLE_JSON, SAMPLE_TEXT).expect("parse sample"));
     }
 }
