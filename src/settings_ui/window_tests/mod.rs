@@ -19,6 +19,7 @@ mod agents;
 mod automations;
 mod computers;
 mod keyboard;
+mod one_place;
 mod pages;
 mod plugins;
 /// Where a control was drawn, in points: its left and top edge, and its width and height.

@@ -299,7 +299,7 @@ fn scheme_picture(look: &Theme) -> Div {
 /// What the switch for the cockpit tools writes: the tools for threads at the level the Tools page has chosen (it is that page's own
 /// switch for threads), and a checkpoint at each turn, so that a turn can be taken back. Off turns the tools off and leaves checkpoints
 /// as they were unless they were explicitly on. What is already so is not written again.
-fn cockpit_picks(config: &Config, on: bool) -> Vec<Pick> {
+pub(crate) fn cockpit_picks(config: &Config, on: bool) -> Vec<Pick> {
     let level = if on { ChatTools::of(config.tools.set) } else { ChatTools::None };
     let mut picks = Vec::new();
     if config.chat_tools() != level {
