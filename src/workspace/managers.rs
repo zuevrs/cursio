@@ -95,7 +95,49 @@ pub(super) struct DraggedAgent {
     pub label: SharedString,
 }
 
+/// For a command that starts a Thread (`cursio acp ... -- ...`), whether its `--tools` flag gives the agent the `panes`
+/// MCP tools (`panes` or `all`). `None` when `command` is not an `acp` command.
+fn command_has_panes_tools(command: &str) -> Option<bool> {
+    crate::agents::acp_command_of(command)?;
+    let head = command.split_once(" -- ").map_or(command, |(head, _)| head);
+    let mut words = head.split_whitespace();
+    while let Some(word) = words.next() {
+        let val = if word == "--tools" {
+            words.next()
+        } else {
+            word.strip_prefix("--tools=")
+        };
+        if let Some(level) = val.and_then(crate::config::ChatTools::parse) {
+            return Some(matches!(level, crate::config::ChatTools::Panes | crate::config::ChatTools::All));
+        }
+    }
+    Some(false)
+}
+
 impl Workspace {
+    /// Whether the Thread in `pane` has the `panes` MCP tools (`ChatTools::Panes` or `ChatTools::All`), from the `cursio acp`
+    /// command it was started with (so a Thread started before `Panes` was default, or under `chat_tools = "none"|"read"`, is
+    /// known as having none even if the config was changed since) or from `self.config.chat_tools()` when no `acp` command was recorded.
+    fn thread_has_panes_tools(&self, pane: &Pane, cx: &gpui_kit::App) -> bool {
+        let terminal = pane.terminal.read(cx);
+        if terminal
+            .chat()
+            .is_some_and(|log| log.quiet_of(crate::chat::QuietKey::Tools).is_some())
+        {
+            return false;
+        }
+        terminal
+            .initial_command()
+            .and_then(command_has_panes_tools)
+            .or_else(|| terminal.chat_command().and_then(command_has_panes_tools))
+            .unwrap_or_else(|| {
+                matches!(
+                    self.config.chat_tools(),
+                    crate::config::ChatTools::Panes | crate::config::ChatTools::All
+                )
+            })
+    }
+
     /// Whether the pane has an agent in it that runs, as the rail counts agents.
     fn has_agent(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
         let key = (self.machine.clone(), id);
@@ -166,6 +208,11 @@ impl Workspace {
         };
         let words = crate::manager::brief_words();
         let chat = pane.chat.clone().filter(|_| pane.shows_chat());
+        let words = if chat.is_some() && !self.thread_has_panes_tools(pane, cx) {
+            format!("{words} {}", crate::hint::ACT_LINE)
+        } else {
+            words
+        };
         self.reveal(id, window, cx);
         match chat {
             Some(chat) => chat.update(cx, |chat, cx| chat.add_text(&format!("{words} "), window, cx)),
@@ -424,5 +471,106 @@ mod tests {
         assert_eq!(seen(&manager_menu(false, true, false, true, true)), seen(&lines));
         // A pane that is no agent has no line to grey.
         assert!(manager_menu(false, false, false, false, false).is_empty());
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn briefing_a_thread_without_panes_tools_appends_the_cli_act_line_in_the_composer(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::config::ChatTools;
+        use crate::workspace::door_tests::{quiet_workspace, tab_of};
+        use crate::workspace::popover_kit;
+
+        assert_eq!(command_has_panes_tools("claude"), None);
+        assert_eq!(
+            command_has_panes_tools("\"$CURSIO_BIN\" acp --name \"Claude Code\" -- claude-agent-acp"),
+            Some(false)
+        );
+        assert_eq!(
+            command_has_panes_tools("\"$CURSIO_BIN\" acp --tools none -- claude-agent-acp"),
+            Some(false)
+        );
+        assert_eq!(
+            command_has_panes_tools("\"$CURSIO_BIN\" acp --tools read -- claude-agent-acp"),
+            Some(false)
+        );
+        assert_eq!(
+            command_has_panes_tools("\"$CURSIO_BIN\" acp --tools panes -- claude-agent-acp"),
+            Some(true)
+        );
+        assert_eq!(
+            command_has_panes_tools("\"$CURSIO_BIN\" acp --tools=all -- claude-agent-acp"),
+            Some(true)
+        );
+
+        let (_guard, handle, workspace) = popover_kit::window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            tab_of(&mut ws, &[10, 11, 12], "threads", window, cx);
+            for id in [10_u32, 11, 12] {
+                let terminal = ws.panes[&id].terminal.clone();
+                terminal.update(cx, |terminal, cx| {
+                    terminal.hears(
+                        &[
+                            crate::chat::Event::Reset,
+                            crate::chat::Event::Hello {
+                                who: "Claude Code".into(),
+                                cwd: "/tmp".into(),
+                                ready: true,
+                                session: None,
+                            },
+                        ],
+                        cx,
+                    );
+                });
+                let chat = cx.new(|cx| ChatView::new(terminal.clone(), ws.theme, "Menlo".into(), true, window, cx));
+                ws.panes.get_mut(&id).unwrap().chat = Some(chat);
+                ws.session.set_manager(id, true);
+            }
+            // Pane 10: started with `--tools panes`
+            ws.panes[&10].terminal.update(cx, |terminal, _| {
+                terminal.remember_chat_command(Some(
+                    "\"$CURSIO_BIN\" acp --name \"Claude Code\" --tools panes -- claude-agent-acp".into(),
+                ));
+            });
+            // Pane 11: started before `Panes` was default (no `--tools` flag in its command), even though config now defaults to `Panes`
+            ws.panes[&11].terminal.update(cx, |terminal, _| {
+                terminal.remember_chat_command(Some(
+                    "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- claude-agent-acp".into(),
+                ));
+            });
+            // Pane 12: started with `--tools read`
+            ws.panes[&12].terminal.update(cx, |terminal, _| {
+                terminal.remember_chat_command(Some(
+                    "\"$CURSIO_BIN\" acp --name \"Claude Code\" --tools read -- claude-agent-acp".into(),
+                ));
+            });
+            ws.config.chat_tools = Some(ChatTools::Panes);
+            ws
+        });
+
+        let _ = handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.brief_manager(10, window, cx);
+                let text_10 = ws.panes[&10].chat.as_ref().unwrap().read(cx).draft(cx);
+                assert_eq!(text_10, format!("{} ", crate::manager::brief_words()));
+                assert!(!text_10.contains(crate::hint::ACT_LINE));
+
+                ws.brief_manager(11, window, cx);
+                let text_11 = ws.panes[&11].chat.as_ref().unwrap().read(cx).draft(cx);
+                assert_eq!(
+                    text_11,
+                    format!("{} {} ", crate::manager::brief_words(), crate::hint::ACT_LINE)
+                );
+                assert!(!text_11.contains('\n'));
+
+                ws.brief_manager(12, window, cx);
+                let text_12 = ws.panes[&12].chat.as_ref().unwrap().read(cx).draft(cx);
+                assert_eq!(
+                    text_12,
+                    format!("{} {} ", crate::manager::brief_words(), crate::hint::ACT_LINE)
+                );
+            });
+        });
     }
 }
