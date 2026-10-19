@@ -104,7 +104,6 @@ mod view_find;
 mod view_offers;
 mod view_hunks;
 mod view_strips;
-#[cfg(test)]
 mod history_rail;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]
@@ -833,6 +832,9 @@ pub struct ChatView {
     /// The room under the end of the list while a turn is at work (see `rest`).
     rest: rest::State,
     dropped_queue_seq: u64,
+    /// The strip at the side of the conversation, a view of its own so that a move of the pointer over it does not ask for the whole
+    /// conversation again (see `history_rail`).
+    rail: Entity<history_rail::HistoryRail>,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1148,6 +1150,8 @@ impl ChatView {
             }
         })
         .detach();
+        let spans = cursor::Seen::default();
+        let rail = history_rail::HistoryRail::entity(&terminal, &spans, &list, cx.weak_entity(), theme, cx);
         let mut view = ChatView {
             terminal,
             theme,
@@ -1224,7 +1228,7 @@ impl ChatView {
             tools: initial_chat_tools().0,
             plain_tools: initial_chat_tools().1,
             pills: cursor::Pills::default(),
-            spans: cursor::Seen::default(),
+            spans,
             picked: None,
             his_pick: None,
             find: find::Find::default(),
@@ -1247,6 +1251,7 @@ impl ChatView {
             glide: glide::State::default(),
             rest: rest::State::default(),
             dropped_queue_seq: 0,
+            rail,
         };
         if let Some(log) = view.terminal.read(cx).chat() {
             let texts: Vec<String> = log

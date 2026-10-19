@@ -315,6 +315,17 @@ impl Spans {
         self.ends.iter().rfind(|(ix, ..)| *ix == last).map(|(_, top, bottom)| ((bottom - self.bottom).max(0.0), bottom - top))
     }
 
+    /// Where the top of the list is, in the window, as the last frame drew it.
+    pub(super) fn top(&self) -> f32 {
+        self.top
+    }
+
+    /// Every row that was drawn, as the item it is and the heights it reaches from and to (what the strip at the side finds the message
+    /// that is read from: `history_rail`).
+    pub(super) fn rows(&self) -> &[(usize, f32, f32)] {
+        &self.rows
+    }
+
     /// The item whose row was drawn over this height of the window, as the last frame drew the list.
     pub(super) fn row_at(&self, y: f32) -> Option<usize> {
         self.rows.iter().find(|(_, top, bottom)| *top <= y && y < *bottom).map(|(ix, ..)| *ix)
