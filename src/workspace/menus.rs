@@ -70,6 +70,8 @@ impl MenuLine {
 /// What a menu of a pane is made from, as plain data: the lines are made from this and from nothing else (`pane_menu_lines`).
 #[derive(Default, Clone)]
 pub(super) struct PaneFacts {
+    /// Whether the pane shows a Thread (`pane.shows_chat()`): a Thread has no terminal screen to select all of or clear.
+    pub shows_chat: bool,
     /// Something is selected on the pane's screen.
     pub selected: bool,
     /// Who takes the words of an ask (`Workspace::taker_for`): the row says "Ask Agent" or "Ask Agent…", and is greyed when nobody can.
@@ -121,39 +123,51 @@ fn ask_line(taker: Taker) -> MenuLine {
     MenuLine { enabled: taker != Taker::Nobody, ..line }
 }
 
-/// The five lines of the screen, with the ones that are about a selection only while something is selected: Copy, Ask Agent | Paste, Select
-/// all, Clear screen.
-fn screen_groups(selected: bool, taker: Option<Taker>) -> Vec<Vec<MenuLine>> {
+/// The lines of the screen, with the ones that are about a selection only while something is selected: Copy, Ask Agent | Paste, Select
+/// all, Clear screen (a Thread has Paste only, as it has no terminal screen to select all of or clear).
+fn screen_groups(shows_chat: bool, selected: bool, taker: Option<Taker>) -> Vec<Vec<MenuLine>> {
     let mut about_text = Vec::new();
     if selected {
         about_text.push(MenuLine::pane("Copy", "copy", "\u{2318}C", PaneDo::Copy));
         about_text.push(ask_line(taker.unwrap_or(Taker::Nobody)));
     }
-    let rest = vec![
-        MenuLine::pane("Paste", "paste", "\u{2318}V", PaneDo::Paste),
-        MenuLine::pane("Select all", "select-all", "\u{2318}A", PaneDo::SelectAll),
-        MenuLine::pane("Clear screen", "clear", "\u{2318}K", PaneDo::Clear),
-    ];
+    let mut rest = vec![MenuLine::pane("Paste", "paste", "\u{2318}V", PaneDo::Paste)];
+    if !shows_chat {
+        rest.push(MenuLine::pane("Select all", "select-all", "\u{2318}A", PaneDo::SelectAll));
+        rest.push(MenuLine::pane("Clear screen", "clear", "\u{2318}K", PaneDo::Clear));
+    }
     vec![about_text, rest]
 }
 
 /// The lines of the menu `kind` of a pane. The short menu of the screen has what is done with the text and, to move the pane, the one line
 /// that opens the list of tabs; the menu of the head has the same on top, then what is done to the pane itself (zoom, the move, the
-/// break out), what its head had no room for, what carries its session on, and what is said to managers. Nothing is only in the short one.
+/// break out, and what its head had no room for), and then what carries its session on and what is said to managers. Nothing is only in
+/// the short one.
 pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuLines {
-    let PaneFacts { selected, taker, zoom, tabs, break_out, head, carry, managers } = facts;
+    let PaneFacts { shows_chat, selected, taker, zoom, tabs, break_out, head, carry, managers } = facts;
     let move_to = || (!tabs.is_empty()).then(|| MenuLine::new("Move to\u{2026}", "move", "", LineDo::Tabs));
     let groups: Vec<Vec<MenuLine>> = match kind {
         PaneMenuKind::Carry => vec![carry],
         PaneMenuKind::Screen => {
-            let mut groups = screen_groups(selected, taker);
+            let mut groups = screen_groups(shows_chat, selected, taker);
             groups.push(move_to().into_iter().collect());
             groups
         }
         PaneMenuKind::Head => {
-            let mut groups = screen_groups(selected, taker);
-            groups.push(zoom.into_iter().chain(move_to()).chain(break_out).collect());
-            groups.extend([head, carry, managers]);
+            let mut groups = screen_groups(shows_chat, selected, taker);
+            let mut pane_group: Vec<MenuLine> = zoom.into_iter().chain(move_to()).chain(break_out).collect();
+            let mut session_group: Vec<MenuLine> = Vec::new();
+            for line in head {
+                if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_))) {
+                    session_group.push(line);
+                } else {
+                    pane_group.push(line);
+                }
+            }
+            session_group.extend(carry);
+            session_group.extend(managers);
+            groups.push(pane_group);
+            groups.push(session_group);
             groups
         }
     };
@@ -201,10 +215,12 @@ impl Workspace {
     }
 
     /// What is known of a pane where its menu is opened, as much of it as the menu `kind` has lines for.
-    fn pane_facts(&self, id: PaneId, kind: PaneMenuKind, cx: &gpui_kit::App) -> PaneFacts {
+    pub(super) fn pane_facts(&self, id: PaneId, kind: PaneMenuKind, cx: &gpui_kit::App) -> PaneFacts {
+        let shows_chat = self.panes.get(&id).is_some_and(Pane::shows_chat);
         let selected = kind != PaneMenuKind::Carry && self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).selection_text().is_some());
         let moves = if kind == PaneMenuKind::Carry { Moves::default() } else { self.move_lines(id, cx) };
         PaneFacts {
+            shows_chat,
             selected,
             taker: selected.then(|| self.taker_for(id, cx)),
             zoom: moves.zoom,
@@ -661,6 +677,7 @@ mod tests {
     /// What is known of a pane in a tab with two other tabs to go to: selected or not, with an agent that can take the words.
     fn terminal_pane(selected: bool, taker: Taker) -> PaneFacts {
         PaneFacts {
+            shows_chat: false,
             selected,
             taker: selected.then_some(taker),
             zoom: Some(line("zoom")),
@@ -675,12 +692,17 @@ mod tests {
     /// An agent's thread with a session: its head has the switch to the terminal and the session's identifier, and it can be forked and handed off.
     fn thread_pane() -> PaneFacts {
         PaneFacts {
+            shows_chat: true,
             selected: false,
             taker: None,
             zoom: Some(line("zoom")),
             tabs: lines(&["move-1"]),
             break_out: Some(line("break-out")),
-            head: lines(&["form-screen", "copy-session-id", "processes"]),
+            head: vec![
+                line("form-screen"),
+                MenuLine::new("copy-session-id", "copy-session-id", "", LineDo::Head(HeaderMenuDo::CopySessionId("s1".into()))),
+                line("processes"),
+            ],
             carry: lines(&["fork", "handoff"]),
             managers: lines(&["manager-make", "manager-adopt"]),
         }
@@ -708,11 +730,9 @@ mod tests {
         // A window with one tab has nowhere to move a pane to: no Move to line.
         let alone = PaneFacts { tabs: Vec::new(), ..terminal_pane(false, seen) };
         assert_eq!(pane_menu_lines(PaneMenuKind::Screen, alone).keys(), [vec!["paste", "select-all", "clear"]]);
-        // An agent's thread with a session has the same five lines on its screen (the session's lines are the head's), and so has the
-        // only pane of a tab, whose Move to line says in its list that the tab closes.
-        let short = [vec!["paste", "select-all", "clear"], vec!["move"]];
-        assert_eq!(pane_menu_lines(PaneMenuKind::Screen, thread_pane()).keys(), short);
-        assert_eq!(pane_menu_lines(PaneMenuKind::Screen, lone_pane()).keys(), short);
+        // An agent's thread keeps Paste and leaves Select all and Clear screen out; the only terminal pane of a tab has all three.
+        assert_eq!(pane_menu_lines(PaneMenuKind::Screen, thread_pane()).keys(), [vec!["paste"], vec!["move"]]);
+        assert_eq!(pane_menu_lines(PaneMenuKind::Screen, lone_pane()).keys(), [vec!["paste", "select-all", "clear"], vec!["move"]]);
     }
 
     #[test]
@@ -744,26 +764,23 @@ mod tests {
             [
                 vec!["copy", "ask"],
                 vec!["paste", "select-all", "clear"],
-                vec!["zoom", "move", "break-out"],
-                vec!["services", "processes"],
+                vec!["zoom", "move", "break-out", "services", "processes"],
                 vec!["manager-make"]
             ]
         );
-        // An agent's thread with a session: its own lines, the ways to carry the session on, and what is said to managers.
+        // An agent's thread with a session: Paste, the pane's own lines, and the session and manager lines grouped together.
         let menu = pane_menu_lines(PaneMenuKind::Head, thread_pane());
         assert_eq!(
             menu.keys(),
             [
-                vec!["paste", "select-all", "clear"],
-                vec!["zoom", "move", "break-out"],
-                vec!["form-screen", "copy-session-id", "processes"],
-                vec!["fork", "handoff"],
-                vec!["manager-make", "manager-adopt"]
+                vec!["paste"],
+                vec!["zoom", "move", "break-out", "form-screen", "processes"],
+                vec!["copy-session-id", "fork", "handoff", "manager-make", "manager-adopt"]
             ]
         );
-        // The only pane of a tab: no zoom and no break out, and the one line that moves it is there all the same.
+        // The only pane of a tab: no zoom and no break out, and the one line that moves it stands with the pane's other lines.
         let menu = pane_menu_lines(PaneMenuKind::Head, lone_pane());
-        assert_eq!(menu.keys(), [vec!["paste", "select-all", "clear"], vec!["move"], vec!["services"]]);
+        assert_eq!(menu.keys(), [vec!["paste", "select-all", "clear"], vec!["move", "services"]]);
     }
 
     #[test]
