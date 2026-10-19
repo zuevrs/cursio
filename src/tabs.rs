@@ -276,8 +276,10 @@ pub fn step(shown: &[bool], from: usize, delta: isize) -> usize {
 }
 
 /// What was typed as the name of a tab, tidied: one line, no run of blanks,
-/// not too long. A name with nothing in it means "no name": the tab goes
-/// back to showing what is running in it.
+/// not too long: a name over `MAX_NAME` is cut and ends with an ellipsis, so
+/// that the cut says it is one and does not pass for the end of a word. A name
+/// with nothing in it means "no name": the tab goes back to showing what is
+/// running in it.
 pub fn clean_name(typed: &str) -> Option<String> {
     let line: Vec<&str> = typed
         .split(|ch: char| ch.is_whitespace() || ch.is_control())
@@ -289,7 +291,11 @@ pub fn clean_name(typed: &str) -> Option<String> {
     if name.is_empty() {
         return None;
     }
-    Some(name.chars().take(MAX_NAME).collect::<String>().trim_end().to_string())
+    if name.chars().count() <= MAX_NAME {
+        return Some(name.to_string());
+    }
+    let head: String = name.chars().take(MAX_NAME - 1).collect();
+    Some(format!("{}\u{2026}", head.trim_end()))
 }
 
 /// A character that takes no room and says nothing, or that makes text run the other way round: pasted into a name
@@ -851,7 +857,7 @@ mod tests {
         let long = "ж".repeat(MAX_NAME + 10);
         let cut = clean_name(&long).unwrap();
         assert_eq!(cut.chars().count(), MAX_NAME);
-        assert!(cut.chars().all(|ch| ch == 'ж'));
+        assert!(cut.chars().take(MAX_NAME - 1).all(|ch| ch == 'ж') && cut.ends_with('\u{2026}'));
     }
 
     #[test]
@@ -860,9 +866,11 @@ mod tests {
         // A name of exactly the most stays whole; one more is cut, and a blank that ends the cut does not stay.
         let most = "n".repeat(MAX_NAME);
         assert_eq!(clean_name(&most).as_deref(), Some(most.as_str()));
-        assert_eq!(clean_name(&format!("{most}n")).unwrap().chars().count(), MAX_NAME);
-        let cut = clean_name(&format!("{} tail", "w".repeat(MAX_NAME - 1))).unwrap();
-        assert_eq!(cut, "w".repeat(MAX_NAME - 1), "the space at the cut is not part of the name");
+        let cut = clean_name(&format!("{most}n")).unwrap();
+        assert_eq!(cut, format!("{}\u{2026}", "n".repeat(MAX_NAME - 1)), "a cut name ends with an ellipsis, inside the most");
+        assert_eq!(clean_name(&cut).as_deref(), Some(cut.as_str()), "a name that was cut is whole as it is: tidying it again changes nothing");
+        let cut = clean_name(&format!("{} tail", "w".repeat(MAX_NAME - 2))).unwrap();
+        assert_eq!(cut, format!("{}\u{2026}", "w".repeat(MAX_NAME - 2)), "the space at the cut is not part of the name");
         // Lines, tabs, bells and escapes are blanks; what stays has no control character, and is one line.
         let name = clean_name("  first\r\nsecond\t\u{1b}[31mthird\u{7} ").unwrap();
         assert_eq!(name, "first second [31mthird");
