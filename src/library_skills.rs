@@ -117,14 +117,8 @@ pub fn state_in(library: &Library, dir: &Path, name: &str) -> State {
     }
 }
 
-/// Returns the built-in `cursio-plugins` skill entry offered in the Library.
-#[allow(dead_code)]
-pub fn builtin_cursio_plugins_skill_entry() -> crate::library::Skill {
-    crate::library::builtin_cursio_plugins_skill()
-}
-
 /// Lists all skills offered by the library, including built-in skills (`cursio`, `cursio-plugins`) alongside user-added skills.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn scan(library: &Library) -> Vec<crate::library::Skill> {
     let mut items = library.skills().items;
     for builtin in crate::library::builtin_skills() {
@@ -137,7 +131,7 @@ pub fn scan(library: &Library) -> Vec<crate::library::Skill> {
 }
 
 /// Installs the named skills from `library` into `agent`'s skills folder under `folders`.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn install(library: &Library, agent: Agent, folders: &Folders, names: &[String]) -> Vec<Line> {
     let plan = skills_plan(library, agent, folders, names, false);
     apply(&plan)

@@ -810,6 +810,7 @@ mod tests {
         assert_eq!(thread_row_detail("needs sign-in", true, Some("55% left"), "x"), "needs sign-in, the default \u{b7} 55% left \u{b7} x");
     }
 
+    #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
     fn a_config_that_still_has_a_rig_table_puts_no_rig_row_in_the_palette(cx: &mut gpui_kit::TestAppContext) {
         let (_guard, handle, workspace) = super::super::popover_kit::window(cx, |window, cx| {

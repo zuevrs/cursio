@@ -21,14 +21,16 @@ pub struct FoundPrompt {
 /// A skill in an agent's folder. What the tests read of it (`original`, `description`, `files`) is what the
 /// import would say about it if it listed more.
 #[derive(Clone, Debug)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct FoundSkill {
     /// What the library would call it.
     pub name: String,
     /// What the agent calls it: the name of its folder.
+    #[cfg(test)]
     pub original: String,
+    #[cfg(test)]
     pub description: String,
     pub path: PathBuf,
+    #[cfg(test)]
     pub files: usize,
     /// It is a link into the library already: it came from there.
     pub ours: bool,
@@ -36,9 +38,9 @@ pub struct FoundSkill {
 
 /// A server in an agent's list.
 #[derive(Clone, Debug)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct FoundServer {
     pub server: Server,
+    #[cfg(test)]
     pub original: String,
 }
 
@@ -151,13 +153,30 @@ fn scan_skills(offer: &mut Offer, folders: &Folders, library: &Library) {
             offer.notes.push(format!("skill {original}: its name cannot be made into one the library keeps"));
             continue;
         }
+        #[cfg(not(test))]
+        let _ = &text;
+        #[cfg(test)]
         let description = library::split_matter(&text)
             .and_then(|(head, _)| library::matter_fields(head).into_iter().find(|(key, _)| key == "description").map(|(_, value)| value))
             .filter(|text| !text.is_empty())
             .unwrap_or_else(|| library::first_line(&text));
         let ours = library.is_our_link(&path);
         match library::measure_tree(&path) {
-            Ok((files, _, _)) => offer.skills.push(FoundSkill { name, original, description, path, files, ours }),
+            Ok((files, _, _)) => {
+                #[cfg(not(test))]
+                let _ = files;
+                offer.skills.push(FoundSkill {
+                    name,
+                    #[cfg(test)]
+                    original,
+                    #[cfg(test)]
+                    description,
+                    path,
+                    #[cfg(test)]
+                    files,
+                    ours,
+                })
+            }
             Err(why) => offer.notes.push(format!("skill {original}: {why}, so it cannot be adopted")),
         }
     }
@@ -318,7 +337,11 @@ pub fn servers_in(agent: Agent, text: &str) -> Result<(Vec<FoundServer>, Vec<Str
             continue;
         }
         match from_entry(&name, &entry, is_opencode) {
-            Ok(server) => found.push(FoundServer { server, original }),
+            Ok(server) => found.push(FoundServer {
+                server,
+                #[cfg(test)]
+                original,
+            }),
             Err(why) => notes.push(format!("server {original}: {why}")),
         }
     }
