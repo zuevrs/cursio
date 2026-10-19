@@ -635,7 +635,7 @@ pub struct ChatView {
     theme: Theme,
     /// The font that code and what a step printed are set in.
     mono: SharedString,
-    composer: Entity<TextareaState>,
+    pub(crate) composer: Entity<TextareaState>,
     /// Where the keyboard is when it is in the field to write in.
     pub focus: FocusHandle,
     list: Entity<MessageScrollerState>,
@@ -804,7 +804,7 @@ pub struct ChatView {
     /// when the keyboard is in it. Only a pointer: the field goes with its menu.
     model_search: Option<WeakEntity<Field>>,
     prefill_seq: u64,
-    draft_task: Option<gpui_kit::Task<()>>,
+    pub(crate) draft_task: Option<gpui_kit::Task<()>>,
     draft_keys: Vec<String>,
     draft_edited: bool,
     /// Waiting brief prelude to prepend once to the next user message sent after an arrow revert (`ChatEvent::RestartFrom { say: None }`).

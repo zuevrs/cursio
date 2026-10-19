@@ -347,6 +347,15 @@ impl Render for ChatView {
                     cx.stop_propagation();
                 }
             }))
+            .on_action(cx.listener(|_, _: &crate::actions::CopySelection, window, cx| {
+                window.dispatch_action(Box::new(gpui_kit::component::input::Copy), cx);
+            }))
+            .on_action(cx.listener(|_, _: &crate::actions::PasteClipboard, window, cx| {
+                window.dispatch_action(Box::new(Paste), cx);
+            }))
+            .on_action(cx.listener(|_, _: &crate::actions::SelectAllText, window, cx| {
+                window.dispatch_action(Box::new(gpui_kit::component::input::SelectAll), cx);
+            }))
             // The smallest size is the one that has nothing above and below the text; the line is `field::LINE`, not the kit's 20 points.
             .child(
                 Textarea::new(&self.composer)

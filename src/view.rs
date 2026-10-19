@@ -2367,6 +2367,15 @@ impl Render for TerminalView {
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::select_all))
+            .on_action(cx.listener(|this, _: &gpui_kit::component::input::Copy, _, cx| {
+                this.copy_selection(cx);
+            }))
+            .on_action(cx.listener(|this, _: &gpui_kit::component::input::Paste, _, cx| {
+                this.paste_text(cx);
+            }))
+            .on_action(cx.listener(|this, _: &gpui_kit::component::input::SelectAll, _, cx| {
+                this.select_everything(cx);
+            }))
             .on_action(cx.listener(Self::clear))
             .on_action(cx.listener(Self::previous_prompt))
             .on_action(cx.listener(Self::next_prompt))
