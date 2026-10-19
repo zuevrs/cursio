@@ -1,0 +1,23 @@
+Hello who="opencode" cwd="/work/project" ready=false session=-
+Forkable can=false
+Takes image=true
+Hello who="OpenCode 1.2.15" cwd="/work/project" ready=true session="oc-sess-1"
+User queued=false text="trace"
+Started
+ToolBegan id="oc-b1" kind="execute" title="oc-false"
+Working doing="oc-false" secs=0
+ToolEnded id="oc-b1" ok=true title="oc-false" details=[out:"oc-boom", exit:1]
+ToolBegan id="oc-b2" kind="execute" title="oc-true"
+Working doing="oc-true" secs=0
+ToolEnded id="oc-b2" ok=true title="oc-true" details=[out:"oc-fine"]
+ToolBegan id="oc-e1" kind="edit" title="Edit src/acp.rs"
+Working doing="Edit src/acp.rs" secs=0
+ToolEnded id="oc-e1" ok=true title="Edit src/acp.rs" details=[file:"src/acp.rs", same:"pub mod wire;", add:"pub mod dialect;", same:"pub mod ask;"]
+Todos phases=["Todos"[completed:"Wire opencode filediff", pending:"Wire opencode todos"]]
+ToolBegan id="oc-t1" kind="other" title="Update todos"
+Working doing="Update todos" secs=0
+ToolEnded id="oc-t1" ok=true title="Update todos" details=[]
+Plan steps=[done:"Wire opencode filediff", pending:"Wire opencode todos"]
+Said fresh=false text="Checked bash exit codes and updated `src/acp.rs`."
+Done how=fine words="done" secs=0
+Over

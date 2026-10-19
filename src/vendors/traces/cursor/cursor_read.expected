@@ -1,0 +1,20 @@
+Hello who="cursor-agent" cwd="/work/project" ready=false session=-
+Forkable can=false
+Takes image=true
+Hello who="Cursor Agent 0.50.0" cwd="/work/project" ready=true session="cur-sess-1"
+User queued=false text="trace"
+Started
+ToolBegan id="cur-r1" kind="read" title="Read src/lib.rs:10-25"
+Working doing="Read src/lib.rs:10-25" secs=0
+ToolEnded id="cur-r1" ok=true title="Read src/lib.rs:10-25" details=[out:"pub fn vendor_table() {}", out:"pub fn trace_replay() {}"]
+ToolBegan id="cur-e1" kind="edit" title="Edit src/lib.rs"
+Working doing="Edit src/lib.rs" secs=0
+ToolEnded id="cur-e1" ok=true title="Edit src/lib.rs" details=[file:"src/lib.rs", same:"let a = 1;", del:"let b = 2;", add:"let b = 3;"]
+Todos phases=["Todos"[completed:"Inspect dialect", in_progress:"Normalize diffs", pending:"Run tests"]]
+ToolBegan id="cur-t1" kind="other" title="Update todos"
+Working doing="Update todos" secs=0
+ToolEnded id="cur-t1" ok=true title="Update todos" details=[]
+Plan steps=[done:"Inspect dialect", doing:"Normalize diffs", pending:"Run tests"]
+Said fresh=false text="Read and updated `src/lib.rs`."
+Done how=fine words="done" secs=0
+Over

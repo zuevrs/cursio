@@ -1,0 +1,7 @@
+{"type":"session","version":3,"id":"01a14ffa-3e4a-75ce-9d6b-8ee87c471914","timestamp":"2026-09-28T13:33:16.183Z","cwd":"/private/tmp/pi-probe-work"}
+{"type":"model_change","id":"b42cf1d0","parentId":null,"timestamp":"2026-09-28T13:33:16.183Z","provider":"cursio","modelId":"fake"}
+{"type":"thinking_level_change","id":"82a756f5","parentId":"b42cf1d0","timestamp":"2026-09-28T13:33:16.183Z","thinkingLevel":"medium"}
+{"type":"message","id":"c8d0787b","parentId":"82a756f5","timestamp":"2026-09-28T13:33:16.191Z","message":{"role":"user","content":[{"type":"text","text":"say hello in two sentences"}],"timestamp":1790602396191}}
+{"type":"message","id":"6d33ff7a","parentId":"c8d0787b","timestamp":"2026-09-28T13:33:16.212Z","message":{"role":"assistant","content":[{"type":"text","text":"Hello from the stand-in model. This is a second sentence."}],"api":"openai-completions","provider":"cursio","model":"fake","usage":{"input":24,"output":18,"cacheRead":0,"cacheWrite":0,"totalTokens":42,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"stop","timestamp":1790602396192}}
+{"type":"custom","customType":"omp-Terminal Title","data":{"title":"say hello in two sentences"},"id":"e49e8a8d","parentId":"6d33ff7a","timestamp":"2026-09-28T13:33:16.219Z"}
+{"type":"session_info","id":"37cf7c31","parentId":"e49e8a8d","timestamp":"2026-09-28T13:33:16.219Z","name":"say hello in two sentences"}

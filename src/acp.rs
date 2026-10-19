@@ -29,6 +29,8 @@ pub mod plan;
 #[cfg(test)]
 pub(crate) mod tests;
 mod tools;
+#[cfg(test)]
+mod trace_tests;
 mod transcript;
 mod wire;
 
