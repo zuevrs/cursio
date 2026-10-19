@@ -396,7 +396,7 @@ mod tests {
             ),
             row(
                 "Tools",
-                "In Cursio's threads",
+                "Tools for threads",
                 "New threads get them too; a running thread keeps what it began with",
                 "mcp tools thread threads chat chats acp give agents panes browser screen",
             ),
@@ -409,7 +409,7 @@ mod tests {
         let names = |query: &str| -> Vec<&str> { order(query, &rows).into_iter().map(|at| rows[at].label).collect() };
         // "chat" is one letter from "changes" (Density), "changed" (Tab details), "what" (Pane text size) and "that" (two rows), and
         // none of them is what the person means: the rows that are about threads are.
-        assert_eq!(names("chat"), ["Add a thread agent", "In Cursio's threads"]);
+        assert_eq!(names("chat"), ["Tools for threads", "Add a thread agent"]);
         // "hook" is one letter from "hotkey", which six rows keep, and finds the row that is about hooks.
         assert_eq!(names("hook"), ["Agents on this computer"]);
         // "font" finds the row that has the word, and not rows that only have one like it.
@@ -433,11 +433,12 @@ mod tests {
         let grouped = best_page_first(ranked, |hit| hit.0);
         assert_eq!(grouped.iter().map(|hit| hit.1).collect::<String>(), "acbed");
         assert!(best_page_first(Vec::<(&str, char)>::new(), |hit| hit.0).is_empty());
-        // What the rank puts first is the first of the first page, whatever page stands first in the sidebar.
+        // What the rank puts first is the first of the first page, whatever page stands first in the sidebar (Agents does, and the
+        // shorter label of the two that score the same is on Tools).
         let rows = real_rows();
         let hits = rank("chat", &rows);
         let pages = best_page_first(hits, |hit| rows[hit.index].page);
-        assert_eq!(rows[pages[0].index].label, "Add a thread agent");
+        assert_eq!(rows[pages[0].index].label, "Tools for threads");
     }
 
     #[test]

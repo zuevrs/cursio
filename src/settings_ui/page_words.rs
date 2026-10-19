@@ -5,3 +5,16 @@
 /// The line under the switch of dictation that presses Return after the words: what the press is for. The config says it as "Press
 /// Return after the words, which sends them" (`VoiceConfig::send`); the title already says after what, so the line says why.
 pub(super) const SENDS_AT_ONCE: &str = "Sends them at once";
+
+/// The line under the switch for the tools of threads (`mcp_setup::TOOLS_FOR_THREADS`).
+pub(super) const TOOLS_FOR_THREADS_ABOUT: &str = "New threads get them; one that is running keeps what it began with";
+
+/// The words that find that switch without its name. "Cockpit" is what the Welcome still calls it ("Cockpit tools"), so a person who
+/// read the Welcome and looks for the word in the settings finds the switch.
+pub(super) const TOOLS_FOR_THREADS_WORDS: &str = "mcp tools thread threads chat chats acp give agents panes browser screen cockpit";
+
+/// The words over the card that lists the agents and what each has of Cursio's tools: drawn over the card, and what a search lists it as.
+pub(super) const AGENTS_WITH_THE_TOOLS: &str = "Which agents have the tools";
+
+/// The words that find that card.
+pub(super) const AGENTS_WITH_THE_TOOLS_WORDS: &str = "mcp tools claude codex cursor omp pi opencode give update take away";

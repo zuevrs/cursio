@@ -87,3 +87,146 @@ fn in_a_narrow_window_the_way_to_the_config_file_is_not_in_the_row_of_the_pages(
         assert!(same(link.x, chips[0].x), "{width}: {link:?} against the first page {:?}", chips[0]);
     }
 }
+
+/// What the Tools page has for an agent: one that is on this Mac and has none of the tools, and one that is not here.
+fn tools_here(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) {
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.tools = vec![
+                ToolEntry { agent: mcp_setup::Agent::Claude, here: true, standing: mcp_setup::Standing::Absent },
+                ToolEntry { agent: mcp_setup::Agent::Codex, here: false, standing: mcp_setup::Standing::Absent },
+            ];
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+}
+
+#[gpui_kit::test]
+fn the_tools_switch_has_one_name_and_its_section_is_the_first_of_the_page(cx: &mut TestAppContext) {
+    let name = mcp_setup::TOOLS_FOR_THREADS;
+    let (_guard, handle, view) = settings_window(cx, Page::Tools, &Config::default());
+    tools_here(cx, handle, &view);
+
+    // The row of the page, the search's copy of it and the line that `cursio mcp config` prints read the one constant...
+    assert!(rows_of(cx, handle, &view, Page::Tools).iter().any(|(title, _)| *title == name), "the page has no row called {name:?}");
+    let table = cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.searchable_of(Page::Tools))).expect("the window is open");
+    assert!(table.iter().any(|(title, ..)| *title == name), "the search does not know {name:?}");
+    assert!(mcp_setup::about_threads().contains(&format!("\"{name}\"")), "{}", mcp_setup::about_threads());
+    // ...and no place of the settings calls it what it was called.
+    for page in Page::ALL {
+        let known = cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.searchable_of(page))).expect("the window is open");
+        assert!(known.iter().all(|(title, detail, ..)| !title.contains("In Cursio") && !detail.contains("In Cursio")), "{page:?}: {known:?}");
+    }
+    // Its section opens the page: the heading over it is above the ones that used to stand before it.
+    let boxes = drawn(cx, handle);
+    let (body, first) = (boxes.at("settings-body"), boxes.at("settings-header-give-agents-tools"));
+    assert!(first.y - body.y < 24.0, "the section is {} points down the page", first.y - body.y);
+    assert!(first.y < boxes.at("settings-header-show-an-agent-something").y && first.y < boxes.at("settings-header-limits").y);
+    assert!(boxes.has("chat-tools") && boxes.at("chat-tools").y < body.bottom(), "the switch is on the first screen of the page");
+
+    // A person who knows it from the Welcome ("Cockpit tools") finds it by that word, and by its own name first.
+    for typed in [name, "cockpit"] {
+        let found = search_titles(cx, handle, &view, typed);
+        assert_eq!(found.first(), Some(&(Page::Tools, name)), "{typed:?} finds {found:?}");
+    }
+}
+
+/// The rows a search for `typed` lists, as page and title, the best first.
+fn search_titles(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, typed: &str) -> Vec<(Page, &'static str)> {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.search.update(cx, |field, cx| field.clear(window, cx));
+            view.type_search(typed, window, cx);
+        })
+    })
+    .expect("the window is open");
+    drawn(cx, handle);
+    cx.update(|cx| view.read(cx).results_shown.iter().map(|(page, title, _)| (*page, *title)).collect())
+}
+
+#[gpui_kit::test]
+fn the_card_that_lists_the_agents_has_its_heading_over_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Tools, &Config::default());
+    tools_here(cx, handle, &view);
+    let boxes = drawn(cx, handle);
+    let (header, give) = (boxes.at("settings-header-which-agents-have-the-tools"), boxes.at("tools-give-claude-code"));
+    // The words are over the first line of the card, and are the card's: the "Give" under them is theirs.
+    assert!(header.bottom() <= give.y, "{header:?} is not over {give:?}");
+    assert!(give.y - header.bottom() < 120.0, "the heading is far from its card: {header:?} {give:?}");
+    // The heading of the next section is under the card, and is another heading.
+    assert!(boxes.at("settings-header-how-an-agent-knows").y > give.bottom());
+}
+
+#[gpui_kit::test]
+fn a_bare_word_that_was_found_through_its_card_says_the_card(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    // "font" is the card's word: "Size", "Family", "Weight", "Ligatures" and "Line height" were found by it and say nothing of it
+    // themselves; "Fallback fonts" and "Font preview" say their own.
+    let found = cx.update(|cx| view.read(cx).found_rows("font"));
+    let card = |title: &str| found.iter().find(|hit| hit.page == Page::Terminal && hit.title == title).map(|hit| hit.card);
+    for bare in ["Family", "Size", "Line height", "Ligatures", "Weight"] {
+        assert_eq!(card(bare), Some(Some("Terminal font")), "{bare}");
+    }
+    for named in ["Fallback fonts", "Font preview"] {
+        assert_eq!(card(named), Some(None), "{named} says what it is");
+    }
+    // The other "size" is not told by a card: it is a row of another page that says what it is.
+    assert_eq!(found.iter().find(|hit| hit.page == Page::Appearance && hit.title == "Pane text size").map(|hit| hit.card), Some(None));
+
+    // The word on the screen is the card's name, beside the bare word and not in a line of its own.
+    let listed = search_titles(cx, handle, &view, "font");
+    let boxes = drawn(cx, handle);
+    for (at, (page, title)) in listed.iter().enumerate() {
+        let said = boxes.has(&format!("settings-result-{at}-card"));
+        let bare = *page == Page::Terminal && ["Family", "Size", "Line height", "Ligatures", "Weight"].contains(title);
+        assert_eq!(said, bare, "{page:?} {title}: the card is {}said", if said { "" } else { "not " });
+        if bare {
+            let (line, word) = (boxes.at(&format!("settings-result-{at}")), boxes.at(&format!("settings-result-{at}-card")));
+            assert!(word.y >= line.y && word.bottom() <= line.bottom() + 0.5, "{title}: {word:?} is not in its row {line:?}");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_bare_word_that_was_looked_for_by_its_own_letters_says_no_card(cx: &mut TestAppContext) {
+    let (_guard, _handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    // The title is the answer to "size": nothing is added to it.
+    let found = cx.update(|cx| view.read(cx).found_rows("size"));
+    let size = found.iter().find(|hit| hit.page == Page::Terminal && hit.title == "Size").expect("Size is found by its name");
+    assert!(size.card.is_none() && !size.marks.is_empty(), "{:?}", size.marks);
+}
+
+#[gpui_kit::test]
+fn the_cards_that_are_named_in_a_result_are_the_headings_the_rows_stand_under(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let mut stale = Vec::new();
+    for (page, card, titles) in result_cards::BARE_ROWS {
+        let under: Vec<(&'static str, Option<&'static str>)> = cx
+            .update_window(handle, |_, window, cx| {
+                view.update(cx, |view, cx| {
+                    let mut heading = None;
+                    let mut rows = Vec::new();
+                    for item in view.items(*page, window, cx) {
+                        match item {
+                            Item::Heading(text) => heading = Some(text),
+                            Item::Break => heading = None,
+                            Item::Row(row) => rows.push((row.title, heading)),
+                            Item::Block { label, .. } | Item::Card { label, .. } => rows.push((label, heading)),
+                            _ => {}
+                        }
+                    }
+                    rows
+                })
+            })
+            .expect("the window is open");
+        for title in *titles {
+            match under.iter().find(|(row, _)| row == title) {
+                Some((_, Some(heading))) if heading == card => {}
+                other => stale.push(format!("{page:?}: {title:?} is meant to stand under {card:?} and is {other:?}")),
+            }
+            assert_eq!(result_cards::card_of(*page, title), Some(*card));
+        }
+    }
+    assert!(stale.is_empty(), "{}", stale.join("\n"));
+}
