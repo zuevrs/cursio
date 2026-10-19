@@ -72,16 +72,16 @@ impl Switching {
     /// What the card says while the other form is on its way.
     pub(super) fn words(&self) -> String {
         match self.to {
-            Form::Terminal => format!("Opening {} in its own screen...", self.agent),
-            Form::Chat => "Opening the thread...".to_string(),
+            Form::Terminal => format!("Opening {} in Terminal...", self.agent),
+            Form::Chat => "Opening the Thread...".to_string(),
         }
     }
 
     /// What the card says when the pane ended before the other form was up.
     fn failure(&self) -> String {
         match self.to {
-            Form::Terminal => format!("{} could not open its own screen: the pane ended first.", self.agent),
-            Form::Chat => format!("{} could not open the thread: the pane ended first.", self.agent),
+            Form::Terminal => format!("{} did not open in Terminal", self.agent),
+            Form::Chat => "The Thread did not open".to_string(),
         }
     }
 
@@ -89,16 +89,16 @@ impl Switching {
     fn gave_up(&self) -> String {
         let after = crate::elapsed::span(GIVES_UP_AFTER.as_secs());
         match self.to {
-            Form::Terminal => format!("{} has not opened its own screen in {after}. This is the pane as it is.", self.agent),
-            Form::Chat => format!("The thread has not opened in {after}. This is the pane as it is."),
+            Form::Terminal => format!("{} did not open in Terminal after {after}. This is the pane as it is.", self.agent),
+            Form::Chat => format!("The Thread did not open after {after}. This is the pane as it is."),
         }
     }
 
     /// What the button says that opens the form it came from.
     pub(super) fn way_back_label(&self) -> &'static str {
         match self.to {
-            Form::Terminal => "Back to the thread",
-            Form::Chat => "Back to its own screen",
+            Form::Terminal => "Back to Thread",
+            Form::Chat => "Back to Terminal",
         }
     }
 
@@ -460,9 +460,9 @@ mod tests {
     fn the_card_is_there_from_the_press_and_says_what_is_opened() {
         let began = Instant::now();
         let to_screen = held(Form::Terminal, began);
-        assert_eq!(switch_cover(Some(&to_screen), false, false, began), Cover::Card { words: "Opening omp in its own screen...".to_string() });
+        assert_eq!(switch_cover(Some(&to_screen), false, false, began), Cover::Card { words: "Opening omp in Terminal...".to_string() });
         let to_chat = held(Form::Chat, began);
-        assert_eq!(switch_cover(Some(&to_chat), false, false, began), Cover::Card { words: "Opening the thread...".to_string() });
+        assert_eq!(switch_cover(Some(&to_chat), false, false, began), Cover::Card { words: "Opening the Thread...".to_string() });
         // And it stays while the form takes its time, up to the last moment before it gives up.
         let late = began + GIVES_UP_AFTER - Duration::from_millis(1);
         assert!(matches!(switch_cover(Some(&to_screen), false, false, late), Cover::Card { .. }));
@@ -487,12 +487,12 @@ mod tests {
         let began = Instant::now();
         let screen = held(Form::Terminal, began);
         match switch_cover(Some(&screen), false, false, began + GIVES_UP_AFTER) {
-            Cover::GaveUp { note } => assert_eq!(note, "omp has not opened its own screen in 6s. This is the pane as it is."),
+            Cover::GaveUp { note } => assert_eq!(note, "omp did not open in Terminal after 6s. This is the pane as it is."),
             other => panic!("{other:?}"),
         }
         let chat = held(Form::Chat, began);
         match switch_cover(Some(&chat), false, false, began + GIVES_UP_AFTER + Duration::from_secs(3)) {
-            Cover::GaveUp { note } => assert_eq!(note, "The thread has not opened in 6s. This is the pane as it is."),
+            Cover::GaveUp { note } => assert_eq!(note, "The Thread did not open after 6s. This is the pane as it is."),
             other => panic!("{other:?}"),
         }
         // A form that drew in time says nothing of the wait, however late the window looks.
@@ -505,12 +505,12 @@ mod tests {
         let screen = held(Form::Terminal, began);
         assert_eq!(
             switch_cover(Some(&screen), false, true, began + Duration::from_millis(300)),
-            Cover::Failed { why: "omp could not open its own screen: the pane ended first.".to_string() }
+            Cover::Failed { why: "omp did not open in Terminal".to_string() }
         );
         // It stays what it is, with no giving up: the person is to choose.
         assert!(matches!(switch_cover(Some(&screen), false, true, began + Duration::from_secs(60)), Cover::Failed { .. }));
-        assert_eq!(screen.way_back_label(), "Back to the thread");
-        assert_eq!(held(Form::Chat, began).way_back_label(), "Back to its own screen");
+        assert_eq!(screen.way_back_label(), "Back to Thread");
+        assert_eq!(held(Form::Chat, began).way_back_label(), "Back to Terminal");
     }
 
     #[test]
@@ -563,7 +563,7 @@ mod tests {
         assert!(matches!(badge.face, widgets::Face::Logo("omp")));
         assert_eq!(badge.tint, widgets::Tint::from(0x5b8def));
         assert_eq!(badge.look, rail::Look::Idle);
-        assert_eq!(badge.said, "omp \u{b7} Opening omp in its own screen");
+        assert_eq!(badge.said, "omp \u{b7} Opening omp in Terminal");
         assert_eq!(switching.name, "omp");
     }
 }

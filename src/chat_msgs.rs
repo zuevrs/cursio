@@ -42,7 +42,7 @@ impl Action {
     pub fn label(self) -> &'static str {
         match self {
             Action::Copy => "Copy",
-            Action::Revert => "Go back to before this message",
+            Action::Revert => "Revert to here",
             Action::Fork => "Fork from here",
             Action::SendNow => "Send now",
         }
@@ -52,7 +52,7 @@ impl Action {
     pub fn about(self) -> Option<&'static str> {
         match self {
             Action::Copy => None,
-            Action::Revert => Some("Go back to before this message. The agent is started again and told what was said before"),
+            Action::Revert => None,
             Action::Fork => Some("Branch a new thread seeded up to this turn"),
             Action::SendNow => Some("Ask the agent to stop, and say this first. The others stay queued"),
         }
@@ -502,12 +502,9 @@ mod tests {
     }
 
     #[test]
-    fn the_arrow_says_it_goes_back_to_before_the_message_and_that_the_agent_is_started_again() {
-        assert_eq!(Action::Revert.label(), "Go back to before this message");
-        assert_eq!(
-            Action::Revert.about(),
-            Some("Go back to before this message. The agent is started again and told what was said before")
-        );
+    fn the_arrow_is_named_and_does_not_explain_itself() {
+        assert_eq!(Action::Revert.label(), "Revert to here");
+        assert_eq!(Action::Revert.about(), None);
     }
 
     #[test]

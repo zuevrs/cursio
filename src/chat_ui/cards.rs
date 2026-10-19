@@ -915,7 +915,6 @@ pub(super) fn retry_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) 
             .text_size(px(META))
             .tab_stop(true)
             .key_context(crate::controls::stop_context("chat-retry"))
-            .tooltip(chat_states::words::TRY_AGAIN_TIP)
             .on_click(move |_: &ClickEvent, _, cx| {
                 view.update(cx, |this, cx| this.retry(cx)).ok();
             }),

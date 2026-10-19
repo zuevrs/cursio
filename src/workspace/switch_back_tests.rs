@@ -291,7 +291,7 @@ fn a_pane_that_ended_before_the_form_was_up_goes_back_by_the_switch_as_by_the_bu
         assert_eq!(ws.form_to_switch_to(opening, cx), Some(Form::Terminal));
         ws.switch_form_with(opening, Some(Form::Terminal), false, window, cx);
         let back = ws.tabs[0].focused;
-        assert_ne!(back, opening, "the Terminal is opened again, as the button 'Back to its own screen' does");
+        assert_ne!(back, opening, "the Terminal is opened again, as the button 'Back to Terminal' does");
         assert_eq!(command_of(ws, back, cx), terminal_command("ended"));
 
         // Where the pane that ended has no way back (a form that came back, and ended too) the card says it, and the press does not

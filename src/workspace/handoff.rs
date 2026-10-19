@@ -433,7 +433,7 @@ impl Workspace {
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.name = Some(handoff::forked_name(&source.name));
         }
-        let how = if route.is_chat() { "a thread" } else { "its own screen" };
+        let how = if route.is_chat() { "a Thread" } else { "Terminal" };
         cx.emit(WorkspaceEvent::Tell(format!("Forked {} into a new tab, in {how}: from the end of the session", source.product.name())));
     }
 

@@ -548,12 +548,12 @@ pub fn parse(list_json: &str, list_text: &str) -> Result<Parsed, Error> {
 
     if !saw_tab || total_lines == 0 {
         return Err(Error::Format(
-            "omp config list did not print any [tab] sections; open omp in its own terminal screen".to_string(),
+            "omp config list did not print any [tab] sections; open omp in Terminal".to_string(),
         ));
     }
     if skipped * 10 > total_lines {
         return Err(Error::Format(format!(
-            "omp config list had {skipped} unrecognised lines out of {total_lines}; open omp in its own terminal screen"
+            "omp config list had {skipped} unrecognised lines out of {total_lines}; open omp in Terminal"
         )));
     }
 
@@ -574,11 +574,11 @@ pub fn check_value(setting: &Setting, text: &str) -> Result<String, Error> {
     }
     match &setting.kind {
         Kind::List => Err(Error::Refused(format!(
-            "{} is a list and cannot be edited here; open omp in its own terminal screen",
+            "{} is a list and cannot be edited here; open omp in Terminal",
             setting.id
         ))),
         Kind::Record => Err(Error::Refused(format!(
-            "{} is a record and cannot be edited here; open omp in its own terminal screen",
+            "{} is a record and cannot be edited here; open omp in Terminal",
             setting.id
         ))),
         Kind::Bool => {

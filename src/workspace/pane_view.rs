@@ -964,7 +964,7 @@ impl Workspace {
                 controls::icon_button(("pane-move", id), assets::MORE, theme)
                     .shown_with(group.clone())
                     .opens_list(false)
-                    .tooltip(widgets::tip("More", Some("Move, services, programs"), None, theme))
+                    .tooltip(widgets::tip("More", None, None, theme))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.open_head_menu(id, event.position(), window, cx);
