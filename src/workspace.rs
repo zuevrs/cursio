@@ -55,6 +55,8 @@ mod notice;
 #[cfg(all(test, feature = "offscreen"))]
 mod door_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod menus_dead_ends_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod switch_back_tests;
 
 use crate::actions::*;
