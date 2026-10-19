@@ -409,6 +409,16 @@ impl Engine {
     /// Handles a wake event from a child subagent pane (`Waiting` / `Done` / `Error`), surfacing any
     /// child ask on the parent's `asked` entry and emitting a structured note to the parent conversation.
     pub(super) fn on_subagent_wake(&mut self, wake: crate::wire::SubagentWake, out: &mut Vec<Out>) {
+        if wake.waited {
+            self.drop_wake_for_child(wake.child_pane);
+            if wake.child_name.is_none()
+                && wake.message.is_none()
+                && wake.ask.is_none()
+                && wake.report.is_none()
+            {
+                return;
+            }
+        }
         crate::asked::record_subagent_wake(&wake);
         let who = wake.child_name.as_deref().unwrap_or("subagent");
         let (note, bad) = match wake.state {
@@ -454,6 +464,16 @@ impl Engine {
         }
         if !wake.waited {
             self.deliver_wake_report(report, out);
+        }
+    }
+
+    fn drop_wake_for_child(&mut self, child_pane: u32) {
+        let prefix = format!("[cursio] pane {child_pane} ");
+        self.held_wakes.retain(|r| !r.starts_with(&prefix));
+        let before = self.queue.len();
+        self.queue.retain(|item| !(item.wake && item.text.starts_with(&prefix)));
+        if self.queue.len() != before {
+            self.save_queue();
         }
     }
 

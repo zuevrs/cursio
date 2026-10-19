@@ -877,6 +877,16 @@ pub fn wait_for(
     wait: &Wait,
     mut note: impl FnMut(&str),
 ) -> std::io::Result<Result<Ended, String>> {
+    wait_for_from(line, mine(), pane, wait, &mut note)
+}
+
+pub(crate) fn wait_for_from(
+    line: &mut Line,
+    caller: Option<u32>,
+    pane: u32,
+    wait: &Wait,
+    note: &mut dyn FnMut(&str),
+) -> std::io::Result<Result<Ended, String>> {
     let started = Instant::now();
     let mut watch = Watch::new(false);
     if let Some(text) = wait.baseline.clone() {
@@ -885,16 +895,16 @@ pub fn wait_for(
     let mut by_screen = wait.goal == Goal::Quiet;
     let mut ever_said = false;
     let mut saw_program = false;
-    let caller = mine();
-    if let Some(from) = caller {
-        let _ = line.call(&Request::Explain {
-            pane: Some(0),
-            waiting_from: Some(from),
-            waiting_on: vec![pane],
-        });
-    }
+    let waiting_caller = caller.filter(|_| wait.goal != Goal::State(AgentState::Working));
     let result = (|| -> std::io::Result<Result<Ended, String>> {
         loop {
+            if let Some(from) = waiting_caller {
+                let _ = line.call(&Request::Explain {
+                    pane: Some(0),
+                    waiting_from: Some(from),
+                    waiting_on: vec![pane],
+                });
+            }
             let Reply::Panes(panes) = line.call(&Request::List)? else {
                 return Ok(Err("the server answered something else".into()));
             };
@@ -939,9 +949,15 @@ pub fn wait_for(
             std::thread::sleep(POLL);
         }
     })();
-    if let Some(from) = caller {
+    if let Some(from) = waiting_caller {
+        let ended_pane = matches!(
+            result,
+            Ok(Ok(Ended::Reached(_) | Ended::Exited(_) | Ended::Returned))
+        )
+        .then_some(pane)
+        .unwrap_or(0);
         let _ = line.call(&Request::Explain {
-            pane: Some(0),
+            pane: Some(ended_pane),
             waiting_from: Some(from),
             waiting_on: Vec::new(),
         });
@@ -1732,13 +1748,27 @@ fn wait_rich(
     timeout: Option<Duration>,
     as_json: bool,
 ) -> Done {
+    wait_rich_from(line, mine(), targets, wanted, any, stalled_after, timeout, as_json)
+}
+
+pub(crate) fn wait_rich_from(
+    line: &mut Line,
+    caller: Option<u32>,
+    targets: &[u32],
+    wanted: &[WaitState],
+    any: bool,
+    stalled_after: f64,
+    timeout: Option<Duration>,
+    as_json: bool,
+) -> Done {
     let started = Instant::now();
-    let caller = mine();
+    let mut matched_pane = None;
     let result = (|| -> Done {
         loop {
             let single = (targets.len() == 1).then(|| targets[0]);
             let explained = fetch_explained_waiting(line, single, caller, targets.to_vec())?;
             if let Some((pane_id, st, exp)) = evaluate_wait_panes(targets, &explained, wanted, any, stalled_after) {
+                matched_pane = Some(pane_id);
                 let code = st.exit_code();
                 if as_json {
                     let body = json!({
@@ -1783,11 +1813,29 @@ fn wait_rich(
         }
     })();
     if let Some(from) = caller {
-        let _ = line.call(&Request::Explain {
-            pane: Some(0),
-            waiting_from: Some(from),
-            waiting_on: Vec::new(),
-        });
+        if let Some(pane_id) = matched_pane {
+            if any {
+                let _ = line.call(&Request::Explain {
+                    pane: Some(pane_id),
+                    waiting_from: Some(from),
+                    waiting_on: Vec::new(),
+                });
+            } else {
+                for &id in targets {
+                    let _ = line.call(&Request::Explain {
+                        pane: Some(id),
+                        waiting_from: Some(from),
+                        waiting_on: Vec::new(),
+                    });
+                }
+            }
+        } else {
+            let _ = line.call(&Request::Explain {
+                pane: Some(0),
+                waiting_from: Some(from),
+                waiting_on: Vec::new(),
+            });
+        }
     }
     result
 }
@@ -1818,6 +1866,15 @@ fn new_on_screen(before: &str, now: &str, most: usize) -> Vec<String> {
 /// Waits, and says how it came out: in the exit status, and in a word.
 fn report(line: &mut Line, pane: u32, wait: &Wait) -> Done {
     let ended = wait_for(line, pane, wait, |note| eprintln!("cursio: {note}")).map_err(io)??;
+    finish_report(line, pane, wait, ended)
+}
+
+fn report_from(line: &mut Line, caller: Option<u32>, pane: u32, wait: &Wait) -> Done {
+    let ended = wait_for_from(line, caller, pane, wait, &mut |note| eprintln!("cursio: {note}")).map_err(io)??;
+    finish_report(line, pane, wait, ended)
+}
+
+fn finish_report(line: &mut Line, pane: u32, wait: &Wait, ended: Ended) -> Done {
     Ok(match ended {
         Ended::Reached(info) => {
             println!("{}", if info.status.is_none() { "quiet".to_string() } else { describe(&info) });
@@ -2320,9 +2377,24 @@ const SETTLE: Duration = Duration::from_millis(1500);
 /// for that program to have drawn itself: what is said to it before is said
 /// to the shell, which would run it.
 pub fn wait_until_up(line: &mut Line, pane: u32) -> Result<(), String> {
+    wait_until_up_from(line, None, pane)
+}
+
+pub(crate) fn wait_until_up_from(
+    line: &mut Line,
+    waiting_from: Option<u32>,
+    pane: u32,
+) -> Result<(), String> {
     let started = Instant::now();
     let mut watch = Watch::new(true);
     loop {
+        if let Some(from) = waiting_from {
+            let _ = line.call(&Request::Explain {
+                pane: Some(0),
+                waiting_from: Some(from),
+                waiting_on: vec![pane],
+            });
+        }
         let panes = panes_of(line)?;
         let info = panes.iter().find(|info| info.id == pane).ok_or("the pane is gone")?;
         if let Some(code) = info.exited {
@@ -2347,6 +2419,28 @@ pub fn wait_until_up(line: &mut Line, pane: u32) -> Result<(), String> {
         }
         std::thread::sleep(POLL);
     }
+}
+
+pub(crate) fn agent_start_prompt_from(
+    line: &mut Line,
+    caller: Option<u32>,
+    pane: u32,
+    prompt: &str,
+    wait: bool,
+    timeout: Option<Duration>,
+) -> Done {
+    let waiting_from = wait.then_some(caller).flatten();
+    if let Err(err) = wait_until_up_from(line, waiting_from, pane) {
+        if let Some(from) = waiting_from {
+            let _ = line.call(&Request::Explain {
+                pane: Some(0),
+                waiting_from: Some(from),
+                waiting_on: Vec::new(),
+            });
+        }
+        return Err(err);
+    }
+    prompt_agent_from(line, caller, pane, prompt, wait, timeout, false, false)
 }
 
 /// What is typed to start an agent from the words of the command. One word is
@@ -2398,8 +2492,7 @@ fn agent_start(rest: &[String]) -> Done {
     let Some(prompt) = args.option(&["--prompt"]) else {
         return Ok(0);
     };
-    wait_until_up(&mut line, pane)?;
-    prompt_agent(&mut line, pane, prompt, args.flag(&["--wait"]), timeout, false, false)
+    agent_start_prompt_from(&mut line, parent_pane, pane, prompt, args.flag(&["--wait"]), timeout)
 }
 
 fn agent_prompt(rest: &[String]) -> Done {
@@ -2436,6 +2529,19 @@ fn prompt_agent(
     when_idle: bool,
     force: bool,
 ) -> Done {
+    prompt_agent_from(line, mine(), pane, text, wait, timeout, when_idle, force)
+}
+
+pub(crate) fn prompt_agent_from(
+    line: &mut Line,
+    caller: Option<u32>,
+    pane: u32,
+    text: &str,
+    wait: bool,
+    timeout: Option<Duration>,
+    when_idle: bool,
+    force: bool,
+) -> Done {
     // What the agent said before is not what it says about this.
     let before = panes_of(line)?
         .iter()
@@ -2448,12 +2554,32 @@ fn prompt_agent(
     };
     // What is new on the screen later is told from this, and is without marks.
     let baseline = baseline.map(|text| menu::plain(&text));
-    say_with(line, pane, text, true, mine(), when_idle, force)?;
+    if wait
+        && let Some(from) = caller
+    {
+        let _ = line.call(&Request::Explain {
+            pane: Some(0),
+            waiting_from: Some(from),
+            waiting_on: vec![pane],
+        });
+    }
+    if let Err(err) = say_with(line, pane, text, true, caller, when_idle, force) {
+        if wait
+            && let Some(from) = caller
+        {
+            let _ = line.call(&Request::Explain {
+                pane: Some(0),
+                waiting_from: Some(from),
+                waiting_on: Vec::new(),
+            });
+        }
+        return Err(err);
+    }
     if !wait {
         return Ok(0);
     }
     let wait = Wait { goal: Goal::Settled, after: before, timeout, fall_back: true, baseline };
-    report(line, pane, &wait)
+    report_from(line, caller, pane, &wait)
 }
 
 #[cfg(test)]
@@ -3183,5 +3309,131 @@ mod tests {
         assert_eq!(show_tab_failed(Error::from(ErrorKind::ConnectionReset)), hung_up);
         // Any other trouble is the server's own, as it is for every command.
         assert_eq!(show_tab_failed(Error::other("boom")), "the session server: boom");
+    }
+
+    #[test]
+    fn wait_and_agent_start_and_prompt_with_wait_and_gap_before_pane_wait_do_not_wake_manager_again() {
+        use std::os::unix::net::UnixStream;
+
+        fn count_manager_turns(run_case: impl FnOnce(&std::sync::Arc<crate::server::Server>, &mut Line)) -> usize {
+            let server = crate::server::Server::new_test_server();
+            let parent_rx = server.add_test_pane(1, None, "cursio", Some("claude"));
+            server.say_test_pane(1, AgentState::Working, Some("claude"), None);
+
+            let (client_stream, server_stream) = UnixStream::pair().unwrap();
+            let s = server.clone();
+            std::thread::spawn(move || s.serve(server_stream));
+            let mut line = Line::over(client_stream).unwrap();
+
+            run_case(&server, &mut line);
+
+            let mut decoder = crate::ttyio::Decoder::default();
+            let mut unwaited_children = std::collections::HashSet::new();
+            while let Ok(chunk) = parent_rx.try_recv() {
+                for key in decoder.feed(&chunk) {
+                    if let crate::ttyio::Key::Chat(json) = key
+                        && let Ok(crate::chat::Input::SubagentWake(wake)) = serde_json::from_str(&json)
+                    {
+                        if wake.waited {
+                            unwaited_children.remove(&wake.child_pane);
+                        } else {
+                            unwaited_children.insert(wake.child_pane);
+                        }
+                    }
+                }
+            }
+            1 + unwaited_children.len()
+        }
+
+        // 1. `cursio wait PANE` (`wait_for`) refreshes `waiting_on` across polls after `WAITING_TTL`.
+        let turns_wait = count_manager_turns(|server, line| {
+            let _child_rx = server.add_test_pane(2, Some(1), "codex", None);
+            server.say_test_pane(2, AgentState::Working, Some("codex"), None);
+            let s = server.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(80));
+                s.expire_live_waits();
+                std::thread::sleep(POLL + Duration::from_millis(80));
+                s.say_test_pane(2, AgentState::Done, Some("codex"), Some("wait done"));
+            });
+            let wait = Wait {
+                goal: Goal::Settled,
+                after: 0,
+                timeout: Some(Duration::from_secs(3)),
+                fall_back: false,
+                baseline: None,
+            };
+            let ended = wait_for_from(line, Some(1), 2, &wait, &mut |_| {}).unwrap().unwrap();
+            assert!(matches!(ended, Ended::Reached(_)), "{ended:?}");
+        });
+        assert_eq!(turns_wait, 1, "cursio wait PANE must not start a second wake turn");
+
+        // 2. `cursio agent start ... --wait` (`agent_start_prompt_from`) suppresses wakes across startup and prompt.
+        let turns_start = count_manager_turns(|server, line| {
+            let child_rx = server.add_test_pane(2, Some(1), "codex", None);
+            server.feed_test_pane(2, "Ctrl-C stops what it is doing\n");
+            let s = server.clone();
+            std::thread::spawn(move || {
+                let _ = child_rx.recv_timeout(Duration::from_secs(2));
+                s.say_test_pane(2, AgentState::Working, Some("codex"), None);
+                s.say_test_pane(2, AgentState::Done, Some("codex"), Some("started and done"));
+            });
+            let code = agent_start_prompt_from(
+                line,
+                Some(1),
+                2,
+                "do work",
+                true,
+                Some(Duration::from_secs(3)),
+            )
+            .unwrap();
+            assert_eq!(code, 0);
+        });
+        assert_eq!(turns_start, 1, "cursio agent start --wait must not start a second wake turn");
+
+        // 3. `cursio agent prompt ... --wait` (`prompt_agent_from`) suppresses wakes when child finishes right after prompt.
+        let turns_prompt = count_manager_turns(|server, line| {
+            let child_rx = server.add_test_pane(2, Some(1), "codex", None);
+            server.say_test_pane(2, AgentState::Done, Some("codex"), Some("prior"));
+            let s = server.clone();
+            std::thread::spawn(move || {
+                let _ = child_rx.recv_timeout(Duration::from_secs(2));
+                s.say_test_pane(2, AgentState::Working, Some("codex"), None);
+                s.say_test_pane(2, AgentState::Done, Some("codex"), Some("prompt done"));
+            });
+            let code = prompt_agent_from(
+                line,
+                Some(1),
+                2,
+                "follow up",
+                true,
+                Some(Duration::from_secs(3)),
+                false,
+                false,
+            )
+            .unwrap();
+            assert_eq!(code, 0);
+        });
+        assert_eq!(turns_prompt, 1, "cursio agent prompt --wait must not start a second wake turn");
+
+        // 4. The gap: `agent_start` (no `--wait`) -> child ends -> `pane_wait` (`wait_rich_from`).
+        let turns_gap = count_manager_turns(|server, line| {
+            let _child_rx = server.add_test_pane(2, Some(1), "codex", None);
+            server.say_test_pane(2, AgentState::Working, Some("codex"), None);
+            server.say_test_pane(2, AgentState::Done, Some("codex"), Some("ended before wait"));
+            let code = wait_rich_from(
+                line,
+                Some(1),
+                &[2],
+                &[WaitState::Idle, WaitState::Blocked, WaitState::Exited, WaitState::Stalled],
+                true,
+                DEFAULT_STALLED_AFTER_SECS,
+                Some(Duration::from_secs(3)),
+                true,
+            )
+            .unwrap();
+            assert_eq!(code, 0);
+        });
+        assert_eq!(turns_gap, 1, "child ending in the gap before pane_wait must not start a second wake turn");
     }
 }
