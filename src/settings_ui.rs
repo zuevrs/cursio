@@ -57,6 +57,7 @@ mod editor_row;
 pub(crate) mod login_item;
 mod keys;
 mod page_words;
+mod result_cards;
 mod roots;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
@@ -516,6 +517,8 @@ struct Found {
     marks: Vec<std::ops::Range<usize>>,
     /// The group of advanced settings it is in, which is opened when it is gone to.
     group: Option<&'static str>,
+    /// The card it stands in, when it was found by something else than its title and the title is a bare word (`result_cards`).
+    card: Option<&'static str>,
 }
 
 /// The row that a search took the person to, lit for a moment so that it is seen among the others.
@@ -3015,7 +3018,60 @@ impl SettingsView {
             cx,
         );
         let theme = self.theme;
-        let mut items = vec![Item::Heading("Show an agent something")];
+        // What a person comes to this page for is first: what agents may do in Cursio, the switch for its own threads, and which
+        // agents have it. (Showing an agent something and the limits follow, and a script that scrolls to the end of the page
+        // finds them where they were counted from the end.)
+        let mut items = vec![
+            Item::Heading("Give agents tools"),
+            Item::About(
+                "What an agent may do in Cursio",
+            ),
+            self.row_told(
+                "What they can do",
+                Some((SharedString::from(tools_about(config.tools.set)), self.theme.text_dim)),
+                "mcp tools panes browser screen look read only computer use mouse keyboard",
+                tools_set,
+            ),
+            self.row(
+                mcp_setup::TOOLS_FOR_THREADS,
+                page_words::TOOLS_FOR_THREADS_ABOUT,
+                page_words::TOOLS_FOR_THREADS_WORDS,
+                self.switch_for(
+                    "chat-tools",
+                    "chat-tools".to_string(),
+                    config.chat_tools() != config::ChatTools::None,
+                    {
+                        let level = config::ChatTools::of(config.tools.set);
+                        move |on| Pick::ChatTools(if on { level } else { config::ChatTools::None })
+                    },
+                    cx,
+                ),
+            ),
+            Item::Block {
+                label: page_words::AGENTS_WITH_THE_TOOLS,
+                words: page_words::AGENTS_WITH_THE_TOOLS_WORDS,
+                // The words over the card are drawn: without them "Has none of them" and "Give" point at nothing.
+                body: div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(controls::SM))
+                    .child(self.block_title(page_words::AGENTS_WITH_THE_TOOLS, ""))
+                    .child(self.tools_agents(cx))
+                    .into_any_element(),
+            },
+            Item::Block {
+                label: "How an agent finds the tools",
+                words: "mcp tools how agent knows finds learns own browser overlap duplicate instructions ask",
+                body: self
+                    .block_title(
+                        "How an agent knows",
+                        "An agent finds the tools when it starts: restart one that is running.",
+                    )
+                    .into_any_element(),
+            },
+            Item::Heading("Show an agent something"),
+        ];
         // The key for pointing at the screen, and talking after the frame, are set where the shortcuts are.
         items.push(self.pointer(
             shortcut_name(Shortcut::Region),
@@ -3054,48 +3110,6 @@ impl SettingsView {
                 "claude code limits usage 5 hour weekly week status line statusline show",
                 self.limits_switch(cx),
             ),
-        ]);
-        items.extend(vec![
-            Item::Heading("Give agents tools"),
-            Item::About(
-                "What an agent may do in Cursio",
-            ),
-            self.row_told(
-                "What they can do",
-                Some((SharedString::from(tools_about(config.tools.set)), self.theme.text_dim)),
-                "mcp tools panes browser screen look read only computer use mouse keyboard",
-                tools_set,
-            ),
-            self.row(
-                "In Cursio's threads",
-                "New threads get them; one that is running keeps what it began with",
-                "mcp tools thread threads chat chats acp give agents panes browser screen",
-                self.switch_for(
-                    "chat-tools",
-                    "chat-tools".to_string(),
-                    config.chat_tools() != config::ChatTools::None,
-                    {
-                        let level = config::ChatTools::of(config.tools.set);
-                        move |on| Pick::ChatTools(if on { level } else { config::ChatTools::None })
-                    },
-                    cx,
-                ),
-            ),
-            Item::Block {
-                label: "Which agents have the tools",
-                words: "mcp tools claude codex cursor omp pi opencode give update take away",
-                body: self.tools_agents(cx).into_any_element(),
-            },
-            Item::Block {
-                label: "How an agent finds the tools",
-                words: "mcp tools how agent knows finds learns own browser overlap duplicate instructions ask",
-                body: self
-                    .block_title(
-                        "How an agent knows",
-                        "An agent finds the tools when it starts: restart one that is running.",
-                    )
-                    .into_any_element(),
-            },
         ]);
         items
     }
@@ -3794,6 +3808,25 @@ impl SettingsView {
                     None => "Shows the 5-hour and weekly limits. Off puts your own status line back".to_string(),
                 };
                 vec![
+                    (
+                        "What they can do",
+                        tools_about(self.config.tools.set).to_string(),
+                        "mcp tools panes browser screen look read only computer use mouse keyboard",
+                        None,
+                    ),
+                    (
+                        mcp_setup::TOOLS_FOR_THREADS,
+                        page_words::TOOLS_FOR_THREADS_ABOUT.to_string(),
+                        page_words::TOOLS_FOR_THREADS_WORDS,
+                        None,
+                    ),
+                    (page_words::AGENTS_WITH_THE_TOOLS, String::new(), page_words::AGENTS_WITH_THE_TOOLS_WORDS, None),
+                    (
+                        "How an agent finds the tools",
+                        String::new(),
+                        "mcp tools how agent knows finds learns own browser overlap duplicate instructions ask",
+                        None,
+                    ),
                     ("Try it now", String::new(), "point screen frame picture region screenshot show agent button", None),
                     (
                         "Open browser panel",
@@ -3817,25 +3850,6 @@ impl SettingsView {
                         "Show Claude Code's limits",
                         limits_detail,
                         "claude code limits usage 5 hour weekly week status line statusline show",
-                        None,
-                    ),
-                    (
-                        "What they can do",
-                        tools_about(self.config.tools.set).to_string(),
-                        "mcp tools panes browser screen look read only computer use mouse keyboard",
-                        None,
-                    ),
-                    (
-                        "In Cursio's threads",
-                        "New threads get them; one that is running keeps what it began with".to_string(),
-                        "mcp tools thread threads chat chats acp give agents panes browser screen",
-                        None,
-                    ),
-                    ("Which agents have the tools", String::new(), "mcp tools claude codex cursor omp pi opencode give update take away", None),
-                    (
-                        "How an agent finds the tools",
-                        String::new(),
-                        "mcp tools how agent knows finds learns own browser overlap duplicate instructions ask",
                         None,
                     ),
                 ]
@@ -3914,6 +3928,7 @@ impl SettingsView {
                     page: one.page,
                     title: one.title,
                     detail: SharedString::from(one.detail.clone()),
+                    card: if hit.marks.is_empty() { result_cards::card_of(one.page, one.title) } else { None },
                     marks: hit.marks,
                     group: one.group,
                 }
@@ -3971,11 +3986,24 @@ impl SettingsView {
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_result(n, window, cx)))
                 .child(
                     div()
-                        .text_size(px(13.5))
-                        .line_height(px(TITLE_LINE))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(theme.text)
-                        .child(StyledText::new(SharedString::from(title)).with_highlights(marks)),
+                        .flex()
+                        .items_center()
+                        .gap(px(controls::SM))
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .line_height(px(TITLE_LINE))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(theme.text)
+                                .child(StyledText::new(SharedString::from(title)).with_highlights(marks)),
+                        )
+                        // A bare word that was found through its card says which card: the other "Size" is not this one.
+                        .when_some(hit.card, |title_line, card| {
+                            title_line.child(named(
+                                div().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(card),
+                                move || format!("settings-result-{n}-card"),
+                            ))
+                        }),
                 )
                 .when(!hit.detail.is_empty(), |line| {
                     line.child(

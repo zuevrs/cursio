@@ -21,6 +21,19 @@ use crate::vendors::McpConfigShape;
 /// What Cursio is called on an agent's list.
 pub const NAME: &str = "cursio";
 
+/// What the setting that gives the threads Cursio runs Cursio's tools is called, wherever a person reads it: the switch on the Tools
+/// page, its place in the search, and the line of `cursio mcp config` that sends a reader to it. One word for one thing: a place
+/// that says it differently is a place a person cannot find the switch from (the second audit, `P2-8`).
+pub const TOOLS_FOR_THREADS: &str = "Tools for threads";
+
+/// What `cursio mcp config` says last: a thread that Cursio runs needs none of the lists above.
+pub(crate) fn about_threads() -> String {
+    format!(
+        "\nA thread that Cursio runs (`cursio acp`) needs none of this: `cursio acp --tools read|panes|all -- AGENT`, or the Tools\n\
+         settings' \"{TOOLS_FOR_THREADS}\" switch, gives the thread these tools for that thread alone."
+    )
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {
     Claude,
@@ -652,10 +665,7 @@ pub fn config(args: &[String]) -> i32 {
     println!("For OpenCode (~/.config/opencode/opencode.json):\n");
     let opencode = Agent::OpenCode.entry(Path::new(&exe), &serve[1..]).unwrap_or_default();
     println!("{}", serde_json::to_string_pretty(&json!({ "mcp": { NAME: opencode } })).unwrap_or_default());
-    println!(
-        "\nA thread that Cursio runs (`cursio acp`) needs none of this: `cursio acp --tools read|panes|all -- AGENT`, or the Tools\n\
-         settings' \"In Cursio's threads\" switch, gives the thread these tools for that thread alone."
-    );
+    println!("{}", about_threads());
     0
 }
 

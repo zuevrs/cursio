@@ -1,0 +1,22 @@
+//! The card a row is in, for the rows whose own title does not say what they are about: "Size", "Family" and "Weight" are about the
+//! terminal's font only because of the card they stand in, and a search for "font" lists them among rows of other pages, one of them
+//! another "size". A result that was found by something else than its title (the card's words, the page's name) says its card in
+//! small text beside the title (`P2-15`); a result whose title was looked for says nothing more, as the title is the answer.
+//!
+//! The list is by hand and short on purpose: a row that names what it is ("Fallback fonts", "Scrollback lines") needs no card, and a
+//! card is listed when its rows are bare words. `the_cards_that_are_named_in_a_result_are_the_headings_the_rows_stand_under` keeps it
+//! true to the pages: a heading that is renamed, or a row that moves out of its card, fails there and does not go on telling lies.
+
+use super::Page;
+
+/// A page, the heading of a card on it, and the titles of its rows that are bare words.
+pub(super) const BARE_ROWS: &[(Page, &str, &[&str])] = &[
+    (Page::Terminal, "Terminal font", &["Family", "Size", "Line height", "Ligatures", "Weight"]),
+    (Page::Tools, "Show an agent something", &["Try it now"]),
+    (Page::Tools, "Give agents tools", &["What they can do"]),
+];
+
+/// The card that the row `title` of `page` stands in, if its title is a bare word.
+pub(super) fn card_of(page: Page, title: &str) -> Option<&'static str> {
+    BARE_ROWS.iter().find(|(of, _, titles)| *of == page && titles.contains(&title)).map(|(_, card, _)| *card)
+}

@@ -304,7 +304,7 @@ fn the_old_word_finds_the_row_that_has_the_new_one_in_the_settings(cx: &mut Test
         ("automation", "schedules/New automation"),
         ("hooks", "agents/Agents on this computer"),
         ("thread", "agents/Agents on this computer"),
-        ("chat", "tools/In Cursio's threads"),
+        ("chat", "tools/Tools for threads"),
         ("chat", "agents/Add a thread agent"),
     ] {
         let seen = search(cx, typed);
