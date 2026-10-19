@@ -42,8 +42,6 @@ const OVERLAP_ASK: &str = "If the last run is not done:";
 pub(super) enum Starts {
     Agent,
     Command,
-    /// A rig is chosen in the file: the form shows it, and the entry keeps it.
-    Rig(String),
 }
 
 impl Starts {
@@ -51,7 +49,6 @@ impl Starts {
         match self {
             Starts::Agent => "agent",
             Starts::Command => "command",
-            Starts::Rig(_) => "rig",
         }
     }
 }
@@ -80,7 +77,7 @@ impl Aim {
     }
 
     /// Whether the form offers it as a pick for what it starts: agents under the field of an agent, commands under the field of a
-    /// command, and nothing for a rig (which is chosen in the file).
+    /// command.
     fn is_for(self, starts: &Starts) -> bool {
         matches!((self, starts), (Aim::Agent(_), Starts::Agent) | (Aim::Command(_), Starts::Command))
     }
@@ -116,10 +113,9 @@ impl Draft {
 
     /// What a schedule of the config says, to be changed.
     fn of(schedule: &ScheduleConfig) -> Draft {
-        let starts = match (schedule.rig_name(), schedule.command_text()) {
-            (Some(rig), _) => Starts::Rig(rig.to_string()),
-            (None, Some(_)) => Starts::Command,
-            (None, None) => Starts::Agent,
+        let starts = match schedule.command_text() {
+            Some(_) => Starts::Command,
+            None => Starts::Agent,
         };
         let text = |said: Option<&str>| said.unwrap_or_default().to_string();
         Draft {
@@ -140,8 +136,7 @@ impl Draft {
     }
 
     /// The same draft starting this: the kind of it, and the one field of that kind. What the other kind has typed in its fields
-    /// stays, for when that kind is asked for again, and `fields` leaves it out of what is written. A rig is not one of the things
-    /// to pick: the form does not offer them for a draft that has one, and here it would be taken out.
+    /// stays, for when that kind is asked for again, and `fields` leaves it out of what is written.
     fn aiming(self, aim: Aim) -> Draft {
         match aim {
             Aim::Agent(agent) => Draft { starts: Starts::Agent, agent: agent.to_string(), ..self },
@@ -158,7 +153,7 @@ impl Draft {
         }
     }
 
-    /// The keys of the entry that this says: only what the kind of schedule has (a command has no agent, and a rig is not here).
+    /// The keys of the entry that this says: only what the kind of schedule has (a command has no agent).
     fn fields(&self) -> ScheduleFields {
         let some = |text: &str| Some(text.trim().to_string()).filter(|text| !text.is_empty());
         let mut fields =
@@ -173,8 +168,6 @@ impl Draft {
                 fields.command = some(&self.command);
                 fields.project = some(&self.project);
             }
-            // The rig has its own place to start in; what it is asked first is the one thing here that it takes.
-            Starts::Rig(_) => fields.prompt = some(&self.prompt),
         }
         fields
     }
@@ -399,7 +392,6 @@ impl ScheduleForm {
         match self.starts {
             Starts::Agent => shown.extend([&self.agent, &self.prompt, &self.project]),
             Starts::Command => shown.extend([&self.command, &self.project]),
-            Starts::Rig(_) => shown.push(&self.prompt),
         }
         shown
     }
@@ -734,18 +726,13 @@ impl SettingsView {
         );
 
         // What it starts.
-        let starts = match &form.starts {
-            Starts::Rig(rig) => div().flex_none().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(format!(
-                "Starts the rig {rig}, which is chosen in the config file."
-            ))),
-            _ => div()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("Starts"))
-                .child(self.schedule_chip("schedule-form-starts-agent", "An agent", form.starts == Starts::Agent, |this| this.schedules.form.starts = Starts::Agent, cx))
-                .child(self.schedule_chip("schedule-form-starts-command", "A command", form.starts == Starts::Command, |this| this.schedules.form.starts = Starts::Command, cx)),
-        };
+        let starts = div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("Starts"))
+            .child(self.schedule_chip("schedule-form-starts-agent", "An agent", form.starts == Starts::Agent, |this| this.schedules.form.starts = Starts::Agent, cx))
+            .child(self.schedule_chip("schedule-form-starts-command", "A command", form.starts == Starts::Command, |this| this.schedules.form.starts = Starts::Command, cx));
         let prompt = self.schedule_labelled("prompt", "First message", self.text_box("schedule-form-prompt", &form.prompt, false, window, cx)).flex_1();
         let what = match form.starts {
             Starts::Agent => div()
@@ -759,7 +746,6 @@ impl SettingsView {
                 .items_start()
                 .gap(px(8.0))
                 .child(self.schedule_labelled("command", "Command", self.text_box("schedule-form-command", &form.command, false, window, cx)).flex_1()),
-            Starts::Rig(_) => div().flex().items_start().gap(px(8.0)).child(prompt),
         };
         let project = self
             .schedule_labelled("project", "Project folder", self.text_box("schedule-form-project", &form.project, false, window, cx))
@@ -795,10 +781,8 @@ impl SettingsView {
                 .child(checked)
                 .child(starts)
                 .child(what)
-                // A rig is chosen in the file, so what a rig is started by is not asked for here: a pill would take it out without a word.
-                .when(!matches!(form.starts, Starts::Rig(_)), |card| {
-                    card.child(aims).child(div().flex().items_start().gap(px(8.0)).child(project))
-                })
+                .child(aims)
+                .child(div().flex().items_start().gap(px(8.0)).child(project))
                 .child(overlap)
                 .child(
                     div()
@@ -909,8 +893,6 @@ mod tests {
                 "{starts:?} is offered what is not its own: {picks:?}"
             );
         }
-        let rig = Starts::Rig("duo".into());
-        assert!(QUICK_AIMS.iter().all(|&(_, aim)| !aim.is_for(&rig)), "a rig is chosen in the file, and a pick would take it out");
         // A pick of a kind makes a draft of that kind, so the pills that are shown after a click are the ones of what it chose.
         for (_, aim) in QUICK_AIMS {
             assert!(aim.is_for(&Draft::blank().aiming(aim).starts), "{aim:?}");
@@ -957,9 +939,6 @@ mod tests {
         assert_eq!(agent.problem(&others).as_deref(), Some("It needs an agent to start"));
         let command = Draft { command: " ".into(), ..draft("tidy", "daily 09:00") };
         assert_eq!(command.problem(&others).as_deref(), Some("It needs a command to run"));
-        // A rig is chosen in the file: nothing more is asked for it here.
-        let rig = Draft { starts: Starts::Rig("duo".into()), command: String::new(), ..draft("pair", "every 2h") };
-        assert_eq!(rig.problem(&others), None);
     }
 
     #[test]
@@ -975,20 +954,17 @@ mod tests {
             agent.fields(),
             ScheduleFields { name: "review".into(), when: "weekdays 09:00".into(), agent: Some("claude".into()), prompt: Some("Review it.".into()), ..Default::default() }
         );
-        let rig = Draft { starts: Starts::Rig("duo".into()), prompt: "Go.".into(), project: "~/never".into(), ..draft("pair", "every 2h") };
-        assert_eq!(rig.fields(), ScheduleFields { name: "pair".into(), when: "every 2h".into(), prompt: Some("Go.".into()), ..Default::default() }, "the rig is not written");
         assert_eq!(Draft { prompt: "  ".into(), starts: Starts::Agent, agent: "codex".into(), ..draft("x", "every 1h") }.fields().prompt, None, "a blank is not a word");
     }
 
     #[test]
     fn what_a_schedule_of_the_config_says_is_what_the_form_opens_with() {
-        let text = "[[rig]]\nname = \"duo\"\n[[rig.seat]]\nname = \"a\"\nrun = \"x\"\n[[schedule]]\nname = \"build\"\nwhen = \"weekdays 18:30\"\ncommand = \"make\"\nproject = \"~/app\"\non_overlap = \"queue\"\n[[schedule]]\nname = \"review\"\nwhen = \"daily 09:00\"\nagent = \"claude\"\nprompt = \"Review it.\"\n[[schedule]]\nname = \"pair\"\nwhen = \"every 2h\"\nrig = \"duo\"\n";
+        let text = "[[schedule]]\nname = \"build\"\nwhen = \"weekdays 18:30\"\ncommand = \"make\"\nproject = \"~/app\"\non_overlap = \"queue\"\n[[schedule]]\nname = \"review\"\nwhen = \"daily 09:00\"\nagent = \"claude\"\nprompt = \"Review it.\"\n";
         let list = config::Config::parse(text).unwrap().schedules.list;
         let command = Draft::of(&list[0]);
         assert_eq!((command.starts.clone(), command.command.as_str(), command.project.as_str(), command.queue), (Starts::Command, "make", "~/app", true));
         let agent = Draft::of(&list[1]);
         assert_eq!((agent.starts.clone(), agent.agent.as_str(), agent.prompt.as_str(), agent.queue), (Starts::Agent, "claude", "Review it.", false));
-        assert_eq!(Draft::of(&list[2]).starts, Starts::Rig("duo".into()));
         // What is opened is what is written back: a change that changes nothing writes the same keys.
         assert_eq!(command.fields(), ScheduleFields { name: "build".into(), when: "weekdays 18:30".into(), command: Some("make".into()), project: Some("~/app".into()), queue: true, ..Default::default() });
     }

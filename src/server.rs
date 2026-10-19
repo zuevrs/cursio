@@ -2896,7 +2896,7 @@ impl Server {
         })
     }
 
-    /// Starts a pane for something that has no window: `cursio spawn`, a rig.
+    /// Starts a pane for something that has no window: `cursio spawn`, an automation.
     fn launch(self: &Arc<Self>, launch: Launch) -> Result<u32, String> {
         let _naming = lock(&self.naming);
         let idem_key = launch.idem.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(str::to_string);
@@ -2931,7 +2931,7 @@ impl Server {
             cell_h: UNSEEN_SIZE.cell_h,
             // `~` is this computer's home: whoever asked may be on another
             // computer, which has a home of its own.
-            cwd: launch.cwd.map(|cwd| crate::rigs::expand(&cwd, procinfo::home().as_deref())),
+            cwd: launch.cwd.map(|cwd| crate::worktree::expand(&cwd, procinfo::home().as_deref())),
             input: launch.input,
             scrollback: 10_000,
             history_at_once: true,
@@ -3072,7 +3072,7 @@ impl Server {
                 rows: UNSEEN_SIZE.rows,
                 cell_w: UNSEEN_SIZE.cell_w,
                 cell_h: UNSEEN_SIZE.cell_h,
-                cwd: launch.cwd.map(|cwd| crate::rigs::expand(&cwd, procinfo::home().as_deref())),
+                cwd: launch.cwd.map(|cwd| crate::worktree::expand(&cwd, procinfo::home().as_deref())),
                 input: launch.input,
                 scrollback: 10_000,
                 history_at_once: true,

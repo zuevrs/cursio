@@ -27,7 +27,7 @@ usage: cursio schedule list [--json]
 
 A schedule is a [[schedule]] in the config: a name, a `when` (`every 30m`, `daily 09:00`,
 `weekdays 18:30`, `weekly mon 10:00`, a cron line, `on file_changed \"src/**/*.rs\" debounce 30s`,
-`on agent_done \"rig/seat\"`), and what it starts: a `rig`, or an `agent` or a `command` with
+`on agent_done \"pane\"`), and what it starts: an `agent` or a `command` with
 a `project`. The session server keeps them: it must be running (it stays up while a schedule
 is on). `cursio doctor` says what is wrong with the ones that cannot run.
 ";

@@ -169,13 +169,6 @@ pub const VERBS: &[Verb] = &[
         &["--json", "--help"],
         More::Nothing,
     ),
-    verb(
-        "manager",
-        "the team presets, and the seats of one",
-        &["presets", "plan"],
-        &["--name", "--agent", "--cwd", "--json", "--help"],
-        More::Nothing,
-    ),
     verb("rail", "what the rail's windows are as the system has them", &["status"], &["--json"], More::Nothing),
     verb("ps", "the panes, and how the agents in them are", &[], &["--json"], More::Nothing),
     verb("whoami", "which pane this is, its parent and children, and what is left of the caps", &[], &["--json"], More::Nothing),
@@ -207,7 +200,6 @@ pub const VERBS: &[Verb] = &[
         &["--name", "--cwd", "--prompt", "--idem", "--wait", "--timeout", "--json"],
         More::Paths,
     ),
-    verb("rig", "agents started together", &["up", "down", "ps"], &[], More::Nothing),
     verb(
         "plugin",
         "plugins kept by the session server",

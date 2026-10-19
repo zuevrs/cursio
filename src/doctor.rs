@@ -51,7 +51,7 @@ fn line(mark: Mark, what: &str, says: impl Into<String>, fix: Option<&str>) -> L
 pub enum ConfigFacts {
     Missing,
     Broken(String),
-    Fine { agents: usize, machines: usize, rigs: usize },
+    Fine { agents: usize, machines: usize, legacy_rigs: usize },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,19 +148,32 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             format!("{problem}; the defaults are used until it is put right"),
             None,
         ),
-        ConfigFacts::Fine { agents, machines, rigs } => line(
+        ConfigFacts::Fine { agents, machines, .. } => line(
             Mark::Ok,
             "config",
             format!(
-                "{}: {} of your own, {}, {}",
+                "{}: {} of your own, {}",
                 facts.config_path,
                 plural(*agents, "agent", "agents"),
                 plural(*machines, "machine", "machines"),
-                plural(*rigs, "rig", "rigs"),
             ),
             None,
         ),
     });
+    if let ConfigFacts::Fine { legacy_rigs, .. } = &facts.config
+        && *legacy_rigs > 0
+    {
+        lines.push(line(
+            Mark::Off,
+            "rigs",
+            format!(
+                "{} in {}: rigs are gone and these tables can be deleted",
+                plural(*legacy_rigs, "[[rig]] table", "[[rig]] tables"),
+                facts.config_path
+            ),
+            None,
+        ));
+    }
     if facts.schedules.count > 0 {
         let schedules = &facts.schedules;
         let keeper = match facts.server {
@@ -443,7 +456,7 @@ pub fn gather(try_machines: bool) -> Facts {
         None => ConfigFacts::Fine {
             agents: config.agents.len(),
             machines: config.machines.len(),
-            rigs: config.rigs.len(),
+            legacy_rigs: config.legacy_rig_tables,
         },
     };
     // What a terminal here would find: the usual places, and what the user's
@@ -565,7 +578,7 @@ mod tests {
         Facts {
             server: Probe::Running(2),
             config_path: "~/.config/cursio/config.toml".into(),
-            config: ConfigFacts::Fine { agents: 1, machines: 1, rigs: 2 },
+            config: ConfigFacts::Fine { agents: 1, machines: 1, legacy_rigs: 0 },
             found: vec!["claude".into(), "codex".into()],
             claude: (Hooked::Yes, "~/.claude/settings.json".into()),
             codex: (Hooked::Yes, "~/.codex/hooks.json".into()),
@@ -602,9 +615,13 @@ mod tests {
         facts.server = Probe::NotRunning;
         let (text, fine) = says(&facts);
         assert!(fine && text.contains("while the session server does"), "{text}");
-        facts.schedules.problems = vec!["schedule \"x\": no rig is called y".to_string()];
+        facts.schedules.problems = vec!["schedule \"x\": this rule starts a rig, and rigs are gone: choose an agent or a command".to_string()];
         let (text, fine) = says(&facts);
-        assert!(!fine && text.contains("!!  schedule") && text.contains("no rig is called y; it does not run"), "{text}");
+        assert!(!fine && text.contains("!!  schedule") && text.contains("this rule starts a rig, and rigs are gone: choose an agent or a command; it does not run"), "{text}");
+        facts.schedules.problems.clear();
+        facts.config = ConfigFacts::Fine { agents: 1, machines: 1, legacy_rigs: 2 };
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("--  rigs") && text.contains("2 [[rig]] tables in ~/.config/cursio/config.toml: rigs are gone and these tables can be deleted"), "{text}");
     }
 
     fn says(facts: &Facts) -> (String, bool) {
@@ -630,7 +647,7 @@ mod tests {
         let (text, fine) = says(&facts());
         assert!(fine, "{text}");
         assert!(text.contains("running, with 2 panes"), "{text}");
-        assert!(text.contains("1 agent of your own, 1 machine, 2 rigs"), "{text}");
+        assert!(text.contains("1 agent of your own, 1 machine"), "{text}");
         assert!(text.contains("claude, codex"), "{text}");
         assert!(text.contains("Cursio hears when Claude Code works, waits and is done"), "{text}");
         assert!(text.contains("devbox") && text.contains("--machines"), "{text}");

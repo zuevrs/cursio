@@ -82,7 +82,6 @@ use crate::probe;
 use crate::procinfo::is_shell;
 use crate::projects::{self, Found, Recents};
 use crate::rail;
-use crate::rigs;
 use crate::session::{News, Session};
 use crate::tabs::{self, DraggedTab, TabGhost};
 use move_pane::DraggedPane;
@@ -392,7 +391,7 @@ pub enum WorkspaceEvent {
     /// Something happened that the user would want to hear of while the
     /// window is away.
     Notify(Note),
-    /// Something to say that is about no pane: a rig that would not start.
+    /// Something to say that is about no pane.
     Tell(String),
     /// The rail's card is asked for, as the inbox key asks for it.
     Inbox,

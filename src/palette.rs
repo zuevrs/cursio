@@ -814,8 +814,6 @@ pub enum Choice {
     Tab(usize),
     /// Show this machine's shells, connecting first if need be.
     Machine(String),
-    /// Start the agents of a rig (or, with `down`, end them).
-    Rig { name: String, down: bool },
     Setup(Setup),
     /// The program in this pane is an agent, though Cursio does not know it.
     Teach(String),
@@ -876,7 +874,7 @@ impl Choice {
             | Choice::ThreadSettings => Kind::Command,
             Choice::Tab(_) => Kind::Tab,
             Choice::Machine(_) | Choice::SshHost(_) => Kind::Computer,
-            Choice::Setup(_) | Choice::Rig { .. } => Kind::Setup,
+            Choice::Setup(_) => Kind::Setup,
             Choice::Project(_) => Kind::Project,
             Choice::Session(_) => Kind::Session,
             Choice::File(_) => Kind::File,
@@ -886,7 +884,7 @@ impl Choice {
     }
 
     /// What it is remembered by once it is picked (see `goto::Recent`): only what still means something the next time. A tab is a
-    /// place in this window as it is now, and a computer or a rig is gone to the window's state: they are not kept.
+    /// place in this window as it is now, and a computer is gone to the window's state: they are not kept.
     pub fn key(&self) -> Option<String> {
         Some(match self {
             Choice::Command(command) => format!("cmd:{}", command.title()),
@@ -1192,20 +1190,6 @@ impl Entry {
             title: scheme.name.to_string(),
             detail: None,
             keywords: format!("theme colour color scheme {} {}", scheme.family.name(), scheme.id),
-            urgent: false,
-            tint: None,
-            show: Show::Nothing,
-            copy: None,
-        }
-    }
-
-    /// A rig of the config file: to start, or to end.
-    pub fn rig(name: &str, seats: usize, down: bool) -> Entry {
-        Entry {
-            choice: Choice::Rig { name: name.to_string(), down },
-            title: format!("{} rig {name}", if down { "Stop" } else { "Start" }),
-            detail: Some(format!("{seats} agent{}", if seats == 1 { "" } else { "s" })),
-            keywords: "rig team agents group orchestra start stop".to_string(),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2457,7 +2441,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Tab(_) | Choice::History(_) | Choice::Closed(_) => assets::PROMPT,
         Choice::Machine(_) | Choice::SshHost(_) | Choice::Tmux(_) | Choice::TmuxSocket | Choice::TmuxDetach => assets::SERVER,
         Choice::Schedule(_) => assets::PLAY,
-        Choice::Rig { .. } | Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
+        Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
         Choice::Family { .. } => assets::GIT_BRANCH,
         Choice::PluginCommand { .. } | Choice::PluginPanel { .. } => assets::ZAP,
         Choice::ThreadSettings => assets::SETTINGS,
@@ -3470,26 +3454,6 @@ mod tests {
     }
 
     #[test]
-    fn a_rig_is_found_by_its_name_or_by_what_it_is() {
-        let mut all = entries();
-        all.push(Entry::rig("review", 2, false));
-        all.push(Entry::rig("review", 2, true));
-        all.push(Entry::rig("solo", 1, false));
-        let titles = |query: &str| -> Vec<String> {
-            rank(&all, query).iter().map(|hit| all[hit.entry].title.clone()).collect()
-        };
-        assert_eq!(titles("rig rev"), ["Start rig review", "Stop rig review"]);
-        assert_eq!(titles("stop rig"), ["Stop rig review"]);
-        assert!(titles("orchestra").contains(&"Start rig solo".to_string()));
-        assert_eq!(all[all.len() - 1].detail.as_deref(), Some("1 agent"));
-        assert_eq!(all[all.len() - 3].detail.as_deref(), Some("2 agents"));
-        assert_eq!(
-            all[all.len() - 2].choice,
-            Choice::Rig { name: "review".into(), down: true }
-        );
-    }
-
-    #[test]
     fn setting_up_is_found_by_what_it_is_for() {
         let mut all = entries();
         all.extend(Setup::ALL.iter().map(|setup| Entry::setup(*setup)));
@@ -3711,7 +3675,6 @@ mod tests {
             Choice::Tab(0),
             Choice::Machine("m".into()),
             Choice::Setup(Setup::Doctor),
-            Choice::Rig { name: "r".into(), down: false },
             Choice::Project(PathBuf::from("/p")),
             Choice::SshHost("h".into()),
             Choice::Family { to: 7, started: false },
@@ -3719,7 +3682,7 @@ mod tests {
         let names: Vec<&str> = kinds.iter().map(|choice| choice.kind().map_or("", Kind::heading)).collect();
         assert_eq!(
             names,
-            ["Agents", "Agents", "Commands", "Commands", "Tabs", "Computers", "Setup and rigs", "Setup and rigs", "Projects", "Computers", "Commands"]
+            ["Agents", "Agents", "Commands", "Commands", "Tabs", "Computers", "Setup", "Projects", "Computers", "Commands"]
         );
         // What the one search looks through has its groups too; a scheme is in none.
         assert_eq!(Choice::History("ls".into()).kind().map(Kind::heading), Some("History"));

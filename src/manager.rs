@@ -1,22 +1,14 @@
-//! What a manager sees of the agents it started, and the teams that can be started from it.
+//! What a manager sees of the agents it started.
 //!
 //! An agent that the person marks as a manager is an ordinary agent pane: what it started are its panes (`parent_pane`, see
 //! `wire::subtree_panes`), and this module is how a window and the server say what they did:
 //! - The feed: `Ring` is what the server keeps in memory of the last `FEED_KEPT` things that happened to the panes of one pane,
 //!   `Told`, `take_told`, `Count`, `lines` and `Feed` are what a window makes of it for the row of the manager in the Sessions panel and the
 //!   strip over its chat, with what a pane did again and again folded into one line that counts it (`fold`).
-//! - `TeamPreset` provides built-in multi-agent team templates (`Starter: Builder + Reviewer` and `Lead + 2 Workers`) and generates
-//!   `RigConfig` / `rigs::Plan` launch plans with coordinated role prompts (`dev-build`, `dev-review`, `dev-lead`). Nothing starts from
-//!   them: `cursio manager plan NAME` prints the seats, and what "Brief This Manager" says to a manager (`brief_words`) names them. The
-//!   teams that a person writes down are the `[[rig]]` tables of the config (`rigs`), which a manager starts with `cursio rig up`.
+//! - What "Brief This Manager" says to a manager (`brief_words`) points at `cursio --skill`.
 
-use crate::config::{RigConfig, SeatConfig};
-use crate::control::Args;
-use crate::sessions::Product;
 use crate::wire::{FeedEvent, FeedKind};
-use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::path::Path;
+use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 // ---- The feed -----------------------------------------------------------------------------------
@@ -346,356 +338,11 @@ impl Feed {
     }
 }
 
-// ---- Team Rig Presets ---------------------------------------------------------------------------
-
-/// Role prompt identifier for an implementation / builder seat.
-pub const ROLE_DEV_BUILD: &str = "dev-build";
-/// Role prompt identifier for an adversarial code reviewer seat.
-pub const ROLE_DEV_REVIEW: &str = "dev-review";
-/// Role prompt identifier for a coordinator / lead seat.
-pub const ROLE_DEV_LEAD: &str = "dev-lead";
-
-/// Built-in multi-agent team template kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum PresetKind {
-    /// 2 seats: implementation (`builder` in an isolated worktree) + adversarial code review (`reviewer`).
-    BuilderReviewer,
-    /// 3 seats: coordinator (`lead`) + 2 parallel builders (`worker-1`, `worker-2`) in isolated worktrees.
-    LeadTwoWorkers,
-}
-
-impl PresetKind {
-    pub const ALL: [PresetKind; 2] = [PresetKind::BuilderReviewer, PresetKind::LeadTwoWorkers];
-
-    pub fn slug(self) -> &'static str {
-        match self {
-            PresetKind::BuilderReviewer => "builder-reviewer",
-            PresetKind::LeadTwoWorkers => "lead-2-workers",
-        }
-    }
-
-    pub fn title(self) -> &'static str {
-        match self {
-            PresetKind::BuilderReviewer => "Starter: Builder + Reviewer",
-            PresetKind::LeadTwoWorkers => "Lead + 2 Workers",
-        }
-    }
-
-    pub fn description(self) -> &'static str {
-        match self {
-            PresetKind::BuilderReviewer => {
-                "2 seats: implementation in an isolated worktree + adversarial code review."
-            }
-            PresetKind::LeadTwoWorkers => {
-                "3 seats: coordinator + 2 parallel builders in isolated worktrees."
-            }
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<PresetKind> {
-        let norm = name.trim().to_ascii_lowercase();
-        match norm.as_str() {
-            "builder-reviewer"
-            | "builder_reviewer"
-            | "starter"
-            | "starter: builder + reviewer"
-            | "builder+reviewer" => Some(PresetKind::BuilderReviewer),
-            "lead-2-workers"
-            | "lead_2_workers"
-            | "lead-workers"
-            | "lead + 2 workers"
-            | "lead+2workers"
-            | "lead" => Some(PresetKind::LeadTwoWorkers),
-            _ => None,
-        }
-    }
-}
-
-/// Template for one seat in a `TeamPreset`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PresetSeat {
-    pub name: String,
-    pub role_id: String,
-    pub worktree: bool,
-}
-
-/// Built-in multi-agent team preset that generates a `RigConfig` and `rigs::Plan` launch plan
-/// with coordinated role prompts (`dev-build`, `dev-review`, `dev-lead`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TeamPreset {
-    pub kind: PresetKind,
-    pub id: String,
-    pub title: String,
-    pub description: String,
-    pub seats: Vec<PresetSeat>,
-}
-
-impl TeamPreset {
-    /// Returns all built-in team rig presets.
-    pub fn all() -> Vec<TeamPreset> {
-        PresetKind::ALL.into_iter().map(TeamPreset::of).collect()
-    }
-
-    /// Looks up a built-in preset by slug or title (`"builder-reviewer"`, `"Starter: Builder + Reviewer"`,
-    /// `"lead-2-workers"`, `"Lead + 2 Workers"`).
-    pub fn by_name(name: &str) -> Option<TeamPreset> {
-        PresetKind::from_name(name).map(TeamPreset::of)
-    }
-
-    /// Constructs the `TeamPreset` definition for `kind`.
-    pub fn of(kind: PresetKind) -> Self {
-        let seats = match kind {
-            PresetKind::BuilderReviewer => vec![
-                PresetSeat {
-                    name: "builder".to_string(),
-                    role_id: ROLE_DEV_BUILD.to_string(),
-                    worktree: true,
-                },
-                PresetSeat {
-                    name: "reviewer".to_string(),
-                    role_id: ROLE_DEV_REVIEW.to_string(),
-                    worktree: false,
-                },
-            ],
-            PresetKind::LeadTwoWorkers => vec![
-                PresetSeat {
-                    name: "lead".to_string(),
-                    role_id: ROLE_DEV_LEAD.to_string(),
-                    worktree: false,
-                },
-                PresetSeat {
-                    name: "worker-1".to_string(),
-                    role_id: ROLE_DEV_BUILD.to_string(),
-                    worktree: true,
-                },
-                PresetSeat {
-                    name: "worker-2".to_string(),
-                    role_id: ROLE_DEV_BUILD.to_string(),
-                    worktree: true,
-                },
-            ],
-        };
-        TeamPreset {
-            kind,
-            id: kind.slug().to_string(),
-            title: kind.title().to_string(),
-            description: kind.description().to_string(),
-            seats,
-        }
-    }
-
-    /// Generates a `RigConfig` using `product` for every seat in the team and `project_dir` as the root folder.
-    pub fn to_rig_config(&self, rig_name: &str, product: Product, project_dir: &str) -> RigConfig {
-        self.to_rig_config_with_products(rig_name, &BTreeMap::new(), product, project_dir)
-    }
-
-    /// Generates a `RigConfig` allowing per-seat `Product` overrides (falling back to `default_product`).
-    pub fn to_rig_config_with_products(
-        &self,
-        rig_name: &str,
-        seat_products: &BTreeMap<String, Product>,
-        default_product: Product,
-        project_dir: &str,
-    ) -> RigConfig {
-        let clean_rig = if rig_name.trim().is_empty() {
-            self.id.clone()
-        } else {
-            rig_name.trim().to_string()
-        };
-        let peer_names: Vec<String> = self.seats.iter().map(|s| format!("{clean_rig}/{}", s.name)).collect();
-        let seats = self
-            .seats
-            .iter()
-            .map(|seat| {
-                let prod = seat_products.get(&seat.name).copied().unwrap_or(default_product);
-                let run = Some(agent_command_for_product(prod).to_string());
-                let prompt = Some(role_prompt(
-                    &seat.role_id,
-                    &clean_rig,
-                    &seat.name,
-                    &peer_names,
-                    prod,
-                    project_dir,
-                ));
-                SeatConfig {
-                    name: seat.name.clone(),
-                    run,
-                    prompt,
-                    cwd: None,
-                    worktree: seat.worktree,
-                    machine: None,
-                }
-            })
-            .collect();
-
-        RigConfig {
-            name: clean_rig,
-            cwd: Some(project_dir.to_string()),
-            machine: None,
-            seats,
-        }
-    }
-
-    /// Generates both the `RigConfig` and the `rigs::Plan` launch steps for this team preset.
-    pub fn launch_plan(&self, rig_name: &str, product: Product, project_dir: &str) -> (RigConfig, Vec<crate::rigs::Plan>) {
-        let rig = self.to_rig_config(rig_name, product, project_dir);
-        let plans = crate::rigs::plan(&rig, Some(project_dir), Some(Path::new(project_dir)));
-        (rig, plans)
-    }
-}
-
-/// Builds the coordinated system/initial role prompt (`dev-build`, `dev-review`, `dev-lead`)
-/// customized for the chosen agent `Product`, rig/seat topology, and project directory.
-pub fn role_prompt(
-    role_id: &str,
-    rig_name: &str,
-    seat_name: &str,
-    peer_panes: &[String],
-    product: Product,
-    project_dir: &str,
-) -> String {
-    let agent_name = product.name();
-    let peers = peer_panes.join(", ");
-    match role_id {
-        ROLE_DEV_BUILD => format!(
-            "[{ROLE_DEV_BUILD}] You are `{rig_name}/{seat_name}` ({agent_name}) working on `{project_dir}` \
-             in your own isolated git worktree (team panes: {peers}). Implement the assigned task with focused, \
-             well-tested commits, run verification checks before finishing, and report your branch and diff \
-             for review."
-        ),
-        ROLE_DEV_REVIEW => format!(
-            "[{ROLE_DEV_REVIEW}] You are `{rig_name}/{seat_name}` ({agent_name}) reviewing changes in `{project_dir}` \
-             (team panes: {peers}). Perform an adversarial two-axis review (Spec compliance and Code quality/regressions) \
-             on the builder worktree branch, run tests to verify edge cases, and report concrete findings."
-        ),
-        ROLE_DEV_LEAD => format!(
-            "[{ROLE_DEV_LEAD}] You are `{rig_name}/{seat_name}` ({agent_name}) coordinating the team in `{project_dir}` \
-             (team panes: {peers}). Decompose the objective into independent vertical tasks for the parallel worker \
-             seats (`{rig_name}/worker-1`, `{rig_name}/worker-2`), monitor their status and pending asks, and \
-             verify and integrate their worktree branches."
-        ),
-        other => format!(
-            "[{other}] You are `{rig_name}/{seat_name}` ({agent_name}) in `{project_dir}` (team panes: {peers})."
-        ),
-    }
-}
-
 /// What a manager is told when the person asks for it ("Brief This Manager"): where to read how an agent starts, waits for and hears from
-/// other agents, which teams there are, and that it starts an agent only when it is asked to. One line, so that any program takes it as
-/// one piece, and it does not end with Enter: the person reads it first.
+/// other agents, and that it starts an agent only when it is asked to. One line, so that any program takes it as one piece, and it does
+/// not end with Enter: the person reads it first.
 pub fn brief_words() -> String {
-    let teams: Vec<&str> = PresetKind::ALL.iter().map(|kind| kind.slug()).collect();
-    format!(
-        "You lead the agents you start from this pane. Read how with `cursio --skill`. Teams to start from: {} \
-         (`cursio manager plan NAME` shows the seats). Start an agent only when I ask you to.",
-        teams.join(", ")
-    )
-}
-
-fn agent_command_for_product(product: Product) -> &'static str {
-    product.key()
-}
-
-// ---- CLI (`cursio manager`) ---------------------------------------------------------------------
-
-const USAGE: &str = "\
-usage: cursio manager [presets|plan] [--json]
-       cursio manager presets [--json]
-       cursio manager plan <PRESET> [--name NAME] [--agent AGENT] [--cwd DIR] [--json]
-";
-
-pub fn command(args: &[String]) -> i32 {
-    match run_cli(args) {
-        Ok(text) => {
-            print!("{text}");
-            0
-        }
-        Err(message) => {
-            eprintln!("cursio: {message}");
-            2
-        }
-    }
-}
-
-pub fn run_cli(args: &[String]) -> Result<String, String> {
-    if args.iter().any(|arg| matches!(arg.as_str(), "--help" | "-h" | "help")) {
-        return Ok(USAGE.to_string());
-    }
-    let parsed = Args::read(args, &["--json"], &["--name", "--agent", "--cwd"])?;
-    let json = parsed.flag(&["--json"]);
-    let sub = parsed.words.first().map(String::as_str).unwrap_or("presets");
-
-    match sub {
-        "presets" => {
-            let presets = TeamPreset::all();
-            if json {
-                return serde_json::to_string_pretty(&presets)
-                    .map(|s| format!("{s}\n"))
-                    .map_err(|e| e.to_string());
-            }
-            let mut out = String::new();
-            for p in presets {
-                let seats: Vec<String> = p
-                    .seats
-                    .iter()
-                    .map(|s| format!("{}({})", s.name, s.role_id))
-                    .collect();
-                out.push_str(&format!("{:<18} {:<28} [{}]\n", p.id, p.title, seats.join(", ")));
-            }
-            Ok(out)
-        }
-        "plan" => {
-            let Some(preset_word) = parsed.words.get(1) else {
-                return Err(format!("`cursio manager plan` needs a preset name\n\n{USAGE}"));
-            };
-            let preset = TeamPreset::by_name(preset_word).ok_or_else(|| {
-                format!("unknown team preset `{preset_word}` (expected builder-reviewer or lead-2-workers)")
-            })?;
-            let rig_name = parsed.option(&["--name"]).unwrap_or(&preset.id);
-            let product = match parsed.option(&["--agent"]) {
-                Some(word) => crate::accounts::product_named(word)
-                    .ok_or_else(|| format!("unknown agent `{word}`"))?,
-                None => Product::Claude,
-            };
-            let cwd = parsed
-                .option(&["--cwd"])
-                .map(str::to_string)
-                .or_else(|| std::env::current_dir().ok().map(|p| p.display().to_string()))
-                .unwrap_or_else(|| ".".to_string());
-            let (rig, plans) = preset.launch_plan(rig_name, product, &cwd);
-            if json {
-                let payload = serde_json::json!({
-                    "preset": preset.id,
-                    "title": preset.title,
-                    "rig": rig.name,
-                    "cwd": rig.cwd,
-                    "seats": rig.seats.iter().zip(plans.iter()).map(|(seat, plan)| serde_json::json!({
-                        "name": seat.name,
-                        "pane_name": plan.name,
-                        "run": seat.run,
-                        "prompt": seat.prompt,
-                        "worktree": seat.worktree,
-                        "cwd": plan.cwd,
-                    })).collect::<Vec<_>>(),
-                });
-                return serde_json::to_string_pretty(&payload)
-                    .map(|s| format!("{s}\n"))
-                    .map_err(|e| e.to_string());
-            }
-            let mut out = format!("{} ({})\n", preset.title, rig.name);
-            for (seat, plan) in rig.seats.iter().zip(plans.iter()) {
-                out.push_str(&format!(
-                    "  {} -> {} (worktree: {})\n",
-                    plan.name,
-                    seat.run.as_deref().unwrap_or("shell"),
-                    seat.worktree
-                ));
-            }
-            Ok(out)
-        }
-        other => Err(format!("unknown manager subcommand `{other}`\n\n{USAGE}")),
-    }
+    "You lead the agents you start from this pane. Read how with `cursio --skill`. Start an agent only when I ask you to.".to_string()
 }
 
 #[cfg(test)]
@@ -703,34 +350,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_brief_points_at_the_skill_names_the_presets_and_is_one_line_that_is_not_sent() {
+    fn the_brief_points_at_the_skill_says_nothing_of_teams_and_is_one_line_that_is_not_sent() {
         let words = brief_words();
-        assert!(words.contains("`cursio --skill`"), "{words}");
-        for kind in PresetKind::ALL {
-            assert!(words.contains(kind.slug()), "{words} names {}", kind.slug());
-        }
+        assert_eq!(
+            words,
+            "You lead the agents you start from this pane. Read how with `cursio --skill`. Start an agent only when I ask you to."
+        );
         // One piece for any program, which asks for the person's Enter, and says that nothing starts by itself.
         assert!(!words.contains('\n') && !words.ends_with('\n'), "{words}");
         assert!(words.contains("only when I ask you to"), "{words}");
         assert!(words.chars().count() < 400, "short enough to read before sending: {}", words.chars().count());
-    }
-
-    #[test]
-    fn every_team_that_the_brief_names_is_one_that_the_command_lists_and_can_plan_and_the_other_way() {
-        let words = |list: &[&str]| list.iter().map(|word| word.to_string()).collect::<Vec<_>>();
-        let brief = brief_words();
-        let listed = run_cli(&words(&["presets"])).expect("presets");
-        for kind in PresetKind::ALL {
-            let slug = kind.slug();
-            assert!(brief.contains(slug), "the brief names {slug}: {brief}");
-            assert!(listed.contains(slug), "the command lists {slug}: {listed}");
-            let plan = run_cli(&words(&["plan", slug, "--name", "t", "--cwd", "/tmp/proj"])).unwrap_or_else(|said| panic!("plan {slug}: {said}"));
-            assert!(plan.contains("t/"), "a plan names its seats: {plan}");
-        }
-        // And the other way: no team is on offer that the brief leaves out.
-        for preset in TeamPreset::all() {
-            assert!(brief.contains(preset.kind.slug()), "the brief leaves out {}: {brief}", preset.kind.slug());
-        }
     }
 
     /// The clock of a test: `secs` after the moment the test began.
@@ -1038,71 +667,5 @@ mod tests {
         assert!(shown.iter().all(|line| line.pane > 100), "the newest are the panes that ended");
         let round = lines(&told[60..], base, |_| None, |_| true);
         assert_eq!(round.iter().map(|line| (line.kind, line.times)).collect::<Vec<_>>(), [(FeedKind::Waiting, 70), (FeedKind::Finished, 70)]);
-    }
-
-    #[test]
-    fn the_command_has_the_presets_and_a_plan_and_no_roster_or_ask_queue_any_more() {
-        let words = |list: &[&str]| list.iter().map(|word| word.to_string()).collect::<Vec<_>>();
-        for gone in ["roster", "asks"] {
-            let said = run_cli(&words(&[gone])).expect_err("a word that the command does not have");
-            assert!(said.contains(&format!("unknown manager subcommand `{gone}`")), "{said}");
-            assert!(!said.contains("roster|asks"), "the usage does not offer it: {said}");
-        }
-        let usage = run_cli(&words(&["--help"])).expect("usage");
-        assert!(usage.contains("presets") && usage.contains("plan <PRESET>"), "{usage}");
-        assert!(!usage.contains("roster") && !usage.contains("asks"), "{usage}");
-        // What is left prints and starts nothing.
-        let presets = run_cli(&words(&["presets"])).expect("presets");
-        assert!(presets.contains("builder-reviewer") && presets.contains("lead-2-workers"), "{presets}");
-        let plan = run_cli(&words(&["plan", "builder-reviewer", "--name", "pair", "--cwd", "/tmp/proj"])).expect("a plan");
-        assert!(plan.contains("pair/builder") && plan.contains("pair/reviewer"), "{plan}");
-    }
-
-    #[test]
-    fn team_rig_presets_build_starter_and_lead_workers_configs_and_launch_plans() {
-        let all = TeamPreset::all();
-        assert_eq!(all.len(), 2);
-
-        // 1. Starter: Builder + Reviewer (2 seats)
-        let starter = TeamPreset::by_name("Starter: Builder + Reviewer").unwrap();
-        assert_eq!(starter.kind, PresetKind::BuilderReviewer);
-        assert_eq!(starter.seats.len(), 2);
-        let (rig1, plans1) = starter.launch_plan("pair", Product::Claude, "/tmp/proj");
-        assert_eq!(rig1.name, "pair");
-        assert_eq!(rig1.seats.len(), 2);
-        assert_eq!(rig1.seats[0].name, "builder");
-        assert!(rig1.seats[0].worktree);
-        assert!(rig1.seats[0].prompt.as_deref().unwrap().contains(ROLE_DEV_BUILD));
-        assert_eq!(rig1.seats[1].name, "reviewer");
-        assert!(!rig1.seats[1].worktree);
-        assert!(rig1.seats[1].prompt.as_deref().unwrap().contains(ROLE_DEV_REVIEW));
-        assert_eq!(plans1.len(), 2);
-        assert_eq!(plans1[0].name, "pair/builder");
-        assert_eq!(plans1[1].name, "pair/reviewer");
-
-        // 2. Lead + 2 Workers (3 seats) with mixed agent products
-        let squad = TeamPreset::by_name("Lead + 2 Workers").unwrap();
-        assert_eq!(squad.kind, PresetKind::LeadTwoWorkers);
-        assert_eq!(squad.seats.len(), 3);
-        let mut seat_products = BTreeMap::new();
-        seat_products.insert("lead".to_string(), Product::Claude);
-        seat_products.insert("worker-1".to_string(), Product::Codex);
-        seat_products.insert("worker-2".to_string(), Product::Cursor);
-        let rig2 = squad.to_rig_config_with_products("squad", &seat_products, Product::Claude, "/tmp/proj");
-        assert_eq!(rig2.seats.len(), 3);
-        assert_eq!(rig2.seats[0].name, "lead");
-        assert_eq!(rig2.seats[0].run.as_deref(), Some("claude"));
-        assert!(!rig2.seats[0].worktree);
-        assert!(rig2.seats[0].prompt.as_deref().unwrap().contains(ROLE_DEV_LEAD));
-
-        assert_eq!(rig2.seats[1].name, "worker-1");
-        assert_eq!(rig2.seats[1].run.as_deref(), Some("codex"));
-        assert!(rig2.seats[1].worktree);
-        assert!(rig2.seats[1].prompt.as_deref().unwrap().contains(ROLE_DEV_BUILD));
-
-        assert_eq!(rig2.seats[2].name, "worker-2");
-        assert_eq!(rig2.seats[2].run.as_deref(), Some("cursor-agent"));
-        assert!(rig2.seats[2].worktree);
-        assert!(rig2.seats[2].prompt.as_deref().unwrap().contains(ROLE_DEV_BUILD));
     }
 }

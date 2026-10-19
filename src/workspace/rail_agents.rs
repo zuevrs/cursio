@@ -62,12 +62,6 @@ impl Workspace {
                 };
                 let silence = self.silence_of(process, terminal.status.is_some() || tsp_active, pane.seen.is_some());
                 let status = terminal.status.as_ref();
-                // A tab of its own that is named after a seat of a rig is
-                // that seat: it is called so, and the rig is where it is.
-                let seat = match (&tab.root, tab.name.as_deref()) {
-                    (Node::Leaf(_), Some(name)) => rigs::seat_of(&self.config.rigs, name),
-                    _ => None,
-                };
                 let key = (self.machine.clone(), id);
                 // Which pane began this one, as far as the session knows: asked at every look, since the server says it when the pane
                 // first asks or ends, which is after the pane was taken up.
@@ -105,13 +99,10 @@ impl Workspace {
                 agents.push(rail::Agent {
                     key,
                     name,
-                    seat: seat.map(|(_, seat)| seat.to_string()),
-                    place: match seat {
-                        Some((rig, _)) => tabs::non_empty(Some(rig)).map(str::to_string),
-                        None => tabs::non_empty(tab.name.as_deref())
-                            .map(str::to_string)
-                            .or_else(|| terminal.folder().filter(|folder| !folder.trim().is_empty())),
-                    },
+                    seat: None,
+                    place: tabs::non_empty(tab.name.as_deref())
+                        .map(str::to_string)
+                        .or_else(|| terminal.folder().filter(|folder| !folder.trim().is_empty())),
                     look,
                     message: status
                         .and_then(|status| tabs::non_empty(status.message.as_deref()).map(str::to_string))

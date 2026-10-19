@@ -163,14 +163,12 @@ pub fn history_words(run: &Run, now: i64) -> String {
     format!("{head}, {}{said}", why_words(&run.why))
 }
 
-/// What a schedule starts, in words: `Runs sh -c 'echo hi' in ~/app`, `Starts the rig duo`, `Starts claude in ~/app`; and on
+/// What a schedule starts, in words: `Runs sh -c 'echo hi' in ~/app`, `Starts claude in ~/app`; and on
 /// which computer, when it is not this one.
 pub fn what_words(schedule: &ScheduleConfig) -> String {
     let place = schedule.project_dir().map(|dir| format!(" in {dir}")).unwrap_or_default();
     let there = schedule.machine_name().map(|machine| format!(" on {machine}")).unwrap_or_default();
-    let what = if let Some(rig) = schedule.rig_name() {
-        format!("Starts the rig {rig}")
-    } else if let Some(command) = schedule.command_text() {
+    let what = if let Some(command) = schedule.command_text() {
         format!("Runs {command}{place}")
     } else if let Some(agent) = schedule.agent_name() {
         format!("Starts {agent}{place}")
@@ -232,12 +230,12 @@ mod tests {
     #[test]
     fn what_a_schedule_starts_is_told_with_where() {
         let read = |body: &str| {
-            let text = format!("[[machine]]\nname = \"box\"\nhost = \"me@box\"\n[[rig]]\nname = \"duo\"\n[[rig.seat]]\nname = \"a\"\nrun = \"x\"\n[[schedule]]\nname = \"s\"\nwhen = \"every 1h\"\n{body}\n");
+            let text = format!("[[machine]]\nname = \"box\"\nhost = \"me@box\"\n[[schedule]]\nname = \"s\"\nwhen = \"every 1h\"\n{body}\n");
             crate::config::Config::parse(&text).unwrap().schedules.list.remove(0)
         };
         let command = read("command = \"sh -c 'echo hi'\"\nproject = \"~/app\"");
         assert_eq!(what_words(&command), "Runs sh -c 'echo hi' in ~/app");
-        assert_eq!(what_words(&read("rig = \"duo\"\nmachine = \"box\"")), "Starts the rig duo on box");
+        assert_eq!(what_words(&read("agent = \"claude\"\nproject = \"~/app\"\nmachine = \"box\"")), "Starts claude in ~/app on box");
         assert_eq!(what_words(&read("agent = \"claude\"")), "Starts claude");
     }
 
