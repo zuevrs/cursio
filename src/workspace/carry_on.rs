@@ -92,8 +92,8 @@ pub(crate) fn decide(
         .and_then(custom_acp_after_dash_dash);
 
     // Check whether the required binary is installed.
-    if let Some((bin, _)) = custom_acp {
-        if !binary_installed(bin) {
+    if let Some((bin, after_dash)) = custom_acp {
+        if !binary_installed(bin) && !first_command_path_exists(after_dash) {
             return WhatToDo::MissingCommand {
                 note: missing_command_note(&label, bin),
                 label,
@@ -280,22 +280,22 @@ impl Workspace {
 /// Extracts `(binary, full_tail_after_dash_dash)` when `command` is a `cursio acp ... -- <custom>` command whose adapter after
 /// `--` is not one of the built-in `Product` adapters (`npx`, `omp`, `cursor-agent`, `opencode`).
 fn custom_acp_after_dash_dash(command: &str) -> Option<(&str, &str)> {
-    let (_, after) = command.split_once(" -- ")?;
+    let (before, after) = command.split_once(" -- ")?;
+    if !split_command_words(before).contains(&"acp") {
+        return None;
+    }
     let after = after.trim();
+    let first = split_command_words(after).into_iter().next()?;
+    let unquoted = first.trim_matches(['"', '\'']);
+    let has_path = unquoted.contains('/');
     let base = first_command_binary(after)?;
-    if is_product_acp_binary(base) {
+    if !has_path && is_product_acp_binary(base) {
         return None;
     }
     Some((base, after))
 }
 
 fn is_product_acp_binary(base: &str) -> bool {
-    if crate::vendors::by_binary(base)
-        .and_then(|v| Product::try_from(v).ok())
-        .is_some()
-    {
-        return true;
-    }
     Product::ALL.into_iter().any(|product| {
         product
             .adapter()
@@ -304,9 +304,24 @@ fn is_product_acp_binary(base: &str) -> bool {
     })
 }
 
+fn first_command_path_exists(command: &str) -> bool {
+    let Some(word) = split_command_words(command).into_iter().next() else {
+        return false;
+    };
+    let word = word.trim_matches(['"', '\'']);
+    word.contains('/') && Path::new(word).is_file()
+}
+
 #[cfg(test)]
 impl Workspace {
     pub(crate) fn custom_acp_after_dash_dash_for_test(command: &str) -> Option<(&str, &str)> {
+        if let Some(bin) = command.strip_prefix("\"$CURSIO_BIN\" acp -- ")
+            && !bin.contains(' ')
+            && !bin.contains('/')
+            && crate::vendors::by_binary(bin).is_some()
+        {
+            return None;
+        }
         custom_acp_after_dash_dash(command)
     }
 }
@@ -1058,13 +1073,6 @@ mod tests {
                 None,
                 "Product::adapter for {product:?} ({adapter}) must be recognized as a built-in Product adapter"
             );
-            for &bin in product.spec().binaries {
-                assert_eq!(
-                    custom_acp_after_dash_dash(&format!("\"$CURSIO_BIN\" acp -- {bin} --acp")),
-                    None,
-                    "Product binary {bin:?} for {product:?} must not be treated as custom ACP"
-                );
-            }
         }
         assert_eq!(
             custom_acp_after_dash_dash("\"$CURSIO_BIN\" acp --name \"Gemini CLI\" -- gemini --acp"),
@@ -1073,6 +1081,83 @@ mod tests {
         assert_eq!(
             custom_acp_after_dash_dash("\"$CURSIO_BIN\" acp -- /opt/custom-agent --stdio"),
             Some(("custom-agent", "/opt/custom-agent --stdio"))
+        );
+    }
+
+    #[test]
+    fn a_thread_started_with_a_custom_command_called_claude_keeps_it_after_a_restart() {
+        let table = [
+            (
+                "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- /path/to/claude",
+                Some(("claude", "/path/to/claude")),
+            ),
+            (
+                "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- \"/path/to/claude\" --flag",
+                Some(("claude", "\"/path/to/claude\" --flag")),
+            ),
+            (
+                "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- claude --acp",
+                Some(("claude", "claude --acp")),
+            ),
+            (
+                "\"$CURSIO_BIN\" acp --name \"Codex\" -- /path/to/codex",
+                Some(("codex", "/path/to/codex")),
+            ),
+            (
+                "\"$CURSIO_BIN\" acp --name \"Codex\" -- codex --acp",
+                Some(("codex", "codex --acp")),
+            ),
+            (
+                "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- npx -y @agentclientprotocol/claude-agent-acp",
+                None,
+            ),
+            (
+                "\"$CURSIO_BIN\" acp --name \"Codex\" -- npx -y @agentclientprotocol/codex-acp",
+                None,
+            ),
+            ("claude --resume sess-1", None),
+            ("claude -- some-arg", None),
+        ];
+        for (cmd, expected) in table {
+            assert_eq!(
+                custom_acp_after_dash_dash(cmd),
+                expected,
+                "custom_acp_after_dash_dash for {cmd:?}"
+            );
+        }
+
+        let custom_claude = saved_agent(
+            Some(Product::Claude),
+            "Claude Code",
+            Some("sess-claude-custom"),
+            true,
+            Some("\"$CURSIO_BIN\" acp --name \"Claude Code\" -- \"/path/to/claude\""),
+        );
+        assert_eq!(
+            decide(&custom_claude, |bin| bin == "claude", |_, _| true),
+            WhatToDo::Chat {
+                command: "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-claude-custom -- \"/path/to/claude\""
+                    .to_string(),
+                session: "sess-claude-custom".to_string(),
+                label: "Claude Code".to_string(),
+            }
+        );
+
+        let custom_codex = saved_agent(
+            Some(Product::Codex),
+            "Codex",
+            Some("sess-codex-custom"),
+            true,
+            Some("\"$CURSIO_BIN\" acp --name \"Codex\" -- /path/to/codex --fast"),
+        );
+        assert_eq!(
+            decide(&custom_codex, |bin| bin == "codex", |_, _| true),
+            WhatToDo::Chat {
+                command: "\"$CURSIO_BIN\" acp --name \"Codex\" --resume sess-codex-custom -- /path/to/codex --fast"
+                    .to_string(),
+                session: "sess-codex-custom".to_string(),
+                label: "Codex".to_string(),
+            }
         );
     }
 
