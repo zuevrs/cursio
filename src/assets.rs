@@ -120,6 +120,12 @@ pub const FOLDER_PLUS: &str = "cursio/folder-plus.svg";
 pub const HEXAGON: &str = "cursio/hexagon.svg";
 /// A crown (Lucide's crown): the badge of an agent that the person marked as a manager, and the card of it in the Board.
 pub const CROWN: &str = "cursio/crown.svg";
+/// A box with a lid and a short bar to take it by (drawn here, on the grid of the others, not traced from any set): a session put
+/// away, in the hover buttons of its row. The lid is wider than the box, as a lid is.
+pub const ARCHIVE: &str = "cursio/archive.svg";
+/// The pin of `PIN` with its head filled in: the outline says "can be pinned" and this one says "is pinned", and one file cannot say
+/// both, because the outline's frame says `fill="none"` for everything in it.
+pub const PINNED: &str = "cursio/pinned.svg";
 
 const ICONS: &[(&str, &str)] = &[
     icon!(
@@ -354,6 +360,16 @@ const ICONS: &[(&str, &str)] = &[
         "square-pen",
         r#"<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>"#
     ),
+    // A lid over a box, with a bar to take it by: a session put away. Drawn here: the lid is 18 wide, the box 14, the bar 4.
+    icon!(
+        "archive",
+        r#"<rect width="18" height="5" x="3" y="4" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/>"#
+    ),
+    // The pin of "pin", its head filled: a session that is pinned. The stem stays a stroke.
+    icon!(
+        "pinned",
+        r#"<path d="M12 17v5"/><path fill="currentColor" d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>"#
+    ),
 ];
 
 /// What the programs that agents are look like, to tell them apart by.
@@ -548,6 +564,28 @@ mod tests {
         // A hand that goes back round an arrow, and a day with a clock on it.
         assert!(std::str::from_utf8(&Assets.load(HISTORY).unwrap().unwrap()).unwrap().contains("M12 7v5l4 2"));
         assert!(std::str::from_utf8(&Assets.load(CALENDAR_CLOCK).unwrap().unwrap()).unwrap().contains("<circle cx=\"16\" cy=\"16\" r=\"6\"/>"));
+    }
+
+    #[test]
+    fn the_archive_box_and_the_filled_pin_are_drawn_here_like_the_rest_and_the_filled_pin_is_the_pin() {
+        let svg_of = |path: &str| std::str::from_utf8(&Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not drawn"))).unwrap().to_string();
+        for path in [ARCHIVE, PINNED] {
+            assert!(path.starts_with("cursio/"), "{path} is drawn here, not the kit's");
+            let svg = svg_of(path);
+            assert!(svg.contains("stroke=\"currentColor\"") && svg.contains("viewBox=\"0 0 24 24\"") && svg.contains("stroke-width=\"2\""), "{svg}");
+            assert!(ICONS.iter().any(|(name, _)| *name == path), "{path} is in the list that the family test reads");
+        }
+        // A lid, the box under it and a bar: a rectangle and two strokes; and not a copy of the pin, the plus or the box of any other glyph.
+        let archive = svg_of(ARCHIVE);
+        assert_eq!((archive.matches("<rect").count(), archive.matches("<path").count()), (1, 2), "{archive}");
+        assert!(!archive.contains("fill=\"currentColor\""), "the box is an outline");
+        // The pin that is pinned is the pin: the same body, filled; and the one that can be pinned is the outline.
+        let (pin, pinned) = (svg_of(PIN), svg_of(PINNED));
+        assert_ne!(pin, pinned);
+        assert!(pinned.contains("fill=\"currentColor\"") && !pin.contains("fill=\"currentColor\""));
+        let body = |svg: &str| svg.split("<path d=\"").chain(svg.split("<path fill=\"currentColor\" d=\"")).filter_map(|part| part.split('"').next()).find(|d| d.len() > 40).map(str::to_string);
+        assert_eq!(body(&pin), body(&pinned), "the same shape in both");
+        assert!(body(&pin).is_some());
     }
 
     #[test]
