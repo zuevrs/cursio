@@ -61,8 +61,22 @@ const TEXT_ROOM: f32 = 14.0;
 const ANSWER_H: f32 = 20.0;
 const ANSWER_W: f32 = 54.0;
 const ASK_PILL_MIN: f32 = 88.0;
+/// How high the two chips that are buttons are drawn: the one over the lanes (`timeline-needs`, 12 pt words) and the one of a lane that asks
+/// (`timeline-needs-N`, 11 pt). Fixed, as they were by their words (23 and 20 points), so that the box that they are found in
+/// (`found_in_a_box`) can take back exactly what it adds.
+const NEEDS_H: f32 = 23.0;
+const LANE_CHIP_H: f32 = 20.0;
 const INERT_OPACITY: f32 = 0.55;
 const NOT_IN_PANE_TIP: &str = "not in a pane any more";
+
+/// The box that the pointer finds a button of the Timeline in when it is drawn `drawn_h` points high, less than `HIT` (a chip is as wide
+/// as its words, which is why `controls::hit_box`, for a control of a fixed width, is not used): `HIT` high, round the drawn control and
+/// centred on it, with the margins that take the extra points back, so that nothing beside it moves. The handlers and the tooltip go on
+/// the box and the fill and its hover on the drawn control, by the box's group.
+fn found_in_a_box(id: impl Into<ElementId>, drawn_h: f32) -> Stateful<Div> {
+    let down = (crate::controls::HIT - drawn_h).max(0.0);
+    div().id(id).flex_none().h(px(drawn_h + down)).my(px(-down / 2.0)).flex().items_center()
+}
 
 // ---- what the Timeline keeps of its last frame -------------------------------------------------------------------------
 
@@ -1027,11 +1041,11 @@ impl Workspace {
             let dot_colour = if any_asking_there { theme.waiting } else { theme.text_faint };
             let text_colour = if any_asking_there { theme.warn } else { theme.text_faint };
             let hover_bg = mix(raised, theme.waiting, 0.14);
-            let mut btn = div()
-                .id("timeline-needs")
+            let group = SharedString::from("timeline-needs-group");
+            let drawn = div()
+                .h(px(NEEDS_H))
                 .flex_none()
                 .px(px(5.0))
-                .py(px(2.0))
                 .rounded(px(design::R_SMALL))
                 .flex()
                 .items_center()
@@ -1039,12 +1053,14 @@ impl Workspace {
                 .text_size(px(12.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(text_colour)
+                .when(any_asking_there, |chip| chip.group_hover(group.clone(), move |style| style.bg(hover_bg)))
                 .child(div().size(px(6.0)).rounded_full().bg(dot_colour))
                 .child(needs_words.clone());
+            let mut btn = found_in_a_box("timeline-needs", NEEDS_H).child(drawn);
             if any_asking_there {
                 btn = btn
+                    .group(group)
                     .cursor_pointer()
-                    .hover(move |style| style.bg(hover_bg))
                     .tooltip(widgets::tip_with(board::Act::Answer.label().to_string(), "Go to the question that waits".to_string(), theme));
                 if !story {
                     btn = btn
@@ -1149,27 +1165,20 @@ impl Workspace {
             .child(axis)
             .child(lanes)
             .child(div().h(px(PAD)).flex_none());
-        div()
+        // What a pill is is on the pill itself, when it is rested on (`HoverCard`), and a Thread's pill is a click away from its thread: two
+        // sentences under the card said it twice, at the foot of a page that is mostly the card.
+        let page = div()
             .w_full()
             .flex()
             .flex_col()
             .items_center()
             .pt(px(design::XS))
             .pb(px(PANEL_PAD))
-            .child(card)
-            .child(
-                div()
-                    .w(px(card_w))
-                    .px(px(design::XS))
-                    .pt(px(design::SM))
-                    .text_size(px(11.0))
-                    .text_color(theme.text_faint)
-                    .child("Each pill is a run, from when the turn began to now or to when it ended. Click one to go to its thread."),
-            )
+            .child(probe::named(card, || "timeline-card".to_string()))
             .when(moving && !widgets::step_mode(), |wrap| {
                 wrap.child(gpui_kit::canvas(|_, window, _| window.request_animation_frame(), |_, _, _, _| {}).size(px(0.0)))
-            })
-            .into_any_element()
+            });
+        probe::named(page, || "timeline-page".to_string()).into_any_element()
     }
 
     /// What names a lane: the tile of the agent, and, where there is room for it, its name, and under it the chip for how it stands (when
@@ -1227,24 +1236,28 @@ impl Workspace {
                 _ => (theme.chip, theme.text_dim),
             };
             let alpha = if is_needs && !there { chip_alpha * INERT_OPACITY } else { chip_alpha };
-            let mut el = div()
-                .id(("timeline-chip", i))
+            let hover_bg = mix(raised, theme.waiting, 0.28);
+            let group = SharedString::from(format!("timeline-chip-group-{i}"));
+            let drawn = div()
                 .flex_none()
+                .h(px(LANE_CHIP_H))
                 .px(px(5.0))
-                .py(px(1.0))
+                .flex()
+                .items_center()
                 .rounded_full()
                 .bg(fill)
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(ink)
                 .when(alpha < 1.0, |chip| chip.opacity(alpha))
+                .when(is_needs && there, |chip| chip.group_hover(group.clone(), move |style| style.bg(hover_bg)))
                 .child(word);
+            let mut el = found_in_a_box(("timeline-chip", i), LANE_CHIP_H).child(drawn);
             if is_needs {
                 if there {
-                    let hover_bg = mix(raised, theme.waiting, 0.28);
                     el = el
+                        .group(group)
                         .cursor_pointer()
-                        .hover(move |style| style.bg(hover_bg))
                         .tooltip(widgets::tip_with(board::Act::Answer.label().to_string(), "Go to the question that waits".to_string(), theme));
                     if let Some(pane_id) = pane {
                         el = el
@@ -1343,21 +1356,14 @@ impl Workspace {
         };
         let answer_btn = asks.then(|| {
             let label = board::Act::Answer.label();
-            let (btn_bg, btn_border, btn_ink) = if there {
-                let border = mix(raised, theme.warn, if theme.appearance == Appearance::Light { 0.45 } else { 0.55 });
-                (raised, border, theme.warn)
-            } else {
-                (theme.chip, theme.card_border, theme.text_faint)
-            };
+            // A button is a fill and no line round it: the fill of the card on the pill that asks, or the chip's where the pane is gone.
+            let (btn_bg, btn_ink) = if there { (raised, theme.warn) } else { (theme.chip, theme.text_faint) };
             let btn_hover = mix(raised, theme.waiting, 0.14);
-            let mut btn = div()
-                .id(("timeline-answer", i * 1000 + place.run))
-                .flex_none()
+            let group = SharedString::from(format!("timeline-answer-group-{}", i * 1000 + place.run));
+            let drawn = div()
                 .h(px(ANSWER_H))
                 .px(px(6.0))
                 .rounded(px(crate::design::R_SMALL))
-                .border_1()
-                .border_color(btn_border)
                 .bg(btn_bg)
                 .flex()
                 .items_center()
@@ -1365,11 +1371,12 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(btn_ink)
+                .when(there, |drawn| drawn.group_hover(group.clone(), move |style| style.bg(btn_hover)))
                 .child(label);
+            let mut btn = found_in_a_box(("timeline-answer", i * 1000 + place.run), ANSWER_H).group(group).child(drawn);
             if there {
                 btn = btn
                     .cursor_pointer()
-                    .hover(move |style| style.bg(btn_hover))
                     .tooltip(widgets::tip_with(label.to_string(), "Go to the question that waits".to_string(), theme));
                 if let Some(pane_id) = pane {
                     btn = btn

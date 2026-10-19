@@ -7,7 +7,7 @@ use crate::wire::{AgentState, PaneStatus};
 use crate::workspace::popover_kit;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
-pub(super) fn pane_info(id: u32, process: &str, status: Option<PaneStatus>) -> PaneInfo {
+pub(in crate::workspace::overview) fn pane_info(id: u32, process: &str, status: Option<PaneStatus>) -> PaneInfo {
     PaneInfo {
         id,
         pid: id + 100,
@@ -28,7 +28,7 @@ pub(super) fn pane_info(id: u32, process: &str, status: Option<PaneStatus>) -> P
     }
 }
 
-pub(super) fn status_of(state: AgentState, message: &str, task: &str, serial: u64) -> PaneStatus {
+pub(in crate::workspace::overview) fn status_of(state: AgentState, message: &str, task: &str, serial: u64) -> PaneStatus {
     PaneStatus {
         state,
         message: Some(message.to_string()),
@@ -43,7 +43,7 @@ pub(super) fn status_of(state: AgentState, message: &str, task: &str, serial: u6
 }
 
 /// A workspace with no tab, that starts nothing and listens to nothing.
-pub(super) fn quiet_workspace(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
+pub(in crate::workspace::overview) fn quiet_workspace(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
     let session = Session::connect(false).expect("test session");
     session.close();
     let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
@@ -66,7 +66,7 @@ pub(super) fn quiet_workspace(window: &mut Window, cx: &mut Context<Workspace>) 
 }
 
 /// A tab of one pane that says how it stands, with the name a person gave it or none.
-pub(super) fn attach_tab(ws: &mut Workspace, info: &PaneInfo, name: Option<&str>, window: &mut Window, cx: &mut Context<Workspace>) -> PaneId {
+pub(in crate::workspace::overview) fn attach_tab(ws: &mut Workspace, info: &PaneInfo, name: Option<&str>, window: &mut Window, cx: &mut Context<Workspace>) -> PaneId {
     let id = ws.attach_pane(info, window, cx);
     ws.session.unregister(id);
     let tab = ws.next_tab;
@@ -75,7 +75,7 @@ pub(super) fn attach_tab(ws: &mut Workspace, info: &PaneInfo, name: Option<&str>
     id
 }
 
-pub(super) type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(in crate::workspace::overview) type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// A window of tabs that are each one agent at work that nobody named: three Threads of one agent in a folder, asked these things.
 fn three_of_one_agent(cx: &mut TestAppContext, tasks: &[&str]) -> Opened {
@@ -91,7 +91,7 @@ fn three_of_one_agent(cx: &mut TestAppContext, tasks: &[&str]) -> Opened {
     })
 }
 
-pub(super) fn open(cx: &mut TestAppContext, (_, handle, workspace): &Opened, mode: ViewMode) {
+pub(in crate::workspace::overview) fn open(cx: &mut TestAppContext, (_, handle, workspace): &Opened, mode: ViewMode) {
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_overview_in(mode, window, cx))).expect("the window is open");
 }
 
