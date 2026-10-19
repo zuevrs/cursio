@@ -833,7 +833,7 @@ impl Workspace {
     fn lane_name(&self, agent: &rail::Agent, agents: &[rail::Agent], titles: &[String]) -> String {
         let pane = agent.key.1;
         // A pane that stands beside its parent shares the tab but not the name: it says what it was started with (`own_name`).
-        if let Some(own) = Some(()).filter(|_| agent.key.0 == self.machine).and_then(|_| self.own_name(pane)) {
+        if let Some(own) = (agent.key.0 == self.machine).then(|| self.own_name(pane)).flatten() {
             return own.to_string();
         }
         let at = if agent.key.0 == self.machine { self.tabs.iter().position(|tab| tab.root.contains(pane)) } else { None };
