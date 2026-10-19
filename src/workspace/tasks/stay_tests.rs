@@ -13,7 +13,9 @@ type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// A folder of its own in the temp folder: the one that holds the places of a test, to be removed at its end.
 fn world(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-task-stays-{}-{name}", std::process::id()));
+    // The temp folder of a Mac is a link (`/var` is `/private/var`): the places are told as the system tells them.
+    let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir());
+    let dir = base.join(format!("cursio-task-stays-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a folder");
     dir
@@ -54,6 +56,8 @@ fn scene(cx: &mut TestAppContext) -> Scene {
         let mut ws = quiet_workspace(window, cx);
         // The scan of the window must not read the folders of the Mac the test runs on: it looks nowhere.
         ws.config.project_roots = vec![std::env::temp_dir().join("cursio-task-stays-no-such-folder").display().to_string()];
+        // What the Mac the test runs on remembers of its own projects (`state.json`) is not what the test is about: nothing is yet.
+        ws.projects.recents = projects::Recents::new(&[]);
         tab_of(&mut ws, &[40], "work", window, cx);
         ws.active = 0;
         ws
