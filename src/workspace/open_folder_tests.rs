@@ -20,7 +20,9 @@ type Told = Rc<RefCell<Vec<String>>>;
 /// A folder of its own in the temp folder with no git in it, called `Notes`: the folder of a person who keeps notes. The folder that
 /// holds it is the one to remove (`gone`).
 fn a_folder(name: &str) -> PathBuf {
-    let notes = std::env::temp_dir().join(format!("cursio-open-folder-{}-{name}", std::process::id())).join("Notes");
+    // The temp folder of a Mac is a link (`/var` is `/private/var`): the folder is told as the system tells it, as a dialog would.
+    let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir());
+    let notes = base.join(format!("cursio-open-folder-{}-{name}", std::process::id())).join("Notes");
     std::fs::create_dir_all(&notes).expect("a folder");
     notes
 }
@@ -37,6 +39,8 @@ fn scene(cx: &mut TestAppContext, roots: &Path) -> (Scene, Told) {
     let scene = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.project_roots = vec![roots];
+        // What the Mac the test runs on remembers of its own projects (`state.json`) is not what the test is about: nothing is yet.
+        ws.projects.recents = projects::Recents::new(&[]);
         tab_of(&mut ws, &[40], "work", window, cx);
         ws.active = 0;
         ws

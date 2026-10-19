@@ -668,8 +668,9 @@ mod tests {
 
     /// A home folder with a folder that has no git (`Notes`, with `daily/2026` in it), one that is somewhere else (`Downloads`) and
     /// a repository (`code/app`).
-    fn a_home() -> (PathBuf, PathBuf) {
-        let dir = folder("among");
+    fn a_home(name: &str) -> (PathBuf, PathBuf) {
+        // A folder of its own for each test: the tests run side by side, and one that takes its folder away takes the others' too.
+        let dir = folder(&format!("among-{name}"));
         let home = dir.join("home");
         fs::create_dir_all(home.join("Notes/daily/2026")).unwrap();
         fs::create_dir_all(home.join("Downloads")).unwrap();
@@ -679,7 +680,7 @@ mod tests {
 
     #[test]
     fn a_folder_with_no_git_that_was_opened_is_a_project() {
-        let (dir, home) = a_home();
+        let (dir, home) = a_home("opened");
         let notes = home.join("Notes");
         // Opened (remembered), it is a project of the kind that has no git, and it is called by its folder.
         let found = find_among(&notes, std::slice::from_ref(&notes), Some(&home)).expect("an opened folder is a project");
@@ -697,7 +698,7 @@ mod tests {
 
     #[test]
     fn a_remembered_folder_is_the_project_of_what_is_inside_it_and_of_nothing_else() {
-        let (dir, home) = a_home();
+        let (dir, home) = a_home("inside");
         let notes = home.join("Notes");
         fs::create_dir_all(home.join("Notes2")).unwrap();
         let remembered = [notes.clone()];
@@ -714,7 +715,7 @@ mod tests {
 
     #[test]
     fn of_two_places_that_hold_a_folder_the_nearest_is_the_project() {
-        let (dir, home) = a_home();
+        let (dir, home) = a_home("nearest");
         let notes = home.join("Notes");
         let work = notes.join("work");
         fs::create_dir_all(work.join("q3")).unwrap();
@@ -736,7 +737,7 @@ mod tests {
 
     #[test]
     fn a_remembered_folder_inside_a_repository_is_part_of_the_repository() {
-        let (dir, home) = a_home();
+        let (dir, home) = a_home("in-a-repository");
         let app = home.join("code/app");
         let docs = app.join("docs/guide");
         fs::create_dir_all(&docs).unwrap();
@@ -748,7 +749,7 @@ mod tests {
 
     #[test]
     fn a_plain_cd_registers_nothing() {
-        let (dir, home) = a_home();
+        let (dir, home) = a_home("plain-cd");
         let (notes, downloads) = (home.join("Notes"), home.join("Downloads"));
         // Nothing was opened, so the shell going from folder to folder finds no project among folders without git...
         for visited in [&notes, &notes.join("daily/2026"), &downloads, &home] {
@@ -767,7 +768,7 @@ mod tests {
 
     #[test]
     fn the_home_folder_and_the_root_of_the_disk_are_not_made_projects_by_opening_them() {
-        let (dir, home) = a_home();
+        let (dir, home) = a_home("home-and-root");
         assert_eq!(find_among(&home, std::slice::from_ref(&home), Some(&home)), None);
         assert_eq!(find_among(&home.join("Downloads"), std::slice::from_ref(&home), Some(&home)), None);
         assert_eq!(find_among(Path::new("/"), &[PathBuf::from("/")], Some(&home)), None);
@@ -776,7 +777,7 @@ mod tests {
 
     #[test]
     fn a_folder_that_is_gone_is_dropped_without_an_error() {
-        let (dir, home) = a_home();
+        let (dir, home) = a_home("gone");
         let (notes, gone) = (home.join("Notes"), home.join("Moved"));
         fs::create_dir_all(gone.join("deep")).unwrap();
         let remembered = [gone.clone(), notes.clone()];
@@ -795,7 +796,7 @@ mod tests {
 
     #[test]
     fn what_was_opened_is_kept_in_the_saved_state_and_is_a_project_after_a_restart() {
-        let (dir, home) = a_home();
+        let (dir, home) = a_home("restart");
         let (notes, app) = (home.join("Notes"), home.join("code/app"));
         let mut recents = Recents::new(&[]);
         recents.touch(&app);

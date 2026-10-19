@@ -17,19 +17,22 @@ fn tab_in(ws: &Workspace, dir: &Path, cx: &gpui_kit::App) -> usize {
 
 #[gpui_kit::test]
 fn a_card_of_a_folder_with_no_git_says_no_clean_and_has_no_review_and_no_ship_and_a_repository_keeps_them(cx: &mut TestAppContext) {
-    let dir = std::env::temp_dir().join(format!("cursio-board-folders-{}", std::process::id()));
+    let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir());
+    let dir = base.join(format!("cursio-board-folders-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let (app, notes, plain) = (dir.join("app"), dir.join("Notes"), dir.join("Downloads"));
     for folder in [&app, &notes, &plain] {
         std::fs::create_dir_all(folder).expect("a folder");
     }
-    let init = std::process::Command::new("git").args(["init", "-q"]).current_dir(&app).output().expect("git runs");
+    let init = std::process::Command::new("git").args(["init", "-q", "-b", "main"]).current_dir(&app).output().expect("git runs");
     assert!(init.status.success(), "{}", String::from_utf8_lossy(&init.stderr));
 
     let (_guard, handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         // The scan of the window must not read the folders of the Mac the test runs on: it looks nowhere.
         ws.config.project_roots = vec![dir.join("no-such-folder").display().to_string()];
+        // What the Mac the test runs on remembers of its own projects (`state.json`) is not what the test is about: nothing is yet.
+        ws.projects.recents = projects::Recents::new(&[]);
         ws
     });
     handle
@@ -65,10 +68,12 @@ fn a_card_of_a_folder_with_no_git_says_no_clean_and_has_no_review_and_no_ship_an
         }
         // Where the tab really lies (a tab that did no work is Done), the cards the Board draws say it the same way.
         let text = ws.describe(cx);
-        assert!(!text.contains("| clean |"), "no card says clean: {text}");
-        let boards: Vec<&str> = text.lines().filter(|line| line.trim_start().starts_with("board: ")).collect();
+        let boards: Vec<&str> = text.lines().filter(|line| line.trim_start().starts_with("board: ")).map(str::trim).collect();
         assert_eq!(boards.len(), 3, "{text}");
-        assert!(boards.iter().filter(|line| line.ends_with("| Open")).count() == 3, "{boards:?}");
+        // The repository (the first tab) is clean and has no pull request, as it was; the two folders say neither.
+        assert_eq!(boards[0], "board: Done | main | clean | no PR | Open", "{text}");
+        assert_eq!(boards[1], "board: Done | - | - | - | Open", "{text}");
+        assert_eq!(boards[2], "board: Done | - | - | - | Open", "{text}");
     });
     let _ = std::fs::remove_dir_all(&dir);
 }
