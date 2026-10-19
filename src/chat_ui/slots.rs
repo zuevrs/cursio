@@ -30,9 +30,9 @@ const EPS: f32 = 0.01;
 /// Where the buttons of plugins begin in the order of keeping: after any setting that an agent has (a place is a handful at most).
 const PLUGINS_LAST: usize = 64;
 
-/// A control of the bar. They are listed in the order that they stand in, from the left, so that the order of the type is the order of
+/// A control of the bar. They are ordered by [`Slot::bar_order`] from the left, so that the order of the type is the order of
 /// the bar; what is kept first when the room is short is another order (`keeping`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Slot {
     /// The `+` that attaches files.
     Attach,
@@ -59,19 +59,51 @@ pub(super) enum Slot {
     /// An option that is as it is by default, by its place among the agent's others: the bar says nothing of it, so it is never in the
     /// bar and always a menu in the list behind the overflow. (At the end of the list: it does not stand anywhere.)
     Menu(usize),
+    /// The gear that opens the agent's in-window settings sheet (`vendors::settings_door`): at the left after `Other`, before `Plugin`.
+    AgentSettings,
+}
+
+impl Ord for Slot {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.bar_order().cmp(&other.bar_order())
+    }
+}
+
+impl PartialOrd for Slot {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 impl Slot {
+    /// Where it stands in the bar from left to right.
+    fn bar_order(self) -> (u8, usize) {
+        match self {
+            Slot::Attach => (0, 0),
+            Slot::Model => (1, 0),
+            Slot::Left => (2, 0),
+            Slot::Mode => (3, 0),
+            Slot::Other(place) => (4, place),
+            Slot::AgentSettings => (5, 0),
+            Slot::Plugin(place) => (6, place),
+            Slot::More => (7, 0),
+            Slot::Ring => (8, 0),
+            Slot::Voice => (9, 0),
+            Slot::Send => (10, 0),
+            Slot::Menu(place) => (11, place),
+        }
+    }
+
     /// Whether it stands at the right of the bar, against the send, and not at the left, after the `+`.
     fn right(self) -> bool {
         matches!(self, Slot::Ring | Slot::Voice | Slot::Send)
     }
 
     /// How early it is kept when the room is short, the first being 0: the send, the model with how much it thinks, the `+`, the mode,
-    /// the voice, the ring, and then the other settings in their own order (the sandbox, how it asks), and last the buttons of plugins
-    /// in their own order, so that a plugin never takes the room of what the bar had before it. What a person reaches for to say
-    /// something stays longest; a setting that is read and not changed goes first. The overflow is not kept: it is there when
-    /// something is not.
+    /// the voice, the ring, and then the other settings in their own order (the sandbox, how it asks), the agent's settings gear, and
+    /// last the buttons of plugins in their own order, so that a plugin never takes the room of what the bar had before it. What a
+    /// person reaches for to say something stays longest; a setting that is read and not changed goes first. The overflow is not kept:
+    /// it is there when something is not.
     fn keeping(self) -> usize {
         match self {
             Slot::Send | Slot::More => 0,
@@ -83,6 +115,7 @@ impl Slot {
             Slot::Voice => 4,
             Slot::Ring => 5,
             Slot::Other(place) => 6 + place,
+            Slot::AgentSettings => PLUGINS_LAST - 1,
             // Never in the bar: where it would be kept makes no difference.
             Slot::Menu(place) => usize::MAX / 2 + place,
             Slot::Plugin(place) => PLUGINS_LAST + place,
@@ -440,16 +473,35 @@ fn voice_row() -> PopupMenuItem {
         .on_click(|_, _, _| crate::summon::send(crate::summon::Command::Dictate))
 }
 
+/// The agent's settings gear as a row of the list, for a bar that has no room for it (`vendors::settings_door`).
+fn agent_settings_row(view: &WeakEntity<ChatView>, label: &'static str) -> PopupMenuItem {
+    let view = view.clone();
+    PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(label), || "chat-more-omp-settings".to_string()))
+        .on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| this.toggle_omp_settings(window, cx)).ok();
+        })
+}
+
 impl ChatView {
-    /// The bar under the field: the `+` (`clip`), the model, the mode and the other settings, the ring of the context, the voice and the
-    /// send (`action`), in the places that `Bar` gives them. Each is drawn as it always was (a chip is a chip and opens its own menu) and
-    /// is listed behind the overflow as its menu where it did not fit.
+    /// The bar under the field: the `+` (`clip`), the model, the mode and the other settings, the agent's settings gear, the ring of the
+    /// context, the voice and the send (`action`), in the places that `Bar` gives them. Each is drawn as it always was (a chip is a chip and
+    /// opens its own menu) and is listed behind the overflow as its menu where it did not fit.
     pub(super) fn bar(&mut self, clip: Option<AnyElement>, voice: Option<AnyElement>, action: AnyElement, can_compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let view = cx.entity().downgrade();
         // A control that the bar leaves out is not drawn, and its box is not where it was: the names are made again by the ones drawn now.
         // (`render` does the same for the chips of the settings, `chat-setting-`, `chat-opt-` and `chat-model-`.)
-        for name in ["chat-attach", "chat-voice", "chat-usage", "chat-context-ring", "chat-more", "chat-plan-left", "composer-plugin-"] {
+        for name in [
+            "chat-attach",
+            "chat-voice",
+            "chat-usage",
+            "chat-context-ring",
+            "chat-more",
+            "chat-plan-left",
+            "chat-omp-settings",
+            "chat-more-omp-settings",
+            "composer-plugin-",
+        ] {
             forget_named(name);
         }
         let mut entries = Vec::new();
@@ -458,6 +510,7 @@ impl ChatView {
             entries.push(Entry::new(Slot::Attach, clip).listed(move |menu, _, _| menu.item(attach_row(&view))));
         }
         entries.extend(self.settings_row(cx).unwrap_or_default());
+        entries.extend(self.agent_settings_entry(cx));
         entries.extend(self.plugin_entries(cx));
         entries.extend(self.ring_entry(can_compact, cx));
         if let Some(voice) = voice {
@@ -465,6 +518,22 @@ impl ChatView {
         }
         entries.push(Entry::new(Slot::Send, action));
         Bar::new(entries, self.behind.clone(), theme, cx).into_any_element()
+    }
+
+    /// The gear that opens the agent's in-window settings sheet (`vendors::settings_door`), a round button like the `+`, and a row of the
+    /// overflow's list where it did not fit. None where the agent has no settings sheet.
+    fn agent_settings_entry(&mut self, cx: &mut Context<Self>) -> Option<Entry> {
+        let label = self.settings_door(cx)?;
+        let theme = self.theme;
+        let view = cx.entity().downgrade();
+        let button = named(
+            round_button("chat-omp-settings", assets::SETTINGS, theme, HEIGHT)
+                .stop("chat-omp-settings")
+                .tooltip(widgets::tip_with(label.to_string(), "Model, thinking, tools and more".to_string(), theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_omp_settings(window, cx))),
+            || "chat-omp-settings".to_string(),
+        );
+        Some(Entry::new(Slot::AgentSettings, button.into_any_element()).listed(move |menu, _, _| menu.item(agent_settings_row(&view, label))))
     }
 
     /// The buttons that plugins put in the footer, each a control of the bar after the settings, a round button like the `+`, and each a
@@ -881,5 +950,30 @@ mod tests {
         // The second row is the model alone and the overflow and the send: no chip there either.
         let two = super::plan(bar_in(150.0), &and_left(claude_bar()));
         assert_eq!(two.rows, vec![vec![Slot::Model], vec![Slot::More, Slot::Send]]);
+    }
+
+    #[test]
+    fn the_agent_settings_gear_stands_after_the_settings_and_before_plugins_and_yields_to_narrow_widths() {
+        let mut items = five_settings();
+        items.push(Item { slot: Slot::AgentSettings, width: HEIGHT });
+        let wide = plan(bar_in(860.0), &items);
+        assert_eq!(wide.behind, vec![]);
+        assert_eq!(
+            wide.rows,
+            vec![vec![
+                Slot::Attach,
+                Slot::Model,
+                Slot::Mode,
+                Slot::Other(0),
+                Slot::Other(1),
+                Slot::AgentSettings,
+                Slot::Ring,
+                Slot::Voice,
+                Slot::Send
+            ]]
+        );
+        let narrow = plan(bar_in(360.0), &items);
+        assert_eq!(narrow.shown(), vec![Slot::Attach, Slot::Model, Slot::More, Slot::Send]);
+        assert!(narrow.behind.contains(&Slot::AgentSettings));
     }
 }

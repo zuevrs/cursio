@@ -326,7 +326,8 @@ pub(super) fn bar_names(boxes: &Boxes) -> Vec<&String> {
     boxes
         .keys()
         .filter(|name| {
-            matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send" | "chat-stop" | "chat-usage" | "chat-more") || name.starts_with("chat-setting-")
+            matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send" | "chat-stop" | "chat-usage" | "chat-more" | "chat-omp-settings")
+                || name.starts_with("chat-setting-")
         })
         .collect()
 }
@@ -359,8 +360,8 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     for (at, (name, b)) in bar.iter().enumerate() {
         let high = slots::HEIGHT;
         assert!((b.3 - high).abs() <= 0.5, "{name} is {} high, not {high} {when}: {b:?}", b.3);
-        // The round buttons keep their size, whatever the pane: the send and the more are what a hand aims at; the stop keeps its width.
-        if matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send" | "chat-more") {
+        // The round buttons keep their size, whatever the pane: the send, the more and the gear of omp are what a hand aims at; the stop keeps its width.
+        if matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send" | "chat-more" | "chat-omp-settings") {
             assert!((b.2 - high).abs() <= 0.5, "{name} is {} wide, not {high} {when}: {b:?}", b.2);
         }
         if name.as_str() == "chat-stop" {

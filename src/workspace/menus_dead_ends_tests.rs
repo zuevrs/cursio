@@ -359,6 +359,7 @@ fn the_agents_name_in_the_head_draws_its_chevron_at_rest_and_still_drags(cx: &mu
     for width in [360.0_f32, 860.0_f32] {
         cx.update_window(handle, |_, window, cx| {
             window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(600.0)));
+            window.bounds_changed(cx);
             window.render_frame(cx);
         })
         .unwrap();
@@ -531,6 +532,122 @@ fn an_omp_thread_has_omp_settings_in_its_head_menu_and_no_other_pane_does(cx: &m
         let ws = workspace.read(cx);
         let chat = ws.panes[&91].chat.as_ref().unwrap();
         assert!(chat.read(cx).omp_settings_report(cx).is_some(), "clicking omp settings in the head menu opens the omp settings sheet");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn an_omp_thread_has_the_settings_gear_in_its_footer_and_no_other_agent_does(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
+
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[91], "main", window, cx);
+        ws
+    });
+
+    // 1. Before Event::Hello (when the Thread has no agent/session yet), the gear is not drawn.
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(860.0), gpui_kit::px(600.0)));
+        window.render_frame(cx);
+    })
+    .unwrap();
+    let spots = super::popover_kit::spots(cx, handle, "chat-");
+    assert!(!spots.contains_key("chat-omp-settings"), "before Hello, the gear is not drawn: {spots:?}");
+
+    // 2. For a Claude Code Thread, the gear is not drawn.
+    cx.update_window(handle, |_, _, cx| {
+        let t91 = workspace.read(cx).panes[&91].terminal.clone();
+        t91.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: "Claude Code".into(), cwd: "/w/91".into(), ready: true, session: Some("sess-claude".into()) },
+                ],
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let spots = super::popover_kit::spots(cx, handle, "chat-");
+    assert!(!spots.contains_key("chat-omp-settings"), "Claude Code Thread has no omp settings gear: {spots:?}");
+
+    // 3. For an omp Thread at wide width (860), the gear `chat-omp-settings` is drawn in the footer bar, and clicking it opens the sheet.
+    cx.update_window(handle, |_, _, cx| {
+        let t91 = workspace.read(cx).panes[&91].terminal.clone();
+        t91.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: "omp".into(), cwd: "/w/91".into(), ready: true, session: Some("sess-omp".into()) },
+                    crate::chat::Event::Settings {
+                        items: vec![
+                            crate::chat::Setting {
+                                id: "model".into(),
+                                name: "Model".into(),
+                                category: "model".into(),
+                                current: "sonnet".into(),
+                                choices: vec![crate::chat::Choose { value: "sonnet".into(), name: "Claude Sonnet 4.5".into(), note: String::new(), group: String::new() }],
+                                note: String::new(),
+                            },
+                            crate::chat::Setting {
+                                id: "mode".into(),
+                                name: "Mode".into(),
+                                category: "mode".into(),
+                                current: "default".into(),
+                                choices: vec![crate::chat::Choose { value: "default".into(), name: "Default".into(), note: String::new(), group: String::new() }],
+                                note: String::new(),
+                            },
+                        ],
+                    },
+                ],
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    let spots = super::popover_kit::spots(cx, handle, "chat-");
+    let gear = spots.get("chat-omp-settings").copied().expect("omp Thread at 860 has chat-omp-settings in the footer bar");
+    assert!((gear[2] - 28.0).abs() <= 0.5 && (gear[3] - 28.0).abs() <= 0.5, "gear is a 28x28 round button: {gear:?}");
+
+    // Clicking the gear opens the omp settings sheet, and clicking it again closes it.
+    super::popover_kit::click(cx, handle, "chat-", "chat-omp-settings");
+    cx.update_window(handle, |_, _, cx| {
+        let chat = workspace.read(cx).panes[&91].chat.as_ref().unwrap().clone();
+        assert!(chat.read(cx).omp_settings_report(cx).is_some(), "clicking chat-omp-settings opens the omp settings sheet");
+    })
+    .unwrap();
+    super::popover_kit::click(cx, handle, "chat-", "chat-omp-settings");
+    cx.update_window(handle, |_, _, cx| {
+        let chat = workspace.read(cx).panes[&91].chat.as_ref().unwrap().clone();
+        assert!(chat.read(cx).omp_settings_report(cx).is_none(), "clicking chat-omp-settings again closes the omp settings sheet");
+    })
+    .unwrap();
+
+    // 4. At narrow width (360), the gear yields to `chat-more` and appears as `chat-more-omp-settings` in the overflow menu.
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(360.0), gpui_kit::px(600.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    let spots = super::popover_kit::spots(cx, handle, "chat-");
+    assert!(!spots.contains_key("chat-omp-settings"), "at 360 the gear goes behind chat-more: {spots:?}");
+    assert!(spots.contains_key("chat-more"), "at 360 chat-more is drawn: {spots:?}");
+
+    super::popover_kit::click(cx, handle, "chat-", "chat-more");
+    let more_spots = super::popover_kit::spots(cx, handle, "chat-more-");
+    assert!(more_spots.contains_key("chat-more-omp-settings"), "chat-more menu has chat-more-omp-settings: {more_spots:?}");
+    super::popover_kit::click(cx, handle, "chat-more-", "chat-more-omp-settings");
+
+    cx.update_window(handle, |_, _, cx| {
+        let chat = workspace.read(cx).panes[&91].chat.as_ref().unwrap().clone();
+        assert!(chat.read(cx).omp_settings_report(cx).is_some(), "clicking chat-more-omp-settings opens the omp settings sheet");
     })
     .unwrap();
 }
