@@ -318,6 +318,11 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         // needs them as plain keys.
         KeyBinding::new("tab", gpui_kit::NoAction, Some("Terminal")),
         KeyBinding::new("shift-tab", gpui_kit::NoAction, Some("Terminal")),
+        KeyBinding::new(
+            "ctrl-cmd-space",
+            gpui_kit::component::input::ShowCharacterPalette,
+            Some("Terminal"),
+        ),
         // Tabs and panes.
         KeyBinding::new("cmd-t", NewTab, Some("Workspace")),
         KeyBinding::new("cmd-w", ClosePane, Some("Workspace")),
@@ -908,5 +913,63 @@ mod tests {
         assert!((left_room(false, 0.8) * 0.8) >= 78.0, "at 80% scale real left padding must be >= 78pt");
         assert!((left_room(false, 0.9) * 0.9) >= 78.0, "at 90% scale real left padding must be >= 78pt");
         assert_eq!(left_room(false, 1.2), BAR_LEFT);
+    }
+
+    #[gpui_kit::test]
+    fn ctrl_cmd_space_is_bound_to_show_character_palette_in_terminal(cx: &mut TestAppContext) {
+        let _guard = lock_window();
+        let session = Session::connect(false).expect("a server inside the test");
+        let info = PaneInfo {
+            id: 43,
+            pid: 1,
+            cols: 80,
+            rows: 24,
+            scrollback: 100,
+            process: "zsh".into(),
+            cwd: None,
+            title: None,
+            exited: None,
+            status: None,
+            name: None,
+            ports: Vec::new(),
+            parent: None,
+            children: Vec::new(),
+            manager: false,
+            tab: None,
+        };
+        let theme = Theme::new(Appearance::Dark);
+        let (handle, _view) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            set_menus(cx);
+            let terminal = cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx));
+            session.unregister(info.id);
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| {
+                    let view = crate::view::TerminalView::new(terminal, theme, gpui_kit::px(13.0), window, cx);
+                    window.focus(&view.focus, cx);
+                    view
+                })
+            })
+            .expect("a window")
+        });
+
+        cx.update_window(handle, |_, window, cx| {
+            let _ = window.draw(cx);
+            let action = gpui_kit::component::input::ShowCharacterPalette;
+            assert!(
+                window.is_action_available(&action, cx),
+                "ShowCharacterPalette must be handled on TerminalView"
+            );
+            let bindings = window.bindings_for_action(&action);
+            assert!(
+                bindings.iter().any(|binding| binding.keystrokes().len() == 1
+                    && binding.keystrokes()[0].key() == "space"
+                    && binding.keystrokes()[0].modifiers().control
+                    && binding.keystrokes()[0].modifiers().platform),
+                "ctrl-cmd-space must be bound to ShowCharacterPalette in Terminal"
+            );
+        })
+        .unwrap();
     }
 }

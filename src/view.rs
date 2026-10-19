@@ -2376,6 +2376,9 @@ impl Render for TerminalView {
             .on_action(cx.listener(|this, _: &gpui_kit::component::input::SelectAll, _, cx| {
                 this.select_everything(cx);
             }))
+            .on_action(|_: &gpui_kit::component::input::ShowCharacterPalette, window, _| {
+                window.show_character_palette();
+            })
             .on_action(cx.listener(Self::clear))
             .on_action(cx.listener(Self::previous_prompt))
             .on_action(cx.listener(Self::next_prompt))
