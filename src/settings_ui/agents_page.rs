@@ -373,7 +373,7 @@ impl SettingsView {
             &stem,
             controls::RADIUS_CARD,
             move |this, event, _, cx| {
-                let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen, options.len()) else { return false };
+                let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen, options.len(), event.is_held) else { return false };
                 if let Some((_, thread)) = options.get(to).filter(|_| to != chosen) {
                     this.pick(Pick::AcpAgent(own.clone(), *thread), cx);
                 }
