@@ -23,6 +23,7 @@ mod keyboard;
 mod one_place;
 mod pages;
 mod plugins;
+mod welcome_settings;
 /// Where a control was drawn, in points: its left and top edge, and its width and height.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Spot {

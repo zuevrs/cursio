@@ -56,6 +56,8 @@ mod terminal_page;
 mod editor_row;
 pub(crate) mod login_item;
 mod keys;
+mod page_words;
+mod roots;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -2817,7 +2819,7 @@ impl SettingsView {
 
     fn add_root_named(&mut self, typed: String, window: &mut Window, cx: &mut Context<Self>) {
         let root = typed.trim().trim_end_matches('/').to_string();
-        let home = crate::procinfo::home();
+        let home = roots::home();
         let note = match projects::expand_root(&root, home.as_deref()) {
             _ if root == "~" => Some("That is the whole home folder: name a folder in it, like ~/code".to_string()),
             None => Some("Say it from the home folder (~/code) or from the root of the disk (/srv/git)".to_string()),
@@ -2846,7 +2848,7 @@ impl SettingsView {
     fn roots_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
-        let home = crate::procinfo::home();
+        let home = roots::home();
         let folders: Vec<Option<std::path::PathBuf>> =
             self.config.project_roots.iter().map(|root| projects::expand_root(root, home.as_deref())).collect();
         let rows: Vec<Div> = self
@@ -2906,7 +2908,7 @@ impl SettingsView {
             .map(|(ix, (shown, _))| {
                 let take = shown.clone();
                 named(
-                    widgets::chip(("root-suggest", ix), SharedString::from(shown), false, theme).on_click(cx.listener(
+                    roots::suggestion(("root-suggest", ix), SharedString::from(shown), theme).on_click(cx.listener(
                         move |this, _: &ClickEvent, window, cx| this.add_root_named(take.clone(), window, cx),
                     )),
                     move || format!("root-suggest-{ix}"),
@@ -3253,7 +3255,7 @@ impl SettingsView {
                 ),
                 self.row(
                     "Press Return after the words",
-                    "",
+                    page_words::SENDS_AT_ONCE,
                     "enter send submit",
                     voice_send,
                 ),
@@ -3555,7 +3557,7 @@ impl SettingsView {
                     }
                     entries.extend([
                         ("The key works as", String::new(), "hold toggle push to talk", None),
-                        ("Press Return after the words", String::new(), "enter send submit", None),
+                        ("Press Return after the words", page_words::SENDS_AT_ONCE.to_string(), "enter send submit", None),
                         (
                             "Recognize on this Mac",
                             "Your voice stays here if the language is installed".to_string(),
@@ -4139,9 +4141,10 @@ impl SettingsView {
                         .gap(px(controls::XS))
                         .track_focus(&group.tab_stop(true))
                         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.pages_key(event, window, cx)))
-                        .children(chips)
-                        .child(open_config),
-                );
+                        .children(chips),
+                )
+                // Under the pages and not among them: it opens a file, and in the row of the pages it was read as one more page.
+                .child(div().flex_none().flex().child(open_config));
         }
         // A page is a row of its own: the one that is open is lit as a row of a list is, the one that is pointed at a little less.
         // While a search runs each says how many of its settings were found, and a page with none is the faintest.
