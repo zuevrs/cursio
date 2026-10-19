@@ -1151,7 +1151,14 @@ pub fn stop_here(window: &Window) -> Option<String> {
 /// drawn only for a key and never for the pointer. `name` is what `stop_here` says of it.
 pub fn key_stop(element: Stateful<Div>, handle: &gpui_kit::FocusHandle, name: impl Into<SharedString>, theme: &Theme) -> Stateful<Div> {
     let theme = *theme;
-    element.track_focus(handle).tab_stop(true).key_context(stop_context(name)).focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+    element
+        .track_focus(handle)
+        .tab_stop(true)
+        .key_context(stop_context(name))
+        .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+        // A press of the pointer does not move the keyboard: the field keeps it, as it does for a button of the library (GPUI would
+        // otherwise focus an element that tracks a handle when it is pressed, and what is typed next would go nowhere).
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
 #[cfg(test)]
