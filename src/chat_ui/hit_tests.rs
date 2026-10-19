@@ -20,6 +20,8 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-note-*", "a line of the window's own words: text to read"),
     ("chat-ended-line", "the line that says the session ended: text to read"),
     ("msg-time-*", "the time of a message, as words"),
+    ("history-rail-dash-*", "a mark of 12 x 3 inside the strip's frame (history-rail, 28 wide): the frame takes the press and goes to the nearest of them"),
+    ("history-rail-active", "the dash that is read, the same box as one of the marks above"),
 ];
 
 /// A press and a let-go at a point of the window.

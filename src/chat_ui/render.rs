@@ -375,6 +375,7 @@ impl Render for ChatView {
         let finding = self.find_bar(cx);
         let todos = self.todos_drawer(cx);
         let sticky = self.sticky_card(cx);
+        let history_rail = history_rail::draw(self, has_todos, cx);
         let selection = self.selection_menu(window, cx);
         // What asks the user something is one card over the field, and nothing else stacks there while it is open: not the pills of the
         // changes, the hand-off, the goal, the agents that run, nor the plan (what waits in the queue stays, it is the user's own).
@@ -658,6 +659,7 @@ impl Render for ChatView {
                                     .child(rest::card_mark(&marks, &view))
                                     .child(rows)
                                     .child(cursor::end_of_list(&self.spans, &view))
+                                    .child(history_rail)
                                     // The message that is being answered sticks to the top, with the drawer of to-dos docked under it. What
                                     // they stand on is the pane's own ground from the top of the list to their foot, with the eight points of
                                     // air over them and the four between them in it: the list scrolls under all of that, and a half line of

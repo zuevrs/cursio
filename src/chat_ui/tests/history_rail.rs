@@ -152,14 +152,25 @@ fn a_thread_with_no_messages_has_nobody_at_any_message() {
 }
 
 #[test]
-fn a_thread_fits_on_one_screen_when_it_is_at_its_end_with_all_its_rows_inside_the_list() {
+fn a_thread_fits_on_one_screen_when_its_first_row_and_its_last_are_both_inside_the_list() {
     let inside = vec![(0, 16.0, 80.0), (1, 80.0, 150.0), (2, 150.0, 190.0)];
-    assert!(fits_on_screen(false, 0, &inside, 0.0));
-    assert!(!fits_on_screen(true, 0, &inside, 0.0), "the list has been scrolled up: there is more than is in view");
-    assert!(!fits_on_screen(false, 8, &inside, 0.0), "the earlier items were left out: the Thread is longer than what is drawn");
-    assert!(!fits_on_screen(false, 0, &[], 0.0), "nothing drawn yet says nothing");
+    assert!(fits_on_screen(0, Some(0), &inside, 0.0, Some(0.0)));
+    assert!(!fits_on_screen(0, Some(0), &inside, 0.0, Some(30.0)), "the last row ends under the bottom of the list: there is more than is in view");
+    assert!(!fits_on_screen(0, Some(0), &inside, 0.0, None), "the last row was not drawn: it is further away than the rows that are drawn reach");
+    assert!(!fits_on_screen(8, Some(0), &inside, 0.0, Some(0.0)), "the earlier items were left out: the Thread is longer than what is drawn");
+    assert!(!fits_on_screen(0, Some(0), &[], 0.0, Some(0.0)), "nothing drawn yet says nothing");
     let cut = vec![(0, -40.0, 30.0), (1, 30.0, 150.0)];
-    assert!(!fits_on_screen(false, 0, &cut, 0.0), "a row that begins above the list is a Thread that is longer than the list");
+    assert!(!fits_on_screen(0, Some(0), &cut, 0.0, Some(0.0)), "a row that begins above the list is a Thread that is longer than the list");
+}
+
+#[test]
+fn a_first_row_that_begins_under_the_top_of_the_list_is_no_sign_that_the_thread_fits_when_rows_before_it_exist() {
+    // The list draws the rows in sight and no others: at the end of a long Thread the first row drawn is the message of the last turn, and
+    // it begins a little under the top because the row before it ends above the top. That is not the first row of the Thread.
+    let tail = vec![(30, 44.0, 103.0), (31, 103.0, 300.0), (35, 585.0, 593.0)];
+    assert!(!fits_on_screen(0, Some(0), &tail, 34.0, Some(0.0)));
+    assert!(fits_on_screen(0, Some(30), &tail, 34.0, Some(0.0)), "the same rows are a whole Thread when they are all there is");
+    assert!(!fits_on_screen(0, None, &tail, 34.0, Some(0.0)), "a Thread with no row at all has nothing to fit");
 }
 
 // ---- when it hides ---------------------------------------------------------------------------------------------------------------
@@ -252,4 +263,40 @@ fn a_row_of_a_very_long_answer_reads_only_as_far_as_it_needs() {
     let words = answer_words(&long);
     assert!(words.chars().count() <= 160 && words.starts_with("A first line."), "{words}");
     assert!(began.elapsed() < std::time::Duration::from_millis(50), "a row of 140 KB took {:?}: the whole text was read", began.elapsed());
+}
+
+// ---- the strip's geometry --------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_press_on_the_frame_is_nearest_to_the_dash_whose_cell_it_is_in_and_never_off_the_ends() {
+    // The first dash's cell begins under the room above it (6 points) and each cell is 11 high.
+    assert_eq!(nearest(0.0, 5), 0, "above the first dash is the first");
+    assert_eq!(nearest(6.0 + 10.9, 5), 0);
+    assert_eq!(nearest(6.0 + 11.0, 5), 1, "the next cell begins 11 points on");
+    assert_eq!(nearest(6.0 + 11.0 * 3.0 + 5.5, 5), 3);
+    assert_eq!(nearest(1000.0, 5), 4, "under the last is the last");
+    assert_eq!(nearest(-8.0, 5), 0);
+    assert_eq!(nearest(30.0, 0), 0, "no dash at all is not an index out of range");
+}
+
+#[test]
+fn the_frame_is_as_high_as_its_dashes_and_the_room_over_the_first_and_under_the_last() {
+    assert_eq!(frame_height(12), 12.0 * 11.0 + 12.0);
+    assert_eq!(frame_height(3), 45.0);
+}
+
+#[test]
+fn a_low_room_holds_fewer_dashes_but_never_fewer_than_three_or_more_than_twenty() {
+    assert_eq!(fit_most(900.0), 20);
+    assert_eq!(fit_most(284.0), 20, "twenty dashes and the air above and under them");
+    assert_eq!(fit_most(200.0), 14);
+    assert_eq!(fit_most(60.0), 3, "a room that is hardly there still gets the least that the strip is drawn with");
+    assert_eq!(fit_most(0.0), 3);
+}
+
+#[test]
+fn a_dash_is_lighter_for_the_message_that_is_read_and_all_of_them_are_while_the_pointer_is_in_the_column() {
+    let (rest, read, pointed, pointed_read) = (level(false, false), level(false, true), level(true, false), level(true, true));
+    assert!(rest < pointed && pointed < read && read < pointed_read, "{rest} {pointed} {read} {pointed_read}");
+    assert!(rest < 0.2, "at rest the strip is out of the way");
 }
