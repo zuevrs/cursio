@@ -958,6 +958,7 @@ impl Workspace {
 
     /// The same cards as dense rows under the same headings: the tile, the title, how it stands, and where the buttons come when
     /// the pointer is on the row.
+    #[allow(clippy::too_many_arguments)]
     fn render_list(
         &self,
         viewport: (f32, f32),

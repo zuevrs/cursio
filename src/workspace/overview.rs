@@ -102,6 +102,12 @@ pub(super) fn overview_left(palette_open: bool, front_is_active: bool, focused: 
     palette_open || !front_is_active || !(focused || form_open)
 }
 
+/// Whether the half-second overview timer asks for a new frame: only the miniature grid draws live screens, and only
+/// when at least one visible tab's pane has changed since the last grid frame.
+pub(super) fn overview_ticks(mode: ViewMode, any_visible_changed: bool) -> bool {
+    mode == ViewMode::Grid && any_visible_changed
+}
+
 /// How many cards lie in a row of a panel `width` wide, and how wide each is: as many as fit at the least width, filling
 /// the room up to the most. A window narrower than a card gets one, as wide as the window.
 pub(super) fn columns_for(width: f32) -> (usize, f32) {
@@ -637,6 +643,8 @@ pub(super) struct Overview {
     painted: Rc<Cell<Duration>>,
     /// Makes the miniatures again every little while. It ends with the overview.
     _tick: Task<()>,
+    /// When the miniature grid was last drawn, so the half-second tick repaints only if a visible pane printed since then.
+    last_grid_frame: Cell<Instant>,
     /// When it was opened, and when it began to go (it stays, fading, for the moment that takes).
     opened: Instant,
     pub(super) closing: Option<Instant>,
@@ -732,11 +740,14 @@ impl Workspace {
             loop {
                 cx.background_executor().timer(REPAINT_EVERY).await;
                 let open = this.update(cx, |this, cx| {
-                    let open = this.overview.is_some();
-                    if open {
+                    let Some(overview) = this.overview.as_ref() else {
+                        return false;
+                    };
+                    let changed = overview.mode == ViewMode::Grid && this.grid_visible_changed(overview, cx);
+                    if overview_ticks(overview.mode, changed) {
                         cx.notify();
                     }
-                    open
+                    true
                 });
                 if !open.unwrap_or(false) {
                     break;
@@ -758,6 +769,7 @@ impl Workspace {
             built: Cell::new(Duration::ZERO),
             painted: Rc::default(),
             _tick: tick,
+            last_grid_frame: Cell::new(Instant::now()),
             opened: widgets::now(),
             closing: None,
             board: Default::default(),
@@ -765,6 +777,26 @@ impl Workspace {
             timeline: Default::default(),
         });
         cx.notify();
+    }
+
+    /// Whether any visible tab in the miniature grid has printed or changed its status since the last grid frame.
+    fn grid_visible_changed(&self, overview: &Overview, cx: &gpui_kit::App) -> bool {
+        let since = overview.last_grid_frame.get().elapsed();
+        let cols = overview.cols.max(1);
+        let card_h = overview.card_w * PICTURE_RATIO + TITLE_HEIGHT;
+        let row_h = card_h + CARD_GAP;
+        let count = self.tabs.len() + 1;
+        let rows = count.div_ceil(cols);
+        let top = -f32::from(overview.scroll.offset().y) - GRID_TOP;
+        let (first, last) = visible_rows(top, overview.room, row_h, rows);
+        (first * cols..(last * cols).min(self.tabs.len())).any(|ix| {
+            self.tabs[ix].root.leaves().into_iter().any(|id| {
+                self.panes.get(&id).is_some_and(|pane| {
+                    let terminal = pane.terminal.read(cx);
+                    terminal.silent_for() <= since || terminal.status_quiet() <= since
+                })
+            })
+        })
     }
 
     /// The overview is over: it goes in a moment, the veil and the cards fading, and at once where motion is not wanted.
@@ -1111,6 +1143,7 @@ impl Workspace {
         let agents = self.agents(cx);
         let (heads, body) = match mode {
             ViewMode::Grid => {
+                overview.last_grid_frame.set(Instant::now());
                 let mut drawn = 0;
                 let mut lines: Vec<gpui_kit::AnyElement> = Vec::new();
                 for row in first..last {
@@ -2333,3 +2366,8 @@ mod tests {
         assert_eq!(many.badge().as_deref(), Some("99+"));
     }
 }
+
+#[cfg(test)]
+#[path = "overview/perf_tests.rs"]
+mod perf_tests;
+

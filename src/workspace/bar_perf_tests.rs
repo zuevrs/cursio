@@ -56,8 +56,10 @@ mod window_tests {
             session.close();
             let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
             let scheme = crate::theme::schemes::default_for(Appearance::Dark);
-            let mut config = Config::default();
-            config.tabs = tabs_mode;
+            let config = Config {
+                tabs: tabs_mode,
+                ..Default::default()
+            };
             let mut ws = Workspace::new(scheme, config, session, State::default(), None, machines, window, cx);
             ws._scan = None;
             ws._quiet = None;
