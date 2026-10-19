@@ -73,6 +73,9 @@ impl Workspace {
 
     /// What a pane is called when it has a tab with a name: that name; else `instead`.
     fn name_of(&self, pane: PaneId, instead: &str) -> String {
+        if let Some(name) = self.own_name(pane) {
+            return name.to_string();
+        }
         let named = self.tabs.iter().find(|tab| tab.root.leaves().contains(&pane)).and_then(|tab| tabs::non_empty(tab.name.as_deref()));
         named.unwrap_or(instead).to_string()
     }

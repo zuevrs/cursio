@@ -325,6 +325,8 @@ struct Pane {
     /// What the pane keeps while it is switched between the conversation and the agent's own screen, until the other form has
     /// drawn: the name and tile its head and tab go on showing, and what the card over its body says (`switch_cover`).
     switching: Option<switch_cover::Switching>,
+    /// The name the pane was started with (`cursio agent start --name`): what it is called in a tab that other panes share (`Workspace::own_name`).
+    own_name: Option<String>,
 }
 
 impl Pane {

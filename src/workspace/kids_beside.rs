@@ -55,6 +55,15 @@ impl Workspace {
         Rect::new(left + INSET + beside_left, bar, (width - left - 2.0 * INSET - beside_left - beside_right).max(0.0), (height - bar - INSET).max(0.0))
     }
 
+    /// What a pane is called by the name it was started with (`cursio agent start --name`) when it stands in a tab that other panes share:
+    /// a pane that stands beside the pane that began it has no tab of its own to carry the name, and the name of the tab is its parent's.
+    /// A pane that is alone in its tab is called what its tab is called, which the person can change.
+    pub(super) fn own_name(&self, id: PaneId) -> Option<&str> {
+        let name = tabs::non_empty(self.panes.get(&id)?.own_name.as_deref())?;
+        let shared = self.tabs.iter().find(|tab| tab.root.contains(id)).is_some_and(|tab| tab.root.leaves().len() > 1);
+        shared.then_some(name)
+    }
+
     /// Where the pane that `info` tells of goes when a pane of this window began it and its tab has the room (see the top of this file):
     /// that tab, the pane to split and the way. None is a tab of its own: the pane has no parent here, or the parent is in no tab of this
     /// window, or the tab is full, or the window is too narrow.
@@ -483,6 +492,35 @@ mod window_tests {
             assert_eq!(row.programs, 2, "the Manager and the child beside it");
             assert!(crate::sidebar::is_stacked(row));
             assert!(row.started_by.is_none(), "a child beside its parent is not what the tab was begun by");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_pane_beside_its_parent_is_called_what_it_was_started_with_and_not_what_the_tab_of_its_parent_is(cx: &mut TestAppContext) {
+        let opened = open(cx, (1320.0, 836.0), &[&[8201]]);
+        cx.update_window(opened.1, |_, _, cx| opened.2.update(cx, |ws, _| ws.tabs[0].name = Some("lead".to_string()))).unwrap();
+        appears(cx, &opened, started_by(Some(8201), 8202));
+        read(cx, &opened, |ws, _, cx| {
+            assert_eq!(shape(&ws.tabs[0].root), "(8201 | 8202)");
+            assert_eq!(ws.pane_name(8201, cx), "lead", "the Manager is called what its tab is");
+            assert_eq!(ws.pane_name(8202, cx), "kid 8202", "the child is called what it was started with");
+            let places: Vec<_> = ws.agents(cx).into_iter().map(|agent| (agent.key.1, agent.place)).collect();
+            assert!(
+                places.contains(&(8201, Some("lead".to_string()))) && places.contains(&(8202, Some("kid 8202".to_string()))),
+                "the rows of the rail say it too: {places:?}"
+            );
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_pane_alone_in_its_tab_is_called_what_the_tab_is_called(cx: &mut TestAppContext) {
+        // The window is too narrow for two panes, so the child is a tab, and the person renames that tab afterwards.
+        let opened = open(cx, (640.0, 700.0), &[&[8211]]);
+        appears(cx, &opened, started_by(Some(8211), 8212));
+        cx.update_window(opened.1, |_, _, cx| opened.2.update(cx, |ws, _| ws.tabs[1].name = Some("renamed".to_string()))).unwrap();
+        read(cx, &opened, |ws, _, cx| {
+            assert_eq!(ws.tabs.len(), 2);
+            assert_eq!(ws.pane_name(8212, cx), "renamed");
         });
     }
 }
