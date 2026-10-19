@@ -1044,151 +1044,6 @@ impl Workspace {
     pub(super) fn bar_height(&self) -> f32 {
         bar::strip_bar_height(!self.vertical() && self.strip_expanded)
     }
-
-    /// Whether the Rex-style horizontal thumbnail gallery strip is currently expanded.
-    pub fn strip_expanded(&self) -> bool {
-        self.strip_expanded
-    }
-
-    /// Toggles the Rex-style horizontal thumbnail gallery strip and returns the new state. Nothing calls it since the eye button
-    /// went, and `render_bar` no longer draws the gallery: it stays with the gallery's code, for whoever brings that back.
-    #[allow(dead_code)]
-    pub fn toggle_strip_expanded(&mut self, cx: &mut Context<Self>) -> bool {
-        self.strip_expanded = !self.strip_expanded;
-        cx.notify();
-        self.strip_expanded
-    }
-
-    /// Computes live 16:10 thumbnail cards for the horizontal tab strip ONLY while `strip_expanded` is true.
-    /// When collapsed, returns an empty vector immediately so no thumbnail extraction runs. Not drawn: see `toggle_strip_expanded`.
-    #[allow(dead_code)]
-    pub(super) fn strip_thumbnail_cards(&self, cx: &gpui_kit::App) -> Vec<StripThumbCard> {
-        let expanded = self.strip_expanded();
-        if !expanded {
-            return Vec::new();
-        }
-        let agents = self.agents(cx);
-        build_strip_thumbnail_cards(expanded, self.tabs.len(), self.active, |ix| {
-            let tab = &self.tabs[ix];
-            let leaves = tab.root.leaves();
-            let arts = tab
-                .root
-                .layout_zoomed(
-                    Rect::new(0.0, 0.0, STRIP_PREVIEW_WIDTH, STRIP_PREVIEW_HEIGHT),
-                    1.0,
-                    tab.zoomed,
-                )
-                .panes
-                .into_iter()
-                .filter_map(|(id, rect)| {
-                    let pane = self.panes.get(&id)?;
-                    Some(overview::art_from_terminal(
-                        pane.terminal.read(cx),
-                        pane.shows_chat(),
-                        rect,
-                        self.theme,
-                    ))
-                })
-                .collect();
-            let look = self
-                .badges(&leaves, &agents)
-                .into_iter()
-                .map(|badge| badge.look)
-                .min_by_key(|look| look.urgency())
-                .unwrap_or(rail::Look::Idle);
-            let title = self.tab_label(ix, cx).0;
-            let branch = self
-                .tab_facts(ix, cx)
-                .branch
-                .map(|b| b.name)
-                .or_else(|| self.tab_project(tab).and_then(|p| p.branch.clone()));
-            (title, branch, look, arts)
-        })
-    }
-
-    /// Renders a single `168x96pt` live thumbnail card in the expanded horizontal gallery strip.
-    #[allow(dead_code)]
-    fn render_strip_thumb_card(&self, card: StripThumbCard, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let ix = card.index;
-        let active = card.active;
-        let dot_color = match card.look {
-            rail::Look::Waiting => theme.waiting,
-            rail::Look::Error => theme.danger,
-            rail::Look::Working => theme.working(),
-            rail::Look::Done => theme.done,
-            rail::Look::Idle => theme.text_faint,
-        };
-        let preview = div()
-            .w(px(STRIP_PREVIEW_WIDTH))
-            .h(px(STRIP_PREVIEW_HEIGHT))
-            .flex_none()
-            .rounded(px(6.0))
-            .overflow_hidden()
-            .child(overview::hover_thumbnail(card.arts, theme));
-        let footer = div()
-            .h(px(20.0))
-            .w_full()
-            .px(px(4.0))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(5.0))
-            .child(div().size(px(6.0)).flex_none().rounded_full().bg(dot_color))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(11.0))
-                    .font_weight(if active { gpui_kit::FontWeight::SEMIBOLD } else { gpui_kit::FontWeight::MEDIUM })
-                    .text_color(if active { theme.text } else { theme.text_dim })
-                    .child(SharedString::from(card.title)),
-            )
-            .when_some(card.branch, |row, branch| {
-                row.child(
-                    div()
-                        .max_w(px(64.0))
-                        .px(px(4.0))
-                        .h(px(15.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap(px(3.0))
-                        .rounded(px(crate::design::R_SMALL))
-                        .bg(theme.chip)
-                        .text_size(px(9.5))
-                        .text_color(theme.text_faint)
-                        .child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint))
-                        .child(div().truncate().child(SharedString::from(branch))),
-                )
-            });
-
-        probe::named(
-            div()
-                .id(("strip-thumb", ix))
-                .w(px(card.width))
-                .h(px(card.height))
-                .p(px(3.0))
-                .flex_none()
-                .flex()
-                .flex_col()
-                .justify_between()
-                .rounded(px(crate::design::R_CONTROL))
-                .border_1()
-                .border_color(if active { theme.accent } else { theme.card_border })
-                .bg(if active { controls::active_fill(&theme) } else { theme.card })
-                .cursor_pointer()
-                .hover(move |style| style.bg(controls::hover_fill(&theme)))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.select_tab_at(ix, window, cx);
-                }))
-                .child(preview)
-                .child(footer),
-            move || format!("strip-thumb-{}", ix + 1),
-        )
-        .into_any_element()
-    }
 }
 
 /// The picture of the Board button: columns of cards in a frame (the kit embeds only its default set, which has no kanban glyph, so
@@ -1224,15 +1079,14 @@ fn edge_fade(ground: Hsla, at_start: bool) -> gpui_kit::Div {
 /// Height of the expanded Rex-style horizontal thumbnail gallery strip (`116pt`).
 pub const STRIP_EXPANDED_HEIGHT: f32 = 116.0;
 /// Width of each live thumbnail card in the expanded horizontal strip (`168pt`).
+#[cfg(test)]
 pub const STRIP_THUMB_WIDTH: f32 = 168.0;
 /// Height of each live thumbnail card in the expanded horizontal strip (`96pt`).
+#[cfg(test)]
 pub const STRIP_THUMB_HEIGHT: f32 = 96.0;
-/// Width of the 16:10 miniature preview inside a `168x96pt` strip card.
-pub const STRIP_PREVIEW_WIDTH: f32 = 160.0;
-/// Height of the 16:10 miniature preview inside a `168x96pt` strip card (`160x66pt` fits above the 20pt label row).
-pub const STRIP_PREVIEW_HEIGHT: f32 = 66.0;
 
 /// Maximum number of live thumbnail cards computed in the expanded horizontal tab strip per frame.
+#[cfg(test)]
 pub const MAX_STRIP_THUMB_CARDS: usize = 16;
 
 /// Returns the height of the horizontal top bar (`44pt` when compact, `116pt` when expanded).
@@ -1242,6 +1096,7 @@ pub fn strip_bar_height(expanded: bool) -> f32 {
 
 /// Builds up to `MAX_STRIP_THUMB_CARDS` (`168x96pt`) live thumbnail cards around `active` for the horizontal tab strip
 /// ONLY while `expanded` is true. When `expanded` is false, `build_one` is never invoked (`AGENTS.md`: when closed, nothing runs).
+#[cfg(test)]
 pub(super) fn build_strip_thumbnail_cards<F>(
     expanded: bool,
     count: usize,
@@ -1276,6 +1131,7 @@ where
 }
 
 /// Descriptor for a single live thumbnail card in the expanded horizontal tab strip.
+#[cfg(test)]
 pub(super) struct StripThumbCard {
     pub index: usize,
     pub title: String,
@@ -1357,6 +1213,8 @@ mod tests {
         assert_eq!(expanded_cards.len(), 3);
         assert!(!expanded_cards[0].active);
         assert!(expanded_cards[1].active);
+        assert_eq!(expanded_cards[1].title, "tab-2");
+        assert!(expanded_cards[1].arts.is_empty());
         assert_eq!(expanded_cards[1].look, rail::Look::Working);
         assert_eq!(expanded_cards[1].branch.as_deref(), Some("par/r8b_rex_tabs_rail"));
         assert_eq!((expanded_cards[1].width, expanded_cards[1].height), (168.0, 96.0));

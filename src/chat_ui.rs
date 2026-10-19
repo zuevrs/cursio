@@ -992,7 +992,7 @@ std::thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(crate) fn with_test_chat_tools<R>(
     level: crate::config::ChatTools,
     plain: crate::config::ChatTools,

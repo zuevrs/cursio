@@ -1170,7 +1170,6 @@ impl Workspace {
             hud.procs.insert(
                 id,
                 CachedProcs {
-                    shell_pid,
                     at: now,
                     list: list.clone(),
                     sample,
@@ -1336,8 +1335,6 @@ struct CachedServices {
 }
 
 struct CachedProcs {
-    #[allow(dead_code)]
-    shell_pid: u32,
     at: Instant,
     list: Vec<crate::project::ProcStat>,
     /// What the list says of how heavy it is (`sample_of`).
@@ -1405,7 +1402,6 @@ pub(crate) fn set_pane_procs_for_test(id: PaneId, shell_pid: u32, procs: Vec<cra
         hud.procs.insert(
             id,
             CachedProcs {
-                shell_pid,
                 at,
                 list: procs,
                 sample,

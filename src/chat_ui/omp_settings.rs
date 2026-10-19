@@ -97,7 +97,7 @@ pub enum Request {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PicksUp {
     /// A thread that is running watches the file. No thread of this window is known to yet (see `sheet::picks_up`).
-    #[allow(dead_code)]
+    #[cfg(test)]
     Live,
     /// A thread that is running reads the file when it starts.
     Next,
@@ -498,6 +498,7 @@ pub fn foot(profile: Option<&Path>, home: Option<&Path>, machine: Option<&str>, 
         None => "~/.omp/agent".to_string(),
     };
     let when = match picks_up {
+        #[cfg(test)]
         PicksUp::Live => "at once",
         PicksUp::Next => "from the next thread",
     };

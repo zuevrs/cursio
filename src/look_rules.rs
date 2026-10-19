@@ -54,7 +54,7 @@ const ROW_ASKS: &[(&str, &str)] = &[
 
 /// A file of the program that is read: not this one, not the tests (`tests.rs`, `window_tests.rs`, `testkit/`, `words_test.rs`).
 fn counted(path: &str) -> bool {
-    !(path == "src/look_rules.rs" || path == "src/accent_rules.rs" || path.contains("test"))
+    !(path == "src/look_rules.rs" || path == "src/accent_rules.rs" || path == "src/dead_rules.rs" || path.contains("test"))
 }
 
 /// The part of a file that is the program: what is left when each item that begins with `#[cfg(test)]` at the left edge is taken out,

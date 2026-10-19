@@ -71,7 +71,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ("src/settings_ui/presets.rs", 2, "own-colour: the prompt and the accent bar in the picture of a preset"),
     ("src/tsp_view.rs", 1, "own-colour: a plugin that names the colour accent, info, link or primary gets the look's accent"),
     ("src/welcome_ui.rs", 1, "own-colour: a line in the picture of a look is drawn in that look's accent"),
-    ("src/workspace/bar.rs", 2, "transient: the edge of the tab a pane is carried over; owed: the edge of the active card (B6)"),
+    ("src/workspace/bar.rs", 1, "transient: the edge of the tab a pane is carried over"),
     (
         "src/workspace/browser_view.rs",
         8,
@@ -116,7 +116,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
 /// A file of the program that is read for its accent lines: not the theme (it says what the accent is), the gallery, the importer of
 /// other terminals' looks, nor anything that is a test (`tests.rs`, `window_tests.rs`, `testkit/`, `words_test.rs`).
 fn counted(path: &str) -> bool {
-    !(path == "src/theme.rs" || path.starts_with("src/theme/") || path == "src/design/gallery.rs" || path == "src/accent_rules.rs" || path.contains("test") || path.rsplit('/').next().is_some_and(|name| name.starts_with("import")) || path.starts_with("src/import/"))
+    !(path == "src/theme.rs" || path.starts_with("src/theme/") || path == "src/design/gallery.rs" || path == "src/accent_rules.rs" || path == "src/dead_rules.rs" || path.contains("test") || path.rsplit('/').next().is_some_and(|name| name.starts_with("import")) || path.starts_with("src/import/"))
 }
 
 /// The part of a file that is the program: everything before its `mod tests` (the module of unit tests that sits at the foot of most

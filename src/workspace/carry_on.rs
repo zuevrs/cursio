@@ -59,19 +59,6 @@ pub(crate) enum WhatToDo {
     },
 }
 
-impl WhatToDo {
-    /// The quiet selectable line to show in a plain shell when the agent is not started.
-    #[allow(dead_code)]
-    pub(crate) fn fallback_note(&self) -> Option<&str> {
-        match self {
-            WhatToDo::Screen { .. } | WhatToDo::Chat { .. } => None,
-            WhatToDo::GuessOnly { note, .. }
-            | WhatToDo::MissingCommand { note, .. }
-            | WhatToDo::MissingSession { note, .. } => Some(note),
-        }
-    }
-}
-
 /// Decides how to restore `saved` given predicates for whether an executable binary is installed and whether a `Product`'s
 /// session still exists.
 pub(crate) fn decide(

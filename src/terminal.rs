@@ -826,19 +826,12 @@ impl Terminal {
             .or(self.resumed_from.as_deref())
     }
 
-    /// The session that the agent in the pane reported through its hooks (`PaneStatus.session`).
-    #[allow(dead_code)]
-    pub fn agent_session(&self) -> Option<&str> {
-        self.agent_session.as_deref()
-    }
-
     /// The name that the agent in the pane reported through its hooks (`PaneStatus.agent`).
     pub fn agent_name(&self) -> Option<&str> {
         self.agent_name.as_deref()
     }
 
     /// The session that the pane was started to go back to (`--resume`).
-    #[allow(dead_code)]
     pub fn resumed_from(&self) -> Option<&str> {
         self.resumed_from.as_deref()
     }
@@ -849,7 +842,7 @@ impl Terminal {
     }
 
     /// Whether the pane's launch is held back waiting for its stagger slot (`workspace/carry_on`).
-    #[allow(dead_code)]
+    #[cfg(all(test, feature = "offscreen"))]
     pub fn is_held_for_stagger(&self) -> bool {
         self.hold_launch
     }
@@ -894,12 +887,6 @@ impl Terminal {
     /// session is gone, the shell shows a quiet selectable line explaining why.
     pub fn set_carry_on_pending(&mut self, agent_label: String, session: String) {
         self.carry_on_pending = Some((agent_label, session));
-    }
-
-    /// Takes any pending carry-on record `(agent_label, session)` when a chat or screen resume fails.
-    #[allow(dead_code)]
-    pub fn take_carry_on_pending(&mut self) -> Option<(String, String)> {
-        self.carry_on_pending.take()
     }
 
     /// Feeds one quiet selectable line into the terminal screen and keeps it across initial scrollback replay.

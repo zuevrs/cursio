@@ -332,7 +332,7 @@ pub fn advance_clock(delta: Duration) -> u64 {
 }
 
 /// The current virtual motion clock in milliseconds since the run began.
-#[allow(dead_code)]
+#[cfg(any(feature = "offscreen", test))]
 pub fn clock_ms() -> u64 {
     VIRTUAL_NS.load(Ordering::Relaxed) / 1_000_000
 }
@@ -387,7 +387,7 @@ pub const FADE: Duration = Motion::FAST;
 pub const ARRIVAL: Duration = crate::design::motion::NORMAL;
 
 /// How long a row that has begun to ask for the user stays lit while it fades: twice `Motion::SLOW`.
-#[allow(dead_code)]
+#[cfg(test)]
 pub const LIGHT: Duration = Duration::from_millis(600);
 
 /// An element that steps from `0.0` to `1.0` over `time` without putting its own id on GPUI's element stack, so that
@@ -517,7 +517,7 @@ pub fn eased<E: IntoElement + 'static>(
 /// A wash of `fill` over a row that fades away in `LIGHT`: what lights a row once, as its agent begins to ask for the user.
 /// `since` is how long ago it began; a row that began longer ago than the wash lasts, and a run where motion is not wanted
 /// (`on` is false), get nothing, so that the row is the plain one.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn lit(on: bool, since: Option<Duration>, fill: Hsla, radius: f32, id: impl Into<ElementId>) -> Option<AnyElement> {
     if !on || since.is_none_or(|since| since >= LIGHT) {
         return None;
@@ -1269,7 +1269,6 @@ pub const SHIMMER_SPREAD: f32 = 0.4;
 /// Where the shimmer band is along its sweep (`0.0..=1.0`) at `elapsed` into a repeating `Dur::SHIMMER` (1000 ms) cycle:
 /// a linear sweep over the first 0.9 of the period (900 ms), followed by a 0.1 rest (100 ms) at `1.0`.
 /// (`ShimmerText` in `gpui-component` runs a continuous linear sweep without a rest hook, leaving the 0.1 rest out.)
-#[allow(dead_code)]
 pub fn shimmer_phase(elapsed: Duration) -> f32 {
     let period_ns = Dur::SHIMMER.as_nanos();
     if period_ns == 0 {
@@ -1673,21 +1672,21 @@ impl Motion {
 
     /// `FAST` where motion is wanted, and nothing where it is not. The chrome's own animations ask through `eased`, `arrive` and
     /// `lit`; this is for the next one that is written by hand.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn fast() -> Option<Duration> {
         moves().then_some(Self::FAST)
     }
 
     /// `BASE` where motion is wanted, and nothing where it is not. The chrome's own animations ask through `eased`, `arrive` and
     /// `lit`; this is for the next one that is written by hand.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn base() -> Option<Duration> {
         moves().then_some(Self::BASE)
     }
 
     /// `SLOW` where motion is wanted, and nothing where it is not. The chrome's own animations ask through `eased`, `arrive` and
     /// `lit`; this is for the next one that is written by hand.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn slow() -> Option<Duration> {
         moves().then_some(Self::SLOW)
     }
@@ -1715,15 +1714,13 @@ impl Motion {
     }
 }
 
-#[allow(unused_imports)]
-pub use crate::design::motion::{Curve, Move, Tempo};
+pub use crate::design::motion::{Curve, Tempo};
 
 /// Cursor's durations, number for number (`motion.durationMs` of its tokens), so that a move of the chat is named "150 ms outStrong" and
 /// has no number of its own. `Motion` above is the chrome's older three, and stays for the rest of the window.
 pub struct Dur;
 
 // The table is Cursor's whole, whether or not each of its entries is the time of a move yet.
-#[allow(dead_code)]
 impl Dur {
     pub const AT_ONCE: Duration = crate::design::motion::AT_ONCE;
     /// What answers at once.
@@ -1737,18 +1734,16 @@ impl Dur {
     /// The longest of a move that is followed by the eye: a line that rolls to the next.
     pub const SLOWER: Duration = crate::design::motion::SLOWER;
     /// The to-do drawer, which is the one surface of the table that has a time that is not a token: 250 ms.
+    #[cfg(test)]
     pub const DRAWER: Duration = crate::design::motion::DRAWER;
     /// One sweep of the shimmer of a word that says that something is at work (`shimmerCycle`).
     pub const SHIMMER: Duration = crate::design::motion::SHIMMER.time;
-    /// The highlight half-width of the shimmer (`0.4` gives a full band of `0.8` of the label).
-    pub const SHIMMER_SPREAD: f32 = SHIMMER_SPREAD;
     /// The least time that a status of a rolling line stays before the line rolls to the next (`textRollHoldMin`).
     pub const HOLD: Duration = crate::design::motion::HOLD;
     /// How long a button says that it did what it was pressed for (`Copied`) before it is the button again. A dwell, not a move.
     pub const CONFIRM: Duration = crate::design::motion::CONFIRM;
     pub const FOLD_HOLD: Duration = crate::design::motion::FOLD_HOLD;
     pub const DOT_STEP: Duration = crate::design::motion::DOT_STEP;
-    pub const TIP_DELAY: Duration = crate::design::motion::TIP_DELAY;
 }
 
 /// `n` milliseconds, for a test that sets the time of what it tests: the files of the chat write no number of milliseconds of their own.
