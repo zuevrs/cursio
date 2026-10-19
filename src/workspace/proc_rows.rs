@@ -10,6 +10,14 @@
 
 use crate::project::ProcStat;
 use crate::vendors::{self, VendorId};
+use std::time::{Duration, Instant};
+
+/// How long a program that ended by itself stays in the list, saying Done.
+pub(super) const DONE_FOR: Duration = Duration::from_secs(6);
+/// How long a program is given to go after it was told to stop. After it, its row says that it did not stop and offers Force quit.
+pub(super) const STOP_WAIT: Duration = Duration::from_secs(3);
+/// How many programs that ended are kept in the list at most.
+const DONE_MOST: usize = 4;
 
 /// What kind of thing a row is: an agent, which has its own mark and is asked before it is stopped, or a program of the person's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +34,18 @@ pub(super) enum RowState {
     Done,
     Stopping,
     DidNotStop,
+}
+
+impl RowState {
+    /// What a row says of how it stands, where it has nothing to press: the same words in the card of the pane and in the card of its tab.
+    pub(super) fn words(self) -> &'static str {
+        match self {
+            RowState::Running => "Running",
+            RowState::Done => "Done",
+            RowState::Stopping => "Stopping",
+            RowState::DidNotStop => "Did not stop",
+        }
+    }
 }
 
 /// One program of a pane, as a row.
@@ -190,4 +210,78 @@ pub(super) fn rows_of(procs: &[ProcStat], pane: &PaneFacts) -> Vec<ProcRow> {
     // The agents first; each kind in the order the sample had them (`rows` is in that order).
     rows.sort_by_key(|row| !row.is_agent());
     rows
+}
+
+/// What the window remembers of the rows of one pane between one look and the next, which is what turns a list of what runs into what a
+/// person sees happen: a program that ended by itself says Done for `DONE_FOR`, one that was told to stop says Stopping until it is gone
+/// (and then is not there, as it was asked), and says that it did not stop when it is still there `STOP_WAIT` after.
+#[derive(Debug, Default)]
+pub(super) struct Roster {
+    /// The rows of the last look, as the sample had them.
+    last: Vec<ProcRow>,
+    /// Programs that ended by themselves, and when the window saw that they had.
+    done: Vec<(ProcRow, Instant)>,
+    /// Programs that were told to stop, and when.
+    told: Vec<(u32, Instant)>,
+    /// The window was asked to draw again at this time, for a row that is to go.
+    woken: Option<Instant>,
+}
+
+impl Roster {
+    /// The program with this pid was told to stop (again, when it is Force quit: the wait begins anew).
+    pub(super) fn told_to_stop(&mut self, pid: u32, now: Instant) {
+        self.told.retain(|(told, _)| *told != pid);
+        self.told.push((pid, now));
+    }
+
+    /// Everything that the row of the program with this pid stood for at the last look.
+    pub(super) fn members_of(&self, pid: u32) -> Option<Vec<u32>> {
+        self.last.iter().find(|row| row.pid == pid).map(|row| row.members.clone())
+    }
+
+    /// When the program was told to stop, if it was and is still there.
+    pub(super) fn told_at(&self, pid: u32) -> Option<Instant> {
+        self.told.iter().find(|(told, _)| *told == pid).map(|(_, at)| *at)
+    }
+
+    /// The rows as a person sees them now, from the rows that the sample has (`rows_of`: all Running): what is in the sample first, in its
+    /// order, each in the state its pid has been put in, and after them the programs that ended by themselves a moment ago, saying Done.
+    pub(super) fn settle(&mut self, rows: Vec<ProcRow>, now: Instant) -> Vec<ProcRow> {
+        let there = |pid: u32, rows: &[ProcRow]| rows.iter().any(|row| row.pid == pid);
+        for gone in self.last.iter().filter(|old| !there(old.pid, &rows)) {
+            // A program that was told to stop is gone as it was asked: nothing is said of it. Any other ended by itself.
+            if self.told.iter().all(|(told, _)| *told != gone.pid) {
+                self.done.retain(|(row, _)| row.pid != gone.pid);
+                self.done.push((ProcRow { state: RowState::Done, ..gone.clone() }, now));
+            }
+        }
+        self.told.retain(|(pid, _)| there(*pid, &rows));
+        self.done.retain(|(row, at)| now.saturating_duration_since(*at) < DONE_FOR && !there(row.pid, &rows));
+        if self.done.len() > DONE_MOST {
+            self.done.drain(..self.done.len() - DONE_MOST);
+        }
+        self.last = rows.clone();
+        let mut shown: Vec<ProcRow> = rows
+            .into_iter()
+            .map(|row| match self.told_at(row.pid) {
+                Some(at) if now.saturating_duration_since(at) >= STOP_WAIT => ProcRow { state: RowState::DidNotStop, ..row },
+                Some(_) => ProcRow { state: RowState::Stopping, ..row },
+                None => row,
+            })
+            .collect();
+        shown.extend(self.done.iter().map(|(row, _)| row.clone()));
+        shown
+    }
+
+    /// How long until the last look is out of date for what a person sees (a Done row that is to go), and the window is to draw again;
+    /// none when nothing is about to change or it was asked for already.
+    pub(super) fn wake_in(&mut self, now: Instant) -> Option<Duration> {
+        if self.woken.is_some_and(|at| at > now) {
+            return None;
+        }
+        let soonest = self.done.iter().map(|(_, at)| (*at + DONE_FOR).saturating_duration_since(now)).min()?;
+        let after = soonest + Duration::from_millis(50);
+        self.woken = Some(now + after);
+        Some(after)
+    }
 }

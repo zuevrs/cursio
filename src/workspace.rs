@@ -54,8 +54,11 @@ mod pill;
 mod notice;
 mod tab_drop;
 mod proc_rows;
+mod proc_card;
 #[cfg(test)]
 mod proc_rows_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod proc_card_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod door_tests;
 #[cfg(all(test, feature = "offscreen"))]
