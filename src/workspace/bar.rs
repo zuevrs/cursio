@@ -602,7 +602,23 @@ impl Workspace {
             // The machines, only when there is more than one to tell apart.
             .when(draw_strip, |this| {
                 this.children(host)
-                    .children(has_pins.then(|| div().flex_none().flex().items_center().gap(px(tabs::GAP)).children(pinned_row)))
+                    .children(has_pins.then(|| {
+                        div()
+                            .id("tab-pins")
+                            .flex_none()
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(tabs::GAP))
+                            .rounded(px(design::R_SMALL))
+                            .hover(|style| style)
+                            .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                            .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
+                                cx.stop_propagation();
+                                this.drop_paths_on_strip(dropped.paths(), window, cx);
+                            }))
+                            .children(pinned_row)
+                    }))
                     // The strip, over the whole height of the bar so that what a raised tab casts is not cut, with a fade at each end that
                     // has more beyond it.
                     .child(
@@ -612,7 +628,7 @@ impl Workspace {
                             .min_w_0()
                             .flex()
                             .when(no_room, |this| this.invisible())
-                            .child(
+                            .child(probe::named(
                                 div()
                                     .id("tab-strip")
                                     .h_full()
@@ -620,10 +636,18 @@ impl Workspace {
                                     .flex()
                                     .items_center()
                                     .gap(px(tabs::GAP))
+                                    .rounded(px(design::R_SMALL))
                                     .overflow_x_scroll()
                                     .track_scroll(&self.tab_scroll)
+                                    .hover(|style| style)
+                                    .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                                    .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
+                                        cx.stop_propagation();
+                                        this.drop_paths_on_strip(dropped.paths(), window, cx);
+                                    }))
                                     .children(strip_row),
-                            )
+                                || "tab-strip".to_string(),
+                            ))
                             .when(more_before, |this| this.child(edge_fade(ground, true)))
                             .when(more_after, |this| this.child(edge_fade(ground, false))),
                     )
@@ -670,6 +694,12 @@ impl Workspace {
                         .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
                         .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
                             this.break_pane_out(carried.id, window, cx);
+                        }))
+                        // Folders carried from Finder open a tab for each.
+                        .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                        .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
+                            cx.stop_propagation();
+                            this.drop_paths_on_strip(dropped.paths(), window, cx);
                         })),
                     || "new-tab".to_string(),
                 ))
@@ -686,6 +716,12 @@ impl Workspace {
                             .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
                             .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
                                 this.break_pane_out(carried.id, window, cx);
+                            }))
+                            // Folders carried from Finder to the free space of the strip open a tab for each.
+                            .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                            .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
+                                cx.stop_propagation();
+                                this.drop_paths_on_strip(dropped.paths(), window, cx);
                             }))
                             // Takes no room: it is how wide the free space is.
                             .child(

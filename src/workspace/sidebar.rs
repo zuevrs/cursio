@@ -1337,23 +1337,38 @@ impl Workspace {
                 .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
                 .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
                     this.break_pane_out(carried.id, window, cx);
+                }))
+                // Folders carried from Finder open a tab for each.
+                .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
+                    cx.stop_propagation();
+                    this.drop_paths_on_strip(dropped.paths(), window, cx);
                 })),
             || "new-tab".to_string(),
         ));
         let section = shown.then(|| self.side_sessions(width, BAR_HEIGHT + tabs_height, section_height, window, cx));
         let divider = (shown && !folded).then(|| self.side_split(width, BAR_HEIGHT + tabs_height, cx));
-        let scrolling = div()
-            .id("side-list")
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .overflow_y_scroll()
-            .track_scroll(&self.sidebar.scroll)
-            .pb(px(LIST_END))
-            // Alone it has all that the first row and the foot leave; over the section, the height it was given.
-            .when(!shown, |this| this.flex_1())
-            .when(shown, |this| this.flex_none().h(px(tabs_height)))
-            .children(list);
+        let scrolling = probe::named(
+            div()
+                .id("side-list")
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .overflow_y_scroll()
+                .track_scroll(&self.sidebar.scroll)
+                .pb(px(LIST_END))
+                .hover(|style| style)
+                .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
+                .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
+                    cx.stop_propagation();
+                    this.drop_paths_on_strip(dropped.paths(), window, cx);
+                }))
+                // Alone it has all that the first row and the foot leave; over the section, the height it was given.
+                .when(!shown, |this| this.flex_1())
+                .when(shown, |this| this.flex_none().h(px(tabs_height)))
+                .children(list),
+            || "side-list".to_string(),
+        );
         let edge_group = SharedString::from("side-edge");
         let edge = probe::named(
             div()
