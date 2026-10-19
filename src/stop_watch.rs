@@ -86,6 +86,7 @@ impl StopWatch {
     }
 
     /// The earliest instant at which the server's shared timer should call `quiet` for this watch.
+    #[cfg(test)]
     pub fn next_wake(&self) -> Option<Instant> {
         let armed = self.armed.as_ref()?;
         Some(match armed.trailing {
@@ -322,6 +323,18 @@ mod tests {
         assert!(s.looks <= 10, "expected at most 10 looks during 1 s flood, got {}", s.looks);
         assert_eq!(s.tick(1000), Look::Now);
         assert_eq!(s.looks, 11);
+
+        // Also verify 400 chunks over 4 s (one every 10 ms): at most 40 looks during the 4 s window.
+        let mut s4 = Sim::new(AgentState::Working, "");
+        s4.press_key(0);
+        for i in 0..400u64 {
+            let t = s4.start + Duration::from_millis(i * 10);
+            let look = s4.watch.heard(t);
+            if look == Look::Now {
+                s4.looks += 1;
+            }
+        }
+        assert_eq!(s4.looks, 40, "400 chunks at 10 ms intervals across 4 s make 40 looks");
     }
 
     #[test]
