@@ -564,6 +564,11 @@ impl Workspace {
                 terminal.stop(cx);
                 terminal.acknowledge(cx);
             });
+        } else if terminal.read(cx).chat().is_some() {
+            let input = crate::chat::Input::Cancel;
+            #[cfg(all(test, feature = "offscreen"))]
+            INTERRUPTED_BYTES.with(|cell| cell.borrow_mut().push((id, crate::chat::input_command(&input).into_bytes())));
+            terminal.read(cx).send_chat(&input);
         } else {
             self.press_in(id, vec![Press::Escape], cx);
         }
@@ -582,6 +587,8 @@ impl Workspace {
         entity.update(cx, |terminal, cx| {
             let application = terminal.mode().contains(alacritty_terminal::term::TermMode::APP_CURSOR);
             let bytes = first.bytes(application);
+            #[cfg(all(test, feature = "offscreen"))]
+            INTERRUPTED_BYTES.with(|cell| cell.borrow_mut().push((id, bytes.to_vec())));
             let is_tsp_cmd = bytes.starts_with(b"\x1b]7770;");
             terminal.input(bytes);
             if is_tsp_cmd {
@@ -735,4 +742,15 @@ fn menu_choice_of(menu: &crate::menu::Menu, text: &str) -> Option<usize> {
     }
     None
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    static INTERRUPTED_BYTES: std::cell::RefCell<Vec<(PaneId, Vec<u8>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn take_interrupted_bytes() -> Vec<(PaneId, Vec<u8>)> {
+    INTERRUPTED_BYTES.with(|cell| std::mem::take(&mut *cell.borrow_mut()))
+}
+
 
