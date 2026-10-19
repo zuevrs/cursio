@@ -239,6 +239,8 @@ pub struct Shown {
     pub looks: Looks,
     /// The files that are picked, to be sent together: they are tinted and have a tick where a file has its gap.
     pub chosen: Rc<HashSet<PathBuf>>,
+    /// Whether the tree itself has the keyboard, so that the selected row wears the focus ring.
+    pub focused: bool,
     /// A file was clicked.
     pub clicked: Clicked,
     /// The right button was pressed on a file or a folder.
@@ -287,7 +289,8 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown)
         .pl(px(indent))
         .pr(px(design::SM))
         .rounded(px(design::R_CONTROL))
-        .when(pressed && !picked, |line| line.bg(design::selected(&theme, Tone::Raised)));
+        .when(pressed && !picked, |line| line.bg(design::selected(&theme, Tone::Raised)))
+        .when(picked && shown.focused, |line| line.shadow(crate::controls::focus_ring(&theme)));
     // What stands where a row would be: it says so, and is not a thing to click.
     if !is_path(&id) {
         return line.child(
@@ -561,6 +564,7 @@ mod tests {
                 listed: false,
                 looks: Default::default(),
                 chosen: self.chosen.clone(),
+                focused: false,
                 clicked: Rc::new(move |path, click, _, _| clicks.borrow_mut().push((path.to_path_buf(), click))),
                 menu: Rc::new(|_, _, _, _, _| {}),
             };

@@ -1043,6 +1043,140 @@ impl Workspace {
             field.update(cx, |field, cx| field.clear(window, cx));
         }
     }
+
+    /// Opens the Files panel if it is shut and puts the keyboard on the tree's selected row (or the first row), or in the
+    /// search box when a file search is active.
+    pub fn focus_files_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.card_open(card::View::Files, window, cx);
+        self.follow_files(cx);
+        if !self.files_query(cx).is_empty() {
+            let field = self.files_search(window, cx);
+            let focus = field.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            cx.notify();
+            return;
+        }
+        if self.files.list_rows > 0 {
+            let list = self.files_list(cx);
+            let focus = self.card_stop_handle("files-tree", cx);
+            list.update(cx, |list, cx| {
+                if list.selected_index().is_none() {
+                    list.set_selected_index(Some(0), cx);
+                }
+            });
+            window.focus(&focus, cx);
+        } else {
+            let focus = self.card_stop_handle("files-search", cx);
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// Handles keyboard navigation inside the Files tree: Up/Down/Home/End/PageUp/PageDown walk the rows, Left/Right fold
+    /// and unfold a folder (or move to the parent folder), Enter and Space open the file or toggle the folder, and Esc
+    /// gives the keyboard back to the pane.
+    pub(super) fn files_tree_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.modifiers.platform || event.keystroke.modifiers.control || event.keystroke.modifiers.alt {
+            return;
+        }
+        let Some(list) = self.files.list.clone() else { return };
+        let len = self.files.list_rows;
+        if len == 0 {
+            if event.keystroke.key == "escape" {
+                self.focus_current(window, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }
+            return;
+        }
+        let current = list.read(cx).selected_index().unwrap_or(0).min(len - 1);
+        let key = event.keystroke.key.as_str();
+        if matches!(key, "up" | "down" | "home" | "end")
+            && let Some(next) = controls::walk(key, current, len, event.is_held)
+        {
+            list.update(cx, |list, cx| {
+                list.set_selected_index(Some(next), cx);
+                list.scroll_to_item(next, ScrollStrategy::Nearest);
+            });
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        match key {
+            "pageup" | "pagedown" => {
+                let step = 10usize;
+                let next = if key == "pagedown" {
+                    (current + step).min(len - 1)
+                } else {
+                    current.saturating_sub(step)
+                };
+                list.update(cx, |list, cx| {
+                    list.set_selected_index(Some(next), cx);
+                    list.scroll_to_item(next, ScrollStrategy::Nearest);
+                });
+            }
+            "enter" | "space" => {
+                let picked = list.read(cx).entry(current).and_then(|entry| {
+                    let id = entry.item().id.clone();
+                    files_list::is_path(&id).then(|| (PathBuf::from(id.as_ref()), entry.is_folder()))
+                });
+                if let Some((path, dir)) = picked {
+                    if !dir {
+                        self.file_anchored(&path);
+                    }
+                    self.file_clicked(&path, dir, window, cx);
+                }
+            }
+            "left" => {
+                let action = list.read(cx).entry(current).and_then(|entry| {
+                    let id = entry.item().id.clone();
+                    if !files_list::is_path(&id) {
+                        return None;
+                    }
+                    let path = PathBuf::from(id.as_ref());
+                    Some((path, entry.is_folder(), entry.is_expanded()))
+                });
+                if let Some((path, dir, expanded)) = action {
+                    if dir && expanded {
+                        self.file_clicked(&path, true, window, cx);
+                    } else if let Some(parent) = path.parent() {
+                        let parent_id = SharedString::from(parent.to_string_lossy().into_owned());
+                        list.update(cx, |list, cx| {
+                            if let Some(ix) = list.index_of(&parent_id) {
+                                list.set_selected_index(Some(ix), cx);
+                                list.scroll_to_item(ix, ScrollStrategy::Nearest);
+                            }
+                        });
+                    }
+                }
+            }
+            "right" => {
+                let action = list.read(cx).entry(current).and_then(|entry| {
+                    let id = entry.item().id.clone();
+                    if !files_list::is_path(&id) {
+                        return None;
+                    }
+                    Some((PathBuf::from(id.as_ref()), entry.is_folder(), entry.is_expanded()))
+                });
+                if let Some((path, dir, expanded)) = action {
+                    if dir && !expanded {
+                        self.file_clicked(&path, true, window, cx);
+                    } else if dir && expanded && current + 1 < len {
+                        list.update(cx, |list, cx| {
+                            list.set_selected_index(Some(current + 1), cx);
+                            list.scroll_to_item(current + 1, ScrollStrategy::Nearest);
+                        });
+                    }
+                }
+            }
+            "escape" => {
+                self.focus_current(window, cx);
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
 }
 
 #[cfg(test)]

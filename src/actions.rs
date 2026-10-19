@@ -82,6 +82,11 @@ actions!(
         HideOthers,
         ShowAll,
         OpenConfigFile,
+        // The three panels and the right-click menu of what has the keyboard.
+        FocusSessions,
+        FocusFiles,
+        FocusChanges,
+        ContextMenu,
     ]
 );
 

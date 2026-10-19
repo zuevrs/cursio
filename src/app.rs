@@ -392,6 +392,14 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-shift-o", OpenTabs, Some("Workspace")),
         KeyBinding::new("cmd-shift-s", OpenSessions, Some("Workspace")),
         KeyBinding::new("cmd-shift-a", AskAgent, Some("Workspace")),
+        // One key for each of the three panels (`⌥⌘` + first letter: S for Sessions, F for Files, C for Changes):
+        // if closed, opens the panel and puts the keyboard in it; if open, puts the keyboard in it. `⌘B` stays
+        // the toggle for the Files panel (`ToggleFiles`), and `⌥⌘S/F/C` are free in `Workspace`, `Terminal`, and `Input`.
+        KeyBinding::new("cmd-alt-s", FocusSessions, Some("Workspace")),
+        KeyBinding::new("cmd-alt-f", FocusFiles, Some("Workspace")),
+        KeyBinding::new("cmd-alt-c", FocusChanges, Some("Workspace")),
+        KeyBinding::new("shift-f10", ContextMenu, Some("Workspace")),
+        KeyBinding::new("menu", ContextMenu, Some("Workspace")),
     ];
     for number in 1..=9 {
         bindings.push(KeyBinding::new(
@@ -410,6 +418,7 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
         "cmd-shift-l", "cmd-,", "tab", "shift-tab", "cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5",
         "cmd-6", "cmd-7", "cmd-8", "cmd-9", "cmd-f", "cmd-g", "cmd-shift-g", "cmd-b", "cmd-shift-b",
         "cmd-shift-a", "cmd-shift-\\", "cmd-shift-t", "cmd-alt-p", "cmd-shift-enter",
+        "cmd-alt-s", "cmd-alt-f", "cmd-alt-c", "shift-f10", "menu",
     ] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Palette")));
     }

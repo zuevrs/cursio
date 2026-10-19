@@ -182,7 +182,7 @@ pub(super) struct Card {
     /// The limits of the agents are being read (see `limits`).
     limiting: Option<Task<()>>,
     /// The list of the changes is folded to its header line (the button there, "Collapse all").
-    changes_folded: bool,
+    pub(super) changes_folded: bool,
     /// Which scope of changes is listed in the Changes panel (`Uncommitted`, `Branch vs Base`, `Staged Only`).
     pub(super) changes_scope: ReviewScope,
     /// What the Changes view keeps beyond what git says: the commit box, what is asked a second time, the pull request.
@@ -216,6 +216,12 @@ pub(super) struct Card {
     sessions_at_end: std::cell::Cell<bool>,
     /// The height of `#card-sessions-list` on the previous frame of `card_sessions`.
     sessions_list_h: std::cell::Cell<f32>,
+    /// The row that has the keyboard in the Sessions panel (running rows first, then earlier rows).
+    pub(super) session_pick: usize,
+    /// The row that has the keyboard in the Changes panel (in visual order across groups).
+    pub(super) change_pick: usize,
+    /// Reusable `FocusHandle`s for controls and lists in the side panels, keyed by stop name.
+    pub(super) stops: std::cell::RefCell<HashMap<String, FocusHandle>>,
 }
 
 /// Which scope of changes the Changes panel displays.
@@ -2042,10 +2048,19 @@ impl Workspace {
         let cur_y = f32::from(scroll.offset().y);
         self.files.card.sessions_at_end.set(max_y <= 1.0 || -cur_y >= max_y - 2.0);
 
+        let list_focus = self.card_stop_handle("sessions-list", cx);
+        let list_focused = list_focus.is_focused(window);
         // What is at work in the project: the panes that an agent began stand under it, and are left out while they are folded.
         let running = if in_sidebar { Vec::new() } else { self.running_lines(&root, cx) };
+        let running_len = running.len();
         let mut list = div()
             .id("card-sessions-list")
+            .key_context(controls::stop_context("sessions-list"))
+            .track_focus(&list_focus)
+            .tab_stop(true)
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                this.sessions_list_key(in_sidebar, event, window, cx);
+            }))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -2060,7 +2075,8 @@ impl Workspace {
         if !running.is_empty() {
             list = list.child(heading_live("Running", true, theme));
             for (ix, line) in running.iter().enumerate() {
-                list = list.child(self.running_row(ix, line, cx));
+                let row_focused = list_focused && self.files.card.session_pick == ix;
+                list = list.child(self.running_row(ix, line, row_focused, cx));
                 // A manager has what its panes did under its row, before the panes themselves.
                 list = list.children(self.feed_section(ix, line, cx));
             }
@@ -2072,7 +2088,7 @@ impl Workspace {
             let machine = self.machine.clone().unwrap_or_default();
             list = list.child(computer_gone(&machine, "sessions", "sessions-open-computers", theme, cx));
         } else {
-            (list, items) = self.earlier_section(list, &root, rect, window, cx);
+            (list, items) = self.earlier_section(list, &root, rect, running_len, list_focused, window, cx);
         }
         // The way to a new session is the plus in the head of the panel (`render_sessions`): the list has nothing under it.
         let head = self.sessions_head(&items, in_sidebar, window, cx);
@@ -2344,7 +2360,7 @@ impl Workspace {
     /// An agent at work in this project: its tile (ringed while it works or waits), what it is doing in one line, and, at the end,
     /// the state and how long it has been in it. A click goes to its pane. While the row is pointed at, the slot of the state is
     /// the pencil that names its tab. A row of a family (`family_rows`) says more under its name, and has its menu.
-    fn running_row(&self, ix: usize, line: &family_rows::Line, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn running_row(&self, ix: usize, line: &family_rows::Line, row_focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let agent = &line.agent;
         let pane = agent.key.1;
@@ -2427,6 +2443,7 @@ impl Workspace {
         let slot = calm::slot(meta, actions, group.clone());
         let row = calm::list_row(("session-running", ix), calm::session_row_height() + taller, theme)
             .group(group)
+            .when(row_focused, |row| picked_row(row, theme).shadow(controls::focus_ring(&theme)))
             .when(kid, |row| row.child(self.kid_lead()))
             .child(session_badge(agent.tint(), face, ring, theme));
         let row = match second {
@@ -2692,14 +2709,65 @@ impl Workspace {
     /// The views of the panel at the right, as one row of choices in its head: Files and Changes, then the tabs of plugins, of which
     /// `shown` stand in the row. `counted` is whether there is room in the head for the count of the changed files beside Changes
     /// (see `head_fit`).
-    pub(super) fn card_switch(&self, counted: bool, shown: usize, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn card_stop_handle(&self, name: &str, cx: &gpui_kit::App) -> FocusHandle {
+        let mut stops = self.files.card.stops.borrow_mut();
+        stops
+            .entry(name.to_string())
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
+    }
+
+    pub(super) fn card_stop<F>(
+        &self,
+        name: &str,
+        element: impl IntoElement,
+        radius: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+        activate: F,
+    ) -> Stateful<gpui_kit::Div>
+    where
+        F: Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    {
+        let _ = window;
+        let focus = self.card_stop_handle(name, cx);
+        let theme = self.theme;
+        controls::key_stop(
+            div().id(ElementId::Name(SharedString::from(format!("stop-{name}")))).rounded(px(radius)),
+            &focus,
+            SharedString::from(name.to_string()),
+            &theme,
+        )
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+            if event.keystroke.modifiers.platform || event.keystroke.modifiers.control || event.keystroke.modifiers.alt {
+                return;
+            }
+            match event.keystroke.key.as_str() {
+                "enter" | "space" => {
+                    activate(this, window, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+                "escape" => {
+                    this.focus_current(window, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+                _ => {}
+            }
+        }))
+        .child(element)
+    }
+
+    pub(super) fn card_switch(&self, counted: bool, shown: usize, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let current = self.files.card.view;
         let changed = self.files.tree.as_ref().map_or(0, |tree| tree.changed());
         controls::segmented(theme).children(View::RIGHT.into_iter().map(|view| {
             let count = (view == View::Changes && changed > 0 && counted).then_some(changed);
+            let stop_name = format!("card-{}", view.slug());
             // The choice of the pane between Chat and Terminal, made to fit a head.
-            probe::named(
+            let seg = probe::named(
                 controls::segment(("card-view", view as usize), view.label(), view == current, theme)
                     .px(px(10.0))
                     .justify_center()
@@ -2710,6 +2778,14 @@ impl Workspace {
                     })
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.card_show(view, window, cx))),
                 move || format!("card-{}", view.slug()),
+            );
+            self.card_stop(
+                &stop_name,
+                seg,
+                999.0,
+                window,
+                cx,
+                move |this, window, cx| this.card_show(view, window, cx),
             )
         }))
         // The panels that plugins draw follow the two, as many as there is room for, and the rest are behind an ellipsis.

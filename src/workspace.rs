@@ -61,6 +61,7 @@ mod menus_dead_ends_tests;
 mod switch_back_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_drop_tests;
+mod panel_keys_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1374,6 +1375,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_open_history))
             .on_action(cx.listener(Self::on_ask_agent))
             .on_action(cx.listener(Self::on_toggle_files))
+            .on_action(cx.listener(Self::on_focus_sessions))
+            .on_action(cx.listener(Self::on_focus_files))
+            .on_action(cx.listener(Self::on_focus_changes))
             .on_action(cx.listener(Self::on_find_file))
             .on_action(cx.listener(Self::on_open_projects))
             .on_action(cx.listener(Self::on_open_tabs))

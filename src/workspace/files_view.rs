@@ -150,6 +150,43 @@ impl Workspace {
         let branch = self.files.tree.as_ref().and_then(|tree| tree.branch()).map(str::to_string);
         let name = self.sessions_project_name("Sessions");
         let switchable = self.machine.is_none() || self.far.is_some();
+        let project_chip = probe::named(
+            controls::chip("sessions-project", SharedString::from(name), theme)
+                .icon(assets::FOLDER)
+                .bright(true)
+                .min_w_0()
+                .flex_shrink(1.0)
+                .when(switchable, |chip| {
+                    chip.chevron().on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
+                }),
+            || "sessions-project".to_string(),
+        );
+        let project_stop = self
+            .card_stop(
+                "sessions-project",
+                project_chip,
+                controls::RADIUS,
+                window,
+                cx,
+                move |this, window, cx| {
+                    if switchable {
+                        this.open_projects(window, cx);
+                    }
+                },
+            )
+            .min_w_0()
+            .flex_shrink(1.0);
+        let new_button = probe::named(
+            card::calm::primary_icon("session-new", assets::PLUS, theme)
+                .tooltip(widgets::tip_for_icon("New thread", None, theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_palette(window, cx))),
+            || "session-new".to_string(),
+        );
+        let close_button = probe::named(
+            controls::icon_button("sessions-close", assets::CLOSE, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx))),
+            || "sessions-close".to_string(),
+        );
         let header = div()
             .h(px(HEADER_HEIGHT))
             .flex_none()
@@ -158,30 +195,25 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(design::XS))
-            .child(probe::named(
-                controls::chip("sessions-project", SharedString::from(name), theme)
-                    .icon(assets::FOLDER)
-                    .bright(true)
-                    .min_w_0()
-                    .flex_shrink(1.0)
-                    .when(switchable, |chip| {
-                        chip.chevron().on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
-                    }),
-                || "sessions-project".to_string(),
-            ))
+            .child(project_stop)
             .children(branch.filter(|_| head_shows_branch(rect.w)).map(|branch| branch_chip("sessions-branch", branch, theme)))
             .child(div().flex_1())
             // The way to a new session: it is the one fill of the panel.
-            .child(probe::named(
-                card::calm::primary_icon("session-new", assets::PLUS, theme)
-                    .tooltip(widgets::tip_for_icon("New thread", None, theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_palette(window, cx))),
-                || "session-new".to_string(),
+            .child(self.card_stop(
+                "session-new",
+                new_button,
+                controls::RADIUS,
+                window,
+                cx,
+                |this, window, cx| this.toggle_palette(window, cx),
             ))
-            .child(probe::named(
-                controls::icon_button("sessions-close", assets::CLOSE, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx))),
-                || "sessions-close".to_string(),
+            .child(self.card_stop(
+                "sessions-close",
+                close_button,
+                controls::RADIUS,
+                window,
+                cx,
+                |this, window, cx| this.toggle_sessions(window, cx),
             ));
         let card = self
             .dock_card("sessions", rect)
@@ -212,7 +244,7 @@ impl Workspace {
         let changed = tree.map_or(0, |tree| tree.changed());
         let only = self.files.changed_only && changed > 0;
         let changes_chip = (changed > 0 && view == card::View::Files).then(|| {
-            probe::named(
+            let chip = probe::named(
                 controls::chip("files-changes", SharedString::from(format!("{changed} changed")), theme)
                     .selected(only)
                     .tooltip(widgets::tip(
@@ -226,6 +258,17 @@ impl Workspace {
                         cx.notify();
                     })),
                 || "files-changes".to_string(),
+            );
+            self.card_stop(
+                "files-changes",
+                chip,
+                controls::RADIUS,
+                window,
+                cx,
+                |this, _, cx| {
+                    this.files.changed_only = !this.files.changed_only;
+                    cx.notify();
+                },
             )
         });
         // What the head has room for at this width (`card::head_fit`): where it is crowded, the quiet name of the project goes first
@@ -236,6 +279,11 @@ impl Workspace {
         let tabs = self.plugin_tabs();
         let shown = plugin_panels::tabs_in_switch(rect.w, &tabs);
         let fit = card::head_fit_with(rect.w, digits, self.files.card.ship.pr().is_some(), plugin_panels::switch_extra(&tabs, shown));
+        let close_button = probe::named(
+            controls::icon_button("files-close", assets::CLOSE, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
+            || "files-close".to_string(),
+        );
         let header = div()
             .h(px(DOCK_HEAD))
             .flex_none()
@@ -243,7 +291,7 @@ impl Workspace {
             .pr(px(design::SM))
             .flex()
             .items_center()
-            .child(self.card_switch(fit.count, shown, cx))
+            .child(self.card_switch(fit.count, shown, window, cx))
             // The room that is left is the name's, with its gap inside, so that it takes no gap with it when it is gone.
             .child(div().flex_1().min_w_0().overflow_hidden().flex().justify_end().child(probe::named(
                 div()
@@ -258,10 +306,13 @@ impl Workspace {
             )))
             // The pull request of the branch, when it has one: its number and how its checks stand.
             .children(self.ship_chip(cx).filter(|_| fit.chip))
-            .child(div().flex_none().ml(px(design::SM)).child(probe::named(
-                controls::icon_button("files-close", assets::CLOSE, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
-                || "files-close".to_string(),
+            .child(div().flex_none().ml(px(design::SM)).child(self.card_stop(
+                "files-close",
+                close_button,
+                controls::RADIUS,
+                window,
+                cx,
+                |this, window, cx| this.toggle_files(window, cx),
             )));
         // The branch, and how many files have changed, under the head.
         let status = (view != card::View::Plugin && (branch.is_some() || changes_chip.is_some())).then(|| {
@@ -282,8 +333,9 @@ impl Workspace {
         // Where a file is looked for by a few letters of its name.
         let search = (tree.is_some() && view == card::View::Files).then(|| {
             let field = self.files.search.clone();
-            let focused = field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window));
-            probe::named(
+            let search_stop = self.card_stop_handle("files-search", cx);
+            let focused = field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window)) || search_stop.is_focused(window);
+            let well = probe::named(
                 controls::field_well(&theme, if focused { controls::FieldState::Focused } else { controls::FieldState::Rest })
                     .id("files-search")
                     .mx(px(design::SM))
@@ -298,7 +350,7 @@ impl Workspace {
                         }),
                     )
                     .child(glyph(assets::SEARCH, controls::ICON, theme.text_faint))
-                    .child(match field {
+                    .child(match field.clone() {
                         Some(field) => div()
                             .flex_1()
                             .min_w_0()
@@ -323,7 +375,36 @@ impl Workspace {
                         ))
                     }),
                 || "files-search".to_string(),
-            )
+            );
+            if field.is_some() {
+                well.into_any_element()
+            } else {
+                div()
+                    .id("stop-files-search")
+                    .key_context(controls::stop_context("files-search"))
+                    .track_focus(&search_stop)
+                    .tab_stop(true)
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                        if event.keystroke.modifiers.platform || event.keystroke.modifiers.control || event.keystroke.modifiers.alt {
+                            return;
+                        }
+                        match event.keystroke.key.as_str() {
+                            "enter" | "space" => {
+                                this.find_file(window, cx);
+                                cx.stop_propagation();
+                                cx.notify();
+                            }
+                            "escape" => {
+                                this.focus_current(window, cx);
+                                cx.stop_propagation();
+                                cx.notify();
+                            }
+                            _ => {}
+                        }
+                    }))
+                    .child(well)
+                    .into_any_element()
+            }
         });
         // On another computer, the computer is the first thing the foot of the panel says.
         let machine_said = self.machine.clone();
@@ -439,12 +520,15 @@ impl Workspace {
             Some(tree) => match self.files.list.clone() {
                 Some(list) if self.files.list_rows > 0 => {
                     let this = cx.entity();
+                    let tree_focus = self.card_stop_handle("files-tree", cx);
+                    let tree_focused = tree_focus.is_focused(window);
                     let shown = files_list::Shown {
                         theme,
                         root: tree.root().to_path_buf(),
                         listed: only,
                         looks: self.files.looks.clone(),
                         chosen: Rc::new(self.files.card.chosen.iter().cloned().collect()),
+                        focused: tree_focused,
                         // A click reads the file; one with ⌘ held picks it with others to be sent to the agent together, and one with
                         // Shift held picks the run of files from the one that was clicked last.
                         clicked: Rc::new({
@@ -465,16 +549,29 @@ impl Workspace {
                             this.update(cx, |this, cx| this.open_files_menu(path, dir, at, window, cx));
                         }),
                     };
+                    let tree_box = div()
+                        .id("files-tree-stop")
+                        .key_context(controls::stop_context("files-tree"))
+                        .track_focus(&tree_focus)
+                        .tab_stop(true)
+                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                            this.files_tree_key(event, window, cx);
+                        }))
+                        .flex_1()
+                        .min_h_0()
+                        .px(px(6.0))
+                        .pb(px(8.0))
+                        .child(files_list::view(&list, shown, cx));
                     div()
                         .flex_1()
                         .min_h_0()
                         .flex()
                         .flex_col()
                         .children(trouble)
-                        .child(div().flex_1().min_h_0().px(px(6.0)).pb(px(8.0)).child(files_list::view(&list, shown, cx)))
+                        .child(tree_box)
                         .children(self.choice_bar(cx))
                         .children(self.new_row(window, cx))
-                        .child(self.foot_with_new("Click a file to read it", rect.w, &footer, cx))
+                        .child(self.foot_with_new("Click a file to read it", rect.w, &footer, window, cx))
                         .into_any_element()
                 }
                 // An empty folder is where a new file is most wanted: the one button is the foot's own "New file" (a folder on another
@@ -492,7 +589,7 @@ impl Workspace {
                         empty.named("state-files-empty")
                     }))
                     .children(self.new_row(window, cx))
-                    .child(self.foot_with_new("Make a file to start", rect.w, &footer, cx))
+                    .child(self.foot_with_new("Make a file to start", rect.w, &footer, window, cx))
                     .into_any_element(),
             },
         };
