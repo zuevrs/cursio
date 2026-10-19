@@ -377,12 +377,6 @@ pub fn profile_dir_in(base: &Path, product: Product, profile: &str) -> PathBuf {
     base.join(product_slug(product)).join(profile)
 }
 
-/// The isolated directory for one `<product>/<profile>` under `accounts_dir()`.
-#[allow(dead_code)]
-pub fn profile_dir(product: Product, profile: &str) -> PathBuf {
-    profile_dir_in(&accounts_dir(), product, profile)
-}
-
 /// Validates a profile name: non-empty ASCII letters, digits, `-`, `_`, or `.` (never `.` or `..`).
 pub fn valid_profile_name(profile: &str) -> Result<&str, String> {
     let trimmed = profile.trim();
@@ -556,7 +550,6 @@ pub type AccountProfile = ProfileInfo;
 
 impl ProfileInfo {
     /// Returns the environment variable pair `(ENV_VAR, dir)` for launching or handing off a session with this profile.
-    #[allow(dead_code)]
     pub fn handoff_env(&self) -> (&str, &Path) {
         (&self.env_var, &self.dir)
     }
@@ -694,31 +687,6 @@ pub fn add_in(base: &Path, product: Product, profile: &str, now: i64) -> Result<
     Ok(info)
 }
 
-/// Creates a named account profile under `accounts_dir()`.
-#[allow(dead_code)]
-pub fn add(product: Product, profile: &str) -> Result<ProfileInfo, String> {
-    add_in(&accounts_dir(), product, profile, limits::now())
-}
-
-/// Removes a registered account profile from `accounts.json` in `base`.
-#[allow(dead_code)]
-pub fn remove_in(base: &Path, product: Product, profile: &str) -> Result<bool, String> {
-    let _ = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
-    let profile = valid_profile_name(profile)?;
-    let _lock = lock_store(base)?;
-    let mut store = load_store(base);
-    let slug = product_slug(product);
-    let Some(ps) = store.products.get_mut(slug) else {
-        return Ok(false);
-    };
-    let removed = ps.profiles.remove(profile).is_some();
-    if ps.active.as_deref() == Some(profile) {
-        ps.active = ps.profiles.keys().next().cloned();
-    }
-    save_store(base, &store)?;
-    Ok(removed)
-}
-
 fn use_profile_locked(
     base: &Path,
     store: &mut Store,
@@ -829,7 +797,7 @@ pub fn any_configured() -> bool {
 }
 
 /// Updates the stored rate-limit windows and derived `QuotaStatus` for `<product>/<profile>`.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn record_limits_in(
     base: &Path,
     product: Product,
@@ -854,7 +822,7 @@ pub fn record_limits_in(
 }
 
 /// Updates a profile's quota status from an agent error message when the message indicates a rate limit or warning.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn record_error_in(
     base: &Path,
     product: Product,
@@ -872,7 +840,6 @@ pub fn record_error_in(
 }
 
 /// Directly sets the `QuotaStatus` for `<product>/<profile>` in `base`.
-#[allow(dead_code)]
 pub fn set_status_in(
     base: &Path,
     product: Product,
@@ -902,12 +869,6 @@ pub fn auto_rotate_in(base: &Path, product: Product) -> bool {
         .unwrap_or(store.auto_rotate)
 }
 
-/// Returns whether automatic profile rotation on rate-limit errors is enabled for `product` in `accounts_dir()`.
-#[allow(dead_code)]
-pub fn auto_rotate(product: Product) -> bool {
-    auto_rotate_in(&accounts_dir(), product)
-}
-
 /// Enables or disables automatic profile rotation on rate-limit errors in `base` (globally when `product` is `None`,
 /// or for a specific product when `Some(product)`).
 pub fn set_auto_rotate_in(base: &Path, product: Option<Product>, enabled: bool) -> Result<(), String> {
@@ -923,12 +884,6 @@ pub fn set_auto_rotate_in(base: &Path, product: Option<Product>, enabled: bool) 
         }
     }
     save_store(base, &store)
-}
-
-/// Enables or disables automatic profile rotation on rate-limit errors in `accounts_dir()`.
-#[allow(dead_code)]
-pub fn set_auto_rotate(product: Option<Product>, enabled: bool) -> Result<(), String> {
-    set_auto_rotate_in(&accounts_dir(), product, enabled)
 }
 
 /// Marks `current_profile` as exhausted at `now` (with an optional error message for `reset_at` extraction)
@@ -1002,12 +957,6 @@ pub fn rotate_on_limit_in(
     now: i64,
 ) -> Option<AccountProfile> {
     rotate_on_limit_with_error_in(base, product, current_profile, None, now)
-}
-
-/// Marks `current_profile` as exhausted and rotates to the next non-exhausted profile for `product` in `accounts_dir()`.
-#[allow(dead_code)]
-pub fn rotate_on_limit(product: Product, current_profile: &str) -> Option<AccountProfile> {
-    rotate_on_limit_in(&accounts_dir(), product, current_profile, limits::now())
 }
 
 /// Result of handling a rate-limit error against the account store: which profile hit the limit,
@@ -1086,12 +1035,6 @@ pub fn on_rate_limit_in(
     })
 }
 
-/// Handles a rate-limit error for `product` in `accounts_dir()`.
-#[allow(dead_code)]
-pub fn on_rate_limit(product: Product, error_message: &str) -> Option<RateLimitOutcome> {
-    on_rate_limit_in(&accounts_dir(), product, error_message, limits::now())
-}
-
 fn next_available_for_profiles(profiles: &[ProfileInfo], now: i64) -> Option<String> {
     if profiles.is_empty() {
         return None;
@@ -1164,7 +1107,6 @@ pub fn another_ready_profile_in(base: &Path, product: Product, now: i64) -> Opti
 }
 
 /// Returns another ready profile for `product` in `accounts_dir()`.
-#[allow(dead_code)]
 pub fn another_ready_profile(product: Product) -> Option<ProfileInfo> {
     another_ready_profile_in(&accounts_dir(), product, limits::now())
 }

@@ -6,9 +6,13 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
+#[cfg(not(test))]
 use std::ffi::CString;
+#[cfg(not(test))]
 use std::os::unix::ffi::OsStrExt as _;
-use std::path::{Path, PathBuf};
+#[cfg(not(test))]
+use std::path::Path;
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// How many readings are kept in memory per computer for its spark bars.
@@ -18,7 +22,6 @@ pub const RING_LEN: usize = 10;
 pub const STALE_AFTER_SECS: i64 = 12;
 
 /// Percentage of a meter from which its spark bars and value use the warning tone.
-#[cfg_attr(not(feature = "gui"), allow(dead_code))]
 pub const WARN_FROM_PERCENT: f32 = 90.0;
 
 /// One snapshot of a computer's load, in percentages (`0.0..=100.0`) and Unix seconds.
@@ -52,7 +55,7 @@ pub fn cpu_percent(before: Ticks, now: Ticks) -> Option<f32> {
 /// Percentage of memory used from Linux `/proc/meminfo` text.
 /// Uses `1 - MemAvailable / MemTotal` when `MemAvailable` is present, falls back to
 /// `MemFree + Buffers + Cached + SReclaimable - Shmem` when `MemAvailable` is absent, and returns `None` on garbage or zero total.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg(any(not(target_os = "macos"), test))]
 pub fn memory_used_percent(meminfo: &str) -> Option<f32> {
     let mut total: Option<u64> = None;
     let mut available: Option<u64> = None;
@@ -100,7 +103,7 @@ pub fn memory_used_percent(meminfo: &str) -> Option<f32> {
 /// purgeable pages that the kernel can reclaim without paging), Wired Memory (`wire_count`, kernel and locked pages
 /// that cannot be paged out), and Compressed (`compressor_page_count`, pages occupied by the VM compressor),
 /// multiplied by `vm_page_size` and divided by `hw.memsize`.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(any(target_os = "macos", test))]
 pub fn macos_memory_used_percent(
     internal_pages: u64,
     purgeable_pages: u64,
@@ -119,7 +122,7 @@ pub fn macos_memory_used_percent(
 }
 
 /// Parses cumulative `Ticks` from the aggregate `cpu ` line of Linux `/proc/stat`.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg(any(not(target_os = "macos"), test))]
 pub fn proc_stat_ticks(stat: &str) -> Option<Ticks> {
     let line = stat
         .lines()
@@ -164,7 +167,7 @@ pub fn disk_used_percent(blocks: u64, available: u64) -> Option<f32> {
 }
 
 /// Percentage of the volume containing `path` that is used (`statvfs`).
-#[cfg_attr(test, allow(dead_code))]
+#[cfg(not(test))]
 pub fn disk_percent(path: &Path) -> Option<f32> {
     let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
     let mut vfs: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -266,7 +269,6 @@ pub enum MeterState {
 }
 
 impl MeterState {
-    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn words(&self) -> String {
         match self {
             MeterState::Live(clock) => format!("Live {clock}"),
@@ -293,12 +295,11 @@ pub struct Ring {
 
 impl Ring {
     // The page gets its rings with `or_default` and fills them with `push`; a ring made with `new` is for a scripted picture and for tests.
-    #[cfg_attr(not(feature = "offscreen"), allow(dead_code))]
+    #[cfg(any(test, feature = "offscreen"))]
     pub fn new() -> Self {
         Self::default()
     }
 
-    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn push(&mut self, reading: Reading) {
         self.fault = None;
         if self.readings.len() >= RING_LEN {
@@ -307,28 +308,23 @@ impl Ring {
         self.readings.push_back(reading);
     }
 
-    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn mark_offline(&mut self) {
         self.fault = Some(Fault::Offline);
     }
 
-    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn mark_update(&mut self) {
         self.fault = Some(Fault::Update);
     }
 
-    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn readings(&self) -> &VecDeque<Reading> {
         &self.readings
     }
 
-    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn latest(&self) -> Option<&Reading> {
         self.readings.back()
     }
 
     /// The state word for this computer at `now` (Unix seconds).
-    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn state_at(&self, now: i64) -> MeterState {
         match self.fault {
             Some(Fault::Offline) => return MeterState::Offline,
@@ -349,7 +345,6 @@ impl Ring {
 }
 
 /// Formats Unix seconds as `HH:MM:SS` in local time (or UTC for small/test timestamps and deterministic golden runs).
-#[cfg_attr(not(feature = "gui"), allow(dead_code))]
 pub fn clock_hms(at: i64) -> String {
     let secs = at + clock_offset(at);
     let day = secs.rem_euclid(86_400);
@@ -392,13 +387,13 @@ pub fn now_unix() -> i64 {
 }
 
 /// Fake `Source` for unit and window tests; never touches the real machine.
-#[cfg_attr(not(any(test, feature = "offscreen")), allow(dead_code))]
+#[cfg(any(test, feature = "offscreen"))]
 pub struct FakeSource {
     steps: VecDeque<(Ticks, f32, f32)>,
     current: (Ticks, f32, f32),
 }
 
-#[cfg_attr(not(any(test, feature = "offscreen")), allow(dead_code))]
+#[cfg(any(test, feature = "offscreen"))]
 impl FakeSource {
     pub fn new(steps: impl IntoIterator<Item = (Ticks, f32, f32)>) -> Self {
         let steps: VecDeque<_> = steps.into_iter().collect();
@@ -415,6 +410,7 @@ impl FakeSource {
     }
 }
 
+#[cfg(any(test, feature = "offscreen"))]
 impl Source for FakeSource {
     fn ticks(&mut self) -> Option<Ticks> {
         if let Some(next) = self.steps.pop_front() {
