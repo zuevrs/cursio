@@ -10,7 +10,7 @@ use crate::theme::{self, Appearance};
 use crate::{assets, controls, harness, rail_ui, summon, widgets};
 use futures::StreamExt as _;
 use gpui_kit::{
-    AppContext as _, Bounds, KeyBinding, Menu, MenuItem, OsAction, TitlebarOptions,
+    AppContext as _, Bounds, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, TitlebarOptions,
     WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, point,
     px, size,
 };
@@ -115,6 +115,14 @@ pub fn run() {
             .detach();
         }
         cx.on_action(|_: &Quit, cx| cx.quit());
+        cx.on_action(|_: &Hide, cx| cx.hide());
+        cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
+        cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+        cx.on_action(|_: &OpenConfigFile, _| {
+            if let Err(error) = crate::config::open_settings() {
+                eprintln!("cursio: cannot open the settings: {error}");
+            }
+        });
         cx.on_action(|_: &About, _| {
             #[cfg(target_os = "macos")]
             crate::macos::show_about();
@@ -301,6 +309,8 @@ fn bind_keys(cx: &mut gpui_kit::App) {
     let mut bindings = vec![
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-alt-q", QuitAndEndSessions, None),
+        KeyBinding::new("cmd-h", Hide, None),
+        KeyBinding::new("cmd-alt-h", HideOthers, None),
         // Inside a terminal.
         KeyBinding::new("cmd-c", CopySelection, Some("Terminal")),
         KeyBinding::new("cmd-v", PasteClipboard, Some("Terminal")),
@@ -473,7 +483,12 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action("About Cursio", About),
             MenuItem::separator(),
             MenuItem::action("Settings…", OpenSettings),
-            MenuItem::action("Welcome and Setup…", OpenWelcome),
+            MenuItem::separator(),
+            MenuItem::os_submenu("Services", SystemMenuType::Services),
+            MenuItem::separator(),
+            MenuItem::action("Hide Cursio", Hide),
+            MenuItem::action("Hide Others", HideOthers),
+            MenuItem::action("Show All", ShowAll),
             MenuItem::separator(),
             MenuItem::action("Quit Cursio", Quit),
             MenuItem::action("Quit and End All Panes", QuitAndEndSessions),
@@ -543,6 +558,10 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::separator(),
             MenuItem::action("Next Computer", NextMachine),
             MenuItem::action("Previous Computer", PreviousMachine),
+        ]),
+        Menu::new("Help").items([
+            MenuItem::action("Welcome and Setup…", OpenWelcome),
+            MenuItem::action("Open Config File", OpenConfigFile),
         ]),
     ]);
 }
@@ -992,5 +1011,53 @@ mod tests {
         assert!(menu_action(cx, "View", "Show All Tabs").partial_eq(&ShowAllTabs));
         assert!(menu_action(cx, "View", "Show or Hide Sessions").partial_eq(&ToggleSessions));
         assert!(menu_action(cx, "View", "Vertical or Horizontal Tabs").partial_eq(&ToggleTabLayout));
+    }
+
+    #[gpui_kit::test]
+    fn cursio_and_help_menus_follow_macos_layout_with_services_and_hide(cx: &mut TestAppContext) {
+        let _guard = lock_window();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            set_menus(cx);
+        });
+
+        let menus = cx.read(|cx| cx.get_menus()).expect("menus installed");
+        let cursio = menus.iter().find(|menu| menu.name.as_ref() == "Cursio").expect("Cursio menu");
+        let cursio_labels: Vec<String> = cursio
+            .items
+            .iter()
+            .map(|item| match item {
+                OwnedMenuItem::Separator => "---".to_string(),
+                OwnedMenuItem::Action { name, .. } => name.clone(),
+                OwnedMenuItem::SystemMenu(os_menu) => {
+                    assert!(os_menu.menu_type == SystemMenuType::Services);
+                    format!("system:{}", os_menu.name)
+                }
+                OwnedMenuItem::Submenu(menu) => format!("sub:{}", menu.name),
+            })
+            .collect();
+        assert_eq!(
+            cursio_labels,
+            vec![
+                "About Cursio",
+                "---",
+                "Settings…",
+                "---",
+                "system:Services",
+                "---",
+                "Hide Cursio",
+                "Hide Others",
+                "Show All",
+                "---",
+                "Quit Cursio",
+                "Quit and End All Panes",
+            ]
+        );
+        assert!(menu_action(cx, "Cursio", "Hide Cursio").partial_eq(&Hide));
+        assert!(menu_action(cx, "Cursio", "Hide Others").partial_eq(&HideOthers));
+        assert!(menu_action(cx, "Cursio", "Show All").partial_eq(&ShowAll));
+        assert!(menu_action(cx, "Help", "Welcome and Setup…").partial_eq(&OpenWelcome));
+        assert!(menu_action(cx, "Help", "Open Config File").partial_eq(&OpenConfigFile));
     }
 }
