@@ -1211,12 +1211,21 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
                 .chat()
                 .map(|log| {
                     let rest = log.items.get(ix..).unwrap_or(&[]);
-                    run_tally(&rest[..count.min(rest.len())], ix, |at| this.tree.parent(at).is_some())
+                    let mut tally = run_tally(&rest[..count.min(rest.len())], ix, |at| this.tree.parent(at).is_some());
+                    // The call that ended a turn that failed has the card of that failure under the run: the line does not say it too.
+                    let last = (ix + count).saturating_sub(1);
+                    if turn::ended_the_turn(&log.items, last) && this.tree.parent(last).is_none() {
+                        tally.failed = tally.failed.saturating_sub(1);
+                    }
+                    tally
                 })
                 .unwrap_or_default()
         })
         .unwrap_or_default();
-    let words = activity::fold_line(worked.map(worked_words), &tally);
+    // What failed in the run is the one phrase of the line in the colour of danger, so that a failure is not behind the press of the fold.
+    let (words, failed) = activity::fold_line_marked(worked.map(worked_words), &tally);
+    let words = StyledText::new(SharedString::from(words))
+        .with_highlights(failed.map(|bytes| (bytes, HighlightStyle { color: Some(red(theme)), ..Default::default() })));
     let toggle = view.clone();
     // The line has room round its words for the fill that comes when it is pointed at, and hangs out to the left by as much, so that
     // its words start where the words of the answer and the face over them start.
@@ -1235,7 +1244,7 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
         .hover(|style| style.bg(theme.pill_hover))
         .text_size(px(ROW))
         .text_color(dim)
-        .child(div().min_w_0().truncate().child(SharedString::from(words)))
+        .child(div().min_w_0().truncate().child(words))
         .child(rich::chevron(open, moving, ("fold-chevron", ix), theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_fold(ix, count, cx)).ok();

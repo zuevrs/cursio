@@ -13,6 +13,7 @@ use crate::chat::{AskKind, Item, Tool, ToolState};
 use crate::facts::{cut_chars, cut_middle};
 use crate::wire::AgentState;
 use serde::{Deserialize, Serialize};
+use std::ops::Range;
 use std::time::Duration;
 
 /// The kind that says a call starts a child agent (see `acp::child`).
@@ -198,6 +199,10 @@ pub struct Tally {
     pub removed: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub files: u32,
+    /// Calls of a chat that did not go well (`went_badly`), each once and also in its own kind: a command that failed is a command that
+    /// was run. Only the chat's fold line says it (`fold_line`); what hooks tell does not say whether a call failed, so it is 0 for them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub failed: u32,
     /// The files that were told apart, to count each once; not sent: the count is.
     #[serde(skip)]
     paths: Vec<String>,
@@ -265,6 +270,22 @@ impl Tally {
     /// Thinking is not counted when anything else was done (the time of the run says it); it is the line when it is all there is.
     /// Nothing done is an empty line.
     pub fn words(&self) -> String {
+        self.compose(false).0
+    }
+
+    /// `words`, with the calls that failed told after what the tools did and before the size of the changes (`Explored 1 file, ran 4
+    /// commands, 1 failed · +1 -1 in 1 file`), and the bytes of that phrase in the line, for a window that draws it in its own colour.
+    /// When no call failed this is `words` to the letter, and there is no phrase.
+    pub fn words_and_failures(&self) -> (String, Option<Range<usize>>) {
+        self.compose(true)
+    }
+
+    /// `1 failed`, `3 failed`: what the fold line says of the calls that did not go well. "Failed", as the rest of the window says it.
+    fn failed_words(&self) -> Option<String> {
+        (self.failed > 0).then(|| format!("{} failed", self.failed))
+    }
+
+    fn compose(&self, failures: bool) -> (String, Option<Range<usize>>) {
         let mut words: Vec<String> = Vec::new();
         let mut explored: Vec<String> = Vec::new();
         if self.read > 0 {
@@ -292,10 +313,19 @@ impl Tally {
             words.push(if self.thoughts == 1 { "thought".to_string() } else { format!("thought {} times", self.thoughts) });
         }
         let mut line = words.join(", ");
+        let mut failed = None;
+        if let Some(phrase) = self.failed_words().filter(|_| failures) {
+            if !line.is_empty() {
+                line.push_str(", ");
+            }
+            failed = Some(line.len()..line.len() + phrase.len());
+            line.push_str(&phrase);
+        }
         if let Some(changed) = changed {
             line = if line.is_empty() { changed } else { format!("{line} \u{b7} {changed}") };
         }
-        capital(&line)
+        // Only the case of the first letter changes, and every word that a line begins with is ASCII: the bytes of the phrase stay where they are.
+        (capital(&line), failed)
     }
 
     /// The most that fits a line of 40 characters: what was changed when that is known, else the first of what was done.
@@ -316,12 +346,26 @@ pub fn fold_words(kinds: &[&str]) -> String {
 /// What the line of a folded run of a chat says: how long the agent worked when that is told (`Worked for 45s`), joined with what
 /// its tools did (`Worked for 45s · ran 4 commands, read 2 files`) when the run had tools other than thinking, or what the tools
 /// did alone when the turn had more than one run or is still going. `worked` is the words of the time.
+/// Calls that failed in the run are told after what the tools did (`Worked for 1s · explored 1 file, ran 4 commands, 1 failed · +1 -1 in 1
+/// file`), and a run in which none did is the line it always was, to the letter. This is the plain string, which a test reads (the window
+/// draws `fold_line_marked`, which is this and where its phrase of failures is).
+#[cfg(test)]
 pub fn fold_line(worked: Option<String>, tally: &Tally) -> String {
-    let summary = tally.words();
+    fold_line_marked(worked, tally).0
+}
+
+/// `fold_line`, and the bytes in it of the phrase that tells the calls that failed (none when no call did), for the row that draws that
+/// phrase and no other in the colour of danger.
+pub fn fold_line_marked(worked: Option<String>, tally: &Tally) -> (String, Option<Range<usize>>) {
+    let (summary, failed) = tally.words_and_failures();
     match worked {
-        Some(time) if !tally.only_thinking() && !summary.is_empty() => format!("{time} \u{b7} {}", lower(&summary)),
-        Some(time) => time,
-        None => summary,
+        Some(time) if !tally.only_thinking() && !summary.is_empty() => {
+            let head = format!("{time} \u{b7} ");
+            let failed = failed.map(|bytes| head.len() + bytes.start..head.len() + bytes.end);
+            (format!("{head}{}", lower(&summary)), failed)
+        }
+        Some(time) => (time, None),
+        None => (summary, failed),
     }
 }
 
@@ -571,9 +615,24 @@ pub fn count_tool(tally: &mut Tally, tool: &Tool) {
             let paths = edit_paths(tool);
             tally.edit(&paths.iter().map(String::as_str).collect::<Vec<_>>(), edit_size(tool));
         }
-        // Codex words each step of a child's life as a call of its own; what is sent to a child and its end are not more children.
-        Verb::Agent if crate::acp::stage_of(&tool.title).is_some_and(|(stage, _)| stage != crate::acp::Stage::Started) => {}
+        // Codex words each step of a child's life as a call of its own; what is sent to a child and its end are not more children,
+        // and not more calls that failed.
+        Verb::Agent if crate::acp::stage_of(&tool.title).is_some_and(|(stage, _)| stage != crate::acp::Stage::Started) => return,
         verb => tally.note(verb),
+    }
+    if went_badly(tool) {
+        tally.failed += 1;
+    }
+}
+
+/// Whether a call of a chat did not go well, as its row says it: the agent said that it failed, or a command ended with a code that was
+/// not 0 (OpenCode says `completed` of such a command, and the code is what tells). A call that has not ended is not one that failed, and
+/// one that was stopped was the person's stop: the footer of the turn says that, and no row of it is counted as a failure.
+pub fn went_badly(tool: &Tool) -> bool {
+    match tool.state {
+        ToolState::Failed => true,
+        ToolState::Done => matches!(tool.details.last(), Some(Detail::Exit(code)) if *code != 0),
+        ToolState::Running | ToolState::Stopped => false,
     }
 }
 
@@ -1501,5 +1560,130 @@ mod tests {
         // How the others word a child is as it was: every call that starts one is counted.
         let others = [user(), done("1", "Task"), done("2", "Delegating audit")];
         assert_eq!(of_items(&others, false).tally.words(), "Started 2 subagents");
+    }
+}
+
+/// The calls that failed: counted once in the tally of a turn, told once in the fold line of its run, and in no other place.
+#[cfg(test)]
+mod fold_failures {
+    use super::*;
+
+    fn call(id: &str, kind: &str, title: &str, state: ToolState, details: Vec<Detail>) -> Tool {
+        Tool { id: id.into(), title: title.into(), kind: kind.into(), state, details, whole: Vec::new(), parent: None, agent: None, args: None }
+    }
+
+    /// A turn that explored a file, ran four commands and changed one file by a line each way, of whose commands `failed` failed.
+    fn a_turn(failed: u32) -> Tally {
+        let mut tally = Tally::of_kinds(&["read", "execute", "execute", "execute", "execute"]);
+        tally.edit(&["src/a.rs"], Some((1, 1)));
+        tally.failed = failed;
+        tally
+    }
+
+    #[test]
+    fn a_call_that_did_not_go_well_is_counted_once_and_in_its_own_kind_too() {
+        let output = || Detail::Output("boom".into());
+        let cases: [(&str, ToolState, Vec<Detail>, u32); 8] = [
+            ("went well", ToolState::Done, vec![output()], 0),
+            ("still at work", ToolState::Running, vec![output()], 0),
+            ("failed", ToolState::Failed, vec![], 1),
+            ("failed with a code is one failure and not two", ToolState::Failed, vec![output(), Detail::Exit(101)], 1),
+            ("completed with a code (OpenCode words a command that ended with 1 so)", ToolState::Done, vec![output(), Detail::Exit(1)], 1),
+            ("completed with a code that is 0", ToolState::Done, vec![Detail::Exit(0)], 0),
+            ("stopped by the person", ToolState::Stopped, vec![output()], 0),
+            ("stopped, with the code of the signal that did it", ToolState::Stopped, vec![Detail::Exit(143)], 0),
+        ];
+        for (name, state, details, failed) in cases {
+            let mut tally = Tally::default();
+            count_tool(&mut tally, &call("1", "execute", "cargo test", state, details));
+            assert_eq!((tally.ran, tally.failed), (1, failed), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_failed_edit_is_an_edit_that_failed_and_what_codex_does_to_a_child_is_not_more_failures() {
+        let mut tally = Tally::default();
+        count_tool(&mut tally, &call("1", "edit", "Edit src/a.rs", ToolState::Failed, vec![]));
+        assert_eq!((tally.edited, tally.failed), (1, 1));
+        let mut child = Tally::default();
+        for title in ["Start subagent a", "Interact with subagent a", "Complete subagent a"] {
+            count_tool(&mut child, &call("c", "subagent", title, ToolState::Failed, vec![]));
+        }
+        assert_eq!((child.agents, child.failed), (1, 1), "a child is one call that starts it; the words sent to it and its end are not more calls");
+    }
+
+    #[test]
+    fn a_chat_turn_counts_the_calls_that_failed_in_it_and_not_those_of_the_turn_before() {
+        let items = vec![
+            user(),
+            Item::Tool(call("1", "execute", "cargo build", ToolState::Failed, vec![])),
+            user(),
+            Item::Tool(call("2", "read", "Read src/lib.rs", ToolState::Done, vec![])),
+            Item::Tool(call("3", "execute", "cargo test", ToolState::Failed, vec![Detail::Exit(101)])),
+            Item::Tool(call("4", "execute", "rg nothing", ToolState::Done, vec![Detail::Exit(1)])),
+            Item::Tool(call("5", "execute", "ls", ToolState::Done, vec![])),
+        ];
+        let tally = of_items(&items, false).tally;
+        assert_eq!((tally.ran, tally.failed), (3, 2), "two of the three commands of the last turn did not go well");
+    }
+
+    #[test]
+    fn the_fold_line_says_how_many_calls_failed_after_what_the_tools_did() {
+        let worked = || Some("Worked for 1s".to_string());
+        assert_eq!(fold_line(worked(), &a_turn(1)), "Worked for 1s \u{b7} explored 1 file, ran 4 commands, 1 failed \u{b7} +1 -1 in 1 file");
+        assert_eq!(fold_line(worked(), &a_turn(3)), "Worked for 1s \u{b7} explored 1 file, ran 4 commands, 3 failed \u{b7} +1 -1 in 1 file");
+        assert_eq!(fold_line(None, &a_turn(2)), "Explored 1 file, ran 4 commands, 2 failed \u{b7} +1 -1 in 1 file", "a line with no time says it too");
+        let mut one = Tally::of_kinds(&["execute"]);
+        one.failed = 1;
+        assert_eq!(fold_line(worked(), &one), "Worked for 1s \u{b7} ran 1 command, 1 failed", "with no size of changes the phrase ends the line");
+        let mut edits = Tally::default();
+        edits.edit(&["a"], None);
+        edits.failed = 1;
+        assert_eq!(fold_line(None, &edits), "Edited 1 file, 1 failed");
+    }
+
+    #[test]
+    fn a_turn_in_which_nothing_failed_has_the_line_it_always_had_to_the_letter() {
+        let none = a_turn(0);
+        assert_eq!(fold_line(Some("Worked for 1s".into()), &none), "Worked for 1s \u{b7} explored 1 file, ran 4 commands \u{b7} +1 -1 in 1 file");
+        assert_eq!(fold_line(None, &none), none.words());
+        assert_eq!(none.words_and_failures(), (none.words(), None), "no phrase and no mark where nothing failed");
+        let thoughts = Tally::of_kinds(&["think", "think"]);
+        assert_eq!(fold_line(Some("Worked for 12s".into()), &thoughts), "Worked for 12s");
+        assert_eq!(fold_line_marked(Some("Worked for 3s".into()), &Tally::default()), ("Worked for 3s".to_string(), None));
+    }
+
+    #[test]
+    fn the_phrase_of_the_failures_is_marked_by_its_own_bytes_and_by_no_other() {
+        for (worked, failed) in [(Some("Worked for 1m 5s".to_string()), 3), (Some("Worked for 1s".to_string()), 1), (None, 12)] {
+            let (line, marked) = fold_line_marked(worked, &a_turn(failed));
+            let marked = marked.expect("the phrase of the failures is marked");
+            assert_eq!(&line[marked], format!("{failed} failed"));
+        }
+    }
+
+    #[test]
+    fn the_other_places_that_say_what_a_turn_did_keep_their_words_and_do_not_count_the_failures() {
+        // The card of a finished agent (Sessions, the Board, a notification) is made of `words`, which is what the fold line was before.
+        let tally = a_turn(2);
+        assert_eq!(tally.words(), "Explored 1 file, ran 4 commands \u{b7} +1 -1 in 1 file");
+        let doing = Doing { tally, ..Doing::default() };
+        let view = View { state: Some(AgentState::Done), doing: Some(&doing), message: None, quiet: Duration::ZERO };
+        assert_eq!(view.card().head, "Done \u{b7} explored 1 file, ran 4 commands \u{b7} +1 -1 in 1 file");
+        assert_eq!(view.work().as_deref(), Some("Explored 1 file, ran 4 commands \u{b7} +1 -1 in 1 file"));
+    }
+
+    #[test]
+    fn the_count_of_failures_crosses_the_wire_only_when_there_is_one_and_an_older_sender_says_none() {
+        let json = serde_json::to_string(&a_turn(0)).unwrap();
+        assert!(!json.contains("failed"), "{json}");
+        let json = serde_json::to_string(&a_turn(2)).unwrap();
+        assert!(json.contains(r#""failed":2"#), "{json}");
+        assert_eq!(serde_json::from_str::<Tally>(&json).unwrap().failed, 2);
+        assert_eq!(serde_json::from_str::<Tally>(r#"{"ran":1}"#).unwrap().failed, 0);
+    }
+
+    fn user() -> Item {
+        Item::User { text: "go".into(), queued: false, files: Vec::new() }
     }
 }
