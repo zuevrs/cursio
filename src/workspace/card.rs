@@ -580,7 +580,7 @@ fn spend_read(roots: &[PathBuf]) -> (sessions::Spend, sessions::Spend) {
             let Some(digest) = sessions::digest(&past) else { continue };
             let Some(usage) = digest.usage else { continue };
             let models = digest.models;
-            rows.push(sessions::Used { product: past.product, root: root.clone(), at: past.at, usage, models });
+            rows.push(sessions::Used { product: past.product, root: root.clone(), at: past.at, usage, models, cost_nanos: digest.cost_nanos });
         }
     }
     spends(&rows, now)

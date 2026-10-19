@@ -733,6 +733,10 @@ pub struct ByModel {
     pub usage: Usage,
 }
 
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
+}
+
 /// What a session used and how it ended, as one computer tells it to a window on another: how long ago
 /// it was last at work (and not when, for two computers do not keep one time), the project it was in,
 /// and what its file says of it.
@@ -750,12 +754,15 @@ pub struct UsedTold {
     pub models: Vec<ByModel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recap: Option<String>,
+    /// Recorded dollar cost of the session in nanodollars when present in the session file (`message.usage.cost.total`).
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub cost_nanos: u64,
 }
 
 impl UsedTold {
     /// What was read of the session, as the sessions' panel holds it.
     pub fn digest(&self) -> Digest {
-        Digest { usage: self.usage, models: self.models.clone(), recap: self.recap.clone() }
+        Digest { usage: self.usage, models: self.models.clone(), recap: self.recap.clone(), cost_nanos: self.cost_nanos }
     }
 
     /// The session as a row of what was used, at `now` by the clock of the one that hears it; none when
@@ -767,6 +774,7 @@ impl UsedTold {
             at: now.checked_sub(Duration::from_secs(self.secs_ago)).unwrap_or(UNIX_EPOCH),
             usage: self.usage?,
             models: self.models.clone(),
+            cost_nanos: self.cost_nanos,
         })
     }
 }
@@ -793,6 +801,7 @@ pub fn used_in(homes: &Homes, roots: &[PathBuf], most: usize, within: Option<Dur
                 usage: digest.usage,
                 models: digest.models,
                 recap: digest.recap,
+                cost_nanos: digest.cost_nanos,
             });
         }
     }
@@ -826,6 +835,8 @@ pub struct Digest {
     /// What each model used, which add up to `usage`; the turns that did not say their model are one part with none.
     pub models: Vec<ByModel>,
     pub recap: Option<String>,
+    /// Recorded dollar cost of the session in nanodollars when present in the session file (`message.usage.cost.total`).
+    pub cost_nanos: u64,
 }
 
 /// The longest a file is that is read through for its digest: past that it is
@@ -1101,7 +1112,7 @@ fn digest_file(product: Product, path: &Path) -> Option<Digest> {
 enum Fold {
     Claude(ClaudeFold),
     Codex(CodexFold),
-    Omp(OmpFold),
+    Omp(crate::vendors::omp::OmpFold),
 }
 
 impl Fold {
@@ -1112,7 +1123,7 @@ impl Fold {
         match product {
             Product::Claude => Some(Fold::Claude(ClaudeFold::default())),
             Product::Codex => Some(Fold::Codex(CodexFold::default())),
-            Product::Omp | Product::Pi => Some(Fold::Omp(OmpFold::default())),
+            Product::Omp | Product::Pi => Some(Fold::Omp(crate::vendors::omp::OmpFold::default())),
             Product::Cursor | Product::OpenCode => None,
         }
     }
@@ -1121,19 +1132,26 @@ impl Fold {
         match self {
             Fold::Claude(fold) => fold.line(text),
             Fold::Codex(fold) => fold.line(text),
-            Fold::Omp(fold) => fold.line(text),
+            Fold::Omp(fold) => fold.fold_line(text),
         }
     }
 
     fn digest(&self) -> Digest {
-        let (usage, models, recap) = match self {
-            Fold::Claude(fold) => fold.snapshot(),
-            Fold::Codex(fold) => fold.snapshot(),
+        let (usage, models, recap, cost_nanos) = match self {
+            Fold::Claude(fold) => {
+                let (usage, models, recap) = fold.snapshot();
+                (usage, models, recap, 0)
+            }
+            Fold::Codex(fold) => {
+                let (usage, models, recap) = fold.snapshot();
+                (usage, models, recap, 0)
+            }
             Fold::Omp(fold) => fold.snapshot(),
         };
         let usage = usage.filter(|usage| usage.total() > 0 || usage.cached > 0);
         let models = if usage.is_some() { models } else { Vec::new() };
-        Digest { usage, models, recap: recap.and_then(|said| recap_of(&said)) }
+        let cost_nanos = if usage.is_some() { cost_nanos } else { 0 };
+        Digest { usage, models, recap: recap.and_then(|said| recap_of(&said)), cost_nanos }
     }
 }
 
@@ -1255,47 +1273,6 @@ impl CodexFold {
     }
 }
 
-#[derive(Clone, Default)]
-struct OmpFold {
-    all: Usage,
-    any: bool,
-    parts: Vec<ByModel>,
-    said: Option<String>,
-}
-
-impl OmpFold {
-    fn line(&mut self, text: &str) {
-        if !text.contains("\"usage\"") {
-            return;
-        }
-        let Ok(line) = serde_json::from_str::<Value>(text) else { return };
-        let Some(message) = line.get("message").filter(|_| line.get("type").and_then(Value::as_str) == Some("message")) else {
-            return;
-        };
-        if message.get("role").and_then(Value::as_str) != Some("assistant") {
-            return;
-        }
-        let Some(usage) = message.get("usage") else { return };
-        self.any = true;
-        let used = Usage {
-            fresh: count(usage, "input").saturating_add(count(usage, "cacheWrite")),
-            out: count(usage, "output"),
-            cached: count(usage, "cacheRead"),
-        };
-        self.all.add(used);
-        let model = message.get("model").and_then(Value::as_str).and_then(model_named).map(str::to_string);
-        add_part(&mut self.parts, model, used);
-        if let Some(words) = message.get("content").and_then(last_words) {
-            self.said = Some(words);
-        }
-    }
-
-    fn snapshot(&self) -> (Option<Usage>, Vec<ByModel>, Option<String>) {
-        let models = parts_of(self.parts.iter().map(|part| (part.model.clone(), part.usage)));
-        (self.any.then_some(self.all), models, self.said.clone())
-    }
-}
-
 /// The model that a message or a turn says it is of, or none: Claude Code writes `<synthetic>` for a message that it made up itself
 /// (an error that it shows as the agent's), and that is no model.
 pub(crate) fn model_named(said: &str) -> Option<&str> {
@@ -1338,15 +1315,30 @@ pub struct Kinds {
     pub codex: Usage,
     pub omp: Usage,
     pub pi: Usage,
+    /// Recorded dollar cost of omp sessions in nanodollars when present in the session files (`message.usage.cost.total`).
+    pub omp_cost_nanos: u64,
+    /// Recorded dollar cost of pi sessions in nanodollars when present in the session files (`message.usage.cost.total`).
+    pub pi_cost_nanos: u64,
 }
 
 impl Kinds {
+    #[cfg(test)]
     fn add(&mut self, product: Product, usage: Usage) {
+        self.add_cost(product, usage, 0);
+    }
+
+    fn add_cost(&mut self, product: Product, usage: Usage, cost_nanos: u64) {
         match product {
             Product::Claude => self.claude.add(usage),
             Product::Codex => self.codex.add(usage),
-            Product::Omp => self.omp.add(usage),
-            Product::Pi => self.pi.add(usage),
+            Product::Omp => {
+                self.omp.add(usage);
+                self.omp_cost_nanos = self.omp_cost_nanos.saturating_add(cost_nanos);
+            }
+            Product::Pi => {
+                self.pi.add(usage);
+                self.pi_cost_nanos = self.pi_cost_nanos.saturating_add(cost_nanos);
+            }
             // What was used is read from files, and these keep none that Cursio reads (see `keeps_files`): there is
             // no row of them to add.
             Product::Cursor | Product::OpenCode => {}
@@ -1359,18 +1351,27 @@ impl Kinds {
     }
 
     /// What it came to in money, with the prices that were given: for Claude Code, Codex and omp, in that
-    /// order. With no price for an agent that was used there is no amount: a part of it would read as all. pi has
-    /// no price that can be given yet, so there is none where it was used.
+    /// order. When omp or pi session files recorded non-zero `cost.total` dollar amounts, that recorded dollar sum
+    /// is used; when they are zero or absent, omp falls back to `prices[2]` and pi has no fallback price.
     pub fn cost(&self, prices: [Option<crate::config::Price>; 3]) -> Option<f64> {
         let mut sum = 0.0;
         let mut any = false;
-        for (usage, price) in [(self.claude, prices[0]), (self.codex, prices[1]), (self.omp, prices[2]), (self.pi, None)] {
+        for (usage, price, recorded_nanos) in [
+            (self.claude, prices[0], 0),
+            (self.codex, prices[1], 0),
+            (self.omp, prices[2], self.omp_cost_nanos),
+            (self.pi, None, self.pi_cost_nanos),
+        ] {
             if usage.total() == 0 && usage.cached == 0 {
                 continue;
             }
-            let price = price?;
-            sum += (usage.fresh as f64 * price.fresh + usage.out as f64 * price.out + usage.cached as f64 * price.cached)
-                / 1_000_000.0;
+            if recorded_nanos > 0 {
+                sum += recorded_nanos as f64 / 1_000_000_000.0;
+            } else {
+                let price = price?;
+                sum += (usage.fresh as f64 * price.fresh + usage.out as f64 * price.out + usage.cached as f64 * price.cached)
+                    / 1_000_000.0;
+            }
             any = true;
         }
         any.then_some(sum)
@@ -1387,6 +1388,8 @@ pub struct Used {
     pub usage: Usage,
     /// What each model of it used (see `Digest::models`); what these do not add up to is "other".
     pub models: Vec<ByModel>,
+    /// Recorded dollar cost of the session in nanodollars when present in the session file (`message.usage.cost.total`).
+    pub cost_nanos: u64,
 }
 
 /// What the agents used in each of the last days, and in each project.
@@ -1423,6 +1426,8 @@ impl Spend {
             all.codex.add(day.codex);
             all.omp.add(day.omp);
             all.pi.add(day.pi);
+            all.omp_cost_nanos = all.omp_cost_nanos.saturating_add(day.omp_cost_nanos);
+            all.pi_cost_nanos = all.pi_cost_nanos.saturating_add(day.pi_cost_nanos);
         }
         all
     }
@@ -1451,7 +1456,7 @@ pub fn spend(rows: &[Used], now: SystemTime, offset: i64, days: usize) -> Spend 
             continue;
         }
         out.sessions += 1;
-        out.days[ago].add(row.product, row.usage);
+        out.days[ago].add_cost(row.product, row.usage, row.cost_nanos);
         // What the models of the session do not add up to is what no model was said for (all of it, for a computer that does not tell
         // them): it is other, and is not lost, and is not given to a model.
         let mut told = Usage::default();
@@ -1468,10 +1473,10 @@ pub fn spend(rows: &[Used], now: SystemTime, offset: i64, days: usize) -> Spend 
             add_part(&mut by_model, None, rest);
         }
         match by_project.iter_mut().find(|(root, _)| *root == row.root) {
-            Some((_, kinds)) => kinds.add(row.product, row.usage),
+            Some((_, kinds)) => kinds.add_cost(row.product, row.usage, row.cost_nanos),
             None => {
                 let mut kinds = Kinds::default();
-                kinds.add(row.product, row.usage);
+                kinds.add_cost(row.product, row.usage, row.cost_nanos);
                 by_project.push((row.root.clone(), kinds));
             }
         }
@@ -2791,7 +2796,7 @@ mod tests {
         let (first, last) = (used_line("Started.", 10), used_line("Finished.", 40));
         let long = used_line_of(most + 1, 7000);
         // These lines say no model, so all that they used is other.
-        let both = Digest { usage: Some(Usage { fresh: 200, out: 50, cached: 0 }), models: vec![part(None, 200, 50, 0)], recap: Some("Finished.".to_string()) };
+        let both = Digest { usage: Some(Usage { fresh: 200, out: 50, cached: 0 }), models: vec![part(None, 200, 50, 0)], recap: Some("Finished.".to_string()), cost_nanos: 0 };
         // Lines that are not long are read as they were: none is let go of.
         assert_eq!(digest_of(format!("{first}\n{last}\n").as_bytes(), most), Some((both.clone(), 0)));
         // The long one changes nothing wherever it is: it said it used 7,000, and that is not in what the session used.
@@ -2937,7 +2942,7 @@ mod tests {
         assert_eq!(spend.days[3].total(), 300 + 400);
         assert_eq!(spend.projects[0].0, Path::new("/w/app"));
         // What was read of it is what the sessions' panel holds of a session.
-        assert_eq!(first.digest(), Digest { usage: first.usage, models: first.models.clone(), recap: first.recap.clone() });
+        assert_eq!(first.digest(), Digest { usage: first.usage, models: first.models.clone(), recap: first.recap.clone(), cost_nanos: first.cost_nanos });
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2953,6 +2958,7 @@ mod tests {
             at,
             usage: Usage { fresh, out, cached: 5 },
             models: Vec::new(),
+            cost_nanos: 0,
         };
         let rows = [
             used(Product::Claude, "/w/app", ago(60), 1000, 100),
@@ -3032,6 +3038,7 @@ mod tests {
             at: now - Duration::from_secs(secs),
             usage: Usage { fresh, out, cached: 5 },
             models: Vec::new(),
+            cost_nanos: 0,
         };
         let rows = [used(Product::Pi, "/w/app", 60, 100, 20), used(Product::Omp, "/w/app", 120, 10, 1), used(Product::Pi, "/w/site", 90, 7, 3)];
         let spend = spend(&rows, now, 0, 7);
@@ -3193,6 +3200,7 @@ mod tests {
             at: now - Duration::from_secs(days_ago * day + 60),
             usage: Usage { fresh: usage.0, out: usage.1, cached: usage.2 },
             models,
+            cost_nanos: 0,
         };
         let rows = [
             used("/w/app", 2, (1000, 100, 50), vec![part(Some("sonnet"), 800, 80, 50), part(Some("opus"), 200, 20, 0)]),
@@ -3247,6 +3255,7 @@ mod tests {
             usage: Some(Usage { fresh: 8, out: 4, cached: 6 }),
             models: vec![part(Some("claude-opus-4-6"), 5, 3, 6), part(None, 3, 1, 0)],
             recap: None,
+            cost_nanos: 0,
         };
         let line = serde_json::to_string(&told).unwrap();
         assert_eq!(serde_json::from_str::<UsedTold>(&line).unwrap(), told);
@@ -3435,6 +3444,68 @@ mod tests {
         let found = earlier(&repo, &homes, 20, now);
         let ids: Vec<&str> = found.iter().map(|past| past.id.as_str()).collect();
         assert_eq!(ids, ["c-arch", "c-live", "c-main"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn omp_and_pi_session_files_with_recorded_cost_totals_use_the_dollar_sum_in_kinds_cost_and_fall_back_when_zero_or_absent() {
+        use crate::config::Price;
+        let dir = folder("omp-pi-cost");
+        let now = UNIX_EPOCH + Duration::from_secs(20_000 * 86_400 + 12 * 3600);
+        let root_priced = PathBuf::from("/w/priced");
+        let root_zero = PathBuf::from("/w/zero");
+        let homes = homes_in(&dir);
+        write(
+            &homes.omp.join("sessions").join(omp_folder(&root_priced)).join("1_o1.jsonl"),
+            &[
+                r#"{"type":"session","id":"o1","cwd":"/w/priced"}"#,
+                r#"{"type":"message","message":{"role":"user","content":[{"type":"text","text":"do it"}]}}"#,
+                r#"{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"First."}],"usage":{"input":100,"output":10,"cacheRead":0,"cacheWrite":0,"cost":{"total":0.125}}}}"#,
+                r#"{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"Second."}],"usage":{"input":200,"output":20,"cacheRead":0,"cacheWrite":0,"cost":{"total":0.075}}}}"#,
+            ],
+            3600,
+            now,
+        );
+        write(
+            &homes.pi.join("sessions").join(omp_folder(&root_priced)).join("1_p1.jsonl"),
+            &[
+                &pi_header("p1", "/w/priced"),
+                &pi_asked("do it"),
+                r#"{"type":"message","id":"a","message":{"role":"assistant","content":[{"type":"text","text":"Pi done."}],"usage":{"input":400,"output":40,"cacheRead":0,"cacheWrite":0,"cost":{"total":0.30}}}}"#,
+            ],
+            3600,
+            now,
+        );
+        write(
+            &homes.omp.join("sessions").join(omp_folder(&root_zero)).join("1_o2.jsonl"),
+            &[
+                r#"{"type":"session","id":"o2","cwd":"/w/zero"}"#,
+                r#"{"type":"message","message":{"role":"user","content":[{"type":"text","text":"do it"}]}}"#,
+                r#"{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"Zero."}],"usage":{"input":1000000,"output":0,"cacheRead":0,"cacheWrite":0,"cost":{"total":0.0}}}}"#,
+            ],
+            3600,
+            now,
+        );
+
+        let fallback = Price { fresh: 2.5, out: 10.0, cached: 0.25 };
+        let priced_rows: Vec<Used> = used_in(&homes, std::slice::from_ref(&root_priced), 10, None, now)
+            .iter()
+            .filter_map(|row| row.used(now))
+            .collect();
+        let priced_spend = spend(&priced_rows, now, 0, 7);
+        let both_cost = priced_spend.today().cost([None, None, None]).expect("recorded cost should not require prices[2]");
+        assert!((both_cost - 0.50).abs() < 1e-6, "expected 0.50 ($0.20 omp + $0.30 pi), got {both_cost}");
+        let all_cost = priced_spend.all().cost([None, None, Some(fallback)]).expect("recorded cost should win over prices[2]");
+        assert!((all_cost - 0.50).abs() < 1e-6, "expected 0.50, got {all_cost}");
+
+        let zero_rows: Vec<Used> = used_in(&homes, std::slice::from_ref(&root_zero), 10, None, now)
+            .iter()
+            .filter_map(|row| row.used(now))
+            .collect();
+        let zero_spend = spend(&zero_rows, now, 0, 7);
+        assert_eq!(zero_spend.today().cost([None, None, None]), None);
+        let fallback_cost = zero_spend.today().cost([None, None, Some(fallback)]).expect("zero recorded cost should fall back to prices[2]");
+        assert!((fallback_cost - 2.5).abs() < 1e-6, "expected 2.5, got {fallback_cost}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
