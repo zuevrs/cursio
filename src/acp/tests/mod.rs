@@ -523,24 +523,72 @@ fn a_chat_that_is_not_asked_to_keeps_nothing_and_says_nothing_of_it() {
 }
 
 #[test]
-fn a_chat_in_a_folder_that_cannot_keep_checkpoints_says_so_once_and_quietly_and_goes_on() {
+fn a_chat_in_a_folder_that_cannot_keep_checkpoints_says_undo_off_once_in_the_footer_and_puts_no_note_in_the_conversation() {
     static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("cursio-acp-keep-gone-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    // A folder that is not on disk cannot keep checkpoints: the engine says so once and lets the conversation go on.
+    // A folder that is not on disk cannot keep checkpoints: the engine says so once, as a word of the footer, and lets the conversation go on.
     let mut talk = Talk::new(Options { cwd: dir.clone(), checkpoints: checkpoints_on(), ..chatty() });
     talk.up();
     talk.heard();
-    let mut notes = 0;
+    let mut said_off = 0;
     for turn in ["first", "second"] {
         talk.says(chat::Input::Say { text: turn.into(), files: vec![] });
         // The prompt went to the agent all the same.
         assert_eq!(talk.sent_methods().last().map(String::as_str), Some("session/prompt"));
         prompt_ends(&mut talk);
         let told = talk.heard();
-        notes += told.iter().filter(|event| matches!(event, chat::Event::Note { text, bad: false } if text.starts_with("Undo is not available here: "))).count();
-        assert!(!told.iter().any(|event| matches!(event, chat::Event::Checkpoint { .. } | chat::Event::Note { bad: true, .. })), "{told:?}");
+        said_off += told
+            .iter()
+            .filter(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::Undo, quiet: Some(quiet) } if quiet.word == "Undo off"))
+            .count();
+        assert!(!told.iter().any(|event| matches!(event, chat::Event::Checkpoint { .. } | chat::Event::Note { .. })), "no note, quiet or red: {told:?}");
     }
-    assert_eq!(notes, 1, "said {notes} times");
+    assert_eq!(said_off, 1, "said {said_off} times");
+    // A window that comes later is told the word again, once, and has no note in its conversation either.
+    talk.says(chat::Input::Resend);
+    let again = talk.heard();
+    assert_eq!(again.iter().filter(|event| matches!(event, chat::Event::Quiet { .. })).count(), 1, "{again:?}");
+    let mut log = chat::ChatLog::default();
+    for event in again {
+        log.apply(event);
+    }
+    assert_eq!(log.quiet_of(chat::QuietKey::Undo).map(|quiet| quiet.word.as_str()), Some("Undo off"));
+    assert!(log.items.iter().all(|item| !matches!(item, chat::Item::Note { .. })), "{:?}", log.describe());
+}
+
+/// The limits of a chat that are too small to keep anything until the test says otherwise (a `fn` has no state of its own to carry that).
+static TOO_SMALL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+fn small_and_then_enough() -> Option<crate::checkpoint::Limits> {
+    let limits = crate::checkpoint::Limits::default();
+    Some(if TOO_SMALL.load(std::sync::atomic::Ordering::SeqCst) { crate::checkpoint::Limits { max_files: 0, ..limits } } else { limits })
+}
+
+#[test]
+fn the_word_that_undo_is_off_goes_when_a_later_turn_keeps_its_files_and_the_turn_is_said_to_be_undoable() {
+    let Some(project) = Repo::new("off-then-on") else { return println!("SKIPPED: git is not here") };
+    project.write("a.txt", "one\n");
+    let mut talk = Talk::new(Options { cwd: project.dir.clone(), checkpoints: Some(small_and_then_enough), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk.says(chat::Input::Say { text: "first".into(), files: vec![] });
+    prompt_ends(&mut talk);
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::Undo, quiet: Some(_) })), "the folder is too big for the limits: {told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Note { .. })), "{told:?}");
+    TOO_SMALL.store(false, std::sync::atomic::Ordering::SeqCst);
+    talk.says(chat::Input::Say { text: "second".into(), files: vec![] });
+    prompt_ends(&mut talk);
+    let told = talk.heard();
+    assert_eq!(
+        told.iter().filter(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::Undo, quiet: None })).count(),
+        1,
+        "undo works again, and the word goes: {told:?}"
+    );
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Checkpoint { turn: 1, .. })), "{told:?}");
+    // A window that comes after is told no word.
+    talk.says(chat::Input::Resend);
+    assert!(!talk.heard().iter().any(|event| matches!(event, chat::Event::Quiet { .. })));
 }

@@ -395,3 +395,81 @@ impl ChatView {
         )
     }
 }
+
+// ---- the quiet words of the footer
+
+/// The width of the card that a quiet word opens: a sentence or two of plain words, set in a column that reads.
+const QUIET_CARD: f32 = 300.0;
+
+/// How the quiet word of `key` is named in a probe name (`chat-footer-undo`), and in the ids of its control.
+fn quiet_slug(key: chat::QuietKey) -> &'static str {
+    match key {
+        chat::QuietKey::Undo => "undo",
+        chat::QuietKey::Tools => "no-tools",
+    }
+}
+
+/// The probe name of the quiet word of `key`; the parts of its card begin with it too (`chat-footer-undo-reason`).
+pub(super) fn quiet_name(key: chat::QuietKey) -> String {
+    format!("chat-footer-{}", quiet_slug(key))
+}
+
+impl ChatView {
+    /// The word that the footer says of something the thread has off (`chat::Quiet`): a chip like the others of the strip, saying why
+    /// when it is rested on, and a small card when it is pressed, which says it again, what a person can do, and under `Details` what the
+    /// program said, where it said something.
+    pub(super) fn quiet_chip(&self, key: chat::QuietKey, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let quiet = self.terminal.read(cx).chat().and_then(|log| log.quiet_of(key).cloned())?;
+        let theme = self.theme;
+        let name = quiet_name(key);
+        let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim(theme)).hover(theme.pill_hover).active(theme.pill_active);
+        let button = Button::new(SharedString::from(format!("{name}-pill")))
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(CHIP))
+            .px(px(S2))
+            .rounded_full()
+            .text_size(px(META))
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context(name.clone()))
+            .child(SharedString::from(quiet.word.clone()));
+        let tip = widgets::tip_with(quiet.word.clone(), quiet.reason.clone(), theme);
+        let shown = name.clone();
+        let chip = named(widgets::list_button(SharedString::from(name.clone()), button, Anchor::BottomLeft, quiet_card(quiet, name, theme), tip), move || shown.clone());
+        Some(chip.into_any_element())
+    }
+}
+
+/// The card of a quiet word: why, in the words of the tooltip, then what a person can do, then the program's own words under a line that
+/// says `Details`. Plain text on the menu's ground, no buttons: it is a thing to read, and a press anywhere else shuts it.
+fn quiet_card(quiet: chat::Quiet, name: String, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |menu, _, _| {
+        let (quiet, name) = (quiet.clone(), name.clone());
+        menu.min_w(px(QUIET_CARD)).max_w(px(QUIET_CARD)).item(PopupMenuItem::element(move |_, _| {
+            let line = |text: &str, ink: gpui::Hsla, size: f32, weight: FontWeight| {
+                div().w_full().text_size(px(size)).font_weight(weight).text_color(ink).line_height(relative(1.4)).child(SharedString::from(text.to_string()))
+            };
+            // A menu does not narrow what is in it to its own widest (`max_w` is its frame's), so the column is given the width that it reads at.
+            let mut card = div().w(px(QUIET_CARD - 2.0 * S2)).flex().flex_col().gap(px(S2)).py(px(S1));
+            let reason = name.clone();
+            card = card.child(named(line(&quiet.reason, theme.text, 12.5, FontWeight::NORMAL), move || format!("{reason}-reason")));
+            let todo = name.clone();
+            card = card.child(named(line(&quiet.what_to_do, dim(theme), 12.0, FontWeight::NORMAL), move || format!("{todo}-todo")));
+            if !quiet.details.is_empty() {
+                let details = name.clone();
+                card = card.child(named(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(line("Details", theme.text_faint, META, FontWeight::MEDIUM))
+                        .child(line(&quiet.details, theme.text_faint, META, FontWeight::NORMAL)),
+                    move || format!("{details}-details"),
+                ));
+            }
+            card
+        }))
+    }
+}

@@ -1334,6 +1334,7 @@ impl ChatView {
             allowed: self.session_allowed_tools.len(),
             plain_tools: self.plain_tools.clone(),
             other_servers,
+            quiet: self.terminal.read(cx).chat().map(|log| log.quiet.iter().map(|(key, _)| *key).collect()).unwrap_or_default(),
         };
         let items = super::strip::strip_items(&facts);
         if self.local {
@@ -1341,6 +1342,11 @@ impl ChatView {
         }
         if !items.contains(&super::strip::StripItem::Tools) {
             forget_named("chat-footer-tools");
+        }
+        for key in [chat::QuietKey::Undo, chat::QuietKey::Tools] {
+            if !items.contains(&super::strip::StripItem::Quiet(key)) {
+                forget_named(&super::view_strips::quiet_name(key));
+            }
         }
         let mut chips: Vec<AnyElement> = Vec::with_capacity(items.len() + 1);
         for item in items {
@@ -1403,6 +1409,11 @@ impl ChatView {
                 }
                 super::strip::StripItem::Allowing(_) => {
                     if let Some(chip) = self.allow_chip(cx) {
+                        chips.push(chip);
+                    }
+                }
+                super::strip::StripItem::Quiet(key) => {
+                    if let Some(chip) = self.quiet_chip(key, cx) {
                         chips.push(chip);
                     }
                 }

@@ -15,8 +15,9 @@ const END_WITHIN: Duration = Duration::from_secs(10);
 pub(super) struct Keeping {
     /// The start of the turn that goes on, when it was kept: the end is made only for a turn whose start was.
     open: Option<Open>,
-    /// A chat says that checkpoints are off here once, and not at each turn.
-    said_off: bool,
+    /// A turn whose way back was lost is said once as a row (red, it failed), and not at each turn; it is said again after a checkpoint was
+    /// made, for then it is news. That undo is off is the quiet word of the footer, which is told when it changes (`set_quiet`).
+    lost_said: bool,
 }
 
 struct Open {
@@ -49,6 +50,19 @@ fn within<T: Send + 'static>(wait: Duration, work: impl FnOnce() -> T + Send + '
         let _ = done.send(work());
     });
     heard.recv_timeout(wait).ok()
+}
+
+/// The start of a turn, as the engine's thread makes it. A project that said it was too big a moment ago (this Thread did, or another one) is
+/// not walked again and `checkpoint` answers it with nothing; it is no less too big for that, and this Thread says so in its footer as the
+/// first did, so that a Thread with no way back never has none in silence.
+fn start_of(scope: &str, root: &Path, limits: &Limits) -> checkpoint::Result<Option<checkpoint::Checkpoint>> {
+    match checkpoint::on_turn_start_with(scope, root, limits)? {
+        None => match checkpoint::why_off(root) {
+            Some(what) => Err(checkpoint::Error::TooBig { what, files: 0, bytes: 0 }),
+            None => Ok(None),
+        },
+        made => Ok(made),
+    }
 }
 
 fn start_within(
@@ -90,11 +104,14 @@ impl Engine {
         let (scope, root) = (scope_of_session(&session), self.opts.cwd.clone());
         let made = {
             let (scope, root, limits) = (scope.clone(), root.clone(), limits.clone());
-            start_within(checkpoint::HOOK_WAIT, &self.opts.cwd, move || checkpoint::on_turn_start_with(&scope, &root, &limits))
+            start_within(checkpoint::HOOK_WAIT, &self.opts.cwd, move || start_of(&scope, &root, &limits))
         };
         match made {
-            Some(Ok(Some(start))) => self.keeping.open = Some(Open { scope, root, limits, start }),
-            // A project that said it was too big a moment ago is not looked at again, and says nothing more; one that is too slow is lost.
+            Some(Ok(Some(start))) => {
+                self.keep_works(out);
+                self.keeping.open = Some(Open { scope, root, limits, start });
+            }
+            // One that is too slow is lost.
             Some(Ok(None)) | None => {}
             Some(Err(error)) => self.keep_failed(&error, false, out),
         }
@@ -119,6 +136,7 @@ impl Engine {
         match made {
             Some(Ok(Some((Some(turn), files)))) => {
                 let root = root.to_string_lossy().into_owned();
+                self.keep_works(out);
                 self.window(out, chat::Event::Checkpoint { turn, scope, root, files });
             }
             // The start of this turn was kept and its end could not be: that is the one case where something is lost, the way back.
@@ -127,47 +145,85 @@ impl Engine {
         }
     }
 
-    /// What went wrong with a checkpoint is no error of the turn: the chat says once, quietly, that undo is not there, why, and what to do. It
-    /// is a note like the others unless something was lost (`off_note`).
+    /// A checkpoint was made, so undo works here: the quiet word that said it did not is taken away, and a way back that is lost later
+    /// is news again.
+    fn keep_works(&mut self, out: &mut Vec<Out>) {
+        self.keeping.lost_said = false;
+        self.set_quiet(out, chat::QuietKey::Undo, None);
+    }
+
+    /// What went wrong with a checkpoint is no error of the turn: the footer says, quietly and once (`set_quiet` tells a window only what
+    /// changed), that undo is off, why, and what to do (`undo_state`). Only a turn whose start was kept and whose end could not be has lost
+    /// something, its way back (`lost`), and that is one red row besides, which says so and keeps the reason behind its `Details`.
     fn keep_failed(&mut self, error: &checkpoint::Error, lost: bool, out: &mut Vec<Out>) {
-        if std::mem::replace(&mut self.keeping.said_off, true) {
-            return;
+        let state = undo_state(error);
+        if lost && !std::mem::replace(&mut self.keeping.lost_said, true) {
+            let more = [state.reason.as_str(), state.details.as_str()].into_iter().filter(|line| !line.is_empty()).collect::<Vec<_>>();
+            self.window(out, chat::Event::Note { text: format!("This turn cannot be undone\n{}", more.join("\n")), bad: true });
         }
-        let (text, bad) = off_note(error, lost);
-        self.window(out, chat::Event::Note { text, bad });
+        self.set_quiet(out, chat::QuietKey::Undo, Some(state));
     }
 }
 
-/// What a chat says when checkpoints cannot be made, and whether it is an error. Plain words of why, and of what a person can do about
-/// it where there is something: backticks make a name or a command code in the note (`git init`). Said once for a chat, and quietly,
-/// because nothing was lost: the files are as the agent left them and the turn went on. Only a turn whose start was kept and whose end
-/// could not be has lost something, its way back (`lost`), and that is said as a failure.
+/// What the footer of a chat says when checkpoints cannot be made, as a table: the word, why in one sentence, what a person can do, and
+/// what the program said in its own words. One row for each reason that `checkpoint::Error` has (a folder that is not a git repository is
+/// no reason since the shadow store: Cursio keeps the files itself there). `word`, `reason` and `what_to_do` are plain words that a
+/// person reads: no code, no path, no flag; a key that raises a limit is `details`, for the one who looks.
 ///
-/// The reasons are those of `checkpoint::Error`; `NotARepo` carries its reason as words, which are told apart by what they say.
-pub(super) fn off_note(error: &checkpoint::Error, lost: bool) -> (String, bool) {
+/// `NotARepo` carries its reason as words, which are told apart by what they say.
+pub(super) fn undo_state(error: &checkpoint::Error) -> chat::Quiet {
     use checkpoint::Error;
-    let why = match error {
-        Error::NoGit => "git is not installed on this computer. Install git to turn it on.".to_string(),
-        Error::NotARepo(said) if said.contains("bare repository") => "this is a bare git repository, which has no files to keep.".to_string(),
-        Error::NotARepo(said) => format!("{}.", said.trim_end_matches('.')),
+    let (reason, what_to_do, details) = match error {
+        Error::NoGit => (
+            "Cursio keeps the files as they were before each turn with git, and git is not installed on this computer.".to_string(),
+            "Install git, then open a new thread.".to_string(),
+            String::new(),
+        ),
+        Error::NotARepo(said) if said.contains("bare repository") => (
+            "This folder is a bare git repository, which has no files to keep.".to_string(),
+            "Open the thread in a folder that has the files.".to_string(),
+            String::new(),
+        ),
+        Error::NotARepo(said) if said.ends_with("is not a folder") => (
+            "The folder of this thread is not there any more.".to_string(),
+            "Open the thread in a folder that exists.".to_string(),
+            said.clone(),
+        ),
+        Error::NotARepo(said) => (
+            "Cursio could not open this folder to keep its files for undo.".to_string(),
+            "Open the thread in a folder with a git repository, or none.".to_string(),
+            said.trim_end_matches('.').to_string(),
+        ),
         // `what` is the limit that was passed, as `more than 50000 files` or `more than 2.0 GiB of files`: which of the two it is says which
         // key of the config file raises it.
         Error::TooBig { what, .. } => {
             let (key, much) = if what.ends_with(" of files") { ("checkpoints_max_mib", "much") } else { ("checkpoints_max_files", "many") };
-            format!("this folder has {what}, which is too {much} to keep. To allow more, set `{key}` in the config file.")
+            (
+                format!("This folder has {what}, which is too {much} for undo to keep."),
+                "Open the thread in a smaller folder.".to_string(),
+                format!("To keep more, raise {key} in the config file."),
+            )
         }
-        Error::BadName(_) => "the name of this thread cannot be used to keep its files.".to_string(),
-        Error::Missing(what) => format!("{}.", what.trim_end_matches('.')),
+        Error::BadName(name) => (
+            "The name of this thread cannot be used to keep its files.".to_string(),
+            "Open a new thread.".to_string(),
+            format!("The name is {name}"),
+        ),
+        Error::Missing(what) => (
+            "Cursio lost the place where it keeps the files for undo.".to_string(),
+            "Open a new thread.".to_string(),
+            what.trim_end_matches('.').to_string(),
+        ),
         Error::Git(said) => {
             let first = said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("it said nothing");
-            format!("git said: {}.", first.trim_end_matches('.').chars().take(160).collect::<String>())
+            (
+                "Git could not save the files for undo.".to_string(),
+                "Try again in the next turn. If it stays, check that git works in this folder.".to_string(),
+                format!("git said: {}", first.trim_end_matches('.').chars().take(160).collect::<String>()),
+            )
         }
     };
-    if lost {
-        (format!("The turn that just ended cannot be undone: {why}"), true)
-    } else {
-        (format!("Undo is not available here: {why}"), false)
-    }
+    chat::Quiet { word: "Undo off".to_string(), reason, what_to_do, details }
 }
 
 #[cfg(test)]
@@ -239,7 +295,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Every reason that `checkpoint` has, as the project says it: what the folder is and what to do, in plain words.
+    #[test]
+    fn a_project_that_said_it_was_too_big_is_too_big_for_the_next_thread_too_and_not_in_silence() {
+        let dir = std::env::temp_dir().join(format!("cursio-keep-toobig-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let Some(git) = crate::disk::git() else {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        };
+        let run = |args: &[&str]| {
+            let mut cmd = std::process::Command::new(&git);
+            cmd.args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"]).args(args).current_dir(&dir);
+            assert!(crate::testkit::git::hermetic(&mut cmd).output().unwrap().status.success());
+        };
+        run(&["init", "-q"]);
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        run(&["add", "a.txt"]);
+        run(&["commit", "-q", "-m", "init"]);
+        let small = Limits { max_files: 0, ..Limits::default() };
+        // The first thread meets the refusal; `checkpoint` then answers the next with nothing, for it is not walked again, and the second thread
+        // is told the same reason all the same.
+        let first = start_of("chat-one", &dir, &small);
+        let second = start_of("chat-two", &dir, &small);
+        let _ = std::fs::remove_dir_all(&dir);
+        match (first, second) {
+            (Err(checkpoint::Error::TooBig { what: one, .. }), Err(checkpoint::Error::TooBig { what: two, .. })) => assert_eq!(one, two),
+            other => panic!("both are told that the folder is too big: {other:?}"),
+        }
+    }
+
+    /// Every reason that `checkpoint` has that makes undo unavailable, as the project says it: eight, since a folder that is not a git
+    /// repository is no reason any more (the shadow store keeps its copies).
     fn reasons() -> Vec<checkpoint::Error> {
         use checkpoint::Error;
         vec![
@@ -255,42 +342,69 @@ mod tests {
     }
 
     #[test]
-    fn a_chat_that_cannot_keep_checkpoints_says_in_plain_words_why_and_what_to_do() {
-        let said = |error: checkpoint::Error| off_note(&error, false).0;
+    fn each_reason_that_makes_undo_unavailable_has_one_short_word_and_a_reason_with_no_backtick() {
         let all = reasons();
-        assert_eq!(said(all[0].clone()), "Undo is not available here: git is not installed on this computer. Install git to turn it on.");
-        assert_eq!(said(all[1].clone()), "Undo is not available here: this is a bare git repository, which has no files to keep.");
-        assert_eq!(said(all[2].clone()), "Undo is not available here: /work/gone is not a folder.");
-        assert_eq!(
-            said(all[3].clone()),
-            "Undo is not available here: this folder has more than 50000 files, which is too many to keep. To allow more, set `checkpoints_max_files` in the config file."
-        );
-        assert_eq!(
-            said(all[4].clone()),
-            "Undo is not available here: this folder has more than 2.0 GiB of files, which is too much to keep. To allow more, set `checkpoints_max_mib` in the config file."
-        );
-        assert_eq!(said(all[5].clone()), "Undo is not available here: the name of this thread cannot be used to keep its files.");
-        assert_eq!(said(all[6].clone()), "Undo is not available here: no such checkpoint.");
-        assert_eq!(said(all[7].clone()), "Undo is not available here: git said: fatal: unable to read tree.");
-    }
-
-    #[test]
-    fn no_reason_is_said_in_the_old_words_and_each_is_a_sentence_that_a_person_can_read() {
-        for error in reasons() {
-            let (text, bad) = off_note(&error, false);
-            assert!(!text.contains("Checkpoints are off"), "{text}");
-            assert!(text.starts_with("Undo is not available here: ") && text.ends_with('.'), "{text}");
-            assert!(!bad, "{error:?} lost nothing: {text}");
-            assert!(!text.contains('\n') && text.chars().count() < 220, "one short line: {text}");
+        assert_eq!(all.len(), 8, "the table has eight reasons");
+        for error in &all {
+            let state = undo_state(error);
+            assert_eq!(state.word, "Undo off", "{error:?}");
+            assert!(state.word.split_whitespace().count() <= 2, "a word of at most two words: {}", state.word);
+            for (part, text) in [("word", &state.word), ("reason", &state.reason), ("what to do", &state.what_to_do)] {
+                assert!(!text.contains('`'), "{error:?}: no backtick in the {part}: {text}");
+                assert!(!text.contains('\n') && !text.is_empty(), "{error:?}: the {part} is one line: {text}");
+                assert!(!text.contains("/work/gone"), "{error:?}: no path in the {part}: {text}");
+            }
+            assert!(state.reason.ends_with('.') && state.what_to_do.ends_with('.'), "{error:?}: sentences: {state:?}");
+            assert!(state.reason.chars().count() <= 110, "{error:?}: a reason of one line: {}", state.reason);
+            assert!(!state.reason.contains("not a git repository"), "a plain folder is no reason now: {}", state.reason);
+            assert!(!state.details.contains('\n'), "{error:?}: the details are one line: {}", state.details);
         }
     }
 
     #[test]
-    fn it_is_an_error_only_where_something_was_lost_and_then_it_says_so() {
-        for error in reasons() {
-            let (text, bad) = off_note(&error, true);
-            assert!(bad, "the end of a turn that was begun is the way back that is lost: {text}");
-            assert!(text.starts_with("The turn that just ended cannot be undone: "), "{text}");
-        }
+    fn the_table_says_each_reason_in_its_own_words_and_the_program_s_words_only_as_details() {
+        let all: Vec<_> = reasons().iter().map(undo_state).collect();
+        let words = |ix: usize| (all[ix].reason.as_str(), all[ix].what_to_do.as_str(), all[ix].details.as_str());
+        assert_eq!(
+            words(0),
+            ("Cursio keeps the files as they were before each turn with git, and git is not installed on this computer.", "Install git, then open a new thread.", "")
+        );
+        assert_eq!(
+            words(1),
+            ("This folder is a bare git repository, which has no files to keep.", "Open the thread in a folder that has the files.", "")
+        );
+        assert_eq!(
+            words(2),
+            ("The folder of this thread is not there any more.", "Open the thread in a folder that exists.", "/work/gone is not a folder")
+        );
+        assert_eq!(
+            words(3),
+            (
+                "This folder has more than 50000 files, which is too many for undo to keep.",
+                "Open the thread in a smaller folder.",
+                "To keep more, raise checkpoints_max_files in the config file."
+            )
+        );
+        assert_eq!(
+            words(4),
+            (
+                "This folder has more than 2.0 GiB of files, which is too much for undo to keep.",
+                "Open the thread in a smaller folder.",
+                "To keep more, raise checkpoints_max_mib in the config file."
+            )
+        );
+        assert_eq!(words(5), ("The name of this thread cannot be used to keep its files.", "Open a new thread.", "The name is a b"));
+        assert_eq!(words(6), ("Cursio lost the place where it keeps the files for undo.", "Open a new thread.", "no such checkpoint"));
+        assert_eq!(
+            words(7),
+            (
+                "Git could not save the files for undo.",
+                "Try again in the next turn. If it stays, check that git works in this folder.",
+                "git said: fatal: unable to read tree"
+            )
+        );
+        // What git says goes in the details and is cut: a long line does not make a long card.
+        let long = undo_state(&checkpoint::Error::Git(format!("fatal: {}", "x".repeat(400))));
+        assert!(long.details.chars().count() <= "git said: ".len() + 160, "{}", long.details.len());
     }
 }
