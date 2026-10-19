@@ -2305,6 +2305,7 @@ impl Server {
         };
         let report_text = matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error)
             .then(|| format_single_child_report(&child_report, 0));
+        let waited = self.is_waiting_on(parent_id, child.id);
         let wake = wire::SubagentWake {
             parent_pane: parent_id,
             child_pane: child.id,
@@ -2313,6 +2314,7 @@ impl Server {
             message,
             ask,
             report: report_text,
+            waited,
         };
         crate::asked::record_subagent_wake(&wake);
         if let Some(parent) = self.pane(parent_id) {
