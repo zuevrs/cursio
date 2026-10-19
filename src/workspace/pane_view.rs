@@ -1362,7 +1362,7 @@ impl Workspace {
             } else {
                 theme.card_border
             })
-            .shadow(soft_shadow(theme.card_shadow, 18.0))
+            .shadow(controls::card_lift(&theme))
             .when_some(pane.flash, |this, flash| {
                 let glow = div()
                     .absolute()

@@ -129,8 +129,9 @@ fn cast(down: f32, blur: f32, alpha: f32) -> BoxShadow {
 }
 
 /// What a tone casts. The window and the wells cast nothing; a pane is lit on a dark scheme and so casts nothing there,
-/// and on a paper one a point of blur of 4 per cent black lifts it off the grey; what floats casts a soft one, a close
-/// shadow and a far one, as a menu does on a Mac.
+/// and on a paper one a point of blur of 4 per cent black lifts it off the grey (and no halo round it: a card is a line and
+/// a point of lift, the same for every card); what floats casts a soft one, a close shadow and a far one, as a menu does
+/// on a Mac.
 pub fn shadow(theme: &Theme, tone: Tone) -> Vec<BoxShadow> {
     shadow_in(theme.appearance == Appearance::Dark, tone)
 }
@@ -140,7 +141,7 @@ pub fn shadow_in(dark: bool, tone: Tone) -> Vec<BoxShadow> {
     match tone {
         Tone::Ground | Tone::Sunken | Tone::Card => Vec::new(),
         Tone::Raised if dark => Vec::new(),
-        Tone::Raised => vec![cast(1.0, 1.0, 0.04), cast(2.0, 10.0, 0.04)],
+        Tone::Raised => vec![cast(1.0, 1.0, 0.04)],
         Tone::Floating if dark => vec![cast(1.0, 3.0, 0.30), cast(10.0, 28.0, 0.44)],
         Tone::Floating => vec![cast(1.0, 3.0, 0.06), cast(8.0, 24.0, 0.18)],
     }

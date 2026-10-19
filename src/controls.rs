@@ -362,6 +362,14 @@ pub fn hit_box(id: impl Into<ElementId>, drawn: (f32, f32)) -> Stateful<Div> {
         .my(px(-down / 2.0))
 }
 
+/// What every card of the window casts, the one rule: a point of lift on a paper scheme and nothing on a dark one (the shadow of a raised
+/// tone). The pane's card says it as the cards of the Board and the Manager do through `Surface::tone`, so that no card in Light has a
+/// halo wider than that point (S2-9 of the audit of 2026-10-19: the pane's was 6 per cent black at 18 points of blur, and the Board's
+/// had a second one of 10 points beside its point). What floats, a menu or a card that opens over the panes, keeps its own soft one.
+pub fn card_lift(theme: &Theme) -> Vec<gpui_kit::BoxShadow> {
+    design::shadow(theme, Tone::Raised)
+}
+
 /// `hit_box` for a control that is as wide as its words are and lower than `HIT` (a pill of words, 22 points): the box is `HIT` high at the least,
 /// as wide as what is in it, centred on the drawn control, with the margins that take the extra points back. Same rule, one side: the width
 /// of a pill is its words' and is not known here.
