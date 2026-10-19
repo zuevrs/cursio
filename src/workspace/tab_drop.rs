@@ -1,0 +1,134 @@
+//! Dropping folders from Finder onto the tab strip (`bar.rs`) or the vertical tab list (`sidebar.rs`).
+//!
+//! Each dropped folder opens a new tab in that folder (`Workspace::open_tab`), up to [`MOST_DROPPED_TABS`] at once so an accidental drop
+//! of dozens of folders cannot flood the window. Plain files and paths that are gone are ignored without error; a drop on a pane itself is
+//! still handled by `TerminalView::drop_paths`.
+
+use super::*;
+
+/// How many folders a single drop on the tab strip opens as tabs before leaving the rest out with a note.
+pub(super) const MOST_DROPPED_TABS: usize = 8;
+
+/// What a drop of external paths on the tab strip turns into: the folders that open as tabs and, when more were dropped than the cap
+/// allows, the note to show on the focused pane.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct DroppedTabs {
+    pub folders: Vec<PathBuf>,
+    pub note: Option<String>,
+}
+
+/// Filters `paths` down to existing directories (following symlinks to directories), capped at [`MOST_DROPPED_TABS`].
+pub(super) fn folders_for_tabs(paths: &[PathBuf]) -> DroppedTabs {
+    let all: Vec<PathBuf> = paths.iter().filter(|path| path.is_dir()).cloned().collect();
+    let total = all.len();
+    let folders: Vec<PathBuf> = all.into_iter().take(MOST_DROPPED_TABS).collect();
+    let extra = total.saturating_sub(MOST_DROPPED_TABS);
+    let note = (extra > 0).then(|| {
+        let verb = if extra == 1 { "was" } else { "were" };
+        format!("Opened the first {MOST_DROPPED_TABS} folders as tabs; {extra} more {verb} left out")
+    });
+    DroppedTabs { folders, note }
+}
+
+impl Workspace {
+    /// Opens a tab in each folder carried onto the tab strip or sidebar, up to [`MOST_DROPPED_TABS`].
+    pub(super) fn drop_paths_on_strip(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        let dropped = folders_for_tabs(paths);
+        for folder in dropped.folders {
+            self.open_tab(Some(folder), None, window, cx);
+        }
+        if let Some(note) = dropped.note {
+            self.say_here(note, false, cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_dropped_on_the_strip_become_tabs_up_to_eight_while_files_and_missing_paths_are_ignored() {
+        let root = std::env::temp_dir().join(format!("cursio-tab-drop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("temp root");
+
+        let mut dirs = Vec::new();
+        for idx in 0..10 {
+            let dir = root.join(format!("dir-{idx}"));
+            std::fs::create_dir_all(&dir).expect("mkdir");
+            dirs.push(dir);
+        }
+        let file = root.join("readme.md");
+        std::fs::write(&file, "hello").expect("write file");
+        let missing = root.join("gone-folder");
+        let linked_dir = root.join("linked-dir");
+        let linked_file = root.join("linked-file");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&dirs[0], &linked_dir).expect("symlink dir");
+            std::os::unix::fs::symlink(&file, &linked_file).expect("symlink file");
+        }
+
+        struct Case {
+            name: &'static str,
+            input: Vec<PathBuf>,
+            expected_folders: Vec<PathBuf>,
+            expected_note: Option<&'static str>,
+        }
+
+        let cases = vec![
+            Case {
+                name: "one folder",
+                input: vec![dirs[0].clone()],
+                expected_folders: vec![dirs[0].clone()],
+                expected_note: None,
+            },
+            Case {
+                name: "one file is ignored",
+                input: vec![file.clone()],
+                expected_folders: Vec::new(),
+                expected_note: None,
+            },
+            Case {
+                name: "mix of folders and files keeps only folders in order",
+                input: vec![file.clone(), dirs[1].clone(), dirs[2].clone()],
+                expected_folders: vec![dirs[1].clone(), dirs[2].clone()],
+                expected_note: None,
+            },
+            #[cfg(unix)]
+            Case {
+                name: "symlink to a folder is accepted while symlink to a file is ignored",
+                input: vec![linked_dir.clone(), linked_file.clone()],
+                expected_folders: vec![linked_dir.clone()],
+                expected_note: None,
+            },
+            Case {
+                name: "a path that is gone is ignored",
+                input: vec![missing.clone(), dirs[3].clone()],
+                expected_folders: vec![dirs[3].clone()],
+                expected_note: None,
+            },
+            Case {
+                name: "nine folders open the first eight and say one more was left out",
+                input: dirs[..9].to_vec(),
+                expected_folders: dirs[..8].to_vec(),
+                expected_note: Some("Opened the first 8 folders as tabs; 1 more was left out"),
+            },
+            Case {
+                name: "ten folders open the first eight and say two more were left out",
+                input: dirs.clone(),
+                expected_folders: dirs[..8].to_vec(),
+                expected_note: Some("Opened the first 8 folders as tabs; 2 more were left out"),
+            },
+        ];
+
+        for case in cases {
+            let got = folders_for_tabs(&case.input);
+            assert_eq!(got.folders, case.expected_folders, "case: {}", case.name);
+            assert_eq!(got.note.as_deref(), case.expected_note, "case note: {}", case.name);
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

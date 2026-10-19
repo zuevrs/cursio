@@ -52,12 +52,15 @@ mod editor_door;
 mod git_asks;
 mod pill;
 mod notice;
+mod tab_drop;
 #[cfg(all(test, feature = "offscreen"))]
 mod door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod menus_dead_ends_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_back_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_drop_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -97,7 +100,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
     Animation, AnimationExt as _, AppContext as _, BoxShadow, ClickEvent, ClipboardItem, Context, DismissEvent, ElementId,
-    Entity, EventEmitter, FocusHandle, Focusable as _, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    Entity, EventEmitter, ExternalPaths, FocusHandle, Focusable as _, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, ParentElement, Render, ScrollHandle, ScrollStrategy, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
     canvas, point, svg,
