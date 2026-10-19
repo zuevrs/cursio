@@ -741,6 +741,12 @@ impl Session {
             .unwrap_or(0)
             + 1;
         let managers: HashSet<u32> = open.panes.iter().filter(|pane| pane.manager).map(|pane| pane.id).collect();
+        let parent_panes: HashMap<u32, u32> = open
+            .parent_panes
+            .into_iter()
+            .chain(open.panes.iter().filter_map(|p| p.parent.map(|parent| (p.id, parent))))
+            .filter(|&(c, p)| c != p)
+            .collect();
         let shared = Arc::new(Shared {
             link: Mutex::new(Link::Up(open.writer.clone())),
             sinks: Mutex::new(HashMap::new()),
@@ -760,12 +766,7 @@ impl Session {
             lists_wanted: AtomicU32::new(0),
             chat_tokens: AtomicBool::new(open.chat_tokens),
             manager: AtomicBool::new(open.manager),
-            parent_panes: Mutex::new(
-                open.parent_panes
-                    .into_iter()
-                    .filter(|&(c, p)| c != p)
-                    .collect(),
-            ),
+            parent_panes: Mutex::new(parent_panes),
             managers: Mutex::new(managers),
             feeds: Mutex::new(HashMap::new()),
             shell_pids: Mutex::new(HashMap::new()),
@@ -777,9 +778,16 @@ impl Session {
             tabs_opened: Mutex::new(Vec::new()),
         });
         Session::listen(&shared, open.reader)?;
-        // The managers that were there already: what their panes did is asked for, and told as it goes on from then.
-        let marked: Vec<u32> = lock(&shared.managers).iter().copied().collect();
-        for pane in marked {
+        // The managers and any parent with children that were there already: what their panes did is asked for, and told as it goes on.
+        let mut feed_heads: Vec<u32> = lock(&shared.managers)
+            .iter()
+            .copied()
+            .chain(lock(&shared.parent_panes).values().copied())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        feed_heads.sort_unstable();
+        for pane in feed_heads {
             ask_feed(&shared, pane);
         }
         if let Some(Reach { pace: Pace::Far { quiet, answer }, .. }) = &shared.reach {
@@ -1021,6 +1029,13 @@ impl Session {
                 map.remove(&pane);
             }
         }
+    }
+
+    #[cfg(test)]
+    pub fn set_feed_for_test(&self, pane: u32, events: Vec<crate::wire::FeedEvent>, now: Instant) {
+        let mut feeds = lock(&self.shared.feeds);
+        feeds.remove(&pane);
+        crate::manager::take_told(feeds.entry(pane).or_default(), events, now);
     }
 
     /// The pid of the pane's own program on the computer of the server, once the server has said it (when this window
@@ -1406,15 +1421,26 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         if !same {
             map.clear();
         }
-        for (child, parent) in parent_panes {
+        for (child, parent) in parent_panes
+            .into_iter()
+            .chain(panes.iter().filter_map(|p| p.parent.map(|parent| (p.id, parent))))
+        {
             if child != parent {
                 map.insert(child, parent);
             }
         }
     }
     // What the server says of the marks is what is true now: another window may have changed them while this one was away. The lines
-    // of their feeds are asked for again below (what a server remembers of them is the same, or none, when it is another).
+    // of their feeds (and of any parent with children) are asked for again below.
     let managers: Vec<u32> = panes.iter().filter(|pane| pane.manager).map(|pane| pane.id).collect();
+    let mut feed_heads: Vec<u32> = managers
+        .iter()
+        .copied()
+        .chain(lock(&shared.parent_panes).values().copied())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    feed_heads.sort_unstable();
     *lock(&shared.managers) = managers.iter().copied().collect();
     lock(&shared.feeds).clear();
     *lock(&shared.pulse) = Pulse::now();
@@ -1434,8 +1460,10 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     if let Some(colors) = lock(&shared.palette).clone() {
         let _ = writer.send(wire::control(&Request::Palette { colors }));
     }
-    for pane in managers {
-        let _ = writer.send(wire::control(&Request::Feed { pane }));
+    if manager {
+        for pane in feed_heads {
+            let _ = writer.send(wire::control(&Request::Feed { pane }));
+        }
     }
     let started: HashSet<u32> = waiting.iter().filter_map(|message| message.starts).collect();
     for message in waiting {
@@ -1545,7 +1573,15 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     sink.proxy.send(Incoming::Exited(code));
                 }
             }
-            Outgoing::Reply(Reply::Appeared(info)) => bring_news(shared, News::Appeared(Box::new(info))),
+            Outgoing::Reply(Reply::Appeared(info)) => {
+                if let Some(parent) = info.parent.filter(|&p| p != info.id) {
+                    lock(&shared.parent_panes).insert(info.id, parent);
+                    if !lock(&shared.feeds).contains_key(&parent) {
+                        ask_feed(shared, parent);
+                    }
+                }
+                bring_news(shared, News::Appeared(Box::new(info)));
+            }
             Outgoing::Reply(Reply::Named { pane, name }) => bring_news(shared, News::Named { pane, name }),
             Outgoing::Reply(Reply::Manager { pane, on }) => {
                 {
@@ -1575,10 +1611,11 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 bring_news(shared, News::Gone(pane));
             }
             Outgoing::Reply(Reply::Parent { pane, parent }) => {
+                let new_parent = parent.filter(|&p| p != pane);
                 let left = {
                     let mut map = lock(&shared.parent_panes);
                     let before = map.get(&pane).copied();
-                    match parent.filter(|&p| p != pane) {
+                    match new_parent {
                         Some(p) => {
                             map.insert(pane, p);
                             // It got what it asked for after all: the note of an earlier refusal would be a stale one.
@@ -1591,6 +1628,11 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     // The manager it was under, when it goes under another one.
                     before.filter(|&old| parent.is_some_and(|new| new != old))
                 };
+                if let Some(p) = new_parent
+                    && !lock(&shared.feeds).contains_key(&p)
+                {
+                    ask_feed(shared, p);
+                }
                 // The server took the lines of the pane out of the ring of the manager it left (they would stand as the last word on a pane
                 // that is another's now): what this window kept of them goes too.
                 if let Some(old) = left
@@ -3010,6 +3052,34 @@ sleep 30
             "neither Manager nor Adopt is sent late when the connection comes back: {heard:?}"
         );
         assert!(session.is_manager(200) && !session.is_manager(201));
+    }
+
+    #[test]
+    fn an_unmarked_parent_with_children_is_asked_for_its_feed_on_connect_and_when_a_child_is_linked() {
+        let server = fake(51);
+        let lead = info(210, Some("unmarked-lead"));
+        let mut kid = info(211, Some("worker"));
+        kid.parent = Some(210);
+        lock(&server.panes).extend([lead, kid, info(212, Some("grandkid"))]);
+        let session = server.session(Duration::from_secs(2));
+        let mut news = session.news();
+        assert!(!session.is_manager(210));
+        assert_eq!(session.parent_pane(211), Some(210));
+        let heard = server.heard_within(Duration::from_millis(400));
+        assert!(
+            heard.contains(&Heard::Request(0, Request::Feed { pane: 210 })),
+            "unmarked parent with a child is asked for its feed on connect: {heard:?}"
+        );
+        assert!(!heard.contains(&Heard::Request(0, Request::Feed { pane: 211 })), "{heard:?}");
+
+        // When pane 211 later becomes a parent of 212 (`Reply::Parent`), its feed is asked for too.
+        server.say(&Reply::Parent { pane: 212, parent: Some(211) });
+        assert_eq!(news_within(&mut news, 1), vec![News::Parent(212)]);
+        let heard = server.heard_within(Duration::from_millis(400));
+        assert!(
+            heard.contains(&Heard::Request(0, Request::Feed { pane: 211 })),
+            "unmarked pane that gains a child is asked for its feed: {heard:?}"
+        );
     }
 
     #[test]

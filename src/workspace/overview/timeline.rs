@@ -866,7 +866,10 @@ impl Workspace {
         let seats = self.timeline_seats(agents, trim_secs, &self.tab_titles(agents, cx));
         let feeds: Vec<(data::Key, Vec<crate::manager::Told>)> = agents
             .iter()
-            .filter(|agent| agent.key.0 == self.machine && self.session.is_manager(agent.key.1))
+            .filter(|agent| {
+                agent.key.0 == self.machine
+                    && (self.session.is_manager(agent.key.1) || !self.session.children_of(agent.key.1).is_empty())
+            })
             .map(|agent| (agent.key.clone(), self.session.feed_of(agent.key.1)))
             .collect();
         let feeds: Vec<(data::Key, &[crate::manager::Told])> = feeds.iter().map(|(key, told)| (key.clone(), told.as_slice())).collect();
@@ -2560,6 +2563,46 @@ mod tests {
             };
             let (_, lines) = ws.timeline_hover(0, &model.lanes[0], 0, false, &frame);
             assert!(lines.iter().any(|line| line.contains(NOT_IN_PANE_TIP)), "{lines:?}");
+        });
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn unmarked_parent_with_children_includes_its_feed_runs_in_timeline_model(cx: &mut gpui_kit::TestAppContext) {
+        use crate::wire::{FeedEvent, FeedKind};
+        use crate::workspace::popover_kit;
+
+        let (_guard, _handle, workspace) = popover_kit::window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            let parent_info = pane_info(10, "claude", Some(status_of(AgentState::Done, "Lead", "Ready", "Coordinate", 1)));
+            attach_test_tab(&mut ws, &parent_info, "Lead", false, window, cx);
+            let child_info = pane_info(11, "codex", Some(status_of(AgentState::Working, "Builder", "Compiling", "Build", 2)));
+            attach_test_tab(&mut ws, &child_info, "Builder", false, window, cx);
+            ws.session.set_parent_for_test(11, Some(10));
+            rail::set_parent(&(None, 11), Some((None, 10)));
+            let now = widgets::now();
+            ws.session.set_feed_for_test(
+                10,
+                vec![
+                    FeedEvent { n: 2, pane: 11, name: "Builder".into(), kind: FeedKind::Finished, ago: 120, took: Some(180), said: None },
+                    FeedEvent { n: 1, pane: 11, name: "Builder".into(), kind: FeedKind::Started, ago: 300, took: None, said: None },
+                ],
+                now,
+            );
+            ws
+        });
+
+        workspace.update(cx, |ws, cx| {
+            assert!(!ws.session.is_manager(10));
+            assert_eq!(ws.session.children_of(10), vec![11]);
+            let agents = ws.agents(cx);
+            let (model, _) = ws.timeline_model(&agents, 30, cx);
+            let builder_lane = model.lanes.iter().find(|lane| lane.key.1 == 11).expect("child lane");
+            assert!(
+                builder_lane.runs.iter().any(|run| run.ended.is_some()),
+                "unmarked parent's feed supplies past completed runs for its child lane: {:?}",
+                builder_lane.runs
+            );
         });
     }
 }
