@@ -108,15 +108,12 @@ impl RoundButton {
     /// What shows beside the pointer when it rests on the button (`tip`, `tip_of`, `tip_with`): the library's own
     /// tooltip says one line, and these say what it does, a line more, and its key.
     pub fn tooltip(mut self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
-        let show_delay = if !moves() || step_mode() { Duration::ZERO } else { TIP_DELAY_CUT };
-        self.button.interactivity().tooltip_show_delay(show_delay);
+        // GPUI waits nothing: the wait is the tooltip's own, so that the next of a run (`TIP_WARM`) can have none.
+        self.button.interactivity().tooltip_show_delay(Duration::ZERO);
         self.button.interactivity().tooltip(move |window, cx| {
             let view = build(window, cx);
             if let Ok(tip) = view.clone().downcast::<Tip>() {
-                tip.update(cx, |tip, _| {
-                    tip.started = now();
-                    tip.held = tip_delay(tip.cut, moves()).saturating_sub(show_delay);
-                });
+                tip.update(cx, |tip, _| tip_arrives(tip));
             }
             view
         });
@@ -696,32 +693,87 @@ const GPUI_TIP_DELAY: Duration = Duration::from_millis(500);
 pub const TIP_DELAY: Duration = crate::design::motion::TIP_DELAY;
 /// And on a title that was cut short to fit: sooner (350 ms), because the words are needed to read what was cut.
 pub const TIP_DELAY_CUT: Duration = Duration::from_millis(350);
-/// The room round a tooltip: it sits this far from the pointer, down and to the right of it, or up and to the left where the window's
-/// edge is near (GPUI flips it there), and never under it.
+/// The room round a tooltip that was not given where its element is: it sits this far from the pointer, down and to the right of it,
+/// or up and to the left where the window's edge is near (GPUI flips it there), and never under it.
 pub const TIP_GAP: f32 = 12.0;
+/// How far a tooltip that stands beside its element (`Anchor`) is from it: 8 points, which is the `margin-top` of the hover card of
+/// Cursor (measured in Cursor 2.6.13; Cursio's was 12, and the smaller of the two is taken so that the card reads as the control's
+/// own). The pointer is in the middle of the element, so a card that is set from the pointer keeps `TIP_GAP`.
+pub const TIP_BESIDE: f32 = 8.0;
+/// The corner of the card: the smallest rung of the radius ladder (`design::R_SMALL`, 6). Cursor's hover card has 4 (measured in Cursor
+/// 2.6.13) and Cursio's was 10 (`R_CONTROL`), so the smaller is taken; the ladder has no 4, and 6 is the nearest rung to it.
+pub const TIP_RADIUS: f32 = design::R_SMALL;
+/// What a card takes round its rows, over and under, and to the sides (not measured in Cursor: its hover card takes the padding of
+/// what is in it, so these are Cursio's own, as they were).
+const TIP_PAD_X: f32 = 10.0;
+const TIP_PAD_Y: f32 = 7.0;
+/// What stands between one row of a card and the next, and between the rows and the line under them.
+const TIP_ROW_GAP: f32 = 3.0;
+/// How long after a tooltip was up the next one shows at once: a pointer that goes on from one control to the next is reading a row of
+/// them, and the second card does not make it wait again. Cursor's hover service answers with no delay while the last card went less
+/// than 200 ms ago (measured in Cursor 2.6.13); the kit's own tooltip layer keeps 300 ms. The smaller is taken: a pause of a fifth of a
+/// second is a pointer that has stopped, and it waits as it did (`tip_is_warm`).
+pub const TIP_WARM: Duration = Duration::from_millis(200);
 /// The most a control's tooltip says on its one line.
 pub const TIP_LINE_CHARS: usize = 40;
 
 /// How long a pointer must rest on a control before its tooltip shows: `TIP_DELAY_CUT` (350 ms) when the title was cut short,
-/// `TIP_DELAY` (500 ms) otherwise, and `0 ms` where motion is not wanted.
-fn tip_delay(cut: bool, moves: bool) -> Duration {
-    if !moves {
+/// `TIP_DELAY` (500 ms) otherwise, and `0 ms` where motion is not wanted or the pointer is going on from a tooltip that was up
+/// just now (`warm`).
+fn tip_delay(cut: bool, moves: bool, warm: bool) -> Duration {
+    if !moves || warm {
         return Duration::ZERO;
     }
     if cut { TIP_DELAY_CUT } else { TIP_DELAY }
 }
 
-/// How long a tooltip that was built after `TIP_DELAY_CUT` is kept out of sight so that it shows `TIP_DELAY` (or at once for a title
-/// cut short) after the pointer came. Where motion is not wanted, and in a scripted run, it shows at once.
-#[cfg(test)]
-fn tip_held(cut: bool, moves: bool) -> Duration {
-    tip_delay(cut, moves).saturating_sub(TIP_DELAY_CUT)
+/// Whether a tooltip that is built now is the next of a run (`TIP_WARM`): another is up, or the last one went less than `TIP_WARM` ago
+/// (`since`, which is none when none has been up). It shows at once, as in Cursor, and the one after a pause waits as the first.
+fn tip_is_warm(up: bool, since: Option<Duration>) -> bool {
+    up || since.is_some_and(|since| since < TIP_WARM)
+}
+
+/// The tooltips of the window that are in sight and when the last one went out of it: what the next one asks (`tip_is_warm`).
+#[derive(Clone, Copy)]
+struct TipRun {
+    up: usize,
+    went: Option<Instant>,
+}
+
+thread_local! {
+    /// What this window's tooltips have done lately: one thread is one window, so the run is the window's.
+    static TIP_RUN: Cell<TipRun> = const { Cell::new(TipRun { up: 0, went: None }) };
+}
+
+/// A tooltip came into sight.
+fn tip_comes() {
+    TIP_RUN.with(|run| run.set(TipRun { up: run.get().up + 1, ..run.get() }));
+}
+
+/// A tooltip that was in sight is gone: the run is warm for the next `TIP_WARM`.
+fn tip_goes() {
+    TIP_RUN.with(|run| run.set(TipRun { up: run.get().up.saturating_sub(1), went: Some(now()) }));
+}
+
+/// Whether a tooltip that is built now shows at once because it follows one (`tip_is_warm`).
+fn tip_warm_now() -> bool {
+    let run = TIP_RUN.with(Cell::get);
+    tip_is_warm(run.up > 0, run.went.map(|went| now().saturating_duration_since(went)))
+}
+
+/// What an element that hangs its tooltip on itself does with it when GPUI builds it, which is as soon as the pointer is on the
+/// element (it is told to wait nothing, so that the wait is the tooltip's own and the next of a run can have none): the tooltip is kept
+/// out of sight for `tip_delay`, which is nothing when it follows another.
+fn tip_arrives(tip: &mut Tip) {
+    tip.started = now();
+    tip.held = tip_delay(tip.cut, moves(), tip_warm_now());
 }
 
 /// What shows beside a control when it is rested on: what the control does, said in a few words, and the key that does the
 /// same, so that a control that is a picture is not a riddle, and the key is learnt from it. It is the one tooltip of the
-/// window: solid, floating, with no line round it, 12 points from what it is for, after 500 ms (or 350 ms when its words were cut
-/// short). A control that has words of its
+/// window: solid, floating, with no line round it, 8 points from the element it is for (12 from the pointer when it was not given
+/// where its element is), after 500 ms (or 350 ms when its words were cut short) and at once when it follows another within
+/// `TIP_WARM`. A control with more than one thing to do has a row for each (`tip_rows`). A control that has words of its
 /// own says nothing more than they do: it tells its tooltip what it shows (`Anchor::shows`) and what repeats that is left out, so
 /// that a tooltip of nothing else is no card at all; a title that was cut short (`tip_of`) has what was cut. A control that knows
 /// where it is (`Anchor`) has it stand beside it, on the side where nothing of its own is; any other has it 12 points from the
@@ -730,13 +782,18 @@ pub struct Tip {
     label: SharedString,
     hint: Option<SharedString>,
     key: Option<SharedString>,
+    /// The rows after the first, when the control has more than one thing to do (`tip_rows`): the words, and the keys that do it as
+    /// caps at the right edge of the card. A tooltip with none is the one line it always was.
+    more: Vec<TipRow>,
     theme: Theme,
     /// What it says is a title that was cut short to fit: it says all of it, and it shows sooner.
     cut: bool,
     /// When the tooltip was built (`widgets::now()`).
     started: Instant,
-    /// How long it is kept out of sight after it was built (`tip_held`).
+    /// How long it is kept out of sight after it was built (`tip_arrives`).
     held: Duration,
+    /// The card has been drawn: the tooltip was in sight, and when it goes the next one is warm (`TIP_WARM`).
+    in_sight: bool,
     /// Where the element it is for is, when that is known (`Anchor::hang` says it).
     beside: Option<Beside>,
     /// The words the element shows itself, when it has said (`Anchor::shows`): what repeats them is left out.
@@ -748,12 +805,43 @@ pub struct Tip {
 impl Tip {
     fn new(label: SharedString, hint: Option<SharedString>, key: Option<SharedString>, theme: Theme, cut: bool) -> Self {
         let on = moves();
+        // A tooltip of an element that did not hang it on itself was built by GPUI after its own wait of 500 ms, which is no longer
+        // in front of anything that runs after it: it is never the next of a run.
         let held = if step_mode() {
-            tip_delay(cut, on)
+            tip_delay(cut, on, false)
         } else {
-            tip_delay(cut, on).saturating_sub(GPUI_TIP_DELAY)
+            tip_delay(cut, on, false).saturating_sub(GPUI_TIP_DELAY)
         };
-        Tip { label, hint, key, theme, cut, started: now(), held, beside: None, shown: None, gate: None }
+        Tip {
+            label,
+            hint,
+            key,
+            more: Vec::new(),
+            theme,
+            cut,
+            started: now(),
+            held,
+            in_sight: false,
+            beside: None,
+            shown: None,
+            gate: None,
+        }
+    }
+
+    /// The card is being drawn: from now on, when the tooltip goes, the next one is the next of a run (`tip_goes`).
+    fn comes_into_sight(&mut self) {
+        if !self.in_sight {
+            self.in_sight = true;
+            tip_comes();
+        }
+    }
+}
+
+impl Drop for Tip {
+    fn drop(&mut self) {
+        if self.in_sight {
+            tip_goes();
+        }
     }
 }
 
@@ -765,7 +853,14 @@ impl Render for Tip {
             return div().into_any_element();
         }
         let theme = self.theme;
-        let Some((label, hint)) = tip_said(&self.label, self.hint.as_deref(), self.cut, self.shown.as_deref()) else {
+        let said = if self.more.is_empty() {
+            tip_said(&self.label, self.hint.as_deref(), self.cut, self.shown.as_deref())
+        } else {
+            // Each row is one of the things the control does, so none of them is what the element shows again.
+            let hint = self.hint.as_deref().map(|hint| tip_words(hint, TIP_CHARS)).filter(|hint| !hint.is_empty());
+            Some((tip_words(&self.label, TIP_CHARS), hint))
+        };
+        let Some((label, hint)) = said else {
             // Everything it would say is in front of the pointer already: there is no card.
             crate::probe::forget_exact("tooltip");
             return div().into_any_element();
@@ -777,13 +872,20 @@ impl Render for Tip {
         // How wide it would be set on one line decides whether it has to wrap. A width that is not given is worked out
         // by the layout in passes of its own, and a word that cannot be cut short ran out of the box made for it, and the
         // box was made as high as the lines that were not there: so what wraps is given the width that it wraps at.
-        let wraps = tip_wraps(
+        let key_room = |key: &Option<SharedString>| if key.is_some() { TIP_KEY } else { 0.0 };
+        let mut wraps = tip_wraps(
             tip_measure(window, &label, 12.0, FontWeight::MEDIUM),
             hint.as_ref().map_or(0.0, |hint| tip_measure(window, hint, 11.5, FontWeight::NORMAL)),
-            if self.key.is_some() { TIP_KEY } else { 0.0 },
+            key_room(&self.key),
             most,
         );
-        let card = tip_box(theme, label, hint, self.key.clone(), wraps, most);
+        // The rows after the first are said as the first is: on one line each, and a row that is too wide for the card wraps them all.
+        let more: Vec<TipRow> = self.more.iter().map(|(words, key)| (SharedString::from(tip_words(words, TIP_LINE_CHARS)), key.clone())).collect();
+        for (words, key) in &more {
+            wraps |= tip_wraps(tip_measure(window, words, 12.0, FontWeight::MEDIUM), 0.0, key_room(key), most);
+        }
+        let rows: Vec<TipRow> = std::iter::once((label, self.key.clone())).chain(more).collect();
+        let card = tip_box_rows(theme, &rows, hint, wraps, most);
         let placed = match self.beside {
             Some(beside) => tip_beside(card, beside, window, most),
             // GPUI puts what it is given a point from the pointer and flips it at the window's edge: the gap is part of what it is
@@ -791,6 +893,7 @@ impl Render for Tip {
             None => div().p(px(TIP_GAP)).child(card),
         };
         if !moves() {
+            self.comes_into_sight();
             return placed.into_any_element();
         }
         let elapsed = now().saturating_duration_since(self.started);
@@ -802,6 +905,7 @@ impl Render for Tip {
             crate::probe::forget_exact("tooltip");
             return div().into_any_element();
         }
+        self.comes_into_sight();
         let in_elapsed = elapsed.saturating_sub(self.held);
         let in_secs = crate::design::motion::TIP_IN.time.as_secs_f32();
         let done = if in_secs <= 0.0 {
@@ -817,35 +921,56 @@ impl Render for Tip {
     }
 }
 
+/// One row of a tooltip: what the control does, and the keys that do it when it has some, which stand as caps at the right edge.
+pub type TipRow = (SharedString, Option<SharedString>);
+
 /// The box of a tooltip: the label on one line (a key cap beside it), a line under it when there is one, floating, with no line round
 /// it. Named for the scripted runs of an offscreen build, which check that it is where it should be (see `controls`).
 pub fn tip_box(theme: Theme, label: SharedString, hint: Option<SharedString>, key: Option<SharedString>, wraps: bool, most: f32) -> Div {
+    tip_box_rows(theme, &[(label, key)], hint, wraps, most)
+}
+
+/// The box of a tooltip with a row for each thing the control does, one under the other, each with the keys that do it as caps at the
+/// right edge of the card, and a line under them all when there is one. A control with one thing to do has one row, which is the
+/// box it always had. A row that is too long is cut at the last of its lines, as the label of a card has always been.
+pub fn tip_box_rows(theme: Theme, rows: &[TipRow], hint: Option<SharedString>, wraps: bool, most: f32) -> Div {
     crate::probe::named(div(), || "tooltip".to_string())
         .flex()
         .flex_col()
-        .gap(px(3.0))
+        .gap(px(TIP_ROW_GAP))
         .max_w(px(most))
         .when(wraps, |this| this.w(px(most)))
-        .px(px(10.0))
-        .py(px(7.0))
-        .rounded(px(design::R_CONTROL))
+        .px(px(TIP_PAD_X))
+        .py(px(TIP_PAD_Y))
+        .rounded(px(TIP_RADIUS))
         .tone(&theme, Tone::Floating)
-        .child(
-            div()
-                .flex()
-                .items_start()
-                .gap(px(10.0))
-                .child(
-                    tip_line(wraps)
-                        .text_size(px(12.0))
-                        .line_height(px(17.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.text)
-                        .child(label),
-                )
-                // The key cap is a little taller than the line it stands beside, and does not make it a line taller.
-                .children(key.map(|key| div().flex_none().h(px(17.0)).flex().items_center().child(crate::controls::keys(&key, &theme)))),
-        )
+        .children(rows.iter().enumerate().map(|(row, (words, key))| {
+            crate::probe::named(
+                div()
+                    .flex()
+                    .items_start()
+                    // The least between the words and the caps, so that the longest row is never a word against its keys; the caps of
+                    // a shorter row are pushed out to the same right edge.
+                    .justify_between()
+                    .gap(px(10.0))
+                    .child(
+                        tip_line(wraps)
+                            .text_size(px(12.0))
+                            .line_height(px(17.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(words.clone()),
+                    )
+                    // The key cap is a little taller than the line it stands beside, and does not make it a line taller.
+                    .children(key.as_ref().map(|key| {
+                        crate::probe::named(
+                            div().flex_none().h(px(17.0)).flex().items_center().child(crate::controls::keys(key, &theme)),
+                            move || format!("tooltip-keys-{row}"),
+                        )
+                    })),
+                move || format!("tooltip-row-{row}"),
+            )
+        }))
         .children(hint.map(|hint| tip_line(wraps).text_size(px(11.5)).line_height(px(16.0)).text_color(tip_hint(theme)).child(hint)))
 }
 
@@ -891,8 +1016,36 @@ pub fn tip(
     key: Option<String>,
     theme: Theme,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    tip_card(vec![(label, key)], hint, theme)
+}
+
+/// What a control with more than one thing to do says when it is rested on (given to its `tooltip`): a row for each, in the order they
+/// are given, the words that say it and the keys that do it as caps at the right edge of the card. A control with one thing to do has
+/// the one line of `tip`, which is this with one row. Only what the control does today, with the keys it has today, is a row: a
+/// gesture that has no key is not one (it is the line `tip` puts under the first).
+pub fn tip_rows(
+    rows: Vec<(&'static str, Option<String>)>,
+    theme: Theme,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    tip_card(rows, None, theme)
+}
+
+/// The tooltip of the rows `rows` (the first of them is the label), and a line under them when `hint` is some.
+fn tip_card(
+    rows: Vec<(&'static str, Option<String>)>,
+    hint: Option<&'static str>,
+    theme: Theme,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     move |_, cx| {
-        cx.new(|_| Tip::new(label.into(), hint.map(SharedString::from), key.clone().map(SharedString::from), theme, false)).into()
+        let mut rows = rows.iter().map(|(words, key)| (SharedString::from(*words), key.clone().map(SharedString::from)));
+        let (label, key) = rows.next().unwrap_or_else(|| (SharedString::from(""), None));
+        let more: Vec<TipRow> = rows.collect();
+        cx.new(|_| {
+            let mut tip = Tip::new(label, hint.map(SharedString::from), key, theme, false);
+            tip.more = more;
+            tip
+        })
+        .into()
     }
 }
 
@@ -1374,7 +1527,7 @@ const TIP_CHARS: usize = 420;
 /// How near the edge of the window a tooltip may come.
 const TIP_MARGIN: f32 = 8.0;
 /// What a tooltip takes round its words: the padding on both sides.
-const TIP_AROUND: f32 = 20.0;
+const TIP_AROUND: f32 = 2.0 * TIP_PAD_X;
 /// The room a key cap and the gap before it are given when it is not known how wide the cap is.
 const TIP_KEY: f32 = 70.0;
 
@@ -1593,8 +1746,10 @@ impl Anchor {
     /// is set from.
     pub fn hang(&self, element: &mut Interactivity, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) {
         let (seen, shown, gate) = (self.seen.clone(), self.shown.clone(), self.gate.clone());
-        let show_delay = if !moves() || step_mode() { Duration::ZERO } else { TIP_DELAY_CUT };
-        element.tooltip_show_delay(show_delay);
+        // GPUI waits nothing and builds the tooltip as soon as the pointer is on the element: the wait is the tooltip's own
+        // (`tip_arrives`), so that the next of a run (`TIP_WARM`) can have none. A tooltip that was built a hair after the pointer came
+        // is the same card as one built after 350 ms, because it is kept out of sight for what GPUI no longer waits.
+        element.tooltip_show_delay(Duration::ZERO);
         element.tooltip(move |window, cx| {
             let view = build(window, cx);
             if let Ok(tip) = view.clone().downcast::<Tip>() {
@@ -1607,8 +1762,7 @@ impl Anchor {
                     (gate, admitted)
                 });
                 tip.update(cx, |tip, _| {
-                    tip.started = now();
-                    tip.held = tip_delay(tip.cut, moves()).saturating_sub(show_delay);
+                    tip_arrives(tip);
                     tip.beside = seen.get().map(|on| Beside { on, corner });
                     tip.shown = shown.clone();
                     tip.gate = told;
@@ -1625,7 +1779,7 @@ fn tip_beside(card: Div, beside: Beside, window: &Window, most: f32) -> Div {
     let spot = tip_spot(
         (f32::from(on.origin.x), f32::from(on.origin.y), f32::from(on.size.width), f32::from(on.size.height)),
         (f32::from(real.width), f32::from(real.height)),
-        lens(TIP_GAP),
+        lens(TIP_BESIDE),
         lens(most),
         lens(TIP_TOP),
     );
@@ -2042,15 +2196,13 @@ mod tests {
 
     #[test]
     fn a_tooltip_shows_500_ms_after_the_pointer_came_and_a_title_that_was_cut_350() {
-        // GPUI builds it after TIP_DELAY_CUT (350 ms); a normal tooltip holds the remaining 150 ms.
         assert_eq!(TIP_DELAY, Duration::from_millis(500));
         assert_eq!(TIP_DELAY_CUT, Duration::from_millis(350));
-        assert_eq!(tip_held(false, true), Duration::from_millis(150));
-        assert_eq!(tip_held(true, true), Duration::ZERO);
-        assert_eq!(TIP_DELAY_CUT + tip_held(false, true), TIP_DELAY);
-        assert_eq!(TIP_DELAY_CUT + tip_held(true, true), TIP_DELAY_CUT);
+        // GPUI waits nothing for an element that hangs its tooltip on itself (`tip_arrives`): the card holds the whole of it.
+        assert_eq!(tip_delay(false, true, false), TIP_DELAY);
+        assert_eq!(tip_delay(true, true, false), TIP_DELAY_CUT);
         // Where nothing moves (a script, someone who asked for less) it is there when it is built.
-        assert_eq!((tip_held(false, false), tip_held(true, false)), (Duration::ZERO, Duration::ZERO));
+        assert_eq!((tip_delay(false, false, false), tip_delay(true, false, false)), (Duration::ZERO, Duration::ZERO));
     }
 
     /// Where the pointer rests, and a place a little way from it (a hand that moves is never at the same point twice).
@@ -2448,10 +2600,12 @@ mod tests {
                 label: label.to_string().into(),
                 hint: hint.map(|hint| hint.to_string().into()),
                 key: key.map(|key| key.to_string().into()),
+                more: Vec::new(),
                 theme,
                 cut: true,
                 started: now(),
                 held: Duration::ZERO,
+                in_sight: false,
                 beside: None,
                 shown: None,
                 gate: None,
@@ -2518,10 +2672,12 @@ mod tests {
                 label: label.to_string().into(),
                 hint: None,
                 key: None,
+                more: Vec::new(),
                 theme: Theme::new(crate::theme::Appearance::Dark),
                 cut: false,
                 started: now(),
                 held: Duration::ZERO,
+                in_sight: false,
                 beside: Some(beside),
                 shown: None,
                 gate: None,
@@ -2539,22 +2695,22 @@ mod tests {
         }
 
         #[gpui_kit::test]
-        fn a_tooltip_for_an_element_stands_12_points_from_it_on_the_side_that_has_room(cx: &mut TestAppContext) {
+        fn a_tooltip_for_an_element_stands_8_points_from_it_on_the_side_that_has_room(cx: &mut TestAppContext) {
             // Below an element of the bar at the top, centred on it.
             let ((x, y, w, _), (width, _)) = card_beside(cx, (400.0, 8.0, 24.0, 24.0), "Split right");
-            assert!(is(y, 8.0 + 24.0 + TIP_GAP), "the top of the card is {y}");
+            assert!(is(y, 8.0 + 24.0 + TIP_BESIDE), "the top of the card is {y}");
             assert!(is(x + w / 2.0, 412.0), "its middle is {}", x + w / 2.0);
             // Above an element in the middle of the window.
             let ((x, y, w, h), _) = card_beside(cx, (width / 2.0, 400.0, 24.0, 24.0), "Split right");
-            assert!(is(y + h, 400.0 - TIP_GAP), "the foot of the card is {}", y + h);
+            assert!(is(y + h, 400.0 - TIP_BESIDE), "the foot of the card is {}", y + h);
             assert!(is(x + w / 2.0, width / 2.0 + 12.0), "its middle is {}", x + w / 2.0);
             // Beside an element in a panel at the left: to the right of it, as high as it is in the middle.
             let ((x, y, _, h), _) = card_beside(cx, (20.0, 300.0, 24.0, 24.0), "Split right");
-            assert!(is(x, 20.0 + 24.0 + TIP_GAP), "the left of the card is {x}");
+            assert!(is(x, 20.0 + 24.0 + TIP_BESIDE), "the left of the card is {x}");
             assert!(is(y + h / 2.0, 312.0), "its middle is {}", y + h / 2.0);
             // And to the left of one in a panel at the right.
             let ((x, y, w, h), _) = card_beside(cx, (width - 44.0, 300.0, 24.0, 24.0), "Split right");
-            assert!(is(x + w, width - 44.0 - TIP_GAP), "the right of the card is {}", x + w);
+            assert!(is(x + w, width - 44.0 - TIP_BESIDE), "the right of the card is {}", x + w);
             assert!(is(y + h / 2.0, 312.0), "its middle is {}", y + h / 2.0);
         }
 
@@ -2568,10 +2724,12 @@ mod tests {
                     label: "All tabs".into(),
                     hint: None,
                     key: None,
+                    more: Vec::new(),
                     theme: Theme::new(crate::theme::Appearance::Dark),
                     cut: false,
                     started: now(),
                     held: Duration::ZERO,
+                    in_sight: false,
                     beside: None,
                     shown: Some(shown.to_string().into()),
                     gate: None,
@@ -2735,3 +2893,7 @@ impl RoundButton {
         self
     }
 }
+
+// The card of a tooltip, its rows and the run of tooltips (`src/widgets/tip_tests.rs`).
+#[cfg(test)]
+mod tip_tests;
