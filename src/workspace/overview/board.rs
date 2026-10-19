@@ -731,7 +731,8 @@ impl Workspace {
         Glance::of(
             column,
             &Inputs {
-                repo: self.card_in_repository(ix),
+                // A branch that the facts of the tab give is a repository, whether or not the project of its pane has been found yet.
+                repo: found.branch.is_some() || self.card_in_repository(ix),
                 branch: found.branch.as_ref(),
                 cached: &cached,
                 asked: asked.as_deref(),
