@@ -457,7 +457,7 @@ fn field_keys() -> Vec<KeyBinding> {
     ]
 }
 
-fn set_menus(cx: &mut gpui_kit::App) {
+pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
     cx.set_menus(vec![
         Menu::new("Cursio").items([
             MenuItem::action("About Cursio", About),
@@ -482,9 +482,9 @@ fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action("Pin Tab", PinTab),
         ]),
         Menu::new("Edit").items([
-            MenuItem::os_action("Copy", CopySelection, OsAction::Copy),
-            MenuItem::os_action("Paste", PasteClipboard, OsAction::Paste),
-            MenuItem::os_action("Select All", SelectAllText, OsAction::SelectAll),
+            MenuItem::os_action("Copy", gpui_kit::component::input::Copy, OsAction::Copy),
+            MenuItem::os_action("Paste", gpui_kit::component::input::Paste, OsAction::Paste),
+            MenuItem::os_action("Select All", gpui_kit::component::input::SelectAll, OsAction::SelectAll),
             MenuItem::separator(),
             MenuItem::action("Ask Agent", AskAgent),
             MenuItem::separator(),
@@ -533,4 +533,122 @@ fn env_pair(name: &str) -> Option<(f32, f32)> {
     let value = std::env::var(name).ok()?;
     let (a, b) = value.split_once(',')?;
     Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::Event;
+    use crate::chat_ui::ChatView;
+    use crate::probe::lock_window;
+    use crate::terminal::Terminal;
+    use crate::theme::Theme;
+    use crate::wire::PaneInfo;
+    use gpui_kit::{Action, OwnedMenuItem, TestAppContext};
+
+    fn menu_action(cx: &TestAppContext, menu_name: &str, item_name: &str) -> Box<dyn Action> {
+        let menus = cx.read(|cx| cx.get_menus()).expect("menus installed");
+        let menu = menus
+            .iter()
+            .find(|menu| menu.name.as_ref() == menu_name)
+            .unwrap_or_else(|| panic!("missing menu {menu_name}"));
+        menu.items
+            .iter()
+            .find_map(|item| match item {
+                OwnedMenuItem::Action { name, action, .. } if name.as_str() == item_name => {
+                    Some(action.boxed_clone())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing item {item_name} in {menu_name}"))
+    }
+
+    #[gpui_kit::test]
+    fn edit_menu_copy_paste_and_select_all_work_in_the_thread_composer(cx: &mut TestAppContext) {
+        let _guard = lock_window();
+        let session = Session::connect(false).expect("a server inside the test");
+        let info = PaneInfo {
+            id: 41,
+            pid: 1,
+            cols: 80,
+            rows: 24,
+            scrollback: 100,
+            process: "cursio".into(),
+            cwd: None,
+            title: None,
+            exited: None,
+            status: None,
+            name: None,
+            ports: Vec::new(),
+            parent: None,
+            children: Vec::new(),
+            manager: false,
+            tab: None,
+        };
+        let theme = Theme::new(Appearance::Dark);
+        let (handle, view) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            set_menus(cx);
+            let terminal = cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx));
+            session.unregister(info.id);
+            terminal.update(cx, |terminal, cx| {
+                terminal.hears(
+                    &[
+                        Event::Reset,
+                        Event::Hello {
+                            who: "Claude".into(),
+                            cwd: "/w".into(),
+                            ready: true,
+                            session: Some("s1".into()),
+                        },
+                    ],
+                    cx,
+                );
+            });
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| {
+                    let mut view = ChatView::new(terminal, theme, "Menlo".into(), true, window, cx);
+                    view.draft_task = None;
+                    view.composer.update(cx, |input, cx| {
+                        input.set_value("hello from composer", window, cx);
+                        input.focus(window, cx);
+                    });
+                    view
+                })
+            })
+            .expect("a window")
+        });
+
+        let select_all = menu_action(cx, "Edit", "Select All");
+        let copy = menu_action(cx, "Edit", "Copy");
+        let paste = menu_action(cx, "Edit", "Paste");
+
+        cx.update_window(handle, |_, window, cx| {
+            let _ = window.draw(cx);
+            assert!(window.is_action_available(select_all.as_ref(), cx));
+            assert!(window.is_action_available(copy.as_ref(), cx));
+            assert!(window.is_action_available(paste.as_ref(), cx));
+
+            window.dispatch_action(select_all, cx);
+            window.dispatch_action(copy, cx);
+        })
+        .unwrap();
+
+        assert_eq!(
+            cx.read(|cx| cx.read_from_clipboard().and_then(|item| item.text())),
+            Some("hello from composer".into())
+        );
+
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                view.composer.update(cx, |input, cx| input.set_value("", window, cx));
+                assert_eq!(view.draft(cx), "");
+            });
+            window.dispatch_action(paste, cx);
+        })
+        .unwrap();
+
+        assert_eq!(cx.read(|cx| view.read(cx).draft(cx)), "hello from composer");
+    }
 }
