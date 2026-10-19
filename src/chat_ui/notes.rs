@@ -5,8 +5,13 @@
 use super::*;
 
 /// How many letters of a note stand on one line of a pane that is 360 points wide, in `META` size, with the room that `Details` takes:
-/// the line is about 265 points there, and a letter of a font that is wide for its size is 6.6, so that 36 are a line in any font.
+/// the line is about 265 points there, and a letter of a font that is wide for its size is 6.6, so that 36 are a line in any font. It is
+/// what a note is cut by until the list has said how wide it is (the first frame), and in the tests of the cut.
 pub(super) const ONE_LINE: usize = 36;
+
+/// The room left over when a line is measured: the library sets the words in a font of its own, and a line that fills the room to the
+/// last point would wrap for one letter.
+const SLACK: f32 = 6.0;
 
 /// The words of the button that opens what a note said besides its line, and of the one that shuts it.
 const DETAILS: &str = "Details";
@@ -20,20 +25,29 @@ pub(super) struct Look {
     pub(super) more: Option<String>,
 }
 
+/// What says whether some words stand on one line of the pane: the words, and whether `Details` stands at the end of that line.
+type Fits<'a> = &'a dyn Fn(&str, bool) -> bool;
+
+/// The look of a note's words when a line is `ONE_LINE` letters.
+pub(super) fn look_of(text: &str) -> Look {
+    look_in(text, &|line, _| line.chars().count() <= ONE_LINE + usize::from(line.ends_with('\u{2026}')))
+}
+
 /// The look of a note's words: its first line, in plain words, when that is one line long; else the first sentence of it, when that is;
 /// else as many whole words of it as stand on a line, and then all of it is behind `Details`.
-pub(super) fn look_of(text: &str) -> Look {
-    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty()).map(unmarked);
+fn look_in(text: &str, fits: Fits) -> Look {
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty()).map(unmarked).peekable();
     let first = lines.next().unwrap_or_default();
     let mut more: Vec<String> = Vec::new();
-    let line = if first.chars().count() <= ONE_LINE {
+    // `Details` is at the end of the line when a second line is behind it.
+    let line = if fits(&first, lines.peek().is_some()) {
         first
-    } else if let Some((sentence, rest)) = first_sentence(&first) {
+    } else if let Some((sentence, rest)) = first_sentence(&first, fits) {
         more.push(rest);
         sentence
     } else {
         more.push(first.clone());
-        cut_at_a_word(&first)
+        cut_at_a_word(&first, fits)
     };
     more.extend(lines);
     Look { line, more: (!more.is_empty()).then(|| more.join("\n")) }
@@ -63,18 +77,21 @@ fn unmarked(line: &str) -> String {
 }
 
 /// The first sentence of a line, with its full stop, when it is one line long and something follows it, and what follows.
-fn first_sentence(line: &str) -> Option<(String, String)> {
+fn first_sentence(line: &str, fits: Fits) -> Option<(String, String)> {
     let end = ['.', '!', '?'].into_iter().filter_map(|stop| line.find(&format!("{stop} "))).min()?;
     let (sentence, rest) = (&line[..=end], line[end + 1..].trim());
-    (sentence.chars().count() <= ONE_LINE && !rest.is_empty()).then(|| (sentence.to_string(), rest.to_string()))
+    (fits(sentence, true) && !rest.is_empty()).then(|| (sentence.to_string(), rest.to_string()))
 }
 
 /// As many whole words of a line as stand on one line, and the mark that there is more. A word that is longer than the line (an
 /// address) is cut where the line ends, for there is no space to cut it at.
-fn cut_at_a_word(line: &str) -> String {
-    let cut: String = line.chars().take(ONE_LINE).collect();
-    let end = if line.chars().nth(ONE_LINE) == Some(' ') { cut.len() } else { cut.rfind(' ').unwrap_or(cut.len()) };
-    format!("{}\u{2026}", cut[..end].trim_end_matches([' ', ',', ';', ':', '-', '.']))
+fn cut_at_a_word(line: &str, fits: Fits) -> String {
+    const MORE: char = '\u{2026}';
+    let fitting = |cut: &&str| !cut.is_empty() && fits(&format!("{cut}{MORE}"), true);
+    let ends = line.match_indices(' ').map(|(at, _)| at).chain(std::iter::once(line.len())).rev();
+    let by_words = ends.map(|end| line[..end].trim_end_matches([' ', ',', ';', ':', '-', '.'])).find(fitting);
+    let by_letters = || line.char_indices().map(|(at, _)| &line[..at]).rev().find(fitting);
+    format!("{}{MORE}", by_words.or_else(by_letters).unwrap_or_default())
 }
 
 /// The words of a note as the library's Markdown has them: nothing in them is a mark, and a note shows none (a pair of backticks is the
@@ -167,9 +184,18 @@ fn escape(words: &str, out: &mut String) {
 
 /// The row of a note: its line at the edge of the column, in the small words of what is said beside the answer (the quiet ones for a note,
 /// red for a failure), set by the library as the answer is, so that a drag selects them and they are copied with the rest; and, when it
-/// said more than the line, `Details` at the end of the line, which opens the rest under it.
-pub(super) fn row(ix: usize, text: &str, bad: bool, expanded: bool, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let look = look_of(text);
+/// said more than the line, `Details` at the end of the line, which opens the rest under it. The line is as long as the list is wide, and
+/// no longer: a note that said a sentence of a child agent stands whole in a wide pane and is cut in a narrow one.
+pub(super) fn row(ix: usize, text: &str, bad: bool, expanded: bool, theme: Theme, view: &WeakEntity<ChatView>, window: &Window, cx: &App) -> AnyElement {
+    let (room, seen) = view.read_with(cx, |this, _| (this.note_room.get(), this.note_room.clone())).unwrap_or_default();
+    // Until the list has said how wide it is, a line is as long as one of a pane of 360 points. `Details` is as wide as its word (and the
+    // room at its two sides), and the gap before it.
+    let look = if room > 0.0 {
+        let button = (measured(window, DETAILS) + 2.0 * S1).max(PILL) + S2;
+        look_in(text, &|line, details| measured(window, line) + SLACK <= room - if details { button } else { 0.0 })
+    } else {
+        look_of(text)
+    };
     let ink = if bad { red(theme) } else { dim(theme) };
     let words = move |at: usize, said: &str| {
         div()
@@ -189,7 +215,37 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, expanded: bool, theme: Theme
         .child(div().flex_1().min_w_0().child(named(words(0, &look.line), move || format!("chat-note-{ix}"))))
         .children(toggle);
     let more = look.more.as_deref().filter(|_| expanded).map(|more| named(words(1, more), move || format!("chat-note-{ix}-more")));
-    div().w_full().flex().flex_col().child(line).children(more).into_any_element()
+    div().w_full().relative().flex().flex_col().child(width_mark(&seen, view)).child(line).children(more).into_any_element()
+}
+
+/// How wide some words are in a line of a note: set in the window's own font, in `META` size.
+fn measured(window: &Window, words: &str) -> f32 {
+    let run = window.text_style().to_run(words.len());
+    f32::from(window.text_system().shape_line(SharedString::from(words.to_string()), px(META), &[run], None).width)
+}
+
+/// A mark at the corner of a note's row, with nothing to see, that says how wide the row is, so that the next frame cuts its line to that.
+/// A list that was made wider or narrower asks for the frame at once.
+fn width_mark(seen: &std::rc::Rc<std::cell::Cell<f32>>, view: &WeakEntity<ChatView>) -> AnyElement {
+    let (seen, view) = (seen.clone(), view.clone());
+    gpui_kit::canvas(
+        move |bounds, _, cx| {
+            let wide = f32::from(bounds.size.width);
+            if (seen.get() - wide).abs() >= 1.0 {
+                seen.set(wide);
+                let view = view.clone();
+                cx.defer(move |cx| {
+                    view.update(cx, |_, cx| cx.notify()).ok();
+                });
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
 }
 
 /// The button at the end of a note's line that opens what the note said besides, and shuts it (`chat-note-more-N`): as high as the
@@ -297,6 +353,47 @@ mod tests {
         // A word with no space in it is cut where the line ends.
         let word = "x".repeat(ONE_LINE + 10);
         assert_eq!(look_of(&word).line.chars().count(), ONE_LINE + 1);
+    }
+
+    /// The room that `Details` takes in the font of `six_a_letter`.
+    const BUTTON: f32 = 56.0;
+
+    /// What a pane of `room` points says of a font in which every letter is 6 points wide: some words stand on its line, less the room
+    /// that `Details` takes when it is at the end of the line.
+    fn six_a_letter(room: f32) -> impl Fn(&str, bool) -> bool {
+        move |words, details| 6.0 * words.chars().count() as f32 <= room - if details { BUTTON } else { 0.0 }
+    }
+
+    #[test]
+    fn a_note_stands_whole_in_a_pane_that_is_wide_enough_and_is_cut_behind_details_in_a_narrower_one() {
+        let said = "reviewer needs input: Run the tests before I merge?";
+        assert_eq!(look_in(said, &six_a_letter(600.0)), look(said, None), "a wide pane has the whole line and no `Details`");
+        let narrow = look_in(said, &six_a_letter(290.0));
+        assert!(narrow.line.ends_with('\u{2026}') && said.starts_with(narrow.line.trim_end_matches('\u{2026}')), "a cut is a beginning: {narrow:?}");
+        assert!(6.0 * narrow.line.chars().count() as f32 <= 290.0 - BUTTON, "and the line leaves the room of `Details`: {narrow:?}");
+        assert_eq!(narrow.more.as_deref(), Some(said), "and none of the words is lost");
+        // The cut goes where the words end: a pane that is a little wider shows more of them, never less.
+        let wider = look_in(said, &six_a_letter(330.0));
+        assert!(wider.line.chars().count() >= narrow.line.chars().count(), "{wider:?} {narrow:?}");
+    }
+
+    #[test]
+    fn details_takes_room_from_the_line_only_when_something_is_behind_it() {
+        let line = "x".repeat(40);
+        // 240 points stand on a line of 250 points: alone, the line is whole.
+        assert_eq!(look_in(&line, &six_a_letter(250.0)), look(&line, None));
+        // With a second line, `Details` stands at the end of the first and the line has the room of the button less.
+        let seen = look_in(&format!("{line}\nsecond"), &six_a_letter(250.0));
+        assert!(seen.line.ends_with('\u{2026}') && seen.line.chars().count() < 40, "{seen:?}");
+        assert_eq!(seen.more.as_deref(), Some(format!("{line}\nsecond").as_str()));
+        // And a first line that fits with `Details` is whole, with the second one behind it.
+        assert_eq!(look_in(&format!("short\n{line}"), &six_a_letter(250.0)), look("short", Some(&line)));
+    }
+
+    #[test]
+    fn a_pane_where_nothing_stands_still_says_a_note_is_there() {
+        let seen = look_in("some words", &six_a_letter(10.0));
+        assert_eq!(seen, look("\u{2026}", Some("some words")));
     }
 
     #[test]
