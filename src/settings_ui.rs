@@ -469,11 +469,10 @@ fn tools_about(set: config::ToolsSet) -> &'static str {
 }
 
 /// How far the steps of reaching a computer have come: a mark and a few words
-/// for each, and what is said under them (with whether it is bad news).
+/// for each. What went wrong is not said here but in the strip under the computer's line.
 struct Steps {
     marks: [Mark; 3],
     words: [&'static str; 3],
-    note: Option<(String, bool)>,
 }
 
 /// How far one of the steps of connecting to a computer has come.
@@ -822,11 +821,11 @@ impl SettingsView {
     }
 
     /// The page of the other computers, with the keyboard in the field for
-    /// the name of one to be added.
+    /// where ssh goes to one that is to be added.
     pub fn show_machines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Computers, window, cx);
         self.connecting = None;
-        let focus = self.machine_name.read(cx).focus.clone();
+        let focus = self.machine_host.read(cx).focus.clone();
         window.focus(&focus, cx);
         cx.notify();
     }
@@ -1021,6 +1020,11 @@ impl SettingsView {
     pub fn type_machine(&mut self, host: bool, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let field = if host { &self.machine_host } else { &self.machine_name };
         field.update(cx, |field, cx| field.type_text(text, window, cx));
+        // A name that is typed is a name that is shown: the field is behind `Name it` until something is in it.
+        if !host && !text.is_empty() {
+            self.computers.name_open = true;
+            cx.notify();
+        }
     }
 
     /// Types into the field of the history file.
@@ -1178,6 +1182,9 @@ impl SettingsView {
         let mut out = String::new();
         if !name.is_empty() || !host.is_empty() {
             out.push_str(&format!("  machine form: name {name:?}, host {host:?}\n"));
+        }
+        if let Some(lines) = self.describe_computer_lines() {
+            out.push_str(&format!("  computer lines: {lines}\n"));
         }
         if let Some((name, steps)) =
             self.connecting.as_deref().and_then(|name| Some((name, self.progress(name)?)))
@@ -1414,30 +1421,27 @@ impl SettingsView {
         self.pick(Pick::AddAgent { name, command }, cx);
     }
 
-    /// Adds what is typed in the fields to the other computers, and asks the
-    /// computer at once whether it answers.
+    /// Adds what is typed in the fields to the other computers, and asks the computer at once whether it answers. Where ssh goes is
+    /// the one thing that is needed: a name that was not given is made from it (`computers::machine_to_add`).
     fn add_machine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let name = self.machine_name.read(cx).text().trim().to_string();
+        let typed = self.machine_name.read(cx).text().trim().to_string();
         let host = self.machine_host.read(cx).text().trim().to_string();
-        if name.is_empty() && host.is_empty() {
+        if typed.is_empty() && host.is_empty() {
             return;
         }
-        if name.is_empty() || host.is_empty() {
-            self.machine_note = Some("A name, and where ssh goes: both are needed".to_string());
-            cx.notify();
-            return;
-        }
-        if self.config.machines.iter().any(|one| one.name.trim().eq_ignore_ascii_case(&name)) {
-            self.machine_note = Some("There is one with that name already".to_string());
-            cx.notify();
-            return;
-        }
-        if !remote::is_place(&host) {
-            self.machine_note = Some("That address is not valid: write me@host, with no spaces.".to_string());
-            cx.notify();
-            return;
-        }
+        let (name, host) = match computers::machine_to_add(&typed, &host, &self.config.machines) {
+            Ok(one) => one,
+            Err(refused) => {
+                if refused.name_made {
+                    self.computers.name_open = true;
+                }
+                self.machine_note = Some(refused.note);
+                cx.notify();
+                return;
+            }
+        };
         self.machine_note = None;
+        self.computers.name_open = false;
         for field in [&self.machine_name, &self.machine_host] {
             field.update(cx, |field, cx| field.clear(window, cx));
         }
@@ -1447,15 +1451,13 @@ impl SettingsView {
         self.reach(MachineConfig { name, host, command: None, ssh_args: Vec::new(), watch: false }, None, cx);
     }
 
-    /// A name of the ssh config was pointed at: it is the name of the
-    /// computer, and where ssh goes.
+    /// A name of the ssh config was pointed at: it is where ssh goes, and the name of the computer is made from it.
     fn suggest_machine(&mut self, alias: &str, window: &mut Window, cx: &mut Context<Self>) {
-        for field in [&self.machine_name, &self.machine_host] {
-            field.update(cx, |field, cx| {
-                field.clear(window, cx);
-                field.type_text(alias, window, cx);
-            });
-        }
+        self.machine_name.update(cx, |field, cx| field.clear(window, cx));
+        self.machine_host.update(cx, |field, cx| {
+            field.clear(window, cx);
+            field.type_text(alias, window, cx);
+        });
         self.machine_note = None;
         cx.notify();
     }

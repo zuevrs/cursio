@@ -14,14 +14,19 @@ fn a_computer_has_its_name_and_what_to_do_first_on_one_line_and_its_tools_under_
     let (_guard, handle, view) = settings_window(cx, Page::Computers, &config);
     let boxes = drawn(cx, handle);
     let body = boxes.at("settings-body");
-    let (check, remove) = (boxes.at("try-machine-0"), boxes.at("forget-machine-0"));
-    assert!((check.middle() - remove.middle()).abs() <= 1.5, "{check:?} and {remove:?} are not on one line");
-    assert!(check.right() <= remove.x && remove.right() <= body.right());
-    // It has not answered: there is no Open, Watch, Ports or Files yet.
-    for gone in ["open-machine-0", "more-machine-0", "watch-machine-0", "agents-machine-0", "ports-machine-0", "files-machine-0"] {
-        assert!(!boxes.has(gone), "{gone} should not be drawn before the computer is reached");
+    // A computer that was never asked is one line: the press that opens it, and Check at the right of the press.
+    let (row, check) = (boxes.at("machine-row-0"), boxes.at("try-machine-0"));
+    assert!((check.middle() - row.middle()).abs() <= 1.5, "{check:?} and {row:?} are not on one line");
+    assert!(row.right() <= check.x + 1.0 && check.right() <= body.right());
+    // Everything else is behind the press: there is no Remove, Open, Watch, Ports or Files yet.
+    for gone in ["forget-machine-0", "open-machine-0", "more-machine-0", "watch-machine-0", "agents-machine-0", "ports-machine-0", "files-machine-0"] {
+        assert!(!boxes.has(gone), "{gone} should not be drawn before the line is pressed");
     }
-    // Once reached, Open, the row menu button, and Remove sit on one line, and the menu offers Watch, Agents, Update there, Ports and Files.
+    // The press opens it: Remove is there, and not yet Open (the computer has not answered).
+    click(cx, handle, "machine-row-0");
+    let opened = drawn(cx, handle);
+    assert!(opened.has("forget-machine-0") && !opened.has("open-machine-0") && !opened.has("more-machine-0"), "{:?}", opened.0.keys().collect::<Vec<_>>());
+    // Once reached, Open, the row menu button, and Remove sit on one line under the line, and the menu offers Watch, Agents, Update there, Ports and Files.
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
             view.standing.insert("box".into(), Standing::Reached(None));
@@ -33,6 +38,7 @@ fn a_computer_has_its_name_and_what_to_do_first_on_one_line_and_its_tools_under_
     let (open, more, remove) = (reached.at("open-machine-0"), reached.at("more-machine-0"), reached.at("forget-machine-0"));
     assert!((open.middle() - more.middle()).abs() <= 1.5 && (more.middle() - remove.middle()).abs() <= 1.5);
     assert!(open.right() <= more.x && more.right() <= remove.x && remove.right() <= body.right());
+    assert!(open.y >= reached.at("machine-row-0").bottom(), "the buttons are under the line, not on it");
     click(cx, handle, "more-machine-0");
     let menu = drawn(cx, handle);
     for in_menu in ["watch-machine-0", "agents-machine-0", "update-machine-0", "ports-machine-0", "files-machine-0"] {
@@ -113,6 +119,10 @@ fn computer_meter_line_shows_each_of_the_five_state_words_and_spark_bars(cx: &mu
         view.update(cx, |view, cx| {
             view.computers.meters_polling = None;
             view.computers.meters_clock = Some(now);
+            // The meters are what a line says once it is pressed.
+            for key in [THIS_MAC_KEY, "livebox", "waitbox", "stalebox", "offbox", "oldbox"] {
+                view.computers.unfolded.insert(key.to_string());
+            }
 
             let mut mac_ring = Ring::new();
             mac_ring.push(Reading { cpu: Some(18.0), memory: 62.0, disk: 71.0, at: live_at });
@@ -195,7 +205,7 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     };
     let (_guard, handle, view) = settings_window(cx, Page::Computers, &cfg);
 
-    // The press that asks a computer marks it at once (`reach`), and its row opens the room for the answer there: the rows begin from
+    // The press that asks a computer marks it at once (`reach`), and its strip opens the room for the answer there: the rows begin from
     // that mark, so that what is measured is the answer's arrival, which moves nothing. (A computer that was never asked is one line
     // high, and the press is what opens the room: `computers_idle.rs`.)
     cx.update_window(handle, |_, _, cx| {
@@ -208,7 +218,7 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     })
     .unwrap();
 
-    // A sentence that is wider than the card goes on under itself (it is not cut: `P2-12`), and the row is a line taller then. The promise
+    // A sentence that is wider than the card goes on under itself (it is not cut: `P2-12`), and the strip is a line taller then. The promise
     // of this test is for the sentences that fit, and the test platform's font is wide (0.6 em a letter: 75 letters are wider than the 534
     // points that the card leaves a line, where a real font is not): the computer whose key changed has a name of one letter, so that
     // its sentence is one line.
@@ -220,8 +230,8 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     crate::widgets::advance_clock(std::time::Duration::from_millis(500));
 
     let before = drawn(cx, handle);
-    let y1_before = before.at("forget-machine-1").y;
-    let y2_before = before.at("forget-machine-2").y;
+    let y1_before = before.at("machine-row-1").y;
+    let y2_before = before.at("machine-row-2").y;
     let y_add_before = before.at("add-machine").y;
 
     cx.update_window(handle, |_, _, cx| {
@@ -245,39 +255,52 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     })
     .unwrap();
 
+    // The two that were refused keep their strip, with the sentence that says why in it: nothing under them moves when they answer.
     let after = drawn(cx, handle);
-    assert_eq!(after.at("forget-machine-1").y, y1_before, "forget-machine-1 moved when row 0 answered");
-    assert_eq!(after.at("forget-machine-2").y, y2_before, "forget-machine-2 moved when rows 0 and 1 answered");
-    assert_eq!(after.at("add-machine").y, y_add_before, "add-machine moved when rows 0, 1 and 2 answered");
+    assert_eq!(after.at("machine-row-1").y, y1_before, "machine-row-1 moved when row 0 answered");
+    assert_eq!(after.at("machine-row-2").y, y2_before, "machine-row-2 moved when rows 0 and 1 answered");
+    assert!(after.has("machine-told-0") && after.has("machine-told-1"), "the two that were refused say why");
+    // The one that answered that it is ready has nothing more to say: it is one line, and gives the room back, once.
+    assert!(!after.has("machine-told-2"), "a computer that is ready says nothing under its line");
+    assert!(same(after.at("add-machine").y, y_add_before - crate::settings_ui::computers::ANSWER_ROOM), "the room of the answer that was ready went back: {} against {y_add_before}", after.at("add-machine").y);
 
-    // Unreached computers do not have watch, ports, files or meter controls; reached computer has Open, menu button and Remove, with secondary actions tucked in the menu.
+    // The lines are shut: the unreached computers have no watch, ports, files or meters, and the reached one has them only once pressed.
     for gone in [
         "watch-machine-0",
         "ports-machine-0",
         "files-machine-0",
         "computer-meters-denied",
+        "open-machine-2",
+        "more-machine-2",
+        "forget-machine-2",
+        "computer-meters-good",
         "watch-machine-2",
         "agents-machine-2",
         "update-machine-2",
         "ports-machine-2",
         "files-machine-2",
     ] {
-        assert!(!after.has(gone), "{gone} should not be in controls before opening the menu");
+        assert!(!after.has(gone), "{gone} should not be in controls while the line is shut");
     }
-    for present in [
-        "how-machine-0",
-        "how-machine-1",
-        "details-machine-1",
-        "open-machine-2",
-        "more-machine-2",
-        "menu-machine-2",
-        "forget-machine-2",
-        "computer-meters-good",
-    ] {
-        assert!(after.has(present), "{present} should be in controls");
+    // Each of the refused ones has the one button that mends it, in its strip.
+    assert!(after.has("try-machine-0") && after.has("try-machine-1"), "Try again is in the strip of each");
+
+    // Pressing the line of the reached computer opens its meters, Open, the menu button and Remove, with secondary actions tucked in the menu.
+    click(cx, handle, "machine-row-2");
+    let opened = drawn(cx, handle);
+    for present in ["open-machine-2", "more-machine-2", "menu-machine-2", "forget-machine-2", "computer-meters-good"] {
+        assert!(opened.has(present), "{present} should be in controls once the line is pressed");
     }
+    // The advice and what ssh said are under the line of a refused one, the second behind its own press.
+    click(cx, handle, "machine-row-1");
+    let opened_changed = drawn(cx, handle);
+    assert!(opened_changed.has("machine-how-1") && opened_changed.has("details-machine-1") && !opened_changed.has("machine-raw-1"), "advice, and a press for what ssh said");
+    click(cx, handle, "details-machine-1");
+    let with_raw = drawn(cx, handle);
+    assert!(with_raw.has("machine-raw-1"), "what ssh said is under the press");
 
     // Opening the menu on the reached computer reveals Watch, Agents, Update there, Ports and Files without moving add-machine.
+    let y_add_open = with_raw.at("add-machine").y;
     click(cx, handle, "more-machine-2");
     let with_menu = drawn(cx, handle);
     for in_menu in [
@@ -290,6 +313,5 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     ] {
         assert!(with_menu.has(in_menu), "{in_menu} should be in controls when the row menu is open");
     }
-    assert_eq!(with_menu.at("add-machine").y, y_add_before, "opening the floating row menu should not move add-machine");
+    assert_eq!(with_menu.at("add-machine").y, y_add_open, "opening the floating row menu should not move add-machine");
 }
-

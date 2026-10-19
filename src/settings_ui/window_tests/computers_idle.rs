@@ -23,9 +23,9 @@ fn no_cursio_there(host: &str) -> String {
     remote::explain("sh: 1: exec: cursio: not found", host)
 }
 
-/// The most that a row of a computer that was never asked may take, with the line between it and the next: its own line (32), the room
-/// of the row above and below it (2 x 16) and the line. A row that kept the room of an answer for nothing took 118.
-const IDLE_ROW_MOST: f32 = 70.0;
+/// The most that a row of a computer that was never asked may take, with the line between it and the next: its own line (44; 37 when the
+/// density is compact), and the line. A row that kept the room of an answer for nothing took 32 more.
+const IDLE_ROW_MOST: f32 = 50.0;
 
 #[gpui_kit::test]
 fn an_idle_computer_row_is_one_line_high_and_the_press_that_asks_it_opens_room_for_the_answer_once(cx: &mut TestAppContext) {
@@ -37,8 +37,8 @@ fn an_idle_computer_row_is_one_line_high_and_the_press_that_asks_it_opens_room_f
 
     let idle = drawn(cx, handle);
     let step = |boxes: &Drawn, a: &str, b: &str| boxes.at(b).y - boxes.at(a).y;
-    let (first, second) = (step(&idle, "forget-machine-0", "forget-machine-1"), step(&idle, "forget-machine-1", "forget-machine-2"));
-    assert!(first > 60.0 && first <= IDLE_ROW_MOST, "a row that was never asked is {first} points from the next one, not one line");
+    let (first, second) = (step(&idle, "machine-row-0", "machine-row-1"), step(&idle, "machine-row-1", "machine-row-2"));
+    assert!(first > 36.0 && first <= IDLE_ROW_MOST, "a row that was never asked is {first} points from the next one, not one line");
     assert!(same(first, second), "the idle rows are not all of a height: {first} and {second}");
 
     // The press on Check marks the computer at once (`reach` does it before it asks anything): the room for the answer opens there, and it
@@ -54,13 +54,13 @@ fn an_idle_computer_row_is_one_line_high_and_the_press_that_asks_it_opens_room_f
         drawn(cx, handle)
     };
     let asking = ask(cx, Standing::Trying);
-    let room = asking.at("forget-machine-1").y - idle.at("forget-machine-1").y;
-    assert!(same(room, crate::settings_ui::computers::ANSWER_ROOM + controls::SM), "the press moved the next row by {room}, not the room of an answer");
-    assert!(same(asking.at("forget-machine-2").y - idle.at("forget-machine-2").y, room), "the third row did not move with the second");
+    let room = asking.at("machine-row-1").y - idle.at("machine-row-1").y;
+    assert!(same(room, crate::settings_ui::computers::ANSWER_ROOM), "the press moved the next row by {room}, not the room of an answer");
+    assert!(same(asking.at("machine-row-2").y - idle.at("machine-row-2").y, room), "the third row did not move with the second");
 
     // And what answers then lands in that room: nothing under it moves.
     let answered = ask(cx, Standing::Failed(no_cursio_there("me@one")));
-    for below in ["forget-machine-1", "forget-machine-2", "add-machine"] {
+    for below in ["machine-row-1", "machine-row-2", "add-machine"] {
         assert_eq!(answered.at(below).y, asking.at(below).y, "{below} moved when the computer answered");
     }
 }
@@ -82,7 +82,7 @@ fn a_computer_that_has_no_cursio_shows_its_whole_sentence_at_640(cx: &mut TestAp
     let said = width_of(cx, handle, remote::NOT_ON_THE_COMPUTER, 12.0);
     // The words go on under themselves when the card is too narrow for them on one line: the lines that the box has are all the lines that
     // the sentence needs (a cut one has the height of one line and the width of two).
-    let room = told.w - 18.0;
+    let room = told.w;
     let needed = (said / room).ceil().max(1.0);
     assert!(needed <= 2.0, "the sentence needs {needed} lines in a box {room} wide");
     assert!(told.h + 0.5 >= needed * 17.0, "{said} points of words in a box {room} by {}: the sentence is cut", told.h);
@@ -114,7 +114,7 @@ fn a_sentence_that_is_longer_than_the_card_goes_on_under_itself_and_is_not_cut(c
     let told = boxes.at("machine-told-0");
     let (_, line, _) = remote::row_state(remote::needs_of("Host key verification failed. HOST IDENTIFICATION HAS CHANGED"), false, true, host);
     let said = width_of(cx, handle, &line.expect("a sentence"), 12.0);
-    let room = told.w - 18.0;
+    let room = told.w;
     assert!(said > room, "the sentence is not longer than its box ({said} and {room}): the test says nothing");
     let needed = (said / room).ceil();
     assert!(told.h + 0.5 >= needed * 17.0, "{said} points of words in a box {room} by {}: the sentence is cut", told.h);
@@ -129,5 +129,5 @@ fn the_hint_of_the_address_box_is_whole_at_640(cx: &mut TestAppContext) {
     // The well has its padding at each side of the words, and the words are the whole of the hint: its last word ends inside the box.
     let room = host.w - 2.0 * controls::MD;
     assert!(hint <= room, "the hint is {hint} points wide and the address box has {room} for it at 640");
-    assert!(page_words::MACHINE_HOST_HINT.ends_with("~/.ssh/config"), "{}", page_words::MACHINE_HOST_HINT);
+    assert!(page_words::MACHINE_HOST_HINT.ends_with("your ssh config"), "{}", page_words::MACHINE_HOST_HINT);
 }
