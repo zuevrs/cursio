@@ -159,8 +159,8 @@ pub(super) struct Card {
     chips: std::collections::BTreeSet<String>,
     /// The list is of all folders and not of the project that is shown. Kept with the layout.
     all_folders: bool,
-    /// The sessions that were hidden are listed too, dimmed.
-    show_hidden: bool,
+    /// The sessions that were archived are listed too, dimmed (the fold at the foot of the list is open).
+    show_archived: bool,
     /// The sessions under the first rows of the days are listed.
     more: bool,
     /// The menu of a session, and where the keyboard was before it.
@@ -1846,6 +1846,7 @@ impl Workspace {
             return;
         }
         self.open_tab(Some(past.cwd.clone()), Some(format!("{command}\r")), window, cx);
+        self.session_taken_up(&sessions::name_key(past.product, &past.id), cx);
         if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
             self.files.card.resumed.push((past.id.clone(), pane));
             self.pane_resumes(pane, &session, cx);
@@ -1878,6 +1879,7 @@ impl Workspace {
             return;
         }
         self.open_tab(Some(cwd), Some(format!("{command}\r")), window, cx);
+        self.session_taken_up(&session_marks::key_of(&said.agent, &said.id), cx);
         if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
             self.files.card.resumed.push((said.id.clone(), pane));
             self.pane_resumes(pane, &said.id, cx);
