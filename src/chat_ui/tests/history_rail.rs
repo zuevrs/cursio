@@ -43,6 +43,31 @@ fn the_answers_of_the_agent_are_what_it_said_with_words_in_it() {
 }
 
 #[test]
+fn retried_or_empty_user_prompts_and_empty_code_fences_have_no_dash_or_row() {
+    let items = vec![
+        user("try this"),
+        Item::Footer { how: How::Failed, words: "failed".into(), secs: 1 },
+        user("try this"),
+        Item::Footer { how: How::Fine, words: "done".into(), secs: 1 },
+        user("   \n  "),
+        Item::User { text: "  ".into(), queued: false, files: vec!["/tmp/shot.png".into()] },
+        said("```rust\n\n```"),
+        said("~~~\n~~~"),
+        said("```rust\nfn ok() {}\n```"),
+    ];
+    assert_eq!(
+        marks_of(&items),
+        vec![0, 5],
+        "a retried prompt (Fold::Again at 2) has no row in the Thread and an empty prompt with no files (4) draws nothing"
+    );
+    assert_eq!(
+        answers_of(&items),
+        vec![8],
+        "an empty code fence with no words (6, 7) has no words to list in Agent messages"
+    );
+}
+
+#[test]
 fn a_message_is_older_than_the_cut_when_it_is_before_the_first_item_that_was_built() {
     assert!(older_than_cut(4, 5));
     assert!(!older_than_cut(5, 5), "the first item that was built is not older than the cut");

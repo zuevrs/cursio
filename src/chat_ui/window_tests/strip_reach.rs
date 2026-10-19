@@ -223,3 +223,57 @@ fn pressing_every_row_of_both_tabs_opens_shut_runs_shows_the_message_and_keeps_t
         "when the person scrolls to read somewhere else, history-rail-marked follows where they read"
     );
 }
+
+#[gpui_kit::test]
+fn retried_turns_and_empty_fences_are_not_listed_so_every_row_in_both_tabs_has_a_message_in_the_thread(cx: &mut TestAppContext) {
+    let mut events = three_turns_with_narrations();
+    // Turn 3 fails and is tried again with the same prompt (`Fold::Again`), plus an empty fence chunk before the real answer.
+    events.push(Event::User {
+        text: "Retry this failing step until it passes.".into(),
+        queued: false,
+        files: Vec::new(),
+    });
+    events.push(Event::Done { how: How::Failed, words: "connection reset".into(), secs: 1 });
+    events.push(Event::User {
+        text: "Retry this failing step until it passes.".into(),
+        queued: false,
+        files: Vec::new(),
+    });
+    events.push(Event::Said { text: "```rust\n\n```".into(), fresh: true });
+    events.push(Event::Said {
+        text: "Recovered on the second try and finished the build.".into(),
+        fresh: true,
+    });
+    events.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+
+    let (_guard, handle, terminal, _view) = chat_window(cx, true, events);
+    size_to(cx, handle, 1280.0, 700.0);
+
+    let (marks, says) = cx.read(|cx| {
+        let log = terminal.read(cx).chat().expect("a conversation");
+        (marks_of(&log.items), answers_of(&log.items))
+    });
+    assert_eq!(marks.len(), 4, "the retried User item is Fold::Again (Shown::Hidden) and is not a second row: {marks:?}");
+    assert_eq!(says.len(), 10, "the empty code fence is not listed as an answer: {says:?}");
+
+    let (sx, sy, sw, sh) = boxes(cx, handle)["history-rail"];
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, sx + sw / 2.0, sy + sh / 2.0)).unwrap();
+    settle(cx, handle);
+
+    for (row, &item) in marks.iter().enumerate() {
+        let row_name = format!("history-rail-row-{row}");
+        press_named(cx, handle, &row_name);
+        let now = boxes(cx, handle);
+        assert!(in_sight_in_transcript(&now, &format!("msg-box-{item}")), "Your messages row {row} (item {item}) is in sight");
+        assert_eq!(now.get("history-rail-marked"), now.get(&row_name));
+    }
+
+    press_named(cx, handle, "history-rail-tab-agent");
+    for (row, &item) in says.iter().enumerate() {
+        let row_name = format!("history-rail-row-{row}");
+        press_named(cx, handle, &row_name);
+        let now = boxes(cx, handle);
+        assert!(in_sight_in_transcript(&now, &format!("chat-said-{item}")), "Agent messages row {row} (item {item}) is in sight");
+        assert_eq!(now.get("history-rail-marked"), now.get(&row_name));
+    }
+}
