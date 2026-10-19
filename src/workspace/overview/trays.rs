@@ -184,6 +184,25 @@ fn empty_line(column: Column) -> &'static str {
     }
 }
 
+impl Alerts {
+    /// The forms that the line over the trays can say what waits for the person in, the whole sentence first (`words`) and then one that is
+    /// shorter and a whole sentence too: the line draws the first that its room is wide enough for, and none when the room is not wide
+    /// enough for the last (`fit::Forms`). What is kept in the short form is what asks, in the words of every other count of the window
+    /// (`manager::Count`: `1 needs you`, `3 need you`; a number that is not followed by what it counts says nothing), and for nothing
+    /// that waits, the words of the first tray's empty line, which are as true: a tab that asks is the one that needs the person.
+    pub(super) fn forms(self) -> Vec<String> {
+        let short = match (self.asking, self.review) {
+            (0, 0) => empty_line(Column::NeedsInput).to_string(),
+            (0, review) => format!("{review} to review"),
+            (asking, _) => crate::manager::Count { asking, ..Default::default() }.words(),
+        };
+        let mut forms = vec![self.words(), short];
+        // Where the sentence is as short as it can be (`3 to review`) the two are one.
+        forms.dedup();
+        forms
+    }
+}
+
 /// What a column is called in the names that a script knows the parts of its head by (`overview-word-needs-input`,
 /// `overview-count-working`): the end of its tray's own name.
 fn column_slug(column: Column) -> &'static str {
@@ -350,6 +369,8 @@ pub(super) struct Inbox {
     grown: RefCell<HashMap<u64, Tween>>,
     placed: RefCell<HashMap<u64, Spot>>,
     flying: RefCell<HashMap<u64, Flight>>,
+    /// Which form of the line over the trays the last frame drew, and in what room (`fit::Forms`), for `describe` and for a test.
+    pub(super) hint: Rc<RefCell<fit::Shown>>,
 }
 
 impl Inbox {
@@ -968,19 +989,23 @@ impl Workspace {
     }
 
     /// The line over the trays: "New task", what waits for the person in a few words, and how the tabs are told, in a window `width` wide.
-    pub(super) fn inbox_header(&self, width: f32, agents: &[rail::Agent], modes: Div, cx: &mut Context<Self>) -> Div {
+    /// What waits is said in the first of its forms that the room between the button and the switch is wide enough for, and it is not said
+    /// where that room is not wide enough for the last of them (`Alerts::forms`, `fit::Forms`): a hint that is cut to "Nothing waits for..."
+    /// says less than none.
+    pub(super) fn inbox_header(&self, width: f32, agents: &[rail::Agent], modes: Div, inbox: &Inbox, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        let words = self.board_alerts(agents, cx).words();
+        let forms = self.board_alerts(agents, cx).forms();
         let new_task = widgets::button("overview-new-task", "New task", widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
             cx.stop_propagation();
             this.board_new_task(window, cx);
         }));
+        let hint = div().flex_1().min_w_0().flex().items_center().child(fit::Forms::new(&forms, 12.5, gpui_kit::FontWeight::NORMAL, theme.text_dim, inbox.hint.clone()));
         head_line(
             width,
             div()
                 .gap(px(design::MD))
                 .child(probe::named(new_task, || "overview-new-task".to_string()))
-                .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text_dim).child(SharedString::from(words)))
+                .child(probe::named(hint, || "overview-hint".to_string()))
                 .child(modes),
         )
     }

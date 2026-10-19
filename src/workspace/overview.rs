@@ -1237,7 +1237,7 @@ impl Workspace {
                 .size_full()
                 .flex()
                 .flex_col()
-                .child(self.inbox_header(viewport.0, &agents, modes, cx))
+                .child(self.inbox_header(viewport.0, &agents, modes, &overview.inbox, cx))
                 .children(heads)
                 .child(area)
         } else {
@@ -1597,6 +1597,8 @@ impl Workspace {
             out.push_str(&format!("overview heads: {}\n", heads.join(" | ")));
             let alerts = Alerts::of(laid);
             out.push_str(&format!("overview hint: {} (badge {})\n", alerts.words(), alerts.badge().unwrap_or_else(|| "none".to_string())));
+            // What the line over the trays drew of it in the last frame: the form that its room was wide enough for, or none.
+            out.push_str(&format!("overview head hint: {}\n", overview.inbox.hint.borrow().describe()));
         }
         for ix in 0..self.tabs.len() {
             // How the card stands, as its title and its foot say it: a failure that the person has seen is still `Failed`.
