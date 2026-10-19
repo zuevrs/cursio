@@ -339,8 +339,13 @@ impl Card {
 
     #[cfg(test)]
     pub(super) fn set_test_earlier(&mut self, root: PathBuf, list: Vec<sessions::Past>) {
+        // The number of a list is what the rows' cache is keyed by, so a list that is set by hand takes a fresh one, as a read does
+        // (a fixed 1 met the 1 of the first real read of a lone run and the cache answered with the rows of the list before). A
+        // read that is still going would put its own list over this one when it ends: it is let go.
+        self.reading = None;
+        self.hearing = None;
         self.earlier = Some(Earlier {
-            id: 1,
+            id: NEXT_EARLIER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             root: root.clone(),
             all: false,
             list,
@@ -349,7 +354,7 @@ impl Card {
             digests: HashMap::new(),
         });
         self.heard = Some(Heard {
-            id: 1,
+            id: NEXT_HEARD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             root: root.clone(),
             roots: vec![root],
             of: Vec::new(),
