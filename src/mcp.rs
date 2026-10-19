@@ -2431,6 +2431,47 @@ fn pane_meant(panes: &Value, wanted: &str) -> Option<u64> {
     }
 }
 
+/// The panes of the tab that `wanted` names in `tab ls --json`, by number, `tab N`, name, or a unique prefix of a name.
+fn tab_panes_meant(tabs: &Value, wanted: &str) -> Option<Vec<u64>> {
+    let list = tabs.as_array()?;
+    let trimmed = wanted.trim();
+    let lower = trimmed.to_lowercase();
+    let num_str = lower
+        .strip_prefix("tab ")
+        .or_else(|| lower.strip_prefix("tab"))
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+        .unwrap_or(trimmed);
+    let panes_of = |item: &Value| {
+        item.get("panes")?
+            .as_array()
+            .map(|arr| arr.iter().filter_map(Value::as_u64).collect())
+    };
+    if let Ok(num) = num_str.parse::<u64>()
+        && let Some(item) = list.iter().find(|item| item.get("tab").and_then(Value::as_u64) == Some(num))
+    {
+        return panes_of(item);
+    }
+    if let Some(item) = list
+        .iter()
+        .find(|item| item.get("name").and_then(Value::as_str).is_some_and(|name| name.eq_ignore_ascii_case(trimmed)))
+    {
+        return panes_of(item);
+    }
+    let near: Vec<&Value> = list
+        .iter()
+        .filter(|item| {
+            item.get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| !lower.is_empty() && name.to_lowercase().starts_with(&lower))
+        })
+        .collect();
+    match near.as_slice() {
+        [only] => panes_of(only),
+        _ => None,
+    }
+}
+
 impl Server {
     pub fn new(options: &Options, runner: Box<dyn Runner>) -> Server {
         let (mut tools, mut withheld) = (Vec::new(), Vec::new());
@@ -2469,20 +2510,30 @@ impl Server {
 
     /// Words that refuse a call that is aimed at the pane this server runs in, and none when it is aimed at another one.
     /// What is asked of another computer is not about this one's panes, whatever the number is.
-    fn aimed_at_own_pane(&self, params: &Params, cancel: &Cancel) -> Option<String> {
+    fn aimed_at_own_pane(&self, tool_name: &str, params: &Params, cancel: &Cancel) -> Option<String> {
         let own = self.pane?;
-        let wanted = params.some("pane")?;
         if params.some("machine").is_some() {
             return None;
         }
-        let same = match wanted.trim().parse::<u32>() {
-            Ok(number) => number == own,
-            // A name is looked for among the panes, as `cursio` looks for it; where they cannot be listed it is let be.
-            Err(_) => {
-                let listed = self.runner.run(&Argv::of(&["ps", "--json"]).done(30), cancel);
-                let panes = serde_json::from_str::<Value>(&listed.out).ok();
-                panes.and_then(|panes| pane_meant(&panes, wanted)) == Some(u64::from(own))
+        let same = if let Some(wanted) = params.some("pane") {
+            match wanted.trim().parse::<u32>() {
+                Ok(number) => number == own,
+                // A name is looked for among the panes, as `cursio` looks for it; where they cannot be listed it is let be.
+                Err(_) => {
+                    let listed = self.runner.run(&Argv::of(&["ps", "--json"]).done(30), cancel);
+                    let panes = serde_json::from_str::<Value>(&listed.out).ok();
+                    panes.and_then(|panes| pane_meant(&panes, wanted)) == Some(u64::from(own))
+                }
             }
+        } else if tool_name == "tab_close"
+            && let Some(wanted) = params.some("tab")
+        {
+            let listed = self.runner.run(&Argv::of(&["tab", "ls", "--json"]).done(30), cancel);
+            let tabs = serde_json::from_str::<Value>(&listed.out).ok();
+            tabs.and_then(|tabs| tab_panes_meant(&tabs, wanted))
+                .is_some_and(|panes| panes.contains(&u64::from(own)))
+        } else {
+            false
         };
         same.then(|| {
             format!(
@@ -2747,7 +2798,7 @@ impl Server {
             Err(message) => return Ok(Some(with_ignored(said(&format!("{name}: {message}"), true)))),
         };
         if tool.effect == Effect::Does
-            && let Some(refusal) = self.aimed_at_own_pane(&checked, cancel)
+            && let Some(refusal) = self.aimed_at_own_pane(tool.name, &checked, cancel)
         {
             return Ok(Some(with_ignored(said(&format!("{name}: {refusal}"), true))));
         }
@@ -3706,6 +3757,39 @@ mod tests {
         let blind = Fake::giving(|call| if call.argv[0] == "ps" { outcome(1, "", "no session server") } else { outcome(0, "ok", "") });
         let answer = call_tool(&in_seven(&blind), "pane_send", json!({"pane": "build", "text": "x"}));
         assert_eq!(answer["result"]["isError"], false, "{}", text_of(&answer));
+    }
+
+    #[test]
+    fn a_thread_cannot_close_its_own_tab_through_the_tool() {
+        let tabs = r#"[{"tab": 1, "name": "fleet", "panes": [7, 8], "folder": "/tmp"}, {"tab": 2, "name": "review", "panes": [9], "folder": "/tmp"}]"#;
+        let fake = Fake::giving(move |call| match (call.argv.first().map(String::as_str), call.argv.get(1).map(String::as_str)) {
+            (Some("tab"), Some("ls")) => outcome(0, tabs, ""),
+            _ => outcome(0, "ok", ""),
+        });
+        let server = Server::new(&Options::default(), Box::new(Arc::clone(&fake))).in_pane(Some(7));
+
+        // Closing the tab that holds pane 7 (by number, `tab N`, name, or unique prefix) is refused without running `tab close`.
+        for wanted in [json!(1), json!("1"), json!("tab 1"), json!("fleet"), json!("fle")] {
+            let answer = call_tool(&server, "tab_close", json!({"tab": wanted}));
+            assert_eq!(answer["result"]["isError"], true, "{wanted}");
+            let said = text_of(&answer);
+            assert!(said.starts_with("tab_close: pane 7 is the pane you are running in"), "{said}");
+        }
+        assert!(
+            fake.calls().iter().all(|call| call.argv == ["tab", "ls", "--json"]),
+            "tab close must not run when refused: {:?}",
+            fake.calls()
+        );
+
+        // Closing another tab, or switching focus to the tab that holds pane 7 (`tab_go`), is allowed.
+        for wanted in [json!(2), json!("review"), json!("rev")] {
+            let answer = call_tool(&server, "tab_close", json!({"tab": wanted}));
+            assert_eq!(answer["result"]["isError"], false, "{wanted}: {}", text_of(&answer));
+        }
+        let go_own = call_tool(&server, "tab_go", json!({"tab": 1}));
+        assert_eq!(go_own["result"]["isError"], false, "{}", text_of(&go_own));
+        let remote = call_tool(&server, "tab_close", json!({"tab": 1, "machine": "devbox"}));
+        assert_eq!(remote["result"]["isError"], false, "{}", text_of(&remote));
     }
 
     #[test]
