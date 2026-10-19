@@ -696,14 +696,11 @@ impl Workspace {
         let now = Instant::now();
         let mut let_go = false;
         for (id, pane) in self.panes.iter_mut() {
-            if shown.contains(id) {
-                pane.hidden_since = None;
-                pane.terminal.update(cx, |terminal, _| terminal.restore());
-            } else {
-                // What an input method was composing in a pane that went out of sight is over.
-                pane.view.update(cx, |view, cx| view.end_composition(cx));
-                let since = *pane.hidden_since.get_or_insert(now);
-                if now.duration_since(since) >= after {
+            match history_step(shown.contains(id), &mut pane.hidden_since, now, after) {
+                HistoryStep::Restore => pane.terminal.update(cx, |terminal, _| terminal.restore()),
+                HistoryStep::Wait => pane.view.update(cx, |view, cx| view.end_composition(cx)),
+                HistoryStep::Lighten => {
+                    pane.view.update(cx, |view, cx| view.end_composition(cx));
                     let_go |= pane.terminal.update(cx, |terminal, _| terminal.lighten());
                 }
             }
@@ -1885,4 +1882,32 @@ mod tests {
         assert_eq!(pane_hud_popover(), None);
     }
 }
+
+/// What `tune_history` does with a pane on a tick: restore a pane that belongs to the active tab,
+/// keep waiting while a background pane has been hidden for less than `after`, or lighten it once `after` has elapsed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HistoryStep {
+    Restore,
+    Wait,
+    Lighten,
+}
+
+pub(crate) fn history_step(in_active_tab: bool, hidden_since: &mut Option<Instant>, now: Instant, after: Duration) -> HistoryStep {
+    if in_active_tab {
+        *hidden_since = None;
+        HistoryStep::Restore
+    } else {
+        let since = *hidden_since.get_or_insert(now);
+        if now.duration_since(since) >= after {
+            HistoryStep::Lighten
+        } else {
+            HistoryStep::Wait
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "lighten_tests.rs"]
+mod lighten_tests;
+
 

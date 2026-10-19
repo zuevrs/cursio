@@ -1568,7 +1568,8 @@ impl Terminal {
             return false;
         }
         self.light = true;
-        self.term.lock().set_options(emulator(LIGHT_LINES));
+        let offset = lighten_term(&mut self.term.lock());
+        remember_light_offset(self.id, offset);
         true
     }
 
@@ -1581,12 +1582,10 @@ impl Terminal {
         self.light = false;
         // Nothing is behind what is held while it is less than all that was kept: only a history that
         // came up to it may have lost lines (and the server has them).
-        let cut = {
-            let mut term = self.term.lock();
-            let cut = term.history_size() >= LIGHT_LINES;
-            term.set_options(emulator(self.scrollback));
-            cut
-        };
+        let cut = prepare_restore_term(&mut self.term.lock(), self.scrollback);
+        if !cut {
+            take_light_offset(self.id);
+        }
         // A terminal that is not up (still to start, or its server gone) has
         // nothing to be asked; one that is being reconnected asks for itself.
         if cut && matches!(self.link, Link::Live) && !self.lost && !self.reconnecting {
@@ -1843,6 +1842,9 @@ impl Terminal {
     /// Applies any incoming terminal, notice, or chat events that have arrived in the inbox without waiting for the
     /// 3-millisecond batching timer of `pump`.
     pub fn flush_incoming(&mut self, cx: &mut Context<Self>) {
+        if !self.light {
+            apply_restored_offset(self.id, &self.term);
+        }
         let batch = self
             .inbox
             .lock()
@@ -1855,8 +1857,81 @@ impl Terminal {
 
 }
 
+static LIGHT_OFFSETS: std::sync::Mutex<Vec<(u32, usize)>> = std::sync::Mutex::new(Vec::new());
+
+fn remember_light_offset(id: u32, offset: usize) {
+    if let Ok(mut list) = LIGHT_OFFSETS.lock() {
+        list.retain(|(pane, _)| *pane != id);
+        if offset > 0 {
+            list.push((id, offset));
+        }
+    }
+}
+
+fn take_light_offset(id: u32) -> Option<usize> {
+    let mut list = LIGHT_OFFSETS.lock().ok()?;
+    let pos = list.iter().position(|(pane, _)| *pane == id)?;
+    Some(list.swap_remove(pos).1)
+}
+
+fn apply_restored_offset<T: alacritty_terminal::event::EventListener>(id: u32, term: &FairMutex<Term<T>>) {
+    let has_offset = LIGHT_OFFSETS
+        .lock()
+        .ok()
+        .is_some_and(|list| list.iter().any(|(pane, _)| *pane == id));
+    if !has_offset {
+        return;
+    }
+    let mut term = term.lock();
+    if term.history_size() > LIGHT_LINES
+        && let Some(offset) = take_light_offset(id)
+        && term.grid().display_offset() == 0
+    {
+        term.scroll_display(Scroll::Delta(offset as i32));
+    }
+}
+
+/// Trims `term`'s scrollback to `LIGHT_LINES`, returning the `display_offset` it had before trimming.
+pub(crate) fn lighten_term<T: alacritty_terminal::event::EventListener>(term: &mut Term<T>) -> usize {
+    let offset = term.grid().display_offset();
+    term.set_options(emulator(LIGHT_LINES));
+    offset
+}
+
+/// Re-opens `term`'s scrollback capacity to `scrollback` without clearing the screen or the `LIGHT_LINES`
+/// already held, and returns whether earlier lines may have been trimmed (`history_size() >= LIGHT_LINES`).
+pub(crate) fn prepare_restore_term<T: alacritty_terminal::event::EventListener>(
+    term: &mut Term<T>,
+    scrollback: usize,
+) -> bool {
+    let cut = term.history_size() >= LIGHT_LINES;
+    term.set_options(emulator(scrollback));
+    cut
+}
+
+/// Applies the server's `snapshot` (and any `tail` output that arrived after the snapshot) to a restored `term`,
+/// putting back `saved_offset` if the user had scrolled up before the pane was lightened.
+#[cfg(test)]
+pub(crate) fn restore_term_snapshot<T: alacritty_terminal::event::EventListener>(
+    term: &mut Term<T>,
+    snapshot: &[u8],
+    tail: &[u8],
+    saved_offset: usize,
+) {
+    use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+    let mut parser = Processor::<StdSyncHandler>::new();
+    parser.advance(term, snapshot);
+    if !tail.is_empty() {
+        parser.advance(term, tail);
+    }
+    if saved_offset > 0 {
+        term.scroll_display(Scroll::Delta(saved_offset as i32));
+    }
+}
+
 impl Drop for Terminal {
     fn drop(&mut self) {
+        take_light_offset(self.id);
         // Letting go is not closing: the program carries on in the server.
         self.session.unregister(self.id);
         if matches!(self.link, Link::Live) {
