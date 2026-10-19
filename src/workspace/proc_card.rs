@@ -194,9 +194,17 @@ impl Workspace {
         ROSTERS.with(|rosters| rosters.borrow_mut().entry(id).or_default().settle(rows, now))
     }
 
-    /// How many programs a pane runs: what the word in its head says. A row that says Done is not running.
-    pub(super) fn running_rows(&self, id: PaneId, cx: &gpui_kit::App) -> usize {
-        self.settled_rows(id, false, cx).iter().filter(|row| row.runs()).count()
+    /// The rows of what runs in the panes of the tab at `ix`, each with its pane, for the card the tab has when it is rested on. An agent
+    /// that has a line of its own in the card already (its pane is one of `listed`: the card lists the panes of a tab that has more
+    /// than one) is not said twice.
+    pub(super) fn tab_proc_rows(&self, ix: usize, listed: &[PaneId], cx: &gpui_kit::App) -> Vec<(PaneId, ProcRow)> {
+        let Some(tab) = self.tabs.get(ix) else { return Vec::new() };
+        tab.root
+            .leaves()
+            .into_iter()
+            .flat_map(|pane| self.settled_rows(pane, false, cx).into_iter().map(move |row| (pane, row)))
+            .filter(|(pane, row)| !(row.is_agent() && listed.contains(pane)))
+            .collect()
     }
 
     /// A row that says Done goes after a few seconds, and nothing else changes then: the window is asked to draw again when it does.
