@@ -143,14 +143,14 @@ pub enum State {
     Disabled,
 }
 
-/// The fill of what is pointed at, on a pane.
+/// The fill of what is pointed at: the one wash (`design::wash`), over a pane or over anything else.
 pub fn hover_fill(theme: &Theme) -> Hsla {
-    design::hover(theme, Tone::Raised)
+    design::wash(theme)
 }
 
-/// The fill of what is pressed, on a pane.
+/// The fill of what is pressed: the one press wash (`design::press`), over a pane or over anything else.
 pub fn pressed_fill(theme: &Theme) -> Hsla {
-    design::pressed(theme, Tone::Raised)
+    design::press(theme)
 }
 
 /// The fill of what is picked, on a pane.
@@ -158,12 +158,13 @@ pub fn active_fill(theme: &Theme) -> Hsla {
     design::selected(theme, Tone::Raised)
 }
 
-/// What an element is filled with in a state, on the tone it stands on: nothing at rest and when it cannot be used.
+/// What an element is filled with in a state: nothing at rest and when it cannot be used, the wash when it is pointed at or pressed
+/// (the same over any surface, so that `on` does not matter to them), and the tone it stands on taken a step when it is the one picked.
 pub fn fill_on(state: State, theme: &Theme, on: Tone) -> Hsla {
     match state {
         State::Rest | State::Disabled => gpui_kit::transparent_black(),
-        State::Hover => design::hover(theme, on),
-        State::Pressed => design::pressed(theme, on),
+        State::Hover => design::wash(theme),
+        State::Pressed => design::press(theme),
         State::Active => design::selected(theme, on),
     }
 }
@@ -1260,11 +1261,12 @@ mod tests {
                 );
                 assert_eq!(rest.a, 0.0, "{}: nothing at rest", theme.scheme);
                 assert_eq!(fill_on(State::Disabled, &theme, on).a, 0.0, "{}: nothing when it cannot be used", theme.scheme);
-                assert_eq!(hover, design::hover(&theme, on), "{}: the one hover fill", theme.scheme);
+                assert_eq!(hover, design::wash(&theme), "{}: the one hover wash, whatever it stands on", theme.scheme);
+                assert_eq!(pressed, design::press(&theme), "{}: the one press wash", theme.scheme);
                 assert_eq!(active, design::selected(&theme, on), "{}: the picked fill", theme.scheme);
-                assert!([hover, pressed, active].iter().all(|fill| fill.a == 1.0), "{}: a state is solid", theme.scheme);
+                assert_eq!((hover.a, pressed.a, active.a), (crate::theme::HOVER_STEP, crate::theme::PRESSED_STEP, 1.0), "{}: a wash is its step of an alpha, a pick is solid", theme.scheme);
                 // Further from the tone they stand on each time: pointed at, picked, pressed.
-                let away = |fill: Hsla| crate::theme::contrast(fill, design::fill(&theme, on));
+                let away = |fill: Hsla| crate::theme::contrast(crate::theme::over(fill, design::fill(&theme, on)), design::fill(&theme, on));
                 assert!(away(hover) < away(active) && away(active) < away(pressed), "{}", theme.scheme);
             }
             // What the old names say is the same on a pane.

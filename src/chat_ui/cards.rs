@@ -902,7 +902,7 @@ pub(super) fn retry_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) 
         .color(crate::design::fill(&theme, crate::design::Tone::Raised))
         .foreground(theme.text)
         .hover(theme.pill_hover)
-        .active(theme.pill_active);
+        .active(crate::design::press(&theme));
     named(
         Button::new("chat-retry")
             .label(chat_states::words::TRY_AGAIN)
@@ -929,7 +929,7 @@ pub(super) fn error_button(button: Button, theme: Theme, cx: &App) -> Button {
         .color(crate::design::fill(&theme, crate::design::Tone::Raised))
         .foreground(theme.text)
         .hover(theme.pill_hover)
-        .active(theme.pill_active);
+        .active(crate::design::press(&theme));
     button
         .custom(look)
         .compact()
@@ -1499,8 +1499,8 @@ pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme,
                             theme.text,
                             ready,
                         ))
-                        .children((then == Then::Send).then(|| button("msg-revert-keep", "Keep files and send", theme.pill_hover, theme.pill_active, theme.text, true)))
-                        .child(button("msg-revert-cancel", "Cancel", theme.pill_hover, theme.pill_active, theme.text_dim, true)),
+                        .children((then == Then::Send).then(|| button("msg-revert-keep", "Keep files and send", theme.pill_hover, crate::design::press(&theme), theme.text, true)))
+                        .child(button("msg-revert-cancel", "Cancel", theme.pill_hover, crate::design::press(&theme), theme.text_dim, true)),
                 ),
         )
         .children(list);
@@ -1512,7 +1512,7 @@ pub(super) const REVERT_FILES_SHOWN: usize = 5;
 
 /// The small round button that opens a menu: three dots, no outline, a tone under it while the pointer is on it.
 pub(super) fn more_button(id: (&'static str, usize), theme: Theme, cx: &App) -> Button {
-    let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(theme.text_faint).hover(theme.pill_hover).active(theme.pill_active);
+    let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(theme.text_faint).hover(theme.pill_hover).active(crate::design::press(&theme));
     Button::new(id)
         .custom(look)
         .compact()

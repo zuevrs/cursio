@@ -270,7 +270,7 @@ pub(super) fn note_row(
                         .rounded_full()
                         .cursor_pointer()
                         .hover(|style| style.bg(theme.pill_hover))
-                        .active(|style| style.bg(theme.pill_active))
+                        .active(|style| style.bg(crate::design::press(&theme)))
                         .child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.text_faint))
                         .tooltip(widgets::tip("Take the comment back", None, None, theme))
                         .on_click(remove),

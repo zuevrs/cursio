@@ -502,7 +502,7 @@ fn ramp_over(ramp: Ramp, light: gpui_kit::Hsla) -> Div {
 /// there yet), and the band is a deeper step of the same.
 fn skeleton(theme: Theme, phase: Option<f32>) -> Div {
     let pane = crate::theme::to_hsla(theme.term.bg);
-    let (rest, light) = (crate::theme::mix(pane, theme.text, crate::theme::HOVER_STEP), crate::theme::mix(pane, theme.text, crate::theme::PRESSED_STEP));
+    let (rest, light) = (crate::design::hover_over(&theme, pane), crate::design::pressed_over(&theme, pane));
     let bar = |width: f32| {
         div()
             .relative()

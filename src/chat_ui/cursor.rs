@@ -1050,7 +1050,7 @@ pub(super) fn usage_ring(
             .into_any_element(),
         None => div().text_size(px(META)).text_color(color).child(SharedString::from(words.clone())).into_any_element(),
     };
-    let look = ButtonCustomVariant::new(cx).color(ground.opacity(0.0)).foreground(color).hover(theme.pill_hover).active(theme.pill_active);
+    let look = ButtonCustomVariant::new(cx).color(ground.opacity(0.0)).foreground(color).hover(theme.pill_hover).active(crate::design::press(&theme));
     // The ring by itself is a round button; the words of a full context, or of a cost, are what make it wider.
     let bare = matches!(usage.percent(), Some(percent) if percent < 75);
     let button = Button::new("chat-usage-menu")
@@ -1265,7 +1265,7 @@ impl ChatView {
         let view = cx.entity().downgrade();
         let mut row = div().w_full().min_w_0().flex().flex_wrap().items_center().gap_x(px(S2)).gap_y(px(S1)).pb(px(S2));
         if wants.commit {
-            let look = ButtonCustomVariant::new(cx).color(ground).foreground(theme.text).hover(theme.pill_hover).active(theme.pill_active);
+            let look = ButtonCustomVariant::new(cx).color(ground).foreground(theme.text).hover(theme.pill_hover).active(crate::design::press(&theme));
             let commit = Button::new("chat-above-commit-pill")
                 .custom(look)
                 .compact()
@@ -1381,7 +1381,7 @@ impl ChatView {
                 }
                 super::strip::StripItem::Tools => {
                     let words = self.tools.clone().unwrap_or_else(|| "off for this thread".to_string());
-                    let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim).hover(theme.pill_hover).active(theme.pill_active);
+                    let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim).hover(theme.pill_hover).active(crate::design::press(&theme));
                     let button = Button::new("chat-footer-tools-pill")
                         .custom(look)
                         .compact()

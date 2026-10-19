@@ -37,10 +37,9 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     (
         "src/chat_ui/rich.rs",
-        5,
+        4,
         "press: the word buttons and links of the plan and of a tool (a link to a place, go to the plan), the \
-         Steer button of a sub-agent and its hover edge; owed: the tint behind the tool that a sub-agent runs \
-         now (B6)",
+         Steer button of a sub-agent; owed: the tint behind the tool that a sub-agent runs now (B6)",
     ),
     (
         "src/chat_ui/rows.rs",

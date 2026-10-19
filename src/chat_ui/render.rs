@@ -240,13 +240,13 @@ impl Render for ChatView {
                 if as_stop {
                     // Stop keeps the surface that Send has at rest (the card's own tone would show no button in Light) and takes the ink of the
                     // theme: nothing in the window is heavier than the answer it stops.
-                    widgets::Colours { fill: at_rest, text: theme.text, hover: theme.pill_hover, press: theme.pill_active }
+                    widgets::Colours { fill: at_rest, text: theme.text, hover: theme.pill_hover, press: crate::design::press(&theme) }
                 } else {
                     widgets::Colours {
                         fill: if lit { theme.text } else { at_rest },
                         text: if lit { pane(theme) } else { dim(theme) },
                         hover: if lit { lit_hover } else { theme.pill_hover },
-                        press: if lit { lit_press } else { theme.pill_active },
+                        press: if lit { lit_press } else { crate::design::press(&theme) },
                     }
                 }
             };

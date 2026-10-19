@@ -245,13 +245,12 @@ fn refusal_line(refusal: &Event, theme: Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// A small word in a box with an edge: Open, Stop, Send.
+/// A small word in a box with an edge: Open, Stop, Send. Pointed at it is washed like every thing that is pointed at, and its edge stays.
 pub(super) fn word_button(
     what: &'static str,
     pane: u32,
     label: &'static str,
     ink: gpui_kit::Hsla,
-    edge: gpui_kit::Hsla,
     theme: Theme,
     on: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -264,7 +263,7 @@ pub(super) fn word_button(
         .border_1()
         .border_color(theme.card_border)
         .cursor_pointer()
-        .hover(move |style| style.bg(theme.pill_hover).border_color(edge))
+        .hover(move |style| style.bg(theme.pill_hover))
         .text_size(px(META))
         .text_color(ink)
         .child(label)
@@ -289,11 +288,11 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme
     };
     let more = kin.said.as_deref().map(str::trim).filter(|said| !said.is_empty() && !asking && *said != words).map(str::to_string);
     let (go, stop) = (view.clone(), view.clone());
-    let open = word_button("chat-family-open", pane, "Open", legible(theme.accent, theme), theme.accent.opacity(0.6), theme, move |_, cx| {
+    let open = word_button("chat-family-open", pane, "Open", legible(theme.accent, theme), theme, move |_, cx| {
         go.update(cx, |_, cx| cx.emit(ChatEvent::FamilyOpen(pane))).ok();
     });
     let stop = live.then(|| {
-        word_button("chat-family-stop", pane, "Stop", legible(theme.danger, theme), theme.danger.opacity(0.6), theme, move |_, cx| {
+        word_button("chat-family-stop", pane, "Stop", legible(theme.danger, theme), theme, move |_, cx| {
             stop.update(cx, |_, cx| cx.emit(ChatEvent::FamilyStop(pane))).ok();
         })
     });
@@ -354,7 +353,7 @@ fn ask_under(kin: &Kin, answer: Option<(Entity<Field>, bool)>, theme: Theme, vie
             })
             .child(controls::field_well(&theme, state).child(div().flex_1().min_w_0().child(field)));
         let well = named(well, move || names(pane)[4].clone());
-        let button = word_button("chat-family-answer", pane, "Send", legible(theme.accent, theme), theme.accent.opacity(0.6), theme, move |window, cx| {
+        let button = word_button("chat-family-answer", pane, "Send", legible(theme.accent, theme), theme, move |window, cx| {
             send.update(cx, |this, cx| this.family_answer(pane, window, cx)).ok();
         });
         div().w_full().flex().items_center().gap(px(S2)).child(well).child(button)

@@ -1431,7 +1431,7 @@ impl Workspace {
                             .justify_center()
                             .rounded_full()
                             .group_hover(close_group.clone(), |style| style.bg(theme.pill_hover))
-                            .group_active(close_group, |style| style.bg(theme.pill_active))
+                            .group_active(close_group, |style| style.bg(crate::design::press(&theme)))
                             .child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.text_dim)),
                     ),
                 move || format!("overview-close-{ix}"),
