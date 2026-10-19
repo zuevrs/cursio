@@ -1108,6 +1108,51 @@ fn the_questions_of_a_form_do_not_page_and_keep_one_id_for_each() {
     assert_eq!((second.2.step, second.2.kept), (Some((1, 2)), false), "{told:?}");
 }
 
+#[test]
+fn pasted_answers_settle_plan_and_freeform_questions_without_settling_unrecognised_permissions() {
+    let mut talk = Talk::new(Options { chat: true, prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.heard();
+
+    // 1. A pasted "yes" answers a Plan ask, and the trailing Return from `reply_to` is swallowed.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 90, "method": "cursor/create_plan", "params": {
+        "toolCallId": "p1", "name": "Tidy up", "overview": "Two small steps.", "plan": "1. Look\n2. Change",
+    }}));
+    let (plan_ask, ..) = ask_of(&talk.heard());
+    talk.ev(Ev::Key(Key::Paste("yes".into())));
+    talk.later(Duration::from_millis(160));
+    talk.ev(Ev::Key(Key::Enter));
+    assert_eq!(talk.heard(), [chat::Event::Answered { id: plan_ask, label: Some("Plan accepted".into()), ok: true }]);
+    assert_eq!(the_answer_to_the_agent(&talk, 90).unwrap()["result"]["outcome"], json!({"outcome": "accepted"}));
+
+    // 2. A pasted free-form string answers a Questions ask that has `other` (`freeformText`).
+    talk.hears(cursor_asks(
+        91,
+        json!([{"id": "mode", "prompt": "Which mode?", "options": [{"id": "agent", "label": "Agent"}, {"id": "plan", "label": "Plan"}]}]),
+    ));
+    let (q_ask, ..) = ask_of(&talk.heard());
+    talk.ev(Ev::Key(Key::Paste("custom mode".into())));
+    talk.later(Duration::from_millis(160));
+    talk.ev(Ev::Key(Key::Enter));
+    assert_eq!(talk.heard(), [chat::Event::Answered { id: q_ask, label: Some("custom mode".into()), ok: true }]);
+    assert_eq!(
+        the_answer_to_the_agent(&talk, 91).unwrap()["result"]["outcome"]["answers"],
+        json!([{"questionId": "mode", "selectedOptionIds": [], "freeformText": "custom mode"}])
+    );
+
+    // 3. An unrecognised paste on a Permission ask does not settle it (nor does the trailing Return).
+    talk.later(Duration::from_secs(3));
+    talk.update(call("t1", "rm -rf build", "execute", "pending"));
+    talk.hears(permission_request(92, "t1", &ALLOW_OR_NOT));
+    talk.heard();
+    talk.ev(Ev::Key(Key::Paste("not a choice".into())));
+    talk.later(Duration::from_millis(160));
+    talk.ev(Ev::Key(Key::Enter));
+    assert!(the_answer_to_the_agent(&talk, 92).is_none(), "unrecognised paste must not settle a permission ask");
+    assert!(!talk.asks_is_empty());
+}
+
+
 
 
 

@@ -549,9 +549,24 @@ impl Engine {
         let writes = self.asks.front().is_some_and(|pending| pending.choice.is_text());
         match key {
             Key::Ctrl('c') => return self.cancel(out),
-            // A paste is not an answer to a list; into a line of text it goes.
-            Key::Paste(_) if !writes => {
+            // A paste that matched no option is given as free-form words when the ask takes them (`Questions` with `other`, or a `Form`
+            // field with `other`), and dropped otherwise; a text `Form` is settled directly so it does not depend on a later Return.
+            Key::Paste(ref text) if !writes => {
                 self.no_return_until = Some(self.now + PASTE_THEN_RETURN);
+                let takes_words = self
+                    .asks
+                    .front()
+                    .and_then(|pending| pending.window.as_ref())
+                    .is_some_and(|(_, shape)| shape.free.is_some());
+                let trimmed = text.trim();
+                if takes_words && !trimmed.is_empty() {
+                    self.settle(Picked::Text(trimmed.to_string()), out);
+                }
+                return;
+            }
+            Key::Paste(ref text) if writes && !text.trim().is_empty() => {
+                self.no_return_until = Some(self.now + PASTE_THEN_RETURN);
+                self.settle(Picked::Text(text.trim().to_string()), out);
                 return;
             }
             Key::Enter if self.no_return_until.is_some_and(|until| self.now < until) => return,
@@ -589,6 +604,10 @@ impl Engine {
         if let (What::Questions { .. }, Picked::Option(chosen)) = (&pending.what, &picked) {
             let chosen = *chosen;
             return self.settle_questions_pick(pending, &[chosen], None, out);
+        }
+        if let (What::Questions { .. }, Picked::Text(words)) = (&pending.what, &picked) {
+            let words = words.clone();
+            return self.settle_questions_pick(pending, &[], Some(&words), out);
         }
         let erase = pending.choice.erase();
         self.put(out, &erase);
