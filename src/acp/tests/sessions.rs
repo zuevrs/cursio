@@ -650,7 +650,7 @@ fn an_agent_that_never_opens_the_session_is_given_up_on_and_one_that_goes_on_say
     talk.later(Duration::from_secs(10));
     talk.ev(Ev::Tick);
     assert_eq!(talk.exit, Some(1));
-    assert!(talk.plain().contains("said nothing for 120 seconds"), "{}", talk.plain());
+    assert!(talk.plain().contains("said nothing for 2m"), "{}", talk.plain());
 
     // Loading a session tells all of it, for longer than that: what is heard is not silence.
     let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });

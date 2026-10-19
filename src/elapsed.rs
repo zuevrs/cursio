@@ -1,0 +1,181 @@
+//! How long, in the one way the window writes it. Three things are said and each has one function: a SPAN is a length (`running 20s`,
+//! `waiting for 4m`), AGO is how long since (`just now`, `5m ago`, `yesterday`) and TOOK is how long something ran (`<1s`, `2.3s`,
+//! `1m 15s`). All of them read the same ladder of units, `s m h d w mo y`: a number and a letter or two, no space between them, never `min`
+//! and never `2 h`, so that the same moment reads the same in the search, the Sessions panel, the Board, the Automations page and the
+//! limits. A caller that has two instants takes `ago_at`; a caller that has a count of seconds hands that over, of any whole type (a count
+//! below zero is none: a time ahead of this clock is `just now`, a plan that is past is `0s`). A picture to keep hands over zero
+//! (`widgets::deterministic_clock`), so that two renders of one scene agree whatever the clock did between them.
+//!
+//! `span_fine` is the ladder with a second unit (`2h 5m`, `3d 4h`) for a plan, a countdown or a limit: it never says seconds after the first
+//! minute, since a plan that is told to the second is wrong by the time it is read. `took` keeps the seconds for what ran, to ten minutes.
+
+use std::time::{Duration, SystemTime};
+
+const MINUTE: u64 = 60;
+const HOUR: u64 = 60 * MINUTE;
+const DAY: u64 = 24 * HOUR;
+const WEEK: u64 = 7 * DAY;
+const MONTH: u64 = 30 * DAY;
+const YEAR: u64 = 365 * DAY;
+const TWO_DAYS: u64 = 2 * DAY;
+const TWO_WEEKS: u64 = 2 * WEEK;
+const TWO_MONTHS: u64 = 2 * MONTH;
+
+/// The seconds of a whole count of any type; below zero it is none.
+fn whole(secs: impl Into<i128>) -> u64 {
+    secs.into().clamp(0, i128::from(u64::MAX)) as u64
+}
+
+/// The number and the unit that say `secs`: seconds under a minute, then minutes, hours, days up to two weeks, weeks up to two months,
+/// months up to a year, and years.
+fn ladder(secs: u64) -> (u64, &'static str) {
+    match secs {
+        0..MINUTE => (secs, "s"),
+        MINUTE..HOUR => (secs / MINUTE, "m"),
+        HOUR..DAY => (secs / HOUR, "h"),
+        DAY..TWO_WEEKS => (secs / DAY, "d"),
+        TWO_WEEKS..TWO_MONTHS => (secs / WEEK, "w"),
+        TWO_MONTHS..YEAR => (secs / MONTH, "mo"),
+        _ => (secs / YEAR, "y"),
+    }
+}
+
+/// A length of time: `42s`, `5m`, `2h`, `3d`, `3w`, `4mo`, `1y`.
+pub fn span(secs: impl Into<i128>) -> String {
+    let (number, unit) = ladder(whole(secs));
+    format!("{number}{unit}")
+}
+
+/// A length of time to its second unit where it has one: `42s`, `5m`, `2h 5m`, `3d 4h`; an even hour or day has none (`2h`, `3d`). Seconds
+/// are said under a minute only. Days are the biggest unit, so a plan a month away is `31d 2h`.
+pub fn span_fine(secs: impl Into<i128>) -> String {
+    let secs = whole(secs);
+    let (days, hours, minutes) = (secs / DAY, secs % DAY / HOUR, secs % HOUR / MINUTE);
+    match (days, hours, minutes) {
+        (0, 0, 0) => format!("{secs}s"),
+        (0, 0, minutes) => format!("{minutes}m"),
+        (0, hours, 0) => format!("{hours}h"),
+        (0, hours, minutes) => format!("{hours}h {minutes}m"),
+        (days, 0, _) => format!("{days}d"),
+        (days, hours, _) => format!("{days}d {hours}h"),
+    }
+}
+
+/// How long something ran: `<1s` under a second, tenths of a second up to ten when it has them (`2.3s`, and a whole `5s` has none to say),
+/// seconds up to a minute (`42s`), minutes and seconds up to ten minutes (`2m 14s`, `9m 59s`), then `span_fine` (`10m`, `1h 5m`). A command,
+/// a tool, a turn and the run of an automation all say it this way. Tenths are cut, not rounded, so that `9.96s` never reads `10.0s`.
+pub fn took(took: Duration) -> String {
+    let secs = took.as_secs();
+    match secs {
+        0 => "<1s".to_string(),
+        1..=9 => match took.as_millis() / 100 {
+            tenths if tenths % 10 == 0 => format!("{}s", tenths / 10),
+            tenths => format!("{}.{}s", tenths / 10, tenths % 10),
+        },
+        10..MINUTE => format!("{secs}s"),
+        MINUTE..=599 if secs % MINUTE != 0 => format!("{}m {}s", secs / MINUTE, secs % MINUTE),
+        _ => span_fine(secs),
+    }
+}
+
+/// `took` of a count of whole seconds, which is what a turn, a run and a timer have.
+pub fn took_secs(secs: impl Into<i128>) -> String {
+    took(Duration::from_secs(whole(secs)))
+}
+
+/// How long since: `just now` for less than a minute, `5m ago`, `2h ago`, `yesterday` for the day after the first, then `3d ago`, `3w ago`,
+/// `4mo ago` and `1y ago`. It is a whole phrase: a line says `finished {}` and not `finished {} ago`.
+pub fn ago(secs: impl Into<i128>) -> String {
+    let secs = whole(secs);
+    match secs {
+        0..MINUTE => "just now".to_string(),
+        DAY..TWO_DAYS => "yesterday".to_string(),
+        _ => format!("{} ago", span(secs)),
+    }
+}
+
+/// `ago` of the whole seconds from `then` to `now`; a time that is ahead of this clock (two clocks that differ) is just now.
+pub fn ago_at(now: SystemTime, then: SystemTime) -> String {
+    ago(now.duration_since(then).map_or(0, |gone| gone.as_secs()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The inputs that the old helpers wrote in six ways (`59 s`, `2 min`, `2 h`, `2h`, `yesterday`) and the very old.
+    const TABLE: &[(u64, &str, &str)] = &[
+        // (seconds, span, ago)
+        (0, "0s", "just now"),
+        (1, "1s", "just now"),
+        (59, "59s", "just now"),
+        (60, "1m", "1m ago"),
+        (119, "1m", "1m ago"),
+        (120, "2m", "2m ago"),
+        (3_599, "59m", "59m ago"),
+        (3_600, "1h", "1h ago"),
+        (2 * HOUR + 1_800, "2h", "2h ago"),
+        (86_399, "23h", "23h ago"),
+        (86_400, "1d", "yesterday"),
+        (129_600, "1d", "yesterday"),
+        (172_799, "1d", "yesterday"),
+        (172_800, "2d", "2d ago"),
+        (13 * DAY, "13d", "13d ago"),
+        (14 * DAY, "2w", "2w ago"),
+        (59 * DAY, "8w", "8w ago"),
+        (60 * DAY, "2mo", "2mo ago"),
+        (364 * DAY, "12mo", "12mo ago"),
+        (365 * DAY, "1y", "1y ago"),
+        (800 * DAY, "2y", "2y ago"),
+        (u64::MAX, "584942417355y", "584942417355y ago"),
+    ];
+
+    #[test]
+    fn a_length_and_a_time_ago_are_said_on_one_ladder_of_units() {
+        for (secs, span_said, ago_said) in TABLE {
+            assert_eq!(span(*secs), *span_said, "span of {secs} s");
+            assert_eq!(ago(*secs), *ago_said, "ago of {secs} s");
+        }
+    }
+
+    #[test]
+    fn no_unit_is_spaced_from_its_number_and_none_is_spelled_out() {
+        for (secs, _, _) in TABLE {
+            for said in [span(*secs), span_fine(*secs), ago(*secs), took(Duration::from_secs(*secs))] {
+                assert!(!said.contains(" min") && !said.contains(" h ") && !said.contains(" m ") && !said.contains(" s "), "{said}");
+                assert!(said.chars().next().is_some_and(|first| first.is_ascii_digit() || said == "just now" || said == "yesterday" || said == "<1s"), "{said}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_second_unit_is_kept_where_a_plan_hangs_on_it_and_seconds_are_not() {
+        let said: Vec<_> = [0, 42, 134, 300, 3_599, 3_600, 3_900, 7_500, 86_400, 93_600, 31 * DAY + 2 * HOUR].iter().map(|secs| span_fine(*secs)).collect();
+        assert_eq!(said, ["0s", "42s", "2m", "5m", "59m", "1h", "1h 5m", "2h 5m", "1d", "1d 2h", "31d 2h"]);
+        assert_eq!(span_fine(3 * DAY + 4 * HOUR + 59), "3d 4h", "the third unit is never said");
+    }
+
+    #[test]
+    fn how_long_something_ran_has_tenths_when_it_has_them_and_seconds_to_ten_minutes() {
+        let said = |millis: u64| took(Duration::from_millis(millis));
+        assert_eq!([said(0), said(300), said(999)], ["<1s", "<1s", "<1s"]);
+        assert_eq!([said(1_000), said(1_250), said(2_340), said(5_000), said(9_940), said(9_999)], ["1s", "1.2s", "2.3s", "5s", "9.9s", "9.9s"]);
+        assert_eq!([said(10_000), said(59_000), said(60_000), said(75_000)], ["10s", "59s", "1m", "1m 15s"]);
+        assert_eq!([said(134_000), said(599_000), said(600_000), said(3_599_000), said(3_661_000), said(25 * 3_600_000)], ["2m 14s", "9m 59s", "10m", "59m", "1h 1m", "1d 1h"]);
+    }
+
+    #[test]
+    fn a_count_below_zero_is_none_and_any_whole_type_is_taken() {
+        assert_eq!((span(-5), span_fine(-5), ago(-5)), ("0s".to_string(), "0s".to_string(), "just now".to_string()));
+        assert_eq!((span(90_i64), span(90_u32), span(90_u64)), ("1m".to_string(), "1m".to_string(), "1m".to_string()));
+    }
+
+    #[test]
+    fn the_time_between_two_instants_is_whole_seconds_and_a_time_ahead_is_just_now() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        assert_eq!(ago_at(now, now - Duration::from_secs(90)), "1m ago");
+        assert_eq!(ago_at(now, now - Duration::from_millis(59_900)), "just now", "a part of a second is not counted");
+        assert_eq!(ago_at(now, now - Duration::from_secs(30 * 3_600)), "yesterday");
+        assert_eq!(ago_at(now, now + Duration::from_secs(500)), "just now", "a time ahead of this clock is now");
+    }
+}

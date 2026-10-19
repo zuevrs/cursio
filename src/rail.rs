@@ -163,10 +163,10 @@ pub struct Gone {
 }
 
 impl Gone {
-    /// `last seen 4m ago`, or that it has not been reached.
+    /// `last seen 4m ago` (`just now` inside a minute), or that it has not been reached.
     pub fn seen_words(&self) -> String {
         match self.last_seen_secs {
-            Some(secs) => format!("last seen {} ago", brief(secs)),
+            Some(secs) => format!("last seen {}", crate::elapsed::ago(secs)),
             None => "not reached yet".to_string(),
         }
     }
@@ -730,7 +730,7 @@ pub fn tip_lines(agent: &Agent, said: Option<&crate::limits::Said>) -> Vec<TipLi
     }
     let stands = match agent.for_secs {
         0..=59 => agent.word().to_string(),
-        secs => format!("{} {}", agent.word(), brief(secs)),
+        secs => format!("{} {}", agent.word(), crate::elapsed::span(secs)),
     };
     lines.push(line(stands, TipTone::State(agent.look)));
     if let Some((which, part)) = said.and_then(told_first) {
@@ -824,15 +824,6 @@ impl Rest {
     /// A click, or a card that opens: the bubble is gone at once, and the pointer has to rest again.
     pub fn forget(&mut self) {
         *self = Rest::default();
-    }
-}
-
-/// A short while, as a small label says it: `12s`, `3m`, `1h 05m`.
-pub fn brief(secs: u64) -> String {
-    match secs {
-        0..=59 => format!("{secs}s"),
-        60..=3599 => format!("{}m", secs / 60),
-        _ => format!("{}h {:02}m", secs / 3600, secs % 3600 / 60),
     }
 }
 
@@ -2829,16 +2820,6 @@ mod tests {
     }
 
     #[test]
-    fn a_while_is_said_briefly() {
-        assert_eq!(brief(0), "0s");
-        assert_eq!(brief(59), "59s");
-        assert_eq!(brief(60), "1m");
-        assert_eq!(brief(3599), "59m");
-        assert_eq!(brief(3600), "1h 00m");
-        assert_eq!(brief(3 * 3600 + 7 * 60 + 9), "3h 07m");
-    }
-
-    #[test]
     fn an_agent_has_a_monogram() {
         assert_eq!(monogram("Claude Code"), "CC");
         assert_eq!(monogram("Gemini CLI"), "GC");
@@ -3321,7 +3302,7 @@ The folder is /tmp \u{b7} not a banner
         assert_eq!(stands(&at(Look::Working, 59)), ("Working".to_string(), TipTone::State(Look::Working)));
         assert_eq!(stands(&at(Look::Working, 60)).0, "Working 1m");
         assert_eq!(stands(&at(Look::Waiting, 90)), ("Needs you 1m".to_string(), TipTone::State(Look::Waiting)));
-        assert_eq!(stands(&at(Look::Done, 4000)).0, "Done 1h 06m");
+        assert_eq!(stands(&at(Look::Done, 4000)).0, "Done 1h");
         assert_eq!(stands(&at(Look::Error, 3)).0, "Failed");
         // The word is the one the card and the lists say: the model's (`activity::state_word`).
         assert_eq!(stands(&at(Look::Waiting, 0)).0, Look::Waiting.word());
@@ -3631,7 +3612,7 @@ The folder is /tmp \u{b7} not a banner
             stuck,
         };
         assert_eq!(gone(Some(240), 3, 1, None, false).seen_words(), "last seen 4m ago");
-        assert_eq!(gone(Some(45), 0, 0, None, false).seen_words(), "last seen 45s ago");
+        assert_eq!(gone(Some(45), 0, 0, None, false).seen_words(), "last seen just now");
         assert_eq!(gone(None, 0, 0, None, false).seen_words(), "not reached yet");
         assert_eq!(
             gone(Some(240), 3, 1, None, false).words(),

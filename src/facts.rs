@@ -403,16 +403,6 @@ pub fn line(facts: &Facts, shown: Shown, room: usize) -> Vec<Piece> {
     }
 }
 
-/// How long ago, in a word: `now`, `3m`, `2h`, `4d`.
-pub fn ago(now: u64, at: u64) -> String {
-    match now.saturating_sub(at) {
-        0..=59 => "now".to_string(),
-        secs @ 60..=3599 => format!("{}m", secs / 60),
-        secs @ 3600..=86399 => format!("{}h", secs / 3600),
-        secs => format!("{}d", secs / 86400),
-    }
-}
-
 /// What a tab does or waits for, as the first line of its card: how it stands in the word every place has for it (`Needs you`,
 /// `Working`, `Done`, `Failed`), then what it asks or does, and for what asks or works how long it has been so, once that is news.
 /// `state` is how its agent stands (none is a tab with no agent, or an agent that has said nothing: no line); `said` is what the tab's
@@ -442,21 +432,12 @@ pub fn state_line(state: Option<AgentState>, said: &str, step: Option<&str>, hel
         AgentState::Done => (said_more(word).unwrap_or_else(|| word.to_string()), Tone::Calm, false),
         AgentState::Error => (said_more(word).unwrap_or_else(|| word.to_string()), Tone::Failing, false),
     };
-    let text = match held.filter(|_| dated).and_then(span) {
-        Some(span) => format!("{text}{SEP}{span}"),
+    // How long it has stood, once that is news: a minute.
+    let text = match held.filter(|secs| dated && *secs >= 60) {
+        Some(secs) => format!("{text}{SEP}{}", crate::elapsed::span(secs)),
         None => text,
     };
     Some((text, tone))
-}
-
-/// How long, when it is news: nothing for less than a minute, then `3 min`, `2 h`, `4 d`.
-fn span(secs: u64) -> Option<String> {
-    match secs {
-        0..=59 => None,
-        60..=3599 => Some(format!("{} min", secs / 60)),
-        3600..=86399 => Some(format!("{} h", secs / 3600)),
-        _ => Some(format!("{} d", secs / 86400)),
-    }
 }
 
 /// The label of the row that says how the tab stands: the card sets it as a line under the name, with no label beside it.
@@ -499,9 +480,9 @@ pub fn card(facts: &Facts, now: u64) -> Vec<Row> {
     if let Some(last) = facts.last.as_ref().filter(|last| !said_above(&last.text)) {
         let who = match (last.who.as_str(), last.at) {
             ("", None) => String::new(),
-            ("", Some(at)) => format!(" ({})", ago(now, at)),
+            ("", Some(at)) => format!(" ({})", crate::elapsed::ago(now.saturating_sub(at))),
             (who, None) => format!(" ({who})"),
-            (who, Some(at)) => format!(" ({who}, {})", ago(now, at)),
+            (who, Some(at)) => format!(" ({who}, {})", crate::elapsed::ago(now.saturating_sub(at))),
         };
         rows.push(row("Last", format!("\"{}\"{who}", last.text), Tone::Calm));
     }
@@ -1348,7 +1329,7 @@ mod tests {
         assert_eq!(
             said,
             vec![
-                ("Last", "\"Done: tests pass\" (claude, 3m)"),
+                ("Last", "\"Done: tests pass\" (claude, 3m ago)"),
                 ("Branch", "fix-login"),
                 ("Changes", "3 files changed"),
                 ("Remote", "2 ahead, 1 behind"),
@@ -1368,7 +1349,7 @@ mod tests {
         let said = |who: &str, at| card(&Facts { last: Some(Last { text: "ok".into(), who: who.into(), at }), ..Facts::default() }, 7_300)[0].value.clone();
         assert_eq!(said("", None), "\"ok\"");
         assert_eq!(said("codex", None), "\"ok\" (codex)");
-        assert_eq!(said("", Some(100)), "\"ok\" (2h)");
+        assert_eq!(said("", Some(100)), "\"ok\" (2h ago)");
     }
 
     #[test]
@@ -1417,13 +1398,13 @@ mod tests {
         assert_eq!(say(Some(Waiting), "Needs you: Allow Bash(git push)?", None, Some(59)), Some(("Needs you: Allow Bash(git push)?".into(), Tone::Waiting)));
         assert_eq!(
             say(Some(Waiting), "Needs you: Allow Bash(git push)?", None, Some(240)),
-            Some(("Needs you: Allow Bash(git push)? \u{b7} 4 min".into(), Tone::Waiting))
+            Some(("Needs you: Allow Bash(git push)? \u{b7} 4m".into(), Tone::Waiting))
         );
         // A request to be allowed something has its word, and a shell that rang says nothing but that it wants the person.
         assert_eq!(say(Some(Waiting), "Needs approval: run cargo test", None, None), Some(("Needs approval: run cargo test".into(), Tone::Waiting)));
-        assert_eq!(say(Some(Waiting), "", None, Some(7_300)), Some(("Needs you \u{b7} 2 h".into(), Tone::Waiting)));
+        assert_eq!(say(Some(Waiting), "", None, Some(7_300)), Some(("Needs you \u{b7} 2h".into(), Tone::Waiting)));
         // What works: the word, then what it does: the words of the row when they say it, else its last step.
-        assert_eq!(say(Some(Working), "Running cargo test", None, Some(125)), calm("Working: Running cargo test \u{b7} 2 min"));
+        assert_eq!(say(Some(Working), "Running cargo test", None, Some(125)), calm("Working: Running cargo test \u{b7} 2m"));
         assert_eq!(say(Some(Working), "Working", Some("Edited lib.rs"), Some(9)), calm("Working: Edited lib.rs"));
         assert_eq!(say(Some(Working), "Fix the login form", Some("Edited lib.rs"), None), calm("Working: Fix the login form"));
         assert_eq!(say(Some(Working), "", None, None), calm("Working"));
@@ -1682,16 +1663,6 @@ mod tests {
         assert!(!ports_due(Some(at(13)), Some(at(3)), at(15)), "twelve seconds after the change the quick looks end");
         assert!(!ports_due(Some(at(14)), Some(at(3)), at(20)));
         assert!(ports_due(Some(at(14)), Some(at(3)), at(24)));
-    }
-
-    #[test]
-    fn a_while_is_said_in_one_short_word() {
-        assert_eq!(ago(100, 100), "now");
-        assert_eq!(ago(159, 100), "now");
-        assert_eq!(ago(160, 100), "1m");
-        assert_eq!(ago(100 + 3 * 3600, 100), "3h");
-        assert_eq!(ago(100 + 2 * 86400, 100), "2d");
-        assert_eq!(ago(10, 100), "now", "a time in the future is now, not a wrap-around");
     }
 
     // ---- the programs of a tab ----

@@ -4,7 +4,7 @@
 use crate::config::ScheduleConfig;
 use crate::runs::{Run, Status};
 use crate::schedule::Spec;
-use crate::scheduler::span;
+use crate::elapsed::{ago, span_fine, took_secs};
 use crate::zone::Zone;
 
 /// Seconds since 1970, now.
@@ -20,7 +20,7 @@ fn long_span(seconds: i64) -> String {
         s if s % 86_400 == 0 => unit(s / 86_400, "day"),
         s if s % 3600 == 0 => unit(s / 3600, "hour"),
         s if s % 60 == 0 && s < 3600 => unit(s / 60, "minute"),
-        s => span(s),
+        s => span_fine(s),
     }
 }
 
@@ -112,7 +112,7 @@ pub fn next_words(schedule: &ScheduleConfig, history: &[Run], now: i64) -> Strin
     };
     match crate::schedule_cmd::next_due(schedule, history, now) {
         Some(due) if due <= now => "Due now".to_string(),
-        Some(due) => format!("{} (in {})", at_words(&zone, now, due), span(due - now)),
+        Some(due) => format!("{} (in {})", at_words(&zone, now, due), span_fine(due - now)),
         None => "Never".to_string(),
     }
 }
@@ -127,15 +127,15 @@ pub fn last_words(history: &[Run], name: &str, now: i64) -> String {
     let Some(run) = history.iter().filter(|run| run.schedule == name).max_by_key(|run| run.id) else {
         return "Not run yet".to_string();
     };
-    let ago = format!("{} ago", span(now - run.at()));
+    let when = ago(now - run.at());
     let said = first_line(&run.note).map(|line| format!(": {line}")).unwrap_or_default();
     match run.status {
-        Status::Running => format!("Running for {}", span(now - run.started)),
-        Status::NeedsYou => format!("Needs you, asked {ago}{said}"),
-        Status::Done => format!("Done {ago}, took {}", span(run.finished.unwrap_or(run.started) - run.started)),
-        Status::Failed => format!("Failed {ago}{said}"),
-        Status::TimedOut => format!("Timed out {ago}"),
-        Status::Skipped => format!("Skipped {ago}{said}"),
+        Status::Running => format!("Running for {}", took_secs(now - run.started)),
+        Status::NeedsYou => format!("Needs you, asked {when}{said}"),
+        Status::Done => format!("Done {when}, took {}", took_secs(run.finished.unwrap_or(run.started) - run.started)),
+        Status::Failed => format!("Failed {when}{said}"),
+        Status::TimedOut => format!("Timed out {when}"),
+        Status::Skipped => format!("Skipped {when}{said}"),
     }
 }
 
@@ -155,9 +155,9 @@ fn why_words(why: &str) -> &str {
 pub fn history_words(run: &Run, now: i64) -> String {
     let word = run.status.word();
     let mut head = word[..1].to_uppercase() + &word[1..];
-    head.push_str(&format!(", {} ago", span(now - run.at())));
+    head.push_str(&format!(", {}", ago(now - run.at())));
     if let (Some(end), true) = (run.finished, run.status != Status::Skipped) {
-        head.push_str(&format!(", took {}", span(end - run.started)));
+        head.push_str(&format!(", took {}", took_secs(end - run.started)));
     }
     let said = first_line(&run.note).map(|line| format!(": {line}")).unwrap_or_default();
     format!("{head}, {}{said}", why_words(&run.why))
@@ -282,6 +282,6 @@ mod tests {
         let newest: Vec<u64> = history_of(&history, "nightly", 2).iter().map(|run| run.id).collect();
         assert_eq!(newest, [4, 2]);
         assert_eq!(history_words(&history[1], now), "Failed, 4m ago, took 1s, by hand: exit 3");
-        assert_eq!(history_words(&history[3], now), "Skipped, 50s ago, by hand: the run before it was still going");
+        assert_eq!(history_words(&history[3], now), "Skipped, just now, by hand: the run before it was still going");
     }
 }

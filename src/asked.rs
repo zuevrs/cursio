@@ -473,7 +473,7 @@ fn run_list(mut command: Command, within: Duration) -> Result<Vec<Listed>, Strin
             }
             let _ = child.wait();
             let _ = (out.join(), err.join());
-            return Err(format!("it did not answer in {} s", within.as_secs()));
+            return Err(format!("it did not answer in {}", crate::elapsed::span(within.as_secs())));
         }
         std::thread::sleep(Duration::from_millis(25));
     };
@@ -1278,7 +1278,7 @@ mod tests {
         let began = Instant::now();
         // The shell is the program, and the sleep is what it started: both are of the group that is ended.
         let answer = ask_with(says("sleep 60 & wait"), Duration::from_secs(1));
-        assert_eq!(answer, Err("it did not answer in 1 s".to_string()));
+        assert_eq!(answer, Err("it did not answer in 1s".to_string()));
         assert!(began.elapsed() < Duration::from_secs(10), "it was waited for: {:?}", began.elapsed());
     }
 

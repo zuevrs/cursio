@@ -1064,11 +1064,11 @@ fn the_command_line_reads_its_options() {
 
 #[test]
 fn how_long_ago_and_how_big_are_said_as_a_person_would() {
-    assert!(ago(now()).ends_with("s ago"));
+    assert_eq!(ago(now()), "just now");
     assert_eq!(ago(now() - 600), "10m ago");
     assert_eq!(ago(now() - 7200), "2h ago");
     assert_eq!(ago(now() - 3 * 86_400), "3d ago");
-    assert_eq!(ago(now() + 1000), "0s ago");
+    assert_eq!(ago(now() + 1000), "just now");
     assert_eq!(size_words(0), "0 B");
     assert_eq!(size_words(1536), "1.5 KiB");
     assert_eq!(size_words(2 << 30), "2.0 GiB");

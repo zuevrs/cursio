@@ -526,7 +526,7 @@ struct Printed {
 
 /// What is said of a far end that did not end in the time it was given.
 fn late_words(host: &str, patience: Duration) -> String {
-    format!("the other computer did not answer in {} s ({host}): it was ended", patience.as_secs().max(1))
+    format!("the other computer did not answer in {} ({host}): it was ended", crate::elapsed::span(patience.as_secs().max(1)))
 }
 
 /// Waits for the program, and for what it prints on the outputs that are piped: at most `most_out` bytes on the one and
@@ -1247,10 +1247,10 @@ mod tests {
         ASKED_WITHIN.with(|within| within.set(None));
         let took = began.elapsed();
         let error = small.unwrap_err();
-        assert!(error.contains("the other computer did not answer in 1 s"), "{error}");
+        assert!(error.contains("the other computer did not answer in 1s"), "{error}");
         assert!(error.contains("me@devbox.example.com"), "it says which: {error}");
         let error = history.unwrap_err();
-        assert!(error.contains("the other computer did not answer in 1 s"), "{error}");
+        assert!(error.contains("the other computer did not answer in 1s"), "{error}");
         assert!(took < Duration::from_secs(4), "the questions waited for the far end: {took:?}");
         // A far end that answers in time is as it was.
         let quick = Fake::new("ssh-quick", "echo fine");

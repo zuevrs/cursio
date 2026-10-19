@@ -469,7 +469,7 @@ pub fn controls_for(facts: Facts, hovered: bool, has_agent: bool) -> Controls {
 }
 
 /// What the gutter's mark says of a block when it is rested on, in a few words: how it ended and, when it is known, how long it
-/// took (`lasted`). It is where the exit code and the time went when they stopped being chips.
+/// took (`elapsed::took`). It is where the exit code and the time went when they stopped being chips.
 pub fn strip_words(status: Status, exit: Option<i32>, duration: Option<Duration>) -> String {
     let how = match (status, exit) {
         (Status::Running, _) => "Running".to_string(),
@@ -478,7 +478,7 @@ pub fn strip_words(status: Status, exit: Option<i32>, duration: Option<Duration>
         (Status::Done, _) => "Done".to_string(),
     };
     match duration.filter(|time| time.as_millis() >= 100) {
-        Some(time) if status != Status::Running => format!("{how} \u{b7} {}", lasted(time)),
+        Some(time) if status != Status::Running => format!("{how} \u{b7} {}", crate::elapsed::took(time)),
         _ => how,
     }
 }
@@ -549,17 +549,6 @@ impl Tick {
     pub fn rows(&self) -> (Line, Line) {
         let last = self.output_range.map_or(self.command_end, |(_, last)| last.max(self.command_end));
         (self.line, last)
-    }
-}
-
-/// How long a command ran, in the words of a chip: tenths of a second up to ten, then whole seconds, then minutes.
-pub fn lasted(duration: Duration) -> String {
-    let seconds = duration.as_secs();
-    match seconds {
-        0..=9 => format!("{:.1} s", duration.as_secs_f32()),
-        10..=59 => format!("{seconds} s"),
-        60..=3599 => format!("{} min {} s", seconds / 60, seconds % 60),
-        _ => format!("{} h {} min", seconds / 3600, seconds % 3600 / 60),
     }
 }
 
@@ -1156,7 +1145,7 @@ pub fn format_transient_prompt(
 
     let branch = prompt_prefix_text.and_then(extract_branch_from_prompt);
 
-    let duration_text = duration.filter(|d| !d.is_zero()).map(lasted);
+    let duration_text = duration.filter(|d| !d.is_zero()).map(crate::elapsed::took);
 
     let mut right_parts: Vec<String> = Vec::new();
     if let Some(ref c) = cwd_display {
@@ -1815,17 +1804,6 @@ mod tests {
     }
 
     #[test]
-    fn how_long_a_command_ran_is_said_in_the_fewest_words() {
-        assert_eq!(lasted(Duration::from_millis(1_250)), "1.2 s");
-        assert_eq!(lasted(Duration::from_millis(9_940)), "9.9 s");
-        assert_eq!(lasted(Duration::from_secs(10)), "10 s");
-        assert_eq!(lasted(Duration::from_secs(59)), "59 s");
-        assert_eq!(lasted(Duration::from_secs(60)), "1 min 0 s");
-        assert_eq!(lasted(Duration::from_secs(3_599)), "59 min 59 s");
-        assert_eq!(lasted(Duration::from_secs(3_661)), "1 h 1 min");
-    }
-
-    #[test]
     fn ticks_are_the_blocks_that_begin_in_view_and_how_they_ended() {
         let mut shell = Shell::new(40, 30, 100);
         shell.run("ls", "a\r\n", 0, 1, 2);
@@ -1921,11 +1899,11 @@ mod tests {
         assert_eq!(first.left, "\u{276f} cargo test --release");
         assert_eq!(first.cwd.as_deref(), Some("/tmp/cursio-transient-proj"));
         assert_eq!(first.branch.as_deref(), Some("feat/transient"));
-        assert_eq!(first.duration.as_deref(), Some("2.5 s"));
+        assert_eq!(first.duration.as_deref(), Some("2.5s"));
         assert_eq!(first.exit, Some(0));
         assert_eq!(
             first.right,
-            "/tmp/cursio-transient-proj \u{b7} feat/transient \u{b7} 2.5 s \u{b7} exit 0"
+            "/tmp/cursio-transient-proj \u{b7} feat/transient \u{b7} 2.5s \u{b7} exit 0"
         );
 
         let second = &transients[1];
@@ -2100,9 +2078,9 @@ mod tests {
     #[test]
     fn the_mark_in_the_gutter_says_how_the_block_ended_and_how_long_it_took() {
         let secs = |millis| Some(Duration::from_millis(millis));
-        assert_eq!(strip_words(Status::Done, Some(0), secs(1_300)), "Done \u{b7} 1.3 s");
+        assert_eq!(strip_words(Status::Done, Some(0), secs(1_300)), "Done \u{b7} 1.3s");
         assert_eq!(strip_words(Status::Done, None, None), "Done");
-        assert_eq!(strip_words(Status::Failed, Some(2), secs(12_000)), "Failed, exit 2 \u{b7} 12 s");
+        assert_eq!(strip_words(Status::Failed, Some(2), secs(12_000)), "Failed, exit 2 \u{b7} 12s");
         assert_eq!(strip_words(Status::Failed, None, secs(40)), "Failed");
         // A command that is quick is not timed, and one that runs has not taken a time yet.
         assert_eq!(strip_words(Status::Done, Some(0), secs(40)), "Done");

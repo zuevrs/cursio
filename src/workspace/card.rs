@@ -519,15 +519,6 @@ fn earlier_in(far: Option<&Arc<Far>>, root: &Path, all: bool) -> Result<Vec<sess
     }
 }
 
-/// `9s`, `3m`, `2h`: how long, in two letters.
-fn short(secs: u64) -> String {
-    match secs {
-        0..60 => format!("{secs}s"),
-        60..3600 => format!("{}m", secs / 60),
-        _ => format!("{}h", secs / 3600),
-    }
-}
-
 /// The plus and the minus of a count of lines, each in its colour, as one
 /// small text.
 pub(super) fn counts_text(count: Option<&diff::Count>, theme: Theme) -> Option<gpui_kit::Div> {
@@ -954,7 +945,7 @@ fn usage_chart(spend: &sessions::Spend, spent_said: &dyn Fn(&sessions::Kinds) ->
         let when = match ago {
             0 => "Today".to_string(),
             1 => "Yesterday".to_string(),
-            n => format!("{n} days ago"),
+            n => crate::elapsed::ago(n as u64 * 86_400),
         };
         let said = if total == 0 { "nothing".to_string() } else { spent_said(kinds) };
         let bar = div()
@@ -2246,7 +2237,7 @@ impl Workspace {
         };
         let mut state = agent.look.word().to_string();
         if matches!(agent.look, rail::Look::Working | rail::Look::Waiting) && agent.for_secs >= 5 {
-            state = format!("{state} {}", short(agent.for_secs));
+            state = format!("{state} {}", crate::elapsed::span(agent.for_secs));
         }
         let color = match agent.look {
             rail::Look::Waiting => theme.waiting,
@@ -2436,7 +2427,7 @@ impl Workspace {
                 format!("{name} sessions"),
                 Some("Refresh"),
                 Some((
-                    format!("Asked {} ago", calm::ago_short(sessions::wall_now(), at)),
+                    format!("Asked {}", crate::elapsed::ago_at(sessions::wall_now(), at)),
                     format!("{count} session{} in this project.", if count == 1 { "" } else { "s" }),
                 )),
             )
@@ -2732,7 +2723,7 @@ impl Workspace {
                             let when: Vec<String> = earlier
                                 .iter()
                                 .filter_map(|row| match row {
-                                    Seen::Said(told) => Some(told.when().map_or_else(|| "no time".to_string(), |at| sessions::ago(now, at))),
+                                    Seen::Said(told) => Some(told.when().map_or_else(|| "no time".to_string(), |at| crate::elapsed::ago_at(now, at))),
                                     Seen::File(_) => None,
                                 })
                                 .collect();
@@ -2877,16 +2868,6 @@ mod tests {
             before = fit;
             width -= 1.0;
         }
-    }
-
-    #[test]
-    fn how_long_is_said_in_a_few_letters() {
-        assert_eq!(short(0), "0s");
-        assert_eq!(short(59), "59s");
-        assert_eq!(short(60), "1m");
-        assert_eq!(short(3599), "59m");
-        assert_eq!(short(3600), "1h");
-        assert_eq!(short(90_000), "25h");
     }
 
     #[test]

@@ -92,17 +92,9 @@ pub fn dock_label(wanted: bool, asks: usize, window_active: bool) -> Option<Stri
     (wanted && !window_active && asks > 0).then(|| badge_text(asks))
 }
 
-/// `8 s`, `2 min 14 s`, `1 h 05 min`.
+/// `8s`, `2m 14s`, `1h 5m`.
 pub fn how_long(took: Duration) -> String {
-    let secs = took.as_secs();
-    match secs {
-        0..=59 => format!("{secs} s"),
-        60..=3599 => match secs % 60 {
-            0 => format!("{} min", secs / 60),
-            rest => format!("{} min {rest} s", secs / 60),
-        },
-        _ => format!("{} h {:02} min", secs / 3600, secs % 3600 / 60),
-    }
+    crate::elapsed::took(took)
 }
 
 /// A command has finished if what was in the foreground was a program and
@@ -457,14 +449,15 @@ mod tests {
 
     #[test]
     fn durations_are_said_the_way_a_person_would() {
-        assert_eq!(how_long(secs(0)), "0 s");
-        assert_eq!(how_long(secs(8)), "8 s");
-        assert_eq!(how_long(secs(59)), "59 s");
-        assert_eq!(how_long(secs(60)), "1 min");
-        assert_eq!(how_long(secs(134)), "2 min 14 s");
-        assert_eq!(how_long(secs(3599)), "59 min 59 s");
-        assert_eq!(how_long(secs(3900)), "1 h 05 min");
-        assert_eq!(how_long(secs(7 * 3600 + 20 * 60)), "7 h 20 min");
+        assert_eq!(how_long(secs(0)), "<1s");
+        assert_eq!(how_long(secs(8)), "8s");
+        assert_eq!(how_long(secs(59)), "59s");
+        assert_eq!(how_long(secs(60)), "1m");
+        assert_eq!(how_long(secs(134)), "2m 14s");
+        assert_eq!(how_long(secs(599)), "9m 59s");
+        assert_eq!(how_long(secs(3599)), "59m");
+        assert_eq!(how_long(secs(3900)), "1h 5m");
+        assert_eq!(how_long(secs(7 * 3600 + 20 * 60)), "7h 20m");
     }
 
     #[test]

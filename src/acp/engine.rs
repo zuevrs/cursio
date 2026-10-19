@@ -1324,12 +1324,3 @@ fn first_line(text: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// How long something took, the way a person would say it.
-fn took_words(took: Duration) -> String {
-    let secs = took.as_secs();
-    match secs {
-        0 => "<1s".to_string(),
-        1..=59 => format!("{secs}s"),
-        _ => format!("{}m {}s", secs / 60, secs % 60),
-    }
-}

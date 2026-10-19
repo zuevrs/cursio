@@ -37,6 +37,7 @@ mod control;
 mod diff;
 mod disk;
 mod doctor;
+mod elapsed;
 mod elicit;
 mod facts;
 mod far;

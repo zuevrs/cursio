@@ -83,7 +83,7 @@ fn far_exec(spec: &MachineConfig, args: &[&str]) -> Result<remote::Executed, Str
     match hear.recv_timeout(LIMIT) {
         Ok(Ok(done)) => Ok(done),
         Ok(Err(error)) => Err(error.to_string()),
-        Err(_) => Err(format!("no answer in {} s", LIMIT.as_secs())),
+        Err(_) => Err(format!("no answer in {}", crate::elapsed::span(LIMIT.as_secs()))),
     }
 }
 
@@ -555,7 +555,7 @@ impl Shell {
         let now = Instant::now();
         for watch in &self.far.watches {
             let when = match watch.due {
-                Some(due) if due > now => format!("in {}s", due.saturating_duration_since(now).as_secs()),
+                Some(due) if due > now => format!("in {}", crate::elapsed::span(due.saturating_duration_since(now).as_secs())),
                 Some(_) => "now".to_string(),
                 None if watch.asking => "asking".to_string(),
                 None => "never".to_string(),

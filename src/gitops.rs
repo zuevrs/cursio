@@ -180,7 +180,7 @@ impl std::fmt::Display for Error {
             Error::Dirty { .. } => write!(f, "your changes would be overwritten: commit or discard them first"),
             Error::Auth { .. } => write!(f, "the remote did not accept who git is: check its credentials (ssh key or credential helper)"),
             Error::Offline { .. } => write!(f, "cannot reach the remote: is there a network?"),
-            Error::Timeout { secs } => write!(f, "it did not answer in {secs} s"),
+            Error::Timeout { secs } => write!(f, "it did not answer in {}", crate::elapsed::span(*secs)),
             Error::Stale => write!(f, "the file has changed since you looked at it: look again"),
             Error::NotConfirmed => write!(f, "that cannot be taken back, and was not confirmed"),
             Error::Failed { output, .. } => write!(f, "git said: {}", gist(output)),
@@ -2108,7 +2108,7 @@ mod tests {
         assert_eq!(hook.output(), Some("checking...\nlint failed: trailing space\n"));
         assert_eq!(Error::Failed { code: Some(128), output: "hint: x\nfatal: bad thing\n".into() }.to_string(), "git said: bad thing");
         assert!(Error::NoIdentity.to_string().contains("git config --global user.email"));
-        assert_eq!(Error::Timeout { secs: 15 }.to_string(), "it did not answer in 15 s");
+        assert_eq!(Error::Timeout { secs: 15 }.to_string(), "it did not answer in 15s");
         assert_eq!(Error::NoGit.output(), None);
         let json = serde_json::to_string(&hook).unwrap();
         assert_eq!(json, r#"{"kind":"hook","output":"checking...\nlint failed: trailing space\n"}"#);

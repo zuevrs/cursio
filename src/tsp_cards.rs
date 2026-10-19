@@ -536,16 +536,9 @@ pub struct Card {
     pub end_line: Option<i32>,
 }
 
-/// Formats a duration in milliseconds as a compact badge (`240ms`, `1.2s`, `2m 05s`).
+/// Formats a duration in milliseconds as a compact badge (`240ms`, then `crate::elapsed::took`: `1.2s`, `2m 5s`).
 pub fn format_elapsed(ms: u64) -> String {
-    if ms < 1_000 {
-        format!("{ms}ms")
-    } else if ms < 60_000 {
-        format!("{:.1}s", ms as f64 / 1_000.0)
-    } else {
-        let secs = ms / 1_000;
-        format!("{}m {:02}s", secs / 60, secs % 60)
-    }
+    if ms < 1_000 { format!("{ms}ms") } else { crate::elapsed::took(std::time::Duration::from_millis(ms)) }
 }
 
 /// Counts `(completed, total)` phases for a slice of [`Phase`]s.

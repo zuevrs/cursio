@@ -755,7 +755,7 @@ impl Ctx<'_> {
             Shape::Spinner => self.spinner(id, node),
             Shape::Elapsed => {
                 let age = p.get("age").and_then(Value::as_u64).unwrap_or(0) / 1000;
-                let shown = if age >= 60 { format!("{}m {:02}s", age / 60, age % 60) } else { format!("{age}s") };
+                let shown = crate::elapsed::took_secs(age);
                 div().text_size(px(SMALL)).text_color(theme.text_dim).child(SharedString::from(shown)).into_any_element()
             }
             Shape::Progress => self.progress(node, on),

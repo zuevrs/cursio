@@ -599,20 +599,14 @@ pub fn pace(window: Window, span: i64, now: i64) -> Pace {
     }
 }
 
-/// How long until it resets: `2h 10m`, `35m`, `3d 4h`; `now` when it is time.
+/// How long until it resets: `2h 10m`, `35m`, `3d 4h`, `1h`; `now` when it is time. Less than a minute is a minute.
 pub fn reset_in(window: Window, now: i64) -> String {
     let left = window.resets_at - now;
     if left <= 0 {
         return "now".to_string();
     }
-    let (days, hours, minutes) = (left / 86_400, left % 86_400 / 3600, left % 3600 / 60);
-    if days > 0 {
-        format!("{days}d {hours}h")
-    } else if hours > 0 {
-        format!("{hours}h {minutes}m")
-    } else {
-        format!("{}m", minutes.max(1))
-    }
+    // To the minute: seconds in a countdown are wrong by the time it is read.
+    crate::elapsed::span_fine((left as u64 / 60).max(1) * 60)
 }
 
 /// When it resets on the clock of the user, which is `offset` seconds ahead of UTC: `17:00` today, the day and the time
@@ -623,16 +617,6 @@ pub fn reset_clock(at: i64, now: i64, offset: i64) -> String {
     let of_day = (at + offset).rem_euclid(86_400);
     let clock = format!("{:02}:{:02}", of_day / 3600, of_day % 3600 / 60);
     if day == today { clock } else { format!("{} {clock}", DAYS[(day + 4).rem_euclid(7) as usize]) }
-}
-
-/// How long ago something was, in words that fit a line: `12 min ago`, `3 h ago`.
-pub fn since(then: i64, now: i64) -> String {
-    let secs = (now - then).max(0);
-    match secs {
-        0..3600 => format!("{} min ago", secs / 60),
-        3600..86_400 => format!("{} h ago", secs / 3600),
-        _ => format!("{} d ago", secs / 86_400),
-    }
 }
 
 /// One window, as it is said.
@@ -655,7 +639,7 @@ pub struct Said {
     pub week: Option<Part>,
     /// The next reset on the clock: the 5 hours' when there is one, else the week's.
     pub resets: Option<String>,
-    /// When it is long since it was told: `as of 12 min ago`.
+    /// When it is long since it was told: `as of 12m ago`.
     pub old: Option<String>,
 }
 
@@ -674,7 +658,7 @@ pub fn said(limits: &Limits, now: i64, offset: i64) -> Option<Said> {
     };
     let (five, week) = (part(limits.five_hour, FIVE_HOURS), part(limits.week, WEEK));
     let resets = five.as_ref().or(week.as_ref()).map(|part| part.at.clone());
-    let old = (limits.seen_at > 0 && now - limits.seen_at > STALE).then(|| format!("as of {}", since(limits.seen_at, now)));
+    let old = (limits.seen_at > 0 && now - limits.seen_at > STALE).then(|| format!("as of {}", crate::elapsed::ago((now - limits.seen_at).max(0) as u64)));
     Some(Said { five, week, resets, old })
 }
 
@@ -723,7 +707,7 @@ fn left_of(part: &Part) -> u32 {
 }
 
 /// How much of the plan is left, for a list that picks an agent and for a chip beside the model: of the two windows the one that has less
-/// left, `55% left`, and when it was told a while ago, in the words that the card and the rail use for that, `55% left, as of 12 min ago`.
+/// left, `55% left`, and when it was told a while ago, in the words that the card and the rail use for that, `55% left, as of 12m ago`.
 /// Nothing when no window is told.
 pub fn left_words(said: &Said) -> Option<String> {
     let left = left_of(tightest(said)?);
@@ -1192,14 +1176,14 @@ mod tests {
     fn the_time_to_a_reset_is_said_in_the_two_biggest_units() {
         let to = |seconds: i64| reset_in(window(0.0, seconds), NOW);
         assert_eq!(to(7800), "2h 10m");
-        assert_eq!(to(3600), "1h 0m");
+        assert_eq!(to(3600), "1h");
         assert_eq!(to(2100), "35m");
         assert_eq!(to(59), "1m");
         assert_eq!(to(1), "1m");
         assert_eq!(to(0), "now");
         assert_eq!(to(-50), "now");
         assert_eq!(to(3 * 86_400 + 4 * 3600 + 59), "3d 4h");
-        assert_eq!(to(86_400), "1d 0h");
+        assert_eq!(to(86_400), "1d");
     }
 
     #[test]
@@ -1219,15 +1203,6 @@ mod tests {
     }
 
     #[test]
-    fn how_long_ago_is_in_minutes_then_hours_then_days() {
-        assert_eq!(since(NOW - 30, NOW), "0 min ago");
-        assert_eq!(since(NOW - 12 * 60, NOW), "12 min ago");
-        assert_eq!(since(NOW - 3 * 3600 - 5, NOW), "3 h ago");
-        assert_eq!(since(NOW - 2 * 86_400, NOW), "2 d ago");
-        assert_eq!(since(NOW + 100, NOW), "0 min ago");
-    }
-
-    #[test]
     fn a_line_says_the_windows_when_they_reset_and_that_it_is_old() {
         let at = |seconds: i64| TEN + seconds;
         let limits = Limits {
@@ -1238,7 +1213,7 @@ mod tests {
         };
         let said = said(&limits, TEN, 0).unwrap();
         assert_eq!(said.five.as_ref().unwrap().percent, 42, "cut, not rounded");
-        assert_eq!(said.five.as_ref().unwrap().resets_in, "2h 0m");
+        assert_eq!(said.five.as_ref().unwrap().resets_in, "2h");
         assert_eq!(said.week.as_ref().unwrap().pace, Pace::Under);
         assert_eq!(said.resets.as_deref(), Some("12:00"));
         assert_eq!(said.old, None, "two minutes is not old");
@@ -1246,8 +1221,8 @@ mod tests {
         assert_eq!(said.brief(), "5h 42% \u{b7} week 15%");
         // Long since it was told: said so, last.
         let old = super::said(&Limits { seen_at: TEN - 12 * 60, ..limits.clone() }, TEN, 0).unwrap();
-        assert_eq!(old.text(), "5h 42% \u{b7} week 15% \u{b7} resets 12:00 \u{b7} as of 12 min ago");
-        assert_eq!(old.brief(), "5h 42% \u{b7} week 15% \u{b7} as of 12 min ago");
+        assert_eq!(old.text(), "5h 42% \u{b7} week 15% \u{b7} resets 12:00 \u{b7} as of 12m ago");
+        assert_eq!(old.brief(), "5h 42% \u{b7} week 15% \u{b7} as of 12m ago");
         // Going faster than the time is said in a word where there are no colours to say it in.
         let fast = super::said(&Limits { five_hour: Some(Window { used: 90.0, resets_at: at(FIVE_HOURS - 60) }), ..limits.clone() }, TEN, 0).unwrap();
         assert!(fast.text().starts_with("5h 90% (over pace) \u{b7} week 15%"), "{}", fast.text());
@@ -1310,9 +1285,9 @@ mod tests {
     #[test]
     fn the_five_hours_speak_for_two_windows_that_are_used_alike() {
         let tie = left_at_ten(Some((50.0, 3600)), Some((50.4, 86_400)), 0);
-        assert_eq!(tightest(&tie).map(|part| part.resets_in.as_str()), Some("1h 0m"), "50 and 50 on the card: the 5 hours");
+        assert_eq!(tightest(&tie).map(|part| part.resets_in.as_str()), Some("1h"), "50 and 50 on the card: the 5 hours");
         let week = left_at_ten(Some((50.0, 3600)), Some((51.0, 86_400)), 0);
-        assert_eq!(tightest(&week).map(|part| part.resets_in.as_str()), Some("1d 0h"), "51 is more than 50: the week");
+        assert_eq!(tightest(&week).map(|part| part.resets_in.as_str()), Some("1d"), "51 is more than 50: the week");
         assert_eq!(tightest(&Said { five: None, week: None, resets: None, old: None }), None);
     }
 
@@ -1323,7 +1298,7 @@ mod tests {
         let none = Said { five: None, week: None, resets: None, old: None };
         assert_eq!((left_words(&none), left_tip(&none)), (None, None));
         // Nothing is old where nothing was told.
-        let old = Said { old: Some("as of 12 min ago".to_string()), ..none };
+        let old = Said { old: Some("as of 12m ago".to_string()), ..none };
         assert_eq!((left_words(&old), left_tip(&old)), (None, None));
     }
 
@@ -1355,8 +1330,8 @@ mod tests {
     #[test]
     fn a_figure_that_was_told_a_while_ago_says_as_of_when_in_the_words_of_the_card() {
         assert_eq!(left_words(&left_at_ten(Some((45.0, 3600)), None, 120)).as_deref(), Some("55% left"), "two minutes is not old");
-        assert_eq!(left_words(&left_at_ten(Some((45.0, 3600)), None, 12 * 60)).as_deref(), Some("55% left, as of 12 min ago"));
-        assert_eq!(left_words(&left_at_ten(Some((45.0, 3600)), None, 3 * 3600)).as_deref(), Some("55% left, as of 3 h ago"));
+        assert_eq!(left_words(&left_at_ten(Some((45.0, 3600)), None, 12 * 60)).as_deref(), Some("55% left, as of 12m ago"));
+        assert_eq!(left_words(&left_at_ten(Some((45.0, 3600)), None, 3 * 3600)).as_deref(), Some("55% left, as of 3h ago"));
     }
 
     #[test]
@@ -1371,7 +1346,7 @@ mod tests {
         let old = left_at_ten(Some((8.0, 31 * 60)), Some((45.0, 3 * 86_400)), 12 * 60);
         assert_eq!(
             left_tip(&old).as_deref(),
-            Some("5-hour: 92% left, resets in 31m (10:31). Weekly: 55% left, resets Thu 10:00. As of 12 min ago")
+            Some("5-hour: 92% left, resets in 31m (10:31). Weekly: 55% left, resets Thu 10:00. As of 12m ago")
         );
     }
 
@@ -1389,7 +1364,7 @@ mod tests {
         assert_eq!(left_words(&steady_said).as_deref(), Some("19% left"));
         assert_eq!(
             left_tip(&steady_said).as_deref(),
-            Some("5-hour: 19% left, resets in 1h 0m (13:58). Weekly: 60% left, resets Sun 12:58")
+            Some("5-hour: 19% left, resets in 1h (13:58). Weekly: 60% left, resets Sun 12:58")
         );
 
         let before = unix(SystemTime::now());
@@ -1414,7 +1389,7 @@ mod tests {
         let said_at_ten = said(&at_ten, TEN, 3 * 3600).unwrap();
         assert_eq!(
             left_tip(&said_at_ten).as_deref(),
-            Some("5-hour: 19% left, resets in 1h 0m (14:00). Weekly: 60% left, resets Thu 13:00")
+            Some("5-hour: 19% left, resets in 1h (14:00). Weekly: 60% left, resets Thu 13:00")
         );
     }
 }

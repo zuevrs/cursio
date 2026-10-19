@@ -389,7 +389,7 @@ impl ChatView {
                 }).map(|words| {
                     named(div().flex_none().child(SharedString::from(format!("\u{b7} {words}"))), || "chat-subagents".to_string())
                 }))
-                .child(div().flex_none().child(SharedString::from(format!("\u{b7} {secs}s"))))
+                .child(div().flex_none().child(SharedString::from(format!("\u{b7} {}", crate::elapsed::took_secs(secs.max(1))))))
                 .child(div().flex_none().child("\u{b7} esc to stop"))
                 .into_any_element(),
         )

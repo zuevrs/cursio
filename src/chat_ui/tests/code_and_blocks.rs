@@ -380,14 +380,6 @@ use super::*;
     }
 
     #[test]
-    fn how_long_a_tool_took_is_said_in_few_words() {
-        assert_eq!(took_words(widgets::ms(300)), "<1 s");
-        assert_eq!(took_words(widgets::ms(2340)), "2.3 s");
-        assert_eq!(took_words(Duration::from_secs(12)), "12s");
-        assert_eq!(took_words(Duration::from_secs(75)), "1m 15s");
-    }
-
-    #[test]
     fn contrast_is_counted_as_the_web_counts_it() {
         let (black, white) = (gpui_kit::black(), gpui_kit::white());
         assert!((contrast(black, white) - 21.0).abs() < 0.01);

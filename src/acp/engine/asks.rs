@@ -251,7 +251,7 @@ impl Engine {
                     },
                 );
                 if let Some(took) = took_ms {
-                    shown.push_str(&self.look.dim(&format!("  {}", took_words(Duration::from_millis(took)))));
+                    shown.push_str(&self.look.dim(&format!("  {}", crate::elapsed::took(Duration::from_millis(took)))));
                 }
                 self.line(out, Block::Tool, &shown);
                 self.tell(Told { subagent: Some(subagent), ..Told::default() }, out);

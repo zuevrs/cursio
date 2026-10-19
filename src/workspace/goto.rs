@@ -223,7 +223,7 @@ impl Workspace {
             .map(|found| {
                 let named = self.files.card.names.get(&sessions::name_key(found.past.product, &found.past.id));
                 let title = named.map_or(found.past.title.as_str(), String::as_str);
-                Entry::session(&found.past, title, &found.project, &sessions::ago(now, found.past.at))
+                Entry::session(&found.past, title, &found.project, &crate::elapsed::ago_at(now, found.past.at))
             })
             .collect()
     }

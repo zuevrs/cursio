@@ -337,7 +337,7 @@ impl Lister {
     /// No answer in the time there is.
     pub(super) fn timed_out(&mut self, within: Duration) {
         if !self.over() {
-            self.stop(format!("the agent did not answer in {} seconds", within.as_secs()));
+            self.stop(format!("the agent did not answer in {}", crate::elapsed::span(within.as_secs())));
         }
     }
 
@@ -807,7 +807,7 @@ mod tests {
         let mut lister = Lister::new(Path::new("/work/app"));
         lister.begin();
         lister.timed_out(Duration::from_secs(30));
-        assert!(lister.finish().1.expect("a reason").contains("30 seconds"));
+        assert!(lister.finish().1.expect("a reason").contains("30s"));
     }
 
     #[test]
@@ -872,7 +872,7 @@ mod tests {
         });
         let (sessions, why, took) = done.recv_timeout(Duration::from_secs(30)).expect("answering a request waited for the agent to read it");
         assert!(sessions.is_empty());
-        assert!(why.expect("a reason").contains("did not answer in 2 seconds"));
+        assert!(why.expect("a reason").contains("did not answer in 2s"));
         assert!(took < Duration::from_secs(15), "{took:?}");
     }
 

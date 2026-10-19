@@ -23,19 +23,6 @@ pub(super) fn show_more_words(more: usize) -> String {
     format!("Show {more} more")
 }
 
-/// How long something took, in Cursor's words and in as few as are plain: `1s` (nothing is said to take less), `45s`, `6m 34s`, `10m`,
-/// `1h 2m`, `2h`. A unit that is nought is not said, and an hour and more has no seconds. The line of the work of a turn, the line of
-/// a turn that did not end well and the clock of a long tool all say a time this way, so that one time is not told three ways.
-pub(super) fn duration_words(secs: u64) -> String {
-    match secs {
-        0..=59 => format!("{}s", secs.max(1)),
-        60..=3599 if secs.is_multiple_of(60) => format!("{}m", secs / 60),
-        60..=3599 => format!("{}m {}s", secs / 60, secs % 60),
-        _ if secs % 3600 < 60 => format!("{}h", secs / 3600),
-        _ => format!("{}h {}m", secs / 3600, secs % 3600 / 60),
-    }
-}
-
 /// How many files a card lists whole, without a row that opens the rest (Cursor's `CWh`).
 const WHOLE: usize = 5;
 
@@ -391,29 +378,6 @@ mod tests {
     fn the_row_that_opens_the_rest_says_how_many_there_are() {
         assert_eq!(show_more_words(2), "Show 2 more");
         assert_eq!(show_more_words(66), "Show 66 more");
-    }
-
-    #[test]
-    fn how_long_it_took_is_said_in_the_units_that_fit() {
-        // Cursor's rule: `1s` under a second, `Ns`, `Xm Ys` or `Xm`, `Xh Ym` or `Xh`; a unit that is nought is not said.
-        for (secs, words) in [
-            (0, "1s"),
-            (1, "1s"),
-            (59, "59s"),
-            (60, "1m"),
-            (61, "1m 1s"),
-            (119, "1m 59s"),
-            (120, "2m"),
-            (3599, "59m 59s"),
-            (3600, "1h"),
-            (3659, "1h"),
-            (3660, "1h 1m"),
-            (3 * 3600 + 25 * 60 + 9, "3h 25m"),
-            (7200, "2h"),
-            (25 * 3600, "25h"),
-        ] {
-            assert_eq!(duration_words(secs), words, "{secs} s");
-        }
     }
 
     #[test]
