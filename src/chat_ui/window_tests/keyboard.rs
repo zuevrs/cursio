@@ -278,6 +278,23 @@ const WAYS: &[Way] = &[
         shown: |boxes, _| boxes.contains_key("chat-find-input"),
     },
     Way {
+        name: "the bar of the find, with the keyboard on one of its arrows",
+        width: 900.0,
+        open: |window, cx, view| {
+            view.update(cx, |view, cx| view.open_find(window, cx));
+            window.render_frame(cx);
+            for _ in 0..8 {
+                press(window, cx, "tab");
+                if matches!(at(window, view, cx).as_str(), "chat-find-prev" | "chat-find-next" | "chat-find-close") {
+                    break;
+                }
+            }
+            let here = at(window, view, cx);
+            assert!(here.starts_with("chat-find-") && here != "chat-find-open", "Tab from the field of the find comes to a button of its bar: {here}");
+        },
+        shown: |boxes, _| boxes.contains_key("chat-find-input"),
+    },
+    Way {
         name: "the menu of the model",
         width: 900.0,
         open: |window, cx, view| enter_on("chat-setting-model")(window, cx, view),
