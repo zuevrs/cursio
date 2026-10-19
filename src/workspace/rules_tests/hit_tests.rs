@@ -27,6 +27,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("overview-word-*", "the heading of a column of the Board: words"),
     ("overview-count-*", "the count in a column's heading: a number to read"),
     ("timeline-window", "`Last 40m` in the Timeline's head: plain text, a click on it does nothing (it says so where it is drawn)"),
+    ("timeline-name-*", "the name of a lane of the Timeline: plain text with no hand and no fill (a lane has nothing to open; a pill of it goes to its tab)"),
     ("files-project", "the project's name at the end of the panel's head: words"),
     ("state-*", "the title of an empty or loading block of a panel: words"),
     ("pane-head-tile-*", "the picture of the program in a pane's head, 20 x 20: a tooltip and no press (the head takes the press and gives the pane the keyboard)"),
@@ -35,6 +36,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-input", "the line of text inside the field: the field (chat-field, 75 high) takes the press and gives the keyboard to it"),
     ("chat-model-name", "the words inside the chip of the model (chat-model-picker, 28 high), which takes the press"),
     ("chat-said-*", "the words of an answer: text to read and to select, not a control"),
+    ("msg-row-*", "the keyboard stop of a message, the same box as `chat-said-*` and `msg-box-*`: the words to read and select, which the keys walk (Shift-F10 opens its menu)"),
     ("msg-time-*", "the time of a message, as words"),
     // Pressed, and left under 24 on purpose.
     ("sessions-edge", "the edge that is dragged to size the Sessions panel: 10 wide down the whole panel, found by a drag, and a wider one would take the panes' room"),
