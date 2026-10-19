@@ -55,12 +55,6 @@ fn menu_name(name: &str) -> String {
     }
 }
 
-/// Whether `id` can be moved to `to` (none: a tab of its own): tmux owns the layout of its windows and panes.
-fn can_move_pane(id: PaneId, to: Option<&Node>) -> bool {
-    crate::tmuxcc::tmux_pane(id).is_none()
-        && to.is_none_or(|root| root.leaves().into_iter().all(|pane| crate::tmuxcc::tmux_pane(pane).is_none()))
-}
-
 /// What the menu of a pane has to say of moving it, as lines.
 #[derive(Default)]
 pub(super) struct Moves {
@@ -103,14 +97,11 @@ impl Workspace {
             let (label, key) = if zoomed { ("Unzoom Pane", "unzoom") } else { ("Zoom Pane", "zoom") };
             MenuLine::new(label, key, "⇧⌘↩", menus::LineDo::Pane(PaneDo::Zoom))
         });
-        if !can_move_pane(id, None) {
-            return moves;
-        }
         let others: Vec<(usize, u64)> = self
             .tabs
             .iter()
             .enumerate()
-            .filter(|(ix, tab)| *ix != from && can_move_pane(id, Some(&tab.root)))
+            .filter(|(ix, _)| *ix != from)
             .take(MENU_TABS)
             .map(|(ix, tab)| (ix, tab.id))
             .collect();
@@ -162,9 +153,6 @@ impl Workspace {
 
     /// The whole of a move. `to` is the tab it goes into (the place of it in the row), or none for a tab of its own.
     fn move_pane_to(&mut self, id: PaneId, to: Option<usize>, place: Place, ends_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !can_move_pane(id, to.and_then(|ix| self.tabs.get(ix)).map(|tab| &tab.root)) {
-            return;
-        }
         let Some(from) = self.tab_of_pane(id) else {
             return;
         };
@@ -249,7 +237,7 @@ impl Workspace {
     /// The zones of the pane `id` that a carried pane can be dropped on, over it: one against each edge. They are there only while
     /// a pane is carried (a Finder file dropped on a pane is the terminal's to take), and not over the pane that is carried.
     pub(super) fn drop_zones(&self, id: PaneId, rect: Rect, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        if self.carrying.is_none_or(|carried| carried == id || !can_move_pane(carried, Some(&Node::Leaf(id)))) {
+        if self.carrying.is_none_or(|carried| carried == id) {
             return Vec::new();
         }
         let theme = self.theme;
@@ -334,11 +322,124 @@ mod tests {
         assert!(cut.ends_with('\u{2026}'));
     }
 
-    #[test]
-    fn tmux_panes_and_tabs_are_not_mixed_with_local_pane_moves() {
-        let tmux = crate::tmuxcc::cursio_pane(1, 0);
-        assert!(can_move_pane(1, None) && can_move_pane(1, Some(&Node::Leaf(2))));
-        assert!(!can_move_pane(tmux, None) && !can_move_pane(tmux, Some(&Node::Leaf(2))));
-        assert!(!can_move_pane(1, Some(&Node::Leaf(tmux))));
+    #[cfg(feature = "offscreen")]
+    fn test_pane_info(id: PaneId) -> PaneInfo {
+        PaneInfo {
+            id,
+            pid: id + 100,
+            cols: 80,
+            rows: 24,
+            scrollback: 100,
+            process: "zsh".to_string(),
+            cwd: Some("/tmp".to_string()),
+            title: None,
+            exited: None,
+            status: None,
+            name: None,
+            ports: Vec::new(),
+            parent: None,
+            children: Vec::new(),
+            manager: false,
+            tab: None,
+        }
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn a_pane_lists_its_move_lines_breaks_out_moves_between_tabs_and_offers_drop_zones_when_another_pane_is_carried(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::workspace::popover_kit;
+
+        let (_guard, handle, workspace) = popover_kit::window(cx, |window, cx| {
+            let session = Session::connect(false).expect("test session");
+            session.close();
+            let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
+            let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+            let mut ws = Workspace::new(scheme, Config::default(), session, State::default(), None, machines, window, cx);
+            ws._scan = None;
+            ws._quiet = None;
+            ws._news = None;
+            ws.files.watch = None;
+            ws.projects.watch = None;
+            let ids: Vec<PaneId> = ws.panes.keys().copied().collect();
+            for id in ids {
+                ws.session.unregister(id);
+            }
+            ws.tabs.clear();
+            ws.panes.clear();
+
+            for id in [1, 2, 3] {
+                let attached = ws.attach_pane(&test_pane_info(id), window, cx);
+                ws.session.unregister(attached);
+            }
+            ws.tabs.push(Tab {
+                id: 10,
+                root: Node::Split {
+                    axis: Axis::Columns,
+                    ratio: 0.5,
+                    first: Box::new(Node::Leaf(1)),
+                    second: Box::new(Node::Leaf(2)),
+                },
+                focused: 2,
+                name: Some("work".to_string()),
+                kept_with: None,
+                pinned: false,
+                zoomed: None,
+            });
+            ws.tabs.push(Tab {
+                id: 20,
+                root: Node::Leaf(3),
+                focused: 3,
+                name: Some("logs".to_string()),
+                kept_with: None,
+                pinned: false,
+                zoomed: None,
+            });
+            ws.next_tab = 30;
+            ws.active = 0;
+            ws
+        });
+
+        let _ = handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                // In a split tab, `move_lines` offers zoom, move to the other tab, and break out.
+                let split_moves = ws.move_lines(2, cx);
+                assert!(split_moves.zoom.is_some());
+                assert_eq!(split_moves.tabs.len(), 1);
+                assert_eq!(split_moves.tabs[0].note, "");
+                assert!(split_moves.break_out.is_some());
+
+                // In a single-pane tab, `move_lines` notes `CLOSES_TAB` and offers no break out.
+                let alone_moves = ws.move_lines(3, cx);
+                assert!(alone_moves.zoom.is_none());
+                assert_eq!(alone_moves.tabs.len(), 1);
+                assert_eq!(alone_moves.tabs[0].note, CLOSES_TAB);
+                assert!(alone_moves.break_out.is_none());
+
+                // Drop zones appear over a pane only while another pane is being carried.
+                let rect = Rect { x: 0.0, y: 0.0, w: 400.0, h: 300.0 };
+                assert!(ws.drop_zones(1, rect, cx).is_empty());
+                ws.carrying = Some(1);
+                assert!(ws.drop_zones(1, rect, cx).is_empty());
+                assert_eq!(ws.drop_zones(2, rect, cx).len(), 4);
+                ws.carrying = None;
+
+                // Breaking pane 2 out puts it in a new tab right after tab 0 and leaves pane 1 focused in tab 0.
+                ws.break_pane_out(2, window, cx);
+                assert_eq!(ws.tabs.len(), 3);
+                assert_eq!(ws.tabs[0].root.leaves(), vec![1]);
+                assert_eq!(ws.tabs[0].focused, 1);
+                assert_eq!(ws.tabs[1].root.leaves(), vec![2]);
+                assert_eq!(ws.active, 1);
+
+                // Moving pane 2 into tab 20 (now at index 2) closes its single-pane tab and joins it to pane 3.
+                ws.move_pane_to_tab(2, 20, true, window, cx);
+                assert_eq!(ws.tabs.len(), 2);
+                assert_eq!(ws.tabs[1].id, 20);
+                assert_eq!(ws.tabs[1].root.leaves(), vec![3, 2]);
+                assert_eq!(ws.tabs[1].focused, 2);
+            });
+        });
     }
 }

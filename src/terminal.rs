@@ -307,9 +307,6 @@ pub struct Terminal {
     cell_h: f32,
     /// The size the server was last told.
     sent: Option<(u16, u16, u16, u16)>,
-    /// The screen is the size somebody else gave it (a pane of tmux is the size tmux lays it out at): the space this pane
-    /// has does not resize it, and the server is not told of it.
-    pub fixed: bool,
     sync_until: Option<Instant>,
     _sync_timer: Option<Task<()>>,
     /// Starts the shell of a pane nobody has looked at yet.
@@ -490,7 +487,6 @@ impl Terminal {
             cell_w: 8.0,
             cell_h: 16.0,
             sent: None,
-            fixed: false,
             sync_until: None,
             _sync_timer: None,
             _grace: None,
@@ -1286,20 +1282,9 @@ impl Terminal {
         (self.cols, self.rows)
     }
 
-    /// How big a cell was last drawn, in points.
-    pub fn cell(&self) -> (f32, f32) {
-        (self.cell_w, self.cell_h)
-    }
-
     /// Gives the screen its size, which comes from the space the pane has.
     /// Whether the text had to be laid out again is the answer.
     pub fn set_size(&mut self, cols: u16, rows: u16, cell_w: f32, cell_h: f32) -> bool {
-        if self.fixed {
-            // What the screen is, is somebody else's to say; only how big a cell is, is learned here.
-            self.cell_w = cell_w;
-            self.cell_h = cell_h;
-            return false;
-        }
         let cols = cols.max(2);
         let rows = rows.max(1);
         self.cols = cols;

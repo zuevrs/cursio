@@ -115,7 +115,6 @@ completions of the whole command line where your shell looks.
 | `cursio project` | the folders and files of the project that a pane is in, and the text of one |
 | `cursio checkpoint` | the files of a project as they were at the start and the end of each turn of an agent, what a turn changed, and a turn's edits taken back |
 | `cursio schedule` | automations: runs that start by themselves, on a time or an event, kept by the session server |
-| `cursio tmux` | a session of tmux as tabs, one for each of its windows; closing the tabs lets go of the session, which goes on where it is |
 | `cursio library` | one library of prompts, skills and MCP servers for every agent |
 | `cursio sessions` | the sessions that agents had before, a project's or all of Codex's, newest first |
 | `cursio account` | named account profiles and quota status for Claude Code, Codex, Cursor Agent, OpenCode and omp |

@@ -841,12 +841,6 @@ pub enum Choice {
     Prompt(String),
     /// Start a run of the schedule of this name now.
     Schedule(String),
-    /// Attach a session of tmux by its name as tabs; with no name, list the sessions that tmux has to pick from.
-    Tmux(String),
-    /// Name the server of tmux (`tmux -L`) whose sessions are listed.
-    TmuxSocket,
-    /// Let go of the session of tmux that the tab in front is of; it goes on where it is.
-    TmuxDetach,
     /// Go along the family of the pane in front to the pane `to`: the pane that began it (`started` is false), or the one of the panes it
     /// began that wants the person most (`started`).
     Family { to: u32, started: bool },
@@ -865,9 +859,6 @@ impl Choice {
             Choice::Agent(_) | Choice::Switch { .. } => Kind::Agent,
             Choice::Command(_)
             | Choice::Teach(_)
-            | Choice::Tmux(_)
-            | Choice::TmuxSocket
-            | Choice::TmuxDetach
             | Choice::Family { .. }
             | Choice::PluginCommand { .. }
             | Choice::PluginPanel { .. }
@@ -995,63 +986,6 @@ impl Entry {
             title: format!("Connect to {name}"),
             detail: Some(detail.to_string()),
             keywords: "machine computer remote ssh server host".to_string(),
-            urgent: false,
-            tint: None,
-            show: Show::Nothing,
-            copy: None,
-        }
-    }
-
-    /// The way in to tmux: the sessions that a tmux server has are listed to pick one, to be tabs.
-    pub fn tmux_attach() -> Entry {
-        Entry {
-            choice: Choice::Tmux(String::new()),
-            title: "Attach to tmux Session...".to_string(),
-            detail: Some("its windows as tabs, its panes as splits".to_string()),
-            keywords: "tmux session attach multiplexer windows panes control mode screen".to_string(),
-            urgent: false,
-            tint: None,
-            show: Show::Nothing,
-            copy: None,
-        }
-    }
-
-    /// The same on a tmux server that has a name of its own (`tmux -L NAME`), for what is not the default one.
-    pub fn tmux_socket() -> Entry {
-        Entry {
-            choice: Choice::TmuxSocket,
-            title: "Attach to tmux Session on Another Server...".to_string(),
-            detail: Some("Advanced: tmux -L NAME".to_string()),
-            keywords: "tmux session attach socket server -L advanced".to_string(),
-            urgent: false,
-            tint: None,
-            show: Show::Nothing,
-            copy: None,
-        }
-    }
-
-    /// A session that tmux has, as the list of them offers it.
-    pub fn tmux_session(name: &str, windows: u32, attached: u32) -> Entry {
-        let plural = |count: u32, word: &str| format!("{count} {word}{}", if count == 1 { "" } else { "s" });
-        Entry {
-            choice: Choice::Tmux(name.to_string()),
-            title: format!("Attach to tmux session {name}"),
-            detail: Some(format!("{}, {} attached", plural(windows, "window"), attached)),
-            keywords: format!("tmux session attach {name}"),
-            urgent: false,
-            tint: None,
-            show: Show::Nothing,
-            copy: None,
-        }
-    }
-
-    /// Lets go of the session of tmux that the tab in front is of.
-    pub fn tmux_detach() -> Entry {
-        Entry {
-            choice: Choice::TmuxDetach,
-            title: "Detach from tmux Session".to_string(),
-            detail: Some("close its tabs; the session goes on in tmux".to_string()),
-            keywords: "tmux session detach leave let go".to_string(),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2229,16 +2163,7 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Closed(_) => "closed",
         Choice::Prompt(_) => "prompt",
         Choice::Schedule(_) => "schedule",
-        // `ctl tmux-attach`, `ctl tmux-session-0`: they are not counted among the commands, whose places stay as they were.
-        Choice::Tmux(name) if name.is_empty() => return "tmux-attach".to_string(),
-        Choice::Tmux(_) => {
-            let place = counts.entry("tmux-session").or_insert(0);
-            *place += 1;
-            return format!("tmux-session-{}", *place - 1);
-        }
-        Choice::TmuxSocket => return "tmux-socket".to_string(),
-        Choice::TmuxDetach => return "tmux-detach".to_string(),
-        // `ctl palette-family-parent`: they are not counted among the commands either.
+        // `ctl palette-family-parent`: they are not counted among the commands, whose places stay as they were.
         Choice::Family { started: false, .. } => return "palette-family-parent".to_string(),
         Choice::Family { started: true, .. } => return "palette-family-started".to_string(),
         // `ctl palette-plugin-stand-hello`: a plugin's commands are not counted among the commands either.
@@ -2439,7 +2364,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Agent(agent) => crate::mark::auto_logo(&agent.name).unwrap_or(assets::BOT),
         Choice::Command(_) => assets::ZAP,
         Choice::Tab(_) | Choice::History(_) | Choice::Closed(_) => assets::PROMPT,
-        Choice::Machine(_) | Choice::SshHost(_) | Choice::Tmux(_) | Choice::TmuxSocket | Choice::TmuxDetach => assets::SERVER,
+        Choice::Machine(_) | Choice::SshHost(_) => assets::SERVER,
         Choice::Schedule(_) => assets::PLAY,
         Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
         Choice::Family { .. } => assets::GIT_BRANCH,

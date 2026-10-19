@@ -132,13 +132,6 @@ pub const VERBS: &[Verb] = &[
         More::Nothing,
     ),
     verb(
-        "tmux",
-        "a session of tmux as tabs, over its control mode",
-        &["attach", "sessions"],
-        &["--socket", "--machine", "--json", "--help"],
-        More::Nothing,
-    ),
-    verb(
         "library",
         "one library of prompts, skills and MCP servers for every agent",
         &["list", "show", "add", "remove", "install", "uninstall", "import"],

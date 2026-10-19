@@ -109,16 +109,6 @@ pub enum News {
     Link(Condition),
     /// The runs of this computer's schedules that were asked for (`Request::Runs`).
     Runs(Vec<crate::runs::Run>),
-    /// What a session of tmux that the server follows is, whenever that changes (see `tmuxsrv`).
-    Tmux(Box<crate::tmuxcc::State>),
-    /// The sessions that a tmux server has, as asked for.
-    TmuxSessions(Vec<crate::tmuxcc::SessionRow>),
-    /// A session of tmux was attached, as asked for.
-    TmuxAttached,
-    /// What a request that is about no pane (tmux's, for one) was refused with.
-    TmuxProblem(String),
-    /// The server is a new one (`server_id` changed): any tmux links the window knew are from the old server and are gone.
-    TmuxReset,
     /// A start that this pane asked for was refused by the caps (`asked::refusal_of` has the words): its row says so.
     Refused(u32),
     /// The agent in a pane was marked as a manager, or the mark was taken away (from this window or another): what shows it is drawn again.
@@ -1355,8 +1345,6 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         .map(|(id, sink)| (*id, sink.clone()))
         .collect();
     *lock(&shared.stream) = Some(stream);
-    let has_tmux = panes.iter().any(|pane| crate::tmuxcc::tmux_pane(pane.id).is_some())
-        || (same && sinks.iter().any(|(id, _)| crate::tmuxcc::tmux_pane(*id).is_some()));
 
     // Under the lock that everything sent goes through, so that nothing
     // slips in between what waited and what comes after.
@@ -1392,9 +1380,6 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
             sink.proxy.send(Incoming::Lost);
         }
     }
-    if has_tmux {
-        let _ = writer.send(wire::control(&Request::TmuxSync));
-    }
     // The plugins are asked after again, on a server that hosts them: what it said while the window was away is not known here.
     if plugins {
         let _ = writer.send(wire::control(&Request::PluginList));
@@ -1404,9 +1389,6 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     if same {
         shared.lists_wanted.store(1, Ordering::Release);
         let _ = writer.send(wire::control(&Request::List));
-    } else {
-        drop(link);
-        bring_news(shared, News::TmuxReset);
     }
     reader
 }
@@ -1627,9 +1609,8 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::Panes(panes)) => {
                 let wanted = shared.lists_wanted.fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1));
                 for info in panes.into_iter().filter(|_| wanted.is_ok()) {
-                    // The panes of tmux are the session's, which tells how they are shown (`News::Tmux`).
                     // Panes of a tab group are shown together as one tab (`News::TabOpened`).
-                    if info.id >= wire::LAUNCHED_FROM && info.tab.is_none() && crate::tmuxcc::tmux_pane(info.id).is_none() {
+                    if info.id >= wire::LAUNCHED_FROM && info.tab.is_none() {
                         bring_news(shared, News::Appeared(Box::new(info)));
                     }
                 }
@@ -1646,15 +1627,6 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     sink.proxy.send(Incoming::Problem(message));
                 }
             }
-            // A session of tmux says what it is as a text that a window of an older build does not look at.
-            Outgoing::Reply(Reply::Text { pane, text }) => {
-                if let Some(state) = crate::tmuxsrv::heard(pane, &text) {
-                    bring_news(shared, News::Tmux(Box::new(state)));
-                }
-            }
-            Outgoing::Reply(Reply::TmuxSessions(rows)) => bring_news(shared, News::TmuxSessions(rows)),
-            Outgoing::Reply(Reply::TmuxAttached { .. }) => bring_news(shared, News::TmuxAttached),
-            Outgoing::Reply(Reply::Error { pane: None, message }) => bring_news(shared, News::TmuxProblem(message)),
             Outgoing::Reply(_) => {}
         }
     }
@@ -2335,33 +2307,6 @@ mod tests {
         assert!(server.heard_within(Duration::from_millis(100)).contains(&Heard::Hello(1)));
     }
 
-    #[test]
-    fn reconnecting_asks_for_tmux_again_and_a_fresh_server_clears_old_tmux_state() {
-        let server = fake(7);
-        let tmux_id = crate::tmuxcc::cursio_pane(1, 0);
-        lock(&server.panes).push(info(tmux_id, None));
-        let session = server.session(Duration::from_secs(1));
-        let mut news = session.news();
-        let mut pane = sink(&session, tmux_id);
-        server.heard_within(Duration::from_millis(100));
-
-        // Same server after a cut: the window asks for the tmux state again (`TmuxSync`).
-        session.sever();
-        assert_eq!(next(&mut pane), Some("reconnecting"));
-        assert_eq!(next(&mut pane), Some("reconnected"));
-        let heard = server.heard_within(Duration::from_millis(200));
-        assert!(heard.contains(&Heard::Request(1, Request::TmuxSync)), "{heard:?}");
-
-        // A new server (`server_id` changed): the window is told that the old tmux links are gone (`News::TmuxReset`).
-        lock(&server.panes).clear();
-        server.id.store(8, Ordering::SeqCst);
-        session.sever();
-        assert_eq!(next(&mut pane), Some("reconnecting"));
-        assert_eq!(next(&mut pane), Some("lost"));
-        let items = news_within(&mut news, 10);
-        assert!(items.contains(&News::TmuxReset), "{items:?}");
-    }
-
     // ---- who may say a conversation (see `chat::Token`) ------------------------------------------------------------
 
     const KEY: &str = "00112233445566778899aabbccddeeff";
@@ -2594,7 +2539,7 @@ mod tests {
         ] {
             assert!(is_plugin_error(message), "{message}");
         }
-        for message in ["pane 7 is gone", "tmux: no server running", "cannot start: no such program"] {
+        for message in ["pane 7 is gone", "the runs could not be marked read", "cannot start: no such program"] {
             assert!(!is_plugin_error(message), "{message}");
         }
     }

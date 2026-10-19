@@ -553,7 +553,6 @@ impl Workspace {
                 .map(|(entry, _)| entry),
         );
         entries.extend(self.session_entries());
-        entries.extend(self.tmux_entries());
         entries
     }
 
@@ -647,9 +646,6 @@ impl Workspace {
             // These narrow the search and are not run: the palette did it already.
             Choice::More { .. } | Choice::Prefix(_) => {}
             Choice::Prompt(name) => self.use_prompt(&name, window, cx),
-            Choice::Tmux(name) => self.tmux_pick(name, cx),
-            Choice::TmuxSocket => self.tmux_ask_socket(window, cx),
-            Choice::TmuxDetach => self.tmux_detach(),
             Choice::PluginCommand { plugin, command } => self.run_plugin_command(&plugin, &command),
             Choice::PluginPanel { plugin, panel } => self.plugin_panel_open(&plugin, &panel, window, cx),
             // What `/settings` does in the field of the thread: the sheet of omp's settings opens (or goes away) over it.

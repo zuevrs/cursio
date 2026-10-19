@@ -74,10 +74,6 @@ impl Workspace {
 
     /// A line that was asked for has been answered.
     pub(super) fn answered(&mut self, what: &'static str, state: String, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        if what == "tmux-socket" {
-            self.tmux_socket_named(text);
-            return;
-        }
         let Ok(mut flow) = serde_json::from_str::<Flow>(&state) else { return };
         match what {
             "prompt-variable" if !flow.left.is_empty() => {

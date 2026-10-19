@@ -7,11 +7,8 @@ impl Workspace {
     pub(super) fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         match command {
             Command::NewTab => {
-                // With a tab of tmux in front, a new tab is a new window of tmux's.
-                if !self.tmux_new_window() {
-                    let cwd = self.current_directory(cx);
-                    self.open_tab(cwd, None, window, cx);
-                }
+                let cwd = self.current_directory(cx);
+                self.open_tab(cwd, None, window, cx);
             }
             Command::SplitRight => self.split(Axis::Columns, window, cx),
             Command::SplitDown => self.split(Axis::Rows, window, cx),

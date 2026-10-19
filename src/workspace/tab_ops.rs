@@ -124,10 +124,6 @@ impl Workspace {
         let Some(target) = self.tabs.get(self.active).map(|tab| tab.focused) else {
             return;
         };
-        // A pane of tmux is split by tmux: the new pane comes with its layout.
-        if input.is_none() && self.tmux_split(axis) {
-            return;
-        }
         let cwd = self.current_directory(cx);
         let new = self.spawn_pane(cwd, input, window, cx);
         let tab = &mut self.tabs[self.active];
@@ -159,15 +155,9 @@ impl Workspace {
             }
             self.closing_pinned.forget();
             if panes == 1 {
-                if self.tmux_close_tab(ix, repeated, cx) {
-                    return;
-                }
                 self.close_tab_at(ix, window, cx);
                 return;
             }
-        }
-        if self.tmux_close_pane(id, repeated, cx) {
-            return;
         }
         self.close_pane_by_id(id, window, cx);
     }
@@ -176,10 +166,6 @@ impl Workspace {
         let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(id)) else {
             return;
         };
-        // A pane of tmux is closed by tmux.
-        if self.tmux_close_pane(id, false, cx) {
-            return;
-        }
         let order = self.tabs[ix].root.leaves();
         let position = order.iter().position(|pane| *pane == id).unwrap_or(0);
         let root = std::mem::replace(&mut self.tabs[ix].root, Node::Leaf(id));
@@ -223,10 +209,6 @@ impl Workspace {
 
     pub(super) fn close_tab_at(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix >= self.tabs.len() {
-            return;
-        }
-        // A tab of tmux is a window of tmux's: it is closed by tmux, which says so.
-        if self.tmux_close_tab(ix, false, cx) {
             return;
         }
         self.note_closing(ix, cx);
@@ -541,9 +523,6 @@ impl Workspace {
             return;
         }
         self.closing_pinned.forget();
-        if self.tmux_close_tab(ix, repeated, cx) {
-            return;
-        }
         self.close_tab_at(ix, window, cx);
     }
 
@@ -785,8 +764,6 @@ impl Workspace {
         let path = drag.path.clone();
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.root.set_ratio(&path, ratio);
-            let (axis, parent) = (drag.axis, drag.parent);
-            self.tmux_dragged(&path, axis, parent, ratio, cx);
             self.touch(cx);
             cx.notify();
         }
@@ -1006,6 +983,20 @@ mod tests {
                 ws.closing_pinned.age_for_test(Duration::from_secs(1));
                 ws.request_close_tab(0, window, cx);
                 assert_eq!(ws.tabs.len(), 1);
+
+                // Splitting the remaining tab and closing one pane leaves the other pane focused.
+                ws.split(Axis::Columns, window, cx);
+                let leaves = ws.tabs[0].root.leaves();
+                for &id in &leaves {
+                    ws.session.unregister(id);
+                }
+                assert_eq!(leaves.len(), 2);
+                let second = leaves[1];
+                assert_eq!(ws.tabs[0].focused, second);
+                ws.request_close_pane(second, false, window, cx);
+                assert_eq!(ws.tabs.len(), 1);
+                assert_eq!(ws.tabs[0].root.leaves(), vec![5]);
+                assert_eq!(ws.tabs[0].focused, 5);
             });
         });
     }
