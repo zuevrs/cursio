@@ -62,7 +62,7 @@ fn the_folder_that_is_offered_is_a_filled_chip_and_a_press_on_it_names_the_folde
 }
 
 /// How the pages are laid out at this width: the window is made this wide and tall, and drawn.
-fn narrow(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, height: f32) -> Drawn {
+pub(super) fn narrow(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, height: f32) -> Drawn {
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(width), px(height)));
         window.bounds_changed(cx);

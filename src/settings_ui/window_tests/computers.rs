@@ -195,6 +195,23 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     };
     let (_guard, handle, view) = settings_window(cx, Page::Computers, &cfg);
 
+    // The press that asks a computer marks it at once (`reach`), and its row opens the room for the answer there: the rows begin from
+    // that mark, so that what is measured is the answer's arrival, which moves nothing. (A computer that was never asked is one line
+    // high, and the press is what opens the room: `computers_idle.rs`.)
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            for name in ["denied", "changed", "good"] {
+                view.standing.insert(name.into(), Standing::Trying);
+            }
+            cx.notify();
+        });
+    })
+    .unwrap();
+
+    // A sentence that is wider than the card goes on under itself (it is not cut: `P2-12`), and the row is a line taller then. The promise
+    // of this test is for the sentences that fit, so the window is as wide as the test platform's wide font needs for each to be one line.
+    super::welcome_settings::narrow(cx, handle, 1400.0, 900.0);
+
     // Let `"settings-card"` finish its `widgets::arrive` rise before measuring row positions;
     // otherwise wall-clock progress along the 120 ms arrival curve shifts the whole card by
     // 0.5–1.5 pt between `before`, `after`, and `with_menu`.

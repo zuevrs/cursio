@@ -61,7 +61,7 @@ fn the_chips_of_a_skill_are_one_for_each_agent_that_is_here_and_the_ones_that_ar
     // The programs that are missing have no chip, and the page says "not found" once, for them.
     assert!(!boxes.has("library-chip-skill-review-omp") && !boxes.has("library-chip-skill-review-pi"));
     let note = cx.update(|cx| view.read(cx).library_servers_note());
-    assert_eq!(note.as_deref(), Some("Not found on This Mac: omp, pi"));
+    assert_eq!(note.as_deref(), Some("Not found on this Mac: omp, pi"));
 
     set_test_library_home(None);
     let _ = std::fs::remove_dir_all(&home);

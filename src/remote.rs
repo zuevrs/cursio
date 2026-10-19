@@ -201,6 +201,11 @@ fn ssh_args_to_run(machine: &MachineConfig, remote: String) -> Vec<String> {
 /// computer: the settings know it by these words, and offer to put it there.
 pub const NOT_THERE: &str = "Cursio is not installed on that computer, or is not where it is looked for.";
 
+/// The one line that a computer's row says when Cursio is not on it. It is short on purpose: the row has the width of the card and
+/// this is the sentence that carries the way on, and a longer one (`NOT_THERE` and what to do) was cut in the middle of its last
+/// words at the edge of the card (`P2-12`). The words of the config (`command`) are in `Needs::hint`, for the command line.
+pub const NOT_ON_THE_COMPUTER: &str = "Cursio is not on that computer. Install it there, or tell Cursio where it is.";
+
 /// Whether what went wrong in reaching a machine is that Cursio is not there.
 pub fn is_missing(problem: &str) -> bool {
     problem.contains(NOT_THERE)
@@ -320,7 +325,7 @@ pub fn row_state(needs: Option<Needs>, reached: bool, asked: bool, host: &str) -
             Some(format!("Connect to {host} in a terminal once to trust its key.")),
             Some(Needs::HostKey { changed: false }.hint(host)),
         ),
-        Some(Needs::Cursio) => ("Cursio is not there yet", Some(Needs::Cursio.hint(host)), None),
+        Some(Needs::Cursio) => ("Cursio is not there yet", Some(NOT_ON_THE_COMPUTER.to_string()), None),
         Some(Needs::Build) => (
             "Other build there",
             Some(format!("The session server on {host} was made by another Cursio than this one.")),
@@ -1827,7 +1832,9 @@ mod tests {
 
         let (chip, line, how) = row_state(Some(Needs::Cursio), false, true, "me@bare");
         assert_eq!(chip, "Cursio is not there yet");
-        assert!(line.unwrap().contains(NOT_THERE));
+        // The row says it in one short sentence; the long one (and the config's `command`) is for the command line.
+        assert_eq!(line.as_deref(), Some(NOT_ON_THE_COMPUTER));
+        assert!(Needs::Cursio.hint("me@bare").contains("`command`"));
         assert!(how.is_none());
 
         let (chip, line, how) = row_state(Some(Needs::Build), false, true, "me@old");

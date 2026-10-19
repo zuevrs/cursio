@@ -688,7 +688,7 @@ impl SettingsView {
         let agent_name = cx.new(|cx| Field::new("A name, like My agent", theme, 13.0, window, cx));
         let agent_command = cx.new(|cx| Field::new("What starts it, like my-agent --fast", theme, 13.0, window, cx));
         let machine_name = cx.new(|cx| Field::new("Name", theme, 13.0, window, cx));
-        let machine_host = cx.new(|cx| Field::new("me@mini.local, or a name from your ssh config", theme, 13.0, window, cx));
+        let machine_host = cx.new(|cx| Field::new(page_words::MACHINE_HOST_HINT, theme, 13.0, window, cx));
         let search = cx.new(|cx| Field::new("Search", theme, 13.0, window, cx));
         let library = library_page::LibraryPage::new(theme, window, cx);
         let catalogue = catalogue_page::CataloguePage::new(config, theme, window, cx);
