@@ -135,7 +135,7 @@ pub(super) fn arrange(items: &[Item], marks: &Marks, filter: &Filter, home: Opti
                 continue;
             }
         }
-        if marks.standing(&item.key, item.at) == Standing::Archived {
+        if marks.standing(&item.key, item.at).in_the_fold() {
             out.archived += 1;
             if !filter.archived {
                 continue;
@@ -275,6 +275,20 @@ fn filter_line(word: &str, count: usize, on: bool, theme: Theme) -> gpui_kit::Di
         .when(count > 0, |line| line.child(controls::menu_aside(count.to_string(), &theme)))
 }
 
+/// What the foot of the list and its tip say about archiving, once: the agent keeps the session, only the list of this panel lets go.
+const ARCHIVING_IS_NOT_DELETING: &str = "Archiving is not deleting: the agent keeps these sessions";
+
+/// What the menu line of a row says about its pin, and what the tip of its Pin button says: one word for both, so that they
+/// cannot say two things.
+fn pin_word(pinned: bool) -> &'static str {
+    if pinned { "Unpin" } else { "Pin to the top" }
+}
+
+/// What the menu line of a row says about archiving it, and what the tip of its Archive button says (`Standing::in_the_fold`).
+fn archive_word(in_the_fold: bool) -> &'static str {
+    if in_the_fold { "Unarchive" } else { "Archive" }
+}
+
 /// What the menu of a session offers: the label, the name the probes know it by, and what it does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SessionDo {
@@ -309,8 +323,8 @@ pub(super) fn menu_lines(
         lines.push(("Open as thread", "chat", SessionDo::Chat));
     }
     lines.push(("Rename\u{2026}", "rename", SessionDo::Rename));
-    lines.push((if pinned { "Unpin" } else { "Pin to the top" }, "pin", SessionDo::Pin));
-    lines.push((if archived { "Unarchive" } else { "Archive" }, "hide", SessionDo::Archive));
+    lines.push((pin_word(pinned), "pin", SessionDo::Pin));
+    lines.push((archive_word(archived), "hide", SessionDo::Archive));
     lines.push(("Copy session id", "copy-id", SessionDo::CopyId));
     if command {
         lines.push(("Copy resume command", "copy-command", SessionDo::CopyCommand));
@@ -415,10 +429,10 @@ impl Workspace {
     /// Archives the session, or takes it out of the fold when it is in it: what the menu line and the hover button of a row both
     /// do. A session that came back (`Standing::Back`) is archived again, from now: its agent's work up to now is put away with it.
     pub(super) fn toggle_session_archive(&mut self, item: &Item, cx: &mut Context<Self>) {
-        let archive = self.files.card.marks.standing(&item.key, item.at) != Standing::Archived;
+        let archive = !self.files.card.marks.standing(&item.key, item.at).in_the_fold();
         self.mark_session(&item.key, Edit::Archive(archive), cx);
         if archive {
-            cx.emit(WorkspaceEvent::Tell("Hidden from the list, not deleted: Show hidden at the foot of the list brings it back.".to_string()));
+            cx.emit(WorkspaceEvent::Tell("Archived, not deleted: it is under Archived at the foot of the list.".to_string()));
         }
     }
 
@@ -896,7 +910,7 @@ impl Workspace {
         } else if arranged.pinned.is_empty() && arranged.rest.is_empty() && !items.is_empty() {
             list = list.child(group_heading("Earlier", theme)).child(quiet(
                 assets::SEARCH,
-                if filter.narrows() { "No session goes with that" } else { "Every session here is hidden" },
+                if filter.narrows() { "No session goes with that" } else { "Every session here is archived" },
                 theme,
             ));
         }
@@ -982,7 +996,7 @@ impl Workspace {
         }
         list = list.children(self.asked_notes(root, cx));
         if arranged.archived > 0 {
-            list = list.child(self.hidden_row(arranged.archived, filter.archived, cx));
+            list = list.child(self.archived_row(arranged.archived, filter.archived, cx));
         }
         (list, cached.items)
     }
@@ -1006,23 +1020,22 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// The foot of the list: the sessions that were hidden are counted there, and a click lists them, dimmed, where they were.
-    /// Hiding takes a session out of this list and does nothing else: the agent keeps it.
-    fn hidden_row(&self, count: usize, shown: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The foot of the list: the sessions that were archived are counted there, and a click lists them, dimmed, where they were.
+    /// Archiving takes a session out of this list and does nothing else: the agent keeps it. The fold is not a filter that
+    /// the list is looked through by: a row is in the list or it is counted here.
+    fn archived_row(&self, count: usize, shown: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let words = if shown { format!("Hide the hidden ({count})") } else { format!("Show hidden ({count})") };
+        let words = if shown { format!("Hide archived ({count})") } else { format!("Archived ({count})") };
         let row = probe::named(
             div()
                 .id("session-hidden")
                 .cursor_pointer()
                 .rounded(px(design::R_CONTROL))
                 .hover_tone(&theme, Tone::Raised)
-                .tooltip(widgets::tip(
-                    "Hidden sessions",
-                    Some("Hiding is not deleting: the agent keeps it"),
-                    None,
-                    theme,
-                ))
+                // Open, the line under the row says the same, and a tip that repeats what is on the screen is left out.
+                .when(!shown, |row| {
+                    row.tooltip(widgets::tip("Archived sessions", Some(ARCHIVING_IS_NOT_DELETING), None, theme))
+                })
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.files.card.show_archived = !this.files.card.show_archived;
                     cx.notify();
@@ -1036,7 +1049,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .child(row)
-            .when(shown, |this| this.child(said("Hiding is not deleting: the agent keeps these sessions.", theme)))
+            .when(shown, |this| this.child(said(format!("{ARCHIVING_IS_NOT_DELETING}."), theme)))
             .into_any_element()
     }
 
@@ -1401,7 +1414,7 @@ impl Workspace {
     fn open_session_menu(&mut self, item: Item, seen: Seen, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let card = &self.files.card;
-        let (pinned, archived) = (card.marks.pinned(&item.key), card.marks.standing(&item.key, item.at) == Standing::Archived);
+        let (pinned, archived) = (card.marks.pinned(&item.key), card.marks.standing(&item.key, item.at).in_the_fold());
         let (product, id, file) = match &seen {
             Seen::File(past) => (Some(past.product), past.id.clone(), past.file.clone()),
             Seen::Said(told) => (sessions::Product::named(&told.agent), told.id.clone(), None),
@@ -1890,6 +1903,31 @@ mod tests {
         assert_eq!(by("~/code").rest, vec![0]);
         assert_eq!(by("app").rest, vec![0]);
         assert!(by("other").rest.is_empty());
+    }
+
+    #[test]
+    fn the_menu_lines_of_a_row_follow_what_was_done_to_it_pinned_or_not_archived_or_back() {
+        // What the row is (a pin, and where it stands in the list that the person keeps) -> the words of its pin line and its
+        // archive line. A session that came back is in the list, so it offers Archive again, and a session that is in the fold
+        // offers Unarchive. A running session is a row of the pane and not of this list: it has no such lines at all.
+        let table = [
+            (false, Standing::Listed, "Pin to the top", "Archive"),
+            (true, Standing::Listed, "Unpin", "Archive"),
+            (false, Standing::Archived, "Pin to the top", "Unarchive"),
+            (true, Standing::Archived, "Unpin", "Unarchive"),
+            (false, Standing::Back, "Pin to the top", "Archive"),
+            (true, Standing::Back, "Unpin", "Archive"),
+        ];
+        for (pinned, standing, pin, archive) in table {
+            let lines = menu_lines(true, true, true, true, pinned, standing.in_the_fold());
+            let word = |key: &str| lines.iter().find(|line| line.1 == key).map(|line| line.0);
+            assert_eq!((word("pin"), word("hide")), (Some(pin), Some(archive)), "{pinned} {standing:?}");
+            // The same line, in the same place, whatever else the agent can do.
+            let asked = menu_lines(false, true, false, false, pinned, standing.in_the_fold());
+            assert!(asked.iter().any(|line| line.0 == pin && line.1 == "pin") && asked.iter().any(|line| line.0 == archive && line.1 == "hide"));
+        }
+        // The one word the hover buttons read is the word of the line.
+        assert_eq!((pin_word(false), pin_word(true), archive_word(false), archive_word(true)), ("Pin to the top", "Unpin", "Archive", "Unarchive"));
     }
 
     #[test]
