@@ -12,6 +12,8 @@ use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 
 mod sheet;
+#[cfg(all(test, feature = "offscreen"))]
+mod stay_tests;
 
 /// The branches that the sheet offers to make a task from: the rest are a word away on the command line.
 const MOST_BASES: usize = 12;
@@ -119,7 +121,8 @@ pub(super) struct NewTask {
     prompt: Entity<TextareaState>,
     /// The name of the task when the person chose one (in Details); empty, it is made from the prompt.
     name: Entity<Field>,
-    /// Known git repositories the person can create the task in (current tab's repo, recent projects, scanned projects).
+    /// The places the person can make the task in: the folder of the tab first (its project, or the folder itself), then the projects
+    /// that were worked in lately (repositories and folders that were opened) and the repositories that were found (`task_places`).
     repos: Vec<PathBuf>,
     repo: Option<usize>,
     /// The folder the project was looked at from: where the agent starts when no copy is made.
@@ -389,6 +392,25 @@ fn spans(parts: &[(String, bool)]) -> (String, Vec<std::ops::Range<usize>>) {
 /// What a start in the folder itself says after where: that nothing is copied, and so where what the agent does ends up.
 const NO_COPY: &str = " itself, with no worktree: what it changes lands in your folder";
 
+/// How many places the project list of the sheet holds.
+const MOST_PLACES: usize = 8;
+
+/// The places a new task can be made in, the one the person is in first: the project of the folder (the repository it is in, or the
+/// folder that was opened or started in that holds it), or else the folder itself. Then the projects that were worked in lately
+/// (repositories, and folders that were opened) and the repositories that were found in the folders the config names. What is gone is
+/// left out, and each place is there once. A folder with no git is a place of its own and never turns into another repository.
+fn task_places(from: &Path, recents: &[PathBuf], scanned: &[PathBuf], home: Option<&Path>) -> Vec<PathBuf> {
+    let current = projects::find_among(from, recents, home).map_or_else(|| from.to_path_buf(), |found| found.root);
+    let mut places = vec![current];
+    for place in projects::listed(recents, scanned) {
+        if !places.contains(&place) {
+            places.push(place);
+        }
+    }
+    places.truncate(MOST_PLACES);
+    places
+}
+
 /// What the card calls the project: its main folder once git has said where that is, else the repository it was asked about, else
 /// the folder it was opened in.
 fn project_name(main: Option<&Path>, repos: &[PathBuf], repo: Option<usize>, folder: &Path) -> String {
@@ -526,46 +548,17 @@ impl Workspace {
         };
         let agents = agents::available(&self.candidates, &self.found);
         let agent = if agents.is_empty() { None } else { Some(0) };
-        let current_repo = projects::find(&from, home.as_deref())
-            .filter(|found| found.kind == projects::Kind::Git)
-            .map(|found| found.root);
-        let mut repos: Vec<PathBuf> = Vec::new();
-        if let Some(root) = &current_repo {
-            repos.push(root.clone());
-        }
-        for recent in self.projects.recents.list() {
-            if !repos.contains(recent)
-                && recent.is_dir()
-                && projects::find(recent, home.as_deref()).is_some_and(|found| found.kind == projects::Kind::Git)
-            {
-                repos.push(recent.clone());
-            }
-        }
-        for scanned in &self.projects.scanned {
-            if !repos.contains(scanned)
-                && scanned.is_dir()
-                && projects::find(scanned, home.as_deref()).is_some_and(|found| found.kind == projects::Kind::Git)
-            {
-                repos.push(scanned.clone());
-            }
-        }
-        repos.truncate(8);
-        // When opened from a non-git folder (like /tmp) in interactive use, fall back to the most recent git repository
-        // so the person can create a task immediately without switching folders first.
-        let (look_from, repo) = if current_repo.is_some() {
-            (from, Some(0))
-        } else if std::env::var_os("CURSIO_SCRIPT").is_none() && let Some(first) = repos.first().cloned() {
-            (first, Some(0))
-        } else {
-            (from, None)
-        };
-        // What a sheet had when it was put away is kept by the project it was opened in: the repository of the tab, or the folder when
-        // it is in none. The project it had picked in the list is picked again when it is still there.
-        let key = current_repo.clone().unwrap_or_else(|| look_from.clone());
+        // The sheet is for where the person is, git or not: the first of the places is the folder of the tab (its project, or the folder
+        // itself) and the sheet starts in it. It never jumps to another project: a task for `~/Notes` that opened in the latest
+        // repository was one that nobody asked for.
+        let repos = task_places(&from, self.projects.recents.list(), &self.projects.scanned, home.as_deref());
+        // What a sheet had when it was put away is kept by the project it was opened in: the repository or the folder of the tab. The
+        // project it had picked in the list is picked again when it is still there.
+        let key = repos[0].clone();
         let draft = if restore { self.projects.drafts.take(&key) } else { None };
         let (look_from, repo) = match draft.as_ref().and_then(|draft| draft.repo.as_ref()).and_then(|picked| repos.iter().position(|known| known == picked)) {
-            Some(ix) if repo != Some(ix) => (repos[ix].clone(), Some(ix)),
-            _ => (look_from, repo),
+            Some(ix) if ix != 0 => (repos[ix].clone(), Some(ix)),
+            _ => (from, Some(0)),
         };
         let folder = look_from.clone();
         let work = cx.spawn(async move |this, cx| {
@@ -1107,6 +1100,8 @@ impl Workspace {
         // A form that came up over the overview (the Board) leaves the person in it: the tab of the task opens behind, as one that something
         // else started does, and its card is there with the keys on it. Anywhere else the new tab is in front, as it always was.
         let over = self.overview_front();
+        // The folder of a task that is started in it (no worktree) is one that the person chose to work in: a project from now on.
+        self.remember_started_in(&folder, cx);
         self.open_tab(Some(folder), input, window, cx);
         if let (Some(name), Some(tab)) = (name, self.tabs.get_mut(self.active)) {
             tab.name = tabs::clean_name(name);
