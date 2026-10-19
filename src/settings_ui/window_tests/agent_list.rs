@@ -39,13 +39,14 @@ fn put_in(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settin
     .expect("the window is open");
 }
 
-/// The page taken down so that this control is in the body, as a script would scroll, and drawn again.
+/// The page taken down so that this control is in the body, as a script would scroll, and drawn again. The box of `settings-body` is
+/// the page's content, which the scroll moves, so the control's place in the page is its distance from that box, whatever the scroll is.
 fn scrolled_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
     let first = drawn(cx, handle);
     let (body, at) = (first.at("settings-body"), first.at(name));
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
-            let top = (-f32::from(view.scroll.offset().y) + at.y - body.y - 150.0).max(0.0);
+            let top = (at.y - body.y - 150.0).max(0.0);
             view.scroll.set_offset(gpui_kit::point(px(0.0), px(-top)));
             cx.notify();
         })
@@ -143,8 +144,10 @@ fn a_search_for_a_rail_word_opens_the_rail_page_and_one_for_an_agent_word_the_ag
     // The words that the four places spoke with find the one list now.
     for typed in ["hooks", "skill", "set up", "teach my agents", "set up your agents", "thread", "terminal", "welcome", "opens as"] {
         let rows = found(cx, handle, &view, typed);
-        assert!(rows.contains(&"agents/Agents on this computer".to_string()), "{typed:?} finds the list: {rows:?}");
-        assert!(rows.iter().all(|row| !row.starts_with("rail/")), "{typed:?} is not a word of the rail: {rows:?}");
+        let list = rows.iter().position(|row| row == "agents/Agents on this computer");
+        assert!(list.is_some(), "{typed:?} finds the list: {rows:?}");
+        // A row of the rail may speak of setting up too ("once set up"), and then it comes after the list, never before it.
+        assert!(rows.iter().position(|row| row.starts_with("rail/")).is_none_or(|rail| list < Some(rail)), "{typed:?}: the list comes first: {rows:?}");
     }
     // What is gone is not found under its old name, as a row or as a section.
     for old in ["Set up your agents", "Teach my agents about Cursio", "Thread agents", "How they start"] {
@@ -219,11 +222,13 @@ fn the_list_is_drawn_with_three_agents_and_with_nine_and_the_longer_one_is_longe
             let boxes = scrolled_to(cx, handle, &view, &format!("catalogue-row-{}", entry.id));
             let (title, switch) = (boxes.at(&format!("catalogue-row-{}", entry.id)), boxes.at(&format!("setup-{}", entry.id)));
             let body = boxes.at("settings-body");
-            assert!(title.y >= body.y - 1.0 && switch.bottom() <= body.bottom() + 1.0, "{} is in the page's window after it was scrolled to: {title:?} {switch:?} {body:?}", entry.name);
-            assert!(same(title.middle(), switch.middle()), "{}: the switch is on the line of the name: {title:?} {switch:?}", entry.name);
-            // The scroll moved the rows: what is compared is the order they are in (the first row is the highest on the page).
+            // The body's box is the content, moved up by the scroll: the window it is seen through begins where the content would at rest.
             let offset = cx.update(|cx| f32::from(view.read(cx).scroll.offset().y));
-            let top = title.y - offset;
+            let window = (body.y - offset, body.y - offset + body.h);
+            assert!(title.y >= window.0 - 1.0 && switch.bottom() <= window.1 + 1.0, "{} is in the page's window after it was scrolled to: {title:?} {switch:?} {window:?}", entry.name);
+            assert!(same(title.middle(), switch.middle()), "{}: the switch is on the line of the name: {title:?} {switch:?}", entry.name);
+            // What is compared is the order the rows are in: how far each is from the top of the content (the first row is the highest).
+            let top = title.y - body.y;
             assert!(top > last, "{}: the rows go down the page, one after another ({top} after {last})", entry.name);
             last = top;
             assert!(at < count);
