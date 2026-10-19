@@ -318,16 +318,41 @@ impl ChatView {
         self.ask.field.update(cx, |field, cx| field.fill(&words, window, cx));
         match asked {
             Some(spec) if had_the_keyboard || (self.empty && self.focus.is_focused(window)) => {
-                // A line to write and nothing else takes the keyboard into itself: what is typed next is the answer, and the keys of the
-                // card have no row to pick there.
-                let alone = spec.rows.is_empty() && spec.other.is_some() && !spec.permits();
-                let focus = if alone { self.ask.field.read(cx).focus.clone() } else { self.ask.focus.clone() };
+                let focus = self.ask_keyboard_place(&spec, cx);
                 window.focus(&focus, cx);
             }
             None if had_the_keyboard => window.focus(&self.focus, cx),
             _ => {}
         }
         cx.notify();
+    }
+
+    /// Where the keyboard goes when the card takes it: into the card, where its keys pick the rows; but a line to write and nothing else
+    /// takes the keyboard into itself: what is typed next is the answer, and the keys of the card have no row to pick there.
+    fn ask_keyboard_place(&self, spec: &Spec, cx: &App) -> FocusHandle {
+        let alone = spec.rows.is_empty() && spec.other.is_some() && !spec.permits();
+        if alone { self.ask.field.read(cx).focus.clone() } else { self.ask.focus.clone() }
+    }
+
+    /// The thread was opened to answer what it asks (the Answer of a card of the Board, or of a lane of the Timeline; the Open of a card that
+    /// asks): the keyboard goes to the card at once, so that Enter or Tab works with no click and no Tab before. A permission takes it as
+    /// the first Tab does, on its first button with the ring there (and an Enter that is still held down from the press that opened the thread
+    /// answers nothing: `permit_press`); a question takes it as it does when it comes up over an empty field, and not over words that were
+    /// written. Whether the card has it now: false for a thread that asks nothing, or whose card is shut, which keeps the keyboard in the
+    /// field as before.
+    pub fn ask_answer_here(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.ask_take_keyboard(false, window, cx) {
+            return true;
+        }
+        let Some((ask, ix)) = self.ask_now(cx) else { return false };
+        if self.ask.draft.shut || self.ask.of != Some(place_of(&ask)) || !self.empty {
+            return false;
+        }
+        let spec = self.ask_spec(&ask, ix, cx);
+        let focus = self.ask_keyboard_place(&spec, cx);
+        window.focus(&focus, cx);
+        cx.notify();
+        true
     }
 
     /// Words were written in the field of the last row, or the keyboard came into it: the row is the one that is picked now (and where one
@@ -672,6 +697,24 @@ impl ChatView {
         window.focus(&self.ask.focus, cx);
         cx.notify();
         true
+    }
+
+    /// Where the keyboard is, for a test of the window that holds the thread: on the card, whether the keyboard has been used in the card (the
+    /// ring is on a button then), and in the field of the message.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn keyboard_place(&self, window: &Window) -> (bool, bool, bool) {
+        (self.ask.focus.is_focused(window), self.ask.draft.keys, self.focus.is_focused(window))
+    }
+
+    /// What the thread said to its agent since `forget_told`, for a test of the window that holds it.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn said_so() -> Vec<chat::Input> {
+        super::window_tests::said_so()
+    }
+
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn forget_told() {
+        super::window_tests::forget_told()
     }
 
     /// A key that the card has no use for goes to the field of the message as if the field had been clicked first: the keyboard moves there
