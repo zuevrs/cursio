@@ -57,6 +57,9 @@ mod editor_row;
 mod keys;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "settings_ui/window_tests/perf.rs"]
+mod perf_window_tests;
 
 /// The schedules that a page with none offers to start from, as the bar's popover offers them too: the id, the word over it, when it
 /// comes and what it is for. The place of one in this list is what `SettingsView::show_schedules` opens the form of.
@@ -1975,7 +1978,12 @@ impl SettingsView {
         values.iter().for_each(|value| built(pick(value.clone())));
         let tabs = options.into_iter().enumerate().map(|(ix, (label, _))| {
             let slug = probe::slug(&label, || ix.to_string());
-            named(Tab::new().label(label), move || format!("{id}-{slug}"))
+            let name = move || format!("{id}-{slug}");
+            if id == "font" {
+                Tab::new().label(label).child(named(div().absolute().top(px(-3.0)).left_0().w_full().h(px(controls::HIT)), name))
+            } else {
+                named(Tab::new().label(label), name)
+            }
         });
         // One stop of the Tab key for the whole row: the arrows choose inside it.
         let keyed = values.clone();
@@ -3687,7 +3695,7 @@ impl Render for SettingsView {
         self.note_keyboard(window, cx);
         let viewport = crate::scale::viewport(window);
         let shape = card_shape(f32::from(viewport.width), f32::from(viewport.height));
-        if self.page == Page::Terminal || !self.search.read(cx).text().trim().is_empty() {
+        if matches!(self.page, Page::Appearance | Page::Terminal) || !self.search.read(cx).text().trim().is_empty() {
             self.look_for_monospace(cx);
         }
 
