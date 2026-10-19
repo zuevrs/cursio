@@ -11,6 +11,7 @@ use super::*;
 use crate::activity::Verb;
 use crate::design::{self, Tone};
 use crate::family;
+use crate::scale::lens;
 use crate::timeline::{self as data, Lane, Pill, Placed, Run, Seat, Timeline};
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
@@ -24,9 +25,13 @@ const STILL_STEP_SECS: u64 = 15;
 const CARD_MOST: f32 = 960.0;
 const CARD_LEAST: f32 = 240.0;
 const WIDE_FROM: f32 = 640.0;
-/// The label column of a lane where there is room for words (the data's `LABEL_PT` is 128, which has no room for "Reviewer" and the chip
-/// "Needs you" in one line, and that is the lane that a person looks for).
-const LABEL_W: f32 = 160.0;
+/// The label column of a lane where there is room for words: what the widest line that a lane says in it needs, measured in the window's
+/// face at 100 per cent. After the chip "Needs you" (its word is 55.6 points, with 5 at each side and the gap behind it, 69.6) comes the
+/// longest name of an agent, "Cursor Agent" (71.9 at 11.5 points), and with the tile, the gap that follows it and the point that the layout
+/// is let be out by (`LABEL_EDGE`) that is 174.5, so 176. The data's `LABEL_PT` is 128, which has no room for "Reviewer" and the chip in
+/// one line, and the 160 that came after it still cut "Cursor Agent" to "Cursor A...". A line that is longer than this (a task, a folder)
+/// is cut at a whole word and holds all of itself in the lane's tooltip (`fit::tail`).
+const LABEL_W: f32 = 176.0;
 /// The line over the card's lanes, the line of the minutes, a lane, a pill in it, and the tile of the agent in the lane.
 const CARD_HEAD: f32 = 48.0;
 const AXIS_H: f32 = 26.0;
@@ -66,6 +71,11 @@ const ASK_PILL_MIN: f32 = 88.0;
 /// (`found_in_a_box`) can take back exactly what it adds.
 const NEEDS_H: f32 = 23.0;
 const LANE_CHIP_H: f32 = 20.0;
+/// The room inside a lane's chip at each side of its word, and what a line of the label keeps back from the end of its column when it is
+/// worked out whether the line fits (`fit`): a point, since a layout rounds a box to a half and the sum must not be the one that is wrong
+/// by it.
+const CHIP_PAD: f32 = 5.0;
+const LABEL_EDGE: f32 = 1.0;
 const INERT_OPACITY: f32 = 0.55;
 const NOT_IN_PANE_TIP: &str = "not in a pane any more";
 
@@ -83,6 +93,15 @@ fn found_in_a_box(id: impl Into<ElementId>, drawn_h: f32) -> Stateful<Div> {
 /// What was drawn of one pill: the pane that it goes to (none where that pane is not in this window), where its middle lay along the
 /// track, and whether the pill is a live asking pill.
 type Drawn = (Option<PaneId>, f32, bool);
+
+/// What the label of a lane said in the last frame, for `describe` and for a test: its name and its second line as they were set (none where
+/// the label is the tile alone), and the tooltip that holds all of them (a title and a line) when either was cut at its tail.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Said {
+    pub(super) name: Option<String>,
+    pub(super) line: Option<String>,
+    pub(super) tip: Option<(String, String)>,
+}
 
 /// What `State` remembers about a lane's latest pill so a state turn blends from its previous state.
 struct TurnSlot {
@@ -119,6 +138,8 @@ pub(super) struct State {
     arrivals: RefCell<Vec<(data::Key, Vec<Instant>)>>,
     /// For each lane as it was drawn, the `PaneId` its `Seat` came from (`None` when the agent is gone or outside Cursio).
     panes: RefCell<Vec<Option<PaneId>>>,
+    /// For each lane as it was drawn, what its label said and what its tooltip holds.
+    said: RefCell<Vec<Said>>,
 }
 
 impl State {
@@ -853,7 +874,7 @@ impl Workspace {
     }
 
     /// The Timeline, in the scroll area of the overview.
-    pub(super) fn render_timeline(&self, viewport: (f32, f32), overview: &Overview, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn render_timeline(&self, viewport: (f32, f32), overview: &Overview, agents: &[rail::Agent], win: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card_w = card_width(viewport.0);
         let label_w = label_for(card_w);
@@ -888,6 +909,7 @@ impl Workspace {
         probe::forget_named("timeline-needs");
         probe::forget_named("timeline-answer-");
         probe::forget_named("timeline-name-");
+        probe::forget_named("timeline-line-");
 
         // Which `PaneId` each lane's `Seat` came from (`None` when gone or outside Cursio), and where each pill lies for the keys.
         let lane_panes: Vec<Option<PaneId>> = model
@@ -906,6 +928,7 @@ impl Workspace {
         *overview.timeline.panes.borrow_mut() = lane_panes.clone();
         *overview.timeline.drawn.borrow_mut() = drawn;
 
+        let said_of_all = RefCell::new(Vec::with_capacity(model.lanes.len()));
         let rows: Vec<gpui_kit::AnyElement> = model
             .lanes
             .iter()
@@ -914,6 +937,8 @@ impl Workspace {
                 let agent = agents.iter().find(|agent| agent.key == lane.key);
                 let pane = lane_panes[i];
                 let second = self.lane_second(lane, agent, pane, overview, agents, cx);
+                let (label, said) = self.lane_label((i, lane, second), agent, pane, label_w, &frame, win, cx);
+                said_of_all.borrow_mut().push(said);
                 let pills: Vec<gpui_kit::AnyElement> = placed
                     .iter()
                     .filter(|place| place.lane == i)
@@ -930,7 +955,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(GAP))
-                    .child(self.lane_label((i, lane, second), agent, pane, label_w, &frame, cx))
+                    .child(label)
                     .child(track)
                     // The hairline between lanes, in the lane's own height.
                     .when(i + 1 < model.lanes.len(), |row| {
@@ -939,6 +964,7 @@ impl Workspace {
                 probe::named(row, move || format!("timeline-lane-{}", i + 1)).into_any_element()
             })
             .collect();
+        *overview.timeline.said.borrow_mut() = said_of_all.into_inner();
 
         // The guides of the minutes run through all the lanes, under the pills; the veil of what was not kept lies under them too.
         let step = tick_step(per_min);
@@ -1191,8 +1217,9 @@ impl Workspace {
         pane: Option<PaneId>,
         label_w: f32,
         frame: &Frame,
+        window: &Window,
         cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
+    ) -> (gpui_kit::AnyElement, Said) {
         let theme = self.theme;
         let compact = label_w < LABEL_W;
         let there = frame.story || pane.is_some();
@@ -1206,7 +1233,8 @@ impl Workspace {
         let tile = widgets::brand_tile(TILE, design::R_SMALL, tint, face, None, theme);
         if compact {
             let hint = if there { second } else { NOT_IN_PANE_TIP.to_string() };
-            return div()
+            let said = Said { name: None, line: None, tip: Some((lane.name.clone(), hint.clone())) };
+            let tile = div()
                 .id(("timeline-tile", i))
                 .flex_none()
                 .w(px(label_w))
@@ -1216,6 +1244,7 @@ impl Workspace {
                 .child(tile)
                 .tooltip(widgets::tip_with(lane.name.clone(), hint, theme))
                 .into_any_element();
+            return (tile, said);
         }
         let (chip_state, going_out, chip_at) = frame
             .chips
@@ -1224,7 +1253,8 @@ impl Workspace {
             .unwrap_or((lane_chip(lane.state).map(|_| lane.state), false, frame.raw_now));
         let since = frame.raw_now.saturating_duration_since(chip_at);
         let chip_alpha = if going_out { chip_out(since, frame.moves) } else { chip_in(since, frame.moves) };
-        let chip = chip_state.and_then(lane_chip).filter(|_| chip_alpha > 0.0).map(|word| {
+        let chip_word = chip_state.and_then(lane_chip).filter(|_| chip_alpha > 0.0);
+        let chip = chip_word.map(|word| {
             let raised = design::fill(&theme, Tone::Raised);
             let shown = chip_state.unwrap_or(lane.state);
             let is_needs = shown == Pill::Needs;
@@ -1241,7 +1271,7 @@ impl Workspace {
             let drawn = div()
                 .flex_none()
                 .h(px(LANE_CHIP_H))
-                .px(px(5.0))
+                .px(px(CHIP_PAD))
                 .flex()
                 .items_center()
                 .rounded_full()
@@ -1278,7 +1308,33 @@ impl Workspace {
                 el.into_any_element()
             }
         });
-        div()
+        // What each line of the label has to be set in, worked out in the real points that the layout lays it out in: the column beside the tile
+        // for the name, and under the chip what the column keeps after the chip and the gap behind it. A line that has less than it needs is
+        // not left to the layout to cut anywhere: it is cut here at its last whole word that fits (`fit::tail`), and the tooltip of the
+        // lane, the one that the tile of a narrow lane has, holds all of it.
+        let column = lens(label_w) - lens(TILE) - lens(design::SM) - LABEL_EDGE;
+        let chip_took = chip_word.map_or(0.0, |word| 2.0 * lens(CHIP_PAD) + fit::width(window, word, 11.0, gpui_kit::FontWeight::MEDIUM) + lens(design::XS));
+        let name_cut = fit::tail(&lane.name, column, |text| fit::width(window, text, 13.0, gpui_kit::FontWeight::MEDIUM));
+        let line_cut = fit::tail(&second, column - chip_took, |text| fit::width(window, text, 11.5, gpui_kit::FontWeight::NORMAL));
+        let said = Said {
+            name: Some(name_cut.clone().unwrap_or_else(|| lane.name.clone())),
+            line: Some(line_cut.clone().unwrap_or_else(|| second.clone())),
+            tip: (name_cut.is_some() || line_cut.is_some()).then(|| (lane.name.clone(), second.clone())),
+        };
+        let tip_of = |cut: bool| said.tip.clone().filter(|_| cut).map(|(label, hint)| widgets::tip_with(label, hint, theme));
+        let name = lane_name(said.name.clone().unwrap_or_default(), there, theme)
+            .id(("timeline-name", i))
+            .when_some(tip_of(name_cut.is_some()), |name, tip| name.tooltip(tip));
+        let line = div()
+            .id(("timeline-line", i))
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .text_size(px(11.5))
+            .text_color(theme.text_faint)
+            .child(SharedString::from(said.line.clone().unwrap_or_default()))
+            .when_some(tip_of(line_cut.is_some()), |line, tip| line.tooltip(tip));
+        let label = div()
             .flex_none()
             .w(px(label_w))
             .flex()
@@ -1293,7 +1349,7 @@ impl Workspace {
                     .flex_col()
                     // The name has the whole of the column to itself: a chip beside it took half of it and the name was cut to a word and
                     // an ellipsis ("Claude..."), so the chip stands at the start of the line under it, before what the lane is at.
-                    .child(probe::named(lane_name(lane.name.clone(), there, theme), move || format!("timeline-name-{}", i + 1)))
+                    .child(probe::named(name, move || format!("timeline-name-{}", i + 1)))
                     .child(
                         div()
                             .min_w_0()
@@ -1301,10 +1357,11 @@ impl Workspace {
                             .items_center()
                             .gap(px(design::XS))
                             .children(chip)
-                            .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(second))),
+                            .child(probe::named(line, move || format!("timeline-line-{}", i + 1))),
                     ),
             )
-            .into_any_element()
+            .into_any_element();
+        (label, said)
     }
 
     /// One run as a pill: its look by the fill and the ink, what it did as up to two glyphs, its title, and, where its start is not
@@ -1587,6 +1644,17 @@ impl Workspace {
                 lane.name,
                 lane_chip(lane.state).unwrap_or("-"),
                 self.lane_second(lane, agent, pane, overview, agents, cx),
+            ));
+        }
+        // What each label drew in the last frame: the name and the line as they were set (`-` where the label is a tile), and what the tooltip
+        // of the lane holds when either was cut (`NAME / LINE`).
+        for (i, said) in overview.timeline.said.borrow().iter().enumerate() {
+            let tip = said.tip.as_ref().map_or_else(|| "-".to_string(), |(title, line)| format!("{title} / {line}"));
+            out.push_str(&format!(
+                "timeline shown {}: name {} | line {} | tip {tip}\n",
+                i + 1,
+                said.name.as_deref().unwrap_or("-"),
+                said.line.as_deref().unwrap_or("-"),
             ));
         }
         out.push_str(&format!("timeline needs: {}\n", model.counts.asking));

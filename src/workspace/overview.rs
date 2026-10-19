@@ -23,6 +23,9 @@ pub(super) mod steps;
 mod trays;
 /// The Timeline drawn: a lane for each agent and a pill for each run along the last half hour (`crate::timeline` works out where).
 mod timeline;
+/// What a line of words does when it has less room than it needs: it is cut at a word with all of it in a tooltip, or it is said in a
+/// shorter form that is a whole sentence too.
+mod fit;
 /// A form that comes up over the overview and goes, in a window of GPUI's test platform.
 #[cfg(all(test, feature = "offscreen"))]
 mod form_over;
@@ -1207,7 +1210,7 @@ impl Workspace {
                 (None, div().w_full().flex().justify_center().pt(px(GRID_TOP)).pb(px(FOOT_ROOM)).child(grid).into_any_element())
             }
             ViewMode::Board | ViewMode::List => self.render_inbox(viewport, overview, &agents, cx),
-            ViewMode::Timeline => (None, self.render_timeline(viewport, overview, &agents, cx)),
+            ViewMode::Timeline => (None, self.render_timeline(viewport, overview, &agents, window, cx)),
         };
         // A card that has just begun to grow or to fly was given its time in the pass above, and the settling before the frame could not
         // know it: the next frame is asked for here, until nothing is on its way.
