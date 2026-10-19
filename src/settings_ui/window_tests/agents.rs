@@ -40,7 +40,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     // pill that the root draws in its middle, 18 high. `a_press_just_over_or_under_a_choice_picks_it` presses the points that only the root has.
     ("agent-icons-*", "a segment: the pill of a tab whose root is 24 high"),
     ("density-*", "a segment: the pill of a tab whose root is 24 high"),
-    ("font-menlo", "a segment: the pill of a tab whose root is 24 high"),
+    ("option-as-meta-*", "a segment: the pill of a tab whose root is 24 high"),
     ("font-weight-*", "a segment: the pill of a tab whose root is 24 high"),
     ("menubar-click-*", "a segment: the pill of a tab whose root is 24 high"),
     ("voice-language-*", "a segment: the pill of a tab whose root is 24 high"),

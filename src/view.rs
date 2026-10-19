@@ -238,6 +238,12 @@ pub struct TerminalView {
     pub option_as_meta: bool,
     /// Whether a selection is copied the moment the mouse lets go of it.
     pub copy_on_select: bool,
+    /// Whether text whose colour is too close to its background is lifted to a gentle contrast floor.
+    pub min_contrast: bool,
+    /// Whether pasting two or more lines when bracketed paste is off asks for confirmation first.
+    pub paste_confirm: bool,
+    /// Multi-line text waiting for confirmation before being pasted into a shell without bracketed paste.
+    pub(crate) pending_paste: Option<String>,
     /// Whether the rest of a command is shown, in grey, after what is typed at
     /// a prompt.
     pub suggest: bool,
@@ -334,7 +340,10 @@ impl TerminalView {
             ),
             look: crate::termfont::Look::default(),
             option_as_meta: std::env::var("CURSIO_OPTION_AS_META").as_deref() != Ok("0"),
-            copy_on_select: true,
+            copy_on_select: false,
+            min_contrast: true,
+            paste_confirm: true,
+            pending_paste: None,
             suggest: true,
             history: None,
             typing: Typing::default(),
@@ -702,6 +711,27 @@ impl TerminalView {
     pub(crate) fn key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         // The list that a block opened has the keyboard: its keys are the list's, and the program does not hear them.
         if self.block_menu.is_some() {
+            return;
+        }
+        if self.pending_paste.is_some() {
+            let keystroke = &event.keystroke;
+            let modifiers = &keystroke.modifiers;
+            if !modifiers.control && !modifiers.alt && !modifiers.platform {
+                match keystroke.key.as_str() {
+                    "enter" => {
+                        self.confirm_paste(cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                    "escape" => {
+                        self.cancel_paste(cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            cx.stop_propagation();
             return;
         }
         let keystroke = &event.keystroke;
@@ -1643,9 +1673,161 @@ impl TerminalView {
 
     pub fn paste_text(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            self.paste_string(&text, cx);
+        }
+    }
+
+    pub fn paste_string(&mut self, text: &str, cx: &mut Context<Self>) {
+        if text.is_empty() {
+            return;
+        }
+        let bracketed = self.mode(cx).contains(TermMode::BRACKETED_PASTE);
+        if needs_paste_confirm(text, bracketed, self.paste_confirm).is_some() {
+            self.pending_paste = Some(text.to_string());
+            cx.notify();
+            return;
+        }
+        self.pending_paste = None;
+        self.note_text(text, cx);
+        self.terminal.read(cx).paste(text);
+    }
+
+    pub fn confirm_paste(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = self.pending_paste.take() {
             self.note_text(&text, cx);
             self.terminal.read(cx).paste(&text);
+            cx.notify();
         }
+    }
+
+    pub fn cancel_paste(&mut self, cx: &mut Context<Self>) {
+        if self.pending_paste.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    fn paste_confirm_view(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let Some(text) = self.pending_paste.as_ref() else {
+            probe::forget_named("paste-confirm");
+            return None;
+        };
+        let all_lines = paste_lines(text);
+        let lines = all_lines.len().max(2);
+        let theme = self.theme;
+        let preview_lines: Vec<String> = all_lines
+            .into_iter()
+            .take(4)
+            .map(|line| {
+                let trimmed: String = line.chars().take(72).collect();
+                if line.chars().count() > 72 {
+                    format!("{trimmed}...")
+                } else {
+                    trimmed
+                }
+            })
+            .collect();
+        let preview = if lines > 4 {
+            format!("{}\n...", preview_lines.join("\n"))
+        } else {
+            preview_lines.join("\n")
+        };
+        let cancel_btn = probe::named(
+            div()
+                .id("paste-confirm-cancel")
+                .px(px(12.0))
+                .py(px(5.0))
+                .rounded(px(design::R_SMALL))
+                .border_1()
+                .border_color(theme.card_border)
+                .text_size(px(12.5))
+                .text_color(theme.text)
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.cancel_paste(cx);
+                    }),
+                )
+                .child("Cancel"),
+            || "paste-confirm-cancel".to_string(),
+        );
+        let ok_btn = probe::named(
+            div()
+                .id("paste-confirm-ok")
+                .px(px(12.0))
+                .py(px(5.0))
+                .rounded(px(design::R_SMALL))
+                .bg(theme.pick)
+                .text_size(px(12.5))
+                .text_color(theme.on_pick)
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.confirm_paste(cx);
+                    }),
+                )
+                .child("Paste"),
+            || "paste-confirm-ok".to_string(),
+        );
+        let card = div()
+            .id("paste-confirm")
+            .w(px(460.0))
+            .max_w(gpui_kit::relative(0.92))
+            .p(px(12.0))
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .rounded(px(controls::RADIUS_CARD))
+            .tone(&theme, Tone::Floating)
+            .text_size(px(13.0))
+            .text_color(theme.text)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .child(SharedString::from(format!("Paste {lines} lines into the terminal?"))),
+            )
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme.text_dim)
+                    .child("Bracketed paste is off in this pane, so each line will run as it arrives."),
+            )
+            .child(
+                div()
+                    .px(px(8.0))
+                    .py(px(6.0))
+                    .rounded(px(design::R_SMALL))
+                    .tone(&theme, Tone::Sunken)
+                    .font_family(self.font_family.clone())
+                    .text_size(px(11.5))
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(preview)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .pt(px(2.0))
+                    .child(div().text_size(px(11.0)).text_color(theme.text_faint).child("Enter to paste · Esc to cancel"))
+                    .child(div().flex().gap(px(8.0)).child(cancel_btn).child(ok_btn)),
+            );
+        Some(
+            div()
+                .absolute()
+                .left(px(0.0))
+                .right(px(0.0))
+                .bottom(px(14.0))
+                .flex()
+                .justify_center()
+                .child(probe::named(card, || "paste-confirm".to_string()))
+                .into_any_element(),
+        )
     }
 
     fn select_all(&mut self, _: &SelectAllText, _window: &mut Window, cx: &mut Context<Self>) {
@@ -2404,6 +2586,8 @@ impl Render for TerminalView {
             .when_some(self.offer_view(cx), |this, list| this.child(list))
             // What the program asks, when it described its dialog and not printed it.
             .when_some(self.ask_view(cx), |this, card| this.child(card))
+            // Multi-line paste confirmation when bracketed paste is off.
+            .when_some(self.paste_confirm_view(cx), |this, card| this.child(card))
             // What a block's Copy or More opened.
             .when_some(self.block_menu_layer(cx), |this, layer| this.child(layer))
             // Where a link leads is shown before it is followed, as a browser
@@ -2574,6 +2758,30 @@ pub(crate) fn shell_quote(text: &str) -> Option<String> {
 fn quoted_paths(paths: &[PathBuf]) -> Option<String> {
     let quoted: Option<Vec<String>> = paths.iter().map(|path| shell_quote(&path.to_string_lossy())).collect();
     Some(quoted?.join(" "))
+}
+
+/// Lines in a clipboard string, splitting on `\r\n`, `\n`, or bare `\r` (with a single trailing line ending stripped so
+/// a one-line string ending in `\n` or `\r` is still one line).
+pub(crate) fn paste_lines(text: &str) -> Vec<&str> {
+    let trimmed = text
+        .strip_suffix("\r\n")
+        .or_else(|| text.strip_suffix('\n'))
+        .or_else(|| text.strip_suffix('\r'))
+        .unwrap_or(text);
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    trimmed.split("\r\n").flat_map(|part| part.split(['\n', '\r'])).collect()
+}
+
+/// Whether a paste needs confirmation: when `paste_confirm` is on and `bracketed_paste` is off, a paste of two or more
+/// lines returns the number of lines so the pane can ask first.
+pub(crate) fn needs_paste_confirm(text: &str, bracketed_paste: bool, paste_confirm: bool) -> Option<usize> {
+    if !paste_confirm || bracketed_paste {
+        return None;
+    }
+    let lines = paste_lines(text).len();
+    (lines >= 2).then_some(lines)
 }
 
 #[cfg(test)]
@@ -2754,5 +2962,155 @@ mod tests {
             );
         }
         assert!(worst.0 >= 2.0, "the quietest strip, on {}, is {:.2} to 1", worst.1, worst.0);
+    }
+
+    #[test]
+    fn paste_confirmation_is_asked_only_for_multiple_lines_when_bracketed_paste_is_off_and_setting_is_on() {
+        use super::needs_paste_confirm;
+        let ten_lines = (1..=10).map(|i| format!("echo {i}")).collect::<Vec<_>>().join("\n");
+        let cases: &[(&str, &str, Option<usize>)] = &[
+            ("empty text", "", None),
+            ("1 line no newline", "echo hello", None),
+            ("1 line trailing LF", "echo hello\n", None),
+            ("1 line trailing CRLF", "echo hello\r\n", None),
+            ("2 lines LF", "echo one\necho two", Some(2)),
+            ("2 lines trailing LF", "echo one\necho two\n", Some(2)),
+            ("2 lines CR", "echo one\recho two\r", Some(2)),
+            ("10 lines", &ten_lines, Some(10)),
+            ("3 CRLF lines", "line 1\r\nline 2\r\nline 3\r\n", Some(3)),
+        ];
+        for &(label, text, expected_when_active) in cases {
+            // Bracketed paste off, setting on: asks only when 2+ lines.
+            assert_eq!(needs_paste_confirm(text, false, true), expected_when_active, "{label} (bracketed=false, confirm=true)");
+            // Bracketed paste on, setting on: never asks.
+            assert_eq!(needs_paste_confirm(text, true, true), None, "{label} (bracketed=true, confirm=true)");
+            // Bracketed paste off, setting off: never asks.
+            assert_eq!(needs_paste_confirm(text, false, false), None, "{label} (bracketed=false, confirm=false)");
+            // Bracketed paste on, setting off: never asks.
+            assert_eq!(needs_paste_confirm(text, true, false), None, "{label} (bracketed=true, confirm=false)");
+        }
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn selection_leaves_clipboard_alone_by_default_and_cancelling_pending_paste_preserves_clipboard(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use super::{Terminal, TerminalView, Theme};
+        use crate::session::Session;
+        use crate::theme::Appearance;
+        use crate::wire::PaneInfo;
+        use gpui_kit::{AppContext as _, ClipboardItem, MouseButton, MouseUpEvent, point, px};
+
+        let session = Session::connect(false).expect("a server inside the test");
+        session.close();
+        let info = PaneInfo {
+            id: 77,
+            pid: 1,
+            cols: 80,
+            rows: 24,
+            scrollback: 100,
+            process: "zsh".into(),
+            cwd: None,
+            title: None,
+            exited: None,
+            status: None,
+            name: None,
+            ports: Vec::new(),
+            parent: None,
+            children: Vec::new(),
+            manager: false,
+            tab: None,
+        };
+        let theme = Theme::new(Appearance::Dark);
+        let terminal = cx.update(|cx| cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx)));
+        session.unregister(77);
+
+        cx.update(|cx| {
+            terminal.update(cx, |t, _| {
+                let mut parser = alacritty_terminal::vte::ansi::Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new();
+                let mut term = t.term.lock();
+                parser.advance(&mut *term, b"selected-words\r\n");
+            });
+        });
+
+        let (handle, view) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| TerminalView::new(terminal.clone(), theme, px(13.0), window, cx))
+            })
+            .expect("a window")
+        });
+        cx.update(|cx| {
+            let v = view.read(cx);
+            assert!(!v.copy_on_select, "copy_on_select is false by default");
+            assert!(v.min_contrast, "min_contrast is true by default");
+            assert!(v.paste_confirm, "paste_confirm is true by default");
+        });
+
+        // Put a sentinel string on the clipboard and finish a mouse selection with copy_on_select = false.
+        cx.update_window(handle, |_, window, cx| {
+            terminal.update(cx, |t, _| t.select_all());
+            cx.write_to_clipboard(ClipboardItem::new_string("keep-me".to_string()));
+            view.update(cx, |v, cx| {
+                v.selecting = true;
+                let up = MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: point(px(10.0), px(10.0)),
+                    modifiers: Default::default(),
+                    click_count: 1,
+                };
+                v.mouse_released(&up, window, cx);
+            });
+            assert_eq!(
+                cx.read_from_clipboard().and_then(|item| item.text()).as_deref(),
+                Some("keep-me"),
+                "selecting text with copy_on_select = false does not overwrite the clipboard"
+            );
+
+            // Explicit copy_selection (Cmd-C) copies the selected text.
+            view.update(cx, |v, cx| {
+                assert!(v.copy_selection(cx));
+            });
+            assert_eq!(
+                cx.read_from_clipboard().and_then(|item| item.text()).as_deref().map(str::trim),
+                Some("selected-words"),
+                "explicit copy_selection copies the selection"
+            );
+
+            // With copy_on_select = true, letting go of a drag copies the selection automatically.
+            cx.write_to_clipboard(ClipboardItem::new_string("keep-me".to_string()));
+            view.update(cx, |v, cx| {
+                v.copy_on_select = true;
+                v.selecting = true;
+                let up = MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: point(px(10.0), px(10.0)),
+                    modifiers: Default::default(),
+                    click_count: 1,
+                };
+                v.mouse_released(&up, window, cx);
+            });
+            assert_eq!(
+                cx.read_from_clipboard().and_then(|item| item.text()).as_deref().map(str::trim),
+                Some("selected-words"),
+                "selecting text with copy_on_select = true copies to the clipboard on mouse release"
+            );
+
+            // Multi-line paste with bracketed paste off stages pending_paste; cancelling leaves clipboard untouched.
+            cx.write_to_clipboard(ClipboardItem::new_string("echo line1\necho line2\n".to_string()));
+            view.update(cx, |v, cx| {
+                v.paste_text(cx);
+                assert_eq!(v.pending_paste.as_deref(), Some("echo line1\necho line2\n"));
+                v.cancel_paste(cx);
+                assert!(v.pending_paste.is_none());
+            });
+            assert_eq!(
+                cx.read_from_clipboard().and_then(|item| item.text()).as_deref(),
+                Some("echo line1\necho line2\n"),
+                "cancelling a pending multi-line paste leaves the clipboard intact"
+            );
+        })
+        .expect("window open");
     }
 }

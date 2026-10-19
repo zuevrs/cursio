@@ -103,13 +103,8 @@ fn searched(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Sett
     results.split("; ").filter(|row| !row.is_empty()).map(str::to_string).collect()
 }
 
-/// The settings that are still set from two pages: the size of the text is a row of Appearance (Pane text size, which the scripts press as
-/// `size-up`) and again of the Terminal's font section (Size); the family is the same case (Pane font, `font-menlo`, and the Family chips
-/// of that section), though the chips are drawn by hand and not as a row of choices, so only the size is heard here. Which page is the
-/// font's is the owner's to say, and the other becomes a pointer then; until that is said it is listed so that the rule holds for
-/// everything else, and so that it cannot grow: the test fails when a key is in here that is on one page now, and when a key that is not
-/// here is on two.
-const STILL_TWO: &[(&str, &str)] = &[("font.size", "Pane text size on Appearance, and Size of the Terminal's font section (and the family, likewise)")];
+/// The settings that are still set from two pages: none, now that the terminal's font family and size live on the Terminal page alone.
+const STILL_TWO: &[(&str, &str)] = &[];
 
 #[gpui_kit::test]
 fn no_row_of_the_settings_has_the_title_of_a_row_on_another_page(cx: &mut TestAppContext) {

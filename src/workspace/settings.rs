@@ -205,12 +205,22 @@ impl Workspace {
         }
         if new.terminal.option_as_meta != old.terminal.option_as_meta
             || new.terminal.copy_on_select != old.terminal.copy_on_select
+            || new.terminal.terminal_min_contrast != old.terminal.terminal_min_contrast
+            || new.terminal.paste_confirm != old.terminal.paste_confirm
         {
-            let (option_as_meta, copy_on_select) = (new.terminal.option_as_meta, new.terminal.copy_on_select);
+            let (option_as_meta, copy_on_select, min_contrast, paste_confirm) = (
+                new.terminal.option_as_meta,
+                new.terminal.copy_on_select,
+                new.terminal.terminal_min_contrast,
+                new.terminal.paste_confirm,
+            );
             for pane in self.panes.values() {
-                pane.view.update(cx, |view, _| {
+                pane.view.update(cx, |view, cx| {
                     view.option_as_meta = option_as_meta;
                     view.copy_on_select = copy_on_select;
+                    view.min_contrast = min_contrast;
+                    view.paste_confirm = paste_confirm;
+                    cx.notify();
                 });
             }
         }

@@ -317,18 +317,49 @@ impl FontConfig {
     }
 }
 
+fn parse_option_as_meta_str(word: &str) -> Option<bool> {
+    match word.trim().to_ascii_lowercase().as_str() {
+        "left" | "right" | "both" | "on" | "true" => Some(true),
+        "off" | "none" | "false" => Some(false),
+        _ => None,
+    }
+}
+
+fn parse_option_as_meta_value(value: &toml::Value) -> Option<bool> {
+    match value {
+        toml::Value::Boolean(on) => Some(*on),
+        toml::Value::String(word) => parse_option_as_meta_str(word),
+        _ => None,
+    }
+}
+
+fn deserialize_option_as_meta<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = toml::Value::deserialize(deserializer)?;
+    parse_option_as_meta_value(&value)
+        .ok_or_else(|| serde::de::Error::custom("option_as_meta expects true, false, \"on\", \"off\", \"left\", \"right\", \"both\" or \"none\""))
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct TerminalConfig {
     /// Lines kept above the screen.
     pub scrollback: usize,
     /// Whether Option sends Escape-prefixed keys, as shells expect.
+    #[serde(deserialize_with = "deserialize_option_as_meta")]
     pub option_as_meta: bool,
     /// Whether the pane flashes when a program rings the bell.
     pub visual_bell: bool,
     /// Whether what the mouse selects is copied as soon as it is let go,
     /// without a ⌘C.
     pub copy_on_select: bool,
+    /// Whether text in a pane whose colour is too close to its background is lifted to a gentle contrast floor.
+    #[serde(alias = "min_contrast")]
+    pub terminal_min_contrast: bool,
+    /// Whether pasting two or more lines when bracketed paste is off asks for confirmation first.
+    pub paste_confirm: bool,
     /// Whether zsh writes each command to its history file as it is run, and
     /// not only when the shell ends: a shell that lives for days would never
     /// write. It is for the panes that are started after it is set.
@@ -370,7 +401,9 @@ impl Default for TerminalConfig {
             scrollback: 10_000,
             option_as_meta: true,
             visual_bell: true,
-            copy_on_select: true,
+            copy_on_select: false,
+            terminal_min_contrast: true,
+            paste_confirm: true,
             history_at_once: true,
             history_file: String::new(),
             suggest: true,
@@ -1737,6 +1770,33 @@ impl Config {
             if let Some(on) = table.get("orchestration").and_then(|o| o.get("tell_agents")).and_then(toml::Value::as_bool) {
                 config.tell_agents |= on;
             }
+            let term_table = table.get("terminal").and_then(toml::Value::as_table);
+            if term_table
+                .and_then(|t| t.get("terminal_min_contrast").or_else(|| t.get("min_contrast")))
+                .is_none()
+                && let Some(on) = table
+                    .get("terminal_min_contrast")
+                    .or_else(|| table.get("min_contrast"))
+                    .and_then(toml::Value::as_bool)
+            {
+                config.terminal.terminal_min_contrast = on;
+            }
+            if term_table.and_then(|t| t.get("paste_confirm")).is_none()
+                && let Some(on) = table.get("paste_confirm").and_then(toml::Value::as_bool)
+            {
+                config.terminal.paste_confirm = on;
+            }
+            if term_table.and_then(|t| t.get("copy_on_select")).is_none()
+                && let Some(on) = table.get("copy_on_select").and_then(toml::Value::as_bool)
+            {
+                config.terminal.copy_on_select = on;
+            }
+            if term_table.and_then(|t| t.get("option_as_meta")).is_none()
+                && let Some(val) = table.get("option_as_meta")
+                && let Some(on) = parse_option_as_meta_value(val)
+            {
+                config.terminal.option_as_meta = on;
+            }
             config.legacy_rig_tables = match table.get("rig") {
                 Some(toml::Value::Array(items)) => items.len().max(1),
                 Some(_) => 1,
@@ -1837,10 +1897,16 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether a pane flashes when a program rings the bell. (A bell in a pane
 # you are not looking at puts a dot on its tab either way.)
 # visual_bell = true
-# Whether what you select with the mouse is copied the moment you let go, as in
-# herdr and most terminals on Linux (a word with a double click, a line with
-# a triple one). Command-C copies a selection either way.
-# copy_on_select = true
+# Whether what you select with the mouse is copied the moment you let go (a
+# word with a double click, a line with a triple one). Command-C copies a
+# selection either way.
+# copy_on_select = false
+# Whether text whose colour is too close to its background is lifted so it can
+# be read (leaving intentionally hidden text alone).
+# terminal_min_contrast = true
+# Whether pasting two or more lines when bracketed paste is off asks for
+# confirmation first.
+# paste_confirm = true
 # Whether zsh writes each command to its history file the moment it is run,
 # and not when the shell ends (a shell in a pane may live for days). Only the
 # panes started afterwards are told.
@@ -4159,11 +4225,46 @@ mod tests {
 
     #[test]
     fn what_is_selected_is_copied_unless_told_not_to() {
-        assert!(Config::parse("").unwrap().terminal.copy_on_select);
+        assert!(!Config::default().terminal.copy_on_select);
+        assert!(!Config::parse("").unwrap().terminal.copy_on_select);
+        assert!(TEMPLATE.contains("# copy_on_select = false"));
+        let turns_on = Config::parse("[terminal]\ncopy_on_select = true").unwrap();
+        assert!(turns_on.terminal.copy_on_select);
         let keeps = Config::parse("[terminal]\ncopy_on_select = false").unwrap();
         assert!(!keeps.terminal.copy_on_select);
         // The other settings of the table are not lost for it.
         assert_eq!(keeps.terminal.scrollback, 10_000);
+    }
+
+    #[test]
+    fn option_as_meta_parses_left_right_both_on_off_none_and_booleans_without_error() {
+        for word in ["\"left\"", "\"right\"", "\"both\"", "\"on\"", "\"LEFT\"", "true"] {
+            let cfg = Config::parse(&format!("[terminal]\noption_as_meta = {word}\n")).unwrap();
+            assert!(cfg.terminal.option_as_meta, "{word} should parse as On (true)");
+            let top = Config::parse(&format!("option_as_meta = {word}\n")).unwrap();
+            assert!(top.terminal.option_as_meta, "top-level {word} should parse as On (true)");
+        }
+        for word in ["\"off\"", "\"none\"", "\"OFF\"", "false"] {
+            let cfg = Config::parse(&format!("[terminal]\noption_as_meta = {word}\n")).unwrap();
+            assert!(!cfg.terminal.option_as_meta, "{word} should parse as Off (false)");
+            let top = Config::parse(&format!("option_as_meta = {word}\n")).unwrap();
+            assert!(!top.terminal.option_as_meta, "top-level {word} should parse as Off (false)");
+        }
+    }
+
+    #[test]
+    fn terminal_min_contrast_and_paste_confirm_are_on_by_default_and_configurable() {
+        let def = Config::parse("").unwrap();
+        assert!(def.terminal.terminal_min_contrast);
+        assert!(def.terminal.paste_confirm);
+        assert!(TEMPLATE.contains("# terminal_min_contrast = true"));
+        assert!(TEMPLATE.contains("# paste_confirm = true"));
+        let off = Config::parse("[terminal]\nterminal_min_contrast = false\npaste_confirm = false\n").unwrap();
+        assert!(!off.terminal.terminal_min_contrast);
+        assert!(!off.terminal.paste_confirm);
+        let top_off = Config::parse("terminal_min_contrast = false\npaste_confirm = false\n").unwrap();
+        assert!(!top_off.terminal.terminal_min_contrast);
+        assert!(!top_off.terminal.paste_confirm);
     }
 
     #[test]

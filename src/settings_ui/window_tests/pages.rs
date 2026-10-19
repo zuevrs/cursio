@@ -167,20 +167,18 @@ fn a_click_on_a_picture_is_the_choice_it_shows(cx: &mut TestAppContext) {
 /// further from where its script looks says so here, and not in a run that is three minutes long.
 #[gpui_kit::test]
 fn what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
     let boxes = drawn(cx, handle);
     let body = boxes.at("settings-body");
-    let page = page_length(cx, &view, body);
     const PAGE_AT_700: f32 = 543.0;
     for name in ["theme-light", "theme-picker", "glass", "ui-scale-up", "density-compact", "density-comfortable"] {
         let seen = boxes.at(name).bottom() - body.y;
         assert!(seen <= PAGE_AT_700, "{name} ends {seen} down the page; a page of 543 shows no more");
     }
-    for (name, was) in [("size-up", 542.0), ("font-menlo", 482.0)] {
-        let spot = boxes.at(name);
-        let from_the_end = page - (spot.middle() - body.y);
-        assert!(from_the_end <= was, "{name} is {from_the_end} from the end of the page; it was {was}");
-    }
+    assert!(
+        !boxes.has("size-up") && !boxes.has("font-menlo"),
+        "Pane text size and Pane font live on the Terminal page alone, not on Appearance"
+    );
     // The import, which is an act and not a setting, is the last thing on the page.
     let last = boxes.at("import-terminal");
     assert!(boxes.0.iter().filter(|(name, _)| !name.starts_with("page-") && !name.starts_with("settings-")).all(|(_, spot)| spot.y <= last.y + 0.5));
@@ -390,4 +388,160 @@ fn at_the_smallest_window_the_pages_are_one_row_the_file_is_beside_the_search_an
     let open = boxes.at("page-plugins");
     // (In a narrow window the page is as wide as the card.)
     assert!(open.x >= body.x - 0.5 && open.right() <= body.right() + 0.5, "the page that is open is out of view: {open:?} in {body:?}");
+}
+
+#[gpui_kit::test]
+fn terminal_page_lists_option_as_meta_on_off_paste_confirm_and_min_contrast_and_search_finds_fonts_on_terminal(
+    cx: &mut TestAppContext,
+) {
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    let boxes = drawn(cx, handle);
+    for name in [
+        "copy-on-select",
+        "paste-confirm",
+        "terminal-min-contrast",
+        "option-as-meta-on",
+        "option-as-meta-off",
+    ] {
+        assert!(boxes.has(name), "{name} must be on the Terminal page");
+    }
+    assert!(
+        !boxes.has("option-as-meta-left") && !boxes.has("option-as-meta-right"),
+        "Option as Meta offers only On and Off"
+    );
+
+    click(cx, handle, "option-as-meta-off");
+    click(cx, handle, "option-as-meta-on");
+    click(cx, handle, "paste-confirm");
+    click(cx, handle, "terminal-min-contrast");
+    assert_eq!(
+        *picked.borrow(),
+        [
+            Pick::OptionAsMeta(false),
+            Pick::OptionAsMeta(true),
+            Pick::PasteConfirm(false),
+            Pick::TerminalMinContrast(false),
+        ]
+    );
+
+    for (query, expected_title) in [
+        ("font", "Family"),
+        ("size", "Size"),
+        ("family", "Family"),
+        ("weight", "Weight"),
+        ("line height", "Line height"),
+    ] {
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                view.search.update(cx, |field, cx| field.clear(window, cx));
+                view.type_search(query, window, cx);
+            });
+        })
+        .expect("the window is open");
+        drawn(cx, handle);
+        let hits = cx.update(|cx| view.read(cx).results_shown.clone());
+        assert!(
+            hits.iter().any(|(page, title, _)| *page == Page::Terminal && *title == expected_title),
+            "searching for {query:?} must find {expected_title:?} on Terminal: {hits:?}"
+        );
+        assert!(
+            !hits.iter().any(|(page, title, _)| *page == Page::Appearance && (*title == "Pane font" || *title == "Pane text size")),
+            "searching for {query:?} must not find duplicate font rows on Appearance: {hits:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn cmd_k_clears_screen_in_terminal_and_toggles_palette_in_thread_while_cmd_p_toggles_palette_in_both(
+    cx: &mut TestAppContext,
+) {
+    let (_guard, handle, _view) = settings_window(cx, Page::Shortcuts, &Config::default());
+    let boxes = drawn(cx, handle);
+    assert!(
+        boxes.has("settings-row-command-palette") && boxes.has("settings-row-clear-terminal-screen"),
+        "the Shortcuts page lists both Command palette and Clear terminal screen"
+    );
+
+    cx.update(crate::app::bind_keys);
+
+    use crate::actions::{ClearScreen, TogglePalette};
+    use gpui_kit::{AppContext as _, FocusHandle, Focusable, InteractiveElement as _, IntoElement, Keystroke, ParentElement as _, Render, div};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct KeyProbe {
+        focus: FocusHandle,
+        pane_context: &'static str,
+        heard: Rc<RefCell<Vec<&'static str>>>,
+    }
+    impl Focusable for KeyProbe {
+        fn focus_handle(&self, _: &gpui_kit::App) -> FocusHandle {
+            self.focus.clone()
+        }
+    }
+    impl Render for KeyProbe {
+        fn render(&mut self, _: &mut gpui_kit::Window, _: &mut gpui_kit::Context<Self>) -> impl IntoElement {
+            let heard_clear = self.heard.clone();
+            let heard_palette = self.heard.clone();
+            div()
+                .key_context("Workspace")
+                .on_action(move |_: &TogglePalette, _, _| heard_palette.borrow_mut().push("TogglePalette"))
+                .child(
+                    div()
+                        .track_focus(&self.focus)
+                        .key_context(self.pane_context)
+                        .on_action(move |_: &ClearScreen, _, _| heard_clear.borrow_mut().push("ClearScreen")),
+                )
+        }
+    }
+
+    let resolve = |cx: &mut TestAppContext, pane_context: &'static str, key_str: &str| -> Vec<&'static str> {
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let heard_out = heard.clone();
+        let (win, probe) = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|cx| KeyProbe {
+                    focus: cx.focus_handle(),
+                    pane_context,
+                    heard,
+                })
+            })
+            .expect("window open")
+        });
+        cx.update_window(win, |_, window, cx| {
+            let focus = probe.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            window.render_frame(cx);
+            window.dispatch_keystroke(Keystroke::parse(key_str).expect("valid keystroke"), cx);
+        })
+        .expect("window open");
+        heard_out.borrow().clone()
+    };
+
+    assert_eq!(
+        resolve(cx, "Terminal", "cmd-k"),
+        vec!["ClearScreen"],
+        "Cmd-K in a Terminal pane dispatches ClearScreen and not TogglePalette"
+    );
+    assert_eq!(
+        resolve(cx, "Chat", "cmd-k"),
+        vec!["TogglePalette"],
+        "Cmd-K in a Thread pane dispatches TogglePalette"
+    );
+    assert_eq!(
+        resolve(cx, "Terminal", "cmd-p"),
+        vec!["TogglePalette"],
+        "Cmd-P in a Terminal pane dispatches TogglePalette"
+    );
+    assert_eq!(
+        resolve(cx, "Chat", "cmd-p"),
+        vec!["TogglePalette"],
+        "Cmd-P in a Thread pane dispatches TogglePalette"
+    );
+    assert_eq!(
+        resolve(cx, "Terminal", "cmd-shift-p"),
+        vec!["TogglePalette"],
+        "Cmd-Shift-P in a Terminal pane dispatches TogglePalette"
+    );
 }

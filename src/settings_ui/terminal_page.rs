@@ -6,7 +6,6 @@ use super::*;
 impl SettingsView {
     pub(super) fn appearance_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
-        let size = config.font.size;
         // The scheme in use is on the button that opens the list of them, with the window showing each as it is moved to.
         let scheme = named(
             widgets::button("theme-picker", schemes::find(self.theme.scheme).map_or("Cursio", |scheme| scheme.name), Kind::Secondary, self.theme)
@@ -25,13 +24,6 @@ impl SettingsView {
             Pick::AgentIcons,
             cx,
         );
-        let text_size = self.stepper(
-            "size",
-            format!("{size:.0} pt"),
-            (size - 1.0 >= TEXT_SIZES.0).then_some(Pick::FontSize(size - 1.0)),
-            (size + 1.0 <= TEXT_SIZES.1).then_some(Pick::FontSize(size + 1.0)),
-            cx,
-        );
         let ui_scale = self.stepper(
             "ui-scale",
             format!("{}%", config.ui_scale.0),
@@ -47,8 +39,6 @@ impl SettingsView {
             cx,
         );
         let menu_bar = self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx);
-        let fonts = fonts_to_choose(&config.font.family, self.mono.as_deref().unwrap_or(&[]));
-        let font = self.choices("font", fonts, config.font.family.clone(), Pick::FontFamily, cx);
         // What a tab says of itself: one switch for each fact, saved as the list `tab_facts`.
         let shown = config.tab_facts;
         let details = div().flex().items_center().gap(px(controls::LG)).children(
@@ -104,13 +94,6 @@ impl SettingsView {
                 "density compact comfortable tight rows spacing dense roomy lists sessions files changes tabs palette",
                 density,
             ),
-            self.row("Pane text size", "", "text size font zoom bigger smaller what every pane uses", text_size),
-            self.row(
-                "Pane font",
-                "",
-                "font family typeface monospace menlo monaco mono jetbrains fira courier line height ligatures at once",
-                font,
-            ),
             Item::Heading("Tabs and menu bar"),
             self.row(
                 "Agent icons",
@@ -148,7 +131,20 @@ impl SettingsView {
     pub(super) fn terminal_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let copy = self.switch("copy-on-select", config.terminal.copy_on_select, Pick::CopyOnSelect, cx);
-        let meta = self.switch("option-as-meta", config.terminal.option_as_meta, Pick::OptionAsMeta, cx);
+        let paste_confirm = self.switch("paste-confirm", config.terminal.paste_confirm, Pick::PasteConfirm, cx);
+        let min_contrast = self.switch(
+            "terminal-min-contrast",
+            config.terminal.terminal_min_contrast,
+            Pick::TerminalMinContrast,
+            cx,
+        );
+        let meta = self.segments(
+            "option-as-meta",
+            &[("On", true), ("Off", false)],
+            config.terminal.option_as_meta,
+            Pick::OptionAsMeta,
+            cx,
+        );
         let bell = self.switch("visual-bell", config.terminal.visual_bell, Pick::VisualBell, cx);
         let suggest = self.switch("suggest", config.terminal.suggest, Pick::Suggest, cx);
         let tab_menu = self.switch("tab-menu", config.terminal.tab_menu, Pick::TabMenu, cx);
@@ -175,7 +171,24 @@ impl SettingsView {
             cx,
         );
         vec![
-            self.row("Copy on select", "", "clipboard mouse selected text is copied as soon as you let go", copy),
+            self.row(
+                "Copy on select",
+                "Copies selected text to the clipboard when you let go of the mouse",
+                "clipboard mouse selected text is copied as soon as you let go",
+                copy,
+            ),
+            self.row(
+                "Ask before pasting several lines",
+                "Confirms multi-line pastes when bracketed paste is off",
+                "paste confirm multiline multiple lines warning bracketed paste shell safety",
+                paste_confirm,
+            ),
+            self.row(
+                "Make hard-to-read colours readable",
+                "Lifts text that blends into its background",
+                "contrast readable illegible dim dark colour color floor minimum contrast",
+                min_contrast,
+            ),
             self.row(
                 "Let programs copy to the clipboard",
                 "tmux and vim over ssh copy to this Mac, only while you are in their pane",
