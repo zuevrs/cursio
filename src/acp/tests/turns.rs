@@ -1043,7 +1043,7 @@ fn manager_wait_start_wait_prompt_wait_and_gap_before_pane_wait_start_one_turn()
             s.say_test_pane(2, AgentState::Working, Some("codex"), None);
             s.say_test_pane(2, AgentState::Done, Some("codex"), Some("prompt done"));
         });
-        let _ = prompt_agent_from(line, Some(1), 2, "follow up", true, Some(Duration::from_secs(3)), false, false).unwrap();
+        let _ = prompt_agent_from(line, Some(1), 2, "follow up", true, Some(Duration::from_secs(3))).unwrap();
     });
     assert_eq!(prompts_prompt, ["coordinate"]);
 
@@ -1058,7 +1058,6 @@ fn manager_wait_start_wait_prompt_wait_and_gap_before_pane_wait_start_one_turn()
             &[2],
             &[WaitState::Idle, WaitState::Blocked, WaitState::Exited, WaitState::Stalled],
             true,
-            120.0,
             Some(Duration::from_secs(3)),
             true,
         )
