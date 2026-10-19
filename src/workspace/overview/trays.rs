@@ -465,8 +465,9 @@ impl Workspace {
         }
     }
 
-    /// What the card of the tab at `ix` says, in the column and with the kin that the layout gave it.
-    fn inbox_face(&self, ix: usize, laid: &Laid, agents: &[rail::Agent], overview: &Overview, many: bool, cx: &mut Context<Self>) -> Face {
+    /// What the card of the tab at `ix` says, in the column and with the kin that the layout gave it. `titles` are what the tabs are called
+    /// (`tab_titles`: the strip's words), the same for every card and row of a frame.
+    fn inbox_face(&self, ix: usize, laid: &Laid, agents: &[rail::Agent], titles: &[String], overview: &Overview, many: bool, cx: &mut Context<Self>) -> Face {
         let (column, kin) = (laid.own[ix], self.card_kin(ix, laid, agents));
         let tab = &self.tabs[ix];
         let stand = self.card_stand(ix, agents);
@@ -490,7 +491,7 @@ impl Workspace {
         {
             said.push((String::new(), widgets::tip_words(&last.text, 80)));
         }
-        let title = self.tab_label(ix, cx).0;
+        let title = titles.get(ix).cloned().unwrap_or_else(|| self.tab_label(ix, cx).0);
         let project = if many { self.card_project(ix, cx).filter(|name| *name != title) } else { None };
         Face {
             ix,
@@ -787,6 +788,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> (Option<gpui_kit::AnyElement>, gpui_kit::AnyElement) {
         let laid = self.board_layout(agents, cx);
+        let titles = self.tab_titles(agents, cx);
         let by_col = &laid.by_col;
         let now = Instant::now();
         let on = widgets::moves();
@@ -799,7 +801,7 @@ impl Workspace {
         let open = overview.inbox.open_card(self.tabs.get(overview.cursor).map(|tab| tab.id));
         if overview.mode == ViewMode::List {
             overview.inbox.settle(&[], on, now);
-            return (None, self.render_list(viewport, &laid, open, overview, agents, many, cx));
+            return (None, self.render_list(viewport, &laid, open, overview, agents, &titles, many, cx));
         }
         let (tray_w, _, left) = board_row(viewport.0);
         // What the trays are at least as high as under their heads, so that they reach the foot of the window and a Board of few cards
@@ -856,7 +858,7 @@ impl Workspace {
                 for &ix in &members[first..last] {
                     drawn += 1;
                     // A card under a head says how it stands itself, and not how its head does.
-                    let face = self.inbox_face(ix, &laid, agents, overview, many, cx);
+                    let face = self.inbox_face(ix, &laid, agents, &titles, overview, many, cx);
                     let id = face.id;
                     let grown = overview.inbox.grow(id, if open == Some(id) { 1.0 } else { 0.0 }, motion::takes(on, GROW), now);
                     cards.push(self.inbox_card(face, grown, overview.inbox.flight(id, now), overview, cx));
@@ -966,6 +968,7 @@ impl Workspace {
         open: Option<u64>,
         overview: &Overview,
         agents: &[rail::Agent],
+        titles: &[String],
         many: bool,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
@@ -998,7 +1001,7 @@ impl Workspace {
                 }
                 for &ix in &members[first..last] {
                     drawn += 1;
-                    let face = self.inbox_face(ix, laid, agents, overview, many, cx);
+                    let face = self.inbox_face(ix, laid, agents, titles, overview, many, cx);
                     let hot = open == Some(face.id);
                     rows.push(self.inbox_row(face, hot, overview, cx));
                 }
@@ -1685,4 +1688,9 @@ mod window_tests {
 #[cfg(test)]
 #[path = "trays_perf_tests.rs"]
 mod perf_tests;
+
+/// One tab, one name, in the Board, the List and the Timeline, in a window of GPUI's test platform.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_names_tests.rs"]
+mod names_tests;
 

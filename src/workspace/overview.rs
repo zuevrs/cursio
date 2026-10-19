@@ -1076,6 +1076,13 @@ impl Workspace {
         Some((looks, attention))
     }
 
+    /// What each tab is called on the Board, in the List and in the Timeline: the title that the tab strip says for it, and no second rule
+    /// for names. Tabs of one name (three Threads of one agent are three `claude`) are told apart by what each was asked, as the strip
+    /// tells them, so a tab does not have one name in the strip and another on its card.
+    pub(super) fn tab_titles(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> Vec<String> {
+        self.strip_tab_words(agents, cx).1.into_iter().map(|(title, _)| title).collect()
+    }
+
     /// Which Kanban column the tab at `ix` belongs to.
     fn tab_column(&self, ix: usize, agents: &[rail::Agent], cx: &gpui_kit::App) -> Column {
         let Some((looks, attention)) = self.tab_looks(ix, agents) else {
@@ -1556,6 +1563,8 @@ impl Workspace {
             overview.painted.get().as_secs_f64() * 1000.0,
         ));
         let agents = self.agents(cx);
+        // What the cards of the Board and the List and the lanes of the Timeline call each tab: the title that the strip says for it.
+        let titles = overview.mode.inbox().then(|| self.tab_titles(&agents, cx));
         // How the Board and the List lie: the tabs of each tray in the order they are drawn, a family together, its head first.
         let laid = overview.mode.inbox().then(|| self.board_layout(&agents, cx));
         if let Some(laid) = &laid {
@@ -1585,11 +1594,8 @@ impl Workspace {
                 .find(|(card, _)| *card == ix)
                 .map(|(_, made)| format!(" ({made} marks)"))
                 .unwrap_or_default();
-            out.push_str(&format!(
-                "  {} card {ix}: {}{word}{marks}\n",
-                if overview.cursor == ix { ">" } else { " " },
-                self.tab_label(ix, cx).0
-            ));
+            let title = titles.as_ref().map_or_else(|| self.tab_label(ix, cx).0, |titles| titles[ix].clone());
+            out.push_str(&format!("  {} card {ix}: {title}{word}{marks}\n", if overview.cursor == ix { ">" } else { " " }));
             // What a card of the Board says under its title, in the words it uses, for a script to read.
             if overview.mode.inbox() {
                 let column = self.tab_column(ix, &agents, cx);
