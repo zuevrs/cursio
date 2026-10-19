@@ -931,6 +931,16 @@ impl Session {
         lock(&self.shared.parent_panes).get(&child).copied()
     }
 
+    /// Direct children of `parent` (`parent_pane(child) == Some(parent)`), in pane-id order.
+    pub fn children_of(&self, parent: u32) -> Vec<u32> {
+        let mut out: Vec<u32> = lock(&self.shared.parent_panes)
+            .iter()
+            .filter_map(|(&child, &p)| (p == parent && child != parent).then_some(child))
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
     /// Whether the agent in `pane` was marked as a manager, by this window or another.
     pub fn is_manager(&self, pane: u32) -> bool {
         lock(&self.shared.managers).contains(&pane)
