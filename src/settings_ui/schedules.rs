@@ -80,6 +80,23 @@ fn history_line(run: &Run, row_tells_it: bool, now: i64) -> String {
     }
 }
 
+#[derive(Clone)]
+struct CachedRow {
+    standing: Standing,
+    when_line: String,
+    what: String,
+    what_long: bool,
+    last_line: String,
+}
+
+struct CachedSchedules {
+    now: i64,
+    schedules: Vec<ScheduleConfig>,
+    refused_len: usize,
+    glance: [Glance; 3],
+    rows: Vec<Option<CachedRow>>,
+}
+
 /// What the page keeps besides the config.
 pub(super) struct Extras {
     /// What the schedules of this computer did, as the history file had it when it was last read.
@@ -94,17 +111,20 @@ pub(super) struct Extras {
     watching: Option<Task<()>>,
     /// The form that makes and changes a schedule.
     pub(super) form: ScheduleForm,
+    /// Cached parsed schedule timing and glance cards for the current second and schedule list.
+    cache: std::cell::RefCell<Option<CachedSchedules>>,
 }
 
 impl Extras {
     pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Extras {
         Extras {
-            history: runs::load(&runs::path()),
+            history: Vec::new(),
             open: None,
             said: HashMap::new(),
             asking: HashSet::new(),
             watching: None,
             form: ScheduleForm::new(theme, window, cx),
+            cache: std::cell::RefCell::new(None),
         }
     }
 }
@@ -259,6 +279,7 @@ impl SettingsView {
     /// The page is open: the history is read, and again every few seconds for as long as the page stays open.
     pub(super) fn look_at_schedules(&mut self, cx: &mut Context<Self>) {
         self.schedules.history = runs::load(&runs::path());
+        self.schedules.cache.borrow_mut().take();
         if self.schedules.watching.is_some() {
             return;
         }
@@ -273,6 +294,7 @@ impl SettingsView {
                     }
                     if this.schedules.history != history {
                         this.schedules.history = history;
+                        this.schedules.cache.borrow_mut().take();
                         cx.notify();
                     }
                     true
@@ -303,6 +325,7 @@ impl SettingsView {
                 };
                 this.schedules.said.insert(name, said);
                 this.schedules.history = runs::load(&runs::path());
+                this.schedules.cache.borrow_mut().take();
                 cx.notify();
             });
         })
@@ -313,6 +336,71 @@ impl SettingsView {
     fn show_schedule_history(&mut self, name: &str, cx: &mut Context<Self>) {
         self.schedules.open = if self.schedules.open.as_deref() == Some(name) { None } else { Some(name.to_string()) };
         cx.notify();
+    }
+
+    pub(super) fn schedules_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        let words = "automations automation schedules schedule run runs every daily weekly cron when time timer automatic repeat history job inbox new add edit delete";
+        let schedules = &self.config.schedules;
+        if schedules.list.is_empty() && schedules.problems.is_empty() {
+            if self.schedules.form.open {
+                return vec![
+                    ("New automation", String::new(), words, None),
+                    ("More options are in the config file", String::new(), words, None),
+                ];
+            }
+            return vec![
+                ("New automation", String::new(), words, None),
+                ("No automations yet", String::new(), words, None),
+                ("Start from a template", String::new(), TEMPLATE_WORDS, None),
+            ];
+        }
+        vec![
+            ("New automation", String::new(), words, None),
+            ("Automations at a glance", String::new(), GLANCE_WORDS, None),
+            ("Your automations", String::new(), words, None),
+            ("More options are in the config file", String::new(), words, None),
+        ]
+    }
+
+    fn ensure_schedule_cache(&self, now: i64) {
+        let schedules = &self.config.schedules.list;
+        let refused_len = self.config.schedules.problems.len();
+        let mut cache = self.schedules.cache.borrow_mut();
+        let valid = cache.as_ref().is_some_and(|cached| {
+            cached.now == now && cached.refused_len == refused_len && cached.schedules == *schedules
+        });
+        if !valid {
+            let glance = glance_of(schedules, refused_len, &self.schedules.history, now);
+            *cache = Some(CachedSchedules {
+                now,
+                schedules: schedules.clone(),
+                refused_len,
+                glance,
+                rows: vec![None; schedules.len()],
+            });
+        }
+    }
+
+    fn cached_schedule_row(&self, ix: usize, schedule: &ScheduleConfig, now: i64) -> CachedRow {
+        self.ensure_schedule_cache(now);
+        let mut cache = self.schedules.cache.borrow_mut();
+        let cached = cache.as_mut().expect("cache populated");
+        if let Some(Some(row)) = cached.rows.get(ix) {
+            return row.clone();
+        }
+        let history = &self.schedules.history;
+        let what = what_words(schedule);
+        let row = CachedRow {
+            standing: standing_of(schedule.enabled, history, &schedule.name),
+            when_line: timing_line(schedule, history, now),
+            what_long: what.chars().count() > WHAT_SHOWN,
+            what,
+            last_line: format!("Last: {}", last_words(history, &schedule.name, now)),
+        };
+        if let Some(slot) = cached.rows.get_mut(ix) {
+            *slot = Some(row.clone());
+        }
+        row
     }
 
     /// What is on the page: the button that makes a schedule (and its form), then the strip of figures and the list, or what a
@@ -348,7 +436,9 @@ impl SettingsView {
     /// The strip over the list: three cards of one width, side by side, whatever their words come to.
     fn schedule_glance(&self) -> Div {
         let theme = self.theme;
-        let cards = glance_of(&self.config.schedules.list, self.config.schedules.problems.len(), &self.schedules.history, unix_now());
+        let now = unix_now();
+        self.ensure_schedule_cache(now);
+        let cards = self.schedules.cache.borrow().as_ref().expect("cache populated").glance.clone();
         let ink = move |tone: Tone| match tone {
             Tone::Quiet => theme.text_dim,
             Tone::Good => theme.ok,
@@ -479,9 +569,32 @@ impl SettingsView {
     /// A row for each schedule the config has, and one for each that its reader refused.
     fn schedule_list(&self, cx: &mut Context<Self>) -> Div {
         let now = unix_now();
+        let list = &self.config.schedules.list;
+        let len = list.len();
         let mut rows: Vec<Div> = Vec::new();
-        for (ix, schedule) in self.config.schedules.list.iter().enumerate() {
-            rows.push(self.schedule_row(ix, schedule, now, cx));
+        if len <= 16 {
+            for (ix, schedule) in list.iter().enumerate() {
+                rows.push(self.schedule_row(ix, schedule, now, cx));
+            }
+        } else {
+            let row_h = 94.0;
+            let rows_y = 210.0;
+            let scroll_y = (-f32::from(self.scroll.offset().y)).max(0.0);
+            let win_top = (scroll_y - 350.0).max(0.0);
+            let win_bottom = scroll_y + 680.0 + 350.0;
+            let first = ((win_top - rows_y) / row_h).floor().max(0.0) as usize;
+            let first = first.min(len);
+            let last = ((win_bottom - rows_y) / row_h).ceil().max(0.0) as usize;
+            let last = last.clamp(first, len);
+            if first > 0 {
+                rows.push(div().w_full().flex_none().h(px(first as f32 * row_h)));
+            }
+            for (ix, schedule) in list.iter().enumerate().take(last).skip(first) {
+                rows.push(self.schedule_row(ix, schedule, now, cx));
+            }
+            if last < len {
+                rows.push(div().w_full().flex_none().h(px((len - last) as f32 * row_h)));
+            }
         }
         // What the reader of the config refused: each one with what is wrong with it, so that it is not lost without a word.
         for (ix, problem) in self.config.schedules.problems.iter().enumerate() {
@@ -503,7 +616,8 @@ impl SettingsView {
         let said = self.schedules.said.get(&name).filter(|said| said.stands(history)).cloned();
         let sure = self.schedules.form.sure.as_deref() == Some(name.as_str());
         let (history_name, switch_name) = (name.clone(), name.clone());
-        let dot = match standing_of(schedule.enabled, history, &name) {
+        let cached = self.cached_schedule_row(ix, schedule, now);
+        let dot = match cached.standing {
             Standing::Off => widgets::dot(theme.text_faint, 8.0),
             Standing::Fine => widgets::dot(theme.ok, 8.0),
             Standing::Asks => widgets::dot(theme.waiting, 8.0),
@@ -512,8 +626,7 @@ impl SettingsView {
         };
         // The words under the name have the width that the controls leave them and wrap in it: none of them is cut.
         let line = |text: String, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text));
-        let what = what_words(schedule);
-        let runs_shown = history_of(history, &name, MOST_HISTORY);
+        let what = cached.what;
         let words = div()
             .flex_1()
             .min_w_0()
@@ -529,7 +642,7 @@ impl SettingsView {
                     .text_color(theme.text)
                     .child(SharedString::from(name.clone())),
             )
-            .child(named(line(timing_line(schedule, history, now), theme.text_dim), move || format!("schedule-when-{n}")))
+            .child(named(line(cached.when_line, theme.text_dim), move || format!("schedule-when-{n}")))
             // What it starts has a line of its own and a dimmer ink; one that is longer than the row is cut, and the tooltip says it whole.
             .child(
                 div()
@@ -540,11 +653,11 @@ impl SettingsView {
                     .text_size(px(12.0))
                     .line_height(px(17.0))
                     .text_color(theme.text_faint)
-                    .when(what.chars().count() > WHAT_SHOWN, |line| line.tooltip(widgets::tip_of(what.clone(), None, theme)))
+                    .when(cached.what_long, |line| line.tooltip(widgets::tip_of(what.clone(), None, theme)))
                     .child(SharedString::from(what)),
             )
             // How it last went is what a person looks for, and a reason is long: it wraps, it is not cut.
-            .child(line(format!("Last: {}", last_words(history, &name, now)), theme.text_dim));
+            .child(line(cached.last_line, theme.text_dim));
         div()
             .flex_none()
             .px(px(controls::MD))
@@ -589,6 +702,7 @@ impl SettingsView {
             })
             .when(sure, |column| column.child(self.schedule_confirm(ix, &name, cx)))
             .when(open, |column| {
+                let runs_shown = history_of(history, &name, MOST_HISTORY);
                 column.child(
                     div()
                         .pl(px(18.0))

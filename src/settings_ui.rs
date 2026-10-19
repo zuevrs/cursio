@@ -294,6 +294,7 @@ impl Page {
 }
 
 /// One thing on a page, which a search looks through.
+#[allow(dead_code)]
 enum Item {
     /// A word over what follows, inside a page.
     Heading(&'static str),
@@ -320,6 +321,7 @@ enum Item {
 /// What a press does that is not the press on a control itself: the row of a switch hears the press on its words as a press on the switch.
 type Flip = Rc<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)>;
 
+#[allow(dead_code)]
 struct Row {
     title: &'static str,
     detail: Option<(SharedString, Hsla)>,
@@ -354,6 +356,7 @@ impl IntoElement for Switched {
 
 /// Settings that are seldom wanted: they sit behind one line of their own so that the page stays short, and the line opens
 /// them. A search looks through them as if nothing were hidden, and going to one of what it found opens the group it is in.
+#[allow(dead_code)]
 struct Advanced {
     /// What the group is known by to the scripts (`settings-advanced-{id}`) and in `SettingsView::expanded_advanced`.
     id: &'static str,
@@ -367,6 +370,7 @@ struct Advanced {
 
 /// What the search is given of a page: the title, what it says, the words that find it, and the group of advanced settings it
 /// is hidden in (none for what is on the page itself). A group is looked into, so that nothing in it is missed.
+#[cfg(test)]
 fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'static str, String, &'static str, Option<&'static str>)>) {
     for item in items {
         match item {
@@ -684,6 +688,7 @@ impl SettingsView {
         });
         let computers = computers::Extras::new(theme, window, cx);
         let schedules = schedules::Extras::new(theme, window, cx);
+        let initial_page = Page::ALL[LAST_PAGE.load(std::sync::atomic::Ordering::Relaxed).min(Page::ALL.len() - 1)];
         let view = SettingsView {
             focus: cx.focus_handle(),
             config: config.clone(),
@@ -718,7 +723,7 @@ impl SettingsView {
             there: HashMap::new(),
             there_said: HashMap::new(),
             there_busy: None,
-            page: Page::ALL[LAST_PAGE.load(std::sync::atomic::Ordering::Relaxed).min(Page::ALL.len() - 1)],
+            page: initial_page,
             search,
             _search_changes: search_changes,
             scroll: ScrollHandle::new(),
@@ -726,10 +731,10 @@ impl SettingsView {
             refused: None,
             trouble: Vec::new(),
             access: speech::access(),
-            tools: read_tools(),
+            tools: if initial_page == Page::Tools { read_tools() } else { Vec::new() },
             tools_busy: None,
             tools_said: Vec::new(),
-            claude_limits: crate::install::usage_on(),
+            claude_limits: initial_page == Page::Tools && crate::install::usage_on(),
             limits_busy: false,
             limits_said: None,
             results_shown: Vec::new(),
@@ -759,7 +764,9 @@ impl SettingsView {
         if view.page == Page::Computers {
             view.sync_meters_polling(cx);
         }
-        view.library_refresh(cx);
+        if view.page == Page::Library {
+            view.library_refresh(cx);
+        }
         view.look_at_ssh_hosts(cx);
         view
     }
@@ -3291,9 +3298,466 @@ impl SettingsView {
         items
     }
 
+    /// The searchable entries of a page (`(title, detail, words, group)`) without building any widget tree or control.
+    pub(super) fn searchable_of(&self, page: Page) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        let shortcut_detail =
+            |which: Shortcut, does: &'static str| self.shortcut_detail(which, does).map(|(text, _)| text.to_string()).unwrap_or_default();
+        match page {
+            Page::Appearance => vec![
+                ("Theme", "Auto follows your Mac".to_string(), "dark light colours appearance auto system mode follows when Cursio opens", None),
+                (
+                    "Color scheme",
+                    String::new(),
+                    "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu swatches enter keeps it previews each as you move",
+                    None,
+                ),
+                (
+                    "Translucent window",
+                    if crate::theme::glass_supported() { String::new() } else { "Blurs the desktop behind the window".to_string() },
+                    "glass blur transparent translucent frosted vibrancy desktop see through contrast text",
+                    None,
+                ),
+                ("Tabs", String::new(), "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is", None),
+                (
+                    "Interface size",
+                    String::new(),
+                    "ui scale zoom interface size bigger smaller chrome magnify percent display retina text of the panes has its own size",
+                    None,
+                ),
+                ("Density", String::new(), "density compact comfortable tight rows spacing dense roomy lists sessions files changes tabs palette", None),
+                ("Pane text size", String::new(), "text size font zoom bigger smaller what every pane uses", None),
+                (
+                    "Pane font",
+                    String::new(),
+                    "font family typeface monospace menlo monaco mono jetbrains fira courier line height ligatures at once",
+                    None,
+                ),
+                (
+                    "Agent icons",
+                    String::new(),
+                    "agent icons logo marks plain brand colour color disc tile multicolour quiet calm a colour or picture chosen for a tab",
+                    None,
+                ),
+                ("Menu bar icon", "\u{2325}-click shows or hides the window".to_string(), "tray status bar menu list", None),
+                (
+                    "Tab details",
+                    String::new(),
+                    "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
+                    None,
+                ),
+                (
+                    "Import from another terminal",
+                    String::new(),
+                    "import migrate move bring ghostty wezterm iterm iterm2 alacritty terminal.app settings colours colors theme another terminal scrollback option key config is copied first",
+                    None,
+                ),
+            ],
+            Page::Notifications => {
+                let mut entries = vec![
+                    ("Banners", "Everything below, while you are elsewhere".to_string(), "notifications alerts banner", None),
+                    ("Dock badge", "Agents waiting".to_string(), "badge dock icon count number red asks waiting not in front", None),
+                ];
+                if self.config.notifications.enabled {
+                    entries.extend([
+                        ("Bell", "A program\u{2019}s bell, while you are elsewhere".to_string(), "beep sound", None),
+                        (
+                            "Messages from programs",
+                            "A program\u{2019}s own notices, while you are elsewhere".to_string(),
+                            "osc escape sequence",
+                            None,
+                        ),
+                        ("When a command ends", "Tells you if it ran this long".to_string(), "finished long running command", None),
+                        (
+                            "Say how it ended",
+                            "Adds the exit code, in shells that say where commands are".to_string(),
+                            "notify notification tell exit status code failed failure worked command banner shell marks terminal background",
+                            None,
+                        ),
+                        ("An agent that goes quiet", "Done or waiting, after this long".to_string(), "idle waiting silent", None),
+                    ]);
+                }
+                entries
+            }
+            Page::Shortcuts => {
+                let mut entries = vec![
+                    (
+                        shortcut_name(Shortcut::Window),
+                        shortcut_detail(Shortcut::Window, "From anywhere; again, to send it away"),
+                        "hotkey global summon window",
+                        None,
+                    ),
+                    (
+                        shortcut_name(Shortcut::QuickEntry),
+                        shortcut_detail(Shortcut::QuickEntry, "A field over every window: words, a file or a picture to an agent"),
+                        "hotkey global quick entry bar prompt field send agent",
+                        None,
+                    ),
+                    (
+                        "Click on the menu bar icon",
+                        "Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window".to_string(),
+                        "menu bar icon click left right quick entry bar menu status item",
+                        None,
+                    ),
+                    (
+                        shortcut_name(Shortcut::Agents),
+                        shortcut_detail(Shortcut::Agents, "Opens the agent that waits most"),
+                        "hotkey global rail inbox card waiting",
+                        None,
+                    ),
+                    (
+                        shortcut_name(Shortcut::Region),
+                        shortcut_detail(Shortcut::Region, "Draw a frame; the picture goes to the agent"),
+                        "hotkey global region screenshot picture capture frame",
+                        None,
+                    ),
+                ];
+                if self.config.region.enabled {
+                    entries.push(("Talk after the frame", String::new(), "voice microphone region screenshot", None));
+                }
+                entries.push((
+                    shortcut_name(Shortcut::NextWaiting),
+                    shortcut_detail(Shortcut::NextWaiting, "Press again for the next"),
+                    "hotkey global rail jump next waiting agent asks finished failed longest cycle",
+                    None,
+                ));
+                entries
+            }
+            Page::Dictation => {
+                let mut entries = vec![(
+                    "Dictation",
+                    "Hold the key, speak, let go: the words are typed in the pane".to_string(),
+                    "voice talk microphone speech",
+                    None,
+                )];
+                if self.config.voice.enabled {
+                    entries.push((
+                        shortcut_name(Shortcut::Dictation),
+                        shortcut_detail(Shortcut::Dictation, ""),
+                        "hotkey global voice talk microphone speech",
+                        None,
+                    ));
+                    match &self.access {
+                        Access::Ready => {}
+                        Access::Undecided => entries.push((
+                            "Microphone and speech",
+                            "macOS has not been asked yet: it asks the first time you dictate, or now".to_string(),
+                            "permission allow access",
+                            None,
+                        )),
+                        Access::Refused(why) => {
+                            entries.push(("Microphone and speech", why.clone(), "permission denied access", None));
+                        }
+                    }
+                    entries.extend([
+                        ("The key works as", String::new(), "hold toggle push to talk", None),
+                        ("Press Return after", String::new(), "enter send submit", None),
+                        (
+                            "Recognize on this Mac",
+                            "Your voice stays here if the language is installed".to_string(),
+                            "offline privacy on device",
+                            None,
+                        ),
+                        ("Language", "Any other is a code in config.toml, like de-DE".to_string(), "speech english russian", None),
+                    ]);
+                }
+                entries
+            }
+            Page::Projects => {
+                let editor_detail = if crate::editor::found().is_empty() { editor_row::NO_EDITOR.to_string() } else { String::new() };
+                vec![
+                    (
+                        "Project folders",
+                        String::new(),
+                        "projects folders roots where code repos repositories git look find known directory list palette workspace workspaces",
+                        None,
+                    ),
+                    (
+                        "Editor",
+                        editor_detail,
+                        "editor open in cursor zed vs code vscode ide folder file project ssh remote computer",
+                        None,
+                    ),
+                ]
+            }
+            Page::Terminal => vec![
+                ("Copy on select", String::new(), "clipboard mouse selected text is copied as soon as you let go", None),
+                (
+                    "Let programs copy to the clipboard",
+                    "tmux and vim over ssh copy to this Mac, only while you are in their pane".to_string(),
+                    "clipboard osc 52 paste copy program programs tmux vim ssh remote write off allow escape sequence",
+                    None,
+                ),
+                ("Option as Meta", "Option sends Escape-prefixed keys".to_string(), "alt escape keyboard shells expect", None),
+                ("Visual bell", String::new(), "flash beep sound the pane flashes when a program rings the bell", None),
+                (
+                    "Scrollback lines",
+                    "From the next start".to_string(),
+                    "history lines buffer scroll back memory output each pane keeps more lines use more memory",
+                    None,
+                ),
+                (
+                    "Show the rest of a command",
+                    "\u{2192} takes it, \u{2325}\u{2192} one word".to_string(),
+                    "suggest autosuggest complete history inline grey continue warp fish",
+                    None,
+                ),
+                (
+                    "Tab menu",
+                    "Tab at a prompt lists completions".to_string(),
+                    "tab complete completion menu list flags subcommands options folders warp zsh fish arrows enter escape",
+                    None,
+                ),
+                ("Save each command at once", "zsh, in new panes".to_string(), "history zsh inc_append_history write save file", None),
+                (
+                    "Let shells say where commands are",
+                    "Marks and jumping between prompts need it; applies to new panes".to_string(),
+                    "shell integration prompts commands start end zsh bash fish startup file osc 133 cmd up down jump between prompts running shell keeps",
+                    None,
+                ),
+                (
+                    "Mark each command",
+                    "A tick in the margin shows how it ended; Copy and more on hover".to_string(),
+                    "command blocks marks margin tick strip each command exit status copy command copy output select output fix with agent rerun gutter",
+                    None,
+                ),
+                (
+                    "Fold old prompts",
+                    "A prompt of several lines shrinks to one once its command has run".to_string(),
+                    "transient prompts fold collapse compact old prompt one line multi line starship powerlevel10k pure history header",
+                    None,
+                ),
+                ("History file", String::new(), "history file histfile path commands where zsh bash fish", Some(ADVANCED_TERMINAL)),
+                (
+                    "Family",
+                    String::new(),
+                    "font family typeface monospace menlo monaco mono jetbrains fira courier terminal every pane",
+                    None,
+                ),
+                ("Size", String::new(), "font size zoom bigger smaller terminal text what every pane uses", None),
+                (
+                    "Line height",
+                    "1.00 is the default; box lines still join".to_string(),
+                    "font line height spacing leading gap rows terminal one line to the next",
+                    None,
+                ),
+                (
+                    "Ligatures",
+                    "Joins -> => != where the font has them".to_string(),
+                    "font ligatures ligature arrows programming code calt terminal forms jetbrains mono fira code cascadia never across a change of colour nor at the cursor",
+                    None,
+                ),
+                (
+                    "Weight",
+                    "A family without that weight is drawn regular".to_string(),
+                    "font weight light medium regular thin heavy terminal",
+                    None,
+                ),
+                (
+                    "Fallback fonts",
+                    String::new(),
+                    "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal",
+                    None,
+                ),
+                ("Font preview", String::new(), "font preview sample terminal", None),
+                (
+                    "Keep each pane\u{2019}s history on disk",
+                    "Restores the last 5,000 lines after a restart; off deletes them".to_string(),
+                    "scrollback history save disk persist restore restart crash lines private colours folder only you can read",
+                    None,
+                ),
+            ],
+            Page::Agents => {
+                let orchestration = &self.config.orchestration;
+                let limits = crate::checkpoint::Limits::from_config(&self.config);
+                let (_, _, one) = crate::chat_checkpoint::limit_words(&limits);
+                vec![
+                    (
+                        catalogue_page::AGENT_LIST,
+                        String::new(),
+                        "agents list catalogue set up setup your my about hooks hook skill skills teach teaching taught cursio library welcome first run thread threads terminal opens as enter default start new check sign in login install homepage claude codex gemini cursor opencode omp pi grok goose",
+                        None,
+                    ),
+                    (
+                        "Add a thread agent",
+                        String::new(),
+                        "catalogue add own custom thread chat agent acp command program arguments environment variable name",
+                        None,
+                    ),
+                    (
+                        "Note at the start of a session",
+                        "Tells the agent where it is and what it can do. The skill stays when this is off".to_string(),
+                        "tell agents hint session start cursio",
+                        None,
+                    ),
+                    (
+                        "Agents may start agents",
+                        teach_page::caps_words(orchestration.enabled, orchestration.max_depth, orchestration.max_children),
+                        "teach orchestration subagents spawn start agents allow cap limit off on",
+                        None,
+                    ),
+                    ("Levels down", "One is an agent and the agents it started".to_string(), "teach orchestration depth levels nested grandchildren cap limit", None),
+                    ("Agents each", "How many an agent may have started at once".to_string(), "teach orchestration children each at once cap limit", None),
+                    (
+                        "Let agents bring a tab to the front",
+                        teach_page::focus_words(self.config.agents_may_focus).to_string(),
+                        "teach tab tabs focus front go note move allow agents bring may_focus",
+                        None,
+                    ),
+                    (
+                        "Keep a checkpoint at each turn",
+                        "Lets Undo take a turn back. It reads the whole project at the start and end of each turn, and writes only objects and refs into the project's .git. On for threads unless you turn it off".to_string(),
+                        "checkpoint checkpoints undo turn snapshot git back restore revert thread chat",
+                        None,
+                    ),
+                    (
+                        "Checkpoint limits",
+                        format!(
+                            "Over these, a project gets no checkpoints; a file over {one} is left out. Set in the config file: checkpoints_max_files and checkpoints_max_mib"
+                        ),
+                        "checkpoint limits files megabytes mib size too big large",
+                        None,
+                    ),
+                    (
+                        "Carry on agents after a restart",
+                        "Starts each agent back in its session when Cursio reopens".to_string(),
+                        "resume restore restart session carry on continue reboot crash last",
+                        None,
+                    ),
+                    ("Programs to follow", String::new(), "programs agents follow track names custom", Some(ADVANCED_AGENTS)),
+                    ("Agents in the palette", String::new(), "palette command start launch agents custom", Some(ADVANCED_AGENTS)),
+                ]
+            }
+            Page::Rail => vec![
+                (
+                    "Rail",
+                    "Smart shows it only while Cursio is behind".to_string(),
+                    "edge pill strip notch smart auto always never off point at it to open it in front too",
+                    None,
+                ),
+                ("Rail side", String::new(), "left right edge drag move across", None),
+                ("Rail position", String::new(), "middle center drag move reset along the edge to the other one", None),
+                ("Take an answer back for", "Esc takes a picked answer back".to_string(), "undo esc", None),
+                (
+                    "Show agents started outside Cursio",
+                    "In iTerm or an editor\u{2019}s terminal, once set up".to_string(),
+                    "outside elsewhere iterm cursor vscode terminal ssh under the others with the app they run in",
+                    None,
+                ),
+            ],
+            Page::Library => self.library_searchable(),
+            Page::Tools => {
+                let bdesc = self.describe_browser();
+                let found_detail = if bdesc.contains(" | found none | used none | ") {
+                    "No Chromium browser was found: install Chrome, Brave, Edge or Chromium, or name one in CURSIO_BROWSER".to_string()
+                } else {
+                    "Agents run the one that is lit".to_string()
+                };
+                let reset_detail = if let Some((_, rest)) = bdesc.split_once(" | said ") {
+                    let raw = rest.trim_end().trim_end_matches(" (wrong)");
+                    serde_json::from_str::<String>(raw).unwrap_or_default()
+                } else if bdesc.contains(" | reset asked once") {
+                    "Press again to sign the agents' browser out of everything".to_string()
+                } else {
+                    "Signs the agents\u{2019} browser out of everything".to_string()
+                };
+                let limits_detail = match &self.limits_said {
+                    Some(problem) => problem.clone(),
+                    None => "Shows the 5-hour and weekly limits; off restores your status line".to_string(),
+                };
+                vec![
+                    ("Try it now", String::new(), "point screen frame picture region screenshot show agent button", None),
+                    (
+                        "Open browser panel",
+                        "Auto opens it when an agent opens a page".to_string(),
+                        "browser panel auto manual open show agent page web chromium",
+                        None,
+                    ),
+                    (
+                        "Browsers found",
+                        found_detail,
+                        "browser browsers found chrome chromium brave edge arc vivaldi detected installed",
+                        None,
+                    ),
+                    (
+                        "Browser profile",
+                        reset_detail,
+                        "browser reset profile cookies logins sign out clear forget cache stop",
+                        None,
+                    ),
+                    (
+                        "Show Claude Code's limits",
+                        limits_detail,
+                        "claude code limits usage 5 hour weekly week status line statusline show",
+                        None,
+                    ),
+                    (
+                        "What they can do",
+                        tools_about(self.config.tools.set).to_string(),
+                        "mcp tools panes browser screen look read only computer use mouse keyboard",
+                        None,
+                    ),
+                    (
+                        "In Cursio's threads",
+                        "New threads get them; one that is running keeps what it began with".to_string(),
+                        "mcp tools thread threads chat chats acp give agents panes browser screen",
+                        None,
+                    ),
+                    ("Which agents have the tools", String::new(), "mcp tools claude codex cursor omp pi opencode give update take away", None),
+                    (
+                        "How an agent finds the tools",
+                        String::new(),
+                        "mcp tools how agent knows finds learns own browser overlap duplicate instructions ask",
+                        None,
+                    ),
+                ]
+            }
+            Page::Computers => {
+                let words = "computers machines ssh remote server host install connect add mac mini cpu memory disk load meters";
+                vec![("Your computers", String::new(), words, None), ("Add a computer", String::new(), words, None)]
+            }
+            Page::Schedules => self.schedules_searchable(),
+            Page::Plugins => {
+                if !self.plugins.known {
+                    return vec![(
+                        "Plugins",
+                        String::new(),
+                        "plugins plugin small programs commands chips tabs extensions older server app quit end sessions",
+                        None,
+                    )];
+                }
+                let mut entries = vec![(
+                    "Plugins",
+                    String::new(),
+                    "plugins plugin small programs commands chips tabs extensions new write agent reload all folder",
+                    None,
+                )];
+                if self.plugins.asking.as_ref().is_some_and(|asking| self.plugins.list.iter().any(|plugin| &plugin.id == asking)) {
+                    entries.push(("Turn on a plugin", String::new(), "plugins turn on enable trust approve code runs account", None));
+                }
+                if self.plugins.list.is_empty() {
+                    entries.push(("No plugins yet", String::new(), "plugins none empty folder config cursio plugins new", None));
+                } else {
+                    entries.push((
+                        "Installed plugins",
+                        String::new(),
+                        "plugins installed running off failed needs approval invalid safe mode reload logs switch settings update rollback",
+                        None,
+                    ));
+                }
+                entries.push((
+                    "Get plugins",
+                    String::new(),
+                    "plugins get install url github repository folder catalog check updates outdated",
+                    None,
+                ));
+                entries
+            }
+        }
+    }
+
     /// The rows of every page that go with what is typed, grouped under the pages, the page of the best row first and the best
     /// first in each. A row that two pages have is told once. A block (a list, a form) is looked for by what it is called.
-    fn found_rows(&self, query: &str, window: &Window, cx: &mut Context<Self>) -> Vec<Found> {
+    fn found_rows(&self, query: &str) -> Vec<Found> {
         struct Known {
             page: Page,
             title: &'static str,
@@ -3303,10 +3767,7 @@ impl SettingsView {
         }
         let mut known: Vec<Known> = Vec::new();
         for page in Page::ALL {
-            let items = self.items(page, window, cx);
-            let mut seen = Vec::new();
-            searchable(&items, None, &mut seen);
-            for (title, detail, words, group) in seen {
+            for (title, detail, words, group) in self.searchable_of(page) {
                 if !known.iter().any(|other| other.title == title) {
                     known.push(Known { page, title, detail, words, group });
                 }
@@ -3695,14 +4156,14 @@ impl Render for SettingsView {
         self.note_keyboard(window, cx);
         let viewport = crate::scale::viewport(window);
         let shape = card_shape(f32::from(viewport.width), f32::from(viewport.height));
-        if matches!(self.page, Page::Appearance | Page::Terminal) || !self.search.read(cx).text().trim().is_empty() {
+        if matches!(self.page, Page::Appearance | Page::Terminal) {
             self.look_for_monospace(cx);
         }
 
         self.plugins_prepare(window, cx);
         let query = self.search.read(cx).text().trim().to_string();
         let searching = !query.is_empty();
-        let found = if searching { self.found_rows(&query, window, cx) } else { Vec::new() };
+        let found = if searching { self.found_rows(&query) } else { Vec::new() };
         self.results_shown = found.iter().map(|hit| (hit.page, hit.title, hit.group)).collect();
         self.cursor = self.cursor.min(found.len().saturating_sub(1));
         self.counts = Page::ALL.map(|page| found.iter().filter(|hit| hit.page == page).count());

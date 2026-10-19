@@ -76,6 +76,29 @@ struct Snapshot {
     problems: Vec<String>,
 }
 
+#[cfg(test)]
+static LIBRARY_READ_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+thread_local! {
+    static TEST_LIBRARY_HOME: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) fn set_test_library_home(home: Option<std::path::PathBuf>) {
+    TEST_LIBRARY_HOME.with(|slot| *slot.borrow_mut() = home);
+}
+
+#[cfg(test)]
+pub(super) fn reset_library_read_count() {
+    LIBRARY_READ_COUNT.store(0, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[cfg(test)]
+pub(super) fn library_read_count() -> usize {
+    LIBRARY_READ_COUNT.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 impl Snapshot {
     fn read(library: &store::Library, folders: &store::Folders) -> Self {
         let mut problems = Vec::new();
@@ -276,10 +299,19 @@ impl LibraryPage {
 impl SettingsView {
     /// Reads the library and the agents' files on the background executor while keeping the last result visible.
     pub(super) fn library_refresh(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        let test_home = TEST_LIBRARY_HOME.with(|slot| slot.borrow().clone());
         self.library.task = Some(cx.spawn(async move |this, cx| {
             let snap = cx
                 .background_executor()
-                .spawn(async { Snapshot::read(&store::Library::current(), &store::Folders::current()) })
+                .spawn(async move {
+                    #[cfg(test)]
+                    if let Some(home) = test_home {
+                        LIBRARY_READ_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        return Snapshot::read(&store::Library::at(home.join("library")), &store::Folders::under(&home));
+                    }
+                    Snapshot::read(&store::Library::current(), &store::Folders::current())
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.library.apply_snapshot(snap);
@@ -537,6 +569,28 @@ impl SettingsView {
 
     // ---- what is drawn -------------------------------------------------------------------------
 
+    pub(super) fn library_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        let mut entries = Vec::new();
+        if self.library.preview.is_some() {
+            entries.push(("A change to look at", String::new(), "library preview dry run apply cancel files change look", None));
+        } else if !self.library.said.is_empty() {
+            entries.push(("What was done", String::new(), "library done said result", None));
+        }
+        entries.extend([
+            ("Prompts", String::new(), "library prompts insert palette variables text snippets reuse", None),
+            ("Skills", String::new(), "library skills skill md folder link install agents claude codex cursor omp pi", None),
+            (
+                "MCP servers",
+                String::new(),
+                "library mcp servers tools install agents claude codex cursor gemini opencode omp pi token secret",
+                None,
+            ),
+            (FORM, String::new(), "library add new form prompt skill server mcp folder command address", None),
+            ("Import", String::new(), "library import take in agents already have read copy", None),
+        ]);
+        entries
+    }
+
     pub(super) fn library_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items: Vec<Item> = Vec::new();
         if let Some(preview) = &self.library.preview {
@@ -746,41 +800,65 @@ impl SettingsView {
             )
     }
 
+    /// For large library lists, windows the rows around the visible scroll viewport so scrolling does not rebuild 200 row cards per frame.
+    fn window_library_rows<T>(
+        &self,
+        items: &[T],
+        rows_y: f32,
+        row_h: f32,
+        cx: &mut Context<Self>,
+        mut build: impl FnMut(&T, &mut Context<Self>) -> Div,
+    ) -> Vec<Div> {
+        let len = items.len();
+        if len <= 16 {
+            return items.iter().map(|item| build(item, cx)).collect();
+        }
+        let scroll_y = (-f32::from(self.scroll.offset().y)).max(0.0);
+        let win_top = (scroll_y - 350.0).max(0.0);
+        let win_bottom = scroll_y + 680.0 + 350.0;
+        let first = ((win_top - rows_y) / row_h).floor().max(0.0) as usize;
+        let first = first.min(len);
+        let last = ((win_bottom - rows_y) / row_h).ceil().max(0.0) as usize;
+        let last = last.clamp(first, len);
+        let mut out = Vec::with_capacity((last - first) + 2);
+        if first > 0 {
+            out.push(div().w_full().flex_none().h(px(first as f32 * row_h)));
+        }
+        for item in &items[first..last] {
+            out.push(build(item, cx));
+        }
+        if last < len {
+            out.push(div().w_full().flex_none().h(px((len - last) as f32 * row_h)));
+        }
+        out
+    }
+
     fn library_prompt_rows(&self, cx: &mut Context<Self>) -> Vec<Div> {
-        self.library
-            .prompts
-            .iter()
-            .map(|row| {
-                let about = match row.asks {
-                    0 => row.about.clone(),
-                    1 => format!("{}  (asks for 1 value)", row.about),
-                    many => format!("{}  (asks for {many} values)", row.about),
-                };
-                self.library_row(&row.name, about, Vec::new(), self.library_remove_button(store::Kind::Prompt, &row.name, cx))
-            })
-            .collect()
+        self.window_library_rows(&self.library.prompts, 80.0, 56.0, cx, |row, cx| {
+            let about = match row.asks {
+                0 => row.about.clone(),
+                1 => format!("{}  (asks for 1 value)", row.about),
+                many => format!("{}  (asks for {many} values)", row.about),
+            };
+            self.library_row(&row.name, about, Vec::new(), self.library_remove_button(store::Kind::Prompt, &row.name, cx))
+        })
     }
 
     fn library_skill_rows(&self, cx: &mut Context<Self>) -> Vec<Div> {
-        self.library
-            .skills
-            .iter()
-            .map(|row| {
-                let chips = self.library_chips(store::Kind::Skill, &row.name, &row.chips, cx);
-                self.library_row(&row.name, row.about.clone(), chips, self.library_remove_button(store::Kind::Skill, &row.name, cx))
-            })
-            .collect()
+        let rows_y = 80.0 + self.library.prompts.len().max(1) as f32 * 56.0 + 90.0;
+        self.window_library_rows(&self.library.skills, rows_y, 84.0, cx, |row, cx| {
+            let chips = self.library_chips(store::Kind::Skill, &row.name, &row.chips, cx);
+            self.library_row(&row.name, row.about.clone(), chips, self.library_remove_button(store::Kind::Skill, &row.name, cx))
+        })
     }
 
     fn library_server_rows(&self, cx: &mut Context<Self>) -> Vec<Div> {
-        self.library
-            .servers
-            .iter()
-            .map(|row| {
-                let chips = self.library_chips(store::Kind::Server, &row.name, &row.chips, cx);
-                self.library_row(&row.name, row.about.clone(), chips, self.library_remove_button(store::Kind::Server, &row.name, cx))
-            })
-            .collect()
+        let rows_y =
+            80.0 + self.library.prompts.len().max(1) as f32 * 56.0 + 90.0 + self.library.skills.len().max(1) as f32 * 84.0 + 90.0;
+        self.window_library_rows(&self.library.servers, rows_y, 84.0, cx, |row, cx| {
+            let chips = self.library_chips(store::Kind::Server, &row.name, &row.chips, cx);
+            self.library_row(&row.name, row.about.clone(), chips, self.library_remove_button(store::Kind::Server, &row.name, cx))
+        })
     }
 
     /// The agents that cannot be given a skill, and why that is no fault of the page.

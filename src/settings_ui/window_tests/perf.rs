@@ -40,3 +40,184 @@ fn rendering_the_appearance_page_twice_asks_for_the_fonts_once(cx: &mut TestAppC
         "rendering the Appearance page multiple times asks for the fonts only once"
     );
 }
+
+fn search_results_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, query: &str) -> Vec<(Page, &'static str, Option<&'static str>)> {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.search.update(cx, |field, cx| field.clear(window, cx));
+            view.type_search(query, window, cx);
+        });
+    })
+    .expect("the window is open");
+    drawn(cx, handle);
+    cx.update(|cx| view.read(cx).results_shown.clone())
+}
+
+#[gpui_kit::test]
+fn search_queries_give_the_same_rows_in_order_including_library_and_automations(cx: &mut TestAppContext) {
+    let rich_config = Config::parse(
+        "[voice]\nenabled = true\n[region]\nenabled = true\n[notifications]\nenabled = true\n\
+         [[schedule]]\nname = \"Morning triage\"\nwhen = \"daily 09:00\"\ncommand = \"echo ok\"\n",
+    )
+    .expect("valid config");
+
+    for config in [Config::default(), rich_config] {
+        let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                for page in Page::ALL {
+                    let items = view.items(page, window, cx);
+                    let mut from_items = Vec::new();
+                    super::searchable(&items, None, &mut from_items);
+                    let from_table = view.searchable_of(page);
+                    assert_eq!(
+                        from_table, from_items,
+                        "searchable_of({page:?}) must match searchable(items({page:?})) exactly"
+                    );
+                }
+            });
+        })
+        .expect("the window is open");
+    }
+
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+
+    let prompt_hits = search_results_of(cx, handle, &view, "prompt");
+    assert_eq!(
+        prompt_hits,
+        vec![
+            (Page::Library, "Prompts", None),
+            (Page::Library, "Add to the library", None),
+            (Page::Terminal, "Fold old prompts", None),
+            (Page::Terminal, "Let shells say where commands are", None),
+            (Page::Terminal, "Tab menu", None),
+            (Page::Shortcuts, "Quick Entry", None),
+        ]
+    );
+
+    let schedule_hits = search_results_of(cx, handle, &view, "schedule");
+    assert_eq!(
+        schedule_hits,
+        vec![
+            (Page::Schedules, "New automation", None),
+            (Page::Schedules, "No automations yet", None),
+            (Page::Schedules, "Start from a template", None),
+        ]
+    );
+
+    let ligature_hits = search_results_of(cx, handle, &view, "ligatures");
+    assert_eq!(
+        ligature_hits,
+        vec![
+            (Page::Terminal, "Ligatures", None),
+            (Page::Appearance, "Pane font", None),
+        ]
+    );
+
+    let history_hits = search_results_of(cx, handle, &view, "histfile");
+    assert_eq!(history_hits, vec![(Page::Terminal, "History file", Some("terminal"))]);
+}
+
+#[gpui_kit::test]
+fn searching_for_text_that_matches_nothing_builds_no_element_at_all(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    drawn(cx, handle);
+
+    let (results, built_controls, result_elements) = cx
+        .update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                view.search.update(cx, |field, cx| field.clear(window, cx));
+                view.type_search("xyznonexistentquery987", window, cx);
+            });
+            super::BUILT.with(|built| built.borrow_mut().clear());
+            window.render_frame(cx);
+            let built_controls = super::BUILT.with(|built| built.borrow().len());
+            let results = view.read(cx).results_shown.clone();
+            let result_elements = view.update(cx, |view, cx| view.result_rows(&[], cx).len());
+            (results, built_controls, result_elements)
+        })
+        .expect("the window is open");
+
+    assert!(results.is_empty(), "a query that matches nothing returns no results");
+    assert_eq!(built_controls, 0, "searching builds no page control at all");
+    assert_eq!(result_elements, 0, "searching for text that matches nothing builds no result row element");
+}
+
+#[gpui_kit::test]
+fn opening_settings_on_appearance_with_200_library_items_does_not_read_library_until_library_page_is_opened(
+    cx: &mut TestAppContext,
+) {
+    let dir = std::env::temp_dir().join(format!("cursio-perf-lib-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let lib_root = dir.join("library");
+    let prompts_dir = lib_root.join("prompts");
+    let skills_dir = lib_root.join("skills");
+    std::fs::create_dir_all(&prompts_dir).expect("prompts dir");
+    std::fs::create_dir_all(&skills_dir).expect("skills dir");
+
+    for i in 0..120 {
+        std::fs::write(
+            prompts_dir.join(format!("prompt-{i:03}.md")),
+            format!("---\nname: prompt-{i:03}\ndescription: Prompt {i}\n---\nCheck {{{{file_{i}}}}}\n"),
+        )
+        .expect("write prompt");
+    }
+    for i in 0..50 {
+        let sdir = skills_dir.join(format!("skill-{i:03}"));
+        std::fs::create_dir_all(&sdir).expect("skill dir");
+        std::fs::write(
+            sdir.join("SKILL.md"),
+            format!("---\nname: skill-{i:03}\ndescription: Skill {i}\n---\nInstructions {i}\n"),
+        )
+        .expect("write skill");
+    }
+    let mut mcp_toml = String::new();
+    for i in 0..30 {
+        mcp_toml.push_str(&format!(
+            "[[server]]\nname = \"server-{i:03}\"\ncommand = \"npx\"\nargs = [\"-y\", \"pkg-{i:03}\"]\n\n"
+        ));
+    }
+    std::fs::write(lib_root.join("mcp.toml"), mcp_toml).expect("write mcp.toml");
+
+    super::library_page::set_test_library_home(Some(dir.clone()));
+    super::library_page::reset_library_read_count();
+
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    drawn(cx, handle);
+    cx.background_executor.run_until_parked();
+    assert_eq!(
+        super::library_page::library_read_count(),
+        0,
+        "opening Settings on the Appearance page does not read the Library folder"
+    );
+
+    // Switching to the Library page schedules the read on the background executor, not on the UI thread.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.go(Page::Library, window, cx));
+    })
+    .expect("the window is open");
+    assert_eq!(
+        super::library_page::library_read_count(),
+        0,
+        "switching to the Library page does not read the Library folder synchronously on the UI thread"
+    );
+
+    cx.background_executor.run_until_parked();
+    drawn(cx, handle);
+    assert_eq!(
+        super::library_page::library_read_count(),
+        1,
+        "the Library folder is read once on the background executor when the Library page is opened"
+    );
+    let said = cx.update(|cx| view.read(cx).describe(cx));
+    assert!(
+        said.contains("library prompt prompt-000")
+            && said.contains("library prompt prompt-119")
+            && said.contains("library skill skill-049")
+            && said.contains("library server server-029"),
+        "all 200 items are loaded and shown on the Library page"
+    );
+
+    super::library_page::set_test_library_home(None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
