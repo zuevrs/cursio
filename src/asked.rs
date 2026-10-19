@@ -727,6 +727,54 @@ pub fn shown(caches: &[Cache], roots: &[PathBuf], known: &HashSet<&str>, most: u
     Shown { rows: all, folded }
 }
 
+/// The sessions that agents keeping no files of their own (`Cursor Agent`, `OpenCode`) said they had in `root`
+/// (or a worktree of it), as [`crate::sessions::Past`] rows ready to resume, newest first and capped at `limit`.
+pub fn earlier(dir: &Path, root: &Path, known: &HashSet<&str>, limit: usize) -> Vec<crate::sessions::Past> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let mut roots = vec![root.to_path_buf()];
+    if let Ok(real) = root.canonicalize()
+        && real != root
+    {
+        roots.push(real);
+    }
+    for copy in crate::projects::copies_of(root) {
+        if let Ok(real) = copy.root.canonicalize()
+            && real != copy.root
+            && !roots.contains(&real)
+        {
+            roots.push(real);
+        }
+        if !roots.contains(&copy.root) {
+            roots.push(copy.root);
+        }
+    }
+    let mut caches = Vec::new();
+    for product in Product::ALL {
+        if product.keeps_files() {
+            continue;
+        }
+        let agent = product.name();
+        for candidate in &roots {
+            if let Some(cache) = load(dir, None, agent, candidate)
+                && !caches.iter().any(|kept: &Cache| kept.agent == cache.agent && kept.root == cache.root)
+            {
+                caches.push(cache);
+            }
+        }
+    }
+    shown(&caches, &roots, known, limit)
+        .rows
+        .into_iter()
+        .filter_map(|said| {
+            let product = Product::named(&said.agent)?;
+            product.resume(&said.id)?;
+            Some(said.past(product))
+        })
+        .collect()
+}
+
 /// What is typed in a shell to go back to a session as a chat: the command that starts the agent as one, with `--resume`
 /// before the `--` that its own command line follows. An id that is not what an agent writes as one is not typed.
 pub fn resume_command(chat: &str, id: &str) -> Option<String> {
