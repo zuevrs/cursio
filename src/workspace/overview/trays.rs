@@ -1733,7 +1733,7 @@ mod perf_tests;
 /// One tab, one name, in the Board, the List and the Timeline, in a window of GPUI's test platform.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_names_tests.rs"]
-mod names_tests;
+pub(super) mod names_tests;
 
 /// The Board in a window too narrow for its four trays: whole first tray, sideways scrolling, keys that bring a tray in.
 #[cfg(all(test, feature = "offscreen"))]

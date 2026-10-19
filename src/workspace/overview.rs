@@ -1369,6 +1369,7 @@ impl Workspace {
         let theme = self.theme;
         let (name, folder) = label;
         let Stand { disc, chip, .. } = stand;
+        let close_group = SharedString::from(format!("{group}-close"));
         div()
             .h(px(TITLE_HEIGHT))
             .flex_none()
@@ -1425,25 +1426,30 @@ impl Workspace {
                         .child(word),
                 )
             })
+            // Drawn 18 points and found in 24 (`controls::hit_box`): the fills of the pointer are the drawn circle's, by the box's own group.
             .child(probe::named(
-                div()
-                    .id(("overview-close", ix))
-                    .size(px(18.0))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
+                controls::hit_box(("overview-close", ix), (18.0, 18.0))
+                    .group(close_group.clone())
                     .opacity(if picked { 0.7 } else { 0.0 })
                     .group_hover(group, |style| style.opacity(0.9))
-                    .hover(|style| style.bg(theme.pill_hover))
-                    .active(|style| style.bg(theme.pill_active))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.close_card(ix, event.click_count() > 1, window, cx);
                     }))
-                    .child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.text_dim)),
+                    .child(
+                        div()
+                            .id(("overview-close-face", ix))
+                            .size(px(18.0))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .group_hover(close_group.clone(), |style| style.bg(theme.pill_hover))
+                            .group_active(close_group, |style| style.bg(theme.pill_active))
+                            .child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.text_dim)),
+                    ),
                 move || format!("overview-close-{ix}"),
             ))
     }
@@ -2406,6 +2412,10 @@ mod tests {
 #[cfg(test)]
 #[path = "overview/perf_tests.rs"]
 mod perf_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "overview/hits_tests.rs"]
+mod hits_tests;
 
 /// What puts a tab in Review, and so into the number on the Board's button.
 #[cfg(test)]
