@@ -237,6 +237,37 @@ fn agent_name(id: &str) -> String {
     .to_string()
 }
 
+/// What a subagent step says it is doing: when `tool_input` / `args` is given, say the specific target (`Read hooks.rs`,
+/// `Ran cargo test`); when no target is given, say the tool's name as a plain verb (`Reading a file`, `Running a command`).
+fn subagent_tool_step(tool: &str, input: &Value) -> Option<String> {
+    if input.as_object().is_some_and(|obj| !obj.is_empty())
+        && let Some(said) = other_step(tool, input).or_else(|| step(tool, input))
+    {
+        return Some(said);
+    }
+    let lowered = tool.to_ascii_lowercase().replace('-', "_");
+    let plain = match lowered.as_str() {
+        "bash" | "bashoutput" | "powershell" | "pwsh" | "exec_command" | "shell" | "shell_command"
+        | "run_shell_command" | "run_terminal_command" | "write_stdin" => "Running a command",
+        "read" | "read_file" | "read_many_files" | "view" | "view_image" => "Reading a file",
+        "edit" | "multiedit" | "notebookedit" | "replace" | "search_replace" | "strreplace" | "str_replace"
+        | "edit_file" | "apply_patch" => "Editing a file",
+        "write" | "write_file" | "create_file" => "Writing a file",
+        "delete" | "delete_file" => "Deleting a file",
+        "grep" | "glob" | "grep_files" | "search_query" | "search_file_content" | "grep_search"
+        | "glob_file_search" | "codebase_search" | "semanticsearch" | "list_dir" | "list_directory" | "ls" | "find" => {
+            "Searching files"
+        }
+        "webfetch" | "web_fetch" | "fetch" => "Fetching a page",
+        "websearch" | "web_search" | "google_web_search" => "Searching the web",
+        "task" | "agent" | "spawn_agent" | "spawnagent" | "spawn_subagent" => "Running a subagent",
+        "todowrite" | "taskcreate" | "taskupdate" | "tasklist" | "update_plan" | "exitplanmode" | "write_todos"
+        | "todo_write" => "Updating the plan",
+        _ => return step(tool, &Value::Null),
+    };
+    shorten(plain)
+}
+
 /// What an agent reports in Warp's way (see `osc`): `event` says what
 /// happened, and the rest what there is to say of it. omp reports so by
 /// itself where it is told it can, the extensions Cursio puts in pi and
@@ -322,7 +353,10 @@ pub fn warp(report: &Value) -> Verdict {
                     activity: if ended {
                         text(report, "response").map(str::to_string)
                     } else {
-                        text(report, "tool_name").and_then(|tool| step(tool, &Value::Null))
+                        text(report, "tool_name").or_else(|| text(report, "current_tool")).and_then(|tool| {
+                            let input = report.get("tool_input").or_else(|| report.get("args")).unwrap_or(&Value::Null);
+                            subagent_tool_step(tool, input)
+                        })
                     },
                     done: ended,
                 }),
@@ -1743,5 +1777,57 @@ mod tests {
             assert_eq!(session_start_reply(agent, Some(&non_hint_source), true, || true), None);
             assert_eq!(session_start_reply(agent, Some(&stop_event), true, || true), None);
         }
+    }
+
+    #[test]
+    fn warp_subagent_step_surfaces_tool_input_when_given_and_plain_verb_when_not() {
+        let activity_of = |report: Value| -> Option<String> {
+            match warp(&report) {
+                Verdict::Say(told) => told.subagent.and_then(|sub| sub.activity),
+                _ => None,
+            }
+        };
+        for (tool, expected) in [
+            ("Read", "Reading a file"),
+            ("read", "Reading a file"),
+            ("Edit", "Editing a file"),
+            ("Write", "Writing a file"),
+            ("Bash", "Running a command"),
+            ("Grep", "Searching files"),
+            ("Glob", "Searching files"),
+        ] {
+            assert_eq!(
+                activity_of(json!({"event": "subagent_step", "agent": "omp", "session_id": "sub_1", "tool_name": tool})).as_deref(),
+                Some(expected),
+                "tool_name={tool}"
+            );
+            assert_eq!(
+                activity_of(json!({"event": "subagent_step", "agent": "omp", "session_id": "sub_1", "current_tool": tool})).as_deref(),
+                Some(expected),
+                "current_tool={tool}"
+            );
+        }
+        assert_eq!(
+            activity_of(json!({
+                "event": "subagent_step",
+                "agent": "omp",
+                "session_id": "sub_1",
+                "tool_name": "Read",
+                "tool_input": {"file_path": "/work/src/hooks.rs"}
+            }))
+            .as_deref(),
+            Some("Read hooks.rs")
+        );
+        assert_eq!(
+            activity_of(json!({
+                "event": "subagent_step",
+                "agent": "omp",
+                "session_id": "sub_1",
+                "tool_name": "bash",
+                "tool_input": {"command": "cargo test --locked"}
+            }))
+            .as_deref(),
+            Some("Ran cargo test --locked")
+        );
     }
 }
