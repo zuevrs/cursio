@@ -218,12 +218,13 @@ pub struct Row {
     pub pinned: bool,
     /// What the pane that began a pane of it is called, when another pane began one (`cursio agent start`): the row has a branch for it.
     pub started_by: Option<String>,
-    /// How many programs its card lists (`facts::programs`: its panes that are no shell at a prompt, and the panes those began): from
-    /// two the mark is a pile.
+    /// How many programs run INSIDE the tab (`facts::programs` of its own panes: those that are no shell at a prompt): from two the mark is
+    /// a pile. A pane that one of them began and that stands in a tab of its own is not counted, it has its own row (with the branch,
+    /// `started_by`); the card of the tab does list it, under its parent.
     pub programs: usize,
 }
 
-/// Whether the mark of a row is drawn as a pile: its tab has more than one program in it, or under it.
+/// Whether the mark of a row is drawn as a pile: its tab has more than one program inside it (a tab with many tabs in it, the owner said).
 pub fn is_stacked(row: &Row) -> bool {
     row.programs >= 2
 }

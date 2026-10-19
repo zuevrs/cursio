@@ -453,4 +453,36 @@ mod window_tests {
             );
         });
     }
+
+    #[gpui_kit::test]
+    fn the_pile_of_a_tab_counts_the_programs_inside_it_and_not_the_panes_that_stand_in_other_tabs(cx: &mut TestAppContext) {
+        // The Manager's tab, a tab that a pane of its own began, and a tab with one agent and a shell at a prompt.
+        let opened = open(cx, (1320.0, 836.0), &[&[8001], &[8011], &[8021, 8022]]);
+        cx.update(|cx| {
+            let terminals: Vec<_> = [8011, 8021].iter().map(|pane| opened.2.read(cx).panes[pane].terminal.clone()).collect();
+            for terminal in terminals {
+                terminal.update(cx, |terminal, _| terminal.process = Some("claude".to_string()));
+            }
+        });
+        cx.update(|cx| opened.2.read(cx).session.set_parent_pane(8011, 8001));
+        read(cx, &opened, |ws, _, cx| {
+            let rows = ws.sidebar_rows(cx);
+            assert_eq!(rows[0].programs, 0, "a Manager alone in its tab, with a child in another tab, is not a pile");
+            assert_eq!(rows[1].programs, 0, "nor is the child's tab");
+            assert!(rows[0].started_by.is_none() && rows[1].started_by.is_some(), "the child's tab has the branch, and the Manager's has none");
+            assert_eq!(rows[2].programs, 0, "an agent beside a shell at its prompt is one program");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn two_programs_in_one_tab_are_a_pile_and_the_tab_is_the_parents_own(cx: &mut TestAppContext) {
+        let both = open(cx, (1320.0, 836.0), &[&[8101]]);
+        appears(cx, &both, started_by(Some(8101), 8102));
+        read(cx, &both, |ws, _, cx| {
+            let row = &ws.sidebar_rows(cx)[0];
+            assert_eq!(row.programs, 2, "the Manager and the child beside it");
+            assert!(crate::sidebar::is_stacked(row));
+            assert!(row.started_by.is_none(), "a child beside its parent is not what the tab was begun by");
+        });
+    }
 }

@@ -544,11 +544,7 @@ impl Workspace {
                     facts: self.tab_facts(ix, cx),
                     pinned: tab.pinned,
                     started_by: self.tab_started_by(ix, cx),
-                    programs: if leaves.len() == 1 && self.session.subtree_panes(leaves[0]).len() <= 1 {
-                        0
-                    } else {
-                        crate::facts::programs(&self.program_lines(ix, &agents, cx)).len()
-                    },
+                    programs: self.tab_programs_inside(ix, &agents, cx),
                     title,
                 }
             })
