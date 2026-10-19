@@ -1,0 +1,7 @@
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":false,"promptCapabilities":{"image":true,"embeddedContext":false}},"agentInfo":{"name":"codex-acp","title":"Codex","version":"0.121.0"},"authMethods":[]}}
+{"jsonrpc":"2.0","id":2,"result":{"sessionId":"cdx-sess-1"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"cdx-sess-1","update":{"sessionUpdate":"tool_call","toolCallId":"cdx-p1","title":"apply_patch","kind":"patch","status":"completed","_meta":{"codex":{"toolName":"apply_patch"}},"rawInput":{"patch":"*** Begin Patch\n*** Update File: src/main.rs\n@@\n fn main() {\n-    old();\n+    new();\n }\n*** End Patch"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"cdx-sess-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"cdx-plan","status":"completed","_meta":{"codex":{"toolName":"update_plan"}},"rawInput":{"plan":[{"step":"Parse patch header","status":"completed"},{"step":"Emit canonical diff","status":"in_progress"}]}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"cdx-sess-1","update":{"sessionUpdate":"usage_update","usage":{"input_tokens":1000,"output_tokens":200,"cached_tokens":400,"context_window":128000}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"cdx-sess-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Applied patch to `src/main.rs`."}}}}
+{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}

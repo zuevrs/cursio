@@ -1,0 +1,44 @@
+Hello who="claude" cwd="/work/project" ready=false session=-
+Forkable can=false
+Takes image=false
+Hello who="Fake Tool Rows 0.9" cwd="/work/project" ready=true session="sess-rows"
+User queued=false text="rows"
+Started
+Said fresh=false text="Let me look around, run the checks and change what fails."
+ToolBegan id="r1" kind="execute" title="ls -la src"
+Working doing="ls -la src" secs=0
+ToolEnded id="r1" ok=true title="ls -la src" details=[out:"total 24", out:"drwxr-xr-x  6 user staff  192 Oct 13 08:01 .", out:"-rw-r--r--  1 user staff 1203 Oct 13 08:01 main.rs", out:"-rw-r--r--  1 user staff  412 Oct 13 08:01 lib.rs", out:"drwxr-xr-x  3 user staff   96 Oct 13 08:01 parse"]
+ToolBegan id="r2" kind="execute" title="cargo build --release"
+Working doing="cargo build --release" secs=0
+ToolEnded id="r2" ok=true title="cargo build --release" details=[out:"   Compiling serde v1.0.210", out:"   Compiling cursio v0.1.0 (/x/cursio)", out:"   Compiling dep-1 v0.1.0", out:"   Compiling dep-2 v0.2.0", out:"   Compiling dep-3 v0.3.0", out:"   Compiling dep-4 v0.4.0", left:52, out:"   Compiling dep-57 v0.57.0", out:"   Compiling dep-58 v0.58.0", out:"   Compiling dep-59 v0.59.0", out:"   Compiling dep-60 v0.60.0", out:"   Compiling dep-61 v0.61.0", out:"   Compiling dep-62 v0.62.0", out:"warning: unused variable: `n63`", out:"   Compiling dep-64 v0.64.0", out:"   Compiling dep-65 v0.65.0", out:"    Finished `release` profile [optimized] target(s) in 41.20s"]
+Output id="r2" count=68 lines=[out:"   Compiling serde v1.0.210", out:"   Compiling cursio v0.1.0 (/x/cursio)", out:"   Compiling dep-1 v0.1.0", out:"   Compiling dep-2 v0.2.0", out:"   Compiling dep-3 v0.3.0", out:"   Compiling dep-4 v0.4.0", out:"   Compiling dep-5 v0.5.0", out:"   Compiling dep-6 v0.6.0", out:"   Compiling dep-7 v0.7.0", out:"   Compiling dep-8 v0.8.0", out:"warning: unused variable: `n9`", out:"   Compiling dep-10 v0.10.0", out:"   Compiling dep-11 v0.11.0", out:"   Compiling dep-12 v0.12.0", out:"   Compiling dep-13 v0.13.0", out:"   Compiling dep-14 v0.14.0", out:"   Compiling dep-15 v0.15.0", out:"   Compiling dep-16 v0.16.0", out:"   Compiling dep-17 v0.17.0", out:"warning: unused variable: `n18`", out:"   Compiling dep-19 v0.19.0", out:"   Compiling dep-20 v0.20.0", out:"   Compiling dep-21 v0.21.0", out:"   Compiling dep-22 v0.22.0", out:"   Compiling dep-23 v0.23.0", out:"   Compiling dep-24 v0.24.0", out:"   Compiling dep-25 v0.25.0", out:"   Compiling dep-26 v0.26.0", out:"warning: unused variable: `n27`", out:"   Compiling dep-28 v0.28.0", out:"   Compiling dep-29 v0.29.0", out:"   Compiling dep-30 v0.30.0", out:"   Compiling dep-31 v0.31.0", out:"   Compiling dep-32 v0.32.0", out:"   Compiling dep-33 v0.33.0", out:"   Compiling dep-34 v0.34.0", out:"   Compiling dep-35 v0.35.0", out:"warning: unused variable: `n36`", out:"   Compiling dep-37 v0.37.0", out:"   Compiling dep-38 v0.38.0", out:"   Compiling dep-39 v0.39.0", out:"   Compiling dep-40 v0.40.0", out:"   Compiling dep-41 v0.41.0", out:"   Compiling dep-42 v0.42.0", out:"   Compiling dep-43 v0.43.0", out:"   Compiling dep-44 v0.44.0", out:"warning: unused variable: `n45`", out:"   Compiling dep-46 v0.46.0", out:"   Compiling dep-47 v0.47.0", out:"   Compiling dep-48 v0.48.0", out:"   Compiling dep-49 v0.49.0", out:"   Compiling dep-50 v0.50.0", out:"   Compiling dep-51 v0.51.0", out:"   Compiling dep-52 v0.52.0", out:"   Compiling dep-53 v0.53.0", out:"warning: unused variable: `n54`", out:"   Compiling dep-55 v0.55.0", out:"   Compiling dep-56 v0.56.0", out:"   Compiling dep-57 v0.57.0", out:"   Compiling dep-58 v0.58.0", out:"   Compiling dep-59 v0.59.0", out:"   Compiling dep-60 v0.60.0", out:"   Compiling dep-61 v0.61.0", out:"   Compiling dep-62 v0.62.0", out:"warning: unused variable: `n63`", out:"   Compiling dep-64 v0.64.0", out:"   Compiling dep-65 v0.65.0", out:"    Finished `release` profile [optimized] target(s) in 41.20s"]
+ToolBegan id="r3" kind="execute" title="cargo test --release"
+Working doing="cargo test --release" secs=0
+ToolEnded id="r3" ok=false title="cargo test --release" details=[out:"running 3 tests", out:"test parse::tests::reads_a_line ... ok", out:"test parse::tests::reads_two_lines ... ok", out:"test parse::tests::rejects_garbage ... FAILED", out:"failures:", out:"---- parse::tests::rejects_garbage stdout ----", out:"thread 'parse::tests::rejects_garbage' panicked at src/parse.rs:41:9:", out:"assertion `left == right` failed", out:"  left: Err(Empty)", out:" right: Err(Garbage)", out:"test result: FAILED. 2 passed; 1 failed; 0 ignored", exit:101]
+ToolBegan id="r4" kind="read" title="Read src/main.rs"
+Working doing="Read src/main.rs" secs=0
+ToolEnded id="r4" ok=true title="Read src/main.rs" details=[out:"     1→use std::collections::HashMap;", out:"     2→", out:"     3→fn main() {", out:"     4→    let mut seen: HashMap<String, usize> = HashMap::new();", out:"     5→    for word in std::env::args().skip(1) {", out:"     6→        *seen.entry(word).or_default() += 1;", out:"     7→    }", out:"     8→    println!(\"{} distinct words\", seen.len());", out:"     9→}"]
+ToolBegan id="r5" kind="edit" title="Edit src/main.rs"
+Working doing="Edit src/main.rs" secs=0
+ToolEnded id="r5" ok=true title="Edit src/main.rs" details=[file:"src/main.rs", same:"fn main() {", same:"    let mut seen: HashMap<String, usize> = HashMap::new();", del:"    for word in std::env::args().skip(1) {", add:"    // count the words that are given, and nothing else", add:"    let words: Vec<String> = std::env::args().skip(1).collect();", add:"    for word in words {", same:"        *seen.entry(word).or_default() += 1;", same:"    }"]
+ToolBegan id="r6" kind="edit" title="Write NOTES.md"
+Working doing="Write NOTES.md" secs=0
+ToolEnded id="r6" ok=true title="Write NOTES.md" details=[file:"NOTES.md", add:"# Notes", add:"", add:"- the words are counted", add:"- and printed"]
+ToolBegan id="r7" kind="search" title="grep -n \"HashMap\" src/"
+Working doing="grep -n \"HashMap\" src/" secs=0
+ToolEnded id="r7" ok=true title="grep -n \"HashMap\" src/" details=[out:"src/main.rs:1:use std::collections::HashMap;", out:"src/main.rs:4:    let mut seen: HashMap<String, usize> = HashMap::new();", out:"src/count.rs:12:pub fn count(words: &[String]) -> HashMap<String, usize> {", out:"src/count.rs:13:    let mut out = HashMap::new();", out:"src/lib.rs:3:pub use count::count;"]
+ToolBegan id="r8" kind="search" title="Find `src/**/*.rs`"
+Working doing="Find `src/**/*.rs`" secs=0
+ToolEnded id="r8" ok=true title="Find `src/**/*.rs`" details=[out:"src/main.rs", out:"src/lib.rs", out:"src/count.rs", out:"src/parse/mod.rs", out:"src/parse/tests.rs"]
+ToolBegan id="r9" kind="fetch" title="Fetch https://docs.rs/serde/latest/serde/#derive"
+Working doing="Fetch https://docs.rs/serde/latest/serde/#derive" secs=0
+ToolEnded id="r9" ok=true title="Fetch https://docs.rs/serde/latest/serde/#derive" details=[out:"# Serde", out:"Serde is a framework for serializing and deserializing Rust data structures efficiently and generically.", out:"The derive macros are `Serialize` and `Deserialize`: they are in the `serde_derive` crate and are re-exported when the `derive` feature is on."]
+ToolBegan id="r10" kind="other" title="mcp__github__search_issues" args="query: is:open label:bug tool rows, repo: cursio/cursio, limit: 5, +1 more"
+Working doing="mcp__github__search_issues" secs=0
+ToolEnded id="r10" ok=true title="mcp__github__search_issues" details=[out:"#412 Chat: a tool row does not say its exit code (open)", out:"#398 Long output of a command is cut in the middle (open)", out:"#377 Search results are not links (open)"]
+ToolBegan id="r11" kind="read" title="Read src/missing.rs"
+Working doing="Read src/missing.rs" secs=0
+ToolEnded id="r11" ok=false title="Read src/missing.rs" details=[out:"File does not exist: /x/src/missing.rs"]
+Said fresh=false text="Done: the build passes, one test fails, and `main.rs` counts the words that are given."
+Done how=fine words="done" secs=0
+Over
