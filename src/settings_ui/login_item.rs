@@ -5,6 +5,7 @@
 //! scripted runs never register a login item on the machine they run on.
 
 use super::*;
+#[cfg(not(test))]
 use std::sync::Mutex;
 
 /// Search keywords for finding the "Open Cursio at login" row on the Appearance page.
@@ -124,11 +125,31 @@ struct FakeState {
     opened_settings: usize,
 }
 
+#[cfg(not(test))]
 static FAKE_STATE: Mutex<FakeState> = Mutex::new(FakeState {
     initialized: false,
     mode: FakeLoginItem::Normal(false),
     opened_settings: 0,
 });
+
+// The tests of the crate are threads of one process, and a test that sets a mode of the login item would show it to the window tests
+// that draw the Appearance page beside it (the mode of one is the row of another): each thread has a state of its own, as the scale does.
+#[cfg(test)]
+thread_local! {
+    static FAKE_STATE: std::cell::RefCell<FakeState> =
+        const { std::cell::RefCell::new(FakeState { initialized: false, mode: FakeLoginItem::Normal(false), opened_settings: 0 }) };
+}
+
+fn with_state<R>(f: impl FnOnce(&mut FakeState) -> R) -> R {
+    #[cfg(not(test))]
+    {
+        f(&mut FAKE_STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    }
+    #[cfg(test)]
+    {
+        FAKE_STATE.with(|state| f(&mut state.borrow_mut()))
+    }
+}
 
 fn parse_env_fake() -> FakeLoginItem {
     match std::env::var("CURSIO_FAKE_LOGIN_ITEM").ok().as_deref() {
@@ -142,20 +163,22 @@ fn parse_env_fake() -> FakeLoginItem {
 }
 
 fn with_fake<R>(f: impl FnOnce(&mut FakeState) -> R) -> R {
-    let mut guard = FAKE_STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !guard.initialized {
-        guard.initialized = true;
-        guard.mode = parse_env_fake();
-    }
-    f(&mut guard)
+    with_state(|state| {
+        if !state.initialized {
+            state.initialized = true;
+            state.mode = parse_env_fake();
+        }
+        f(state)
+    })
 }
 
 #[cfg(test)]
 pub fn set_fake_login_item(mode: FakeLoginItem) {
-    let mut guard = FAKE_STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard.initialized = true;
-    guard.mode = mode;
-    guard.opened_settings = 0;
+    with_state(|state| {
+        state.initialized = true;
+        state.mode = mode;
+        state.opened_settings = 0;
+    });
 }
 
 #[cfg(test)]
