@@ -509,6 +509,10 @@ mod window_tests {
                 places.contains(&(8201, Some("lead".to_string()))) && places.contains(&(8202, Some("kid 8202".to_string()))),
                 "the rows of the rail say it too: {places:?}"
             );
+            let agents = ws.agents(cx);
+            let called: Vec<_> = ws.program_lines(0, &agents, cx).into_iter().map(|line| (line.pane, line.called)).collect();
+            assert!(called.contains(&(8202, Some("kid 8202".to_string()))), "so does the card of the tab, which lists both: {called:?}");
+            assert!(called.contains(&(8201, None)), "the Manager is the tab's own, and the card names it as the tab does: {called:?}");
         });
     }
 

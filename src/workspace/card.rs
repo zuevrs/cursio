@@ -2434,7 +2434,8 @@ impl Workspace {
         // doing, and by the agent's own name when it is doing nothing that it says.
         let tab = self.tabs.iter().find(|tab| tab.root.leaves().contains(&pane));
         let tab_id = tab.map(|tab| tab.id);
-        let named = tab.and_then(|tab| tabs::non_empty(tab.name.as_deref()).map(str::to_string));
+        // A pane that stands beside its parent has no tab of its own: it is called what it was started with (`own_name`).
+        let named = self.own_name(pane).map(str::to_string).or_else(|| tab.and_then(|tab| tabs::non_empty(tab.name.as_deref()).map(str::to_string)));
         let title = running_title(named.as_deref(), agent);
         let drag_label = SharedString::from(title.clone());
         let field = tab_id.and_then(|id| self.naming_field(&NameFor::Tab(id), cx));

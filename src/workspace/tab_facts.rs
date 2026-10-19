@@ -352,7 +352,9 @@ impl Workspace {
             .flatten()
             .filter(|tab| tab.root.leaves().len() == 1)
             .and_then(|tab| tabs::non_empty(tab.name.as_deref()))
-            .map(str::to_string);
+            .map(str::to_string)
+            // A pane that stands beside its parent shares its tab, so it keeps the name it was started with (`own_name`).
+            .or_else(|| self.own_name(id).map(str::to_string));
         Some(facts::PaneLine {
             pane: id,
             mark: (tile.tint, tile.face),
