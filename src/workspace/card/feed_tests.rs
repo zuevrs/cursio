@@ -57,3 +57,42 @@ fn what_happened_is_never_cut_and_the_age_goes_whole_or_not_at_all() {
     let long = Widths { name: 400.0, ..line(36.0, 38.0) };
     assert_eq!(line_needs(long, true) - line_needs(line(36.0, 38.0), true), NAME_MOST - 44.0);
 }
+
+#[test]
+fn feed_lines_already_said_by_an_unfolded_live_child_row_are_left_out_while_ended_folded_and_repeated_runs_stay() {
+    use crate::wire::FeedKind;
+    let feed_line = |kind: FeedKind, times: usize, there: bool| crate::manager::Line {
+        n: 1,
+        pane: 2,
+        name: "reviewer".into(),
+        kind,
+        words: "waiting for you".into(),
+        ago: "just now".into(),
+        times,
+        said: None,
+        there,
+    };
+
+    // Unfolded live child row below with the same state or `Started`: omitted (`said_by_live_row == true`).
+    assert!(said_by_live_row(&feed_line(FeedKind::Waiting, 1, true), Some(rail::Look::Waiting)));
+    assert!(said_by_live_row(&feed_line(FeedKind::Failed, 1, true), Some(rail::Look::Error)));
+    assert!(said_by_live_row(&feed_line(FeedKind::Finished, 1, true), Some(rail::Look::Done)));
+    assert!(said_by_live_row(&feed_line(FeedKind::Started, 1, true), Some(rail::Look::Working)));
+    assert!(said_by_live_row(&feed_line(FeedKind::Started, 1, true), Some(rail::Look::Waiting)));
+
+    // Folded family (`live_look == None`): kept (`said_by_live_row == false`).
+    assert!(!said_by_live_row(&feed_line(FeedKind::Finished, 1, true), None));
+    assert!(!said_by_live_row(&feed_line(FeedKind::Started, 1, true), None));
+
+    // Gone child (`!there`): kept even if a look were passed.
+    assert!(!said_by_live_row(&feed_line(FeedKind::Ended, 1, false), None));
+    assert!(!said_by_live_row(&feed_line(FeedKind::Waiting, 1, false), None));
+
+    // Folded run (`times > 1`, e.g. `×30`): kept because the live row does not say the run count.
+    assert!(!said_by_live_row(&feed_line(FeedKind::Waiting, 30, true), Some(rail::Look::Waiting)));
+    assert!(!said_by_live_row(&feed_line(FeedKind::Finished, 30, true), Some(rail::Look::Waiting)));
+
+    // Earlier event whose look differs from the child's current live row look (e.g. `Finished` while child is now `Working`): kept.
+    assert!(!said_by_live_row(&feed_line(FeedKind::Finished, 1, true), Some(rail::Look::Working)));
+}
+
