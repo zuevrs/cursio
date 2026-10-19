@@ -516,7 +516,8 @@ fn dashed_context_suggestion_pills_attach_file_and_insert_error_and_working_spin
             })
             .collect();
         let stop_box = boxes.get("chat-stop").expect("chat-stop bounds");
-        assert!((stop_box.3 - slots::HEIGHT).abs() <= 1.0 && stop_box.2 >= STOP_WIDTH - 1.0, "expected a stop pill as high as the bar and {STOP_WIDTH} wide at the least, got {stop_box:?}");
+        // Mended with the Stop that lost its word: it was a pill that was at least 72 wide, and is the round button of Send, as wide as it is high.
+        assert!((stop_box.3 - slots::HEIGHT).abs() <= 1.0 && (stop_box.2 - slots::HEIGHT).abs() <= 1.0, "expected a round stop button as high and as wide as the bar's controls ({}), got {stop_box:?}", slots::HEIGHT);
 
         // Clicking `chat-suggest-file-0` attaches `src/chat_ui.rs` into `self.files` and turns it into `chat-file-0`.
         let (x, y) = crate::probe::centre("chat-suggest-file-0").expect("chat-suggest-file-0 position");

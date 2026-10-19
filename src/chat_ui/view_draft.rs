@@ -847,51 +847,47 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The Stop of a turn that runs, where Send was: a pill as high as the other controls of the bar, on the surface that Send has at rest
-    /// and in the ink of the theme, with the stop square before its word, and the keys only in its tip. From a press until the turn is
-    /// over it is the word `Stopping` in the same pill, and does nothing (a stop that takes seconds must look as if it had been heard).
-    pub(super) fn stop_pill(&mut self, colours: widgets::Colours, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+    /// The Stop of a turn that runs, where Send was: the round button that Send is (`SEND` points, on the surface that Send has at rest and
+    /// in the ink of the theme) with the stop square in it and no word, so that one button becomes the other and nothing moves but its
+    /// picture and, where it was lit, its fill (`from` is the fill it came from and `epoch` which change this is: see `Morph`). The keys
+    /// are only in its tip.
+    pub(super) fn stop_button(&mut self, colours: widgets::Colours, from: widgets::Colours, epoch: u32, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let stopping = self.stopping(cx);
-        // What a script reads as drawn is the state that is drawn: the square and the word of Stop are gone from it once the word is Stopping.
-        forget_named(if stopping { "chat-stop-" } else { "chat-stopping-" });
         let id = "chat-stop";
-        let pill = div()
+        let button = div()
             .id(id)
             .relative()
+            .size(px(SEND))
             .flex_none()
-            .h(px(slots::HEIGHT))
-            .min_w(px(STOP_WIDTH))
-            .px(px(S2))
             .flex()
             .items_center()
             .justify_center()
             .rounded_full()
             .bg(colours.fill)
-            .text_size(px(META))
-            .font_weight(FontWeight::MEDIUM)
-            // Stopping is the quieter ink: the pill is not to be pressed until the turn is over.
-            .text_color(if stopping { dim(theme) } else { colours.text })
-            .whitespace_nowrap()
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();
                 gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
-            });
-        let pill = if stopping {
-            pill.cursor_default().child(named(div().child(stop_words(true)), || "chat-stopping-word".to_string()))
+            })
+            .child(named(div().flex_none().child(crate::controls::stop_mark(colours.text)), || "chat-stop-mark".to_string()));
+        let button = if stopping {
+            button.cursor_default()
         } else {
-            // The square is 10 in a slot of 20: the 5 of air before it is taken from the other side, so that the pill reads centred.
-            pill.cursor_pointer()
-                .gap(px(1.0))
-                .pr(px((crate::controls::ICON_LARGE - 10.0) / 2.0 + S2))
+            button
+                .cursor_pointer()
                 .hover(move |style| style.bg(colours.hover))
                 .active(move |style| style.bg(colours.press))
-                .child(named(div().flex_none().child(crate::controls::stop_mark(colours.text)), || "chat-stop-mark".to_string()))
-                .child(named(div().child(stop_words(false)), || "chat-stop-word".to_string()))
-                .tooltip(widgets::tip("Stop", None, Some("Esc".to_string()), theme))
+                .tooltip(widgets::tip(stop_words(false), None, Some("Esc".to_string()), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_stop(cx)))
         };
-        // The keyboard stays on it while it changes from Send to Stop and to Stopping.
-        crate::controls::key_stop(pill, &self.stop_handle("chat-send-stop", cx), id, &theme)
+        // The keyboard stays on it while it changes from Send to Stop and back.
+        let button = crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme);
+        // Only a button that changed fades; the first one is as it is.
+        if epoch == 0 {
+            return button.into_any_element();
+        }
+        widgets::eased(widgets::moves(), button, ("chat-send-fill", epoch as usize), widgets::Dur::FAST, move |button, time| {
+            button.bg(mix(from.fill, colours.fill, widgets::settle(time))).size(px(widgets::scaled(SEND, SEND_FROM, time)))
+        })
     }
 }

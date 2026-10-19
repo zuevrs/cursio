@@ -345,7 +345,7 @@ impl Element for Bar {
             let top = bounds.origin.y + (row_height + row_gap) * number as f32;
             let mut put = |slot: Slot, x: Pixels, window: &mut Window, cx: &mut App| {
                 let Some(ix) = at(slot) else { return };
-                // Each control is in the middle of the row, the stop button (24) as much as the send (28).
+                // Each control is in the middle of the row, whatever its height.
                 let origin = point(x, top + (row_height - sizes[ix].height) / 2.0);
                 self.entries[ix].element.prepaint_at(origin, window, cx);
                 placed.push(ix);

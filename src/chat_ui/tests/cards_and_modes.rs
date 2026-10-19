@@ -246,9 +246,13 @@ use super::*;
         assert_eq!((lit.now, lit.from_lit, lit.epoch), ((true, false), false, 1), "something to send lights it: its fill fades from muted");
         assert_eq!(lit.look(true, false), lit);
         let stop = lit.look(true, true);
-        assert_eq!((stop.now, stop.from_lit, stop.epoch), ((true, true), true, 2), "Send becomes Stop while lit: the fill stays, the button grows");
+        assert_eq!((stop.now, stop.from_lit, stop.epoch), ((true, true), true, 2), "Send becomes Stop while lit: its fill fades from the ink to the surface, and the button grows");
+        // Mended with the Stop that is the round button of Send: it rests on the surface that Send has at rest, so Send after it fades from
+        // that surface and not from the ink (it was `true`, and the quiet Send flashed dark for a moment when a turn ended).
         let idle = stop.look(false, false);
-        assert_eq!((idle.from_lit, idle.epoch), (true, 3));
+        assert_eq!((idle.from_lit, idle.epoch), (false, 3), "Send after a Stop comes from the surface of Stop, which is the surface of the quiet Send");
+        let from_quiet = Morph::default().look(true, true);
+        assert_eq!((from_quiet.from_lit, from_quiet.epoch), (false, 1), "Stop that follows the quiet Send has no lit fill to come from");
     }
 
     #[test]

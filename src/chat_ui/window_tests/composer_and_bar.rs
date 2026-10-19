@@ -345,8 +345,8 @@ pub(super) const KEEPING: [&str; 8] = [
     "chat-setting-approval",
 ];
 
-/// What holds of the bar at any width that has one row of it: every control is as high as the send, and the round ones as wide (the stop
-/// is a pill of that height, at least `STOP_WIDTH` wide), 8 in from the sides and the foot of the card, 4 from the next at the left and at
+/// What holds of the bar at any width that has one row of it: every control is as high as the send, and the round ones as wide (the stop is
+/// the send's own round button, with a square in it and no word), 8 in from the sides and the foot of the card, 4 from the next at the left and at
 /// the right, none over another and none out of the card; and what ends the bar is the ring, the voice and the send, in that order.
 /// Returns the controls, from the left.
 pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
@@ -360,12 +360,10 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     for (at, (name, b)) in bar.iter().enumerate() {
         let high = slots::HEIGHT;
         assert!((b.3 - high).abs() <= 0.5, "{name} is {} high, not {high} {when}: {b:?}", b.3);
-        // The round buttons keep their size, whatever the pane: the send, the more and the gear of omp are what a hand aims at; the stop keeps its width.
-        if matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send" | "chat-more" | "chat-omp-settings") {
+        // The round buttons keep their size, whatever the pane: the send and the stop (the one button), the more and the gear of omp are what a hand aims at.
+        // (Mended with the Stop that lost its word: it was a pill that was at least 72 wide, and is the send's 28 now.)
+        if matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send" | "chat-stop" | "chat-more" | "chat-omp-settings") {
             assert!((b.2 - high).abs() <= 0.5, "{name} is {} wide, not {high} {when}: {b:?}", b.2);
-        }
-        if name.as_str() == "chat-stop" {
-            assert!(b.2 >= STOP_WIDTH - 0.5, "the stop is {} wide, at least {STOP_WIDTH} {when}: {b:?}", b.2);
         }
         assert!((b.1 + b.3 / 2.0 - middle).abs() <= 0.5, "{name} is not in the middle of the row, {} from the foot of the card, {when}: {b:?} {field:?}", field.1 + field.3 - (b.1 + b.3));
         assert!(b.0 >= field.0 + field::SIDE_CONTROLS - 0.5 && b.0 + b.2 <= field.0 + field.2 - field::SIDE_CONTROLS + 0.5, "{name} is not 8 in from the sides of the card {when}: {b:?} {field:?}");
