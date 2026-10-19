@@ -1225,7 +1225,7 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
             let (name, label, about) = (action.name(), action.label(), action.about());
             let on = view.clone();
             let button = round_button(("msg-action", ix * 8 + n), action_icon(action, copied), theme, STRIP)
-                .tab_stop(true)
+                .stop(format!("msg-{name}-{ix}"))
                 .tooltip(widgets::tip(label, about, None, theme))
                 .on_click(move |_: &ClickEvent, window, cx| do_action(&on, action, ix, window, cx));
             let button = named(button, move || format!("msg-{name}-{ix}"));
@@ -1297,7 +1297,7 @@ pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool,
     let buttons = facts.actions.iter().copied().enumerate().map(|(n, action)| {
         let (name, label, about) = (action.name(), action.label(), action.about());
         let on = view.clone();
-        let mut button = corner_button(("msg-action", ix * 8 + n), action_icon(action, facts.copied), theme, cx).on_click(move |_: &ClickEvent, window, cx| {
+        let mut button = corner_button(("msg-action", ix * 8 + n), action_icon(action, facts.copied), theme, cx).key_context(crate::controls::stop_context(format!("msg-{name}-{ix}"))).on_click(move |_: &ClickEvent, window, cx| {
             cx.stop_propagation();
             do_action(&on, action, ix, window, cx);
         });

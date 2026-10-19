@@ -167,6 +167,9 @@ impl Render for ChatView {
             .with_jump_button_renderer(move |button| {
                 let button = button
                     .custom(jump)
+                    // A pill that a hand presses is a stop of the Tab key too: it is the way back to the latest when the list was scrolled up.
+                    .tab_stop(true)
+                    .key_context(crate::controls::stop_context("chat-latest"))
                     .bg(theme.accent)
                     .border_color(theme.accent)
                     .text_color(theme.on_fill)

@@ -28,14 +28,14 @@ fn to_the_field(window: &mut Window, cx: &mut App, view: &Entity<ChatView>) {
     window.render_frame(cx);
 }
 
-/// Tab, from where the keyboard is, until it is in the field again or on a place it has been on: the places it was on, in order.
-/// Not past sixty presses.
+/// Tab, from where the keyboard is, until it is in the field again or on a control it has been on: the places it was on, in order (a place
+/// that has no name is `nowhere`, and may come again). Not past sixty presses.
 fn tabbed(window: &mut Window, cx: &mut App, view: &Entity<ChatView>) -> Vec<String> {
     let mut seen = Vec::new();
     for _ in 0..60 {
         press(window, cx, "tab");
         let here = at(window, view, cx);
-        if here == "field" || seen.contains(&here) {
+        if here == "field" || (here != "nowhere" && seen.contains(&here)) {
             break;
         }
         seen.push(here);
