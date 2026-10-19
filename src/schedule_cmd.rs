@@ -6,7 +6,7 @@ use crate::config_edit::{self, Change, Setting};
 use crate::control::Args;
 use crate::runs::{self, Run, Status};
 use crate::schedule::{self, Spec};
-use crate::scheduler::span;
+use crate::scheduler::{self, span};
 use crate::server::{self, Line};
 use crate::wire::{Reply, Request};
 use crate::zone::{Unix, Zone};
@@ -105,7 +105,9 @@ pub(crate) fn next_due(schedule: &ScheduleConfig, history: &[Run], now: Unix) ->
         .filter(|run| run.schedule == schedule.name && (run.why == "schedule" || run.why == "catch-up"))
         .map(|run| run.started)
         .max();
-    schedule::next_after(&spec, last.unwrap_or(now), &zone)
+    let armed = scheduler::armed_at(&schedule.name).filter(|at| *at <= now);
+    let after = last.into_iter().chain(armed).max().unwrap_or(now);
+    schedule::next_after(&spec, after, &zone)
 }
 
 fn last_run<'a>(history: &'a [Run], name: &str) -> Option<&'a Run> {
@@ -237,6 +239,9 @@ fn switch(rest: &[String], on: bool) -> Result<i32, String> {
     };
     let change = Change::SetInEntry { array: "schedule", name: name.clone(), key: "enabled", value: Setting::Bool(on) };
     config_edit::save(&[change])?;
+    if on {
+        scheduler::save_armed(name, unix_now());
+    }
     println!("{name}: {} (the session server reads the config again by itself, within a second)", if on { "on" } else { "off" });
     Ok(0)
 }
