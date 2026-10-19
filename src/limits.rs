@@ -248,31 +248,64 @@ fn rollouts(root: &Path) -> Vec<PathBuf> {
     found
 }
 
+#[cfg(test)]
+thread_local! {
+    static CODEX_TAIL_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+type KnownTail = (SystemTime, u64, Option<Limits>);
+
+/// What the tails of the newest Codex rollouts said when they were last read, keyed by path, modified time and length.
+fn codex_tails() -> &'static Mutex<std::collections::HashMap<PathBuf, KnownTail>> {
+    static TAILS: std::sync::OnceLock<Mutex<std::collections::HashMap<PathBuf, KnownTail>>> = std::sync::OnceLock::new();
+    TAILS.get_or_init(Mutex::default)
+}
+
 /// The last `token_count` of a rollout that has a window in it, out of the end of the file: a first line that was cut
 /// by where the reading began is not JSON, and is skipped as any line that is not, and so is a file that is not text.
-fn last_codex(path: &Path, modified: i64) -> Option<Limits> {
-    let mut file = File::open(path).ok()?;
-    let len = file.metadata().ok()?.len();
-    file.seek(SeekFrom::Start(len.saturating_sub(TAIL))).ok()?;
+fn last_codex(path: &Path, len: u64, modified: i64) -> std::io::Result<Option<Limits>> {
+    let mut file = File::open(path)?;
+    #[cfg(test)]
+    CODEX_TAIL_READS.with(|reads| reads.set(reads.get().saturating_add(1)));
+    file.seek(SeekFrom::Start(len.saturating_sub(TAIL)))?;
     let mut bytes = Vec::new();
-    file.take(TAIL).read_to_end(&mut bytes).ok()?;
+    file.take(TAIL).read_to_end(&mut bytes)?;
     let text = String::from_utf8_lossy(&bytes);
-    text.lines().rev().filter(|line| line.contains("rate_limits")).find_map(|line| codex_event(line, modified))
+    Ok(text.lines().rev().filter(|line| line.contains("rate_limits")).find_map(|line| codex_event(line, modified)))
 }
 
 /// What Codex said last of its limits, out of the newest few rollouts under `sessions` (the one that was told last
 /// wins), with a window that has reset left out. Nothing when no rollout has a limit in it: an account with none
-/// writes `null`.
+/// writes `null`. Each rollout tail is cached by `(path, mtime, len)` so unchanged files are not re-read on every poll.
 pub fn newest_codex(sessions: &Path, now: i64) -> Option<Limits> {
-    let mut stamped: Vec<(SystemTime, PathBuf)> = rollouts(sessions)
+    let mut stamped: Vec<(SystemTime, u64, PathBuf)> = rollouts(sessions)
         .into_iter()
-        .filter_map(|path| Some((fs::metadata(&path).ok()?.modified().ok()?, path)))
+        .filter_map(|path| {
+            let meta = fs::metadata(&path).ok()?;
+            Some((meta.modified().ok()?, meta.len(), path))
+        })
         .collect();
-    stamped.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+    stamped.sort_by_key(|(at, _, _)| std::cmp::Reverse(*at));
     stamped.truncate(NEWEST);
     stamped
         .into_iter()
-        .filter_map(|(at, path)| last_codex(&path, unix(at)))
+        .filter_map(|(at, len, path)| {
+            if let Ok(known) = codex_tails().lock()
+                && let Some((seen_at, seen_len, limits)) = known.get(&path)
+                && *seen_at == at
+                && *seen_len == len
+            {
+                return limits.clone();
+            }
+            let limits = last_codex(&path, len, unix(at)).ok()?;
+            if let Ok(mut known) = codex_tails().lock() {
+                if known.len() >= LISTED * 4 && !known.contains_key(&path) {
+                    known.clear();
+                }
+                known.insert(path, (at, len, limits.clone()));
+            }
+            limits
+        })
         .filter_map(|limits| limits.live(now))
         .max_by_key(|limits| limits.seen_at)
 }
@@ -954,6 +987,64 @@ mod tests {
         assert_eq!(told.five_hour.unwrap().used, 33.0, "the last event of the newest file that has one");
         assert_eq!(told.week.unwrap().used, 8.0);
         assert_eq!(told.seen_at, rfc3339("2026-10-12T09:50:00Z").unwrap());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn newest_codex_caches_unchanged_tails_and_reads_again_when_a_file_grows_or_arrives() {
+        let dir = folder("newest-tail-cache");
+        let sessions = dir.join("sessions");
+        let soon = TEN + 7200;
+        for idx in 1..=5 {
+            rollout(
+                &dir,
+                "12",
+                &format!("rollout-2026-10-12T09-0{idx}-00-r{idx}.jsonl"),
+                &[token_count(&rates(10.0 * idx as f32, idx as f32, soon), &format!("2026-10-12T09:0{idx}:00Z"))],
+                &format!("20261012090{idx}"),
+            );
+        }
+        let newest_path = sessions.join("2026/10/12/rollout-2026-10-12T09-05-00-r5.jsonl");
+        let seen_five = rfc3339("2026-10-12T09:05:00Z").unwrap();
+
+        // First poll reads the 5 newest rollout tails once.
+        CODEX_TAIL_READS.with(|reads| reads.set(0));
+        let first = newest_codex(&sessions, seen_five + 60).unwrap();
+        assert_eq!(CODEX_TAIL_READS.with(std::cell::Cell::get), 5);
+        assert_eq!(first.five_hour.unwrap().used, 50.0);
+        assert_eq!(first.seen_at, seen_five);
+        assert!(said(&first, seen_five + 60, 0).unwrap().old.is_none());
+
+        // Second poll with nothing changed on disk reads 0 tails, while `STALE` still triggers as `now` advances.
+        CODEX_TAIL_READS.with(|reads| reads.set(0));
+        let second = newest_codex(&sessions, seen_five + STALE + 120).unwrap();
+        assert_eq!(CODEX_TAIL_READS.with(std::cell::Cell::get), 0);
+        assert_eq!(second, first);
+        assert!(said(&second, seen_five + STALE + 120, 0).unwrap().old.is_some());
+
+        // Appending a new event to the newest rollout changes its length: only that 1 file tail is re-read.
+        {
+            let mut file = OpenOptions::new().append(true).open(&newest_path).unwrap();
+            writeln!(file, "{}", token_count(&rates(64.0, 9.0, soon), "2026-10-12T09:08:00Z")).unwrap();
+        }
+        CODEX_TAIL_READS.with(|reads| reads.set(0));
+        let third = newest_codex(&sessions, seen_five + 300).unwrap();
+        assert_eq!(CODEX_TAIL_READS.with(std::cell::Cell::get), 1);
+        assert_eq!(third.five_hour.unwrap().used, 64.0);
+
+        // Adding a newer rollout file reads only the newly added file while the previous 4 in top-5 stay cached.
+        rollout(
+            &dir,
+            "12",
+            "rollout-2026-10-12T09-15-00-r6.jsonl",
+            &[token_count(&rates(78.0, 12.0, soon), "2026-10-12T09:15:00Z")],
+            "202610120915",
+        );
+        CODEX_TAIL_READS.with(|reads| reads.set(0));
+        let fourth = newest_codex(&sessions, seen_five + 900).unwrap();
+        assert_eq!(CODEX_TAIL_READS.with(std::cell::Cell::get), 1);
+        assert_eq!(fourth.five_hour.unwrap().used, 78.0);
+
         let _ = fs::remove_dir_all(&dir);
     }
 
