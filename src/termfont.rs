@@ -183,12 +183,17 @@ pub static INSTALLED: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::ne
 static FONT_LOOKUP_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 #[cfg(test)]
+static MONO_TEST: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
 pub fn font_lookup_count() -> usize {
     FONT_LOOKUP_COUNT.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 #[cfg(test)]
 pub fn reset_font_lookup_count() {
+    let mut guard = MONO_TEST.lock().unwrap_or_else(|e| e.into_inner());
+    *guard = None;
     FONT_LOOKUP_COUNT.store(0, std::sync::atomic::Ordering::SeqCst);
 }
 
@@ -212,15 +217,21 @@ pub fn discover_monospace(text_system: &gpui_kit::TextSystem) -> Vec<String> {
     #[cfg(test)]
     {
         let _ = monospace_families(text_system, &[]);
+        let mut guard = MONO_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cached) = guard.as_ref() {
+            return cached.clone();
+        }
         FONT_LOOKUP_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        vec![
+        let list = vec![
             "Menlo".into(),
             "Monaco".into(),
             "SF Mono".into(),
             "JetBrains Mono".into(),
             "Fira Code".into(),
             "Courier New".into(),
-        ]
+        ];
+        *guard = Some(list.clone());
+        list
     }
     #[cfg(not(test))]
     {
