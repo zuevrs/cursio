@@ -120,7 +120,6 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
         schedule_hits,
         vec![
             (Page::Schedules, "New automation", None),
-            (Page::Schedules, "No automations yet", None),
             (Page::Schedules, "Start from a template", None),
         ]
     );

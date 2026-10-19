@@ -18,6 +18,7 @@ pub(super) use crate::probe::{WindowGuard, lock_window};
 mod agent_list;
 mod agents;
 mod automations;
+mod automations_calm;
 mod computers;
 mod computers_idle;
 mod keyboard;

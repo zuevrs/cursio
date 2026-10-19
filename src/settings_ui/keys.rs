@@ -9,7 +9,7 @@
 use super::*;
 use std::cell::{Cell, RefCell};
 
-/// What the way to the config file is called, in the list of pages and on the Automations page alike.
+/// What the way to the config file is called: the link at the foot of the list of pages.
 pub(super) const FILE_LINK: &str = "Open config file";
 
 /// A key on the list of pages: the page that it goes to from the one at `at` of `count`, or nothing when the key is not the

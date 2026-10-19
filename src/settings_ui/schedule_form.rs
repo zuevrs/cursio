@@ -1,9 +1,11 @@
-//! The form of a schedule, on the Schedules page: New schedule at the top of the page, and Edit on a row of it. A schedule is
-//! made, changed and taken out here as a `[[schedule]]` of the config file, with what else the file says left as it is.
+//! The form of a schedule, on the Schedules page: New automation at the top of the page, and Edit on an open row of it. A schedule
+//! is made, changed and taken out here as a `[[schedule]]` of the config file, with what else the file says left as it is.
 //!
-//! What is typed is checked as it is typed. Under the field for the time (`when`) the next times it comes are told on the
-//! clock of the schedule, or what is wrong with it in one sentence (`unread_time`, from what `schedule::Spec::parse` says); a
-//! schedule that the config's reader would leave out is not saved (the form says why, and `config_edit` refuses it again if
+//! The form asks four things: a name, when (with its times to pick from, as words), what to run, and a folder. What is typed is
+//! checked as it is typed: under the field for the time (`when`) one line says when it comes next, or what is wrong with it in
+//! one sentence (`unread_time`, from what `schedule::Spec::parse` says). Everything else is under "More options": the first message
+//! an agent is asked, the next five times on the clock of the schedule, and what to do when a run is due while the one before it
+//! goes on. A schedule that the config's reader would leave out is not saved (the form says why, and `config_edit` refuses it again if
 //! this check and the reader ever differ). Nothing here starts anything: Save only writes the file.
 //!
 //! The rules and the text sit in `Draft` and `check_when`, plain values with tests; the window code below them only
@@ -29,10 +31,6 @@ const FORM_NAME: f32 = 190.0;
 
 /// The line under the buttons keeps its height when it has nothing to say, so that the card does not jump as one types.
 const NOTE_HEIGHT: f32 = 17.0;
-
-/// The one line of examples under the time while nothing is typed in it: some times, and what `file_changed` is for, in its own
-/// words and not in the code's alone.
-const EXAMPLES: &str = "Examples: every 30m, weekdays 09:00, or on file_changed \"src/**\" (when files change)";
 
 /// What the choice between Skip and Wait is asked as: it is about a run that comes due while the one before it is still going.
 const OVERLAP_ASK: &str = "If the last run is not done:";
@@ -337,6 +335,8 @@ pub(super) struct ScheduleForm {
     note: Option<String>,
     /// The schedule whose Delete was pressed once: a second press takes it out.
     pub(super) sure: Option<String>,
+    /// Whether "More options" is open.
+    more: bool,
     /// Each change of a field is a new frame: the lines under the time follow what is typed.
     _watch: Vec<gpui_kit::Subscription>,
 }
@@ -349,7 +349,7 @@ impl ScheduleForm {
     pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> ScheduleForm {
         // The label over a field says what it is for and stays while it is filled; the hint inside is only an example of what goes in.
         let name = field("nightly-review", theme, window, cx);
-        let when = field("every 30m", theme, window, cx);
+        let when = field("every 30m, weekdays 09:00", theme, window, cx);
         let project = field("Optional, like ~/app", theme, window, cx);
         let agent = field("claude", theme, window, cx);
         let prompt = field("Optional", theme, window, cx);
@@ -377,6 +377,7 @@ impl ScheduleForm {
             zone: Zone::local(),
             note: None,
             sure: None,
+            more: false,
             _watch: watch,
         }
     }
@@ -390,8 +391,12 @@ impl ScheduleForm {
     fn shown(&self) -> Vec<&Entity<Field>> {
         let mut shown = vec![&self.name, &self.when];
         match self.starts {
-            Starts::Agent => shown.extend([&self.agent, &self.prompt, &self.project]),
+            Starts::Agent => shown.extend([&self.agent, &self.project]),
             Starts::Command => shown.extend([&self.command, &self.project]),
+        }
+        // The first message is under "More options", and is reached by Tab only while that is open.
+        if self.more && self.starts == Starts::Agent {
+            shown.push(&self.prompt);
         }
         shown
     }
@@ -456,7 +461,7 @@ impl ScheduleForm {
             if draft.queue { "queue" } else { "skip" },
         );
         match check_when(&draft.when, &self.zone, unix_now()) {
-            WhenCheck::Empty => out.push_str(&format!("    when says: nothing yet\n    example: {EXAMPLES}\n")),
+            WhenCheck::Empty => out.push_str("    when says: nothing yet\n"),
             WhenCheck::Wrong(why) => out.push_str(&format!("    when is wrong: {why}\n")),
             WhenCheck::Event(words) => out.push_str(&format!("    when is an event: {words}\n")),
             WhenCheck::Times(times) => {
@@ -466,12 +471,19 @@ impl ScheduleForm {
                 }
             }
         }
+        out.push_str(&format!("    more options: {}\n", if self.more { "open" } else { "shut" }));
         out.push_str(&format!("    overlap asks: {OVERLAP_ASK} Skip | Wait\n"));
         if let Some(note) = &self.note {
             out.push_str(&format!("    note: {note}\n"));
         }
         out
     }
+}
+
+/// Whether the options under "More options" hold something the person set, so that a form that changes it shows them: a first
+/// message, or a wait for the run that is going.
+fn editing_has_options(draft: &Draft, editing: bool) -> bool {
+    editing && (draft.queue || !draft.prompt.trim().is_empty())
 }
 
 impl SettingsView {
@@ -490,6 +502,8 @@ impl SettingsView {
     pub(super) fn schedule_edit(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(schedule) = self.config.schedules.list.iter().find(|one| one.name == name) else { return };
         let (draft, zone) = (Draft::of(schedule), schedule.zone().unwrap_or_else(|_| Zone::local()));
+        // What the open row said is in the form now, so the row is put away.
+        self.schedules.open = None;
         self.schedule_open_form(Some(name.to_string()), draft, zone, window, cx);
     }
 
@@ -509,6 +523,8 @@ impl SettingsView {
         form.zone = zone;
         form.note = None;
         form.sure = None;
+        // What the options hold is shown when the automation that is changed has it set; a new one has the defaults.
+        form.more = editing_has_options(&draft, form.editing.is_some());
         form.fill(&draft, window, cx);
         let focus = form.name.read(cx).focus.clone();
         window.focus(&focus, cx);
@@ -523,6 +539,7 @@ impl SettingsView {
         form.open = false;
         form.editing = None;
         form.note = None;
+        form.more = false;
         form.fill(&Draft::blank(), window, cx);
         window.focus(&self.focus, cx);
         cx.notify();
@@ -562,6 +579,18 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// "More options": the options of the form are shown, or put away again (and the keyboard goes back to the window if it was in
+    /// one of them, which is not on the screen any more).
+    pub(super) fn schedule_toggle_more(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let form = &mut self.schedules.form;
+        form.more = !form.more;
+        if !form.more && form.prompt.read(cx).focus.is_focused(window) {
+            let focus = form.name.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
     /// Whether the keyboard is in a field of the form.
     pub(super) fn schedule_has_keyboard(&self, window: &Window, cx: &App) -> bool {
         self.schedules.form.open && self.schedules.form.shown().into_iter().any(|field| field.read(cx).focus.is_focused(window))
@@ -585,36 +614,44 @@ impl SettingsView {
         window.focus(&focus, cx);
     }
 
-    /// The top of the page: the button that makes a schedule, or the form once it is open. The form has a title of its own (New
-    /// automation, or Change and the name), so the button that opened it is not drawn over it: that was the same words twice.
+    /// The top of the page: the line that has the button that makes a schedule at its right, or the form once it is open. The form
+    /// has a title of its own (New automation, or Change and the name), so the button that opened it is not drawn over it: that was the
+    /// same words twice. At the left of the line is the one sentence of a page that has none ("Nothing runs on its own yet."), or the
+    /// word over the list that is under it.
     pub(super) fn schedule_top(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let top = div().flex_none().flex().flex_col().gap(px(12.0));
         if self.schedules.form.open {
             return top.child(self.schedule_form(window, cx));
         }
-        top.child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(12.0))
-                // On the column of the rows' words and controls.
-                .px(px(controls::MD))
-                .child(named(
+        let empty = self.config.schedules.list.is_empty() && self.config.schedules.problems.is_empty();
+        let left = if empty {
+            named(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .px(px(controls::MD))
+                    .text_size(px(13.0))
+                    .line_height(px(18.0))
+                    .text_color(theme.text_dim)
+                    .child(schedules::NOTHING_RUNS),
+                || "schedules-empty".to_string(),
+            )
+        } else {
+            div().flex_1().min_w_0().child(self.block_title("Your automations", ""))
+        };
+        // The button ends where the switches of the rows do: the room of one row at the right of it, as the title has at the left.
+        top.child(named(
+            div().flex().items_center().gap(px(12.0)).child(left).child(named(
+                div().flex_none().pr(px(controls::MD)).child(named(
                     widgets::button("schedule-new", "New automation", Kind::Primary, theme)
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_new(window, cx))),
                     || "schedule-new".to_string(),
-                ))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(12.0))
-                        .line_height(px(17.0))
-                        .text_color(theme.text_dim)
-                        .child("Starts an agent or a command at a time you say"),
-                ),
-        )
+                )),
+                || "schedule-head-end".to_string(),
+            )),
+            || "schedule-head".to_string(),
+        ))
     }
 
     /// A choice of the form that is a row of chips, one of them picked.
@@ -671,7 +708,7 @@ impl SettingsView {
         )).child(field)
     }
 
-    /// The card of the form.
+    /// The card of the form: what it asks (a name, when, what to run, a folder) and, under "More options", the rest.
     fn schedule_form(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = self.theme;
         let form = &self.schedules.form;
@@ -699,29 +736,27 @@ impl SettingsView {
         let when = self
             .schedule_labelled("when", "When", self.text_box("schedule-form-when", &form.when, matches!(check, WhenCheck::Wrong(_)), window, cx))
             .flex_1();
-        // Under the time: one line of examples (that says what `file_changed` is for) until something is typed, then when it comes, or
-        // what is wrong with it.
-        let lines: Vec<(String, Hsla, bool)> = match &check {
-            WhenCheck::Empty => vec![(EXAMPLES.to_string(), theme.text_faint, false)],
-            WhenCheck::Wrong(why) => vec![(why.clone(), theme.danger, false)],
-            WhenCheck::Event(words) => vec![(words.clone(), theme.ok, false)],
-            WhenCheck::Times(times) => std::iter::once((format!("Next runs, on the clock of {}:", form.zone.name()), theme.text_dim, false))
-                .chain(times.iter().map(|time| (time.clone(), theme.ok, true)))
-                .collect(),
+        // Under the time: one line. It says when it comes next, what an event is, or what is wrong with it, and nothing while nothing
+        // is typed (the field's own hint and the pills are the examples). The line keeps its height, so that the form does not jump as
+        // one types.
+        let (said_when, said_color) = match &check {
+            WhenCheck::Empty => (None, theme.text_faint),
+            WhenCheck::Wrong(why) => (Some(why.clone()), theme.danger),
+            WhenCheck::Event(words) => (Some(words.clone()), theme.ok),
+            WhenCheck::Times(times) => (times.first().map(|first| format!("Next: {first}")), theme.ok),
         };
         let checked = named(
             div()
                 .id("schedule-form-when-check")
                 .flex_none()
                 .flex()
-                .flex_col()
-                .gap(px(1.0))
+                .items_center()
+                .min_h(px(NOTE_HEIGHT))
                 .px(px(controls::MD))
                 .text_size(px(12.0))
                 .line_height(px(17.0))
-                .children(lines.into_iter().map(|(text, color, aligned)| {
-                    div().text_color(color).when(aligned, |line| line.font_family(mono.clone())).child(SharedString::from(text))
-                })),
+                .text_color(said_color)
+                .when_some(said_when, |line, said| line.child(SharedString::from(said))),
             || "schedule-form-when-check".to_string(),
         );
 
@@ -733,14 +768,12 @@ impl SettingsView {
             .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("Starts"))
             .child(self.schedule_chip("schedule-form-starts-agent", "An agent", form.starts == Starts::Agent, |this| this.schedules.form.starts = Starts::Agent, cx))
             .child(self.schedule_chip("schedule-form-starts-command", "A command", form.starts == Starts::Command, |this| this.schedules.form.starts = Starts::Command, cx));
-        let prompt = self.schedule_labelled("prompt", "First message", self.text_box("schedule-form-prompt", &form.prompt, false, window, cx)).flex_1();
         let what = match form.starts {
             Starts::Agent => div()
                 .flex()
                 .items_start()
                 .gap(px(8.0))
-                .child(self.schedule_labelled("agent", "Agent", self.text_box("schedule-form-agent", &form.agent, false, window, cx)).flex_none().w(px(FORM_NAME)))
-                .child(prompt),
+                .child(self.schedule_labelled("agent", "Agent", self.text_box("schedule-form-agent", &form.agent, false, window, cx)).flex_none().w(px(FORM_NAME))),
             Starts::Command => div()
                 .flex()
                 .items_start()
@@ -751,17 +784,65 @@ impl SettingsView {
             .schedule_labelled("project", "Project folder", self.text_box("schedule-form-project", &form.project, false, window, cx))
             .flex_1();
 
-        let overlap = named(
+        // "More options": what a person leaves as it is until there is a reason. A press opens it under itself.
+        let more_open = form.more;
+        let more = named(
             div()
-                .id("schedule-form-overlap")
+                .id("schedule-form-more")
+                .flex_none()
                 .flex()
                 .items_center()
-                .gap(px(6.0))
-                .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(OVERLAP_ASK))
-                .child(self.schedule_chip("schedule-form-overlap-skip", "Skip", !form.queue, |this| this.schedules.form.queue = false, cx))
-                .child(self.schedule_chip("schedule-form-overlap-queue", "Wait", form.queue, |this| this.schedules.form.queue = true, cx)),
-            || "schedule-form-overlap".to_string(),
+                .gap(px(controls::XS))
+                .px(px(controls::MD))
+                .h(px(controls::ROW))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_toggle_more(window, cx)))
+                .child(div().text_size(px(12.5)).text_color(theme.text_dim).child("More options"))
+                .child(glyph(if more_open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint)),
+            || "schedule-form-more".to_string(),
         );
+        let options = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(controls::SM))
+            .when(form.starts == Starts::Agent, |options| {
+                options.child(self.schedule_labelled("prompt", "First message", self.text_box("schedule-form-prompt", &form.prompt, false, window, cx)))
+            })
+            .when_some(
+                match &check {
+                    WhenCheck::Times(times) => Some(times.clone()),
+                    _ => None,
+                },
+                |options, times| {
+                    options.child(named(
+                        div()
+                            .id("schedule-form-next")
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.0))
+                            .px(px(controls::MD))
+                            .text_size(px(12.0))
+                            .line_height(px(17.0))
+                            .child(div().text_color(theme.text_dim).child(SharedString::from(format!("Next runs, on the clock of {}:", form.zone.name()))))
+                            .children(times.into_iter().map(|time| div().text_color(theme.ok).font_family(mono.clone()).child(SharedString::from(time)))),
+                        || "schedule-form-next".to_string(),
+                    ))
+                },
+            )
+            .child(named(
+                div()
+                    .id("schedule-form-overlap")
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .px(px(controls::MD))
+                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(OVERLAP_ASK))
+                    .child(self.schedule_chip("schedule-form-overlap-skip", "Skip", !form.queue, |this| this.schedules.form.queue = false, cx))
+                    .child(self.schedule_chip("schedule-form-overlap-queue", "Wait", form.queue, |this| this.schedules.form.queue = true, cx)),
+                || "schedule-form-overlap".to_string(),
+            ));
 
         let (said, shown) = match (&form.note, &problem) {
             (Some(note), _) => (Some(note.clone()), theme.danger),
@@ -783,7 +864,8 @@ impl SettingsView {
                 .child(what)
                 .child(aims)
                 .child(div().flex().items_start().gap(px(8.0)).child(project))
-                .child(overlap)
+                .child(more)
+                .when(more_open, |form| form.child(options))
                 .child(
                     div()
                         .flex()
