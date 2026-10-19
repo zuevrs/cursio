@@ -71,6 +71,8 @@ pub struct Layout {
     link: Vec<Bounds<Pixels>>,
     link_color: Hsla,
     lines: Vec<(Point<Pixels>, ShapedLine)>,
+    /// Segments of double, dotted, and dashed underlines drawn over cell backgrounds.
+    underlines: Vec<(Bounds<Pixels>, Hsla)>,
     /// Glyphs drawn on their own, each held to the cells it was given.
     fitted: Vec<(Bounds<Pixels>, Point<Pixels>, ShapedLine)>,
     blocks: Vec<(Bounds<Pixels>, char, Hsla)>,
@@ -82,14 +84,138 @@ pub struct Layout {
     marked: Vec<(Bounds<Pixels>, ShapedLine)>,
 }
 
-#[derive(PartialEq, Clone, Copy)]
+#[derive(PartialEq, Eq, Clone, Copy, Debug)]
+enum UnderlineKind {
+    None,
+    Single,
+    Double,
+    Curly,
+    Dotted,
+    Dashed,
+}
+
+impl UnderlineKind {
+    fn from_flags(flags: Flags) -> Self {
+        if flags.contains(Flags::UNDERCURL) {
+            Self::Curly
+        } else if flags.contains(Flags::DOUBLE_UNDERLINE) {
+            Self::Double
+        } else if flags.contains(Flags::DOTTED_UNDERLINE) {
+            Self::Dotted
+        } else if flags.contains(Flags::DASHED_UNDERLINE) {
+            Self::Dashed
+        } else if flags.contains(Flags::UNDERLINE) {
+            Self::Single
+        } else {
+            Self::None
+        }
+    }
+}
+
+#[derive(PartialEq, Clone, Copy, Debug)]
 struct StyleKey {
     fg: Hsla,
+    underline_color: Hsla,
     bold: bool,
     italic: bool,
-    underline: bool,
-    wavy: bool,
+    underline: UnderlineKind,
     strike: bool,
+}
+
+/// Resolves the run style key for a cell, using its explicit SGR 58 underline colour when present and
+/// falling back to `fg` otherwise.
+fn style_key_for_cell(
+    fg: Hsla,
+    flags: Flags,
+    underline_color: Option<Color>,
+    palette: &crate::theme::TermPalette,
+    colors: &alacritty_terminal::term::color::Colors,
+) -> StyleKey {
+    let underline = UnderlineKind::from_flags(flags);
+    let underline_color = if underline == UnderlineKind::None {
+        fg
+    } else if let Some(color) = underline_color {
+        let mut hsla = to_hsla(palette.resolve(color, colors));
+        if flags.contains(Flags::DIM) {
+            hsla = hsla.opacity(0.62);
+        }
+        hsla
+    } else {
+        fg
+    };
+    StyleKey {
+        fg,
+        underline_color,
+        bold: flags.contains(Flags::BOLD),
+        italic: flags.contains(Flags::ITALIC),
+        underline,
+        strike: flags.contains(Flags::STRIKEOUT),
+    }
+}
+
+/// Returns the GPUI `UnderlineStyle` for single and curly underlines; double, dotted, and dashed
+/// underlines are painted as cell geometry so each style stays visually distinct.
+fn underline_style_for_key(key: &StyleKey) -> Option<UnderlineStyle> {
+    match key.underline {
+        UnderlineKind::Single => Some(UnderlineStyle {
+            thickness: px(1.0),
+            color: Some(key.underline_color),
+            wavy: false,
+        }),
+        UnderlineKind::Curly => Some(UnderlineStyle {
+            thickness: px(1.0),
+            color: Some(key.underline_color),
+            wavy: true,
+        }),
+        UnderlineKind::None
+        | UnderlineKind::Double
+        | UnderlineKind::Dotted
+        | UnderlineKind::Dashed => None,
+    }
+}
+
+/// Appends the rectangle segments for a double, dotted, or dashed underline span covering `span_bounds`.
+fn push_custom_underline(
+    out: &mut Vec<(Bounds<Pixels>, Hsla)>,
+    kind: UnderlineKind,
+    span_bounds: Bounds<Pixels>,
+    color: Hsla,
+) {
+    let x = f32::from(span_bounds.origin.x);
+    let y = f32::from(span_bounds.origin.y);
+    let w = f32::from(span_bounds.size.width);
+    let h = f32::from(span_bounds.size.height);
+    match kind {
+        UnderlineKind::Double => {
+            out.push((Bounds::new(point(px(x), px(y + h - 3.0)), size(px(w), px(1.0))), color));
+            out.push((Bounds::new(point(px(x), px(y + h - 1.0)), size(px(w), px(1.0))), color));
+        }
+        UnderlineKind::Dotted => {
+            let y_line = y + h - 2.0;
+            let mut dx = 0.0;
+            while dx < w {
+                let seg_w = (w - dx).min(1.0);
+                out.push((
+                    Bounds::new(point(px(x + dx), px(y_line)), size(px(seg_w), px(1.0))),
+                    color,
+                ));
+                dx += 2.0;
+            }
+        }
+        UnderlineKind::Dashed => {
+            let y_line = y + h - 2.0;
+            let mut dx = 0.0;
+            while dx < w {
+                let seg_w = (w - dx).min(3.0);
+                out.push((
+                    Bounds::new(point(px(x + dx), px(y_line)), size(px(seg_w), px(1.0))),
+                    color,
+                ));
+                dx += 5.0;
+            }
+        }
+        UnderlineKind::None | UnderlineKind::Single | UnderlineKind::Curly => {}
+    }
 }
 
 /// A glyph that is drawn on its own, to fit the cell it is in: a symbol of a symbol font, or an emoji that the grid gives
@@ -292,6 +418,7 @@ impl Element for TerminalElement {
         let term_arc = terminal.read(cx).term.clone();
         let mut builds: Vec<RowBuild> = (0..rows).map(|_| RowBuild::new(cols)).collect();
         let mut blocks_out = Vec::new();
+        let mut underlines_out = Vec::new();
         let mut cursor_info = None;
         let mut marked_from = None;
         let suggestion;
@@ -318,6 +445,7 @@ impl Element for TerminalElement {
                 .then(|| (cursor.point.line.0 + display_offset, cursor.point.column.0));
 
             let mut last_fg: Option<(Color, Hsla)> = None;
+            let mut last_custom_ul: Option<(usize, usize, usize, UnderlineKind, Hsla)> = None;
             for indexed in content.display_iter {
                 let row_signed = indexed.point.line.0 + display_offset;
                 let col = indexed.point.column.0;
@@ -390,14 +518,34 @@ impl Element for TerminalElement {
                 }
                 let added = build.text.len() - start;
 
-                let key = StyleKey {
-                    fg,
-                    bold: flags.contains(Flags::BOLD),
-                    italic: flags.contains(Flags::ITALIC),
-                    underline: flags.intersects(Flags::ALL_UNDERLINES),
-                    wavy: flags.contains(Flags::UNDERCURL),
-                    strike: flags.contains(Flags::STRIKEOUT),
-                };
+                let ul_color = flags.intersects(Flags::ALL_UNDERLINES).then(|| cell.underline_color()).flatten();
+                let key = style_key_for_cell(fg, flags, ul_color, &palette, colors);
+                if matches!(key.underline, UnderlineKind::Double | UnderlineKind::Dotted | UnderlineKind::Dashed) {
+                    match &mut last_custom_ul {
+                        Some((r, _, end, kind, color))
+                            if *r == row && *end == col && *kind == key.underline && *color == key.underline_color =>
+                        {
+                            *end = col + 1;
+                        }
+                        _ => {
+                            if let Some((r, start_col, end_col, kind, color)) = last_custom_ul.take() {
+                                let span_bounds = Bounds::new(
+                                    cell_at(r, start_col),
+                                    size(px((end_col - start_col) as f32 * cell_w), px(cell_h)),
+                                );
+                                push_custom_underline(&mut underlines_out, kind, span_bounds, color);
+                            }
+                            last_custom_ul = Some((row, col, col + 1, key.underline, key.underline_color));
+                        }
+                    }
+                } else if let Some((r, start_col, end_col, kind, color)) = last_custom_ul.take() {
+                    let span_bounds = Bounds::new(
+                        cell_at(r, start_col),
+                        size(px((end_col - start_col) as f32 * cell_w), px(cell_h)),
+                    );
+                    push_custom_underline(&mut underlines_out, kind, span_bounds, color);
+                }
+
                 let split_here = cursor_cell.is_some_and(|(at_row, at_col)| at_row == row_signed && (col == at_col || col == at_col + 1));
                 if build.key == Some(key)
                     && !split_here
@@ -418,16 +566,19 @@ impl Element for TerminalElement {
                     font: faces.get(kind).clone(),
                     color: fg,
                     background_color: None,
-                    underline: key.underline.then(|| UnderlineStyle {
-                        thickness: px(1.0),
-                        color: Some(fg),
-                        wavy: key.wavy,
-                    }),
+                    underline: underline_style_for_key(&key),
                     strikethrough: key.strike.then(|| StrikethroughStyle {
                         thickness: px(1.0),
                         color: Some(fg),
                     }),
                 });
+            }
+            if let Some((r, start_col, end_col, kind, color)) = last_custom_ul.take() {
+                let span_bounds = Bounds::new(
+                    cell_at(r, start_col),
+                    size(px((end_col - start_col) as f32 * cell_w), px(cell_h)),
+                );
+                push_custom_underline(&mut underlines_out, kind, span_bounds, color);
             }
 
             if mode.contains(TermMode::SHOW_CURSOR) && cursor.shape != CursorShape::Hidden {
@@ -702,6 +853,7 @@ impl Element for TerminalElement {
             link,
             link_color: theme.accent,
             lines,
+            underlines: underlines_out,
             fitted,
             blocks: blocks_out,
             cursor,
@@ -779,6 +931,9 @@ impl Element for TerminalElement {
 
             for (origin, line) in &layout.lines {
                 let _ = line.paint(*origin, layout.cell_h, TextAlign::Left, None, window, cx);
+            }
+            for (rect, color) in &layout.underlines {
+                window.paint_quad(fill(*rect, *color));
             }
             for (room, origin, line) in &layout.fitted {
                 window.with_content_mask(Some(ContentMask { bounds: *room }), |window| {
@@ -909,5 +1064,52 @@ mod tests {
         assert_eq!(drawn(' '), ' ');
         assert_eq!(drawn('世'), '世');
         assert_eq!(drawn('\u{2500}'), '\u{2500}');
+    }
+
+    #[test]
+    fn a_red_curly_underline_keeps_its_colour_and_styles_draw_distinctly() {
+        use super::{
+            UnderlineKind, push_custom_underline, style_key_for_cell, to_hsla,
+            underline_style_for_key,
+        };
+        use crate::theme::{Theme, schemes};
+        use alacritty_terminal::term::color::Colors;
+        use alacritty_terminal::vte::ansi::{Color, Rgb};
+        use gpui_kit::{Bounds, point, px, size};
+
+        let palette = Theme::from_scheme(&schemes::all()[0]).term;
+        let colors = Colors::default();
+        let fg = to_hsla(palette.fg);
+        let red = Color::Spec(Rgb { r: 255, g: 59, b: 48 });
+        let red_hsla = to_hsla(palette.resolve(red, &colors));
+
+        // SGR 4:3 curly underline with SGR 58:2::255:59:48 red underline colour keeps its red colour.
+        let curly_red = style_key_for_cell(fg, Flags::UNDERCURL, Some(red), &palette, &colors);
+        assert_eq!(curly_red.underline, UnderlineKind::Curly);
+        assert_eq!(curly_red.underline_color, red_hsla);
+        assert_ne!(curly_red.underline_color, fg);
+        let ul_style = underline_style_for_key(&curly_red).expect("curly uses GPUI UnderlineStyle");
+        assert!(ul_style.wavy);
+        assert_eq!(ul_style.color, Some(red_hsla));
+
+        // Without SGR 58, the underline falls back to the cell's foreground colour.
+        let curly_default = style_key_for_cell(fg, Flags::UNDERCURL, None, &palette, &colors);
+        assert_eq!(curly_default.underline_color, fg);
+        assert_ne!(curly_red, curly_default, "cells with different underline colours do not merge runs");
+
+        // Double, dotted, and dashed underlines bypass single-line UnderlineStyle and produce distinct segments.
+        let span = Bounds::new(point(px(0.0), px(0.0)), size(px(16.0), px(18.0)));
+        for flags in [Flags::DOUBLE_UNDERLINE, Flags::DOTTED_UNDERLINE, Flags::DASHED_UNDERLINE] {
+            let key = style_key_for_cell(fg, flags, Some(red), &palette, &colors);
+            assert!(underline_style_for_key(&key).is_none());
+        }
+        let (mut double_segs, mut dotted_segs, mut dashed_segs) = (Vec::new(), Vec::new(), Vec::new());
+        push_custom_underline(&mut double_segs, UnderlineKind::Double, span, red_hsla);
+        push_custom_underline(&mut dotted_segs, UnderlineKind::Dotted, span, red_hsla);
+        push_custom_underline(&mut dashed_segs, UnderlineKind::Dashed, span, red_hsla);
+        assert_eq!(double_segs.len(), 2, "double underline draws two parallel horizontal lines");
+        assert_ne!(double_segs[0].0.origin.y, double_segs[1].0.origin.y);
+        assert!(dotted_segs.len() > dashed_segs.len(), "dotted has more segments than dashed over the same span");
+        assert!(dashed_segs.len() > 2, "dashed breaks the span into multiple dashes");
     }
 }
