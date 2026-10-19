@@ -347,6 +347,14 @@ impl ChatView {
         let Some(log) = self.terminal.read(cx).chat() else {
             return;
         };
+        if !log.ready
+            && !log.over
+            && !log.login
+            && !log.who.is_empty()
+            && log.items.iter().any(|item| !matches!(item, Item::Note { .. }))
+        {
+            return;
+        }
         if log.ready && !log.over {
             self.restarting = false;
             if let Some((text, files)) = self.pending_restart_say.take() {
@@ -368,8 +376,10 @@ impl ChatView {
         if self.sigs.is_empty() && !log.items.is_empty() && !self.spoke && self.heads.first() != Some(&0) {
             self.heads.insert(0, 0);
         }
-        let from = self.from;
-        let seen = from + self.sigs.len();
+        let initial_long = self.sigs.is_empty() && self.from == 0 && log.items.len() > chat_msgs::FIRST;
+        let initial_target = initial_long.then(|| chat_msgs::first_from(&log.items));
+        let from = initial_target.unwrap_or(self.from);
+        let seen = if initial_long { 0 } else { self.from + self.sigs.len() };
         let grew_cleanly = log.items.len() >= self.slots.len() && self.waiting == 0;
         let turn_cut = if grew_cleanly && !self.slots.is_empty() {
             let last = log.items[..self.slots.len()].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).unwrap_or(0);
@@ -398,7 +408,7 @@ impl ChatView {
         let waiting = std::mem::replace(&mut self.waiting, waiting_at_end(log));
         let before = std::mem::replace(&mut self.sigs, sigs.clone());
         // The rows are those of the items from `from` on, so that the ones that came are the items from here.
-        if widgets::moves() {
+        if widgets::moves() && !initial_long {
             let now = widgets::now();
             note_arrivals(&mut self.arrived, before.len(), &sigs, now);
             // A message that waited and was taken has a row now, where it has no more than the line over the field before.
@@ -406,12 +416,30 @@ impl ChatView {
         }
         // The end of a turn that comes now is stamped with the time it came, whether it is that of this turn or of a replay; so is what the
         // user says (the time of day in the pill that shows over it while it is pointed at).
-        let stamp_from = if grew_cleanly { turn_cut } else { 0 };
+        let stamp_from = if grew_cleanly { turn_cut.max(from) } else { from };
         sync_stamps_from(&mut self.stamps, &log.items, stamp_from, crate::sessions::wall_now());
         if let Some(new_items) = log.items.get(seen..) {
-            for item in new_items {
-                if let Item::User { text, queued: false, .. } = item {
+            if new_items.len() > MOST_RECALLED {
+                let mut recent: Vec<&str> = Vec::with_capacity(MOST_RECALLED);
+                for item in new_items.iter().rev() {
+                    if let Item::User { text, queued: false, .. } = item {
+                        let trimmed = text.trim();
+                        if !trimmed.is_empty() && recent.last().copied() != Some(trimmed) {
+                            recent.push(trimmed);
+                            if recent.len() == MOST_RECALLED {
+                                break;
+                            }
+                        }
+                    }
+                }
+                for text in recent.into_iter().rev() {
                     self.recall.push(text);
+                }
+            } else {
+                for item in new_items {
+                    if let Item::User { text, queued: false, .. } = item {
+                        self.recall.push(text);
+                    }
                 }
             }
         }
@@ -424,11 +452,13 @@ impl ChatView {
                 self.copied = None;
             }
         }
-        note_times_from(&mut self.took, &log.items, stamp_from);
-        if log.working.is_none() {
-            for seen in self.took.values_mut() {
-                if seen.took.is_none() {
-                    seen.took = Some(seen.began.elapsed());
+        if !self.took.is_empty() || log.working.is_some() {
+            note_times_from(&mut self.took, &log.items, stamp_from);
+            if log.working.is_none() {
+                for seen in self.took.values_mut() {
+                    if seen.took.is_none() {
+                        seen.took = Some(seen.began.elapsed());
+                    }
                 }
             }
         }
@@ -436,7 +466,7 @@ impl ChatView {
         // from the end of the conversation: away is further than a row from it (see `motion::at_the_end`). A turn that the reader sent straight
         // into the transcript goes to the end whatever they were reading; a message taken from the queue and what the agent does go there only
         // while the reader is at the end.
-        let (came, arrived, took_queued) = motion::arrived_drawn(&log.items, seen, waiting, self.waiting);
+        let (came, arrived, took_queued) = motion::arrived_drawn(&log.items, seen.max(from), waiting, self.waiting);
         // The end that the reader is at is the end of what is drawn: the messages that wait, at the end of the items, have no row.
         let end = last_drawn(&slots).and_then(|last| self.spans.borrow().end_of(last));
         let goes = motion::goes_to_end(came, end);
@@ -465,10 +495,11 @@ impl ChatView {
             }
         };
         self.read_mark = Some(mark);
-        let began = shrank && !taken_back || (before.is_empty() && from == 0 && log.items.len() > chat_msgs::FIRST);
+        let began = shrank && !taken_back || initial_long || (before.is_empty() && from == 0 && log.items.len() > chat_msgs::FIRST);
         // The rows that are left out are looked for again when it began again, and when the conversation has grown to twice what is
         // built while the reader is at its end and has not asked for more: the top is let go, as it is far from sight (see `window`).
-        let target = (began || (!self.widened && sigs.len() >= 2 * chat_msgs::FIRST)).then(|| chat_msgs::first_from(&log.items));
+        let target = initial_target
+            .or_else(|| (began || (!self.widened && sigs.len() >= 2 * chat_msgs::FIRST)).then(|| chat_msgs::first_from(&log.items)));
         // The reader is at the end (or has not looked yet: the list that has not been laid out is not following anything, and is not
         // scrolled up either).
         let moves_on = !began && target.is_some_and(|target| target > from) && !self.list.read(cx).is_scrolled_up();
@@ -490,7 +521,16 @@ impl ChatView {
             .slots
             .get(..turn_cut)
             .is_some_and(|old| old.iter().zip(&slots[..turn_cut]).all(|(a, b)| a.fresh == b.fresh));
-        let rebuilt = target.filter(|_| began || moves_on).map(|target| (target, signatures_from_with_tree(log, &slots, target, &self.tree)));
+        let rebuilt = target.filter(|_| began || moves_on).map(|target| {
+            let rows = if target == from && self.sigs.len() == log.items.len().saturating_sub(from) {
+                std::mem::take(&mut self.sigs)
+            } else if target > from && self.sigs.len() == log.items.len().saturating_sub(from) {
+                self.sigs[target - from..].to_vec()
+            } else {
+                signatures_from_with_tree(log, &slots, target, &self.tree)
+            };
+            (target, rows)
+        });
         self.slots = slots;
         // The row that is the way to the earlier ones is the first of the list while rows are left out.
         let lead = usize::from(from > 0);

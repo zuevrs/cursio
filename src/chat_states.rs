@@ -155,10 +155,15 @@ pub fn state_of(log: &ChatLog, content: Option<bool>, anew: bool) -> State {
         return State::Failed { words, details };
     }
     if !log.ready && log.session.is_some() && !log.login {
-        let waiting = log.items.iter().rev().find_map(|item| match item {
-            Item::Note { text, bad: false } if text.contains(WAITING) => Some(text.clone()),
-            _ => None,
-        });
+        let waiting = log
+            .items
+            .iter()
+            .take_while(|item| matches!(item, Item::Note { .. }))
+            .filter_map(|item| match item {
+                Item::Note { text, bad: false } if text.contains(WAITING) => Some(text.clone()),
+                _ => None,
+            })
+            .last();
         return State::Loading { waiting };
     }
     if let Some((loaded, told)) = log.resumed

@@ -10,6 +10,7 @@ pub(crate) mod sessions;
 mod steering;
 mod tools;
 mod turns;
+mod perf_thread;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

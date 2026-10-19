@@ -80,6 +80,11 @@ impl Engine {
         matches!(self.phase, Phase::Init(_) | Phase::Auth(_) | Phase::Session(_) | Phase::Login)
     }
 
+    /// Whether updates arriving now are replaying earlier session history rather than a live turn.
+    pub(super) fn is_replaying(&self) -> bool {
+        self.replaying || self.before_session()
+    }
+
     pub(super) fn fatal(&mut self, words: String, out: &mut Vec<Out>) {
         // Once it is said that a session could not be gone back to, it is said.
         if self.stays {

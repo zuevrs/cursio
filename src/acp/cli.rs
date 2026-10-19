@@ -747,28 +747,46 @@ fn run(mut options: Options) -> i32 {
     let started = Instant::now();
     let mut engine = Engine::new(options);
     let mut outs = engine.on(Ev::Start, started.elapsed());
+    let mut out_buf = Vec::with_capacity(64 * 1024);
     let code = 'talk: loop {
         let mut login = None;
         for out in outs.drain(..) {
             match out {
                 Out::Screen(text) => {
-                    let _ = stdout.write_all(text.as_bytes());
-                    let _ = stdout.flush();
+                    out_buf.extend_from_slice(text.as_bytes());
                 }
-                Out::Agent(line) => say(&agent.to, line, &tx),
+                Out::Agent(line) => {
+                    if !out_buf.is_empty() {
+                        let _ = stdout.write_all(&out_buf);
+                        let _ = stdout.flush();
+                        out_buf.clear();
+                    }
+                    say(&agent.to, line, &tx);
+                }
                 Out::Told(told) => {
                     let _ = told_tx.send(told);
                 }
                 Out::Chat(event) => {
                     if let Some(frame) = chat_on_screen(key.as_ref(), &event) {
-                        let _ = stdout.write_all(frame.as_bytes());
-                        let _ = stdout.flush();
+                        out_buf.extend_from_slice(frame.as_bytes());
                     }
                 }
-                Out::Exit(code) => break 'talk code,
+                Out::Exit(code) => {
+                    if !out_buf.is_empty() {
+                        let _ = stdout.write_all(&out_buf);
+                        let _ = stdout.flush();
+                        out_buf.clear();
+                    }
+                    break 'talk code;
+                }
                 // The last of what is said at a time: all of it before is written by now.
                 Out::Login { args, env } => login = Some((args, env)),
             }
+        }
+        if !out_buf.is_empty() {
+            let _ = stdout.write_all(&out_buf);
+            let _ = stdout.flush();
+            out_buf.clear();
         }
         if let Some((args, env)) = login {
             // The terminal is the sign-in's while it goes on: in the mode it was before this program made the keys raw, with
@@ -819,7 +837,8 @@ fn run(mut options: Options) -> i32 {
         if interactive && matches!(ev, Ev::InputEnd) {
             break 0;
         }
-        outs = engine.on(ev, started.elapsed());
+        let now = started.elapsed();
+        outs = engine.on(ev, now);
     };
 
     if interactive {

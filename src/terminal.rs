@@ -630,13 +630,22 @@ impl Terminal {
         self.heard_chat = true;
         let begins = self.chat.is_none();
         let was_signing_in = self.signing_in();
-        let old_session = self.chat.as_ref().and_then(|chat| chat.session.clone());
-        let old_who = self.chat.as_ref().map(|chat| chat.who.clone());
+        let changes_identity = matches!(&event, chat::Event::Hello { .. } | chat::Event::Reset);
+        let old_session = changes_identity
+            .then(|| self.chat.as_ref().and_then(|chat| chat.session.clone()))
+            .flatten();
+        let old_who = changes_identity
+            .then(|| self.chat.as_ref().map(|chat| chat.who.clone()))
+            .flatten();
         let old_ready = self.chat.as_ref().is_some_and(|chat| chat.ready);
         let old_over = self.chat.as_ref().is_some_and(|chat| chat.over);
         self.chat.get_or_insert_with(ChatLog::default).apply(event);
-        let new_session = self.chat.as_ref().and_then(|chat| chat.session.clone());
-        let new_who = self.chat.as_ref().map(|chat| chat.who.clone());
+        let new_session = changes_identity
+            .then(|| self.chat.as_ref().and_then(|chat| chat.session.clone()))
+            .flatten();
+        let new_who = changes_identity
+            .then(|| self.chat.as_ref().map(|chat| chat.who.clone()))
+            .flatten();
         let new_ready = self.chat.as_ref().is_some_and(|chat| chat.ready);
         let new_over = self.chat.as_ref().is_some_and(|chat| chat.over);
         if new_over

@@ -1108,6 +1108,9 @@ pub(super) fn context_breakdown(items: &[Item]) -> (u64, u64, u64) {
 /// Finds the latest localhost / 127.0.0.1 URL mentioned in tool outputs or assistant messages so the user can open it in the built-in Browser in 1 click.
 pub(super) fn session_localhost_url(items: &[Item]) -> Option<(String, String)> {
     let extract = |text: &str| -> Option<(String, String)> {
+        if !text.contains("://") {
+            return None;
+        }
         for prefix in ["http://127.0.0.1:", "http://localhost:", "https://localhost:", "http://0.0.0.0:"] {
             if let Some(start) = text.find(prefix) {
                 let tail = &text[start..];
