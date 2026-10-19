@@ -698,7 +698,10 @@ impl Terminal {
     /// (`Event::Over`, with the exit code that the engine gave of the agent). The conversation stays either way.
     pub fn ended(&self) -> Option<Ended> {
         self.ended.clone().or_else(|| {
-            self.chat.as_ref().filter(|log| log.over).map(|log| Ended::stopped(crate::chat_states::exit_code_in(log)))
+            self.chat
+                .as_ref()
+                .filter(|log| log.over)
+                .map(|log| crate::chat_states::ended_from_log(log, self.chat_command.as_deref()))
         })
     }
 

@@ -99,18 +99,87 @@ pub fn program_missing(command: &str) -> bool {
     !crate::agents::installed(&[program], &crate::agents::search_dirs()).contains(program)
 }
 
+/// Whether `log` holds the technical note that `cursio acp` writes when the agent's program could not be found (`exit code 127`).
+fn cannot_run_in(log: &ChatLog) -> bool {
+    log.items.iter().any(|item| matches!(item, Item::Note { text, bad: false } if text.starts_with("cursio: acp: cannot run ")))
+}
+
+/// How a conversation whose `ChatLog` is over (`log.over`) ended, from what the log and the pane's command say.
+pub fn ended_from_log(log: &ChatLog, command: Option<&str>) -> Ended {
+    let code = exit_code_in(log);
+    let missing = !log.ready
+        && ((code == Some(127) && (cannot_run_in(log) || command.is_some_and(program_missing)))
+            || (code.is_none() && command.is_some_and(program_missing)));
+    if missing { Ended { code, why: Why::NotInstalled } } else { Ended::stopped(code) }
+}
+
 /// What becomes of a Thread when its program is gone and the pane goes on: nothing that was said is taken from it. It is told that it is
 /// over (where the program did not say so itself: it was killed, or it never spoke) and how it ended is the answer. `shell_exit` is the
 /// code the shell gave the command, when it said one; the engine's word for the agent's own code is the better one. `heard` is whether
 /// the program ever spoke, and `command` what the pane was started with: a program that never spoke and whose command is not found
-/// (the shell says 127, or the program is not on this computer) is not installed.
+/// (the shell says 127, or the program is not on this computer) is not installed, as is one where `cursio acp` itself reported 127
+/// because it could not run the program.
 pub fn end_thread(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool, command: Option<&str>) -> Ended {
     let code = exit_code_in(log).or(shell_exit.filter(|code| *code != 0));
-    let missing = !heard && (shell_exit == Some(127) || command.is_some_and(program_missing));
+    let missing = !log.ready
+        && ((!heard && (shell_exit == Some(127) || command.is_some_and(program_missing)))
+            || (code == Some(127) && (cannot_run_in(log) || command.is_some_and(program_missing))));
     if !log.over {
         log.apply(crate::chat::Event::Over);
     }
-    Ended { code, why: if missing { Why::NotInstalled } else { Why::Stopped } }
+    if missing { Ended { code, why: Why::NotInstalled } } else { Ended::stopped(code) }
+}
+
+/// Why a Thread cannot go on: it could not open a session, its program stopped after it was up, or its program was not found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeadEnd {
+    DidNotOpen,
+    Stopped,
+    NotInstalled,
+}
+
+/// A button offered on the card or band of a Thread that cannot go on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeadEndButton {
+    TryAgain,
+    ResumeThread,
+    ShowInstall,
+    OpenInTerminal,
+    StartNewThread,
+}
+
+/// Which buttons a dead-end state offers: the one place that decides for a Thread that did not open, one whose program stopped,
+/// and one whose program is not installed. While the program is missing (`program_missing`), `"Open in Terminal"` is never offered;
+/// as soon as the program is found on disk (`!program_missing`), an agent that has its own screen offers `"Open in Terminal"` again.
+pub fn state_buttons(kind: DeadEnd, who: &str, has_install: bool, program_missing: bool) -> Vec<DeadEndButton> {
+    let has_screen = Product::named(who).is_some();
+    let mut out = Vec::new();
+    match kind {
+        DeadEnd::DidNotOpen => {
+            out.push(DeadEndButton::TryAgain);
+            if has_screen && !program_missing {
+                out.push(DeadEndButton::OpenInTerminal);
+            } else if !has_screen {
+                out.push(DeadEndButton::StartNewThread);
+            }
+        }
+        DeadEnd::Stopped => {
+            out.push(DeadEndButton::ResumeThread);
+            if has_screen && !program_missing {
+                out.push(DeadEndButton::OpenInTerminal);
+            }
+        }
+        DeadEnd::NotInstalled => {
+            out.push(DeadEndButton::TryAgain);
+            if has_install {
+                out.push(DeadEndButton::ShowInstall);
+            }
+            if has_screen && !program_missing {
+                out.push(DeadEndButton::OpenInTerminal);
+            }
+        }
+    }
+    out
 }
 
 /// The line that installs an agent, which Settings already shows (never run by Cursio), by the name the Thread has for it or by the
@@ -137,42 +206,37 @@ impl States {
         // What a band that is gone drew is not there any more (the card and its controls: `chat-ended` and `chat-ended-...`).
         forget_named("chat-ended");
         let terminal = self.terminal.read(cx);
-        // A Thread that never opened says so in one card of the room, with the ways on that it has (`failed`): a band over the field would
-        // say it a second time, with a button that says the same.
+        // A Thread that never opened or whose program is not installed says so in one card of the room (`failed`): a band over the field
+        // would say it a second time.
         if terminal.chat().is_some_and(did_not_open) {
             return None;
         }
         let ended = terminal.ended()?;
+        if ended.why == Why::NotInstalled {
+            return None;
+        }
         FIELD_PROBES.iter().for_each(|name| forget_exact(name));
         let who = terminal.chat().map(|log| log.who.clone()).unwrap_or_default();
         let session = terminal.session().map(str::to_string);
         let command = terminal.chat_command().map(str::to_string);
-        let Look { theme, dim, red } = self.look;
+        let Look { theme, red, .. } = self.look;
         let line = ended_line(&who, ended.code, ended.why);
-        let alarming = ended.why == Why::NotInstalled || ended.code.is_some_and(|code| code != 0);
-        let install = (ended.why == Why::NotInstalled).then(|| install_line_of(&who, command.as_deref())).flatten();
+        let alarming = ended.code.is_some_and(|code| code != 0);
+        let missing = command.as_deref().is_some_and(program_missing);
         let mut buttons: Vec<AnyElement> = Vec::new();
-        match ended.why {
-            Why::Stopped => buttons.push(self.button_of(Tone::Sunken, "chat-ended-resume", "Resume thread", Way::Resume(session), cx)),
-            Why::NotInstalled if install.is_some() => buttons.push(
-                named(
-                    self.look_button("chat-ended-install", "Show how to install", Tone::Sunken, cx).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.how = !this.how;
-                        cx.notify();
-                    })),
-                    || "chat-ended-install".to_string(),
-                )
-                .into_any_element(),
-            ),
-            Why::NotInstalled => {}
+        for button in state_buttons(DeadEnd::Stopped, &who, false, missing) {
+            match button {
+                DeadEndButton::ResumeThread => {
+                    buttons.push(self.button_of(Tone::Sunken, "chat-ended-resume", "Resume thread", Way::Resume(session.clone()), cx));
+                }
+                DeadEndButton::OpenInTerminal => {
+                    buttons.push(self.button_of(Tone::Sunken, "chat-ended-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
+                }
+                DeadEndButton::TryAgain | DeadEndButton::ShowInstall | DeadEndButton::StartNewThread => {}
+            }
         }
-        // The agent's own screen is where an agent that has one goes on from the same session; one that is only a Thread has none.
-        if Product::named(&who).is_some() {
-            buttons.push(self.button_of(Tone::Sunken, "chat-ended-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
-        }
-        let how = install.filter(|_| self.how);
         // Only S2 above and below: where the buttons wrap under the line (a narrow pane) the two rows still fit in the height of the
-        // field at rest, and the list above does not move at any width. The line for how to install is asked for and may make it taller.
+        // field at rest, and the list above does not move at any width.
         let card = div()
             .id("chat-ended-card")
             .track_focus(&self.focus)
@@ -206,23 +270,7 @@ impl States {
                     || "chat-ended-line".to_string(),
                 ),
             )
-            .child(div().flex_none().flex().items_center().gap(px(S2)).children(buttons))
-            .children(how.map(|how| {
-                named(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .px(px(S2))
-                        .py(px(S1))
-                        .rounded(px(design::R_SMALL))
-                        .tone(&theme, Tone::Sunken)
-                        .font_family(self.mono.clone())
-                        .text_size(px(META))
-                        .text_color(dim)
-                        .child(SharedString::from(how)),
-                    || "chat-ended-install-line".to_string(),
-                )
-            }));
+            .child(div().max_w_full().flex().flex_wrap().items_center().gap(px(S2)).children(buttons));
         Some(named(card, || "chat-ended".to_string()).into_any_element())
     }
 }

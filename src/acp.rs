@@ -54,10 +54,14 @@ use crate::wire::AgentState;
 
 pub use self::child::{Stage, stage_of};
 pub use self::cli::command;
+#[cfg(test)]
+pub(crate) use self::cli::spawn_failure_events;
 pub use self::dialect::subagent_args_of;
 #[cfg(test)]
 pub(crate) use self::engine::learned_settings;
 pub use self::list::{Listed, list_within, seconds_of, usable_id};
+#[cfg(test)]
+pub(crate) use self::options::parse_args;
 pub use self::transcript::{Detail, Step, StepStatus};
 
 use self::ask::*;
