@@ -188,7 +188,7 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     let cfg = Config {
         machines: vec![
             config::MachineConfig { name: "denied".into(), host: "me@denied".into(), command: None, ssh_args: Vec::new(), watch: false },
-            config::MachineConfig { name: "changed".into(), host: "me@changed".into(), command: None, ssh_args: Vec::new(), watch: false },
+            config::MachineConfig { name: "changed".into(), host: "me@x".into(), command: None, ssh_args: Vec::new(), watch: false },
             config::MachineConfig { name: "good".into(), host: "me@good".into(), command: None, ssh_args: Vec::new(), watch: false },
         ],
         ..Config::default()
@@ -209,8 +209,9 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     .unwrap();
 
     // A sentence that is wider than the card goes on under itself (it is not cut: `P2-12`), and the row is a line taller then. The promise
-    // of this test is for the sentences that fit, so the window is as wide as the test platform's wide font needs for each to be one line.
-    super::welcome_settings::narrow(cx, handle, 1400.0, 900.0);
+    // of this test is for the sentences that fit, and the test platform's font is wide (0.6 em a letter: 75 letters are wider than the 534
+    // points that the card leaves a line, where a real font is not): the computer whose key changed has a name of one letter, so that
+    // its sentence is one line.
 
     // Let `"settings-card"` finish its `widgets::arrive` rise before measuring row positions;
     // otherwise wall-clock progress along the 120 ms arrival curve shifts the whole card by
@@ -234,7 +235,7 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
             view.standing.insert(
                 "changed".into(),
                 Standing::Failed(
-                    "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nOffending ECDSA key in /Users/me/.ssh/known_hosts:7\nHost key verification failed.\n\nThe host key of me@changed has changed since ssh last went there. Someone may be in the middle, or the computer was rebuilt: check in a terminal (`ssh me@changed`) before trusting the new key.".into(),
+                    "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nOffending ECDSA key in /Users/me/.ssh/known_hosts:7\nHost key verification failed.\n\nThe host key of me@x has changed since ssh last went there. Someone may be in the middle, or the computer was rebuilt: check in a terminal (`ssh me@x`) before trusting the new key.".into(),
                 ),
             );
             view.standing.insert("good".into(), Standing::Reached(None));
