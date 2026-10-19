@@ -240,3 +240,54 @@ fn the_open_of_an_asking_child_in_the_sessions_panel_puts_the_keyboard_on_the_ca
     assert_eq!(place_of(cx, &opened, 54), ON_THE_CARD, "clicking the asking child in Sessions puts the keyboard on the Ask card");
     assert!(enter_allows(cx, &opened), "Enter answers the permission at once");
 }
+
+#[gpui_kit::test]
+fn stop_on_a_child_with_an_open_ask_in_the_subagent_bar_cancels_the_turn(cx: &mut TestAppContext) {
+    let opened = window_with_thread(cx, 56, true);
+    let (parent, child) = cx.update(|cx| {
+        let ws = opened.2.read(cx);
+        (ws.panes[&55].terminal.clone(), ws.panes[&56].terminal.clone())
+    });
+    cx.update(|cx| {
+        parent.update(cx, |terminal, cx| terminal.hears(&told(55), cx));
+        child.update(cx, |terminal, _| {
+            terminal.status = Some(crate::wire::PaneStatus {
+                state: crate::wire::AgentState::Waiting,
+                message: Some("cargo test".into()),
+                serial: 1,
+                task: Some("run the tests".into()),
+                activity: None,
+                agent: Some("Claude".into()),
+                subagents: Vec::new(),
+                session: Some("answer-test-56".into()),
+                doing: None,
+            });
+        });
+    });
+    cx.run_until_parked();
+    opened
+        .1
+        .update(cx, |_, window, cx| {
+            opened.2.update(cx, |ws, _| {
+                ws.session.set_parent_pane(56, 55);
+            });
+            window.render_frame(cx);
+        })
+        .unwrap();
+    let _ = crate::workspace::rail_agents::take_interrupted_bytes();
+    popover_kit::click(cx, opened.1, "chat-family-", "chat-family-stop-56");
+    let sent = crate::workspace::rail_agents::take_interrupted_bytes();
+    assert_eq!(sent.len(), 1, "one stop command sent to the child pane");
+    assert_eq!(sent[0].0, 56);
+    let mut decoder = crate::ttyio::Decoder::default();
+    let mut keys = decoder.feed(&sent[0].1);
+    keys.extend(decoder.quiet());
+    let cancelled = keys
+        .iter()
+        .any(|key| matches!(key, crate::ttyio::Key::Chat(json) if serde_json::from_str::<Input>(json).ok() == Some(Input::Cancel)));
+    assert!(
+        cancelled,
+        "Stop on a Thread child with an open ask must send Input::Cancel (not Escape, which only dismisses the ask): {keys:?}"
+    );
+}
+
