@@ -60,3 +60,28 @@ fn a_run_counts_its_failed_calls_and_not_those_of_a_child_agent() {
     let own = run_tally(&items[1..], 1, |at| at == 3);
     assert_eq!((own.ran, own.failed), (4, 2));
 }
+
+#[test]
+fn what_the_agent_said_between_steps_is_taken_into_the_fold_only_in_a_turn_that_is_over_and_what_it_ends_with_stays() {
+    let said = |text: &str| Item::Said(text.into());
+    let work = |id: &str| call(id, ToolState::Done, vec![]);
+    let cases: [(&str, Vec<Item>, Vec<bool>); 6] = [
+        ("a turn that goes on keeps all its words, as they are being read", vec![user(), said("a"), work("1"), said("b"), work("2"), said("c")], vec![false; 6]),
+        (
+            "a turn that is over takes in the words that work comes after, and the answer stays",
+            vec![user(), said("a"), work("1"), said("b"), work("2"), said("c"), footer(How::Fine)],
+            vec![false, true, false, true, false, false, false],
+        ),
+        ("words with no work after them are its answer, over or not", vec![user(), work("1"), said("a"), footer(How::Fine)], vec![false; 4]),
+        ("a turn of words alone has nothing to take in", vec![user(), said("a"), said("b"), footer(How::Fine)], vec![false; 4]),
+        (
+            "only the turn that is over takes its words in, and the one after it that goes on keeps them",
+            vec![user(), said("a"), work("1"), said("b"), footer(How::Fine), user(), said("c"), work("2"), said("d")],
+            vec![false, true, false, false, false, false, false, false, false],
+        ),
+        ("a turn that failed is as over as one that ended well", vec![user(), said("a"), work("1"), footer(How::Failed)], vec![false, true, false, false]),
+    ];
+    for (name, items, expected) in cases {
+        assert_eq!(turn::folded_narration(&items), expected, "{name}");
+    }
+}

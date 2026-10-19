@@ -385,6 +385,19 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     let (run_is_open, moving) = match slot.shown {
         Shown::Run(_) => shown_run(ix, cx),
         Shown::Inside(first) => shown_run(first, cx),
+        // What the agent says while a turn goes on is read where it stands. If the turn ends and the fold takes the words in, the run that
+        // they begin was open a moment ago with them in it, so they are looked at as the first row of such a run: it then shuts in the one
+        // move that every run shuts in, and the words do not leave in one frame (`turn::folded_narration`; `looked` does nothing where
+        // motion is not wanted).
+        Shown::Plain if matches!(item, Item::Said(_)) => {
+            view.read_with(cx, |this, cx| {
+                if this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some()) {
+                    this.looked(&format!("fold-{ix}"), true, widgets::Tempo::OPEN);
+                }
+            })
+            .ok();
+            (false, None)
+        }
         _ => (false, None),
     };
     // Among the rows of a run that is shut, and where a question stands for the tool, there is no row (but for the time that the run takes
@@ -440,7 +453,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
         Shown::Run(count) => {
             let line = fold_row(ix, count, open_run, moving, slot.worked, theme, view, cx);
             let inner = (open_run || moving.is_some())
-                .then(|| motion::reveal(div().relative().w_full().pl(px(S4)).child(own(cx)), ("chat-open", ix), moving, widgets::Tempo::OPEN));
+                .then(|| reveal_whole(div().relative().w_full().pl(px(S4)).child(own(cx)), ("chat-open", ix), moving, widgets::Tempo::OPEN));
             div().w_full().flex().flex_col().gap(px(S1)).child(line).children(inner).into_any_element()
         }
         _ => own(cx),
@@ -481,7 +494,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     };
     // The line of a run is as it is when the run opens: it is the rows under it that come, each as the line of the run opens or shuts them.
     let row = match slot.shown {
-        Shown::Inside(_) => motion::reveal(come, ("chat-fold-row", ix), moving, widgets::Tempo::OPEN),
+        Shown::Inside(_) => reveal_whole(come, ("chat-fold-row", ix), moving, widgets::Tempo::OPEN),
         _ => come,
     };
     with_new_line(row, slot.fresh, slot.gap, inside, theme)
@@ -1250,6 +1263,100 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
             toggle.update(cx, |this, cx| this.toggle_fold(ix, count, cx)).ok();
         });
     div().w_full().min_w_0().flex().child(named(line, move || format!("chat-fold-{ix}"))).into_any_element()
+}
+
+/// What opens or shuts, as `motion::reveal` draws it, but whole in the frame in which a move begins: the kit's `MotionReveal` has no height
+/// until it has been drawn once (its box is 0 high, and the body is clipped to nothing), so rows that were never in a reveal, which is what
+/// the rows of a turn are when its end shuts them, were gone for one frame, came back whole in the next and went on from there. Here the box
+/// is as tall as the body in that frame, and the height of the body is kept from then on, as `motion::Folding` keeps it for a thought.
+struct Shrinking {
+    id: gpui_kit::ElementId,
+    /// How much of the body shows: 1 for all of it, 0 for none.
+    way: f32,
+    child: Option<AnyElement>,
+}
+
+impl Shrinking {
+    /// How tall the body was when it was laid out last, when it was.
+    fn natural(&self, window: &mut Window) -> Option<f32> {
+        window.with_global_id(self.id.clone(), |id, window| {
+            window.with_element_state(id, |state: Option<Option<f32>>, _| {
+                let natural = state.flatten();
+                (natural, natural)
+            })
+        })
+    }
+
+    /// Keeps how tall the body is, and says whether that is not what was kept.
+    fn remember(&self, window: &mut Window, natural: f32) -> bool {
+        window.with_global_id(self.id.clone(), |id, window| {
+            window.with_element_state(id, |state: Option<Option<f32>>, _| (state.flatten() != Some(natural), Some(natural)))
+        })
+    }
+}
+
+impl IntoElement for Shrinking {
+    type Element = Shrinking;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl gpui_kit::Element for Shrinking {
+    type RequestLayoutState = (AnyElement, gpui_kit::LayoutId);
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui_kit::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, window: &mut Window, cx: &mut App) -> (gpui_kit::LayoutId, Self::RequestLayoutState) {
+        let natural = self.natural(window);
+        let mut child = self.child.take().expect("a reveal is laid out once");
+        let inside = child.request_layout(window, cx);
+        let mut style = gpui_kit::Style::default();
+        style.size.width = gpui_kit::relative(1.0).into();
+        match natural {
+            Some(natural) => style.size.height = px(natural * self.way).into(),
+            None if self.way <= 0.0 => style.size.height = px(0.0).into(),
+            None => {}
+        }
+        (window.request_layout(style, [inside], cx), (child, inside))
+    }
+
+    fn prepaint(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, bounds: gpui_kit::Bounds<gpui_kit::Pixels>, (child, inside): &mut Self::RequestLayoutState, window: &mut Window, cx: &mut App) {
+        let natural = f32::from(window.layout_bounds(*inside).size.height);
+        if self.remember(window, natural) {
+            window.request_animation_frame();
+        }
+        window.with_content_mask(Some(gpui_kit::ContentMask { bounds }), |window| child.prepaint(window, cx));
+    }
+
+    fn paint(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, bounds: gpui_kit::Bounds<gpui_kit::Pixels>, (child, _): &mut Self::RequestLayoutState, _prepaint: &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
+        window.with_content_mask(Some(gpui_kit::ContentMask { bounds }), |window| child.paint(window, cx));
+    }
+}
+
+/// `motion::reveal`, with the body whole in the frame in which a shut begins (see `Shrinking`): it grows from nothing to its height as it
+/// opens, goes back to nothing as it shuts, and comes clear as it grows, over `tempo`; as it is where nothing moves.
+pub(super) fn reveal_whole(body: impl IntoElement + 'static, place: (&'static str, usize), moving: Option<motion::Moving>, tempo: widgets::Tempo) -> AnyElement {
+    let Some(moving) = moving else {
+        return body.into_any_element();
+    };
+    let key = (place.0, fade_key(place.1, u64::from(moving.epoch)));
+    widgets::eased(true, body.into_any_element(), key, tempo.time, move |body: AnyElement, done| {
+        if done >= 1.0 {
+            return if moving.open { body } else { div().into_any_element() };
+        }
+        let way = moving.way(done, tempo.curve);
+        let shown = crate::probe::with_opacity(way, (0.0, 0.0), div().w_full().opacity(way).child(body));
+        Shrinking { id: gpui_kit::ElementId::from(place), way, child: Some(shown.into_any_element()) }.into_any_element()
+    })
 }
 
 /// How many lines were added and how many taken away, when what is shown of a change is all of it (a change of which
