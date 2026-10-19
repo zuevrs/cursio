@@ -855,7 +855,6 @@ impl Workspace {
         // the rest of the head is: under the tile, a hair below the head).
         let door = self.has_door(id, cx);
         let door_at = self.head_door_at(id);
-        let name_group = SharedString::from(format!("pane-name-{id}"));
         let multiple = self.layout.panes.len() > 1;
         // Zoom: nothing for a pane that is alone in its tab, else whether this is the zoomed one.
         let zoom = self.zoom_state(id);
@@ -1042,68 +1041,71 @@ impl Workspace {
             ))
             // What the pane is called is what it is picked up by: carried to another tab, or against another pane. It is one element,
             // known to scripts as `pane-drag-N` and as `pane-head-name-N` (what a click on the name will do is the second one's).
-            .child(probe::named(
+            .child({
+                if !door {
+                    probe::forget_exact(&format!("pane-head-door-{id}"));
+                }
+                let text_max = if door { (fit.heading_max - 16.0).max(20.0) } else { (fit.heading_max - 7.0).max(20.0) };
                 probe::named(
-                    div()
-                        .id(("pane-drag", id))
-                        .min_w_0()
-                        .max_w(px(fit.heading_max))
-                        // A control: it is picked up by, and for a hand-off it is pressed. The head centres it, so that its words stay where they were.
-                        .h(px(controls::HIT))
-                        .flex()
-                        .items_center()
-                        .cursor_grab()
-                        // The name of an agent that another agent could take the session from is the door of a hand-off: a click opens it
-                        // under the head, and a small caret says so while the name is pointed at (it is drawn outside the name's own room,
-                        // in the gap before the next piece, so that the head is as it was).
-                        .when(door, |name| {
-                            name.group(name_group.clone())
-                                .relative()
-                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    probe::named(
+                        div()
+                            .id(("pane-drag", id))
+                            .min_w_0()
+                            .max_w(px(fit.heading_max))
+                            // A control: it is picked up by, and for a hand-off it is pressed. The head centres it, so that its words stay where they were.
+                            .h(px(controls::HIT))
+                            .flex()
+                            .items_center()
+                            .when(door, |name| name.gap(px(2.0)))
+                            .cursor_grab()
+                            // The name of an agent that another agent could take the session from is the door of a hand-off: a click opens it
+                            // under the head, and a small quiet caret after the words says so at rest (inside the name's own room, so the
+                            // ellipsis leaves room for it).
+                            .when(door, |name| {
+                                name.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                     cx.stop_propagation();
                                     this.open_hand_off_door(id, door_at, window, cx);
                                 }))
-                                .child(
+                            })
+                            .on_drag(DraggedPane { id, label: drag_label }, {
+                                let this = cx.entity().downgrade();
+                                move |carried, _, _, cx| {
+                                    let id = carried.id;
+                                    this.update(cx, |this, cx| {
+                                        this.carrying = Some(id);
+                                        cx.notify();
+                                    })
+                                    .ok();
+                                    cx.new(|_| TabGhost::new(carried.label.clone(), theme))
+                                }
+                            })
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .max_w(px(text_max))
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_size(px(13.0))
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                    .text_color(if focused { theme.text } else { theme.text_dim })
+                                    .child(SharedString::from(heading)),
+                            )
+                            .when(door, |name| {
+                                name.child(probe::named(
                                     div()
-                                        .absolute()
-                                        .top_0()
-                                        .bottom_0()
-                                        .right(px(-8.0))
+                                        .flex_none()
                                         .flex()
                                         .items_center()
-                                        .invisible()
-                                        .group_hover(name_group.clone(), |style| style.visible())
                                         .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_dim)),
-                                )
-                        })
-                        .on_drag(DraggedPane { id, label: drag_label }, {
-                            let this = cx.entity().downgrade();
-                            move |carried, _, _, cx| {
-                                let id = carried.id;
-                                this.update(cx, |this, cx| {
-                                    this.carrying = Some(id);
-                                    cx.notify();
-                                })
-                                .ok();
-                                cx.new(|_| TabGhost::new(carried.label.clone(), theme))
-                            }
-                        })
-                        .child(
-                            div()
-                                .min_w_0()
-                                .max_w(px((fit.heading_max - 7.0).max(20.0)))
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .text_size(px(13.0))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                .text_color(if focused { theme.text } else { theme.text_dim })
-                                .child(SharedString::from(heading)),
-                        ),
-                    move || format!("pane-drag-{id}"),
-                ),
-                move || format!("pane-head-name-{id}"),
-            ))
+                                    move || format!("pane-head-door-{id}"),
+                                ))
+                            }),
+                        move || format!("pane-drag-{id}"),
+                    ),
+                    move || format!("pane-head-name-{id}"),
+                )
+            })
             // The person's word that this agent leads the panes it started: a small badge, which says nothing more.
             .when(fit.manager != ChipFit::Hidden, |this| this.child(self.manager_badge(id, fit.manager == ChipFit::Icon)))
             // Said quietly, and a click puts the panes back.

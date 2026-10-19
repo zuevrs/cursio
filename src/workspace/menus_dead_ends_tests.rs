@@ -325,3 +325,120 @@ fn the_palettes_hand_off_opens_the_hand_off_window_at_once(cx: &mut TestAppConte
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn the_agents_name_in_the_head_draws_its_chevron_at_rest_and_still_drags(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::InputEvent as _;
+
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.candidates = vec![
+            Agent { name: "Claude Code".to_string(), command: "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- claude".to_string(), listed: true, twin: None },
+            Agent { name: "Codex".to_string(), command: "codex".to_string(), listed: true, twin: None },
+        ];
+        tab_of(&mut ws, &[91, 92], "main", window, cx);
+        ws
+    });
+
+    // Pane 91 is an agent with a door (long name to test truncation & chevron fitting), Pane 92 is a plain shell pane (no door).
+    cx.update(|cx| {
+        let t91 = workspace.read(cx).panes[&91].terminal.clone();
+        t91.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: "Claude Code".into(), cwd: "/w/91".into(), ready: true, session: Some("sess-91".into()) },
+                ],
+                cx,
+            );
+        });
+    });
+    cx.run_until_parked();
+
+    for width in [360.0_f32, 860.0_f32] {
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(600.0)));
+            window.render_frame(cx);
+        })
+        .unwrap();
+
+        let spots = super::popover_kit::spots(cx, handle, "pane-");
+        let name_91 = spots.get("pane-head-name-91").copied().expect("pane 91 name is drawn");
+        let door_91 = spots.get("pane-head-door-91").copied().expect("pane 91 chevron is drawn at rest without hover");
+        let close_91 = spots.get("pane-close-91").copied().expect("pane 91 close button is drawn");
+
+        // The chevron is inside the name control and does not overflow past it or push buttons out.
+        assert!(door_91[0] >= name_91[0] - 0.5, "width {width}: chevron left ({}) >= name left ({})", door_91[0], name_91[0]);
+        assert!(
+            door_91[0] + door_91[2] <= name_91[0] + name_91[2] + 0.5,
+            "width {width}: chevron right ({}) <= name right ({})",
+            door_91[0] + door_91[2],
+            name_91[0] + name_91[2]
+        );
+        assert!(name_91[0] + name_91[2] <= close_91[0], "width {width}: name + chevron stays left of head buttons");
+        assert!(!spots.contains_key("pane-head-door-92"), "width {width}: a pane with no door has no chevron");
+    }
+
+    // Clicking the name with no move opens the hand-off door.
+    super::popover_kit::click(cx, handle, "pane-head-", "pane-head-name-91");
+    let door_spots = super::popover_kit::spots(cx, handle, "handoff-door");
+    assert!(door_spots.contains_key("handoff-door"), "a click on the name opens the hand-off door");
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.close_pane_menu(window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    // Dragging the name sets `carrying = Some(91)` and does NOT open the hand-off door.
+    let spots = super::popover_kit::spots(cx, handle, "pane-head-");
+    let name_91 = spots["pane-head-name-91"];
+    let start = gpui_kit::point(gpui_kit::px(name_91[0] + name_91[2] * 0.5), gpui_kit::px(name_91[1] + name_91[3] * 0.5));
+    let moved = gpui_kit::point(gpui_kit::px(name_91[0] + name_91[2] * 0.5 + 40.0), gpui_kit::px(name_91[1] + name_91[3] * 0.5 + 20.0));
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_event(
+            gpui_kit::MouseDownEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: start,
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(
+            gpui_kit::MouseMoveEvent {
+                position: moved,
+                pressed_button: Some(gpui_kit::MouseButton::Left),
+                modifiers: Default::default(),
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+    })
+    .unwrap();
+
+    cx.update_window(handle, |_, _, cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(ws.carrying, Some(91), "dragging the name starts carrying the pane");
+        assert!(ws.pane_menu.is_none(), "dragging the name does not open the hand-off door");
+    })
+    .unwrap();
+
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_event(
+            gpui_kit::MouseUpEvent {
+                button: gpui_kit::MouseButton::Left,
+                position: moved,
+                modifiers: Default::default(),
+                click_count: 1,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
