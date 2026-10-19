@@ -975,10 +975,17 @@ pub(super) fn said_part_row(
 
 /// Paragraphs of Markdown, set by the library, with the way to copy a block of code that it sets itself.
 pub(super) fn prose_view_shared(id: (&'static str, usize), words: SharedString, theme: Theme) -> AnyElement {
+    prose_view_inked(id, words, theme, None)
+}
+
+/// The same, in the colour `ink` when there is one (the library sets the words of a view that has a style of its own in the text colour of
+/// the theme, whatever colour the box round it has: a quiet or a red line needs the colour on the view).
+pub(super) fn prose_view_inked(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>) -> AnyElement {
     let ix = id.1;
     let build = move |id: gpui_kit::ElementId, words: SharedString| {
         TextView::markdown(id, words)
             .style(prose_style(theme))
+            .when_some(ink, |view, ink| view.text_color(ink))
             .markdown_block_parser(pictures::parse_block)
             .markdown_block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme))
             .on_link_click(|url, _, _, cx| {
