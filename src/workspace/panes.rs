@@ -980,17 +980,17 @@ impl Workspace {
     /// What runs under the pane's shell, as a list (`pane-proc-popover-{id}`): a floating card of rows of one menu pitch (32 points), each with the
     /// memory it holds and one ghost button that stops it.
     fn render_processes_popover(&self, id: PaneId, cx: &Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let procs = self.cached_pane_procs(id, false);
-        if procs.is_empty() {
+        let rows = self.pane_rows(id, false, cx);
+        if rows.is_empty() {
             return None;
         }
         let theme = self.theme;
-        let rows: Vec<gpui_kit::AnyElement> = procs
+        let rows: Vec<gpui_kit::AnyElement> = rows
             .into_iter()
-            .map(|proc_stat| {
-                let target_pid = proc_stat.pid;
-                let proc_name = proc_stat.name.clone();
-                let rss = proc_stat.rss_human();
+            .map(|row| {
+                let target_pid = row.pid;
+                let proc_name = row.name.clone();
+                let rss = crate::project::format_rss(row.memory);
                 let key = id * 10_000 + (target_pid % 10_000);
                 div()
                     .id(("pane-proc-row", key))
@@ -1009,7 +1009,7 @@ impl Workspace {
                             .truncate()
                             .text_size(px(12.5))
                             .text_color(theme.text)
-                            .child(SharedString::from(proc_stat.name)),
+                            .child(SharedString::from(row.name)),
                     )
                     .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(rss)))
                     .child(probe::named(
@@ -1131,6 +1131,17 @@ impl Workspace {
         };
         set_pane_hud_popover(next);
         cx.notify();
+    }
+
+    /// What the rows of a pane need to know of it besides its processes (`proc_rows::rows_of`).
+    pub(super) fn proc_facts(&self, id: PaneId, cx: &gpui_kit::App) -> proc_rows::PaneFacts {
+        let cwd = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).cwd.clone()).map(|cwd| cwd.display().to_string());
+        proc_rows::PaneFacts { cwd, home: crate::procinfo::home().map(|home| home.display().to_string()) }
+    }
+
+    /// The rows of what runs in a pane, from the sample that the window keeps of it (`cached_pane_procs`).
+    pub(super) fn pane_rows(&self, id: PaneId, force: bool, cx: &gpui_kit::App) -> Vec<proc_rows::ProcRow> {
+        proc_rows::rows_of(&self.cached_pane_procs(id, force), &self.proc_facts(id, cx))
     }
 
     fn cached_pane_procs(&self, id: PaneId, force: bool) -> Vec<crate::project::ProcStat> {
@@ -1686,6 +1697,7 @@ mod tests {
             name: "node".to_string(),
             rss_bytes: 120 * 1024 * 1024,
             cpu_ms: 15,
+            ..ProcStat::default()
         }];
         let (label, total, lead) = summarize_pane_procs(&single).expect("summary");
         assert_eq!(label, "node \u{b7} 120 MB");
@@ -1699,6 +1711,7 @@ mod tests {
                 name: "npm".to_string(),
                 rss_bytes: 40 * 1024 * 1024,
                 cpu_ms: 10,
+                ..ProcStat::default()
             },
             ProcStat {
                 pid: 4101,
@@ -1706,6 +1719,7 @@ mod tests {
                 name: "vite".to_string(),
                 rss_bytes: 160 * 1024 * 1024,
                 cpu_ms: 85,
+                ..ProcStat::default()
             },
         ];
         let (label2, total2, lead2) = summarize_pane_procs(&multi).expect("multi summary");
@@ -1722,7 +1736,7 @@ mod tests {
     }
 
     fn proc(pid: u32, rss_mb: u64, cpu_ms: u64) -> ProcStat {
-        ProcStat { pid, ppid: 1, name: format!("p{pid}"), rss_bytes: rss_mb * 1024 * 1024, cpu_ms }
+        ProcStat { pid, ppid: 1, name: format!("p{pid}"), rss_bytes: rss_mb * 1024 * 1024, cpu_ms, ..ProcStat::default() }
     }
 
     #[test]
@@ -1875,6 +1889,7 @@ mod tests {
                 name: "cargo".to_string(),
                 rss_bytes: 256 * 1024 * 1024,
                 cpu_ms: 200,
+                ..ProcStat::default()
             }],
         );
         set_pane_hud_popover(Some(PaneHudPopover::Processes(pane_id)));

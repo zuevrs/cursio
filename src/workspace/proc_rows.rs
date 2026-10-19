@@ -1,0 +1,193 @@
+//! What runs in a pane, as rows that a person can read: an agent is one row under its own name, a program that the shell started is one
+//! row under the words that started it (`npm run dev`, `cargo build`, `node server.js`), and what those started in turn belongs to
+//! their row. Cursio's own helper programs (`cursio acp`, `cursio mcp`, `cursio hooks`) are not rows: what they hold is added to the
+//! agent that they work for, and the row says so. One list of these is drawn in all three places that show them: the card of the
+//! pane (`pane-proc-popover`), the word in the pane's head, and the hover card of the pane's tab.
+//!
+//! `rows_of` is a pure function of a sample of the processes (`project::pane_process_stats`) and a few facts of the pane, so that a
+//! table of trees tests it. What a person sees changes with time as well (a program that ended says Done for a few seconds, one that
+//! was told to stop says Stopping until it is gone), and that is what `Roster` keeps between one look and the next.
+
+use crate::project::ProcStat;
+use crate::vendors::{self, VendorId};
+
+/// What kind of thing a row is: an agent, which has its own mark and is asked before it is stopped, or a program of the person's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RowKind {
+    Agent(VendorId),
+    Program,
+}
+
+/// How a row stands. A program that runs is Running; one that ended by itself says Done for a few seconds (`DONE_FOR`); one that was told
+/// to stop says Stopping until it is gone, and DidNotStop when it is still there after `STOP_WAIT`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RowState {
+    Running,
+    Done,
+    Stopping,
+    DidNotStop,
+}
+
+/// One program of a pane, as a row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ProcRow {
+    /// An agent by its name, any other program by the words that started it.
+    pub name: String,
+    /// Where it works, from the home folder (`~/new/app`), for a quiet line under the name.
+    pub folder: Option<String>,
+    pub state: RowState,
+    /// What it holds in memory, in bytes: all of what the row stands for (an agent's row has its helpers' in it).
+    pub memory: u64,
+    pub kind: RowKind,
+    /// The process that the row is: what Stop is told to first.
+    pub pid: u32,
+    /// Every process the row stands for, `pid` first: what Stop and Force quit tell to end.
+    pub members: Vec<u32>,
+    /// Cursio's helper program is among them, and its memory is in `memory`.
+    pub helper: bool,
+}
+
+impl ProcRow {
+    /// The program is there still: all but Done.
+    pub(super) fn runs(&self) -> bool {
+        self.state != RowState::Done
+    }
+
+    /// The row is an agent's.
+    pub(super) fn is_agent(&self) -> bool {
+        matches!(self.kind, RowKind::Agent(_))
+    }
+}
+
+/// What the rows need to know of the pane besides its processes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct PaneFacts {
+    /// The folder of the pane's own program: a row whose process did not say where it works is there.
+    pub cwd: Option<String>,
+    /// The home folder of the person, which the folders of the rows are written from.
+    pub home: Option<String>,
+}
+
+/// The longest a folder line is: a longer path loses its middle and keeps the name of the folder it ends in.
+const FOLDER_LONGEST: usize = 34;
+
+/// A path as a person writes it from home: `/Users/me/new/app` is `~/new/app`, and home itself `~`.
+fn from_home(path: &str, home: Option<&str>) -> String {
+    let rest = home.map(|home| home.trim_end_matches('/')).filter(|home| !home.is_empty()).and_then(|home| path.strip_prefix(home));
+    match rest {
+        Some("") => "~".to_string(),
+        Some(rest) if rest.starts_with('/') => format!("~{rest}"),
+        _ => path.to_string(),
+    }
+}
+
+/// What a process is to the list.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Is {
+    /// One of Cursio's own programs that run beside an agent: no row.
+    Helper,
+    Agent(VendorId),
+    Program,
+}
+
+fn what_is(proc: &ProcStat) -> Is {
+    if proc.own {
+        return Is::Helper;
+    }
+    let first = proc.command.split_whitespace().next().unwrap_or_default();
+    match vendors::by_binary(&proc.name).or_else(|| vendors::by_binary(first)) {
+        Some(vendor) => Is::Agent(vendor),
+        None => Is::Program,
+    }
+}
+
+/// The rows of what runs in a pane, from a sample of the processes under its program (`project::pane_process_stats`: the pane's own
+/// program is not in it). The agents come first, and each program after them in the order the sample has them.
+///
+/// - An agent is one row, under the name of its vendor. The same agent's other processes (what it was started through, what it started
+///   of itself) belong to it, and so does a program that only started it (`npx omp`): its memory is added.
+/// - A program that the shell started is one row, and what it started belongs to it (`npm run dev` is the one row of npm, the shell it
+///   ran and the server). What an agent started is a row of its own: a server that an agent began is what a person wants to see and stop.
+/// - Cursio's own helpers are no rows. What they hold is added to the agent they work for: the nearest above them, or else the nearest
+///   below. A helper with no agent in the pane is dropped.
+pub(super) fn rows_of(procs: &[ProcStat], pane: &PaneFacts) -> Vec<ProcRow> {
+    let n = procs.len();
+    let is: Vec<Is> = procs.iter().map(what_is).collect();
+    let parent: Vec<Option<usize>> =
+        procs.iter().enumerate().map(|(at, proc)| procs.iter().position(|other| other.pid == proc.ppid).filter(|above| *above != at)).collect();
+    // The processes above one, nearest first. A list that is a ring is walked once round.
+    let above = |at: usize| -> Vec<usize> {
+        let mut found = Vec::new();
+        let mut next = parent[at];
+        while let Some(up) = next {
+            if up == at || found.contains(&up) {
+                break;
+            }
+            found.push(up);
+            next = parent[up];
+        }
+        found
+    };
+    let above: Vec<Vec<usize>> = (0..n).map(above).collect();
+    // `home[at]`: the row that the process belongs to, by the place of the process that is that row.
+    let mut home: Vec<Option<usize>> = vec![None; n];
+    // The agents. One that has the same vendor's agent above it belongs to the top-most of them.
+    for at in (0..n).filter(|at| matches!(is[*at], Is::Agent(_))) {
+        let top = above[at].iter().rev().find(|up| is[**up] == is[at]).copied();
+        home[at] = Some(top.unwrap_or(at));
+    }
+    // A program that started an agent, and only so: it belongs to the nearest agent below it. (An agent's own row is its place.)
+    let roots: Vec<usize> = (0..n).filter(|at| matches!(is[*at], Is::Agent(_)) && home[*at] == Some(*at)).collect();
+    for at in roots {
+        for up in &above[at] {
+            if is[*up] == Is::Program && home[*up].is_none() {
+                home[*up] = Some(at);
+            }
+        }
+    }
+    // The other programs, from the top of the tree down: one that has a program above it (that is a row, or belongs to one) belongs to it.
+    let mut order: Vec<usize> = (0..n).filter(|at| is[*at] == Is::Program && home[*at].is_none()).collect();
+    order.sort_by_key(|at| (above[*at].len(), *at));
+    for at in order {
+        let up = above[at].iter().find(|up| is[**up] == Is::Program && home[**up].is_some_and(|row| is[row] == Is::Program));
+        home[at] = Some(up.and_then(|up| home[*up]).unwrap_or(at));
+    }
+    // The helpers: what they hold is the memory of the agent they work for.
+    let mut helped: Vec<usize> = Vec::new();
+    for at in (0..n).filter(|at| is[*at] == Is::Helper) {
+        let nearest_above = above[at].iter().find(|up| matches!(is[**up], Is::Agent(_))).and_then(|up| home[*up]);
+        let nearest_below = (0..n)
+            .filter(|below| matches!(is[*below], Is::Agent(_)))
+            .filter_map(|below| above[below].iter().position(|up| *up == at).map(|steps| (steps, below)))
+            .min()
+            .and_then(|(_, below)| home[below]);
+        if let Some(row) = nearest_above.or(nearest_below) {
+            home[at] = Some(row);
+            helped.push(row);
+        }
+    }
+    let mut rows: Vec<ProcRow> = Vec::new();
+    for at in (0..n).filter(|at| home[*at] == Some(*at)) {
+        // The row's own process first, and then what belongs to it in the order of the sample.
+        let mut members = vec![at];
+        members.extend((0..n).filter(|member| *member != at && home[*member] == Some(at)));
+        let folder = procs[at].cwd.clone().or_else(|| pane.cwd.clone()).map(|folder| from_home(&folder, pane.home.as_deref()));
+        let (name, kind) = match is[at] {
+            Is::Agent(vendor) => (vendor.spec().chip_label.to_string(), RowKind::Agent(vendor)),
+            _ => (if procs[at].command.is_empty() { procs[at].name.clone() } else { procs[at].command.clone() }, RowKind::Program),
+        };
+        rows.push(ProcRow {
+            name,
+            folder: folder.map(|folder| crate::activity::cut_path(&folder, FOLDER_LONGEST)),
+            state: RowState::Running,
+            memory: members.iter().map(|member| procs[*member].rss_bytes).sum(),
+            kind,
+            pid: procs[at].pid,
+            members: members.iter().map(|member| procs[*member].pid).collect(),
+            helper: helped.contains(&at),
+        });
+    }
+    // The agents first; each kind in the order the sample had them (`rows` is in that order).
+    rows.sort_by_key(|row| !row.is_agent());
+    rows
+}

@@ -53,6 +53,9 @@ mod git_asks;
 mod pill;
 mod notice;
 mod tab_drop;
+mod proc_rows;
+#[cfg(test)]
+mod proc_rows_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod door_tests;
 #[cfg(all(test, feature = "offscreen"))]
