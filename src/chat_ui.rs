@@ -835,6 +835,9 @@ pub struct ChatView {
     /// The strip at the side of the conversation, a view of its own so that a move of the pointer over it does not ask for the whole
     /// conversation again (see `history_rail`).
     rail: Entity<history_rail::HistoryRail>,
+    /// Whether this window asked the agent to stop the turn that runs (`stop`): the button at the right end of the bar says `Stopping` and
+    /// does not ask again until the turn is over. Another window's or the key's stop is told by the agent (`stopping`).
+    stop_asked: bool,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1252,6 +1255,7 @@ impl ChatView {
             rest: rest::State::default(),
             dropped_queue_seq: 0,
             rail,
+            stop_asked: false,
         };
         if let Some(log) = view.terminal.read(cx).chat() {
             let texts: Vec<String> = log

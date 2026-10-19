@@ -472,6 +472,10 @@ pub enum QuietKey {
     Tools,
 }
 
+/// What the engine says it is doing while it stops a turn (`Working.doing`): a window shows its Stop as `Stopping` for as long as the agent
+/// says so, whichever window or key asked.
+pub const CANCELLING: &str = "cancelling\u{2026}";
+
 /// The words of one quiet state: the footer shows `word`, its tooltip is `reason` and the card that a press opens has `reason`, then
 /// `what_to_do`, then `details` under a line of their own. Plain words, no code: a person reads them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
