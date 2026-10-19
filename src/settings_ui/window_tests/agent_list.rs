@@ -157,22 +157,22 @@ fn a_search_for_a_rail_word_opens_the_rail_page_and_one_for_an_agent_word_the_ag
 fn the_page_has_one_list_with_a_row_for_each_agent_that_is_here_and_no_other_place_that_speaks_of_agents(cx: &mut TestAppContext) {
     let home = home_of("three");
     let config = Config::parse("acp_agents = [\"Claude Code\"]\n").unwrap();
-    let agents = entries_named(&["Claude Code", "Codex", "Goose"]);
+    let agents = entries_named(&["Claude Code", "Codex", "Aider"]);
     let states = [State::Ready, State::NeedsSignIn, State::Found];
     let (_guard, handle, view) = the_list(cx, &config, agents.into_iter().zip(states).collect(), &home);
     let boxes = drawn(cx, handle);
     // One row for each, most ready first, each named and with its state in a word.
-    let rows: Vec<Spot> = ["claude-code", "codex", "goose"].iter().map(|id| boxes.at(&format!("catalogue-row-{id}"))).collect();
+    let rows: Vec<Spot> = ["claude-code", "codex", "aider"].iter().map(|id| boxes.at(&format!("catalogue-row-{id}"))).collect();
     assert!(rows.windows(2).all(|pair| pair[0].y + 40.0 < pair[1].y), "the rows follow one another: {rows:?}");
-    for id in ["claude-code", "codex", "goose"] {
+    for id in ["claude-code", "codex", "aider"] {
         assert!(boxes.has(&format!("catalogue-state-{id}")), "{id} says its state");
     }
     let seen = said(cx, &view);
     assert!(seen.contains("agent claude-code: ready; opens as a thread; set up off\n"), "{seen}");
     assert!(seen.contains("agent codex: needs sign-in; opens as the terminal; set up off\n"), "{seen}");
-    assert!(seen.contains("agent goose: found; opens as one way; set up nothing to set up\n"), "{seen}");
+    assert!(seen.contains("agent aider: found; opens as one way; set up nothing to set up\n"), "{seen}");
     // An agent that can be set up has the switch at the right of its name, and one that has both forms has the choice of how it opens;
-    // Goose has neither, and its row still has its state and its buttons.
+    // Aider has neither (it has no thread and no hooks), and its row still has its state and its button.
     let body = boxes.at("settings-body");
     for id in ["claude-code", "codex"] {
         let (title, switch) = (boxes.at(&format!("catalogue-row-{id}")), boxes.at(&format!("setup-{id}")));
@@ -181,10 +181,10 @@ fn the_page_has_one_list_with_a_row_for_each_agent_that_is_here_and_no_other_pla
         assert!(thread.right() <= terminal.x + 1.0 && terminal.right() <= body.right(), "{id}: Thread, then Terminal, inside the page: {thread:?} {terminal:?}");
         assert!(thread.y > title.y, "{id}: the choice is on the line of buttons, under the name");
     }
-    for name in ["setup-goose", "opens-goose-thread", "opens-goose-terminal"] {
+    for name in ["setup-aider", "opens-aider-thread", "opens-aider-terminal", "catalogue-check-aider"] {
         assert!(!boxes.has(name), "{name}: an agent that has nothing to set up and opens one way has no such control");
     }
-    for name in ["catalogue-start-goose", "catalogue-check-goose", "catalogue-signin-codex", "catalogue-start-claude-code"] {
+    for name in ["catalogue-start-aider", "catalogue-signin-codex", "catalogue-start-claude-code"] {
         assert!(boxes.has(name), "{name}");
     }
     // The four places that spoke of agents are not on the page; the section of the list is.
