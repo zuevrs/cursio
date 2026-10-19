@@ -230,6 +230,8 @@ fn the_foot_counts_the_archived_a_press_lists_them_dimmed_and_unarchive_brings_o
 fn an_archived_session_comes_back_into_the_list_with_its_mark_when_its_agent_works_on_it_again(cx: &mut TestAppContext) {
     let list = vec![past("back-1", "Fix the loader", 60), past("back-2", "Write the changelog", 120)];
     let (_guard, handle, view) = panel(cx, 244.0, list.clone());
+    // The pointer is on the row first, as a hand's is before it presses a button of the row.
+    point_at(cx, handle, "session-earlier-0");
     click(cx, handle, "session-", "session-archive-0");
     assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0"]);
     assert!(drawn(cx, handle, "session-back-").is_empty());
@@ -268,6 +270,7 @@ fn a_session_whose_folder_is_gone_is_not_opened_and_so_is_not_taken_out_of_the_f
     // is not there any more is not opened, and so is not taken out of the fold either.
     let list = vec![past("gone-1", "Fix the loader", 60)];
     let (_guard, handle, view) = panel(cx, 244.0, list.clone());
+    point_at(cx, handle, "session-earlier-0");
     click(cx, handle, "session-", "session-archive-0");
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |ws, cx| ws.resume_session(&list[0], false, window, cx));
