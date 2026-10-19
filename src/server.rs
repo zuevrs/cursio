@@ -938,6 +938,9 @@ struct PendingReplacement {
     manager: bool,
 }
 
+/// How long a poll of `cursio wait` keeps `waiting_on` alive on the server before the next poll refreshes it.
+pub(crate) const WAITING_TTL: Duration = Duration::from_secs(5);
+
 pub struct Server {
     id: u64,
     panes: Mutex<HashMap<u32, Arc<Pane>>>,
@@ -962,8 +965,10 @@ pub struct Server {
     parent_reports: Mutex<HashMap<u32, ParentReportBox>>,
     /// Per-pane inbox of inputs queued with `--when idle` (up to 16 per pane).
     held_inputs: Mutex<HashMap<u32, std::collections::VecDeque<HeldInput>>>,
-    /// Live `cursio wait` registrations: `client_id -> (caller_pane, target_panes)`.
-    live_waits: Mutex<HashMap<u64, (u32, Vec<u32>)>>,
+    /// Live `cursio wait` registrations: `client_id -> (caller_pane, target_panes, refreshed_at)`.
+    live_waits: Mutex<HashMap<u64, (u32, Vec<u32>, Instant)>>,
+    /// `(parent_pane, child_pane)` pairs where a settled `SubagentWake` was sent with `waited: false`.
+    unwaited_wakes: Mutex<std::collections::HashSet<(u32, u32)>>,
     /// What the panes that each pane started did lately (`manager::Ring`: the last 50), for every pane that started any, so that a
     /// pane that the person marks as a manager later has its past. In memory only; a pane's goes with it.
     feeds: Mutex<HashMap<u32, manager::Ring>>,
@@ -1187,6 +1192,7 @@ impl Server {
             parent_reports: Mutex::new(HashMap::new()),
             held_inputs: Mutex::new(HashMap::new()),
             live_waits: Mutex::new(HashMap::new()),
+            unwaited_wakes: Mutex::new(std::collections::HashSet::new()),
             feeds: Mutex::new(HashMap::new()),
             plugins: Mutex::new(None),
             last_focused_pane: AtomicU32::new(0),
@@ -1536,13 +1542,42 @@ impl Server {
         }
     }
 
+    /// Marks any pending unwaited wake for `target_pane` under `caller_pane` as waited (`waited: true`).
+    pub(crate) fn mark_child_waited(&self, caller_pane: u32, target_pane: u32) {
+        if let Some(inbox) = lock(&self.parent_reports).get_mut(&caller_pane) {
+            inbox.pending.retain(|r| r.child_pane != target_pane);
+        }
+        if lock(&self.unwaited_wakes).remove(&(caller_pane, target_pane))
+            && let Some(parent) = self.pane(caller_pane)
+        {
+            let send = parent.chat.is_some() && !lock(&parent.inner).chat_over;
+            if send {
+                let ack = wire::SubagentWake {
+                    parent_pane: caller_pane,
+                    child_pane: target_pane,
+                    child_name: None,
+                    state: AgentState::Done,
+                    message: None,
+                    ask: None,
+                    report: None,
+                    waited: true,
+                };
+                let cmd = crate::chat::input_command(&crate::chat::Input::SubagentWake(ack));
+                parent.write(cmd.into_bytes());
+            }
+        }
+    }
+
     /// Registers or clears a live `cursio wait` call from `caller_pane` on `targets` for `client_id`.
     pub(crate) fn set_live_wait(&self, client_id: u64, caller_pane: u32, targets: Vec<u32>) {
+        if let [target_pane] = targets.as_slice() {
+            self.mark_child_waited(caller_pane, *target_pane);
+        }
         let mut guard = lock(&self.live_waits);
         if targets.is_empty() {
             guard.remove(&client_id);
         } else {
-            guard.insert(client_id, (caller_pane, targets));
+            guard.insert(client_id, (caller_pane, targets, Instant::now()));
         }
     }
 
@@ -1553,9 +1588,115 @@ impl Server {
 
     /// Returns true when `caller_pane` is currently inside a live `cursio wait` on `target_pane`.
     pub(crate) fn is_waiting_on(&self, caller_pane: u32, target_pane: u32) -> bool {
-        lock(&self.live_waits)
-            .values()
-            .any(|(caller, targets)| *caller == caller_pane && targets.contains(&target_pane))
+        let now = Instant::now();
+        lock(&self.live_waits).values().any(|(caller, targets, at)| {
+            *caller == caller_pane
+                && now.saturating_duration_since(*at) < WAITING_TTL
+                && targets.contains(&target_pane)
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_test_server() -> Arc<Self> {
+        Self::new(false)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn add_test_pane(
+        &self,
+        id: u32,
+        parent: Option<u32>,
+        process: &str,
+        chat: Option<&str>,
+    ) -> mpsc::Receiver<Vec<u8>> {
+        let size = Size { cols: 80, rows: 24, cell_w: 8, cell_h: 16 };
+        let events = Events::default();
+        let term = Term::new(
+            osc::emulator(100, Osc52::CopyPaste),
+            &GridSize(size.cols as usize, size.rows as usize),
+            events.clone(),
+        );
+        let (input_tx, input_rx) = mpsc::channel::<Vec<u8>>();
+        let pane = Arc::new(Pane {
+            id,
+            pid: 100 + id,
+            parent_pane: Mutex::new(parent.filter(|&p| p != id)),
+            manager: AtomicBool::new(parent.is_none()),
+            started_as_agent: true,
+            inner: Mutex::new(PaneInner {
+                term,
+                parser: Processor::new(),
+                events,
+                subscribers: Vec::new(),
+                size,
+                scrollback: 100,
+                title: None,
+                process: process.into(),
+                cwd: Some("/tmp/project".into()),
+                plugin_cwd: Some("/tmp/project".into()),
+                exited: None,
+                status: None,
+                ports: Vec::new(),
+                trail: Vec::new(),
+                tracker: Tracker::default(),
+                name: Some(format!("pane-{id}")),
+                reports: osc::Scanner::with_limit(osc::REPORT_LIMIT),
+                taps: osc::Taps::default(),
+                tsp: None,
+                ask: None,
+                chat_over: false,
+                printed: Instant::now(),
+                unsaved: false,
+                last_status_at: None,
+                last_status_source: None,
+                own_state: None,
+                last_human_key_at: None,
+                turn_started_at: Instant::now(),
+                stop_watch: crate::stop_watch::StopWatch::new(),
+            }),
+            master: File::open("/dev/null").unwrap(),
+            input: Mutex::new(input_tx),
+            drained: AtomicBool::new(false),
+            chat: chat.is_some().then(crate::chat::Token::make).flatten(),
+            stop_looks: AtomicU64::new(0),
+        });
+        lock(&self.panes).insert(id, pane);
+        input_rx
+    }
+
+    #[cfg(test)]
+    pub(crate) fn feed_test_pane(&self, id: u32, text: &str) {
+        if let Some(pane) = self.pane(id) {
+            let mut inner = lock(&pane.inner);
+            let PaneInner { parser, term, printed, .. } = &mut *inner;
+            parser.advance(term, text.as_bytes());
+            *printed = Instant::now();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn say_test_pane(&self, id: u32, state: AgentState, agent: Option<&str>, message: Option<&str>) {
+        if let Some(pane) = self.pane(id) {
+            let mut inner = lock(&pane.inner);
+            self.apply_said(
+                &pane,
+                &mut inner,
+                Said {
+                    state: Some(state),
+                    agent: agent.map(str::to_string),
+                    message: message.map(str::to_string),
+                    ..Said::nothing()
+                },
+            );
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn expire_live_waits(&self) {
+        let expired = Instant::now() - WAITING_TTL - Duration::from_secs(1);
+        for entry in lock(&self.live_waits).values_mut() {
+            entry.2 = expired;
+        }
     }
 
     /// What colour a program is told when it asks for one that nobody has set.
@@ -2336,6 +2477,11 @@ impl Server {
         let report_text = matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error)
             .then(|| format_single_child_report(&child_report, 0));
         let waited = self.is_waiting_on(parent_id, child.id);
+        if matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error) && !waited {
+            lock(&self.unwaited_wakes).insert((parent_id, child.id));
+        } else {
+            lock(&self.unwaited_wakes).remove(&(parent_id, child.id));
+        }
         let wake = wire::SubagentWake {
             parent_pane: parent_id,
             child_pane: child.id,
@@ -2390,7 +2536,7 @@ impl Server {
                 if parent.chat.is_some() && !parent_inner.chat_over {
                     let cmd = crate::chat::input_command(&crate::chat::Input::SubagentWake(wake.clone()));
                     parent.write(cmd.into_bytes());
-                } else if parent.chat.is_none() && !self.is_waiting_on(parent_id, child.id) {
+                } else if parent.chat.is_none() && !waited {
                     lock(&self.parent_reports)
                         .entry(parent_id)
                         .or_default()
@@ -3538,10 +3684,17 @@ impl Server {
                 client.reply(&Reply::Ok);
             }
             Request::Explain { pane, waiting_from, waiting_on } => {
+                let wait_control_only =
+                    waiting_from.is_some() && (pane == Some(0) || waiting_on.is_empty());
                 if let Some(from) = waiting_from {
+                    if waiting_on.is_empty()
+                        && let Some(ended_pane) = pane.filter(|&id| id != 0)
+                    {
+                        self.mark_child_waited(from, ended_pane);
+                    }
                     self.set_live_wait(client.id, from, waiting_on);
                 }
-                if pane == Some(0) && waiting_from.is_some() {
+                if wait_control_only {
                     client.reply(&Reply::Explained(Vec::new()));
                 } else {
                     match self.explain(pane) {

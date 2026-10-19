@@ -966,3 +966,103 @@ fn send_now_while_the_agent_is_starting_leaves_the_message_first_in_line_and_ask
     assert_eq!(prompts_sent(&talk), ["two"]);
     assert_eq!(waiting(&talk), ["one"]);
 }
+
+#[test]
+fn manager_wait_start_wait_prompt_wait_and_gap_before_pane_wait_start_one_turn() {
+    use crate::control::{Goal, Wait, WaitState, agent_start_prompt_from, prompt_agent_from, wait_for_from, wait_rich_from};
+    use crate::server::{Line, Server};
+    use crate::wire::AgentState;
+    use std::os::unix::net::UnixStream;
+
+    let run_case = |step: &dyn Fn(&std::sync::Arc<Server>, &mut Line)| -> Vec<String> {
+        let server = Server::new_test_server();
+        let parent_rx = server.add_test_pane(1, None, "cursio", Some("claude"));
+        server.say_test_pane(1, AgentState::Working, Some("claude"), None);
+
+        let (client_stream, server_stream) = UnixStream::pair().unwrap();
+        let s = server.clone();
+        std::thread::spawn(move || s.serve(server_stream));
+        let mut line = Line::over(client_stream).unwrap();
+
+        let mut talk = Talk::new(Options { prompt: Some("coordinate".into()), ..chatty() });
+        talk.up();
+        assert_eq!(prompts_sent(&talk), ["coordinate"]);
+
+        step(&server, &mut line);
+
+        while let Ok(bytes) = parent_rx.try_recv() {
+            talk.types(&bytes);
+        }
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+        prompts_sent(&talk)
+    };
+
+    // 1. `cursio wait PANE`
+    let prompts_wait = run_case(&|server, line| {
+        let _child_rx = server.add_test_pane(2, Some(1), "codex", None);
+        server.say_test_pane(2, AgentState::Working, Some("codex"), None);
+        let s = server.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            s.expire_live_waits();
+            std::thread::sleep(Duration::from_millis(330));
+            s.say_test_pane(2, AgentState::Done, Some("codex"), Some("wait done"));
+        });
+        let wait = Wait {
+            goal: Goal::Settled,
+            after: 0,
+            timeout: Some(Duration::from_secs(3)),
+            fall_back: false,
+            baseline: None,
+        };
+        let _ = wait_for_from(line, Some(1), 2, &wait, &mut |_| {}).unwrap().unwrap();
+    });
+    assert_eq!(prompts_wait, ["coordinate"]);
+
+    // 2. `cursio agent start ... --wait`
+    let prompts_start = run_case(&|server, line| {
+        let child_rx = server.add_test_pane(2, Some(1), "codex", None);
+        server.feed_test_pane(2, "Ctrl-C stops what it is doing\n");
+        let s = server.clone();
+        std::thread::spawn(move || {
+            let _ = child_rx.recv_timeout(Duration::from_secs(2));
+            s.say_test_pane(2, AgentState::Working, Some("codex"), None);
+            s.say_test_pane(2, AgentState::Done, Some("codex"), Some("started done"));
+        });
+        let _ = agent_start_prompt_from(line, Some(1), 2, "do work", true, Some(Duration::from_secs(3))).unwrap();
+    });
+    assert_eq!(prompts_start, ["coordinate"]);
+
+    // 3. `cursio agent prompt ... --wait`
+    let prompts_prompt = run_case(&|server, line| {
+        let child_rx = server.add_test_pane(2, Some(1), "codex", None);
+        server.say_test_pane(2, AgentState::Done, Some("codex"), Some("prior"));
+        let s = server.clone();
+        std::thread::spawn(move || {
+            let _ = child_rx.recv_timeout(Duration::from_secs(2));
+            s.say_test_pane(2, AgentState::Working, Some("codex"), None);
+            s.say_test_pane(2, AgentState::Done, Some("codex"), Some("prompt done"));
+        });
+        let _ = prompt_agent_from(line, Some(1), 2, "follow up", true, Some(Duration::from_secs(3)), false, false).unwrap();
+    });
+    assert_eq!(prompts_prompt, ["coordinate"]);
+
+    // 4. `agent_start` (no `--wait`) -> child ends -> `pane_wait`
+    let prompts_gap = run_case(&|server, line| {
+        let _child_rx = server.add_test_pane(2, Some(1), "codex", None);
+        server.say_test_pane(2, AgentState::Working, Some("codex"), None);
+        server.say_test_pane(2, AgentState::Done, Some("codex"), Some("gap done"));
+        let _ = wait_rich_from(
+            line,
+            Some(1),
+            &[2],
+            &[WaitState::Idle, WaitState::Blocked, WaitState::Exited, WaitState::Stalled],
+            true,
+            120.0,
+            Some(Duration::from_secs(3)),
+            true,
+        )
+        .unwrap();
+    });
+    assert_eq!(prompts_gap, ["coordinate"]);
+}
