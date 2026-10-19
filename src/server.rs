@@ -625,6 +625,27 @@ pub(crate) struct ParentReportBox {
     pub sent_at: std::collections::VecDeque<Instant>,
 }
 
+/// Whether `msg` is an empty or placeholder status word rather than an actual answer or error message.
+pub(crate) fn is_generic_end_message(msg: &str) -> bool {
+    let trimmed = msg.trim();
+    trimmed.is_empty()
+        || matches!(
+            trimmed,
+            "Done" | "done" | "Completed" | "completed" | "Finished" | "finished" | "Failed" | "failed" | "Error" | "error"
+        )
+}
+
+/// Whether `after` carries more answer/error text than `before` for the same turn end.
+pub(crate) fn better_end_message(before: Option<&str>, after: Option<&str>) -> bool {
+    let Some(after) = after.map(str::trim).filter(|s| !is_generic_end_message(s)) else {
+        return false;
+    };
+    let Some(before) = before.map(str::trim).filter(|s| !is_generic_end_message(s)) else {
+        return true;
+    };
+    after.chars().count() > before.chars().count()
+}
+
 impl ParentReportBox {
     pub fn enqueue(&mut self, report: ChildReport) {
         if self.pending.len() >= INBOX_CAPACITY {
@@ -632,6 +653,21 @@ impl ParentReportBox {
             self.dropped += 1;
         }
         self.pending.push_back(report);
+    }
+
+    /// Upgrades the most recent undelivered `Done`/`Error` report for `report.child_pane` in place
+    /// when `report` carries more answer/error text for the same turn end.
+    pub fn upgrade_pending(&mut self, report: ChildReport) {
+        if let Some(existing) = self
+            .pending
+            .iter_mut()
+            .rev()
+            .find(|r| r.child_pane == report.child_pane && matches!(r.state, AgentState::Done | AgentState::Error))
+            && better_end_message(Some(&existing.detail), Some(&report.detail))
+        {
+            existing.detail = report.detail;
+            existing.state = report.state;
+        }
     }
 
     fn prune_window(&mut self, now: Instant) {
@@ -2196,10 +2232,26 @@ impl Server {
         if status.is_none() {
             inner.trail.clear();
         }
+        let prev_own_state = inner.own_state;
+        let same_end = matches!(
+            (prev_own_state, said.state),
+            (
+                Some(AgentState::Done | AgentState::Error),
+                Some(AgentState::Done | AgentState::Error)
+            )
+        );
+        let upgraded_end = same_end
+            && better_end_message(
+                inner.status.as_ref().and_then(|s| s.message.as_deref()),
+                status.as_ref().and_then(|s| s.message.as_deref()),
+            );
         // A program at work says so after every step it takes; once is news,
-        // and so is every step that is a new one.
+        // and so is every step that is a new one. A second Done/Error without
+        // a Working in between is the same end from a second reporter (e.g.
+        // OpenCode's plugin OSC 777 plus cursio acp's hook report).
         let repeat = match (&inner.status, &status) {
             (None, None) => true,
+            (Some(_), Some(_)) if same_end && !upgraded_end => true,
             (Some(before), Some(now)) => {
                 now.state == AgentState::Working
                     && before.state == AgentState::Working
@@ -2243,7 +2295,7 @@ impl Server {
         let reply = pane.info_reply(inner);
         inner.broadcast_reply(&reply);
         if !repeat {
-            if let Some(ref status) = inner.status {
+            if !upgraded_end && let Some(ref status) = inner.status {
                 self.notify_plugin_event(crate::plugin_proto::PluginEvent::AgentState {
                     pane: pane.id,
                     ts: crate::plugin_host::now_ms(),
@@ -2254,7 +2306,7 @@ impl Server {
                     activity: status.activity.clone(),
                 });
             }
-            self.propagate_to_parent(pane, inner);
+            self.propagate_to_parent_with(pane, inner, prev_own_state, upgraded_end);
             if pane.chat.is_none() {
                 self.flush_parent_inbox_locked(pane, inner, Instant::now());
             }
@@ -2416,7 +2468,13 @@ impl Server {
     /// When a child pane with `parent_pane` transitions state, updates its parent's subagent roster and,
     /// on `Waiting` / `Done` / `Error`, surfaces the child's ask on the parent's `asked` entry and emits
     /// a structured `SubagentWake` notification to the parent pane.
-    fn propagate_to_parent(&self, child: &Pane, child_inner: &PaneInner) {
+    fn propagate_to_parent_with(
+        &self,
+        child: &Pane,
+        child_inner: &PaneInner,
+        prev_own_state: Option<AgentState>,
+        upgraded_end: bool,
+    ) {
         let Some(parent_id) = child.parent() else {
             return;
         };
@@ -2482,11 +2540,20 @@ impl Server {
         };
         let report_text = matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error)
             .then(|| format_single_child_report(&child_report, 0));
-        let waited = self.is_waiting_on(parent_id, child.id);
-        if matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error) && !waited {
-            lock(&self.unwaited_wakes).insert((parent_id, child.id));
-        } else {
-            lock(&self.unwaited_wakes).remove(&(parent_id, child.id));
+        let waited = match state {
+            AgentState::Working => true,
+            _ if upgraded_end => {
+                self.is_waiting_on(parent_id, child.id)
+                    || !lock(&self.unwaited_wakes).contains(&(parent_id, child.id))
+            }
+            _ => self.is_waiting_on(parent_id, child.id),
+        };
+        if !upgraded_end {
+            if matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error) && !waited {
+                lock(&self.unwaited_wakes).insert((parent_id, child.id));
+            } else {
+                lock(&self.unwaited_wakes).remove(&(parent_id, child.id));
+            }
         }
         let wake = wire::SubagentWake {
             parent_pane: parent_id,
@@ -2543,18 +2610,33 @@ impl Server {
                     let cmd = crate::chat::input_command(&crate::chat::Input::SubagentWake(wake.clone()));
                     parent.write(cmd.into_bytes());
                 } else if parent.chat.is_none() && !waited {
-                    lock(&self.parent_reports)
-                        .entry(parent_id)
-                        .or_default()
-                        .enqueue(child_report);
-                    self.flush_parent_inbox_locked(&parent, &parent_inner, now);
+                    let mut reports = lock(&self.parent_reports);
+                    let inbox = reports.entry(parent_id).or_default();
+                    if upgraded_end {
+                        inbox.upgrade_pending(child_report);
+                    } else {
+                        inbox.enqueue(child_report);
+                    }
+                    drop(reports);
+                    if !upgraded_end {
+                        self.flush_parent_inbox_locked(&parent, &parent_inner, now);
+                    }
                 }
-                parent_inner.broadcast_reply(&Reply::SubagentWake(wake.clone()));
+                if !upgraded_end {
+                    parent_inner.broadcast_reply(&Reply::SubagentWake(wake.clone()));
+                }
             } else {
+                if matches!(prev_own_state, Some(AgentState::Done | AgentState::Error))
+                    && parent.chat.is_some()
+                    && !parent_inner.chat_over
+                {
+                    let cmd = crate::chat::input_command(&crate::chat::Input::SubagentWake(wake.clone()));
+                    parent.write(cmd.into_bytes());
+                }
                 self.refresh_parent_subagent_status(&parent, &mut parent_inner);
             }
         }
-        if matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error) {
+        if !upgraded_end && matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error) {
             self.notify_plugin_event(crate::plugin_proto::PluginEvent::SubagentWake {
                 pane: wake.parent_pane,
                 child: wake.child_pane,
@@ -8475,6 +8557,108 @@ sleep 6
         for id in [310, 301, 302, 303] {
             assert!(server.pane(id).is_none(), "closing for good ended pane {id} in the subtree");
         }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn duplicate_done_reports_on_child_coalesce_upgrade_in_place_and_split_across_working() {
+        use crate::wire::FeedKind;
+        let dir = folder("dup-done-reports");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        let parent = agent_in(&server, 400, None);
+        let child = agent_in(&server, 401, Some(400));
+        let (parent_tx, parent_rx) = mpsc::channel::<Vec<u8>>();
+        *lock(&parent.input) = parent_tx;
+        let within = Duration::from_secs(5);
+        let brief = Duration::from_millis(200);
+        let mut watching = Window::open(&path);
+        watching.send(&Request::Manager { pane: 400, on: true });
+        assert!(watching.wait_for(within, |reply| matches!(reply, Reply::Manager { pane: 400, on: true }).then_some(())).is_some());
+        assert!(watching.wait_for(within, |reply| matches!(reply, Reply::Ok).then_some(())).is_some());
+
+        // Put parent in Working so child reports sit in `parent_reports` until parent finishes.
+        server.apply_said(&parent, &mut lock(&parent.inner), Said::of(AgentState::Working, None));
+
+        // 1. Two `Done` reports without `Working` between where the first has the full flattened answer
+        // (from `opencode.js` OSC 777) and the second has only the first line or "Done" (from `cursio acp`):
+        // only ONE SubagentWake, ONE feed line, ONE queued parent report, and the full answer is kept.
+        server.apply_said(&child, &mut lock(&child.inner), Said::of(AgentState::Working, None));
+        let full_weather = "Погода в Москве: • Температура: +6°C • Состояние: ясно";
+        server.apply_said(&child, &mut lock(&child.inner), Said::of(AgentState::Done, Some(full_weather)));
+        assert!(
+            watching
+                .wait_for(within, |r| matches!(r, Reply::SubagentWake(w) if w.parent_pane == 400 && w.child_pane == 401).then_some(()))
+                .is_some()
+        );
+        server.apply_said(&child, &mut lock(&child.inner), Said::of(AgentState::Done, Some("Погода в Москве:")));
+        server.apply_said(&child, &mut lock(&child.inner), Said::of(AgentState::Done, Some("Done")));
+        assert!(
+            watching
+                .wait_for(brief, |r| matches!(r, Reply::SubagentWake(w) if w.parent_pane == 400 && w.child_pane == 401).then_some(()))
+                .is_none(),
+            "second Done without Working between must not emit a second SubagentWake"
+        );
+        assert_eq!(
+            lock(&child.inner).status.as_ref().and_then(|s| s.message.as_deref()),
+            Some(full_weather),
+            "longer message from the first report must not be overwritten by shorter second report"
+        );
+        let feed1 = server.feed_of(400);
+        assert_eq!(feed1.len(), 1);
+        assert_eq!((feed1[0].pane, feed1[0].kind, feed1[0].said.as_deref()), (401, FeedKind::Finished, Some(full_weather)));
+        assert_eq!(lock(&server.parent_reports).get(&400).map(|b| b.pending.len()), Some(1));
+        assert_eq!(
+            lock(&server.parent_reports).get(&400).and_then(|b| b.pending.front()).map(|r| r.detail.as_str()),
+            Some(full_weather)
+        );
+
+        // 2. Child works again in between (`Working`), then finishes twice where the FIRST report says nothing
+        // or "Done" and the SECOND report carries the longer answer text:
+        // that is a second end (two feed lines, two queued reports total), and the second report upgrades
+        // the queued wake and feed line in place without adding a third wake or third report.
+        server.apply_said(&child, &mut lock(&child.inner), Said::of(AgentState::Working, None));
+        server.apply_said(&child, &mut lock(&child.inner), Said::of(AgentState::Done, Some("Done")));
+        assert!(
+            watching
+                .wait_for(within, |r| matches!(r, Reply::SubagentWake(w) if w.parent_pane == 400 && w.child_pane == 401).then_some(()))
+                .is_some(),
+            "a child that worked in between must emit a second SubagentWake"
+        );
+        let second_answer = "Second turn complete with full details";
+        server.apply_said(&child, &mut lock(&child.inner), Said::of(AgentState::Done, Some(second_answer)));
+        assert!(
+            watching
+                .wait_for(brief, |r| matches!(r, Reply::SubagentWake(w) if w.parent_pane == 400 && w.child_pane == 401).then_some(()))
+                .is_none(),
+            "upgrading the second end in place must not emit a third SubagentWake"
+        );
+        assert_eq!(
+            lock(&child.inner).status.as_ref().and_then(|s| s.message.as_deref()),
+            Some(second_answer)
+        );
+        let feed2 = server.feed_of(400);
+        assert_eq!(feed2.len(), 2, "two turns with Working between must produce two feed lines");
+        assert_eq!((feed2[0].pane, feed2[0].kind, feed2[0].said.as_deref()), (401, FeedKind::Finished, Some(second_answer)));
+        assert_eq!((feed2[1].pane, feed2[1].kind, feed2[1].said.as_deref()), (401, FeedKind::Finished, Some(full_weather)));
+        assert_eq!(
+            lock(&server.parent_reports).get(&400).map(|b| b.pending.len()),
+            Some(2),
+            "parent inbox must hold two reports (one per turn), not four"
+        );
+        assert_eq!(
+            lock(&server.parent_reports).get(&400).and_then(|b| b.pending.back()).map(|r| r.detail.as_str()),
+            Some(second_answer),
+            "second queued report must be upgraded in place with the longer answer"
+        );
+
+        // Flush parent inbox: parent gets both turns' upgraded texts in one merged message, with no duplicates.
+        server.apply_said(&parent, &mut lock(&parent.inner), Said::of(AgentState::Done, None));
+        let delivered = parent_rx.recv_timeout(Duration::from_secs(1)).expect("flushed parent report");
+        let delivered_text = String::from_utf8_lossy(&delivered);
+        assert!(delivered_text.starts_with("[cursio] 2 agents finished:"), "{delivered_text}");
+        assert!(delivered_text.contains(full_weather), "{delivered_text}");
+        assert!(delivered_text.contains(second_answer), "{delivered_text}");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

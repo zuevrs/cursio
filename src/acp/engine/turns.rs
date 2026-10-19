@@ -427,6 +427,29 @@ impl Engine {
                 return;
             }
         }
+        match wake.state {
+            AgentState::Working => {
+                self.ended_children.remove(&wake.child_pane);
+                return;
+            }
+            AgentState::Waiting => {
+                self.ended_children.remove(&wake.child_pane);
+            }
+            AgentState::Done | AgentState::Error => {
+                if let Some(prev_msg) = self.ended_children.get(&wake.child_pane).cloned() {
+                    if crate::server::better_end_message(prev_msg.as_deref(), wake.message.as_deref()) {
+                        self.ended_children.insert(wake.child_pane, wake.message.clone());
+                        crate::asked::record_subagent_wake(&wake);
+                        if !wake.waited {
+                            let report = crate::server::format_wake_fallback(&wake);
+                            self.upgrade_wake_for_child(wake.child_pane, report);
+                        }
+                    }
+                    return;
+                }
+                self.ended_children.insert(wake.child_pane, wake.message.clone());
+            }
+        }
         crate::asked::record_subagent_wake(&wake);
         let who = wake.child_name.as_deref().unwrap_or("subagent");
         let (note, bad) = match wake.state {
@@ -436,7 +459,7 @@ impl Engine {
             }
             AgentState::Done => {
                 let msg = wake.message.as_deref().unwrap_or("").trim();
-                let line = if msg.is_empty() || msg == "Done" {
+                let line = if crate::server::is_generic_end_message(msg) {
                     format!("{who} finished")
                 } else {
                     format!("{who} finished: \u{201c}{msg}\u{201d}")
@@ -472,6 +495,18 @@ impl Engine {
         }
         if !wake.waited {
             self.deliver_wake_report(report, out);
+        }
+    }
+
+    fn upgrade_wake_for_child(&mut self, child_pane: u32, report: String) {
+        let prefix = format!("[cursio] pane {child_pane} ");
+        if let Some(held) = self.held_wakes.iter_mut().rev().find(|r| r.starts_with(&prefix)) {
+            *held = report;
+            return;
+        }
+        if let Some(item) = self.queue.iter_mut().rev().find(|item| item.wake && item.text.starts_with(&prefix)) {
+            item.text = report;
+            self.save_queue();
         }
     }
 

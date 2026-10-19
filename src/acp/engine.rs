@@ -657,6 +657,8 @@ pub struct Engine {
     pub(super) held_wakes: VecDeque<String>,
     /// Whether the active turn was started by a `/compact` prompt.
     pub(super) compacting: bool,
+    /// Last `Done`/`Error` message seen per child pane since that child last worked, used to coalesce duplicate end wakes.
+    pub(super) ended_children: HashMap<u32, Option<String>>,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -735,6 +737,7 @@ impl Engine {
             queue_paused: false,
             held_wakes: VecDeque::new(),
             compacting: false,
+            ended_children: HashMap::new(),
         }
     }
 

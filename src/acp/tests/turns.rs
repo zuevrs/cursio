@@ -1166,3 +1166,95 @@ fn three_queued_wakes_coalesce_into_one_turn_and_stop_at_a_user_message() {
         ]
     );
 }
+
+#[test]
+fn duplicate_child_done_wakes_produce_one_note_upgrade_queued_report_and_allow_second_turn_after_working() {
+    use crate::wire::AgentState;
+
+    let wake_cmd = |child_pane: u32, state: AgentState, message: Option<&str>| {
+        let report = match state {
+            AgentState::Done => match message {
+                Some(m) if !m.is_empty() && m != "Done" => {
+                    Some(format!("[cursio] pane {child_pane} (opencode) finished in 5m. Its last answer: \"{m}\""))
+                }
+                _ => Some(format!("[cursio] pane {child_pane} (opencode) finished in 5m")),
+            },
+            _ => None,
+        };
+        chat::input_command(&chat::Input::SubagentWake(crate::wire::SubagentWake {
+            parent_pane: 1,
+            child_pane,
+            child_name: Some("opencode".into()),
+            state,
+            message: message.map(str::to_string),
+            ask: None,
+            report,
+            waited: false,
+        }))
+    };
+
+    let mut talk = Talk::new(Options { prompt: Some("start".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    assert_eq!(prompts_sent(&talk), ["start"]);
+
+    // 1. Two Done wakes without Working between where the first has the full flattened answer (opencode.js OSC 777)
+    // and the second has only the first line (cursio acp): ONE note in transcript, ONE wake turn with full text.
+    let full_weather = "Погода в Москве: • Температура: +6°C • Состояние: ясно";
+    talk.types(wake_cmd(2, AgentState::Done, Some(full_weather)).as_bytes());
+    talk.types(wake_cmd(2, AgentState::Done, Some("Погода в Москве:")).as_bytes());
+    talk.types(wake_cmd(2, AgentState::Done, Some("Done")).as_bytes());
+
+    let notes1: Vec<String> = talk
+        .heard()
+        .into_iter()
+        .filter_map(|e| match e {
+            chat::Event::Note { text, bad: false } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notes1, [format!("opencode finished: \u{201c}{full_weather}\u{201d}")]);
+
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(
+        prompts_sent(&talk),
+        [
+            "start",
+            &format!("[cursio] pane 2 (opencode) finished in 5m. Its last answer: \"{full_weather}\""),
+        ]
+    );
+
+    // 2. Child works in between (`Working`), then finishes twice where the FIRST wake says "Done" (or empty)
+    // and the SECOND wake carries the longer answer while the parent is still busy on its wake turn:
+    // ONE note for the second turn, and the queued wake report is upgraded in place with the longer answer.
+    talk.types(wake_cmd(2, AgentState::Working, None).as_bytes());
+    talk.types(wake_cmd(2, AgentState::Done, Some("Done")).as_bytes());
+    let second_answer = "Second turn answer with full details";
+    talk.types(wake_cmd(2, AgentState::Done, Some(second_answer)).as_bytes());
+
+    let notes2: Vec<String> = talk
+        .heard()
+        .into_iter()
+        .filter_map(|e| match e {
+            chat::Event::Note { text, bad: false } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notes2, ["opencode finished"], "only one Note is emitted for the second end");
+
+    // End the previous wake turn: the queued second wake turn must be sent ONCE, with the upgraded answer.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 4, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(
+        prompts_sent(&talk),
+        [
+            "start",
+            &format!("[cursio] pane 2 (opencode) finished in 5m. Its last answer: \"{full_weather}\""),
+            &format!("[cursio] pane 2 (opencode) finished in 5m. Its last answer: \"{second_answer}\""),
+        ]
+    );
+
+    // Finish the second wake turn: no extra turn remains in the queue.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 5, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(prompts_sent(&talk).len(), 3);
+}
+
