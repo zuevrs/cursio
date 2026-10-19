@@ -54,7 +54,7 @@ use crate::wire::AgentState;
 
 pub use self::child::{Stage, stage_of};
 pub use self::cli::command;
-#[cfg(test)]
+#[cfg(all(test, feature = "gui"))]
 pub(crate) use self::cli::spawn_failure_events;
 pub use self::dialect::subagent_args_of;
 #[cfg(test)]
