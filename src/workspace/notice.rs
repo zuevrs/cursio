@@ -214,7 +214,6 @@ impl Workspace {
             || self.pane_menu.is_some()
             || self.sidebar.menu.is_some()
             || self.overview.is_some()
-            || self.checkpoints_open.is_some()
             || self.schedules_open.is_some()
             || self.renaming.is_some()
     }

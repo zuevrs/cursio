@@ -348,12 +348,11 @@ pub enum Builtin {
     Fork,
     Undo,
     Diff,
-    Checkpoint,
 }
 
 impl Builtin {
     /// All of them, in the order that the menu lists them.
-    pub const ALL: [Builtin; 11] = [
+    pub const ALL: [Builtin; 10] = [
         Builtin::Model,
         Builtin::Thinking,
         Builtin::Mode,
@@ -364,7 +363,6 @@ impl Builtin {
         Builtin::Fork,
         Builtin::Undo,
         Builtin::Diff,
-        Builtin::Checkpoint,
     ];
 
     /// The names it answers to, its own first.
@@ -380,7 +378,6 @@ impl Builtin {
             Builtin::Fork => &["fork"],
             Builtin::Undo => &["undo", "revert"],
             Builtin::Diff => &["diff", "changes"],
-            Builtin::Checkpoint => &["checkpoint", "checkpoints"],
         }
     }
 
@@ -397,7 +394,6 @@ impl Builtin {
             Builtin::Fork => "Branch this thread into a new tab",
             Builtin::Undo => "Go back to before your last message",
             Builtin::Diff => "Open the changes of the project",
-            Builtin::Checkpoint => "Open the checkpoints of the project",
         }
     }
 
@@ -521,7 +517,7 @@ pub fn builtins(talk: &Talk) -> Vec<Builtin> {
             // A branch is started the way a new thread is, by the agent's own program; going back to a message restarts the one that runs.
             Builtin::Fork => talk.terminal().is_some() && talk.last_user.is_some(),
             Builtin::Undo => talk.last_user.is_some(),
-            Builtin::Diff | Builtin::Checkpoint => true,
+            Builtin::Diff => true,
         })
         .collect()
 }
@@ -645,7 +641,7 @@ fn cannot(which: Builtin, talk: &Talk) -> String {
         Builtin::Model => format!("{who} has no model to switch."),
         Builtin::Thinking => format!("{who} has no thinking level to set."),
         Builtin::Mode => format!("{who} has no mode to change."),
-        Builtin::Compact | Builtin::Diff | Builtin::Checkpoint => format!("/{} is not available in this thread.", which.names()[0]),
+        Builtin::Compact | Builtin::Diff => format!("/{} is not available in this thread.", which.names()[0]),
     }
 }
 
@@ -1342,11 +1338,11 @@ mod tests {
         let rows = offers(&claude(), &[], "", 40);
         assert_eq!(
             titles(&rows),
-            ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/checkpoint", "/init", "/review"]
+            ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/init", "/review"]
         );
         let sections: Vec<_> = rows.iter().map(|row| row.section()).collect();
-        assert!(sections[..10].iter().all(|section| *section == Some(Section::Thread)), "{sections:?}");
-        assert!(sections[10..].iter().all(|section| *section == Some(Section::Agent)), "{sections:?}");
+        assert!(sections[..9].iter().all(|section| *section == Some(Section::Thread)), "{sections:?}");
+        assert!(sections[9..].iter().all(|section| *section == Some(Section::Agent)), "{sections:?}");
         // What each stands at now is its small tag.
         assert_eq!(rows[0].badge(), Some("Claude Sonnet 4.5 \u{b7} High"));
         assert_eq!(rows[1].badge(), Some("High"));
@@ -1361,12 +1357,12 @@ mod tests {
     fn a_command_of_the_window_is_offered_only_where_the_thread_can_run_it() {
         // Nothing to switch, nothing yet to go back to: what is left is what needs nothing of the thread.
         let fresh = Talk { last_user: None, ..talk("Claude", vec![], vec![]) };
-        assert_eq!(builtins(&fresh), [Builtin::Compact, Builtin::New, Builtin::Diff, Builtin::Checkpoint]);
+        assert_eq!(builtins(&fresh), [Builtin::Compact, Builtin::New, Builtin::Diff]);
         // Every one of them, for an agent that has what they need.
         let every = talk("Codex", vec![models(), levels(), modes(), setting("fast-mode", "", "false", &[("true", "On"), ("false", "Off")])], vec![]);
         assert_eq!(builtins(&every), Builtin::ALL.to_vec());
         // An agent that is not one of the six has no terminal to start another thread in, and no compacting of its own.
-        assert_eq!(builtins(&dsh()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::Undo, Builtin::Diff, Builtin::Checkpoint]);
+        assert_eq!(builtins(&dsh()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::Undo, Builtin::Diff]);
         // A thread that is not ready runs none: the agent is not there to be told.
         assert!(builtins(&Talk { ready: false, ..claude() }).is_empty());
         // Plan is the window's only where the agent has a plan mode to switch to.

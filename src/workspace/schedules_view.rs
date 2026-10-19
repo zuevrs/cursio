@@ -554,8 +554,6 @@ impl Workspace {
 
     /// The schedules are those of this Mac's config, which every window of Cursio has, whichever computer its tabs are on.
     pub(super) fn open_glance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // One popover at a time.
-        self.checkpoints_open = None;
         let theme = self.theme;
         let top = self.bar_height() + 4.0;
         let (schedules, refused) = (self.config.schedules.list.clone(), self.config.schedules.problems.len());

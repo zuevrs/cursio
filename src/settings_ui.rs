@@ -834,13 +834,6 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Where checkpoints are switched on: the end of the Agents page, which is long, so the search is given the word that finds it.
-    pub fn show_checkpoints(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.go(Page::Agents, window, cx);
-        self.type_search("checkpoints", window, cx);
-        cx.notify();
-    }
-
     /// Opens a page, and puts what was searched for away.
     fn go(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         if self.recording.is_some() {

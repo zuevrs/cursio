@@ -848,12 +848,6 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.show_schedules(*template, window, cx));
                 }
             }
-            WorkspaceEvent::CheckpointSettings => {
-                self.open_settings(window, cx);
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_checkpoints(window, cx));
-                }
-            }
             WorkspaceEvent::TeachAgents => {
                 self.open_settings(window, cx);
                 if let Some(settings) = &self.settings {

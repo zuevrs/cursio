@@ -725,7 +725,7 @@ impl Workspace {
 
     /// What the bar keeps for the person's own flows, next to the search: a new task (a worktree of its own, and an agent started in
     /// it), a live picture of every tab (the key `Show All Tabs` has), and the Board of what the agents are doing, with the number of what
-    /// waits for the person said on it in words and in the colour of what it is, and no fill. The browser, the checkpoints, the
+    /// waits for the person said on it in words and in the colour of what it is, and no fill. The browser, the
     /// schedules and the rest are in the bar's one menu (`bar_menu.rs`).
     fn cockpit_strip(&self, alerts: Alerts, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;

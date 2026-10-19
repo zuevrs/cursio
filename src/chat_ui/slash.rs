@@ -147,10 +147,6 @@ impl ChatView {
                 self.spent(text, window, cx);
                 cx.emit(ChatEvent::Review);
             }
-            Builtin::Checkpoint => {
-                self.spent(text, window, cx);
-                cx.emit(ChatEvent::Checkpoints);
-            }
             // The agent is told it in words: nothing is run here.
             Builtin::Compact => {}
         }

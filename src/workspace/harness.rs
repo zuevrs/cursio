@@ -361,10 +361,6 @@ impl Workspace {
         out.push_str(&self.pill_report());
         out.push_str(&self.notice_report());
         // What hangs from the bar, while it is open: what it lists, for a script that cannot read the picture of it.
-        if let Some(open) = &self.checkpoints_open {
-            out.push_str("checkpoints popover: open\n");
-            out.extend(open.view().read(cx).describe().lines().map(|line| format!("  {line}\n")));
-        }
         if let Some(open) = &self.schedules_open {
             out.push_str("schedules popover: open\n");
             out.extend(open.view().read(cx).describe(crate::schedule_words::unix_now()).lines().map(|line| format!("  {line}\n")));
