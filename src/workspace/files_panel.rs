@@ -362,6 +362,8 @@ impl Workspace {
         if another {
             self.files.index = None;
             self.files.reading = None;
+            self.files.refreshing_local = None;
+            self.files.listing_tasks.clear();
             self.search_changed(cx);
             self.files.changes_at = None;
             self.files.changed_only = false;
@@ -396,10 +398,13 @@ impl Workspace {
             return;
         }
         let path = PathBuf::from(id.as_ref());
-        if let Some(tree) = self.files.tree.as_mut()
-            && tree.is_open(&path) != open
-        {
-            tree.toggle(&path);
+        let needs_local_list = self
+            .files
+            .tree
+            .as_mut()
+            .is_some_and(|tree| tree.is_open(&path) != open && tree.toggle_deferred(&path));
+        if needs_local_list {
+            self.list_dir_in_background(path, cx);
         }
         // What is over there is asked for now, and the folder says so until it has come.
         self.read_far(cx);
@@ -407,9 +412,78 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Lists one newly opened local folder on the background executor and fills it into the tree when ready.
+    pub(super) fn list_dir_in_background(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else {
+            return;
+        };
+        self.files.listing_tasks.push(cx.spawn(async move |this, cx| {
+            let dir_to_list = dir.clone();
+            let listing = cx.background_executor().spawn(async move { crate::disk::list(&dir_to_list) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(tree) = this.files.tree.as_mut() else { return };
+                if tree.root() != root {
+                    return;
+                }
+                if tree.fill(&dir, listing) {
+                    this.sync_files_list(cx);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// Refreshes the open folders and branch of a local project on the background executor.
+    pub(super) fn refresh_local_in_background(&mut self, cx: &mut Context<Self>) {
+        if self.machine.is_some() || self.files.refreshing_local.is_some() {
+            return;
+        }
+        let Some(tree) = self.files.tree.as_ref() else {
+            return;
+        };
+        let root = tree.root().to_path_buf();
+        let dirs = tree.wanted();
+        self.files.refreshing_local = Some(cx.spawn(async move |this, cx| {
+            let root_for_work = root.clone();
+            let (branch, listed, removed) = cx
+                .background_executor()
+                .spawn(async move {
+                    let branch = files::branch_of(&root_for_work);
+                    let mut listed = Vec::with_capacity(dirs.len());
+                    let mut removed = Vec::new();
+                    for dir in dirs {
+                        if dir.is_dir() {
+                            let listing = crate::disk::list(&dir);
+                            listed.push((dir, listing));
+                        } else {
+                            removed.push(dir);
+                        }
+                    }
+                    (branch, listed, removed)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.files.refreshing_local = None;
+                let Some(tree) = this.files.tree.as_mut() else { return };
+                if tree.root() != root {
+                    return;
+                }
+                let mut changed = tree.set_branch(branch);
+                for (dir, listing) in listed {
+                    changed |= tree.fill(&dir, listing);
+                }
+                changed |= tree.retain_existing_open_dirs(&removed);
+                if changed {
+                    this.sync_files_list(cx);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
     /// Has the tree of the library show the rows of the files as they are now, when they are not as they were:
     /// the row that is picked is the folder of the pane, and stays where a click put it until that moves.
-    fn sync_files_list(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn sync_files_list(&mut self, cx: &mut Context<Self>) {
         if !self.files.open || self.files.card.view != card::View::Files {
             return;
         }
@@ -417,12 +491,18 @@ impl Workspace {
             return;
         };
         let only = self.files.changed_only && tree.changed() > 0;
-        let rows = if only { tree.changed_rows() } else { tree.rows() };
         let here = self.files.following.clone();
+        let rev_key = (tree.root().to_path_buf(), tree.revision(), here.clone(), only);
+        if self.files.list.is_some() && self.files.list_revision.as_ref() == Some(&rev_key) {
+            return;
+        }
+        let rows = if only { tree.changed_rows() } else { tree.rows() };
         let signature = files_list::signature(tree, &rows, here.as_deref(), only);
+        self.files.list_revision = Some(rev_key);
         if self.files.list.is_some() && signature == self.files.list_made {
             return;
         }
+        self.files.list_rebuilds.set(self.files.list_rebuilds.get() + 1);
         let items = files_list::items(&rows, tree.root());
         *self.files.looks.borrow_mut() = files_list::looks(tree, &rows);
         self.files.list_rows = rows.len();
@@ -461,11 +541,7 @@ impl Workspace {
             self.ask_changes(cx);
             return;
         }
-        if let Some(tree) = self.files.tree.as_mut()
-            && tree.refresh()
-        {
-            cx.notify();
-        }
+        self.refresh_local_in_background(cx);
         self.ask_changes(cx);
     }
 
@@ -542,10 +618,8 @@ impl Workspace {
         self.files.card.woke();
         if self.machine.is_some() {
             self.read_far(cx);
-        } else if let Some(tree) = self.files.tree.as_mut()
-            && tree.refresh()
-        {
-            cx.notify();
+        } else {
+            self.refresh_local_in_background(cx);
         }
         self.ask_changes_now(cx);
     }
@@ -768,11 +842,13 @@ impl Workspace {
     /// is read over the panes (the name of a file is put on the line of the pane from the menu of the file, and from there).
     pub(super) fn file_clicked(&mut self, path: &Path, dir: bool, window: &mut Window, cx: &mut Context<Self>) {
         if dir {
-            if let Some(tree) = self.files.tree.as_mut() {
-                tree.toggle(path);
+            let needs_local_list = self.files.tree.as_mut().is_some_and(|tree| tree.toggle_deferred(path));
+            if needs_local_list {
+                self.list_dir_in_background(path.to_path_buf(), cx);
             }
             // What is over there is asked for now, and the folder says so until it has come.
             self.read_far(cx);
+            self.sync_files_list(cx);
             cx.notify();
             return;
         }
@@ -1213,3 +1289,8 @@ mod tests {
         assert_eq!(wakes, [1_000]);
     }
 }
+
+#[cfg(test)]
+#[path = "files_perf_tests.rs"]
+mod files_perf_tests;
+

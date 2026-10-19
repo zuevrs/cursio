@@ -37,6 +37,8 @@ pub struct Tree {
     far: bool,
     /// What git says has changed in the project, as it was last asked.
     changes: Changes,
+    /// Bumped whenever the open folders, their listings, the branch, or git changes are updated.
+    version: u64,
 }
 
 impl Tree {
@@ -49,6 +51,7 @@ impl Tree {
             root,
             far: false,
             changes: Changes::default(),
+            version: 1,
         };
         tree.open.insert(tree.root.clone());
         tree.read(&tree.root.clone());
@@ -60,7 +63,16 @@ impl Tree {
     pub fn far(root: PathBuf) -> Tree {
         let mut open = BTreeSet::new();
         open.insert(root.clone());
-        Tree { root, branch: None, open, listings: HashMap::new(), far: true, changes: Changes::default() }
+        Tree { root, branch: None, open, listings: HashMap::new(), far: true, changes: Changes::default(), version: 1 }
+    }
+
+    /// Monotonic revision counter bumped whenever the tree's open folders, listings, branch, or changes are modified.
+    pub fn revision(&self) -> u64 {
+        self.version
+    }
+
+    fn bump(&mut self) {
+        self.version = self.version.wrapping_add(1).max(1);
     }
 
     pub fn root(&self) -> &Path {
@@ -97,22 +109,38 @@ impl Tree {
     }
 
     /// Opens a folder, or closes it if it is open.
+    #[cfg(test)]
     pub fn toggle(&mut self, dir: &Path) {
         if self.open.remove(dir) {
+            self.bump();
             return;
         }
         self.open.insert(dir.to_path_buf());
         self.read(dir);
+        self.bump();
+    }
+
+    /// Opens or closes a folder without listing it on the UI thread; returns `true` when the folder was opened and needs listing.
+    pub fn toggle_deferred(&mut self, dir: &Path) -> bool {
+        if self.open.remove(dir) {
+            self.bump();
+            return false;
+        }
+        self.open.insert(dir.to_path_buf());
+        self.bump();
+        !self.far
     }
 
     /// Opens every folder from the root down to a path, so that it is seen.
     pub fn reveal(&mut self, path: &Path) {
         let Ok(inside) = path.strip_prefix(&self.root) else { return };
         let mut at = self.root.clone();
+        let mut changed = false;
         for part in inside.components() {
             if !self.open.contains(&at) {
                 self.open.insert(at.clone());
                 self.read(&at.clone());
+                changed = true;
             }
             at.push(part);
         }
@@ -120,6 +148,10 @@ impl Tree {
         if at != self.root && (self.far || at.is_dir()) && !self.open.contains(&at) {
             self.open.insert(at.clone());
             self.read(&at);
+            changed = true;
+        }
+        if changed {
+            self.bump();
         }
     }
 
@@ -146,7 +178,29 @@ impl Tree {
         // A folder that went away is not open any more.
         let before = self.open.len();
         self.open.retain(|dir| dir.is_dir());
-        changed || self.open.len() != before
+        let any_changed = changed || self.open.len() != before;
+        if any_changed {
+            self.bump();
+        }
+        any_changed
+    }
+
+    /// Removes open folders that are no longer directories on disk; returns `true` when any folder was removed.
+    pub fn retain_existing_open_dirs(&mut self, removed: &[PathBuf]) -> bool {
+        if self.far || removed.is_empty() {
+            return false;
+        }
+        let mut changed = false;
+        for dir in removed {
+            if self.open.remove(dir) {
+                self.listings.remove(dir);
+                changed = true;
+            }
+        }
+        if changed {
+            self.bump();
+        }
+        changed
     }
 
     /// The folders that are open: what the other computer is asked for, again
@@ -162,6 +216,7 @@ impl Tree {
             return false;
         }
         self.listings.insert(dir.to_path_buf(), listing);
+        self.bump();
         true
     }
 
@@ -171,6 +226,7 @@ impl Tree {
             return false;
         }
         self.branch = branch;
+        self.bump();
         true
     }
 
@@ -181,6 +237,7 @@ impl Tree {
             return false;
         }
         self.changes = now;
+        self.bump();
         true
     }
 
@@ -250,7 +307,7 @@ impl Tree {
 
     fn add_rows(&self, dir: &Path, depth: usize, rows: &mut Vec<Row>) {
         let Some(listing) = self.listings.get(dir) else {
-            if self.far && self.open.contains(dir) {
+            if self.open.contains(dir) {
                 rows.push(Row::Waiting { depth });
             }
             return;
