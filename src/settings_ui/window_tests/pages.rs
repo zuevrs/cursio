@@ -40,7 +40,7 @@ fn every_group_of_rows_is_a_card_in_the_margin_of_the_page_and_a_section_has_its
     assert!(same(second.y, header.bottom() + 4.0), "the card is close under its name: {header:?} {second:?}");
     // Every page that has rows has them in a card, and cards with no name between them are one step of the scale apart.
     let mut bare_pairs = 0;
-    for page in [Page::Appearance, Page::Notifications, Page::Shortcuts, Page::Dictation, Page::Terminal, Page::Agents, Page::Tools] {
+    for page in [Page::Appearance, Page::Notifications, Page::Shortcuts, Page::Dictation, Page::Terminal, Page::Agents, Page::Rail, Page::Tools] {
         // The window stays: a second one would wait for the lock that this one holds.
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(page, window, cx))).expect("the window is open");
         let boxes = drawn(cx, handle);
@@ -304,8 +304,8 @@ fn the_old_word_finds_the_row_that_has_the_new_one_in_the_settings(cx: &mut Test
         ("schedule", "schedules/New automation"),
         ("schedules", "schedules/Automations at a glance"),
         ("automation", "schedules/New automation"),
-        ("chat", "agents/Thread agents"),
-        ("thread", "agents/Thread agents"),
+        ("hooks", "agents/Agents on this computer"),
+        ("thread", "agents/Agents on this computer"),
         ("chat", "tools/In Cursio's threads"),
         ("chat", "agents/Add a thread agent"),
     ] {

@@ -1,12 +1,13 @@
-//! The Chat agents list of the Agents page: the agents Cursio can chat with, how each stands on this Mac (not found, found, needs
-//! sign-in, ready), and what can be done about it: start a chat, ask the agent (Check), sign in, see how to install it, make it
-//! the one New Chat starts, add one of your own.
+//! The one list of the Agents page: the agents Cursio can work with, how each stands on this computer (not found, found, needs sign-in,
+//! ready), how it opens (a Thread or the Terminal), whether it is set up (`agents_page`), and what can be done about it: start a thread,
+//! ask the agent (Check), sign in, see how to install it, make it the one a new thread starts, add one of your own.
 //!
 //! Nothing here starts an agent by itself. The look at the list is a few `stat` calls (and the login shell, once, as the page of
 //! the agents' ways already does); an agent is run only when Check is pressed, for a handshake that sends no prompt and ends it
-//! (`catalogue::check`), and Sign in and Start chat open a tab, which is the person's own terminal. Cursio never installs
+//! (`catalogue::check`), and Sign in and Start thread open a tab, which is the person's own terminal. Cursio never installs
 //! anything: an install line is shown, copied, or typed into a new shell with its Return left to the person.
 
+use super::agents_page::{self, Line};
 use super::*;
 use crate::catalogue::{self, Entry, State};
 use gpui_kit::{App, ClipboardItem};
@@ -14,6 +15,10 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 const MOST_CONCURRENT_CHECKS: usize = 4;
+
+/// What the list is called: the title of its block for a search, and the block that is lit when the page is opened at it (the palette's
+/// Teach My Agents About Cursio goes here: setting an agent up is what teaching them is now).
+pub(super) const AGENT_LIST: &str = "Agents on this computer";
 
 /// The agents that Sign in was pressed for. The sign-in is gone through in a tab, away from the settings, so the next time the
 /// page is opened each of them is asked again, which is how the chip learns that it is done.
@@ -55,9 +60,10 @@ fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context
 }
 
 /// The entries to list, in order: the ones of your own first, then what is here, the most ready first. What is not found follows
-/// only when `all` says so, or when it is yours (it is yours to put right).
-fn listed<'a>(entries: &'a [Entry], state_of: &dyn Fn(&Entry) -> State, all: bool) -> Vec<&'a Entry> {
-    let mut shown: Vec<&Entry> = entries.iter().filter(|entry| all || entry.own || state_of(entry) != State::NotFound).collect();
+/// only when `all` says so, or when it is yours (it is yours to put right), or when the config asks for it to open as a thread (`keep`: it
+/// was switched on, and the row says that it is not here).
+fn listed<'a>(entries: &'a [Entry], state_of: &dyn Fn(&Entry) -> State, all: bool, keep: &dyn Fn(&Entry) -> bool) -> Vec<&'a Entry> {
+    let mut shown: Vec<&Entry> = entries.iter().filter(|entry| all || entry.own || keep(entry) || state_of(entry) != State::NotFound).collect();
     // Stable: what is equally ready stays in the order the catalogue has it.
     shown.sort_by_key(|entry| (!entry.own, if entry.own { 0 } else { state_of(entry).rank() }));
     shown
@@ -65,16 +71,18 @@ fn listed<'a>(entries: &'a [Entry], state_of: &dyn Fn(&Entry) -> State, all: boo
 
 /// A state as a chip says it, and in what tone.
 fn chip_of(state: &State, busy: bool, theme: &Theme) -> (&'static str, Hsla) {
-    if busy {
-        return ("checking\u{2026}", theme.text_dim);
-    }
-    match state {
-        State::Ready => ("ready", theme.ok),
-        State::NeedsSignIn => ("needs sign-in", theme.warn),
-        State::Found => ("found", theme.text_dim),
-        State::Failed(_) => ("check failed", theme.danger),
-        State::NotFound => ("not found", theme.text_faint),
-    }
+    let tone = if busy {
+        theme.text_dim
+    } else {
+        match state {
+            State::Ready => theme.ok,
+            State::NeedsSignIn => theme.warn,
+            State::Found => theme.text_dim,
+            State::Failed(_) => theme.danger,
+            State::NotFound => theme.text_faint,
+        }
+    };
+    (agents_page::status_of(state, busy), tone)
 }
 
 impl CataloguePage {
@@ -135,6 +143,7 @@ impl SettingsView {
     /// each agent that a sign-in was started for is asked again, silently.
     pub(super) fn catalogue_open(&mut self, cx: &mut Context<Self>) {
         self.catalogue.refresh(&self.config);
+        self.setup_forget();
         self.catalogue.sure = None;
         self.catalogue.install = None;
         self.catalogue.copied = None;
@@ -156,6 +165,19 @@ impl SettingsView {
     /// The file says this now: a new agent is in the list, one that was taken out is not.
     pub(super) fn catalogue_refresh(&mut self) {
         self.catalogue.refresh(&self.config);
+    }
+
+    /// A test's list: these agents, each in the state given, whatever this computer has. The person's shell is not asked for more (what it
+    /// found would replace the list), and no Check is under way.
+    #[cfg(test)]
+    pub(super) fn catalogue_stand_in(&mut self, agents: Vec<(Entry, State)>) {
+        let page = &mut self.catalogue;
+        page.shell_asked = true;
+        page._shell = None;
+        page.seen = agents.iter().map(|(entry, state)| (entry.id.clone(), state.clone())).collect();
+        page.checked.clear();
+        page.checking.clear();
+        page.merged = catalogue::Merged { entries: agents.into_iter().map(|(entry, _)| entry).collect(), problems: Vec::new() };
     }
 
     /// Asks the person's shell, once and out of the way of the window, which of the programs that are not found it has. A
@@ -190,7 +212,7 @@ impl SettingsView {
     }
 
     /// How an agent stands: what Check learned of it while its program is still here, else what the look at the files said.
-    fn catalogue_state(&self, id: &str) -> State {
+    pub(super) fn catalogue_state(&self, id: &str) -> State {
         match (self.catalogue.seen.get(id), self.catalogue.checked.get(id)) {
             (Some(State::NotFound) | None, _) => State::NotFound,
             (_, Some(checked)) => checked.state.clone(),
@@ -497,6 +519,19 @@ impl SettingsView {
 
     // ---- what is drawn ---------------------------------------------------------------------------
 
+    /// The entries that are listed now, in the order they are drawn.
+    pub(super) fn catalogue_shown(&self) -> Vec<&Entry> {
+        let page = &self.catalogue;
+        let state_of = |entry: &Entry| self.catalogue_state(&entry.id);
+        let keep = |entry: &Entry| self.config.acp_agents.iter().any(|asked| asked.eq_ignore_ascii_case(&entry.name));
+        listed(&page.merged.entries, &state_of, page.all, &keep)
+    }
+
+    /// Whether Check is asking this agent now.
+    pub(super) fn catalogue_busy(&self, id: &str) -> bool {
+        self.catalogue.checking.contains(id)
+    }
+
     pub(super) fn catalogue_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         // The list's own title is the heading: a caption above it said the same words twice.
         let mut items: Vec<Item> = Vec::new();
@@ -504,8 +539,8 @@ impl SettingsView {
             items.push(Item::Trouble(SharedString::from(problem.clone())));
         }
         items.push(Item::Block {
-            label: "Thread agents",
-            words: "catalogue thread threads chat chats agents acp list check sign in login install homepage default start new claude codex gemini goose",
+            label: AGENT_LIST,
+            words: "agents list catalogue set up setup your my about hooks hook skill skills teach teaching taught cursio library welcome first run thread threads terminal opens as enter default start new check sign in login install homepage claude codex gemini cursor opencode omp pi grok goose",
             body: self.catalogue_list(cx).into_any_element(),
         });
         items.push(Item::Block {
@@ -519,10 +554,16 @@ impl SettingsView {
     fn catalogue_list(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let page = &self.catalogue;
-        let state_of = |entry: &Entry| self.catalogue_state(&entry.id);
-        let shown = listed(&page.merged.entries, &state_of, page.all);
+        let shown = self.catalogue_shown();
         let hidden = page.merged.entries.len() - shown.len();
-        let rows: Vec<Div> = shown.iter().map(|entry| self.catalogue_row(entry, cx)).collect();
+        let places = self.setup_places();
+        let rows: Vec<Div> = shown
+            .iter()
+            .map(|entry| {
+                let line = self.line_for(entry, &self.catalogue_state(&entry.id), self.catalogue_busy(&entry.id), &places);
+                self.catalogue_row(entry, &line, cx)
+            })
+            .collect();
         let empty = rows.is_empty();
         div()
             .flex_none()
@@ -530,8 +571,8 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.block_title(
-                "Thread agents",
-                "Check runs an agent once, with nothing to do, to see what it needs",
+                AGENT_LIST,
+                "Set up shows when an agent works or waits, and teaches it about Cursio. Opens as is what Enter starts: Alt-Enter starts the other. Check runs an agent once, with nothing to do, to see what it needs",
             ))
             .child(if empty {
                 self.list_card(vec![div().child(
@@ -585,7 +626,21 @@ impl SettingsView {
         .into_any_element()
     }
 
-    fn catalogue_row(&self, entry: &Entry, cx: &mut Context<Self>) -> Div {
+    /// What runs the agent, as it is typed: a line of its own, in the person's font.
+    fn catalogue_command(&self, entry: &Entry) -> Div {
+        div()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .font_family(SharedString::from(self.config.font.family.clone()))
+            .text_size(px(12.0))
+            .text_color(self.theme.text_dim)
+            .child(SharedString::from(catalogue::shown_line(&entry.command)))
+    }
+
+    /// One agent, in one row: its name and how it stands, the Set up switch at the right of the name; under it what is known of it and how
+    /// far it is set up; and the buttons that fit its state, with how it opens at the right of them.
+    fn catalogue_row(&self, entry: &Entry, line: &Line, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let page = &self.catalogue;
         let id = entry.id.clone();
@@ -594,19 +649,30 @@ impl SettingsView {
         let (word, tone) = chip_of(&state, busy, &theme);
         let checked = page.checked.get(&id);
         let default = self.catalogue_is_default(entry);
-        let mono = SharedString::from(self.config.font.family.clone());
         let open = page.open.as_deref() == Some(id.as_str());
         let chat = entry.kind == catalogue::Kind::Acp;
         let face = match crate::mark::auto_logo(&entry.name) {
             Some(path) => widgets::Face::Logo(path),
             None => widgets::Face::Initials(crate::rail::monogram(&entry.name)),
         };
-        let detail: Option<(String, Hsla)> = match (&state, checked.and_then(|checked| checked.who.as_ref())) {
-            (State::Failed(why), _) => Some((why.clone(), theme.danger)),
-            (_, Some(who)) => Some((format!("It calls itself {who}"), theme.text_dim)),
-            _ if !chat => Some(("No thread: it runs in a tab".to_string(), theme.text_dim)),
-            _ => None,
-        };
+        // The lines under the name, each of its own colour: what Check learned, a thread that is asked for and has no program, how far the
+        // agent is set up, and what went wrong the last time its switch was turned.
+        let mut details: Vec<(String, Hsla)> = Vec::new();
+        match (&state, checked.and_then(|checked| checked.who.as_ref())) {
+            (State::Failed(why), _) => details.push((why.clone(), theme.danger)),
+            (_, Some(who)) => details.push((format!("It calls itself {who}"), theme.text_dim)),
+            _ if !chat => details.push(("No thread: it runs in a tab".to_string(), theme.text_dim)),
+            _ => {}
+        }
+        if line.opens == Some(true) && state == State::NotFound {
+            details.push((format!("Opens as a thread, but it is not found on {}", controls::Host::ThisMac.in_a_sentence()), theme.warn));
+        }
+        if let Some(agent) = line.follows {
+            if let Some((words, look_at)) = agents_page::setup_words(agents_page::can_of(agent), &line.setup) {
+                details.push((words, if look_at { theme.warn } else { theme.text_dim }));
+            }
+            details.extend(self.setup_said(agent).iter().map(|said| (said.clone(), theme.danger)));
+        }
 
         let mut actions: Vec<AnyElement> = Vec::new();
         let found = state != State::NotFound;
@@ -628,65 +694,24 @@ impl SettingsView {
         } else if !entry.how_to_install.is_empty() {
             actions.push(self.catalogue_button("catalogue-install", &id, "Install\u{2026}", Kind::Secondary, cx, |this, id, _, cx| this.catalogue_toggle_install(id, cx)));
         }
-
-        let title = {
-            let own = id.clone();
-            named(
-                div()
-                    .id(SharedString::from(format!("catalogue-row-{id}")))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_toggle_open(&own, cx)))
-                    .child(
-                        div()
-                            .text_size(px(13.5))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(SharedString::from(entry.name.clone())),
-                    )
-                    .child(
-                        named(
-                            div().flex_none().text_size(px(12.0)).text_color(tone).child(word),
-                            {
-                                let id = id.clone();
-                                move || format!("catalogue-state-{id}")
-                            },
-                        ),
-                    )
-                    .when(default, |line| {
-                        line.child(div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child("default"))
-                    })
-                    .when(entry.own, |line| line.child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child("yours"))),
-                {
-                    let id = id.clone();
-                    move || format!("catalogue-row-{id}")
-                },
-            )
-        };
-
-        let account_chip = crate::accounts::product_named(&entry.id)
-            .or_else(|| crate::accounts::product_named(&entry.name))
-            .map(|product| {
-                let slug = crate::accounts::product_slug(product);
-                let active = crate::accounts::active_profile(product);
-                let label = active
-                    .as_ref()
-                    .map(|info| format!("account: {}", info.profile))
-                    .unwrap_or_else(|| "account: default".to_string());
-                let chip_tone = match active.as_ref().map(|info| info.status) {
-                    Some(crate::accounts::QuotaStatus::Exhausted { .. }) => theme.danger,
-                    Some(crate::accounts::QuotaStatus::Warning) => theme.warn,
-                    Some(crate::accounts::QuotaStatus::Ok) => theme.ok,
-                    None => theme.text_dim,
-                };
-                let probe_name = format!("account-switch-{slug}");
+        // The account the agent is used with: a chip as tall as a button, which switches to the next one.
+        if let Some(product) = crate::accounts::product_named(&entry.id).or_else(|| crate::accounts::product_named(&entry.name)) {
+            let slug = crate::accounts::product_slug(product);
+            let active = crate::accounts::active_profile(product);
+            let label = active.as_ref().map(|info| format!("account: {}", info.profile)).unwrap_or_else(|| "account: default".to_string());
+            let chip_tone = match active.as_ref().map(|info| info.status) {
+                Some(crate::accounts::QuotaStatus::Exhausted { .. }) => theme.danger,
+                Some(crate::accounts::QuotaStatus::Warning) => theme.warn,
+                Some(crate::accounts::QuotaStatus::Ok) => theme.ok,
+                None => theme.text_dim,
+            };
+            let probe_name = format!("account-switch-{slug}");
+            actions.push(
                 named(
                     div()
                         .id(SharedString::from(probe_name.clone()))
                         .flex_none()
-                        .h(px(20.0))
+                        .h(px(controls::HIT))
                         .px(px(controls::SM))
                         .flex()
                         .items_center()
@@ -705,30 +730,73 @@ impl SettingsView {
                         .child(SharedString::from(label)),
                     move || probe_name,
                 )
-            });
+                .into_any_element(),
+            );
+        }
 
-        let head_line = div()
+        // The name opens the row. The line is a control tall, which is what a press is found in.
+        let title = {
+            let own = id.clone();
+            named(
+                div()
+                    .id(SharedString::from(format!("catalogue-row-{id}")))
+                    .min_h(px(controls::HIT))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_toggle_open(&own, cx)))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(SharedString::from(entry.name.clone())),
+                    )
+                    .child(named(
+                        div().flex_none().text_size(px(12.0)).text_color(tone).child(word),
+                        {
+                            let id = id.clone();
+                            move || format!("catalogue-state-{id}")
+                        },
+                    ))
+                    .when(default, |line| line.child(div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child("default")))
+                    .when(entry.own, |line| line.child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child("yours"))),
+                {
+                    let id = id.clone();
+                    move || format!("catalogue-row-{id}")
+                },
+            )
+        };
+        let head = div()
             .flex()
             .items_center()
-            .gap(px(8.0))
-            .child(title)
-            .when_some(account_chip, |line, chip| line.child(chip));
+            .justify_between()
+            .gap(px(controls::MD))
+            .child(div().flex_1().min_w_0().child(title))
+            .when_some(line.follows.zip(line.switch), |head, (agent, on)| head.child(self.setup_switch(&id, agent, on, cx)));
 
-        let mut column = div().flex_1().min_w_0().flex().flex_col().gap(px(4.0)).child(head_line).child(
-            div()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .font_family(mono.clone())
-                .text_size(px(12.0))
-                .text_color(theme.text_dim)
-                .child(SharedString::from(catalogue::shown_line(&entry.command))),
-        );
-        if let Some((text, color)) = detail {
+        let mut column = div().flex_1().min_w_0().flex().flex_col().gap(px(4.0)).child(head);
+        if entry.own {
+            column = column.child(self.catalogue_command(entry));
+        }
+        for (text, color) in details {
             column = column.child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text)));
         }
-        if !actions.is_empty() {
-            column = column.child(div().flex().flex_wrap().items_center().gap(px(8.0)).pt(px(4.0)).children(actions));
+        let opens = line.opens.map(|thread| self.opens_choice(&id, &entry.name, thread, cx));
+        if !actions.is_empty() || opens.is_some() {
+            column = column.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_x(px(controls::MD))
+                    .gap_y(px(controls::SM))
+                    .pt(px(4.0))
+                    .child(div().flex().flex_wrap().items_center().gap(px(8.0)).children(actions))
+                    .when_some(opens, |bar, choice| bar.child(choice)),
+            );
         }
         if open {
             column = column.child(self.catalogue_more(entry, &state, cx));
@@ -786,6 +854,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(4.0))
             .pt(px(4.0))
+            .when(!entry.own, |more| more.child(self.catalogue_command(entry)))
             .when(!entry.notes.is_empty(), |more| more.child(line(entry.notes.clone())))
             .children(entry.auth.iter().map(|hint| line(format!("Signing in: {}", hint.words()))))
             .when(!entry.homepage.is_empty(), |more| more.child(line(entry.homepage.clone())))
@@ -966,9 +1035,11 @@ mod tests {
             "mine-missing" => State::NotFound,
             _ => State::Ready,
         };
-        let ids = |all: bool| listed(&entries, &state_of, all).iter().map(|entry| entry.id.clone()).collect::<Vec<_>>();
-        assert_eq!(ids(false), ["mine-missing", "mine", "b", "d", "a"]);
-        assert_eq!(ids(true), ["mine-missing", "mine", "b", "d", "a", "c"]);
+        let ids = |all: bool, keep: &dyn Fn(&Entry) -> bool| listed(&entries, &state_of, all, keep).iter().map(|entry| entry.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(false, &|_| false), ["mine-missing", "mine", "b", "d", "a"]);
+        assert_eq!(ids(true, &|_| false), ["mine-missing", "mine", "b", "d", "a", "c"]);
+        // One that the config asks to open as a thread stays in the list when it is not here, after what is, so that its row can say so.
+        assert_eq!(ids(false, &|entry| entry.id == "c"), ["mine-missing", "mine", "b", "d", "a", "c"]);
     }
 
     #[test]

@@ -135,7 +135,7 @@ const TRY_IT: &str = "Try it";
 const CHANGE_IN_SETTINGS: &str = "You can change all this in Settings";
 
 /// What the welcome says once the agents were taught, and where it is taken away.
-const TAUGHT: &str = "Done. Remove takes it away, in Settings under Agents";
+const TAUGHT: &str = "Done. The Set up switch of each agent, in Settings under Agents, takes it away";
 
 /// Whether there is more of a body that scrolls above and below what it shows, from where it stands: how far it was taken up (an
 /// offset is never above 0) and how far it can go.
@@ -998,10 +998,7 @@ impl WelcomeView {
     /// every agent on this Mac that reads skills, and turns `tell_agents` on.
     fn teach_yes(&mut self, cx: &mut Context<Self>) {
         if let Some((library, folders, _)) = &self.teach_storage {
-            let mut agents: Vec<crate::library::Agent> = crate::settings_ui::teach_page::teach_here_in(library, folders)
-                .into_iter()
-                .map(|row| row.agent)
-                .collect();
+            let mut agents: Vec<crate::library::Agent> = crate::settings_ui::teach_page::teach_here_in(library, folders);
             for row in &self.rows {
                 if row.here
                     && let Some(who) = row.agent.library_agent()

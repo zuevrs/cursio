@@ -2205,8 +2205,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # max_minutes = 90
 # enabled = true
 
-# Agents of your own that speak the Agent Client Protocol. The catalogue (Settings,
-# Agents, Thread agents) lists them, checks one when you press Check, and starts a thread
+# Agents of your own that speak the Agent Client Protocol. The list of agents (Settings,
+# Agents) shows them, checks one when you press Check, and starts a thread
 # with it. `command` is the program alone (a name or a path) and `args` are its words,
 # as a list: no shell line. `env` are the names of the variables it reads, never their
 # values. A name at the top of this file in default_chat_agent is the agent that New
@@ -2229,7 +2229,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # max_children = 6
 
 # Whether Cursio's start-of-session hook tells an agent in a Cursio pane where it
-# is and what it can do. Off until "Teach my agents about Cursio" is pressed.
+# is and what it can do. Off until an agent's Set up switch (Settings, Agents) is turned on,
+# or the first run's "Teach my agents about Cursio" is answered Yes.
 # tell_agents = false
 
 # What the "Ask the agent" menu of the Changes view, and the palette's "Ask the Agent to

@@ -382,12 +382,17 @@ mod tests {
                 "hotkey global rail jump next waiting agent asks finished failed longest cycle",
             ),
             row("Shortcuts", "Show Cursio", "From anywhere; again, to send it away", "hotkey global summon window"),
-            row("Agents", "Set up your agents", "Tells Cursio what your agents are doing", "welcome hooks claude codex pi opencode"),
             row(
                 "Agents",
-                "Thread agents",
+                "Agents on this computer",
                 "",
-                "thread threads chat chats acp protocol agent client own screen switch cursor gemini copilot goose over",
+                "agents list set up setup your my about hooks hook skill skills teach welcome thread threads terminal opens as claude codex pi opencode",
+            ),
+            row(
+                "Agents",
+                "Add a thread agent",
+                "",
+                "catalogue add own custom thread chat agent acp command program arguments environment variable name",
             ),
             row(
                 "Tools",
@@ -404,9 +409,9 @@ mod tests {
         let names = |query: &str| -> Vec<&str> { order(query, &rows).into_iter().map(|at| rows[at].label).collect() };
         // "chat" is one letter from "changes" (Density), "changed" (Tab details), "what" (Pane text size) and "that" (two rows), and
         // none of them is what the person means: the rows that are about threads are.
-        assert_eq!(names("chat"), ["Thread agents", "In Cursio's threads"]);
+        assert_eq!(names("chat"), ["Add a thread agent", "In Cursio's threads"]);
         // "hook" is one letter from "hotkey", which six rows keep, and finds the row that is about hooks.
-        assert_eq!(names("hook"), ["Set up your agents"]);
+        assert_eq!(names("hook"), ["Agents on this computer"]);
         // "font" finds the row that has the word, and not rows that only have one like it.
         assert_eq!(names("font"), ["Pane text size"]);
     }
@@ -432,7 +437,7 @@ mod tests {
         let rows = real_rows();
         let hits = rank("chat", &rows);
         let pages = best_page_first(hits, |hit| rows[hit.index].page);
-        assert_eq!(rows[pages[0].index].label, "Thread agents");
+        assert_eq!(rows[pages[0].index].label, "Add a thread agent");
     }
 
     #[test]

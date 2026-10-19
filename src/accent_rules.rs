@@ -69,7 +69,6 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     ("src/settings_ui/plugins_page.rs", 1, "owed: the edge of the plugin card that is open (B6)"),
     ("src/settings_ui/presets.rs", 2, "own-colour: the prompt and the accent bar in the picture of a preset"),
-    ("src/settings_ui/teach_page.rs", 1, "press: the fill of a switch that is on"),
     ("src/tsp_view.rs", 1, "own-colour: a plugin that names the colour accent, info, link or primary gets the look's accent"),
     ("src/welcome_ui.rs", 1, "own-colour: a line in the picture of a look is drawn in that look's accent"),
     ("src/workspace/bar.rs", 2, "transient: the edge of the tab a pane is carried over; owed: the edge of the active card (B6)"),

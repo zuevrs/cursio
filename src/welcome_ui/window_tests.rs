@@ -812,7 +812,7 @@ fn teaching_the_agents_about_cursio_is_asked_once_and_yes_teaches_them_and_not_n
     assert!(temp.join(".omp/agent/skills/cursio/SKILL.md").exists());
     assert!(std::fs::read_to_string(temp.join(".claude/settings.json")).unwrap().contains("SessionStart"));
     let after = describe(cx, &view);
-    assert!(after.contains("  teach: Teach my agents about Cursio: Done. Remove takes it away, in Settings under Agents\n"), "{after}");
+    assert!(after.contains("  teach: Teach my agents about Cursio: Done. The Set up switch of each agent, in Settings under Agents, takes it away\n"), "{after}");
     drop(guard);
 
     // "Not now" is remembered and asks nothing again when reopened.
