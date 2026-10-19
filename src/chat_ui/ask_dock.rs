@@ -1477,14 +1477,15 @@ mod in_a_window {
             view.update(cx, |view, cx| {
                 window.focus(&view.focus, cx);
                 view.ask_sync(window, cx);
-                view.ask_act(Act::Row(1), window, cx);
             });
             drawn(window, cx);
             click(window, cx, "chat-ask-12-pic-0");
             view.update(cx, |view, cx| view.ask_act(Act::OpenPicture(0), window, cx));
             let view = view.read(cx);
             assert!(view.ask_now(cx).is_some(), "the question is still asked");
-            assert_eq!((view.ask.draft.picks.clone(), view.ask.draft.sent), (vec![1], false), "nothing was answered or unpicked");
+            // A deliberate change: a press on a row of a question that is asked alone answers it (`window_tests/ask_one.rs`), so no row is
+            // picked here beforehand to be kept; what the press on the picture must leave is that nothing was answered or picked.
+            assert_eq!((view.ask.draft.picks.clone(), view.ask.draft.sent), (vec![], false), "nothing was answered or picked");
         })
         .unwrap();
         assert_eq!(cx.opened_url(), None, "and nothing was opened");
@@ -1509,6 +1510,9 @@ mod in_a_window {
                 view.update(cx, |view, cx| {
                     window.focus(&view.focus, cx);
                     view.ask_sync(window, cx);
+                    // A deliberate change: a question asked alone has no `Continue` until its row for words is open (a press on any other
+                    // row answers it), so the row for words is opened here, which is where the button is drawn.
+                    view.ask_act(Act::Row(5), window, cx);
                 });
                 let boxes = drawn(window, cx);
                 for name in ["chat-ask-14-send", "chat-ask-14-skip", "chat-field"] {
@@ -1813,7 +1817,8 @@ mod in_a_window {
             view.update(cx, |view, cx| {
                 window.focus(&view.focus, cx);
                 view.ask_sync(window, cx);
-                view.ask_act(Act::Row(1), window, cx);
+                // A deliberate change: a press on a row of a question asked alone answers it, so the words are written first and the press on
+                // the row sends it with them, as `Continue` sends the two that are picked and written in a set.
                 view.ask_act(Act::Row(2), window, cx);
             });
             drawn(window, cx);
@@ -1821,7 +1826,8 @@ mod in_a_window {
         })
         .unwrap();
         cx.update_window(handle, |_, window, cx| {
-            view.update(cx, |view, cx| view.ask_act(Act::Send, window, cx));
+            assert!(said_so().is_empty(), "the words alone send nothing");
+            view.update(cx, |view, cx| view.ask_act(Act::Row(1), window, cx));
             assert_eq!(said_so(), [chat::Input::Pick { ask: 16, chosen: vec![1], text: Some("but twice".into()) }]);
         })
         .unwrap();
