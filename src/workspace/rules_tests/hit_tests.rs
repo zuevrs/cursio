@@ -32,6 +32,8 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("overview-hint", "the line over the trays (what waits for you): words that are drawn whole in the room the New task button and the switch leave, in the first of two forms that fits, and never pressed (`fix3_timeline_cuts2`)"),
     ("files-project", "the project's name at the end of the panel's head: words"),
     ("state-*", "the title of an empty or loading block of a panel: words"),
+    ("session-title-*", "the title of a session in the list of Sessions: words, which the row takes the press for"),
+    ("session-back-*", "the quiet mark that stands for the time on a session that came back (a dot and a word): shown, not pressed; the row takes the press"),
     ("pane-head-tile-*", "the picture of the program in a pane's head, 20 x 20: a tooltip and no press (the head takes the press and gives the pane the keyboard)"),
     ("pane-head-door-*", "the chevron inside the agent's name in a pane's head (pane-head-name-*, 24 high), which takes the press"),
     // The boxes of a Thread, as the walk of `chat_ui::hit_tests` has them.

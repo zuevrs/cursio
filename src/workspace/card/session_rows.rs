@@ -5,6 +5,7 @@
 //! What the person did is in `session_marks` (a file of Cursio's own, never in a folder of an agent); here is what the list
 //! makes of it: the pure part first (`arrange`: which rows, in which order, how many archived), and under it what is drawn.
 
+use super::session_buttons::{self, Button};
 use super::session_marks::{self, Edit, Marks, Standing};
 use super::*;
 use std::collections::BTreeSet;
@@ -273,6 +274,32 @@ fn filter_line(word: &str, count: usize, on: bool, theme: Theme) -> gpui_kit::Di
         )
         .child(div().flex_1().min_w_0().truncate().child(SharedString::from(word.to_string())))
         .when(count > 0, |line| line.child(controls::menu_aside(count.to_string(), &theme)))
+}
+
+/// What the foot of the list says: how many are archived, or how to fold them again when they are listed.
+fn foot_words(count: usize, shown: bool) -> String {
+    if shown { format!("Hide archived ({count})") } else { format!("Archived ({count})") }
+}
+
+/// What a session that came back is said to be when its row is pointed at (the mark at the end of the row is only the first word).
+const BACK_WORDS: &str = "Back: it was worked on";
+
+/// The mark that stands for the time on a session that came back to the list: a small dot and a word, in the ink of the time, so that
+/// it is told from the other rows at rest and is no louder than they are. It is shown where the time is, and gives its place to the
+/// buttons when the row is pointed at.
+fn back_mark(ix: usize, theme: Theme) -> gpui_kit::AnyElement {
+    probe::named(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(design::XS))
+            .text_size(px(11.5))
+            .text_color(theme.text_faint)
+            .child(div().size(px(5.0)).flex_none().rounded(px(design::R_FULL)).bg(theme.text_faint))
+            .child("Back"),
+        move || format!("session-back-{ix}"),
+    )
+    .into_any_element()
 }
 
 /// What the foot of the list and its tip say about archiving, once: the agent keeps the session, only the list of this panel lets go.
@@ -1025,7 +1052,7 @@ impl Workspace {
     /// the list is looked through by: a row is in the list or it is counted here.
     fn archived_row(&self, count: usize, shown: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let words = if shown { format!("Hide archived ({count})") } else { format!("Archived ({count})") };
+        let words = foot_words(count, shown);
         let row = probe::named(
             div()
                 .id("session-hidden")
@@ -1056,10 +1083,12 @@ impl Workspace {
     // ---- a row -------------------------------------------------------------------------------------------------------------
 
     /// A session of an agent that is over: its tile, its title in one line (or the name it was given), and, at the end, one meta: how
-    /// long ago it was, or, in the list of all folders, which folder it was in. The whole row goes back to it. While it is pointed at,
-    /// the slot of the meta is up to two icon buttons, as a chat and the menu (the three dots, which the right button opens too); the
-    /// pin, the name and the rest are in that menu. No tooltip lies on the row unless its title was cut short: then it says the title
-    /// whole, beside the panel, with what else there is to tell of the session.
+    /// long ago it was, or, in the list of all folders, which folder it was in; or, for a session that its agent worked on again after
+    /// it was archived, a quiet "Back". The whole row goes back to it. While it is pointed at, the slot of the meta is as wide as its
+    /// buttons and has them: Archive, Pin, the thread (when it can go back as one) and the menu (the three dots, which the right button
+    /// opens too), as many as the panel has room for (`session_buttons`); the rest, and the name, are in that menu. No tooltip lies on
+    /// the row unless its title was cut short, or the session is back and says why: then it says the title whole, beside the panel,
+    /// with what else there is to tell of the session.
     #[allow(clippy::too_many_arguments)]
     fn session_row(&self, ix: usize, item: &Item, seen: &Seen, now: SystemTime, rect: Rect, row_focused: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -1071,7 +1100,8 @@ impl Workspace {
         };
         let given = self.session_given(&item.key);
         let pinned = card.marks.pinned(&item.key);
-        let archived = card.marks.standing(&item.key, item.at) == Standing::Archived;
+        let standing = card.marks.standing(&item.key, item.at);
+        let (archived, back) = (standing.in_the_fold(), standing == Standing::Back);
         let target = NameFor::Session(item.key.clone());
         let field = self.naming_field(&target, cx);
         let naming = field.is_some();
@@ -1121,8 +1151,15 @@ impl Workspace {
         };
         // Where it was is the last thing the tooltip says: the folder, when the list of the project has them all in one.
         let folder = format!("In {}.", projects::shown(&item.cwd, home.as_deref()));
-        let hint = if hint.is_empty() { folder } else { format!("{hint} {folder}") };
-        let room = calm::title_room(rect.w, calm::slot_width(window, &meta), if pinned { controls::ICON_SMALL + design::XS } else { 0.0 });
+        let hint = if hint.is_empty() { folder.clone() } else { format!("{hint} {folder}") };
+        // What stands before the title (a pin), and what the slot at the end has at rest (the room of the time, or of the "Back" that
+        // stands for it). A pointed row has the buttons that the panel has room for (`session_buttons`), the slot is as wide as they are
+        // then, and the title is cut where that leaves it: that is the room it has to fit in, and a title that is cut has its tooltip.
+        let lead = if pinned { controls::ICON_SMALL + design::XS } else { 0.0 };
+        let rest = if back { calm::SLOT } else { calm::slot_width(window, &meta) };
+        let buttons = session_buttons::row_buttons(rect.w, rest, lead, chat.is_some());
+        let slot_pointed = session_buttons::pointed_slot(rest, buttons.len());
+        let room = calm::title_room(rect.w, slot_pointed, lead);
         let cut = calm::text_width(window, &title, 13.0, gpui_kit::FontWeight::MEDIUM) > room;
         let group: SharedString = format!("session-row-{ix}").into();
         let words = match field {
@@ -1134,7 +1171,7 @@ impl Workspace {
                 .items_center()
                 .gap(px(design::XS))
                 .when(pinned, |line| line.child(div().flex_none().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint))))
-                .child(
+                .child(probe::named(
                     div()
                         .min_w_0()
                         .truncate()
@@ -1142,46 +1179,81 @@ impl Workspace {
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                         .text_color(if archived { theme.text_faint } else { theme.text })
                         .child(SharedString::from(title.clone())),
-                )
+                    move || format!("session-title-{ix}"),
+                ))
                 .into_any_element(),
         };
         let current = given.clone().unwrap_or_default();
         let key = item.key.clone();
         let (menu_item, menu_seen) = (item.clone(), seen.clone());
-        // In the slot of the meta, while the row is pointed at: the thread (when the session can go back as one) and the menu.
+        // In the slot of the meta, while the row is pointed at: the buttons that the panel has room for. Pin and Archive do what the lines of
+        // the menu do (`toggle_session_pin`, `toggle_session_archive`); the thread button is the menu's "Open as thread".
         let mut actions: Vec<gpui_kit::AnyElement> = Vec::new();
-        if let Some(chat) = chat {
-            actions.push(
-                probe::named(
-                    controls::icon_button(("session-chat", ix), assets::CHAT, theme)
+        let mut chat = chat;
+        for button in &buttons {
+            actions.push(match button {
+                Button::Archive => probe::named(
+                    controls::icon_button(("session-archive", ix), assets::ARCHIVE, theme)
                         .lifted()
-                        .tooltip(widgets::tip_for_icon("Open as thread", None, theme))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.session_go(&chat, window, cx);
-                        })),
-                    move || format!("session-chat-{ix}"),
+                        .selected(archived)
+                        .tooltip(widgets::tip_for_icon(archive_word(archived), None, theme))
+                        .on_click({
+                            let item = item.clone();
+                            cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_session_archive(&item, cx);
+                            })
+                        }),
+                    move || format!("session-archive-{ix}"),
                 )
                 .into_any_element(),
-            );
+                Button::Pin => probe::named(
+                    controls::icon_button(("session-pin", ix), if pinned { assets::PINNED } else { assets::PIN }, theme)
+                        .lifted()
+                        .tooltip(widgets::tip_for_icon(pin_word(pinned), None, theme))
+                        .on_click({
+                            let key = item.key.clone();
+                            cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_session_pin(&key, cx);
+                            })
+                        }),
+                    move || format!("session-pin-{ix}"),
+                )
+                .into_any_element(),
+                Button::Thread => {
+                    let chat = chat.take();
+                    probe::named(
+                        controls::icon_button(("session-chat", ix), assets::CHAT, theme)
+                            .lifted()
+                            .tooltip(widgets::tip_for_icon("Open as thread", None, theme))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                if let Some(chat) = &chat {
+                                    this.session_go(chat, window, cx);
+                                }
+                            })),
+                        move || format!("session-chat-{ix}"),
+                    )
+                    .into_any_element()
+                }
+                Button::More => probe::named(
+                    controls::icon_button(("session-menu", ix), assets::MORE, theme)
+                        .lifted()
+                        .opens_list(false)
+                        .tooltip(widgets::tip_for_icon("More", None, theme))
+                        .on_click({
+                            let (item, seen) = (menu_item.clone(), menu_seen.clone());
+                            cx.listener(move |this, event: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.open_session_menu(item.clone(), seen.clone(), event.position(), window, cx);
+                            })
+                        }),
+                    move || format!("session-menu-{ix}"),
+                )
+                .into_any_element(),
+            });
         }
-        actions.push(
-            probe::named(
-                controls::icon_button(("session-menu", ix), assets::MORE, theme)
-                    .lifted()
-                    .opens_list(false)
-                    .tooltip(widgets::tip_for_icon("More", None, theme))
-                    .on_click({
-                        let (item, seen) = (menu_item.clone(), menu_seen.clone());
-                        cx.listener(move |this, event: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.open_session_menu(item.clone(), seen.clone(), event.position(), window, cx);
-                        })
-                    }),
-                move || format!("session-menu-{ix}"),
-            )
-            .into_any_element(),
-        );
         let row = calm::list_row(("session-earlier", ix), calm::session_row_height(), theme)
             .group(group.clone())
             .when(row_focused, |row| super::picked_row(row, theme).shadow(controls::focus_ring(&theme)))
@@ -1189,7 +1261,13 @@ impl Workspace {
             .child(words)
             .when(!naming, |row| {
                 let row = row
-                    .child(calm::slot(calm::meta_words(meta.clone(), theme.text_faint), actions, group.clone()))
+                    .child(
+                        // The slot has an id of its own: a style that a group gives to a layout (its width) reaches an element that has one
+                        // when the frame is laid out, and one with no id only when it is painted, a frame too late for a width.
+                        calm::slot(if back { back_mark(ix, theme) } else { calm::meta_words(meta.clone(), theme.text_faint) }, actions, group.clone())
+                            .id(("session-slot", ix))
+                            .group_hover(group.clone(), move |style| style.min_w(px(slot_pointed))),
+                    )
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -1206,7 +1284,17 @@ impl Workspace {
                             this.session_go_soon(go.clone(), window, cx);
                         }
                     }));
-                if cut { row.tooltip(calm::beside(rect.x + rect.w, widgets::tip_with(tip, hint, theme))) } else { row }
+                // A session that is back says why, whether or not its title was cut: the mark at the end of the row is a word and a dot.
+                let said = match (back, cut) {
+                    (true, true) => Some((tip, format!("{BACK_WORDS}. {hint}"))),
+                    (true, false) => Some((BACK_WORDS.to_string(), format!("Its agent wrote to it after you archived it. {folder}"))),
+                    (false, true) => Some((tip, hint)),
+                    (false, false) => None,
+                };
+                match said {
+                    Some((label, hint)) => row.tooltip(calm::beside(rect.x + rect.w, widgets::tip_with(label, hint, theme))),
+                    None => row,
+                }
             });
         probe::named(probe::named(row, move || format!("session-earlier-{ix}")), move || format!("session-row-{ix}")).into_any_element()
     }
@@ -1577,6 +1665,9 @@ impl Workspace {
             arranged.pinned.len(),
             arranged.archived
         ));
+        if arranged.archived > 0 {
+            out.push_str(&format!("sessions foot: {}\n", foot_words(arranged.archived, filter.archived)));
+        }
         for (ix, &at) in arranged.pinned.iter().chain(arranged.rest.iter()).enumerate() {
             let item = &items[at];
             let mark = card.marks.get(&item.key);
@@ -1952,4 +2043,8 @@ mod session_perf_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "empty_sessions_tests.rs"]
 mod empty_sessions_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_archive_tests.rs"]
+mod session_archive_tests;
 
