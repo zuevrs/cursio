@@ -74,7 +74,18 @@ impl Ring {
     /// Keeps what happened to a pane, and says it as a line; none when the pane was in that state already (it asked twice in a row, or
     /// two ways of ending were seen). What it asked or why it failed is redacted and cut to one line.
     pub fn note(&mut self, at: Instant, pane: u32, name: &str, kind: FeedKind, took: Option<Duration>, said: Option<&str>) -> Option<FeedEvent> {
-        if self.standing.get(&pane) == Some(&kind) {
+        let one_line = said.map(one_line_of).filter(|said| !said.is_empty());
+        let same_end = matches!(
+            (self.standing.get(&pane), kind),
+            (Some(FeedKind::Finished | FeedKind::Failed), FeedKind::Finished | FeedKind::Failed)
+        );
+        if self.standing.get(&pane) == Some(&kind) || same_end {
+            if same_end
+                && let Some(entry) = self.kept.iter_mut().rev().find(|e| e.pane == pane)
+                && crate::server::better_end_message(entry.said.as_deref(), one_line.as_deref())
+            {
+                entry.said = one_line;
+            }
             return None;
         }
         self.count += 1;
@@ -85,7 +96,7 @@ impl Ring {
             name: name.trim().to_string(),
             kind,
             took,
-            said: said.map(one_line_of).filter(|said| !said.is_empty()),
+            said: one_line,
         };
         let told = entry.event(at);
         self.kept.push_back(entry);
