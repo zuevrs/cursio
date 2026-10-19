@@ -929,6 +929,12 @@ impl Said {
     }
 }
 
+/// What a pane that is replacing another (`Request::ReplacePane`) inherits when its `Spawn` reaches the server.
+struct PendingReplacement {
+    parent_pane: Option<u32>,
+    manager: bool,
+}
+
 pub struct Server {
     id: u64,
     panes: Mutex<HashMap<u32, Arc<Pane>>>,
@@ -968,6 +974,8 @@ pub struct Server {
     next_tab: AtomicU32,
     /// Active tab groups (`OpenTab`), kept until their last pane ends so late-joining windows build one tab per group.
     tabs: Mutex<Vec<TabGroup>>,
+    /// State carried over by `ReplacePane` for a replacement pane whose `Spawn` has not arrived yet.
+    pending_replacements: Mutex<HashMap<u32, PendingReplacement>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1173,6 +1181,7 @@ impl Server {
             plugin_surfaces: Mutex::new(PluginSurfaces::default()),
             next_tab: AtomicU32::new(1),
             tabs: Mutex::new(Vec::new()),
+            pending_replacements: Mutex::new(HashMap::new()),
         })
     }
 
@@ -1726,8 +1735,12 @@ impl Server {
         if lock(&self.panes).contains_key(&spec.pane) {
             return Err(format!("pane {} exists", spec.pane));
         }
-        let parent_pane = self.valid_parent_pane(spec.pane, spec.parent_pane);
-        if check_agent_caps {
+        let replaced = lock(&self.pending_replacements).remove(&spec.pane);
+        let parent_pane = self.valid_parent_pane(
+            spec.pane,
+            spec.parent_pane.or_else(|| replaced.as_ref().and_then(|r| r.parent_pane)),
+        );
+        if check_agent_caps && replaced.is_none() {
             self.check_caps(parent_pane)?;
         }
         let size = Size {
@@ -1759,7 +1772,7 @@ impl Server {
             id: spec.pane,
             pid,
             parent_pane: Mutex::new(parent_pane),
-            manager: AtomicBool::new(false),
+            manager: AtomicBool::new(replaced.as_ref().is_some_and(|r| r.manager)),
             started_as_agent: check_agent_caps && spec.input.is_some(),
             inner: Mutex::new(PaneInner {
                 term,
@@ -1799,7 +1812,12 @@ impl Server {
         lock(&self.panes).insert(spec.pane, pane.clone());
         if let Some(parent) = pane.parent() {
             self.tell_everyone(&Reply::Parent { pane: spec.pane, parent: Some(parent) });
-            self.note_feed(parent, spec.pane, &called, FeedKind::Started, None, None);
+            if replaced.is_none() {
+                self.note_feed(parent, spec.pane, &called, FeedKind::Started, None, None);
+            }
+        }
+        if pane.is_manager() {
+            self.tell_everyone(&Reply::Manager { pane: spec.pane, on: true });
         }
         // The window that asked for a chat pane is told its key before the program in it can print a word: the reader
         // thread, which sends what it prints, starts below.
@@ -2569,6 +2587,74 @@ impl Server {
             });
         }
         true
+    }
+
+    /// Ends `pane` in place without ending the panes it started, moving its children, its parent link, its manager mark and
+    /// its feed to `into` when given.
+    fn replace_pane_on_server(&self, pane: u32, into: Option<u32>) -> bool {
+        let old = self.pane(pane);
+        let was_manager = old.as_ref().is_some_and(|p| p.is_manager());
+        let old_parent = old.as_ref().and_then(|p| p.parent());
+        if let Some(old_pane) = &old {
+            *lock(&old_pane.parent_pane) = None;
+        }
+        let saved_feed = into.and_then(|_| lock(&self.feeds).remove(&pane));
+        let saved_reports = into.and_then(|_| lock(&self.parent_reports).remove(&pane));
+        let mut children = Vec::new();
+        if let Some(new_id) = into.filter(|&new_id| new_id != pane) {
+            for other in lock(&self.panes).values() {
+                if other.id != pane && other.id != new_id && other.parent() == Some(pane) {
+                    *lock(&other.parent_pane) = Some(new_id);
+                    children.push(other.id);
+                }
+            }
+            children.sort_unstable();
+            for group in lock(&self.tabs).iter_mut() {
+                for slot in &mut group.panes {
+                    if *slot == pane {
+                        *slot = new_id;
+                    }
+                }
+            }
+            if let Some(ring) = saved_feed {
+                lock(&self.feeds).insert(new_id, ring);
+            }
+            if let Some(reports) = saved_reports {
+                lock(&self.parent_reports).insert(new_id, reports);
+            }
+            if let Some(new_pane) = self.pane(new_id) {
+                if let Some(parent) = old_parent.filter(|&p| p != new_id) {
+                    *lock(&new_pane.parent_pane) = Some(parent);
+                }
+                if was_manager {
+                    new_pane.manager.store(true, Ordering::Release);
+                }
+            } else if was_manager || old_parent.is_some() {
+                lock(&self.pending_replacements).insert(
+                    new_id,
+                    PendingReplacement {
+                        parent_pane: old_parent.filter(|&p| p != new_id),
+                        manager: was_manager,
+                    },
+                );
+            }
+        }
+        let closed = self.close_one(pane);
+        if let Some(new_id) = into.filter(|&new_id| new_id != pane) {
+            for child in children {
+                self.tell_everyone(&Reply::Parent { pane: child, parent: Some(new_id) });
+            }
+            if let Some(parent) = old_parent.filter(|&p| p != new_id) {
+                self.tell_everyone(&Reply::Parent { pane: new_id, parent: Some(parent) });
+            }
+            if was_manager {
+                self.tell_everyone(&Reply::Manager { pane: new_id, on: true });
+            }
+        }
+        if closed {
+            self.tell_everyone(&Reply::Gone { pane });
+        }
+        closed
     }
 
     /// Ends a pane and all descendant panes in its subtree cleanly (children first, then parent).
@@ -3623,6 +3709,10 @@ impl Server {
                     client.reply(&Reply::Error { pane: None, message });
                 }
             },
+            Request::ReplacePane { pane, into } => {
+                self.replace_pane_on_server(pane, into);
+                client.reply(&Reply::Ok);
+            }
             Request::Shutdown => {
                 self.shutdown();
                 return false;
@@ -7883,6 +7973,69 @@ sleep 6
             _ => None,
         });
         assert_eq!(answered, Some((tab, ids, 0)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn replacing_a_pane_on_the_server_closes_only_that_pane_and_reparents_its_children_while_closing_ends_the_subtree() {
+        let dir = folder("replace-pane-server");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        let spec = |pane: u32, parent_pane: Option<u32>| Spawn {
+            pane,
+            cols: 80,
+            rows: 24,
+            cell_w: 8,
+            cell_h: 16,
+            cwd: Some("/tmp".into()),
+            input: None,
+            scrollback: 100,
+            history_at_once: true,
+            shell_integration: true,
+            tsp: false,
+            revive: None,
+            parent_pane,
+        };
+        let (_lead, _) = seated_without_pty(&server, &spec(300, None));
+        let (_c1, _) = seated_without_pty(&server, &spec(301, Some(300)));
+        let (_c2, _) = seated_without_pty(&server, &spec(302, Some(300)));
+        let (_grandchild, _) = seated_without_pty(&server, &spec(303, Some(301)));
+        let (_replacement, _) = seated_without_pty(&server, &spec(310, None));
+
+        let within = Duration::from_secs(5);
+        let mut window = Window::showing(&path);
+        window.send(&Request::Manager { pane: 300, on: true });
+        assert!(window.wait_for(within, |reply| matches!(reply, Reply::Manager { pane: 300, on: true }).then_some(())).is_some());
+        assert!(window.wait_for(within, |reply| matches!(reply, Reply::Ok).then_some(())).is_some());
+        server.note_feed(300, 301, "worker-a", FeedKind::Started, None, None);
+
+        // Replacing 300 with 310 ends 300 alone, moves 301 and 302 under 310, and carries the Manager mark and feed to 310.
+        window.send(&Request::ReplacePane { pane: 300, into: Some(310) });
+        assert!(window.wait_for(within, |reply| matches!(reply, Reply::Ok).then_some(())).is_some());
+
+        assert!(server.pane(300).is_none(), "the old pane is gone");
+        let new_lead = server.pane(310).expect("the replacement pane is alive");
+        assert!(new_lead.is_manager(), "the Manager mark moved to the replacement pane");
+        assert_eq!(server.pane(301).and_then(|p| p.parent()), Some(310), "child 301 is re-parented to 310");
+        assert_eq!(server.pane(302).and_then(|p| p.parent()), Some(310), "child 302 is re-parented to 310");
+        assert_eq!(server.pane(303).and_then(|p| p.parent()), Some(301), "grandchild 303 stays under 301");
+
+        window.send(&Request::Feed { pane: 310 });
+        let events = window
+            .wait_for(within, |reply| match reply {
+                Reply::Feed { pane: 310, events } => Some(events.clone()),
+                _ => None,
+            })
+            .expect("the feed moved to 310");
+        assert_eq!(events.len(), 1, "the started line is kept and no false Ended line was added");
+        assert_eq!((events[0].pane, events[0].kind), (301, FeedKind::Started));
+
+        // Closing the manager for good (`Close` / `CloseSubtree`) still ends the entire subtree.
+        window.send(&Request::Close { pane: 310 });
+        assert!(window.wait_for(within, |reply| matches!(reply, Reply::Ok).then_some(())).is_some());
+        for id in [310, 301, 302, 303] {
+            assert!(server.pane(id).is_none(), "closing for good ended pane {id} in the subtree");
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }

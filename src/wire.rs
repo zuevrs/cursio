@@ -611,6 +611,9 @@ pub enum Request {
     /// Asks every window to look at a tab that `OpenTab` started (`cursio tab go`). A window that its person allowed to goes to the
     /// tab; the others say, with a Go button, that a program opened it. Answered with `TabShown`, which is told to every window.
     ShowTab { tab: u32 },
+    /// Ends one pane in place without ending the panes it started (`replace_pane`), moving its children, its parent link, its
+    /// manager mark and its feed to `into` when given.
+    ReplacePane { pane: u32, into: Option<u32> },
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.

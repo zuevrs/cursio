@@ -896,7 +896,11 @@ impl Session {
         let fate = match request {
             Request::Spawn(spawn) => Fate::Start(spawn.pane),
             // A mark is small, and said again does no harm: it waits for a link that is being mended.
-            Request::Close { .. } | Request::CloseSubtree { .. } | Request::ReadRuns { .. } | Request::Manager { .. } => Fate::Keep,
+            Request::Close { .. }
+            | Request::CloseSubtree { .. }
+            | Request::ReplacePane { .. }
+            | Request::ReadRuns { .. }
+            | Request::Manager { .. } => Fate::Keep,
             _ => Fate::Drop,
         };
         self.send(wire::control(request), fate);
@@ -986,6 +990,54 @@ impl Session {
             relations.push((root, None));
         }
         wire::subtree_panes(root, &relations)
+    }
+
+    /// Replaces `old` with `new` in place, keeping its children running under `new` and carrying over its parent link,
+    /// its manager mark, its feed and its subagent wakes.
+    pub fn replace_pane(&self, old: u32, new: u32) {
+        if old == new {
+            return;
+        }
+        let was_manager = {
+            let mut managers = lock(&self.shared.managers);
+            let was = managers.remove(&old);
+            if was {
+                managers.insert(new);
+            }
+            was
+        };
+        {
+            let mut feeds = lock(&self.shared.feeds);
+            if let Some(ring) = feeds.remove(&old) {
+                feeds.insert(new, ring);
+            }
+        }
+        {
+            let mut map = lock(&self.shared.parent_panes);
+            if let Some(parent) = map.remove(&old).filter(|&p| p != new) {
+                map.insert(new, parent);
+            }
+            for parent in map.values_mut() {
+                if *parent == old {
+                    *parent = new;
+                }
+            }
+        }
+        {
+            let mut wakes = lock(&self.shared.subagent_wakes);
+            for wake in wakes.iter_mut() {
+                if wake.parent_pane == old {
+                    wake.parent_pane = new;
+                }
+            }
+        }
+        lock(&self.shared.shell_pids).remove(&old);
+        crate::asked::clear_subagent_asks_for(old);
+        crate::asked::clear_refusal(old);
+        self.request(&Request::ReplacePane { pane: old, into: Some(new) });
+        if was_manager {
+            self.request(&Request::Manager { pane: new, on: true });
+        }
     }
 
     /// Terminates `root` and all descendant panes in its subtree cleanly (children first, then parent).

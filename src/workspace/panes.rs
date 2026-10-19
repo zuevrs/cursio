@@ -1369,7 +1369,7 @@ fn note_pane_shell_pid(id: PaneId, pid: u32) {
     }
 }
 
-fn forget_pane_hud(id: PaneId) {
+pub(super) fn forget_pane_hud(id: PaneId) {
     PANE_HUD.with(|hud| {
         let mut hud = hud.borrow_mut();
         hud.services.remove(&id);
