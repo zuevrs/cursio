@@ -1809,7 +1809,6 @@ mod tests {
         // The word is a variant that a server of the build before this has no name for: it cannot decode it, and
         // the connection ends there (`serve` ends on what it cannot read), which the hook does not mind.
         #[derive(Deserialize, Debug)]
-        #[allow(dead_code)]
         enum OldRequest {
             Hello { version: u32 },
             List,
@@ -1822,7 +1821,8 @@ mod tests {
         let plain = serde_json::to_string(&Request::Hello { version: VERSION, outside: false, native: false, tabs: false }).unwrap();
         assert_eq!(plain, format!(r#"{{"Hello":{{"version":{VERSION}}}}}"#));
         let asks = serde_json::to_string(&Request::Hello { version: VERSION, outside: true, native: false, tabs: false }).unwrap();
-        assert!(matches!(serde_json::from_str::<OldRequest>(&asks), Ok(OldRequest::Hello { .. })), "{asks}");
+        assert!(matches!(serde_json::from_str::<OldRequest>(&asks), Ok(OldRequest::Hello { version: VERSION })), "{asks}");
+        assert!(matches!(serde_json::from_str::<OldRequest>(&serde_json::to_string(&Request::List).unwrap()), Ok(OldRequest::List)));
         // The greeting of an old window is a window that does not ask.
         assert_eq!(serde_json::from_str::<Request>(&plain).unwrap(), Request::Hello { version: VERSION, outside: false, native: false, tabs: false });
         assert_eq!(serde_json::from_str::<Request>(&asks).unwrap(), Request::Hello { version: VERSION, outside: true, native: false, tabs: false });
@@ -1855,13 +1855,14 @@ mod tests {
         // What a window of the build before this does with news it does not know is to stop listening: it is never
         // sent any (a window that did not ask is not told), which is what the greeting is for.
         #[derive(Deserialize, Debug)]
-        #[allow(dead_code)]
         enum OldReply {
             Ok,
             Gone { pane: u32 },
         }
         let list = serde_json::to_string(&Reply::Elsewhere(vec![elsewhere_row()])).unwrap();
         assert!(serde_json::from_str::<OldReply>(&list).is_err());
+        assert!(matches!(serde_json::from_str::<OldReply>(&serde_json::to_string(&Reply::Ok).unwrap()), Ok(OldReply::Ok)));
+        assert!(matches!(serde_json::from_str::<OldReply>(&serde_json::to_string(&Reply::Gone { pane: 7 }).unwrap()), Ok(OldReply::Gone { pane: 7 })));
     }
 
     #[test]

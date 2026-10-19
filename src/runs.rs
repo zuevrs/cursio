@@ -91,7 +91,6 @@ pub struct Run {
 
 impl Run {
     /// When the news of it happened: its end, or its start while it goes on.
-    #[cfg_attr(not(feature = "gui"), allow(dead_code))] // Only the window makes an inbox of the runs.
     pub fn at(&self) -> i64 {
         self.finished.unwrap_or(self.started)
     }
@@ -161,7 +160,7 @@ fn append(path: &Path, run: &Run) -> std::io::Result<()> {
 
 /// Writes the file again with a line for each run and no more than the newest 500, so that it never grows past what
 /// the runs need.
-#[cfg_attr(not(test), allow(dead_code))] // A write that makes the file too long does the same by itself.
+#[cfg(test)]
 pub fn tidy(path: &Path) -> std::io::Result<()> {
     let _held = writing();
     write_whole(path, &load(path))
@@ -210,7 +209,6 @@ pub fn mark_read(path: &Path, ids: &[u64]) -> std::io::Result<usize> {
 
 /// A run that is news for the person.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(not(feature = "gui"), allow(dead_code))] // Only the window makes an inbox of the runs.
 pub struct Item {
     pub run: u64,
     pub schedule: String,
@@ -236,7 +234,6 @@ pub fn is_news(run: &Run) -> bool {
 }
 
 /// What of the history is news, newest first.
-#[cfg_attr(not(feature = "gui"), allow(dead_code))] // Only the window makes an inbox of the runs.
 pub fn inbox(history: &[Run]) -> Vec<Item> {
     let mut items: Vec<Item> = history
         .iter()
@@ -270,7 +267,6 @@ pub fn asked(path: &Path, news_only: bool) -> Vec<Run> {
 
 /// The history after the person has read `ids`: for a window that keeps the history in memory and writes it back
 /// with `mark_read`.
-#[cfg_attr(not(feature = "gui"), allow(dead_code))] // Only the window keeps the history in memory.
 pub fn with_read(history: &[Run], ids: &[u64]) -> Vec<Run> {
     history
         .iter()

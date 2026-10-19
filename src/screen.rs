@@ -115,7 +115,7 @@ fn only_of(args: &Args) -> Vec<String> {
 }
 
 /// What `lsappinfo info` says of the app in front.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(any(target_os = "macos", test))]
 fn parse_front(told: &str) -> Option<Front> {
     let mut front = Front { name: String::new(), bundle: None, pid: None };
     for line in told.lines() {

@@ -457,7 +457,7 @@ pub fn program_for(host: &str, theirs: &Platform, ours: &Platform, exe: &Path, d
 
 /// Script that streams an updated headless `cursio` binary into `$dir/cursio.new`, verifies its byte count
 /// and `--build` stamp, and atomically renames `$dir/cursio.new` -> `$dir/cursio` (and `$dir/cursio-<build>` + `current`).
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn atomic_install_script(dir: &str, build: &str, size: u64) -> String {
     let (build_q, file_q) = (quote(build), quote(&format!("cursio-{build}")));
     format!(

@@ -194,13 +194,11 @@ use headless_rank::goto::{Cand as RankCand, rank as rank_cands};
 
 /// Result of a completed `install_plugin` operation.
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub struct InstallOutcome {
     pub id: String,
     pub manifest: PluginManifest,
+    #[cfg(test)]
     pub source: PluginSource,
-    pub dir: PathBuf,
-    pub build_outcome: Option<crate::plugin_build::BuildOutcome>,
     pub summary_text: String,
 }
 
@@ -988,9 +986,8 @@ pub fn install_plugin(
     Ok(InstallOutcome {
         id: manifest.id.clone(),
         manifest,
+        #[cfg(test)]
         source: source_record,
-        dir: dest_dir,
-        build_outcome,
         summary_text,
     })
 }
@@ -1011,15 +1008,11 @@ pub struct OutdatedEntry {
 
 /// Result of a completed `update_plugin` operation.
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub struct UpdateOutcome {
     pub id: String,
     pub old_rev: String,
     pub new_rev: String,
-    pub manifest: PluginManifest,
     pub manifest_changed: bool,
-    pub snapshot_dir: PathBuf,
-    pub build_outcome: Option<crate::plugin_build::BuildOutcome>,
 }
 
 fn short_rev(rev: &str) -> &str {
@@ -1330,7 +1323,7 @@ pub fn update_plugin(id: &str, opts: &InstallOptions) -> Result<UpdateOutcome, S
     };
 
     let old_disc = plugin_host::discover_one(id, &plugin_dir);
-    let snapshot_dir = create_snapshot(id, &plugin_dir, &opts.data_dir)?;
+    let _ = create_snapshot(id, &plugin_dir, &opts.data_dir)?;
 
     let new_rev = if plugin_dir.join(".git").exists() && old_source.rev != "folder" {
         let fetch_res = if let Some(ref r) = old_source.reference {
@@ -1445,7 +1438,6 @@ pub fn update_plugin(id: &str, opts: &InstallOptions) -> Result<UpdateOutcome, S
     let new_disc = plugin_host::discover_one(id, &plugin_dir);
     let manifest_changed = old_disc.manifest_sha256 != new_disc.manifest_sha256;
 
-    let mut build_outcome = None;
     if manifest.build.is_some() || plugin_dir.join("Cargo.toml").is_file() {
         match crate::plugin_build::build_plugin_dir(
             id,
@@ -1471,7 +1463,6 @@ pub fn update_plugin(id: &str, opts: &InstallOptions) -> Result<UpdateOutcome, S
                     );
                     return Err(format!("rolled back from {}: {reason}", short_rev(&new_rev)));
                 }
-                build_outcome = Some(outcome);
             }
             Err(err) => {
                 let _ = restore_newest_snapshot_with_reason(
@@ -1502,10 +1493,7 @@ pub fn update_plugin(id: &str, opts: &InstallOptions) -> Result<UpdateOutcome, S
         id: id.to_string(),
         old_rev: old_source.rev,
         new_rev,
-        manifest,
         manifest_changed,
-        snapshot_dir,
-        build_outcome,
     })
 }
 

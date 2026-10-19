@@ -689,9 +689,6 @@ fn program_for(host: &str, theirs: &str, ours: &str, exe: &Path, dirs: &[PathBuf
     })
 }
 
-#[allow(unused_imports)]
-pub use crate::remote_update::check_and_update_remote;
-
 /// Puts Cursio on the other computer, where `cursio` is looked for there
 /// (`~/.local/bin`): the program that is running here, if that computer is of
 /// the same kind as this one, and the one made for it (a Linux one is carried

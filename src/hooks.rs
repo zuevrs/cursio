@@ -18,18 +18,24 @@ use serde_json::Value;
 use std::io::Read as _;
 use std::path::PathBuf;
 
-#[allow(unused_imports)]
-pub use crate::vendors::claude::{CLAUDE_EVENTS, RUN_CLAUDE, claude, claude_settings};
-#[allow(unused_imports)]
-pub use crate::vendors::codex::{CODEX_EVENTS, CODEX_TIMEOUT, RUN_CODEX, codex, codex_hook, codex_settings};
-#[allow(unused_imports)]
-pub use crate::vendors::cursor::{CURSOR_EVENTS, CURSOR_TIMEOUT, RUN_CURSOR, cursor, cursor_hook, cursor_settings};
-#[allow(unused_imports)]
+pub use crate::vendors::claude::{RUN_CLAUDE, claude_settings};
+pub use crate::vendors::codex::{RUN_CODEX, codex_settings};
+pub use crate::vendors::cursor::{RUN_CURSOR, cursor_settings};
+pub use crate::vendors::gemini::{RUN_GEMINI, gemini_settings};
+pub use crate::vendors::grok::{RUN_GROK, grok_settings};
+
+#[cfg(test)]
+pub use crate::vendors::claude::{CLAUDE_EVENTS, claude};
+#[cfg(test)]
+pub use crate::vendors::codex::{CODEX_EVENTS, CODEX_TIMEOUT, codex, codex_hook};
+#[cfg(test)]
+pub use crate::vendors::cursor::{CURSOR_EVENTS, cursor};
+#[cfg(test)]
 pub use crate::vendors::dsh::dsh;
-#[allow(unused_imports)]
-pub use crate::vendors::gemini::{GEMINI_EVENTS, GEMINI_TIMEOUT, RUN_GEMINI, gemini, gemini_hook, gemini_settings};
-#[allow(unused_imports)]
-pub use crate::vendors::grok::{GROK_EVENTS, GROK_TIMEOUT, RUN_GROK, grok, grok_hook, grok_settings};
+#[cfg(test)]
+pub use crate::vendors::gemini::{GEMINI_EVENTS, GEMINI_TIMEOUT, gemini};
+#[cfg(test)]
+pub use crate::vendors::grok::{GROK_EVENTS, grok};
 
 /// What an agent's report has to say about it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

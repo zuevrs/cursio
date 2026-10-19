@@ -475,9 +475,9 @@ pub fn is_plugin_source_path(plugin_root: &Path, path: &Path) -> bool {
 ///
 /// Holds no clock or OS handle so unit tests can feed bursts of file changes with synthetic
 /// `Instant` timestamps without sleeping.
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct DevWatcher {
+    #[cfg(test)]
     plugin_root: PathBuf,
     quiet: Duration,
     every: Duration,
@@ -485,15 +485,15 @@ pub struct DevWatcher {
     woke: Option<Instant>,
 }
 
-#[allow(dead_code)]
 impl DevWatcher {
     pub fn new(plugin_root: PathBuf) -> Self {
         Self::with_debounce(plugin_root, DEV_DEBOUNCE, DEV_MAX_WAIT)
     }
 
-    pub fn with_debounce(plugin_root: PathBuf, quiet: Duration, every: Duration) -> Self {
+    pub fn with_debounce(_plugin_root: PathBuf, quiet: Duration, every: Duration) -> Self {
         Self {
-            plugin_root,
+            #[cfg(test)]
+            plugin_root: _plugin_root,
             quiet,
             every,
             heard: None,
@@ -502,11 +502,13 @@ impl DevWatcher {
     }
 
     /// Returns true if `path` is a watched plugin file (`src/**`, `Cargo.toml`, `plugin.toml`).
+    #[cfg(test)]
     pub fn is_relevant_path(&self, path: &Path) -> bool {
         is_plugin_source_path(&self.plugin_root, path)
     }
 
     /// Records a file modification event at `now` if `path` is relevant.
+    #[cfg(test)]
     pub fn note_path(&mut self, path: &Path, now: Instant) -> bool {
         if !self.is_relevant_path(path) {
             return false;
@@ -543,6 +545,7 @@ impl DevWatcher {
 
     /// Advances the state machine at `now`; when a debounced build is due, invokes `build_fn`
     /// and (if the build succeeded) `reload_fn`, returning the formatted output line.
+    #[cfg(test)]
     pub fn step<B, R>(&mut self, now: Instant, mut build_fn: B, mut reload_fn: R) -> Option<String>
     where
         B: FnMut() -> BuildOutcome,
