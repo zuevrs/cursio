@@ -1,0 +1,269 @@
+//! The page (`chat_ui/page.rs`): the rule that says which message rises to the top of the list, the room under the end, and what a page
+//! keeps between frames. No window here: the frames are told by hand, as `rest::State` tells them in a window.
+
+use super::page::{Frame, Page, RESERVE, Sent, Why, gives_a_page, room_for};
+use super::*;
+
+/// The measures of a list whose box is 800 points tall from 100 on, 900 at its bottom.
+const TOP: f32 = 100.0;
+const BOTTOM: f32 = 900.0;
+
+fn user(text: &str) -> Item {
+    Item::User { text: text.into(), queued: false, files: Vec::new() }
+}
+
+fn said(text: &str) -> Item {
+    Item::Said(text.into())
+}
+
+/// A frame in which the message is at its line (`S4` under the top of the box) and is `height` tall, the answer under it ends at
+/// `end`, and the conversation has six items.
+fn frame(owner: Option<(f32, f32)>, end: Option<f32>, working: bool) -> Frame {
+    Frame { top: TOP, bottom: BOTTOM, owner, end, items: 6, working }
+}
+
+fn at_line(height: f32) -> Option<(f32, f32)> {
+    Some((TOP + S4, TOP + S4 + height))
+}
+
+/// A page that holds for the item 5 of six, whose row has been drawn once, at its line.
+fn holding() -> Page {
+    let mut page = Page::default();
+    page.begin(5, "the message");
+    assert_eq!(page.frame(&frame(at_line(40.0), at_line(40.0).map(|(_, bottom)| bottom), true)).map(|room| room.round()), Some(room_for(BOTTOM, TOP + S4 + 40.0).round()));
+    page
+}
+
+#[test]
+fn a_message_sent_from_the_end_of_a_thread_that_is_taller_than_the_box_in_a_tall_pane_gets_a_page() {
+    assert!(gives_a_page(&Sent { from_bottom: true, pane: 860.0, thread_fits: false }));
+}
+
+#[test]
+fn a_message_sent_from_scrolled_up_gets_no_page() {
+    assert!(!gives_a_page(&Sent { from_bottom: false, pane: 860.0, thread_fits: false }), "the reader scrolled up: the list does what it did");
+}
+
+#[test]
+fn a_thread_that_is_no_taller_than_the_box_gets_no_page() {
+    assert!(!gives_a_page(&Sent { from_bottom: true, pane: 860.0, thread_fits: true }), "the message is where it would be: there is no room to give");
+}
+
+#[test]
+fn a_pane_that_is_not_tall_gets_no_page_and_one_that_is_tall_gets_it() {
+    for (pane, page) in [(300.0, false), (699.0, false), (rest::TALL, true), (1200.0, true)] {
+        assert_eq!(gives_a_page(&Sent { from_bottom: true, pane, thread_fits: false }), page, "a pane of {pane} points");
+    }
+}
+
+#[test]
+fn the_room_under_the_end_keeps_the_content_from_the_message_on_a_reserve_taller_than_the_box() {
+    for end in [140.0, 300.0, 520.0, 700.0, BOTTOM - S5] {
+        let room = room_for(BOTTOM, end);
+        // The list keeps S5 under its last row anyway: what is under the end is the room and that.
+        assert!((end + S5 + room - BOTTOM - RESERVE).abs() < 0.01, "the end at {end}: the room is {room}");
+    }
+}
+
+#[test]
+fn an_end_that_is_below_the_box_has_the_reserve_less_the_overflow_and_never_less_than_none() {
+    assert_eq!(room_for(BOTTOM, BOTTOM - S5 + RESERVE / 2.0), RESERVE / 2.0);
+    assert_eq!(room_for(BOTTOM, BOTTOM - S5 + RESERVE), 0.0);
+    assert_eq!(room_for(BOTTOM, BOTTOM + 5000.0), 0.0, "an answer far below the box has no room to give: it is already past the end");
+}
+
+#[test]
+fn a_message_that_gets_a_page_is_waited_for_and_found_once_among_the_items() {
+    let mut page = Page::default();
+    page.sent(true, false, 3);
+    let items = [user("a"), said("b"), said("c")];
+    assert_eq!(page.arrived(&items), None, "nothing came yet");
+    let items = [user("a"), said("b"), said("c"), said("late word of the last turn"), user("the new one"), said("and its answer")];
+    assert_eq!(page.arrived(&items), Some((4, "the new one".to_string())), "the message is the user's item that came after the three that there were");
+    assert_eq!(page.arrived(&items), None, "and it is found once");
+}
+
+#[test]
+fn a_message_that_gets_no_page_is_not_waited_for() {
+    let mut page = Page::default();
+    page.sent(false, false, 1);
+    assert_eq!(page.arrived(&[user("a"), user("b")]), None);
+}
+
+#[test]
+fn a_message_that_waits_for_the_turn_at_work_changes_nothing() {
+    let mut page = holding();
+    page.sent(true, true, 6);
+    assert!(page.holds(), "a page that holds goes on holding when a message is queued behind its turn");
+    assert_eq!(page.arrived(&[user("a"); 0]), None, "and the queued message is not waited for");
+}
+
+#[test]
+fn another_message_lets_go_of_the_page() {
+    let mut page = holding();
+    assert_eq!(page.owner(), Some(5));
+    page.sent(false, false, 6);
+    assert!(!page.holds());
+    assert_eq!(page.why(), Some(Why::Sent));
+}
+
+#[test]
+fn a_conversation_with_an_item_of_the_number_of_the_message_that_is_not_the_message_is_another_conversation() {
+    let mut items: Vec<Item> = (0..8).map(|n| user(&format!("question {n}"))).collect();
+    let mut page = holding();
+    assert_eq!(page.arrived(&items), None);
+    assert!(!page.holds(), "the item 5 of this conversation is not what the page holds for, though the number is there");
+    assert_eq!(page.why(), Some(Why::Switched));
+    items[5] = user("the message");
+    let mut page = holding();
+    assert_eq!(page.arrived(&items), None);
+    assert!(page.holds(), "the same message in the same place is the page's");
+}
+
+#[test]
+fn a_thread_that_was_cut_or_switched_lets_go_and_forgets_the_message_it_waited_for() {
+    let mut page = holding();
+    page.sent(true, true, 6);
+    page.switched();
+    assert!(!page.holds());
+    assert_eq!(page.why(), Some(Why::Switched));
+    let mut waiting = Page::default();
+    waiting.sent(true, false, 2);
+    waiting.switched();
+    assert_eq!(waiting.arrived(&[user("a"), said("b"), user("c")]), None, "the message that was waited for belonged to the Thread that was left");
+    let mut shorter = holding();
+    assert_eq!(shorter.frame(&Frame { items: 5, ..frame(at_line(40.0), None, true) }), None, "a Thread that lost its message has no page");
+    assert!(!shorter.holds());
+}
+
+#[test]
+fn the_first_frame_has_room_for_the_whole_box_and_the_room_follows_the_end_from_the_second() {
+    let mut page = Page::default();
+    page.begin(5, "the message");
+    assert_eq!(page.frame(&frame(None, None, true)), Some(BOTTOM - TOP), "the row is not drawn yet: the room is the box, so that the list cannot slide");
+    let room = page.frame(&frame(at_line(40.0), Some(TOP + S4 + 40.0), true)).unwrap();
+    assert_eq!(room, room_for(BOTTOM, TOP + S4 + 40.0));
+    assert!(room > 600.0, "a short message has most of the box under it: {room}");
+}
+
+#[test]
+fn the_message_stays_at_its_line_while_the_answer_grows_and_the_room_gives_way_to_it() {
+    let mut page = holding();
+    let mut last = f32::MAX;
+    for end in [200.0, 260.0, 340.0, 480.0, 640.0, 790.0] {
+        let room = page.frame(&frame(at_line(40.0), Some(end), true)).unwrap_or_else(|| panic!("the page lets go at {end}: {:?}", page.why()));
+        assert!(room < last, "the room is less as the answer grows: {room} after {last}");
+        last = room;
+        // What the list would have to take away from under the message to reach the end of the content: the reserve, at every step.
+        let beyond = end + S5 + room - BOTTOM;
+        assert!((beyond - RESERVE).abs() < 0.01, "the content is {beyond} taller than the box at {end}");
+    }
+    assert!(page.holds() && page.owner() == Some(5));
+}
+
+#[test]
+fn a_row_that_comes_keeps_the_room_that_there_was_until_its_end_is_drawn() {
+    let mut page = holding();
+    let room = page.frame(&frame(at_line(40.0), Some(300.0), true)).unwrap();
+    // A row came: it is the last one and has not been drawn, so the room is not worked out from it. The room that there was is more than
+    // it needs: the content from the message on is taller than the box by the reserve and the height of the new row.
+    let came = Frame { items: 7, ..frame(at_line(40.0), None, true) };
+    assert_eq!(page.frame(&came), Some(room), "a room worked out from a row that is not drawn would let the list slide");
+    // Its end is drawn in the next frame: the room is worked out from it.
+    let drawn = Frame { items: 7, ..frame(at_line(40.0), Some(380.0), true) };
+    assert_eq!(page.frame(&drawn), Some(room_for(BOTTOM, 380.0)));
+    // A last row that is not drawn and is not new is below the box: the reserve is all that is left to give.
+    let below = Frame { items: 7, ..frame(at_line(40.0), None, true) };
+    assert_eq!(page.frame(&below), Some(RESERVE));
+}
+
+#[test]
+fn a_reader_who_moves_the_list_takes_the_page_back_and_it_does_not_take_him_back() {
+    for shift in [-120.0, -20.0, 60.0, 120.0] {
+        let mut page = holding();
+        let owner = Some((TOP + S4 + shift, TOP + S4 + shift + 40.0));
+        assert_eq!(page.frame(&frame(owner, Some(300.0), true)), None, "the message is {shift} points from its line");
+        assert!(!page.holds());
+        assert_eq!(page.why(), Some(Why::Scrolled));
+        assert_eq!(page.frame(&frame(at_line(40.0), Some(300.0), true)), None, "and once it is let go of it is not taken again");
+    }
+}
+
+#[test]
+fn a_message_that_is_moved_by_less_than_a_few_points_is_still_at_its_line() {
+    let mut page = holding();
+    for shift in [-2.5, -1.0, 0.0, 1.0, 2.5, 8.0] {
+        let owner = Some((TOP + S4 + shift, TOP + S4 + shift + 40.0));
+        assert!(page.frame(&frame(owner, Some(300.0), true)).is_some(), "{shift} points is not a move of the reader's");
+    }
+}
+
+#[test]
+fn the_row_of_the_message_is_waited_for_a_few_frames_and_then_it_is_gone() {
+    let mut page = Page::default();
+    page.begin(5, "the message");
+    for tries in 0..3 {
+        assert!(page.frame(&frame(None, None, true)).is_some(), "frame {tries}: the row may not be drawn yet");
+    }
+    assert_eq!(page.frame(&frame(None, None, true)), None);
+    assert_eq!(page.why(), Some(Why::OutOfSight));
+    let mut drawn = holding();
+    assert_eq!(drawn.frame(&frame(None, Some(300.0), true)), None, "a row that was drawn and is not is out of sight at once");
+}
+
+#[test]
+fn the_end_of_a_turn_that_stays_in_the_box_keeps_the_room_it_has_and_no_message_owns_it() {
+    let mut page = holding();
+    let working = page.frame(&frame(at_line(40.0), Some(420.0), true)).unwrap();
+    let over = page.frame(&frame(at_line(40.0), Some(420.0), false)).expect("the end is in sight: its room is kept");
+    assert_eq!(over, working, "the room does not change when the turn ends: nothing jumps");
+    assert!(page.holds() && page.kept() && page.owner().is_none());
+    assert_eq!(page.frame(&frame(at_line(40.0), Some(420.0), false)), Some(working), "and it is kept for as long as the reader leaves the list alone");
+    // A reader who scrolls takes it back.
+    assert_eq!(page.frame(&frame(Some((TOP + S4 - 60.0, TOP + S4 - 20.0)), Some(360.0), false)), None);
+    assert_eq!(page.why(), Some(Why::Scrolled));
+}
+
+#[test]
+fn a_turn_that_ends_with_its_end_below_the_box_lets_go_of_the_page() {
+    let mut page = holding();
+    page.frame(&frame(at_line(40.0), Some(BOTTOM + 300.0), true)).unwrap();
+    assert_eq!(page.frame(&frame(at_line(40.0), Some(BOTTOM + 300.0), false)), None, "an answer longer than the box has no room under it to keep");
+    assert_eq!(page.why(), Some(Why::Over));
+    let mut unknown = holding();
+    unknown.frame(&frame(at_line(40.0), Some(300.0), true)).unwrap();
+    assert_eq!(unknown.frame(&frame(at_line(40.0), None, false)), None, "and an end that was not drawn is not in sight");
+}
+
+#[test]
+fn the_row_that_ends_the_turn_is_looked_at_in_the_frame_after_it_came() {
+    let mut page = holding();
+    page.frame(&frame(at_line(40.0), Some(420.0), true)).unwrap();
+    // The turn is over and its footer is the last row, not drawn yet: nothing is decided from an end that is not known.
+    let came = Frame { items: 7, ..frame(at_line(40.0), None, false) };
+    assert!(page.frame(&came).is_some() && !page.kept(), "the end of the turn is not judged by a row that was not drawn");
+    let drawn = Frame { items: 7, ..frame(at_line(40.0), Some(450.0), false) };
+    assert!(page.frame(&drawn).is_some() && page.kept(), "the next frame sees the end in the box, and keeps the room");
+}
+
+#[test]
+fn a_page_whose_turn_was_not_seen_at_work_is_held_like_one_that_ended() {
+    // The agent answered between two frames: the turn was never drawn at work, so it is never seen to end, and the room is kept.
+    let mut page = holding();
+    let mut idle = Page::default();
+    idle.begin(5, "the message");
+    idle.frame(&frame(at_line(40.0), Some(300.0), false)).unwrap();
+    assert!(idle.holds() && !idle.kept() && page.holds());
+    page.frame(&frame(at_line(40.0), Some(300.0), false)).unwrap();
+}
+
+#[test]
+fn the_reader_is_at_the_end_under_a_page_while_the_end_of_what_was_said_is_in_the_box() {
+    let mut page = Page::default();
+    assert!(!page.reads_end(Some((0.0, 24.0))), "no page: the kit's own word is the list's");
+    page.begin(5, "the message");
+    assert!(page.reads_end(Some((0.0, 24.0))), "the end is in the box");
+    assert!(page.reads_end(Some((0.4, 24.0))));
+    assert!(!page.reads_end(Some((30.0, 24.0))), "the end is below the box: he is further up than the end, and may be offered the way back");
+    assert!(!page.reads_end(None), "an end that was not drawn is not in sight");
+}

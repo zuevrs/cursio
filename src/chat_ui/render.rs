@@ -159,6 +159,7 @@ impl Render for ChatView {
                 }
             };
             MessageScroller::new("chat-list", self.list.clone(), move |at, window, cx| rest::under(row_at(at, window, cx), at + 1 == list_count, room))
+            .jump_button(self.pill_allowed())
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.
             .with_row_style(StyleRefinement::default().pb(px(0.0)).px(px(S4)))

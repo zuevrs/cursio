@@ -468,11 +468,16 @@ impl ChatView {
         // into the transcript goes to the end whatever they were reading; a message taken from the queue and what the agent does go there only
         // while the reader is at the end.
         let (came, arrived, took_queued) = motion::arrived_drawn(&log.items, seen.max(from), waiting, self.waiting);
+        // The message that the reader sent from the end of the Thread, once it is among the items, is given its page below (see `page`).
+        let page_for = self.rest.page.arrived(&log.items);
         // The end that the reader is at is the end of what is drawn: the messages that wait, at the end of the items, have no row.
         let end = last_drawn(&slots).and_then(|last| self.spans.borrow().end_of(last));
         let goes = motion::goes_to_end(came, end);
         self.told = told;
-        let scrolled_up = self.list.read(cx).is_scrolled_up();
+        // Under a page the list is not at its end for the kit (there is room under the end) and the reader is: what was last said is in sight.
+        let end_before = last_drawn(&self.slots).and_then(|last| self.spans.borrow().end_of(last));
+        let scrolled_up = self.list.read(cx).is_scrolled_up() && !self.rest.page.reads_end(end_before);
+        let holds = self.rest.page.holds();
         // What waited was taken back: only the rows from the first that is not as it was are told as new, and what was opened stays
         // open. Any other loss of rows is that it began again.
         let shrank = sigs.len() < before.len();
@@ -606,8 +611,9 @@ impl ChatView {
                     for range in changed_ranges {
                         list.remeasure_items(range, cx);
                     }
-                    // The reader is a scroll of less than a row from the end, or has said something: the list goes with what came.
-                    if (added > 0 || took_queued) && scrolled_up && goes {
+                    // The reader is a scroll of less than a row from the end, or has said something: the list goes with what came. Not
+                    // under a page: nothing moves by itself while the answer grows.
+                    if (added > 0 || took_queued) && scrolled_up && goes && !holds {
                         list.scroll_to_end(cx);
                     }
                 });
@@ -618,10 +624,13 @@ impl ChatView {
             let new_len = self.rows.len();
             self.list.update(cx, |list, cx| {
                 list.splice(lead + kept_rows..lead + old_len, new_len - kept_rows, cx);
-                if scrolled_up && goes {
+                if scrolled_up && goes && !holds {
                     list.scroll_to_end(cx);
                 }
             });
+        }
+        if let Some((at, text)) = page_for {
+            self.page_begins(at, &text, cx);
         }
     }
 
@@ -677,6 +686,7 @@ impl ChatView {
             .read(cx)
             .chat()
             .is_some_and(|log| log.working.is_some() || waiting_at_end(log) > 0);
+        let items_before = self.terminal.read(cx).chat().map_or(0, |log| log.items.len());
         let sent = {
             let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
             let saved_prelude = self.restart_prelude.clone();
@@ -712,8 +722,12 @@ impl ChatView {
             let prev = self.read_mark.unwrap_or(len).min(len);
             self.read_mark = Some(unread::mark_after(prev, len, true, true, motion::Came::You));
         }
+        // A message that is sent from the end of the Thread rises to its top when it comes into the conversation (see `page`): until then the
+        // list is left as it is, and not taken to the end first.
+        let page = self.page_sends(cx);
+        self.rest.page.sent(page, waits, items_before);
         self.sync(cx);
-        if !waits {
+        if !waits && !page {
             self.list.update(cx, |list, cx| list.scroll_to_end(cx));
         }
         self.empty = true;

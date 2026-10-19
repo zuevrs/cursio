@@ -74,6 +74,7 @@ mod model_search;
 mod motion;
 mod notes;
 mod omp_settings;
+mod page;
 mod pictures;
 mod rest;
 mod rich;

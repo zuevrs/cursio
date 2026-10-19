@@ -20,8 +20,9 @@ use widgets::Tempo;
 /// 1,045 (study E6), and the pane is the window less its bars.
 const REST_AT: f32 = 0.525;
 
-/// A pane that is not this tall keeps the end of the conversation at the card: there is not room to rest in.
-const TALL: f32 = 700.0;
+/// A pane that is not this tall keeps the end of the conversation at the card: there is not room to rest in (and a message that is sent
+/// gets no page: `page::gives_a_page`).
+pub(super) const TALL: f32 = 700.0;
 
 /// A room that would be less than this is no room: two rows of empty space under the end say nothing and cost a row of the text.
 const MIN_ROOM: f32 = 56.0;
@@ -62,6 +63,8 @@ pub(super) struct Room {
     /// What the room was when the move to `to` began, and when that was (none when it is there).
     from: f32,
     began: Option<Instant>,
+    /// The room is the one that a page gave (see `keep`) and the rest has not laid it out since.
+    paged: bool,
 }
 
 impl Room {
@@ -99,6 +102,11 @@ impl Room {
         self.to.is_some_and(|to| self.at(now) != to)
     }
 
+    /// The room is `room` as the page gave it, with no move: when the page lets go the room goes on from there.
+    fn keep(&mut self, room: f32) {
+        (self.to, self.from, self.began, self.paged) = (Some(room), room, None, true);
+    }
+
     /// Whether `wanted` is far enough from where the room is to go to for a move to begin.
     fn stale(&self, wanted: f32) -> bool {
         self.to.is_none_or(|to| (wanted - to).abs() > BAND)
@@ -114,11 +122,26 @@ pub(super) struct Marks {
     card: Cell<f32>,
     working: Cell<bool>,
     to: Cell<Option<f32>>,
+    /// The last frame had its room from a page (`page`), which works it out from the measures of every frame and is never out of date.
+    paged: Cell<bool>,
 }
 
 impl Marks {
+    /// How tall the pane was in the last frame, in real points.
+    pub(super) fn pane_height(&self) -> f32 {
+        self.pane.get().1
+    }
+
+    /// Where the bottom of the list was in the last frame, in real points from the top of the window.
+    pub(super) fn list_bottom(&self) -> f32 {
+        self.card.get()
+    }
+
     /// Whether the room that the last frame laid out is not the one the measures of the last frame call for.
     fn stale(&self) -> bool {
+        if self.paged.get() {
+            return false;
+        }
         match (wanted(self.working.get(), self), self.to.get()) {
             (Some(wanted), Some(to)) => (wanted - to).abs() > BAND,
             (Some(_), None) => true,
@@ -177,6 +200,8 @@ pub(super) fn card_mark(marks: &Rc<Marks>, view: &WeakEntity<ChatView>) -> AnyEl
 pub(super) struct State {
     room: Room,
     pub(super) marks: Rc<Marks>,
+    /// The page that a message sent from the end of the Thread has while its turn goes on (see `page`); while one holds, it has the room.
+    pub(super) page: super::page::Page,
 }
 
 /// The clock of the room: the window's own, which a script steps by hand; a test of this file sets its own.
@@ -205,6 +230,25 @@ impl ChatView {
     pub(super) fn room_now(&mut self, working: bool, scrolled_up: bool, window: &mut Window) -> f32 {
         let now = clock();
         let marks = self.rest.marks.clone();
+        // A page that holds has the room, worked out from where the rows were drawn; the room of the rest is told where it is, so that it
+        // goes on from there when the page lets go.
+        let paged = self.page_room(working);
+        marks.paged.set(paged.is_some());
+        if let Some(room) = paged {
+            self.rest.room.keep(room);
+            marks.to.set(Some(room));
+            return room;
+        }
+        // A room that a page gave stays as it was while the reader is up in the Thread (the page let go because he scrolled, or because the
+        // turn ended with its end out of sight): a room that moved would take the list from under him, as the room that goes with the end of
+        // a turn does not while he reads above. It is the rest's own again when he is back at the end.
+        if self.rest.room.paged {
+            if scrolled_up {
+                marks.paged.set(true);
+                return self.rest.room.at(now);
+            }
+            self.rest.room.paged = false;
+        }
         let at_work = working || (scrolled_up && self.rest.room.is_up());
         let room = self.rest.room.lay(wanted(at_work, &marks), now, widgets::moves());
         marks.working.set(at_work);
