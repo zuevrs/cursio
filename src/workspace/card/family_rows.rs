@@ -351,7 +351,7 @@ impl Workspace {
     /// What a row of a family can be asked at its end, over its state, while it is pointed at: a pane that was begun by another opens
     /// (a click on the row does so too), and the menu of the row is under the three dots. The head keeps its pencil, which names its tab.
     pub(super) fn family_actions(&self, ix: usize, line: &Line, rename: Option<gpui_kit::AnyElement>, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        let (theme, pane) = (self.theme, line.agent.key.1);
+        let (theme, pane, asks) = (self.theme, line.agent.key.1, line.agent.look == rail::Look::Waiting);
         let mut actions: Vec<gpui_kit::AnyElement> = Vec::new();
         match &line.role {
             Role::Alone => return rename.into_iter().collect(),
@@ -362,7 +362,11 @@ impl Workspace {
                         .tooltip(widgets::tip_for_icon("Open", None, theme))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
-                            this.reveal(pane, window, cx);
+                            if asks {
+                                this.reveal_to_answer(pane, window, cx);
+                            } else {
+                                this.reveal(pane, window, cx);
+                            }
                         })),
                     move || format!("session-kid-open-{ix}"),
                 )
@@ -437,7 +441,11 @@ impl Workspace {
         self.focus_current(window, cx);
         match what {
             FamilyDo::Open => {
-                self.reveal(pane, window, cx);
+                if self.agents(cx).iter().any(|agent| agent.key == (self.machine.clone(), pane) && agent.look == rail::Look::Waiting) {
+                    self.reveal_to_answer(pane, window, cx);
+                } else {
+                    self.reveal(pane, window, cx);
+                }
             }
             FamilyDo::OpenParent => {
                 if let Some(parent) = self.session.parent_pane(pane) {
