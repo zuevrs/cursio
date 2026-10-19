@@ -2433,6 +2433,33 @@ impl SettingsView {
             .gap(px(controls::MD))
     }
 
+    /// A row of a list that opens under itself when it is pressed: the room of `list_row`, with the press given to the whole height
+    /// of the line (`press_area`) and not to the words in it. What is beside the press (a switch, a button) is a second child of the
+    /// row and does not open it.
+    fn list_row_to_press(&self) -> Div {
+        div()
+            .flex_none()
+            .min_h(px(crate::scale::row_height(crate::scale::Row::Listed)))
+            .px(px(controls::MD))
+            .rounded(px(controls::RADIUS_CARD))
+            .flex()
+            .items_stretch()
+            .gap(px(controls::MD))
+    }
+
+    /// The part of such a row that is pressed: the words of the line, centred on it, with the room over and under them that a list
+    /// row has.
+    fn press_area(&self) -> Div {
+        div()
+            .flex_1()
+            .min_w_0()
+            .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
+            .cursor_pointer()
+    }
+
     /// The agents that can be given Cursio's tools: which have them, and a
     /// button for what can be done about it.
     fn tools_agents(&self, cx: &mut Context<Self>) -> Div {

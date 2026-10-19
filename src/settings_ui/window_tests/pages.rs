@@ -300,7 +300,7 @@ fn the_old_word_finds_the_row_that_has_the_new_one_in_the_settings(cx: &mut Test
     };
     for (typed, row) in [
         ("schedule", "schedules/New automation"),
-        ("schedules", "schedules/Automations at a glance"),
+        ("schedules", "schedules/Your automations"),
         ("automation", "schedules/New automation"),
         ("hooks", "agents/Agents on this computer"),
         ("thread", "agents/Agents on this computer"),

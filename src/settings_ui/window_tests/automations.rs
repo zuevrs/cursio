@@ -5,8 +5,8 @@ fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_a
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
     let (picked, _listening) = listen(cx, &view);
     let shut = drawn(cx, handle);
-    assert!(shut.has("schedule-new") && shut.has("schedule-more-1"), "a row has one list for what can be done to it");
-    assert!(!shut.has("schedule-edit-nightly") && !shut.has("schedule-delete-nightly"), "whose items are not there while it is closed");
+    assert!(shut.has("schedule-new") && shut.has("schedule-row-1"), "a rule has one row, and the page has the button that makes one");
+    assert!(!shut.has("schedule-edit-nightly") && !shut.has("schedule-delete-nightly"), "whose Edit and Delete are not there while it is shut");
     assert!(!shut.has("schedule-form"), "the form is not there until it is asked for");
     assert!(said(cx, &view).contains("schedule form: closed"));
 
@@ -18,18 +18,20 @@ fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_a
         "schedule-form-when",
         "schedule-form-project",
         "schedule-form-agent",
-        "schedule-form-prompt",
-        "schedule-form-overlap",
+        "schedule-form-more",
         "schedule-form-save",
         "schedule-form-cancel",
     ] {
         assert!(open.has(name), "{name} is not in the form; what is: {:?}", open.0.keys().collect::<Vec<_>>());
     }
+    for name in ["schedule-form-prompt", "schedule-form-overlap", "schedule-form-next"] {
+        assert!(!open.has(name), "{name} is under More options, which is shut");
+    }
     assert!(!open.has("schedule-form-command"), "a new schedule starts an agent, so no command is asked for");
     assert!(!open.has("schedule-new"), "the form has a title of its own: the button that opened it is not drawn beside it");
-    assert!(open.at("schedule-form").bottom() <= open.at("schedule-more-1").y, "and the form is over the list");
+    assert!(open.at("schedule-form").bottom() <= open.at("schedule-row-1").y, "and the form is over the list");
 
-    // A time that is a time lists when it comes, on the clock of this computer.
+    // A time that is a time says when it comes next, on the clock of this computer.
     for (field, text) in [("name", "tidy"), ("when", "daily 09:00"), ("agent", "claude"), ("prompt", "Review it.")] {
         type_schedule(cx, handle, &view, field, text);
     }
@@ -38,7 +40,7 @@ fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_a
     let listed = told.lines().filter(|line| line.starts_with("      ") && line.contains("(in ")).count();
     assert!(told.contains("when comes next, 5 times:") && listed == 5, "{told}");
     let times = drawn(cx, handle);
-    assert!(times.has("schedule-form-when-check"), "the lines are under the time");
+    assert!(times.has("schedule-form-when-check"), "the line is under the time");
     click(cx, handle, "schedule-form-save");
     assert_eq!(
         *picked.borrow(),
@@ -84,7 +86,7 @@ fn edit_opens_the_form_with_what_the_schedule_says_and_delete_takes_two_presses(
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
     let (picked, _listening) = listen(cx, &view);
     drawn(cx, handle);
-    click(cx, handle, "schedule-more-1");
+    click(cx, handle, "schedule-row-1");
     click(cx, handle, "schedule-edit-nightly");
     let told = said(cx, &view);
     assert!(told.contains("schedule form: changing nightly"), "{told}");
@@ -92,10 +94,13 @@ fn edit_opens_the_form_with_what_the_schedule_says_and_delete_takes_two_presses(
         told.contains("name \"nightly\" | when \"daily 03:00\" | starts command | project \"~/app\" | agent \"\" | prompt \"\" | command \"make\" | overlap skip"),
         "{told}"
     );
+    assert!(!told.contains("history shown"), "what the open row said is in the form now, and the row is put away: {told}");
     let open = drawn(cx, handle);
     assert!(open.has("schedule-form-command") && !open.has("schedule-form-agent"), "a command is what it starts");
 
     type_schedule(cx, handle, &view, "when", "weekdays 18:30");
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-more");
     drawn(cx, handle);
     click(cx, handle, "schedule-form-overlap-queue");
     drawn(cx, handle);
@@ -115,9 +120,9 @@ fn edit_opens_the_form_with_what_the_schedule_says_and_delete_takes_two_presses(
         }]
     );
 
-    // The Delete of the row's list asks, and the row says what its own Delete will do; Keep puts the question away.
+    // The Delete of the open row asks, and the row says what its own Delete will do; Keep puts the question away.
     drawn(cx, handle);
-    click(cx, handle, "schedule-more-1");
+    click(cx, handle, "schedule-row-1");
     click(cx, handle, "schedule-delete-nightly");
     assert_eq!(picked.borrow().len(), 1, "one press is not enough");
     assert!(said(cx, &view).contains("delete asked once: nightly"));
@@ -129,7 +134,6 @@ fn edit_opens_the_form_with_what_the_schedule_says_and_delete_takes_two_presses(
     assert_eq!(picked.borrow().len(), 1, "and nothing was deleted");
 
     // Asked again, the second press does it.
-    click(cx, handle, "schedule-more-1");
     click(cx, handle, "schedule-delete-nightly");
     drawn(cx, handle);
     click(cx, handle, "schedule-delete-sure-nightly");
@@ -137,26 +141,53 @@ fn edit_opens_the_form_with_what_the_schedule_says_and_delete_takes_two_presses(
     assert_eq!(picked.borrow().len(), 2);
 }
 
+/// The options that a person set are shown when the rule is changed, and a new rule has them shut.
+#[gpui_kit::test]
+fn the_options_of_a_rule_that_has_some_are_open_when_it_is_changed_and_shut_for_a_new_one(cx: &mut TestAppContext) {
+    let config = Config::parse("[[schedule]]\nname = \"ask\"\nwhen = \"every 1h\"\nagent = \"claude\"\nprompt = \"Look at it.\"\non_overlap = \"queue\"\n").unwrap();
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &config);
+    click(cx, handle, "schedule-row-1");
+    click(cx, handle, "schedule-edit-ask");
+    let open = drawn(cx, handle);
+    assert!(open.has("schedule-form-prompt") && open.has("schedule-form-overlap"), "it has a first message and a wait, so they are shown");
+    assert!(said(cx, &view).contains("more options: open"));
+    // The form with its options open is longer than the window, so Cancel is under its edge: the form is put away as Cancel does it.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.schedule_close_form(window, cx))).expect("the window is open");
+    click(cx, handle, "schedule-new");
+    let new = drawn(cx, handle);
+    assert!(!new.has("schedule-form-prompt") && !new.has("schedule-form-overlap"), "a new rule has the defaults, and the options are shut");
+    assert!(said(cx, &view).contains("more options: shut"));
+    // The next runs are told once there is a time to tell them from: a pill on the time gives one.
+    click(cx, handle, "schedule-form-time-daily");
+    click(cx, handle, "schedule-form-more");
+    let more = drawn(cx, handle);
+    assert!(more.has("schedule-form-prompt") && more.has("schedule-form-overlap") && more.has("schedule-form-next"), "a press on More options opens them");
+    assert!(more.at("schedule-form-more").bottom() <= more.at("schedule-form-prompt").y, "under the press");
+    assert!(more.at("schedule-form-prompt").bottom() <= more.at("schedule-form-save").y, "and over the buttons");
+    click(cx, handle, "schedule-form-more");
+    assert!(!drawn(cx, handle).has("schedule-form-prompt"), "and the same press puts them away");
+}
 
 #[gpui_kit::test]
-fn the_empty_schedules_page_keeps_its_words_and_offers_four_templates_that_open_the_form_filled_in(cx: &mut TestAppContext) {
+fn the_empty_automations_page_keeps_its_words_and_lists_four_templates_that_open_the_form_filled_in(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let page = drawn(cx, handle);
-    assert!(page.has("schedules-open-config") && page.has("schedule-new") && page.has("schedules-empty"), "what the page said before is still there");
+    assert!(page.has("schedule-new") && page.has("schedules-empty"), "the button and the sentence are there");
     assert!(!page.has("schedule-glance-active") && !page.has("schedule-switch-1"), "no strip and no row without a schedule");
-    let (triage, tests) = (page.at("schedule-tpl-triage"), page.at("schedule-tpl-tests"));
-    let (health, changelog) = (page.at("schedule-tpl-health"), page.at("schedule-tpl-changelog"));
-    assert!(triage.y >= page.at("schedules-open-config").bottom(), "the templates follow the words and the button to the file");
-    assert!(same(triage.y, tests.y) && same(health.y, changelog.y) && health.y >= triage.bottom(), "two rows");
-    assert!(triage.right() <= tests.x && health.right() <= changelog.x && same(triage.x, health.x) && same(tests.x, changelog.x), "of two columns");
-    assert!(same(triage.w, tests.w) && same(health.w, changelog.w) && same(triage.w, health.w), "of one width");
-    assert!(changelog.bottom() <= page.at("settings-body").bottom(), "all of it in the first screen");
+    let rows = ["triage", "tests", "health", "changelog"].map(|id| page.at(&format!("schedule-tpl-{id}")));
+    assert!(rows.iter().all(|row| same(row.x, rows[0].x) && same(row.w, rows[0].w)), "one column of one width: {rows:?}");
+    assert!(rows.iter().all(|row| row.h <= 48.0), "each is one line: {rows:?}");
+    for pair in rows.windows(2) {
+        assert!(same(pair[1].y, pair[0].bottom()), "one under the other: {pair:?}");
+    }
+    assert!(rows[0].y >= page.at("schedules-empty").bottom(), "the names follow the sentence");
+    assert!(rows[3].bottom() <= page.at("settings-body").bottom(), "all of it in the first screen");
     let told = said(cx, &view);
     assert!(told.contains("schedules: 0, refused 0"), "{told}");
     assert!(told.contains("templates: Morning triage, Nightly test sweep, Repo health check, Weekly changelog"), "{told}");
 
-    // A command: the form opens with the name, the time and the command, and the cards are put away while it is open.
+    // A command: the form opens with the name, the time and the command, and the names are put away while it is open.
     click(cx, handle, "schedule-tpl-tests");
     let told = said(cx, &view);
     assert!(told.contains("schedule form: new") && !told.contains("templates:"), "{told}");
@@ -165,13 +196,13 @@ fn the_empty_schedules_page_keeps_its_words_and_offers_four_templates_that_open_
         "{told}"
     );
     let open = drawn(cx, handle);
-    assert!(open.has("schedule-form-command") && !open.has("schedule-tpl-triage") && open.has("schedules-open-config"));
-    assert!(!open.has("schedules-empty"), "No automations yet is not left under the form that makes the first one");
+    assert!(open.has("schedule-form-command") && !open.has("schedule-tpl-triage"));
+    assert!(!open.has("schedules-empty"), "the sentence is not left under the form that makes the first one");
 
-    // Cancel brings the cards back, and an agent's card fills in the agent and what it is asked.
+    // Cancel brings the names back, and an agent's row fills in the agent and what it is asked.
     click(cx, handle, "schedule-form-cancel");
     let again = drawn(cx, handle);
-    assert!(again.has("schedule-tpl-triage") && !again.has("schedule-form"), "the form is put away, and the cards are back");
+    assert!(again.has("schedule-tpl-triage") && !again.has("schedule-form"), "the form is put away, and the names are back");
     assert!(again.has("schedules-empty") && again.has("schedule-new"), "and what the page says of itself, and its button");
     click(cx, handle, "schedule-tpl-triage");
     let told = said(cx, &view);
@@ -211,13 +242,13 @@ fn the_form_has_pills_for_the_time_and_for_what_starts_and_a_click_on_one_fills_
         assert!(!open.has(&format!("schedule-form-aim-{id}")), "{id}: and not the commands, which would be taken for agents");
     }
     let (when, check, time) = (open.at("schedule-form-when"), open.at("schedule-form-when-check"), open.at("schedule-form-time-30m"));
-    assert!(time.y >= when.bottom() && time.bottom() <= check.y, "the times are under the field for the time and over the lines about it");
-    let (prompt, project, aim) = (open.at("schedule-form-prompt"), open.at("schedule-form-project"), open.at("schedule-form-aim-claude"));
-    assert!(aim.y >= prompt.bottom() && aim.bottom() <= project.y, "what starts is under the field for it and over the folder");
+    assert!(time.y >= when.bottom() && time.bottom() <= check.y, "the times are under the field for the time and over the line about it");
+    let (agent, project, aim) = (open.at("schedule-form-agent"), open.at("schedule-form-project"), open.at("schedule-form-aim-claude"));
+    assert!(aim.y >= agent.bottom() && aim.bottom() <= project.y, "what starts is under the field for it and over the folder");
     assert!(open.at("schedule-form-time-change").right() <= open.at("schedule-form").right(), "a row that is inside the card");
     assert!(open.at("schedule-form-save").bottom() <= open.at("settings-body").bottom(), "Save is in the first screen");
 
-    // One click writes the time, and the lines under it say what it comes to.
+    // One click writes the time, and the line under it says what it comes to.
     click(cx, handle, "schedule-form-time-weekdays");
     let told = said(cx, &view);
     assert!(told.contains("when \"weekdays 09:00\"") && told.contains("when comes next, 5 times:"), "{told}");
@@ -271,6 +302,8 @@ fn the_form_has_one_title_and_a_label_over_each_field_that_stays_when_the_field_
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
     drawn(cx, handle);
     click(cx, handle, "schedule-new");
+    // The first message is under More options: it has its label when they are open.
+    click(cx, handle, "schedule-form-more");
     let open = drawn(cx, handle);
     assert!(!open.has("schedule-new"), "one title: the button that opened the form is not drawn over its heading");
     let asked = [
@@ -303,10 +336,11 @@ fn the_form_has_one_title_and_a_label_over_each_field_that_stays_when_the_field_
     assert!(label.bottom() <= text.y && !command.has("schedule-form-label-agent"), "a command has its label, and the agent's is put away with its field");
 }
 
-/// The line under the time was the hint of the field said again, in two lines that broke the glob in the middle. It is one line of
-/// examples, and it says what `file_changed` is for.
+/// The line under the time was the hint of the field said again, in two lines that broke the glob in the middle, and then one line of
+/// examples and five lines of times. It is one line, whatever is typed in the field: it says when the time comes next, what an event
+/// is, or what is wrong. The five next times are under More options.
 #[gpui_kit::test]
-fn one_line_of_examples_is_under_the_time_until_something_is_typed_and_it_says_what_file_changed_is_for(cx: &mut TestAppContext) {
+fn the_time_has_one_line_under_it_and_the_next_five_runs_are_under_more_options(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_schedule());
     drawn(cx, handle);
     click(cx, handle, "schedule-new");
@@ -315,95 +349,73 @@ fn one_line_of_examples_is_under_the_time_until_something_is_typed_and_it_says_w
     // platform has widths of its own, and wraps what the window does not.
     let check = open.at("schedule-form-when-check");
     assert!(check.right() <= open.at("schedule-form").right() && check.y >= open.at("schedule-form-time-30m").bottom(), "under the pills, inside the form");
+    let empty_height = check.h;
+    assert!(empty_height <= 18.0, "while nothing is typed the line has the height of one and says nothing: {empty_height}");
     let told = said(cx, &view);
-    assert!(
-        told.contains("example: Examples: every 30m, weekdays 09:00, or on file_changed \"src/**\" (when files change)"),
-        "what file_changed is for is said where it is shown: {told}"
-    );
+    assert!(told.contains("when says: nothing yet") && !told.contains("example:"), "the pills and the hint of the field are the examples: {told}");
     assert!(told.contains("overlap asks: If the last run is not done: Skip | Wait"), "{told}");
 
-    // Once something is typed, the lines say what it comes to and the examples are gone.
+    // Once something is typed, the line says what it comes to, and is as high as it was; the five times are not under it.
+    for text in ["daily 09:00", "on file_changed \"src/**\"", "sometimes"] {
+        type_schedule(cx, handle, &view, "when", text);
+        let typed = drawn(cx, handle);
+        assert!(same(typed.at("schedule-form-when-check").h, empty_height), "{text:?}: the line is as high as it was, so that the form does not jump as one types");
+        assert!(!typed.has("schedule-form-next"), "{text:?}: the next five times are under More options");
+    }
     type_schedule(cx, handle, &view, "when", "daily 09:00");
-    assert!(!said(cx, &view).contains("example:"));
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-more");
+    let more = drawn(cx, handle);
+    let next = more.at("schedule-form-next");
+    assert!(next.h >= 5.0 * 16.0, "the five next times are a line each: {} points", next.h);
+    assert!(next.y >= more.at("schedule-form-more").bottom(), "under the press that opened them");
 }
 
 #[gpui_kit::test]
-fn a_page_with_schedules_has_a_strip_of_three_figures_between_the_form_and_the_list(cx: &mut TestAppContext) {
+fn a_page_with_rules_has_the_button_over_the_list_and_the_form_over_both(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_few_schedules());
     let page = drawn(cx, handle);
-    let cards = ["active", "runs", "next"].map(|id| page.at(&format!("schedule-glance-{id}")));
-    assert!(same(cards[0].y, cards[1].y) && same(cards[1].y, cards[2].y) && same(cards[0].h, cards[2].h), "side by side, as high as one another");
-    assert!(cards[0].right() <= cards[1].x && cards[1].right() <= cards[2].x, "from left to right");
-    assert!(same(cards[0].w, cards[1].w) && same(cards[1].w, cards[2].w), "of one width");
-    assert!(cards[0].y >= page.at("schedule-new").bottom() && cards[0].bottom() <= page.at("schedule-more-1").y, "between the button and the list");
+    assert!(page.at("schedule-new").bottom() <= page.at("schedule-row-1").y, "the button is over the list");
+    assert!(!page.has("schedule-glance-active") && !page.has("schedule-glance-runs") && !page.has("schedule-glance-next"), "there is no strip of figures");
     assert!(!page.has("schedule-tpl-triage"), "the templates are for a page with none");
-    assert!(page.has("schedule-switch-1") && page.has("schedule-switch-2") && page.has("schedule-refused-1") && page.has("schedules-open-config"));
+    assert!(page.has("schedule-switch-1") && page.has("schedule-switch-2") && page.has("schedule-refused-1"));
     let told = said(cx, &view);
-    assert!(told.contains("schedules: 2, refused 1") && !told.contains("templates:"), "{told}");
-    assert!(told.contains("glance: Active automations 1 of 2 (1 off, 1 refused) | Runs "), "{told}");
+    assert!(told.contains("schedules: 2, refused 1") && !told.contains("templates:") && !told.contains("glance:"), "{told}");
     assert!(told.contains("refused: bad | Not read: \"sometimes\" is not a time. Try every 30m or weekdays 09:00.\n"), "{told}");
     assert!(!told.contains("column 1") && !told.contains("schedule \"bad\""), "the reader's own sentence is not what the page says: {told}");
 
-    // The form opens above the strip, which stays where it was under it.
+    // The form opens above the list, which stays where it was under it.
     click(cx, handle, "schedule-new");
     let open = drawn(cx, handle);
-    assert!(open.at("schedule-form").bottom() <= open.at("schedule-glance-active").y, "the form is over the strip");
+    assert!(open.at("schedule-form").bottom() <= open.at("schedule-row-1").y, "the form is over the list");
     assert!(open.at("schedule-form-save").bottom() <= open.at("settings-body").bottom(), "Save is in the first screen");
 }
 
-/// "Show history" became the wider "Hide history", which moved what is beside it by a few points, so two rows no longer lined up.
-#[gpui_kit::test]
-fn the_button_for_the_history_has_one_width_and_nothing_in_the_row_moves_when_the_history_opens(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_few_schedules());
-    let shut = drawn(cx, handle);
-    click(cx, handle, "schedule-history-1");
-    assert!(said(cx, &view).contains("history shown"), "the history is open");
-    let open = drawn(cx, handle);
-    for what in ["text", "history", "more", "switch"] {
-        let name = format!("schedule-{what}-1");
-        let (before, after) = (shut.at(&name), open.at(&name));
-        assert!(
-            same(before.x, after.x) && same(before.y, after.y) && same(before.w, after.w) && same(before.h, after.h),
-            "{name} was {before:?} and is {after:?} with the history open"
-        );
-    }
-    // The second row is under the history now, and its own controls are where they were across, since the button has one width.
-    for what in ["history", "more", "switch"] {
-        let name = format!("schedule-{what}-2");
-        assert!(same(shut.at(&name).x, open.at(&name).x) && same(shut.at(&name).w, open.at(&name).w), "{name} moved across");
-    }
-    assert!(same(open.at("schedule-history-1").x, open.at("schedule-history-2").x), "the buttons of two rows line up, whichever word each has");
-    click(cx, handle, "schedule-history-1");
-    assert!(!said(cx, &view).contains("history shown"));
-    assert!(same(drawn(cx, handle).at("schedule-history-1").w, shut.at("schedule-history-1").w), "and the same width when it is shut again");
-}
-
 /// A row used to hold Run now, Show history, Edit, Delete and the switch, which left its own words 130 points and cut the ones that say
-/// when it runs. Run now, Edit and Delete are one list now, and the words have the room.
+/// when it runs. Its line holds the words and the switch now, and Run now, Edit and Delete are buttons of the open row.
 #[gpui_kit::test]
-fn a_row_keeps_run_now_edit_and_delete_in_one_list_and_gives_its_own_words_the_width(cx: &mut TestAppContext) {
+fn a_line_gives_the_name_the_width_and_the_open_row_has_run_now_edit_and_delete(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_few_schedules());
     let page = drawn(cx, handle);
     for n in 1..=2 {
         let at = |what: &str| page.at(&format!("schedule-{what}-{n}"));
-        let (text, when, history, more, switch) = (at("text"), at("when"), at("history"), at("more"), at("switch"));
-        assert!(text.right() <= history.x && history.right() <= more.x && more.right() <= switch.x, "row {n}: words, history, list, switch");
-        assert!(text.w >= 280.0, "row {n}: its words have {} points, and had 130 beside five controls", text.w);
-        assert!(when.h <= 18.0, "row {n}: when it runs is one line, not cut and not broken: {} high", when.h);
+        let (text, when, result, switch) = (at("text"), at("when"), at("result"), at("switch"));
+        assert!(text.right() <= when.x + 1.0 && when.right() <= result.x + 1.0 && result.right() <= switch.x + 1.0, "row {n}: name, when, result, switch");
+        assert!(text.w >= 150.0, "row {n}: its name has {} points", text.w);
+        assert!(when.h <= 28.0, "row {n}: when it runs is one line, not cut and not broken: {} high", when.h);
     }
     for inside in ["schedule-run-1", "schedule-edit-nightly", "schedule-delete-nightly"] {
-        assert!(!page.has(inside), "{inside} is in the list, which is shut");
+        assert!(!page.has(inside), "{inside} is under the row, which is shut");
     }
-    click(cx, handle, "schedule-more-1");
+    click(cx, handle, "schedule-row-1");
     let open = drawn(cx, handle);
     for inside in ["schedule-run-1", "schedule-edit-nightly", "schedule-delete-nightly"] {
-        assert!(open.has(inside), "{inside} is in the list when it is open; what is: {:?}", open.0.keys().collect::<Vec<_>>());
+        assert!(open.has(inside), "{inside} is under the row when it is open; what is: {:?}", open.0.keys().collect::<Vec<_>>());
     }
-    assert!(open.at("schedule-run-1").y < open.at("schedule-edit-nightly").y && open.at("schedule-edit-nightly").y < open.at("schedule-delete-nightly").y);
+    assert!(open.at("schedule-run-1").x < open.at("schedule-edit-nightly").x && open.at("schedule-edit-nightly").x < open.at("schedule-delete-nightly").x);
     let told = said(cx, &view);
     assert!(told.contains("1: nightly | on | Every day at 03:00"), "{told}");
 }
-
 
 /// Two edges that are one to the eye: within a point (the controls are read to the whole point).
 fn one_edge(a: f32, b: f32) -> bool {
@@ -411,19 +423,29 @@ fn one_edge(a: f32, b: f32) -> bool {
 }
 
 #[gpui_kit::test]
-fn the_file_link_of_an_empty_automations_page_stands_on_the_column_and_the_cards_bleed_for_their_fill(cx: &mut TestAppContext) {
+fn the_sentence_of_an_empty_automations_page_stands_on_the_column_of_the_names_under_it(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Schedules, &Config::default());
     let boxes = drawn(cx, handle);
-    // The link has the room of one row at its left, and the cards are the room of one row wider than the words they hold: the
-    // fill bleeds, the column does not. (A library button's probe is inside its padding, so the link is the one to measure.)
-    let (link, card) = (boxes.at("schedules-open-config"), boxes.at("schedule-tpl-triage"));
-    assert!(one_edge(link.x, card.x + controls::MD), "the link starts at {}, the card at {}", link.x, card.x);
+    // The sentence has the room of one row at its left, as the title of a list has, so its words stand where the names of the
+    // rows under it do (a row's own probe is inside its room).
+    let (words, row) = (boxes.at("schedules-empty"), boxes.at("schedule-tpl-triage"));
+    assert!(one_edge(words.x + controls::MD, row.x), "the sentence starts at {}, the row at {}", words.x, row.x);
 }
 
 #[gpui_kit::test]
-fn the_line_under_the_automations_ends_where_the_switches_of_their_rows_do(cx: &mut TestAppContext) {
+fn the_button_over_the_automations_ends_where_the_switches_of_their_rows_do(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Schedules, &a_few_schedules());
     let boxes = drawn(cx, handle);
-    let (link, switch) = (boxes.at("schedules-open-config"), boxes.at("schedule-switch-1"));
-    assert!(one_edge(link.right(), switch.right()), "the link ends at {}, the switch at {}", link.right(), switch.right());
+    // The probe of a button is the box inside its own padding, so the button is measured by the room that holds it (`schedule-head-end`):
+    // the room of one row at its right, as the rows have it, and the button ends where that room begins.
+    let (head, end, button, switch) = (boxes.at("schedule-head"), boxes.at("schedule-head-end"), boxes.at("schedule-new"), boxes.at("schedule-switch-1"));
+    let (list, row) = (boxes.at("schedule-list"), boxes.at("schedule-row-1"));
+    assert!(one_edge(head.x, list.x) && one_edge(head.right(), list.right()), "the line of the button is as wide as the list: {head:?} {list:?}");
+    assert!(
+        one_edge(end.right() - controls::MD, switch.right()),
+        "the button ends at {}, the switch at {} (room {end:?}, button {button:?}, switch {switch:?}, row {row:?}, list {list:?})",
+        end.right() - controls::MD,
+        switch.right()
+    );
+    assert!(button.right() <= end.right() - controls::MD && button.x >= end.x, "the button is inside its room: {button:?} {end:?}");
 }
