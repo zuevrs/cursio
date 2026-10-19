@@ -652,19 +652,31 @@ impl Workspace {
             Choice::PluginPanel { plugin, panel } => self.plugin_panel_open(&plugin, &panel, window, cx),
             // What `/settings` does in the field of the thread: the sheet of omp's settings opens (or goes away) over it.
             Choice::ThreadSettings => {
-                if let Some(chat) = self.front_omp_thread(cx) {
-                    chat.update(cx, |chat, cx| chat.toggle_omp_settings(window, cx));
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.open_omp_settings_in(id, window, cx);
                 }
             }
         }
     }
 
-    /// The thread of omp that the pane in front shows, if it shows one: the settings of omp are offered over it.
-    fn front_omp_thread(&self, cx: &gpui_kit::App) -> Option<Entity<crate::chat_ui::ChatView>> {
-        let id = self.tabs.get(self.active)?.focused;
+    /// The thread of omp that the pane `id` shows, if it shows one: the settings of omp are offered over it.
+    pub(super) fn omp_thread_in(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Entity<crate::chat_ui::ChatView>> {
         let pane = self.panes.get(&id)?;
         let chat = pane.chat.clone().filter(|_| pane.shows_chat())?;
         chat.read(cx).is_omp_thread(cx).then_some(chat)
+    }
+
+    /// The thread of omp that the pane in front shows, if it shows one: the settings of omp are offered over it.
+    fn front_omp_thread(&self, cx: &gpui_kit::App) -> Option<Entity<crate::chat_ui::ChatView>> {
+        let id = self.tabs.get(self.active)?.focused;
+        self.omp_thread_in(id, cx)
+    }
+
+    /// Opens (or puts away) the sheet of omp's settings over the omp thread in `id`, as the palette's `omp settings` row and `/settings` do.
+    pub(super) fn open_omp_settings_in(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(chat) = self.omp_thread_in(id, cx) {
+            chat.update(cx, |chat, cx| chat.toggle_omp_settings(window, cx));
+        }
     }
 
     /// Starts an agent where the user is: in a tab of its own, or beside the

@@ -1195,9 +1195,14 @@ pub(in crate::chat_ui) struct Open {
 }
 
 impl ChatView {
+    /// The label of the in-window settings door for the agent of this thread, when it has one (`vendors::settings_door`).
+    pub fn settings_door(&self, cx: &App) -> Option<&'static str> {
+        self.terminal.read(cx).chat().and_then(|log| crate::vendors::settings_door_of_who(&log.who))
+    }
+
     /// Whether the agent of this thread is omp: the sheet is for its settings only.
     pub fn is_omp_thread(&self, cx: &App) -> bool {
-        self.terminal.read(cx).chat().is_some_and(|log| Product::named(&log.who) == Some(Product::Omp))
+        self.settings_door(cx).is_some()
     }
 
     /// Opens the sheet of omp's settings over this thread, or puts it away when it is open (`/settings` once more).

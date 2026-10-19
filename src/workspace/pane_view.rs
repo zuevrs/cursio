@@ -110,6 +110,8 @@ pub(super) enum HeaderMenuDo {
     CopySessionId(String),
     /// A button that a plugin put in the head and that had no room (`Piece::Plugins`): the plugin's command runs for this pane.
     Plugin { plugin: String, action: String },
+    /// Opens the sheet of omp's settings over the omp thread in the pane (`vendors::settings_door`).
+    OmpSettings,
 }
 
 /// The lines of the pane's menu for the buttons of the head that had no room: zoom is in the pane's menu already (`move_lines`) and the
@@ -635,6 +637,12 @@ impl Workspace {
                 true,
             ));
         }
+        // The door to the agent's in-window settings sheet, when the pane shows a Thread of an agent that has one (`vendors::settings_door`).
+        if shows_chat
+            && let Some(label) = pane.chat.as_ref().and_then(|chat| chat.read(cx).settings_door(cx))
+        {
+            rows.push((label.to_string(), "omp-settings".to_string(), HeaderMenuDo::OmpSettings, true));
+        }
         // The buttons that plugins put in the head and that had no room: a line for each, with the plugin's name beside it.
         if fit.plugins == ChipFit::Hidden {
             rows.extend(plugins::plugin_menu_rows(&plugin_buttons));
@@ -668,6 +676,7 @@ impl Workspace {
                 cx.emit(WorkspaceEvent::Tell("Session ID copied".to_string()));
             }
             HeaderMenuDo::Plugin { plugin, action } => self.run_plugin_command_in(&plugin, &action, Some(id)),
+            HeaderMenuDo::OmpSettings => self.open_omp_settings_in(id, window, cx),
         }
         cx.notify();
     }

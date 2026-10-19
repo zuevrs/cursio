@@ -661,6 +661,29 @@ pub const fn all() -> &'static [VendorId] {
     &VendorId::ALL
 }
 
+/// The label of the in-window settings door for a Thread of `vendor`, when the vendor has an in-window settings sheet.
+/// Only omp has one today (`src/chat_ui/omp_settings/`); when another agent's settings sheet is built (`research3_native_threads`),
+/// add its label to its arm here so both the pane head's menu (`header_menu_rows`) and the Thread footer gear (`ChatView::bar`)
+/// show it from this one table.
+pub const fn settings_door(vendor: VendorId) -> Option<&'static str> {
+    match vendor {
+        VendorId::Omp => Some("omp settings"),
+        VendorId::Claude
+        | VendorId::Codex
+        | VendorId::Pi
+        | VendorId::Cursor
+        | VendorId::OpenCode
+        | VendorId::Gemini
+        | VendorId::Grok
+        | VendorId::Dsh => None,
+    }
+}
+
+/// The label of the in-window settings door for the agent named `who` in a Thread's `ChatLog`.
+pub fn settings_door_of_who(who: &str) -> Option<&'static str> {
+    by_key(who).and_then(settings_door)
+}
+
 /// Looks up a vendor by its key, TUI binary, display name, chip label, or known alias (case-insensitive, ignoring a trailing `" (ACP)"`).
 pub fn by_key(word: &str) -> Option<VendorId> {
     let trimmed = word.trim();
