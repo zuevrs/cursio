@@ -154,7 +154,7 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
             let mut pane_group: Vec<MenuLine> = zoom.into_iter().chain(move_to()).chain(break_out).collect();
             let mut session_group: Vec<MenuLine> = Vec::new();
             for line in head {
-                if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_))) {
+                if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::OmpSettings)) {
                     session_group.push(line);
                 } else {
                     pane_group.push(line);

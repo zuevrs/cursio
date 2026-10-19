@@ -442,3 +442,95 @@ fn the_agents_name_in_the_head_draws_its_chevron_at_rest_and_still_drags(cx: &mu
     })
     .unwrap();
 }
+
+#[test]
+fn settings_door_table_names_omp_and_none_for_the_other_eight_agents() {
+    use crate::vendors::{VendorId, settings_door};
+    assert_eq!(VendorId::ALL.len(), 9);
+    for vendor in VendorId::ALL {
+        let expected = match vendor {
+            VendorId::Omp => Some("omp settings"),
+            VendorId::Claude
+            | VendorId::Codex
+            | VendorId::Pi
+            | VendorId::Cursor
+            | VendorId::OpenCode
+            | VendorId::Gemini
+            | VendorId::Grok
+            | VendorId::Dsh => None,
+        };
+        assert_eq!(settings_door(vendor), expected, "vendor {vendor:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn an_omp_thread_has_omp_settings_in_its_head_menu_and_no_other_pane_does(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[91, 92, 93], "main", window, cx);
+        ws
+    });
+
+    // Pane 91: omp Thread. Pane 92: Claude Code Thread. Pane 93: Terminal pane (not a Thread).
+    cx.update_window(handle, |_, _, cx| {
+        workspace.update(cx, |ws, cx| {
+            let t91 = ws.panes[&91].terminal.clone();
+            t91.update(cx, |terminal, cx| {
+                terminal.hears(
+                    &[
+                        crate::chat::Event::Reset,
+                        crate::chat::Event::Hello { who: "omp".into(), cwd: "/w/91".into(), ready: true, session: Some("sess-omp".into()) },
+                    ],
+                    cx,
+                );
+            });
+
+            let t92 = ws.panes[&92].terminal.clone();
+            t92.update(cx, |terminal, cx| {
+                terminal.hears(
+                    &[
+                        crate::chat::Event::Reset,
+                        crate::chat::Event::Hello { who: "Claude Code".into(), cwd: "/w/92".into(), ready: true, session: Some("sess-claude".into()) },
+                    ],
+                    cx,
+                );
+            });
+
+            // Pane 93 stays a Terminal pane (not a Thread): chat_shown is false.
+            ws.panes.get_mut(&93).unwrap().chat_shown = false;
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    cx.update_window(handle, |_, _, cx| {
+        let ws = workspace.read(cx);
+        let keys_of = |id: PaneId| -> Vec<String> {
+            pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(id, PaneMenuKind::Head, cx))
+                .keys()
+                .into_iter()
+                .flatten()
+                .map(str::to_string)
+                .collect()
+        };
+        assert!(keys_of(91).contains(&"omp-settings".to_string()), "omp Thread head menu has omp-settings: {:?}", keys_of(91));
+        assert!(!keys_of(92).contains(&"omp-settings".to_string()), "Claude Thread head menu has no omp-settings: {:?}", keys_of(92));
+        assert!(!keys_of(93).contains(&"omp-settings".to_string()), "Terminal pane head menu has no omp-settings: {:?}", keys_of(93));
+    })
+    .unwrap();
+
+    // Open the head menu of pane 91 and click `pane-menu-omp-settings`: it opens the omp settings sheet on pane 91's ChatView.
+    let at = gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0));
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.open_head_menu(91, at, window, cx));
+    })
+    .unwrap();
+    super::popover_kit::click(cx, handle, "pane-menu-", "pane-menu-omp-settings");
+
+    cx.update_window(handle, |_, _, cx| {
+        let ws = workspace.read(cx);
+        let chat = ws.panes[&91].chat.as_ref().unwrap();
+        assert!(chat.read(cx).omp_settings_report(cx).is_some(), "clicking omp settings in the head menu opens the omp settings sheet");
+    })
+    .unwrap();
+}
