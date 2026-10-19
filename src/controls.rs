@@ -999,7 +999,13 @@ const ASIDE: f32 = 12.0;
 /// What a row of a menu says at its right besides its words: its keys (`⌘V`), a count, a note. Plain words in the faintest ink, no cap
 /// and no fill round them, the same size in every menu and popover, so that the eye finds the keys of any menu in one place.
 pub fn menu_aside(text: impl Into<SharedString>, theme: &Theme) -> Div {
-    div().flex_none().text_size(px(ASIDE)).text_color(theme.text_faint).child(text.into())
+    aside_over(text, theme.text_faint)
+}
+
+/// The same aside in the ink it is given, for where it stands on a fill of its own: the row of the palette that is chosen. The palette's
+/// rows write their keys and the number of a tab this way too, as the menus do; the caps are for the foot of the palette and for tooltips.
+pub fn aside_over(text: impl Into<SharedString>, ink: Hsla) -> Div {
+    div().flex_none().text_size(px(ASIDE)).text_color(ink).child(text.into())
 }
 
 /// What a line of a menu of the library holds: a picture when there is one, the words, and the keys as plain faint words at the end

@@ -118,8 +118,8 @@ pub(super) fn button_rows(buttons: Buttons) -> Vec<(String, String, HeaderMenuDo
     match buttons {
         Buttons::Full => Vec::new(),
         Buttons::Folded => vec![
-            ("Split Right".to_string(), "split-right".to_string(), HeaderMenuDo::SplitRight, true),
-            ("Split Down".to_string(), "split-down".to_string(), HeaderMenuDo::SplitDown, true),
+            ("Split right".to_string(), "split-right".to_string(), HeaderMenuDo::SplitRight, true),
+            ("Split down".to_string(), "split-down".to_string(), HeaderMenuDo::SplitDown, true),
         ],
     }
 }

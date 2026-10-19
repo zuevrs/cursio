@@ -3,7 +3,7 @@
 //! head of the pane, a feed of what its panes do (a section of its row in the Sessions panel and a strip over the field of its chat), and a
 //! card in the Board that counts them. Any agent can be one: it is a Claude, a Codex or whatever else, with the `cursio` skill.
 //!
-//! Telling it what it is to do is a second, separate act, and the person's: "Brief This Manager" puts the words that say where to read how
+//! Telling it what it is to do is a second, separate act, and the person's: "Brief this Manager" puts the words that say where to read how
 //! (`cursio --skill`) on its line, and never presses Enter (see `manager::brief_words`).
 //!
 //! A pane that was not started by the manager can be put under it after the fact (`wire::Request::Adopt`): by carrying a row of the Sessions
@@ -70,15 +70,15 @@ pub(super) fn manager_menu(served: bool, is_manager: bool, can_make: bool, has_a
     let line = |label: &str, key: &'static str, what| ManagerLine { label: label.to_string(), key, what, why_not: (!served).then_some(OLDER_SERVER) };
     if !served {
         return if has_agent {
-            vec![line("Make This Agent a Manager", "manager-make", ManagerDo::Make), line("Add to Manager\u{2026}", "manager-adopt", ManagerDo::Adopt)]
+            vec![line("Make this agent a Manager", "manager-make", ManagerDo::Make), line("Add to Manager\u{2026}", "manager-adopt", ManagerDo::Adopt)]
         } else {
             Vec::new()
         };
     }
     let mut lines = if is_manager {
-        vec![line("Brief This Manager", "manager-brief", ManagerDo::Brief), line("Unmark This Manager", "manager-unmark", ManagerDo::Unmake)]
+        vec![line("Brief this Manager", "manager-brief", ManagerDo::Brief), line("Unmark this Manager", "manager-unmark", ManagerDo::Unmake)]
     } else if can_make {
-        vec![line("Make This Agent a Manager", "manager-make", ManagerDo::Make)]
+        vec![line("Make this agent a Manager", "manager-make", ManagerDo::Make)]
     } else {
         Vec::new()
     };
@@ -413,7 +413,7 @@ mod tests {
     fn a_server_that_does_not_say_it_reads_managers_has_the_two_lines_greyed_with_the_way_out() {
         let lines = manager_menu(false, false, true, true, false);
         assert_eq!(seen(&lines), [("manager-make", false), ("manager-adopt", false)]);
-        assert_eq!((lines[0].label.as_str(), lines[1].label.as_str()), ("Make This Agent a Manager", "Add to Manager\u{2026}"));
+        assert_eq!((lines[0].label.as_str(), lines[1].label.as_str()), ("Make this agent a Manager", "Add to Manager\u{2026}"));
         assert!(lines.iter().all(|line| line.why_not == Some(OLDER_SERVER)));
         // Said as the owner worded it: where to quit, and that it is opened again.
         assert_eq!(

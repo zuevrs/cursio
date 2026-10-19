@@ -57,7 +57,7 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
     let mut lines = vec![
         line("Browser", "bar-browser", MoreDo::Browser, assets::GLOBE, true, None, None),
         line("Automations", "bar-schedules", MoreDo::Schedules, assets::CALENDAR_CLOCK, true, Some(facts.schedules.clone()), None),
-        line("Show the Agent the Screen", "point-screen", MoreDo::PointScreen, assets::SCAN, !facts.remote, mac_only(), facts.region_key.clone()),
+        line("Show the agent the screen", "point-screen", MoreDo::PointScreen, assets::SCAN, !facts.remote, mac_only(), facts.region_key.clone()),
     ];
     if facts.computers {
         lines.push(line("Computers\u{2026}", "bar-computers", MoreDo::Computers, assets::SERVER, true, None, None));

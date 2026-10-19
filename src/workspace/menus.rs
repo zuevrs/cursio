@@ -74,13 +74,13 @@ pub(super) struct PaneFacts {
     pub shows_chat: bool,
     /// Something is selected on the pane's screen.
     pub selected: bool,
-    /// Who takes the words of an ask (`Workspace::taker_for`): the row says "Ask Agent" or "Ask Agent…", and is greyed when nobody can.
+    /// Who takes the words of an ask (`Workspace::taker_for`): the row says "Ask agent" or "Ask agent…", and is greyed when nobody can.
     pub taker: Option<Taker>,
-    /// "Zoom Pane" or "Unzoom Pane".
+    /// "Zoom pane" or "Unzoom pane".
     pub zoom: Option<MenuLine>,
     /// The tabs the pane can go to, one line each: the list that "Move to…" opens.
     pub tabs: Vec<MenuLine>,
-    /// "Break Pane Out to a Tab".
+    /// "Break pane out to a tab".
     pub break_out: Option<MenuLine>,
     /// The chips of the head that had no room, and what the head does not carry at all.
     pub head: Vec<MenuLine>,
@@ -112,18 +112,18 @@ impl PaneMenuLines {
     }
 }
 
-/// "Ask Agent" with the keys that do the same: where it is taken to is said by `taker` ("Ask Agent…" is a list of agents to pick
+/// "Ask agent" with the keys that do the same: where it is taken to is said by `taker` ("Ask agent…" is a list of agents to pick
 /// from, and a line that nobody can take is greyed and says the same words).
 fn ask_line(taker: Taker) -> MenuLine {
     let (label, what) = match taker {
-        Taker::Pick => ("Ask Agent\u{2026}", PaneDo::AskWhich),
-        _ => ("Ask Agent", PaneDo::Ask),
+        Taker::Pick => ("Ask agent\u{2026}", PaneDo::AskWhich),
+        _ => ("Ask agent", PaneDo::Ask),
     };
     let line = MenuLine::pane(label, "ask", "\u{21e7}\u{2318}A", what);
     MenuLine { enabled: taker != Taker::Nobody, ..line }
 }
 
-/// The lines of the screen, with the ones that are about a selection only while something is selected: Copy, Ask Agent | Paste, Select
+/// The lines of the screen, with the ones that are about a selection only while something is selected: Copy, Ask agent | Paste, Select
 /// all, Clear screen (a Thread has Paste only, as it has no terminal screen to select all of or clear).
 fn screen_groups(shows_chat: bool, selected: bool, taker: Option<Taker>) -> Vec<Vec<MenuLine>> {
     let mut about_text = Vec::new();
@@ -837,10 +837,10 @@ mod tests {
     #[test]
     fn the_screens_menu_has_five_rows_and_a_move_to() {
         let seen = Taker::Pane(7);
-        // Something is selected: Copy and Ask Agent, then Paste, Select all and Clear screen, then the one line that moves the pane.
+        // Something is selected: Copy and Ask agent, then Paste, Select all and Clear screen, then the one line that moves the pane.
         let menu = pane_menu_lines(PaneMenuKind::Screen, terminal_pane(true, seen));
         assert_eq!(menu.keys(), [vec!["copy", "ask"], vec!["paste", "select-all", "clear"], vec!["move"]]);
-        // Nothing is: Ask Agent is not in the menu at all (it is not a row that is grey and teaches the feature), nor is Copy.
+        // Nothing is: Ask agent is not in the menu at all (it is not a row that is grey and teaches the feature), nor is Copy.
         let menu = pane_menu_lines(PaneMenuKind::Screen, terminal_pane(false, seen));
         assert_eq!(menu.keys(), [vec!["paste", "select-all", "clear"], vec!["move"]]);
         // The long menu's lines are not in it: no zoom, no break out, no services, no processes, no manager.
@@ -867,12 +867,12 @@ mod tests {
         };
         assert_eq!(ask(false, Taker::Pane(1)), None);
         assert_eq!(ask(false, Taker::Nobody), None);
-        assert_eq!(ask(true, Taker::Pane(1)), Some(("Ask Agent".to_string(), true, PaneDo::Ask)));
-        assert_eq!(ask(true, Taker::NewThread), Some(("Ask Agent".to_string(), true, PaneDo::Ask)));
+        assert_eq!(ask(true, Taker::Pane(1)), Some(("Ask agent".to_string(), true, PaneDo::Ask)));
+        assert_eq!(ask(true, Taker::NewThread), Some(("Ask agent".to_string(), true, PaneDo::Ask)));
         // Several agents and none beside the pane: the row says a list opens.
-        assert_eq!(ask(true, Taker::Pick), Some(("Ask Agent\u{2026}".to_string(), true, PaneDo::AskWhich)));
+        assert_eq!(ask(true, Taker::Pick), Some(("Ask agent\u{2026}".to_string(), true, PaneDo::AskWhich)));
         // Nobody can take the words: the same words, greyed.
-        assert_eq!(ask(true, Taker::Nobody), Some(("Ask Agent".to_string(), false, PaneDo::Ask)));
+        assert_eq!(ask(true, Taker::Nobody), Some(("Ask agent".to_string(), false, PaneDo::Ask)));
     }
 
     #[test]
@@ -937,7 +937,7 @@ mod tests {
         let mut facts = terminal_pane(true, Taker::Nobody);
         facts.tabs.clear();
         let menu = pane_menu_lines(PaneMenuKind::Screen, facts);
-        assert_eq!(menu.says(), "Copy, Ask Agent (not now), Paste, Select all, Clear screen");
+        assert_eq!(menu.says(), "Copy, Ask agent (not now), Paste, Select all, Clear screen");
     }
 
     #[test]

@@ -666,9 +666,9 @@ struct PaneMenu {
 enum PaneDo {
     Copy,
     Paste,
-    /// What is selected is put on the line of the agent that takes it (`send::Taker`): "Ask Agent".
+    /// What is selected is put on the line of the agent that takes it (`send::Taker`): "Ask agent".
     Ask,
-    /// The same, to an agent that is picked from a list of them: "Ask Agent…".
+    /// The same, to an agent that is picked from a list of them: "Ask agent…".
     AskWhich,
     SelectAll,
     Clear,

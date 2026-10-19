@@ -2674,14 +2674,14 @@ impl ListDelegate for Rows {
                         },
                         |cell, value| cell.child(div().text_size(px(12.0)).text_color(quiet).child(value)),
                     )
-                    .when_some(keys.clone(), |cell, keys| cell.child(controls::keys_over(&keys, cap_ink, cap_fill)))
+                    .when_some(keys.clone(), |cell, keys| cell.child(controls::aside_over(controls::menu_keys(&keys), quiet)))
                     .when(*chevron, |cell| {
                         cell.child(svg().path(assets::CHEVRON_RIGHT).size(px(12.0)).flex_none().text_color(quiet))
                     })
                     .into_any_element(),
             ),
             Trailing::Prefix(prefix) => Some(controls::key_cap_over(prefix.to_string(), cap_ink, cap_fill).into_any_element()),
-            Trailing::Tab(index) => Some(controls::keys_over(&format!("\u{2318}{}", index + 1), cap_ink, cap_fill).into_any_element()),
+            Trailing::Tab(index) => Some(controls::aside_over(controls::menu_keys(&format!("\u{2318}{}", index + 1)), quiet).into_any_element()),
             Trailing::Scheme { family, current } => Some(
                 div()
                     .flex()
@@ -2838,10 +2838,8 @@ impl Palette {
                 format!("{} files in this project", one.sources.files.len()),
                 Some("Type part of a name or of its folder".to_string()),
             ),
-            Narrow::All => (
-                "Nothing matches".to_string(),
-                Some("Try / for files, ! for the commands you ran, ? for what the prefixes are".to_string()),
-            ),
+            // The prefixes are the chips under the field (`render`), not a sentence under these words.
+            Narrow::All => ("Nothing matches".to_string(), None),
             narrow => (format!("Nothing in {} matches", narrow.name().to_lowercase()), None),
         }
     }
@@ -2922,8 +2920,9 @@ impl Render for Palette {
             None
         };
         let keys = self.footer_keys();
-        // Under the field, while nothing is typed in it: what the prefixes are, to take one up with a click. (`?` lists them.)
-        let prefixes = (!typed && !themes && !past && self.one.is_some() && self.narrow == Narrow::All).then(|| {
+        // Under the field, while nothing is typed in it and when what is typed matches nothing: what the prefixes are, to take one up with a
+        // click. (`?` lists them.)
+        let prefixes = ((!typed || empty) && !themes && !past && self.one.is_some() && self.narrow == Narrow::All).then(|| {
             div().flex_none().px(px(controls::MD)).pb(px(controls::SM)).flex().items_center().gap(px(controls::XS)).children(
                 Narrow::PREFIXED.into_iter().chain([Narrow::Help]).map(|narrow| {
                     let mark = narrow.prefix().unwrap_or('?');
@@ -2950,10 +2949,10 @@ impl Render for Palette {
                 }),
             )
         });
-        let list = div()
-            .id("palette-list")
-            .h(px(list_height(self.rows.len(), self.groups)))
-            .child(List::new(&self.list).py(px(controls::SM)));
+        let list = probe::named(
+            div().id("palette-list").h(px(list_height(self.rows.len(), self.groups))).child(List::new(&self.list).py(px(controls::SM))),
+            || "palette-list".to_string(),
+        );
 
         div()
             .id("palette")
@@ -3049,15 +3048,19 @@ impl Render for Palette {
                             .gap(px(controls::MD))
                             .text_size(px(11.0))
                             .text_color(theme.text_faint)
-                            .child(hint("↑↓", "select", theme))
-                            // The keys of the row that is chosen are said here and nowhere else. The scheme picker has the one key.
-                            .children(if themes { vec![("\u{21b5}", "keep")] } else { keys }.into_iter().map(|(keys, what)| hint(keys, what, theme)))
-                            .child(hint("esc", if themes { "put it back" } else { "close" }, theme))
-                            .child(div().flex_1())
-                            .child(SharedString::from(match self.rows.len() {
-                                1 => "1 result".to_string(),
-                                count => format!("{count} results"),
-                            })),
+                            // With nothing listed there is nothing to move over, choose or run: the foot says the one key that is of use.
+                            .when(!empty, |foot| {
+                                foot.child(foot_hint("↑↓", "select", theme))
+                                    // The keys of the row that is chosen are said here and nowhere else. The scheme picker has the one key.
+                                    .children(if themes { vec![("\u{21b5}", "keep")] } else { keys }.into_iter().map(|(keys, what)| foot_hint(keys, what, theme)))
+                            })
+                            .child(foot_hint("esc", if themes { "put it back" } else { "close" }, theme))
+                            .when(!empty, |foot| {
+                                foot.child(div().flex_1()).child(SharedString::from(match self.rows.len() {
+                                    1 => "1 result".to_string(),
+                                    count => format!("{count} results"),
+                                }))
+                            }),
                     ),
                 "palette-card",
             ))
@@ -3081,13 +3084,13 @@ fn prefix_about(narrow: Narrow) -> &'static str {
     }
 }
 
-fn hint(keys: &'static str, what: &'static str, theme: Theme) -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(controls::SM))
-        .child(controls::key_cap(keys, &theme))
-        .child(what)
+/// A key and what it does, at the foot of the palette, where keys are caps because a key is the thing being told. A script finds it as
+/// `palette-foot-WHAT` (`palette-foot-close`).
+fn foot_hint(keys: &'static str, what: &'static str, theme: Theme) -> impl IntoElement {
+    probe::named(
+        div().flex().items_center().gap(px(controls::SM)).child(controls::key_cap(keys, &theme)).child(what),
+        move || format!("palette-foot-{}", probe::slug(what, || "key".to_string())),
+    )
 }
 
 #[cfg(test)]
