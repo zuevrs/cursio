@@ -107,6 +107,7 @@ impl SettingsView {
                 "tray status bar menu list",
                 menu_bar,
             ),
+            self.login_item_item(cx),
             self.row(
                 "Tab details",
                 "",

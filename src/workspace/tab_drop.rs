@@ -9,6 +9,15 @@ use super::*;
 /// How many folders a single drop on the tab strip opens as tabs before leaving the rest out with a note.
 pub(super) const MOST_DROPPED_TABS: usize = 8;
 
+/// True in a scripted offscreen run when `CURSIO_FAKE_STRIP_DRAG` is set, so the tab strip can be pictured with its folder-drop highlight.
+pub(super) fn script_drag_over_strip() -> bool {
+    #[cfg(feature = "offscreen")]
+    if std::env::var_os("CURSIO_FAKE_STRIP_DRAG").is_some() {
+        return true;
+    }
+    false
+}
+
 /// What a drop of external paths on the tab strip turns into: the folders that open as tabs and, when more were dropped than the cap
 /// allows, the note to show on the focused pane.
 #[derive(Debug, Clone, PartialEq, Eq)]
