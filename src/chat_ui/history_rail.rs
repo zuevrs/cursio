@@ -9,8 +9,9 @@
 //! `tests/history_rail.rs` hold, and the strip's own view.
 
 use super::*;
-use gpui_kit::canvas;
+use gpui_kit::{ScrollStrategy, UniformListScrollHandle, canvas, uniform_list};
 use std::cell::Cell;
+use std::ops::Range;
 use std::rc::Rc;
 
 // ---- the numbers -------------------------------------------------------------------------------------------------------------------
@@ -200,6 +201,15 @@ const DASH_ON: f32 = 20.0;
 const THICK: f32 = 3.0;
 /// The least air between the frame and the top or the foot of the room it stands in.
 const EDGE: f32 = 12.0;
+/// The panel: how wide it is, how tall a row and the head (the tabs) are, how far it stands from the frame, and how high the fade is where its
+/// list goes on past an end.
+pub(super) const PANEL: f32 = 292.0;
+pub(super) const ROW_H: f32 = 40.0;
+pub(super) const HEAD: f32 = 44.0;
+pub(super) const GAP: f32 = 8.0;
+const PANEL_FADE: f32 = 18.0;
+/// How long the panel stays when the pointer has left it and its frame, where motion is wanted: long enough for a hand that slipped.
+const LINGER: Duration = Duration::from_millis(150);
 
 /// The height of the frame for `shown` dashes: the dashes, and the room above the first and under the last.
 pub(super) fn frame_height(shown: usize) -> f32 {
@@ -216,6 +226,13 @@ pub(super) fn fit_most(height: f32) -> usize {
 /// Which of the `shown` dashes a press `y` points under the top of the frame is nearest to.
 pub(super) fn nearest(y: f32, shown: usize) -> usize {
     (((y - PAD) / PITCH).floor().max(0.0) as usize).min(shown.saturating_sub(1))
+}
+
+/// How tall the panel's list is for `rows` rows in a room `height` tall: all of them, or as many as the room leaves air round the panel for,
+/// and never less than one row.
+pub(super) fn body_height(rows: usize, height: f32) -> f32 {
+    let cap = (height - 112.0).max(200.0) - HEAD - 2.0 * S1;
+    (rows as f32 * ROW_H).min(cap).max(ROW_H)
 }
 
 /// How much of the text's colour a dash is: very little at rest, more for the one that the person is at, and more for all of them while
@@ -292,8 +309,29 @@ pub(super) struct HistoryRail {
     room: Option<(f32, f32)>,
     /// The frame as last drawn: left, top, width and height in the window.
     frame: Rc<Cell<(f32, f32, f32, f32)>>,
-    /// The pointer is on the frame.
+    /// The pointer is on the frame, or on the panel.
     over_frame: bool,
+    over_panel: bool,
+    /// The pointer has left both and the panel stays a moment (see `LINGER`), and the timer that ends it.
+    lingering: bool,
+    linger: Option<gpui_kit::Task<()>>,
+    /// Escape shut the panel: it stays shut until the pointer has left.
+    shut: bool,
+    /// Whether the panel was drawn at the last frame, to know when it opens.
+    was_open: bool,
+    /// The panel's list, and whether it was brought to the message that is read since the panel opened.
+    handle: UniformListScrollHandle,
+    centred: bool,
+    /// The message the panel's list was last brought to (an index into `marks`): when the marked row changes while the panel is up (a press took the
+    /// Thread to another message, a new message came), the list shows it with as little scrolling as it takes.
+    shown_at: Option<usize>,
+}
+
+/// Where the pointer came onto or left.
+#[derive(Clone, Copy)]
+enum Place {
+    Frame,
+    Panel,
 }
 
 impl HistoryRail {
@@ -318,6 +356,14 @@ impl HistoryRail {
             room: None,
             frame: Rc::default(),
             over_frame: false,
+            over_panel: false,
+            lingering: false,
+            linger: None,
+            shut: false,
+            was_open: false,
+            handle: UniformListScrollHandle::new(),
+            centred: false,
+            shown_at: None,
         })
     }
 
@@ -337,17 +383,66 @@ impl HistoryRail {
         }
     }
 
-    /// The pointer came onto the frame or left it.
-    fn over(&mut self, over: bool, cx: &mut Context<Self>) {
-        if self.over_frame != over {
-            self.over_frame = over;
-            cx.notify();
+    /// The pointer came onto the frame or the panel, or left it.
+    fn over(&mut self, place: Place, over: bool, cx: &mut Context<Self>) {
+        match place {
+            Place::Frame => self.over_frame = over,
+            Place::Panel => self.over_panel = over,
         }
+        if self.over_frame || self.over_panel {
+            // It is on one of the two: whatever was about to close the panel is called off.
+            self.lingering = false;
+            self.linger = None;
+        } else {
+            // It left both: Escape's word is over. The panel goes at once where there is no motion, and after a moment where there is.
+            self.shut = false;
+            if widgets::moves() && self.was_open {
+                self.lingering = true;
+                self.linger = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(LINGER).await;
+                    this.update(cx, |this, cx| {
+                        this.lingering = false;
+                        this.linger = None;
+                        cx.notify();
+                    })
+                    .ok();
+                }));
+            }
+        }
+        cx.notify();
     }
 
-    /// The Thread goes to the message at the item `item`.
-    fn go(&mut self, item: usize, cx: &mut Context<Self>) {
+    /// Whether the panel is up: the pointer is on the strip or its panel (or has just left), and Escape has not shut it.
+    fn open(&self) -> bool {
+        !self.shut && (self.over_frame || self.over_panel || self.lingering)
+    }
+
+    /// Escape: the panel that is up goes, and stays shut until the pointer has left. False where there is none, so that the key goes on.
+    pub(super) fn shut(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.open() {
+            return false;
+        }
+        self.shut = true;
+        self.lingering = false;
+        self.linger = None;
+        cx.notify();
+        true
+    }
+
+    /// One more frame after the one that is being drawn: what the panel's list does with a scroll that was asked for in a frame is known
+    /// only when the frame is over, and the fades at its ends are drawn from it.
+    fn again(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            this.update(cx, |_, cx| cx.notify()).ok();
+        })
+        .detach();
+    }
+
+    /// The Thread goes to the message `k` of the person (an index into `marks`).
+    fn go(&mut self, k: usize, cx: &mut Context<Self>) {
+        let Some(&item) = self.marks.get(k) else { return };
         self.chat.update(cx, |chat, cx| chat.reveal(item, cx)).ok();
+        cx.notify();
     }
 
     /// A mark over the whole transcript, with nothing to see: it says how big the transcript is and where the person is reading, and
@@ -392,6 +487,143 @@ impl HistoryRail {
     }
 }
 
+impl HistoryRail {
+    /// The panel: the head with its tabs, and the list of the messages, one row for each, of which only the rows in sight are built. The row
+    /// of the message that is read is marked and the list is brought to it when the panel opens. It opens to the left of the frame with a
+    /// bridge of its own (no gap between them for the pointer to fall through) and is opaque, so that what is under it is not pointed at.
+    fn panel(&mut self, room: (f32, f32), at: usize, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.told.theme;
+        let list = self.marks.clone();
+        let body = body_height(list.len(), room.1);
+        let panel_h = HEAD + body + 2.0 * S1;
+        let top = ((room.1 - panel_h) / 2.0).max(S2);
+        let handle = self.handle.clone();
+        let scrolls = list.len() as f32 * ROW_H > body;
+        if !self.centred {
+            handle.scroll_to_item_strict(at, ScrollStrategy::Center);
+            self.centred = true;
+            self.shown_at = Some(at);
+            if scrolls {
+                self.again(cx);
+            }
+        } else if self.shown_at != Some(at) {
+            handle.scroll_to_item(at, ScrollStrategy::Nearest);
+            self.shown_at = Some(at);
+            if scrolls {
+                self.again(cx);
+            }
+        }
+        let ground = design::fill(&theme, Tone::Floating);
+        let rail = cx.entity().downgrade();
+        let terminal = self.terminal.clone();
+        let words = words_on(theme);
+        let rows = uniform_list("history-rail-list", list.len(), {
+            let (rail, list) = (rail.clone(), list.clone());
+            move |range: Range<usize>, _window, cx| {
+                let texts: Vec<String> = terminal.read(cx).chat().map_or_else(Vec::new, |log| {
+                    range
+                        .clone()
+                        .map(|n| match log.items.get(list[n]) {
+                            Some(Item::User { text, files, .. }) => your_words(text, files),
+                            _ => String::new(),
+                        })
+                        .collect()
+                });
+                range
+                    .zip(texts)
+                    .map(|(n, text)| {
+                        let (rail, on) = (rail.clone(), n == at);
+                        let row = div()
+                            .id(("history-rail-row", n))
+                            .w_full()
+                            .h(px(ROW_H))
+                            .px(px(S2 + 2.0))
+                            .flex()
+                            .items_center()
+                            .rounded(px(design::R_SMALL))
+                            .cursor_pointer()
+                            .when(on, |this| this.bg(design::selected(&theme, Tone::Floating)))
+                            .hover(move |style| style.bg(design::hover(&theme, Tone::Floating)))
+                            .child(div().min_w_0().text_size(px(ROW)).line_height(px(16.0)).text_color(if on { theme.text } else { words }).line_clamp(2).text_ellipsis().child(text))
+                            .on_click(move |_: &ClickEvent, _, cx| {
+                                rail.update(cx, |this, cx| this.go(n, cx)).ok();
+                            });
+                        let row = named(row, move || format!("history-rail-row-{n}"));
+                        if on { named(row, || "history-rail-marked".to_string()) } else { row }.into_any_element()
+                    })
+                    .collect()
+            }
+        })
+        .track_scroll(&handle)
+        .w_full()
+        .h(px(body));
+        let (scrolled, to_end) = {
+            let state = handle.0.borrow();
+            let (offset, max) = (state.base_handle.offset().y, state.base_handle.max_offset().y);
+            (f32::from(offset) < -0.5, f32::from(-offset) < f32::from(max) - 0.5)
+        };
+        let tabs = crate::controls::segmented(theme)
+            .child(named(crate::controls::segment("history-rail-tab-you", "Your messages", true, theme), || "history-rail-tab-you".to_string()))
+            .child(named(dead_tab("Agent messages", theme), || "history-rail-tab-agent".to_string()));
+        let inner = named(div(), || "history-rail-panel".to_string())
+            .relative()
+            .w(px(PANEL))
+            .h(px(panel_h))
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .rounded(px(design::R_PANEL))
+            .tone(&theme, Tone::Floating)
+            .edge(&theme, Tone::Floating)
+            .child(div().flex_none().h(px(HEAD)).px(px(S3)).flex().items_center().child(tabs))
+            .child(div().flex_1().min_h_0().px(px(S1)).pb(px(S1)).child(rows))
+            .when(scrolls && scrolled, |this| this.child(panel_fade(ground, true)))
+            .when(scrolls && to_end, |this| this.child(panel_fade(ground, false)));
+        let bridge = div()
+            .id("history-rail-panel")
+            .absolute()
+            .top(px(top))
+            .right(px(FRAME))
+            .h(px(panel_h))
+            .pr(px(GAP))
+            .occlude()
+            .child(inner)
+            .hover_listener_mode(gpui_kit::HoverListenerMode::InputModalityIndependent)
+            .on_hover(cx.listener(|this, over: &bool, _, cx| this.over(Place::Panel, *over, cx)));
+        bridge.into_any_element()
+    }
+}
+
+/// The colour of the words of a row: the quiet words of the theme where they can be read on the panel's ground, and its plain text where
+/// they cannot (`dim` is made for the pane, the chips and the cards, and the panel is a lighter ground than those).
+pub(super) fn words_on(theme: Theme) -> gpui_kit::Hsla {
+    let ground = design::fill(&theme, Tone::Floating);
+    if contrast(dim(theme), ground) >= READABLE { dim(theme) } else { theme.text }
+}
+
+/// A tab that cannot be pressed (the agent has said nothing yet): the same pill as a tab, in the faint ink of what is off.
+fn dead_tab(label: &'static str, theme: Theme) -> Div {
+    div()
+        .h(px(crate::controls::ICON_BUTTON))
+        .px(px(design::MD))
+        .mx(px(1.0))
+        .flex()
+        .items_center()
+        .rounded_full()
+        .text_size(px(12.5))
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .text_color(crate::controls::ink(crate::controls::State::Disabled, &theme))
+        .child(label)
+}
+
+/// A fade at one end of the panel's list, under the tabs or at its foot, where the list goes on past it.
+fn panel_fade(ground: gpui_kit::Hsla, top: bool) -> Div {
+    let (solid, clear) = (ground, design::fade(ground, 0.0));
+    let (from, to) = if top { (solid, clear) } else { (clear, solid) };
+    let shade = div().absolute().left_0().right_0().h(px(PANEL_FADE)).bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(to, 1.0)));
+    if top { shade.top(px(HEAD)) } else { shade.bottom(px(S1)) }
+}
+
 impl Render for HistoryRail {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.told.theme;
@@ -399,12 +631,27 @@ impl Render for HistoryRail {
         if hidden_for(self.marks.len(), self.room.map(|(width, _)| width), self.reading.fits).is_some() {
             // What the pointer was on is not there, and so it is not on it any more.
             self.over_frame = false;
+            self.over_panel = false;
+            self.lingering = false;
+            self.linger = None;
+            self.shut = false;
+            self.was_open = false;
+            self.centred = false;
             return root;
         }
         let room = self.room.unwrap_or_default();
+        let open = self.open();
+        if open != self.was_open {
+            // The panel opens at the message that is read, and what it is closed by is forgotten.
+            self.centred = false;
+        }
+        self.was_open = open;
+        if !open {
+            self.over_panel = false;
+        }
         let at = self.reading.you.min(self.marks.len() - 1);
         let shown = thinned(self.marks.len(), at, fit_most(room.1));
-        let items: Vec<usize> = shown.iter().map(|&k| self.marks[k]).collect();
+        let marks_shown = shown.clone();
         let bounds = self.frame.clone();
         let mut frame = div()
             .id("history-rail")
@@ -427,20 +674,26 @@ impl Render for HistoryRail {
                 .left_0()
                 .size_full(),
             )
-            .on_hover(cx.listener(|this, over: &bool, _, cx| this.over(*over, cx)))
+            // The pointer is on the strip whether or not a key was pressed since it moved: Escape shuts the panel for as long as the pointer rests
+            // there, and a key that is pressed does not count as the pointer leaving (the default of a hover listener).
+            .hover_listener_mode(gpui_kit::HoverListenerMode::InputModalityIndependent)
+            .on_hover(cx.listener(|this, over: &bool, _, cx| this.over(Place::Frame, *over, cx)))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 let y = f32::from(event.position().y) - this.frame.get().1;
-                this.go(items[nearest(y, items.len())], cx);
+                this.go(marks_shown[nearest(y, marks_shown.len())], cx);
             }));
         for &k in &shown {
             let on = k == at;
-            let dash = div().w(px(if on { DASH_ON } else { DASH })).h(px(THICK)).rounded_full().bg(ink(theme, level(self.over_frame, on)));
+            let dash = div().w(px(if on { DASH_ON } else { DASH })).h(px(THICK)).rounded_full().bg(ink(theme, level(open, on)));
             let dash = named(dash, move || format!("history-rail-dash-{k}"));
             let dash = if on { named(dash, || "history-rail-active".to_string()) } else { dash };
             frame = frame.child(div().flex_none().w_full().h(px(PITCH)).flex().items_center().justify_center().child(dash));
         }
         // Centred in the room, at the edge of the pane beside the scroll bar's track.
-        let side = div().absolute().top_0().bottom_0().right(px(TRACK)).w(px(FRAME)).flex().flex_col().justify_center().child(named(frame, || "history-rail".to_string()));
+        let mut side = div().absolute().top_0().bottom_0().right(px(TRACK)).w(px(FRAME)).flex().flex_col().justify_center().child(named(frame, || "history-rail".to_string()));
+        if open {
+            side = side.child(self.panel(room, at, cx));
+        }
         root.child(side)
     }
 }

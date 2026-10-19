@@ -593,6 +593,11 @@ impl Render for ChatView {
                         cx.stop_propagation();
                         return;
                     }
+                    // The panel of the strip at the side is up (the pointer is on it): Escape shuts it, and stops there, as it is not the stop.
+                    if keys.key == "escape" && plain && this.rail.update(cx, |rail, cx| rail.shut(cx)) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     // Escape, with nothing written, lets go of the question that waits; it is the card's own key when the card has the
                     // keyboard, and this is the field's (see `ask_dock`).
                     if keys.key == "escape" && plain && this.empty && this.terminal.read(cx).chat().is_some_and(|log| log.asked().is_some()) {

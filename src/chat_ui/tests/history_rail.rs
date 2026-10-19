@@ -300,3 +300,26 @@ fn a_dash_is_lighter_for_the_message_that_is_read_and_all_of_them_are_while_the_
     assert!(rest < pointed && pointed < read && read < pointed_read, "{rest} {pointed} {read} {pointed_read}");
     assert!(rest < 0.2, "at rest the strip is out of the way");
 }
+
+// ---- the panel ---------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_panels_list_is_as_tall_as_its_rows_up_to_what_the_room_leaves_air_for_and_never_less_than_one_row() {
+    assert_eq!(body_height(3, 700.0), 3.0 * ROW_H, "a few messages are as many rows, and the panel is no taller");
+    assert_eq!(body_height(0, 700.0), ROW_H, "nothing to list still leaves a row's height, so that the panel is not a sliver");
+    let long = body_height(500, 700.0);
+    assert!(long < 700.0 - 112.0 && long > 6.0 * ROW_H, "500 messages fill what the room leaves and no more: {long}");
+    assert!(HEAD + long + 2.0 * S1 + 112.0 <= 700.0 + 0.5, "the panel with its head leaves 112 points of air in the room: {long}");
+    assert!(body_height(500, 300.0) >= 200.0 - HEAD - 2.0 * S1, "a low room still gets a list of a few rows, and the panel then goes past its edges");
+    assert!(body_height(500, 900.0) > body_height(500, 700.0), "a taller room gives more of the list");
+}
+
+#[test]
+fn the_words_of_a_row_can_be_read_on_the_panels_ground_in_every_colour_scheme() {
+    for scheme in crate::theme::schemes::all() {
+        let theme = Theme::from_scheme(scheme);
+        let ground = design::fill(&theme, Tone::Floating);
+        let ratio = contrast(words_on(theme), ground);
+        assert!(ratio >= READABLE, "{}: the words of a row are {ratio:.2} to 1 on the panel (least {READABLE})", scheme.name);
+    }
+}
