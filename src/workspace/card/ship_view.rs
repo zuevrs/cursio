@@ -193,19 +193,34 @@ impl Workspace {
             ReviewScope::Uncommitted => ship.read.as_ref().map_or(changes.len(), |read| read.status.files.len()),
             _ => rows.len(),
         };
+        let list_focus = self.card_stop_handle("changes-list", cx);
+        let list_focused = list_focus.is_focused(window);
         let folded = self.files.card.changes_folded;
         let scope_choice = |id: &'static str, label: &'static str, target: ReviewScope, cx: &mut Context<Self>| {
-            probe::named(
-                controls::segment(id, label, review_scope == target, theme).px(px(design::SM)).on_click(cx.listener(
-                    move |this, _: &ClickEvent, _, cx| {
-                        this.files.card.changes_scope = target;
-                        if target == ReviewScope::BranchVsBase {
-                            this.files.card.ship.stale = true;
-                        }
-                        cx.notify();
-                    },
-                )),
-                move || id.to_string(),
+            self.card_stop(
+                id,
+                probe::named(
+                    controls::segment(id, label, review_scope == target, theme).px(px(design::SM)).on_click(cx.listener(
+                        move |this, _: &ClickEvent, _, cx| {
+                            this.files.card.changes_scope = target;
+                            if target == ReviewScope::BranchVsBase {
+                                this.files.card.ship.stale = true;
+                            }
+                            cx.notify();
+                        },
+                    )),
+                    move || id.to_string(),
+                ),
+                999.0,
+                window,
+                cx,
+                move |this, _, cx| {
+                    this.files.card.changes_scope = target;
+                    if target == ReviewScope::BranchVsBase {
+                        this.files.card.ship.stale = true;
+                    }
+                    cx.notify();
+                },
             )
         };
         let scope_bar = div()
@@ -236,18 +251,32 @@ impl Workspace {
             // What can be asked of the agent is asked from the line of facts: one menu, of the asks that fit (the review of what is
             // listed is the first of them, when something is listed).
             .children(self.ask_agent_button(cx))
-            .child(probe::named(
-                controls::icon_button("changes-fold", if folded { assets::CHEVRONS_DOWN } else { assets::CHEVRONS_UP }, theme)
-                    .tooltip(widgets::tip_for_icon(if folded { "Expand all" } else { "Collapse all" }, None, theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.files.card.changes_folded = !this.files.card.changes_folded;
-                        cx.notify();
-                    })),
-                || "changes-fold".to_string(),
+            .child(self.card_stop(
+                "changes-fold",
+                probe::named(
+                    controls::icon_button("changes-fold", if folded { assets::CHEVRONS_DOWN } else { assets::CHEVRONS_UP }, theme)
+                        .tooltip(widgets::tip_for_icon(if folded { "Expand all" } else { "Collapse all" }, None, theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.files.card.changes_folded = !this.files.card.changes_folded;
+                            cx.notify();
+                        })),
+                    || "changes-fold".to_string(),
+                ),
+                controls::RADIUS,
+                window,
+                cx,
+                |this, _, cx| {
+                    this.files.card.changes_folded = !this.files.card.changes_folded;
+                    cx.notify();
+                },
             ));
         let picked = self.files.card.peek.as_ref().map(|peek| (peek.path.as_str(), peek.scope));
         let mut list = div()
             .id("card-changes-list")
+            .key_context(controls::stop_context("changes-list"))
+            .track_focus(&list_focus)
+            .tab_stop(true)
+            .on_key_down(cx.listener(Self::changes_list_key))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -305,14 +334,17 @@ impl Workspace {
                 cursor_y += GROUP;
                 let remaining = MOST_LISTED.saturating_sub(listed_total);
                 let shown = &here[..here.len().min(remaining)];
+                let group_base = listed_total;
                 listed_total += shown.len();
                 if !shown.is_empty() {
                     let (first, last) = visible_group_rows(vis_top - cursor_y, vis_bottom - cursor_y, row_h, shown.len());
                     if first > 0 {
                         list = list.child(div().h(px(first as f32 * row_h)).flex_none());
                     }
-                    for &(ix, row) in &shown[first..last] {
+                    for (local, &(ix, row)) in shown[first..last].iter().enumerate() {
                         built_rows += 1;
+                        let vis_ix = group_base + first + local;
+                        let row_focused = list_focused && self.files.card.change_pick == vis_ix;
                         let (change, count) = {
                             let guard = self.files.card.changes_lookup.borrow();
                             let found = guard.as_ref().and_then(|lookup| lookup.by_path.get(&row.file.path));
@@ -329,7 +361,7 @@ impl Workspace {
                             row,
                             change.as_ref(),
                             (count.as_ref(), notes),
-                            (picked == Some((row.file.path.as_str(), scope)), width, ticking),
+                            (picked == Some((row.file.path.as_str(), scope)), row_focused, width, ticking),
                             cx,
                         ));
                     }
@@ -398,7 +430,7 @@ impl Workspace {
         entry: &Row,
         change: Option<&crate::disk::Change>,
         (count, notes): (Option<&diff::Count>, usize),
-        (picked, width, ticking): (bool, f32, bool),
+        (picked, row_focused, width, ticking): (bool, bool, f32, bool),
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -444,7 +476,8 @@ impl Workspace {
         let tick = entry.clone();
         let (discard, discard_again) = (entry.clone(), entry.clone());
         let line = calm::list_row(("change", ix), calm::change_row_height(), theme).gap(px(design::SM)).group(group_name.clone());
-        let line = if picked { picked_row(line, theme) } else { line };
+        let line = if picked || row_focused { picked_row(line, theme) } else { line };
+        let line = line.when(row_focused, |line| line.shadow(controls::focus_ring(&theme)));
         // The box keeps its room when it is not shown, so that the names do not move when it comes.
         let tick_box = probe::named(
             {
@@ -723,19 +756,39 @@ impl Workspace {
             }
             (None, None) => Box::new(widgets::tip("Commit what is staged", Some("\u{2318}\u{21b5} does it from the box"), None, theme)),
         };
-        let go = probe::named(
-            calm::primary_button("ship-commit", label, blocked.is_none(), theme)
-                .flex_1()
-                .tooltip(tip)
-                .when(blocked.is_none(), |button| button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_commit(window, cx)))),
-            || "ship-commit".to_string(),
-        );
-        let more = probe::named(
-            controls::icon_button("ship-more", assets::MORE, theme)
-                .opens_list(false)
-                .tooltip(widgets::tip_for_icon("More", None, theme))
-                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_ship_menu(event.position(), window, cx))),
-            || "ship-more".to_string(),
+        let can_commit = blocked.is_none();
+        let go = self.card_stop(
+            "ship-commit",
+            probe::named(
+                calm::primary_button("ship-commit", label, can_commit, theme)
+                    .flex_1()
+                    .tooltip(tip)
+                    .when(can_commit, |button| button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_commit(window, cx)))),
+                || "ship-commit".to_string(),
+            ),
+            controls::RADIUS,
+            window,
+            cx,
+            move |this, window, cx| {
+                if can_commit {
+                    this.ship_commit(window, cx);
+                }
+            },
+        )
+        .flex_1();
+        let more = self.card_stop(
+            "ship-more",
+            probe::named(
+                controls::icon_button("ship-more", assets::MORE, theme)
+                    .opens_list(false)
+                    .tooltip(widgets::tip_for_icon("More", None, theme))
+                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_ship_menu(event.position(), window, cx))),
+                || "ship-more".to_string(),
+            ),
+            controls::RADIUS,
+            window,
+            cx,
+            |this, window, cx| this.open_ship_menu(window.mouse_position(), window, cx),
         );
         let buttons = div().flex_none().flex().items_center().gap(px(design::XS)).child(go).child(more);
         let mut column = div().flex_none().flex().flex_col().gap(px(design::SM)).child(field).child(buttons);
@@ -1473,6 +1526,131 @@ impl Workspace {
             .into_any_element(),
         );
         buttons
+    }
+
+    /// The listed change rows in the visual order drawn by `ship_list` (grouped by `Group::ALL`, up to `MOST_LISTED`).
+    pub(in crate::workspace) fn ship_visual_rows(&self) -> Vec<Row> {
+        if self.files.card.changes_folded {
+            return Vec::new();
+        }
+        let ship = &self.files.card.ship;
+        let rows: Vec<Row> = match self.files.card.changes_scope {
+            ReviewScope::Uncommitted => ship.rows(),
+            ReviewScope::StagedOnly => ship.rows().into_iter().filter(|row| row.group == Group::Staged).collect(),
+            ReviewScope::BranchVsBase => ship.branch_rows(),
+        };
+        let mut out = Vec::new();
+        for group in Group::ALL {
+            for row in rows.iter().filter(|row| row.group == group) {
+                if out.len() >= MOST_LISTED {
+                    break;
+                }
+                out.push(row.clone());
+            }
+        }
+        out
+    }
+
+    /// Opens the Changes panel if closed and puts keyboard focus on its changes list, selecting the peeked change or the current pick.
+    pub(in crate::workspace) fn focus_changes_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.card_open(super::View::Changes, window, cx);
+        let rows = self.ship_visual_rows();
+        if !rows.is_empty() {
+            let review_scope = self.files.card.changes_scope;
+            if let Some(peek) = self.files.card.peek.as_ref()
+                && let Some(pos) = rows.iter().position(|row| {
+                    let scope = if review_scope == ReviewScope::BranchVsBase && row.group != Group::Untracked {
+                        Some(gitops::Scope::BranchBase)
+                    } else {
+                        ship::scope_of(row.group)
+                    };
+                    row.file.path == peek.path && scope == peek.scope
+                })
+            {
+                self.files.card.change_pick = pos;
+            } else if self.files.card.change_pick >= rows.len() {
+                self.files.card.change_pick = 0;
+            }
+        } else {
+            self.files.card.change_pick = 0;
+        }
+        let handle = self.card_stop_handle("changes-list", cx);
+        window.focus(&handle, cx);
+        cx.notify();
+    }
+
+    /// Handles keyboard navigation inside the Changes panel list (`Up`/`Down`/`Home`/`End`/`PageUp`/`PageDown`, `Left`/`Right` fold, `Return`/`Space` preview, `Esc` back to pane).
+    pub(super) fn changes_list_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = event.keystroke.key.as_str();
+        let m = &event.keystroke.modifiers;
+        if m.control || m.alt || m.platform || m.function {
+            return;
+        }
+        if key == "escape" {
+            cx.stop_propagation();
+            self.focus_current(window, cx);
+            return;
+        }
+        let rows = self.ship_visual_rows();
+        let total = rows.len();
+        if matches!(key, "up" | "down" | "home" | "end")
+            && let Some(next) = controls::walk(key, self.files.card.change_pick, total, event.is_held)
+        {
+            cx.stop_propagation();
+            self.files.card.change_pick = next;
+            cx.notify();
+            return;
+        }
+        if matches!(key, "pageup" | "pagedown") {
+            cx.stop_propagation();
+            if total > 0 {
+                let cur = self.files.card.change_pick.min(total - 1);
+                self.files.card.change_pick = if key == "pageup" {
+                    cur.saturating_sub(10)
+                } else {
+                    (cur + 10).min(total - 1)
+                };
+                cx.notify();
+            }
+            return;
+        }
+        match key {
+            "left" | "right" => {
+                cx.stop_propagation();
+                let want_folded = key == "left";
+                if self.files.card.changes_folded != want_folded {
+                    self.files.card.changes_folded = want_folded;
+                    cx.notify();
+                }
+            }
+            "enter" | "space" => {
+                if total == 0 {
+                    return;
+                }
+                cx.stop_propagation();
+                let pick = self.files.card.change_pick.min(total - 1);
+                self.files.card.change_pick = pick;
+                let entry = &rows[pick];
+                let clicked = self
+                    .files
+                    .card
+                    .changes_lookup
+                    .borrow()
+                    .as_ref()
+                    .and_then(|lookup| lookup.by_path.get(&entry.file.path).map(|(c, _)| c.clone()))
+                    .unwrap_or_else(|| crate::disk::Change {
+                        path: entry.file.path.clone(),
+                        mark: if entry.group == Group::Untracked { files::Mark::Untracked } else { files::Mark::Modified },
+                    });
+                let scope = if self.files.card.changes_scope == ReviewScope::BranchVsBase && entry.group != Group::Untracked {
+                    Some(gitops::Scope::BranchBase)
+                } else {
+                    ship::scope_of(entry.group)
+                };
+                self.card_peek(clicked, scope, window, cx);
+            }
+            _ => {}
+        }
     }
 }
 

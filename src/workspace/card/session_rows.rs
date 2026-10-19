@@ -481,6 +481,7 @@ impl Workspace {
         let field = card.filter.clone();
         let focused = field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window));
         let typed = !self.session_query(cx).is_empty();
+        let has_field = field.is_some();
         let search = probe::named(
             controls::field_well(&theme, if focused { controls::FieldState::Focused } else { controls::FieldState::Rest })
                 .id("session-filter")
@@ -530,6 +531,21 @@ impl Workspace {
                 }),
             || "session-filter".to_string(),
         );
+        let search = if has_field {
+            search.into_any_element()
+        } else {
+            self.card_stop(
+                "session-filter",
+                search,
+                controls::RADIUS,
+                window,
+                cx,
+                |this, window, cx| this.session_filter_focus(window, cx),
+            )
+            .when(in_sidebar, |well| well.flex_1().min_w_0())
+            .when(!in_sidebar, |well| well.flex_none())
+            .into_any_element()
+        };
         // On another computer the list is of its project: it has no question for the other folders.
         let scope = self.machine.is_none().then(|| {
             let all = self.session_all();
@@ -551,34 +567,50 @@ impl Workspace {
             controls::segmented(theme)
                 .flex_1()
                 .children([false, true].map(|every| {
-                    probe::named(
-                        controls::segment(
-                            ("session-scope", usize::from(every)),
-                            if every { "All folders" } else { this },
-                            all == every,
-                            theme,
-                        )
-                        .flex_1()
-                        .justify_center()
-                        .px(px(design::SM))
-                        .text_size(px(11.5))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_session_scope(every, cx))),
-                        move || if every { "session-scope-all" } else { "session-scope-project" }.to_string(),
+                    let stop_name = if every { "session-scope-all" } else { "session-scope-project" };
+                    self.card_stop(
+                        stop_name,
+                        probe::named(
+                            controls::segment(
+                                ("session-scope", usize::from(every)),
+                                if every { "All folders" } else { this },
+                                all == every,
+                                theme,
+                            )
+                            .flex_1()
+                            .justify_center()
+                            .px(px(design::SM))
+                            .text_size(px(11.5))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_session_scope(every, cx))),
+                            move || stop_name.to_string(),
+                        ),
+                        999.0,
+                        window,
+                        cx,
+                        move |this, _, cx| this.set_session_scope(every, cx),
                     )
+                    .flex_1()
                 }))
                 .into_any_element()
         });
         // One click on the agents' menu shows only the sessions of one agent (or of some). It is there when there is a choice to make,
         // or one is made and is to be let go of; the menu's lines are the old chips (`shown_chips`) and keep their names.
         let agents = filter_visible(items, &card.chips).then(|| {
-            probe::named(
-                controls::icon_button("sessions-filter", assets::FILTER, theme)
-                    .when(in_sidebar, |button| button.on(Tone::Ground))
-                    .selected(!card.chips.is_empty())
-                    .opens_list(false)
-                    .tooltip(widgets::tip_for_icon("Filter by agent", None, theme))
-                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_filter_menu(event.position(), window, cx))),
-                || "sessions-filter".to_string(),
+            self.card_stop(
+                "sessions-filter",
+                probe::named(
+                    controls::icon_button("sessions-filter", assets::FILTER, theme)
+                        .when(in_sidebar, |button| button.on(Tone::Ground))
+                        .selected(!card.chips.is_empty())
+                        .opens_list(false)
+                        .tooltip(widgets::tip_for_icon("Filter by agent", None, theme))
+                        .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_filter_menu(event.position(), window, cx))),
+                    || "sessions-filter".to_string(),
+                ),
+                controls::RADIUS,
+                window,
+                cx,
+                |this, window, cx| this.open_filter_menu(window.mouse_position(), window, cx),
             )
         });
         let accounts = (self.machine.is_none() && crate::accounts::any_configured())
@@ -784,11 +816,14 @@ impl Workspace {
 
     /// The sessions that are over, as the list shows them: the pinned ones, then the days, and at the foot the hidden ones, and
     /// what the agents that are asked have to say. The rows are what was read (`earlier_all`) arranged by the marks and the filter.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn earlier_section(
         &self,
         mut list: Stateful<gpui_kit::Div>,
         root: &Path,
         rect: Rect,
+        running_len: usize,
+        list_focused: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> (Stateful<gpui_kit::Div>, std::rc::Rc<Vec<Item>>) {
@@ -861,7 +896,9 @@ impl Workspace {
             }
             for (local, &at) in arranged.pinned[first..last].iter().enumerate() {
                 built_rows += 1;
-                list = list.child(self.session_row(ix + first + local, &items[at], &rows[at], now, rect, window, cx));
+                let row_ix = ix + first + local;
+                let row_focused = list_focused && card.session_pick == running_len + row_ix;
+                list = list.child(self.session_row(row_ix, &items[at], &rows[at], now, rect, row_focused, window, cx));
             }
             if last < count {
                 list = list.child(div().h(px((count - last) as f32 * row_h)).flex_none());
@@ -896,7 +933,9 @@ impl Workspace {
             }
             for (local, &at) in group_slice[first..last].iter().enumerate() {
                 built_rows += 1;
-                list = list.child(self.session_row(ix + first + local, &items[at], &rows[at], now, rect, window, cx));
+                let row_ix = ix + first + local;
+                let row_focused = list_focused && card.session_pick == running_len + row_ix;
+                list = list.child(self.session_row(row_ix, &items[at], &rows[at], now, rect, row_focused, window, cx));
             }
             if last < count {
                 list = list.child(div().h(px((count - last) as f32 * row_h)).flex_none());
@@ -977,7 +1016,7 @@ impl Workspace {
     /// pin, the name and the rest are in that menu. No tooltip lies on the row unless its title was cut short: then it says the title
     /// whole, beside the panel, with what else there is to tell of the session.
     #[allow(clippy::too_many_arguments)]
-    fn session_row(&self, ix: usize, item: &Item, seen: &Seen, now: SystemTime, rect: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn session_row(&self, ix: usize, item: &Item, seen: &Seen, now: SystemTime, rect: Rect, row_focused: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
         let name = item.agent.as_str();
@@ -1099,6 +1138,7 @@ impl Workspace {
         );
         let row = calm::list_row(("session-earlier", ix), calm::session_row_height(), theme)
             .group(group.clone())
+            .when(row_focused, |row| super::picked_row(row, theme).shadow(controls::focus_ring(&theme)))
             .child(super::session_badge(crate::mark::auto_rgb(name), face, None, theme))
             .child(words)
             .when(!naming, |row| {
@@ -1141,6 +1181,149 @@ impl Workspace {
         match go {
             Go::Past(past, as_chat) => self.resume_session(past, *as_chat, window, cx),
             Go::Asked(said) => self.resume_asked(said, window, cx),
+        }
+    }
+
+    /// What a single click on an earlier session row does.
+    fn session_default_go(seen: &Seen) -> Go {
+        match seen {
+            Seen::File(past) => Go::Past(past.clone(), false),
+            Seen::Said(told) => match sessions::Product::named(&told.agent).filter(|product| product.resume(&told.id).is_some()) {
+                Some(product) => Go::Past(told.past(product), false),
+                None => Go::Asked(told.clone()),
+            },
+        }
+    }
+
+    /// The earlier session rows in the order the Sessions panel draws them (pinned first, then shown rest).
+    pub(super) fn shown_earlier_rows(&self, root: &Path, cx: &mut Context<Self>) -> Vec<(Item, Seen)> {
+        let Some(cached) = self.cached_sessions(root, cx) else {
+            return Vec::new();
+        };
+        let card = &self.files.card;
+        let rows = &cached.rows;
+        let items = &cached.items;
+        let filter = &cached.filter;
+        let arranged = &cached.arranged;
+        let most = if card.more || filter.narrows() { arranged.rest.len() } else { SHOWN };
+        let shown_rest = &arranged.rest[..arranged.rest.len().min(most)];
+        arranged
+            .pinned
+            .iter()
+            .chain(shown_rest.iter())
+            .filter_map(|&at| Some((items.get(at)?.clone(), rows.get(at)?.clone())))
+            .collect()
+    }
+
+    /// Opens the Sessions panel if closed and puts keyboard focus on its session list, selecting the active pane's running row or the current pick.
+    pub(in crate::workspace) fn focus_sessions_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.card_open(super::View::Sessions, window, cx);
+        let in_sidebar = self.config.tabs == crate::config::TabsLayout::Vertical;
+        if let Some(root) = self.sessions_root() {
+            let running = if in_sidebar { Vec::new() } else { self.running_lines(&root, cx) };
+            let earlier = self.shown_earlier_rows(&root, cx);
+            let total = running.len() + earlier.len();
+            if total > 0 {
+                if let Some(active_id) = self.tabs.get(self.active).map(|tab| tab.focused)
+                    && let Some(pos) = running.iter().position(|line| line.agent.key.1 == active_id)
+                {
+                    self.files.card.session_pick = pos;
+                } else if self.files.card.session_pick >= total {
+                    self.files.card.session_pick = 0;
+                }
+            } else {
+                self.files.card.session_pick = 0;
+            }
+        }
+        let handle = self.card_stop_handle("sessions-list", cx);
+        window.focus(&handle, cx);
+        cx.notify();
+    }
+
+    /// Handles keyboard navigation inside the Sessions panel list (`Up`/`Down`/`Home`/`End`/`PageUp`/`PageDown`, `Left`/`Right` fold, `Return`/`Space` open, `Esc` back to pane).
+    pub(super) fn sessions_list_key(&mut self, in_sidebar: bool, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = event.keystroke.key.as_str();
+        let m = &event.keystroke.modifiers;
+        if m.control || m.alt || m.platform || m.function {
+            return;
+        }
+        if key == "escape" {
+            cx.stop_propagation();
+            self.focus_current(window, cx);
+            return;
+        }
+        let Some(root) = self.sessions_root() else {
+            return;
+        };
+        let running = if in_sidebar { Vec::new() } else { self.running_lines(&root, cx) };
+        let earlier = self.shown_earlier_rows(&root, cx);
+        let total = running.len() + earlier.len();
+        if matches!(key, "up" | "down" | "home" | "end")
+            && let Some(next) = controls::walk(key, self.files.card.session_pick, total, event.is_held)
+        {
+            cx.stop_propagation();
+            self.files.card.session_pick = next;
+            cx.notify();
+            return;
+        }
+        if matches!(key, "pageup" | "pagedown") {
+            cx.stop_propagation();
+            if total > 0 {
+                let cur = self.files.card.session_pick.min(total - 1);
+                self.files.card.session_pick = if key == "pageup" {
+                    cur.saturating_sub(10)
+                } else {
+                    (cur + 10).min(total - 1)
+                };
+                cx.notify();
+            }
+            return;
+        }
+        if total == 0 {
+            return;
+        }
+        let pick = self.files.card.session_pick.min(total - 1);
+        self.files.card.session_pick = pick;
+        match key {
+            "left" | "right" => {
+                if let Some(line) = running.get(pick) {
+                    cx.stop_propagation();
+                    match &line.role {
+                        super::family_rows::Role::Head { folded, .. } => {
+                            let want_folded = key == "left";
+                            if *folded != want_folded {
+                                self.files.card.family_open.insert(line.agent.key.clone(), !want_folded);
+                                cx.notify();
+                            }
+                        }
+                        super::family_rows::Role::Kid { head, .. } if key == "left" => {
+                            if let Some(head_ix) = running.iter().position(|item| &item.agent.key == head) {
+                                self.files.card.session_pick = head_ix;
+                            }
+                            self.files.card.family_open.insert(head.clone(), false);
+                            cx.notify();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            "enter" | "space" => {
+                cx.stop_propagation();
+                if let Some(line) = running.get(pick) {
+                    if key == "space"
+                        && let super::family_rows::Role::Head { folded, .. } = &line.role
+                    {
+                        self.files.card.family_open.insert(line.agent.key.clone(), *folded);
+                        cx.notify();
+                    } else {
+                        self.reveal(line.agent.key.1, window, cx);
+                    }
+                } else if let Some((_, seen)) = earlier.get(pick - running.len()) {
+                    let go = Self::session_default_go(seen);
+                    self.session_go(&go, window, cx);
+                }
+            }
+            _ => {}
         }
     }
 

@@ -88,8 +88,8 @@ impl Workspace {
             Command::FindPrevious => self.find_step(false, window, cx),
             Command::History => self.open_history(window, cx),
             Command::Files => self.toggle_files(window, cx),
-            Command::Sessions => self.card_open(card::View::Sessions, window, cx),
-            Command::Changes => self.card_open(card::View::Changes, window, cx),
+            Command::Sessions => self.focus_sessions_panel(window, cx),
+            Command::Changes => self.focus_changes_panel(window, cx),
             Command::FindFile => self.find_file(window, cx),
             Command::Projects => self.open_projects(window, cx),
             Command::OpenSettings => cx.emit(WorkspaceEvent::Settings),
@@ -384,6 +384,18 @@ impl Workspace {
 
     pub(super) fn on_toggle_files(&mut self, _: &ToggleFiles, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::Files, window, cx);
+    }
+
+    pub(super) fn on_focus_sessions(&mut self, _: &FocusSessions, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_sessions_panel(window, cx);
+    }
+
+    pub(super) fn on_focus_files(&mut self, _: &FocusFiles, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_files_panel(window, cx);
+    }
+
+    pub(super) fn on_focus_changes(&mut self, _: &FocusChanges, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_changes_panel(window, cx);
     }
 
     pub(super) fn on_open_projects(&mut self, _: &OpenProjects, window: &mut Window, cx: &mut Context<Self>) {

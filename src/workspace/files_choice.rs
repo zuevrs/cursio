@@ -322,16 +322,17 @@ impl Workspace {
         hint: &'static str,
         width: f32,
         foot: impl Fn(&'static str) -> gpui_kit::Div,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
-        let buttons = self.new_buttons(cx);
+        let buttons = self.new_buttons(window, cx);
         let hint = if buttons.is_none() || width >= HINT_FROM { hint } else { "" };
         foot(hint).py(px(5.0)).flex().items_center().justify_between().gap(px(8.0)).children(buttons)
     }
 
     /// The two buttons that make a file and a folder in the project, side by side. Not on another computer: what is over there is
     /// not made from here. On two lines when the panel is too narrow for both on one.
-    fn new_buttons(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    fn new_buttons(&self, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         if self.machine.is_some() || self.files.tree.is_none() {
             return None;
         }
@@ -344,26 +345,34 @@ impl Workspace {
                 .items_center()
                 .justify_end()
                 .gap(px(4.0))
-                .child(self.new_button(Make::File, cx))
-                .child(self.new_button(Make::Folder, cx))
+                .child(self.new_button(Make::File, window, cx))
+                .child(self.new_button(Make::Folder, window, cx))
                 .into_any_element(),
         )
     }
 
     /// The button of one of them, a picture with its words in the tooltip: lit while the line that names that kind of thing is open.
-    fn new_button(&self, make: Make, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn new_button(&self, make: Make, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let open = self.files.card.new_entry.as_ref().is_some_and(|open| open.make == make);
         let (id, icon, label, example) = match make {
             Make::File => ("files-new-file", assets::FILE_PLUS, "New file", "Name it from the project folder: src/notes.md"),
             Make::Folder => ("files-new-folder", assets::FOLDER_PLUS, "New folder", "Name it from the project folder: src/utils"),
         };
-        probe::named(
+        let button = probe::named(
             controls::icon_button(id, icon, theme)
                 .selected(open)
                 .tooltip(widgets::tip(label, Some(example), None, theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.new_open(make, window, cx))),
             move || id.to_string(),
+        );
+        self.card_stop(
+            id,
+            button,
+            controls::RADIUS,
+            window,
+            cx,
+            move |this, window, cx| this.new_open(make, window, cx),
         )
         .into_any_element()
     }
