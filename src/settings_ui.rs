@@ -1860,7 +1860,7 @@ impl SettingsView {
             // (a switch, a row of choices) is not turned away from its page by them.
             "down" | "up" if bare && !in_field && self.focus.is_focused(window) && self.search.read(cx).text().is_empty() => {
                 let at = Page::ALL.iter().position(|page| *page == self.page).unwrap_or(0);
-                if let Some(to) = keys::page_key(event.keystroke.key.as_str(), at, Page::ALL.len()) {
+                if let Some(to) = keys::page_key(event.keystroke.key.as_str(), at, Page::ALL.len(), event.is_held) {
                     self.go(Page::ALL[to], window, cx);
                 }
                 cx.stop_propagation();
@@ -1993,7 +1993,7 @@ impl SettingsView {
             id,
             controls::RADIUS_CARD,
             move |this, event, _, cx| {
-                let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen.unwrap_or(0), keyed.len()) else {
+                let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen.unwrap_or(0), keyed.len(), event.is_held) else {
                     return false;
                 };
                 if let Some(value) = keyed.get(to).filter(|_| Some(to) != chosen) {

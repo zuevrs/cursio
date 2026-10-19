@@ -1057,7 +1057,8 @@ pub(super) fn usage_ring(
         .rounded_full()
         .when(bare, |this| this.p_0())
         .when(!bare, |this| this.px(px(S2)))
-        .tab_stop(false)
+        .tab_stop(true)
+        .key_context(crate::controls::stop_context("chat-usage"))
         .child(mark);
     let menu = usage_menu(usage.clone(), breakdown, theme, can_compact, view.clone());
     let chip = widgets::list_button("chat-usage", button, Anchor::BottomRight, menu, widgets::tip_with(words, usage.details(), theme));
@@ -1268,7 +1269,8 @@ impl ChatView {
                 .border_1()
                 .border_color(theme.card_border)
                 .dropdown_caret(true)
-                .tab_stop(false)
+                .tab_stop(true)
+                .key_context(crate::controls::stop_context("chat-above-commit"))
                 .child("Create branch and commit")
                 .dropdown_menu_with_anchor(Anchor::BottomLeft, commit_menu(theme, view.clone()));
             let commit = named(div().flex_none().child(commit), || "chat-above-commit".to_string());
@@ -1374,7 +1376,8 @@ impl ChatView {
                         .px(px(S2))
                         .rounded_full()
                         .text_size(px(META))
-                        .tab_stop(false)
+                        .tab_stop(true)
+                        .key_context(crate::controls::stop_context("chat-footer-tools"))
                         .child(
                             div()
                                 .flex()

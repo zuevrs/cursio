@@ -137,7 +137,8 @@ impl ChatView {
             .rounded_full()
             .text_size(px(META))
             .dropdown_caret(true)
-            .tab_stop(false)
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context(format!("chat-setting-{id}")))
             .children(parts);
         let id = id.to_string();
         let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, menu);
