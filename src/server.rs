@@ -941,6 +941,12 @@ struct PendingReplacement {
 /// How long a poll of `cursio wait` keeps `waiting_on` alive on the server before the next poll refreshes it.
 pub(crate) const WAITING_TTL: Duration = Duration::from_secs(5);
 
+struct LiveWait {
+    caller: u32,
+    targets: Vec<u32>,
+    at: Instant,
+}
+
 pub struct Server {
     id: u64,
     panes: Mutex<HashMap<u32, Arc<Pane>>>,
@@ -965,8 +971,8 @@ pub struct Server {
     parent_reports: Mutex<HashMap<u32, ParentReportBox>>,
     /// Per-pane inbox of inputs queued with `--when idle` (up to 16 per pane).
     held_inputs: Mutex<HashMap<u32, std::collections::VecDeque<HeldInput>>>,
-    /// Live `cursio wait` registrations: `client_id -> (caller_pane, target_panes, refreshed_at)`.
-    live_waits: Mutex<HashMap<u64, (u32, Vec<u32>, Instant)>>,
+    /// Live `cursio wait` registrations: `client_id -> LiveWait`.
+    live_waits: Mutex<HashMap<u64, LiveWait>>,
     /// `(parent_pane, child_pane)` pairs where a settled `SubagentWake` was sent with `waited: false`.
     unwaited_wakes: Mutex<std::collections::HashSet<(u32, u32)>>,
     /// What the panes that each pane started did lately (`manager::Ring`: the last 50), for every pane that started any, so that a
@@ -1577,7 +1583,7 @@ impl Server {
         if targets.is_empty() {
             guard.remove(&client_id);
         } else {
-            guard.insert(client_id, (caller_pane, targets, Instant::now()));
+            guard.insert(client_id, LiveWait { caller: caller_pane, targets, at: Instant::now() });
         }
     }
 
@@ -1589,10 +1595,10 @@ impl Server {
     /// Returns true when `caller_pane` is currently inside a live `cursio wait` on `target_pane`.
     pub(crate) fn is_waiting_on(&self, caller_pane: u32, target_pane: u32) -> bool {
         let now = Instant::now();
-        lock(&self.live_waits).values().any(|(caller, targets, at)| {
-            *caller == caller_pane
-                && now.saturating_duration_since(*at) < WAITING_TTL
-                && targets.contains(&target_pane)
+        lock(&self.live_waits).values().any(|entry| {
+            entry.caller == caller_pane
+                && now.saturating_duration_since(entry.at) < WAITING_TTL
+                && entry.targets.contains(&target_pane)
         })
     }
 
@@ -1695,7 +1701,7 @@ impl Server {
     pub(crate) fn expire_live_waits(&self) {
         let expired = Instant::now() - WAITING_TTL - Duration::from_secs(1);
         for entry in lock(&self.live_waits).values_mut() {
-            entry.2 = expired;
+            entry.at = expired;
         }
     }
 

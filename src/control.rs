@@ -1748,12 +1748,24 @@ fn wait_rich(
     timeout: Option<Duration>,
     as_json: bool,
 ) -> Done {
-    wait_rich_from(line, mine(), targets, wanted, any, stalled_after, timeout, as_json)
+    wait_rich_with((line, mine()), targets, wanted, any, stalled_after, timeout, as_json)
 }
 
+#[cfg(test)]
 pub(crate) fn wait_rich_from(
     line: &mut Line,
     caller: Option<u32>,
+    targets: &[u32],
+    wanted: &[WaitState],
+    any: bool,
+    timeout: Option<Duration>,
+    as_json: bool,
+) -> Done {
+    wait_rich_with((line, caller), targets, wanted, any, DEFAULT_STALLED_AFTER_SECS, timeout, as_json)
+}
+
+fn wait_rich_with(
+    (line, caller): (&mut Line, Option<u32>),
     targets: &[u32],
     wanted: &[WaitState],
     any: bool,
@@ -2440,7 +2452,7 @@ pub(crate) fn agent_start_prompt_from(
         }
         return Err(err);
     }
-    prompt_agent_from(line, caller, pane, prompt, wait, timeout, false, false)
+    prompt_agent_from(line, caller, pane, prompt, wait, timeout)
 }
 
 /// What is typed to start an agent from the words of the command. One word is
@@ -2529,12 +2541,22 @@ fn prompt_agent(
     when_idle: bool,
     force: bool,
 ) -> Done {
-    prompt_agent_from(line, mine(), pane, text, wait, timeout, when_idle, force)
+    prompt_agent_with((line, mine()), pane, text, wait, timeout, when_idle, force)
 }
 
 pub(crate) fn prompt_agent_from(
     line: &mut Line,
     caller: Option<u32>,
+    pane: u32,
+    text: &str,
+    wait: bool,
+    timeout: Option<Duration>,
+) -> Done {
+    prompt_agent_with((line, caller), pane, text, wait, timeout, false, false)
+}
+
+fn prompt_agent_with(
+    (line, caller): (&mut Line, Option<u32>),
     pane: u32,
     text: &str,
     wait: bool,
@@ -3408,8 +3430,6 @@ mod tests {
                 "follow up",
                 true,
                 Some(Duration::from_secs(3)),
-                false,
-                false,
             )
             .unwrap();
             assert_eq!(code, 0);
@@ -3427,7 +3447,6 @@ mod tests {
                 &[2],
                 &[WaitState::Idle, WaitState::Blocked, WaitState::Exited, WaitState::Stalled],
                 true,
-                DEFAULT_STALLED_AFTER_SECS,
                 Some(Duration::from_secs(3)),
                 true,
             )
