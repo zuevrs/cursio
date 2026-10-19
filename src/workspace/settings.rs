@@ -240,6 +240,15 @@ impl Workspace {
             self.projects.scanned_at = None;
             self.scan_projects(cx);
         }
+        if new.show_thoughts() != old.show_thoughts() {
+            // Every open Thread has rows for its thoughts, or has none, as the switch says, with no restart.
+            let shown = new.show_thoughts();
+            for pane in self.panes.values() {
+                if let Some(chat) = &pane.chat {
+                    chat.update(cx, |chat, cx| chat.set_thoughts_shown(shown, cx));
+                }
+            }
+        }
         if new.terminal.suggest != old.terminal.suggest {
             let suggest = new.terminal.suggest;
             for pane in self.panes.values() {

@@ -13,8 +13,31 @@ pub(super) enum Shown {
     Run(usize),
     /// One of the rows of a run, which is at this place: shut, unless the line of the run was opened.
     Inside(usize),
-    /// Not as a row at all: the question that asks to let it is the row of both (see `paired`).
+    /// Not as a row at all: the question that asks to let it is the row of both (see `paired`), or it is a thought that the Thread is set
+    /// not to show (`Thoughts::Off`).
     Hidden,
+}
+
+/// Whether a Thread has rows for what the agent thought (the switch `Show thinking` of the settings, `Config::show_thoughts`). `Off` sets
+/// the conversation as it would be had the agent never thought: a thought has no row and no place in a run of work (it neither begins a run,
+/// nor stays at the end of one, nor cuts one in two), and the rows round it are set as they would be with nothing between them. The
+/// thought is still an item of the session, so `On` brings every row back as it was.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Thoughts {
+    #[default]
+    On,
+    Off,
+}
+
+impl Thoughts {
+    pub(super) fn of(shown: bool) -> Self {
+        if shown { Thoughts::On } else { Thoughts::Off }
+    }
+
+    /// Whether the item at `at` is a thought that has no row.
+    pub(super) fn leaves_out(self, items: &[Item], at: usize) -> bool {
+        self == Thoughts::Off && matches!(items.get(at), Some(Item::Thought(_)))
+    }
 }
 
 /// What an item is, for how much room is left above it.
@@ -135,15 +158,34 @@ pub(super) fn slots(items: &[Item], heads: &[usize]) -> Vec<Slot> {
     slots_with_tree(items, heads, &tree)
 }
 
+#[cfg(test)]
 pub(super) fn slots_with_tree(items: &[Item], heads: &[usize], tree: &chat_tools::Tree) -> Vec<Slot> {
     slots_from(items, heads, tree, 0, &[], None)
 }
 
-/// Recomputes `slots` from `from` onward when earlier turns are unchanged.
-/// `from` must be the start of a turn (a non-queued `Item::User` or `0`), and the first of the tries of its question (`chat::first_try`):
-/// the ends of the tries before it are folded by what comes after them, so they are set again with it.
+/// `slots_when` with the thoughts shown, as the rows were set before a Thread could be set not to show them.
+#[cfg(test)]
 pub(super) fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: usize, prev: &[Slot], read_mark: Option<usize>) -> Vec<Slot> {
+    slots_when(Thoughts::On, items, heads, tree, from, prev, read_mark)
+}
+
+/// Recomputes `slots` from `from` onward when earlier turns are unchanged, for a conversation whose thoughts are shown or are not.
+/// `from` must be the start of a turn (a non-queued `Item::User` or `0`), and the first of the tries of its question (`chat::first_try`):
+/// the ends of the tries before it are folded by what comes after them, so they are set again with it. `prev` was set with the same
+/// `thoughts`: a Thread that is told otherwise sets all of it again, from `0`.
+pub(super) fn slots_when(
+    thoughts: Thoughts,
+    items: &[Item],
+    heads: &[usize],
+    tree: &chat_tools::Tree,
+    from: usize,
+    prev: &[Slot],
+    read_mark: Option<usize>,
+) -> Vec<Slot> {
     let count = items.len();
+    // A thought that has no row is nothing to the rest: it begins no run, it is a step inside one (the run goes on over it) and it does not
+    // stay at the end of one, so that the run is what it would be with no thought in it.
+    let left_out = |at: usize| thoughts.leaves_out(items, at);
     if from > 0
         && from <= prev.len()
         && from <= count
@@ -168,7 +210,7 @@ pub(super) fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tre
             }
         }
         let nested: Vec<bool> = (from..count).map(|at| tree.parent(at).is_some()).collect();
-        let narration = turn::folded_narration(&items[from..]);
+        let narration = turn::folded_narration_when(thoughts, &items[from..]);
         let folds = chat::folds(&items[from..]);
         let mut runs: Vec<(usize, usize)> = Vec::new();
         let mut offset = 0;
@@ -180,12 +222,18 @@ pub(super) fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tre
                 || parked(items, at)
                 || folds[offset] == chat::Fold::Again
                 || crate::chat_states::is_ended_item(items, at)
+                || left_out(at)
             {
                 shown[offset] = Shown::Hidden;
             }
             let mut end = offset;
-            while end < tail_len && ((works(items, from + end) && (end > offset || !nested[end])) || narration.get(end).copied().unwrap_or(false)) {
+            while end < tail_len
+                && ((works(items, from + end) && (end > offset || !(nested[end] || left_out(from + end)))) || narration.get(end).copied().unwrap_or(false))
+            {
                 end += 1;
+            }
+            while end > offset + 1 && left_out(from + end - 1) {
+                end -= 1;
             }
             if end > offset {
                 runs.push((offset, end));
@@ -216,8 +264,8 @@ pub(super) fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tre
             let alone = in_turn[&turns[first]] == 1;
             shown[first] = Shown::Run(end - first);
             shown[first + 1..end].fill(Shown::Inside(from + first));
-            for (inside, hidden) in shown[first + 1..end].iter_mut().zip(&nested[first + 1..end]) {
-                if *hidden {
+            for (step, (inside, hidden)) in shown[first + 1..end].iter_mut().zip(&nested[first + 1..end]).enumerate() {
+                if *hidden || left_out(from + first + 1 + step) {
                     *inside = Shown::Hidden;
                 }
             }
@@ -283,7 +331,7 @@ pub(super) fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tre
     let folds = chat::folds(items);
     // The runs of work: a thought or a tool, and the next, with nothing else between but what the agent said while it worked, in a turn
     // that is over (the fold takes that in: only the answer stays out of it).
-    let narration = turn::folded_narration(items);
+    let narration = turn::folded_narration_when(thoughts, items);
     let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
     while at < count {
@@ -293,12 +341,16 @@ pub(super) fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tre
             || parked(items, at)
             || folds[at] == chat::Fold::Again
             || crate::chat_states::is_ended_item(items, at)
+            || left_out(at)
         {
             shown[at] = Shown::Hidden;
         }
         let mut end = at;
-        while (works(items, end) && (end > at || !nested[end])) || narration.get(end).copied().unwrap_or(false) {
+        while (works(items, end) && (end > at || !(nested[end] || left_out(end)))) || narration.get(end).copied().unwrap_or(false) {
             end += 1;
+        }
+        while end > at + 1 && left_out(end - 1) {
+            end -= 1;
         }
         if end > at {
             runs.push((at, end));
@@ -332,8 +384,8 @@ pub(super) fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tre
         let alone = in_turn[&turns[first]] == 1;
         shown[first] = Shown::Run(end - first);
         shown[first + 1..end].fill(Shown::Inside(first));
-        for (inside, hidden) in shown[first + 1..end].iter_mut().zip(&nested[first + 1..end]) {
-            if *hidden {
+        for (step, (inside, hidden)) in shown[first + 1..end].iter_mut().zip(&nested[first + 1..end]).enumerate() {
+            if *hidden || left_out(first + 1 + step) {
                 *inside = Shown::Hidden;
             }
         }

@@ -1479,6 +1479,9 @@ pub struct Config {
     /// Whether the Dock icon says how many agents ask for the user (the count of the queue of asks), which it does unless this says
     /// `false` (`dock_badge()` is the answer; the file's own word is kept so that a default is not written out).
     pub dock_badge: Option<bool>,
+    /// Whether a Thread shows what the agent thought, folded in a line, which it does unless this says `false` (`show_thoughts()` is the
+    /// answer; the file's own word is kept so that a default is not written out).
+    pub show_thoughts: Option<bool>,
     /// `unified` (the default) or `split`: how the change over the panes shows a file's two versions. The head of the change
     /// switches it and the file remembers it.
     pub diff_view: DiffView,
@@ -1581,6 +1584,7 @@ impl Default for Config {
             next_waiting: String::new(),
             rail_everywhere: None,
             dock_badge: None,
+            show_thoughts: None,
             diff_view: DiffView::default(),
             diff_kit: false,
             browser_panel: BrowserPanel::default(),
@@ -1630,6 +1634,11 @@ impl Config {
     /// Whether the Dock icon carries the number of asks that wait for the user.
     pub fn dock_badge(&self) -> bool {
         self.dock_badge.unwrap_or(true)
+    }
+
+    /// Whether a Thread has a row for what the agent thought. The thoughts are kept in the session either way.
+    pub fn show_thoughts(&self) -> bool {
+        self.show_thoughts.unwrap_or(true)
     }
 
     /// The machine called that, however it is written.
@@ -2107,6 +2116,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # at only. "panes": the panes and the browser. "all": those and the screen. A thread
 # that is running keeps what it began with. (The settings, Tools, switch it on or off.)
 # chat_tools = "panes"
+# Whether a thread shows what the agent thought, folded in a line (`Thought 4s`, and `Thinking`
+# while it is written). false shows none of it: the thoughts are kept in the session, and true
+# shows them again. (The settings, Agents, switch it on or off.)
+# show_thoughts = true
 
 # How the change over the panes (a file in Changes) shows its two versions: "unified"
 # (the default: one under the other) or "split" (side by side, in the kit's viewer
@@ -3319,6 +3332,21 @@ mod tests {
             TEMPLATE.lines().filter(|line| line.starts_with("# dock_badge")).map(|line| format!("{}\n", &line[2..])).collect();
         assert_eq!(line.lines().count(), 1);
         assert!(Config::parse(&line).unwrap().dock_badge());
+    }
+
+    #[test]
+    fn a_thread_shows_what_the_agent_thought_unless_the_file_says_it_does_not() {
+        assert!(Config::default().show_thoughts());
+        assert_eq!(Config::default().show_thoughts, None, "a default is not written out");
+        assert!(Config::parse("").unwrap().show_thoughts());
+        assert!(!Config::parse("show_thoughts = false").unwrap().show_thoughts());
+        assert!(Config::parse("show_thoughts = true").unwrap().show_thoughts());
+        assert!(Config::parse("show_thoughts = \"no\"").is_err());
+        // The template says it, at its default, in a line that is read apart from the tables before it.
+        let line: String =
+            TEMPLATE.lines().filter(|line| line.starts_with("# show_thoughts")).map(|line| format!("{}\n", &line[2..])).collect();
+        assert_eq!(line.lines().count(), 1);
+        assert!(Config::parse(&line).unwrap().show_thoughts());
     }
 
     #[test]

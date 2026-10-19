@@ -105,6 +105,7 @@ mod view_find;
 mod view_offers;
 mod view_hunks;
 mod view_strips;
+mod view_thoughts;
 mod history_rail;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]
@@ -843,6 +844,8 @@ pub struct ChatView {
     stop_asked: bool,
     /// How wide the list last drew a note, in points (0 until it has drawn one): what the cut of a note's line is measured against (`notes`).
     note_room: std::rc::Rc<std::cell::Cell<f32>>,
+    /// Whether the thoughts of the agent have rows (the switch `Show thinking` of the settings: `view_thoughts`).
+    thought_rows: Thoughts,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1074,7 +1077,9 @@ impl ChatView {
         let heads = if count > 0 { vec![0] } else { Vec::new() };
         let who = terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
         let tree = terminal.read(cx).chat().map(|log| chat_tools::Tree::of(&log.items)).unwrap_or_default();
-        let slots = terminal.read(cx).chat().map(|log| slots_with_tree(&log.items, &heads, &tree)).unwrap_or_default();
+        // Whether its thoughts have rows is what the file says when the Thread is made, and what the settings say after that.
+        let thought_rows = Thoughts::of(config_of_the_thread().show_thoughts());
+        let slots = terminal.read(cx).chat().map(|log| slots_when(thought_rows, &log.items, &heads, &tree, 0, &[], None)).unwrap_or_default();
         let sigs = terminal.read(cx).chat().map(|log| signatures_from_with_tree(log, &slots, from, &tree)).unwrap_or_default();
         let render_summary = terminal.read(cx).chat().map(|log| RenderSummary::compute(log, &tree)).unwrap_or_default();
         let said_blocks = RefCell::new(HashMap::new());
@@ -1262,6 +1267,7 @@ impl ChatView {
             rail,
             stop_asked: false,
             note_room: Default::default(),
+            thought_rows,
         };
         if let Some(log) = view.terminal.read(cx).chat() {
             let texts: Vec<String> = log

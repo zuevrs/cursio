@@ -42,6 +42,8 @@ pub struct Find {
     last_items_len: usize,
     last_first_sig: Option<u64>,
     last_tail_sig: Option<u64>,
+    /// Whether what the agent thought is left out of what is looked for: a Thread that does not show its thoughts has no row to light.
+    skip_thoughts: bool,
 }
 
 impl Find {
@@ -62,6 +64,19 @@ impl Find {
     pub fn open(&mut self, items: &[Item]) {
         self.open = true;
         self.look(items);
+    }
+
+    /// Whether the thoughts of the agent are looked in (they are, unless the Thread does not show them). Said otherwise than it was, the
+    /// matches are looked for again from the first item: what was narrowed from the last pass would keep or lack the thoughts.
+    pub fn leave_out_thoughts(&mut self, left_out: bool, items: &[Item]) {
+        if self.skip_thoughts == left_out {
+            return;
+        }
+        self.skip_thoughts = left_out;
+        self.last_needle.clear();
+        if self.open {
+            self.look(items);
+        }
     }
 
     /// The bar shuts: nothing is lit any more, and the words stay for the next time.
@@ -178,6 +193,9 @@ impl Find {
     }
 
     fn item_matches(&mut self, at: usize, item: &Item, needle: &str) -> bool {
+        if self.skip_thoughts && matches!(item, Item::Thought(_)) {
+            return false;
+        }
         if let Item::Said(text) = item {
             let plain = self.said_plain_at(at, text);
             return contains_folded(plain, needle);
