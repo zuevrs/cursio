@@ -643,25 +643,42 @@ impl SettingsView {
                 let current = setting.value.as_str().unwrap_or_default().to_string();
                 let chosen = setting.choices.iter().position(|choice| *choice == current);
                 let values = setting.choices.clone();
+                let (keyed, keyed_plugin, keyed_key) = (values.clone(), plugin.clone(), key.clone());
                 let tabs = setting.choices.iter().enumerate().map(|(ix, choice)| {
                     let slug = probe::slug(choice, || ix.to_string());
                     let name = format!("{probe_name}-{slug}");
                     named(Tab::new().label(SharedString::from(choice.clone())), move || name)
                 });
                 let bar_id = SharedString::from(probe_name.clone());
+                let bar = TabBar::new(bar_id)
+                    .segmented()
+                    .with_size(Size::Small)
+                    .when_some(chosen, |bar, chosen| bar.selected_index(chosen))
+                    .on_click(cx.listener(move |this, ix: &usize, _, cx| {
+                        if let Some(value) = values.get(*ix) {
+                            this.plugin_do(PluginDo::Setting { id: plugin.clone(), key: key.clone(), value: Value::String(value.clone()) }, cx);
+                        }
+                    }))
+                    .children(tabs);
+                // One stop of the Tab key for the row, and the arrows choose inside it by the one rule (`controls::walk`).
+                let stop = self.stop_of(
+                    &probe_name,
+                    controls::RADIUS_CARD,
+                    move |this, event, _, cx| {
+                        let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen.unwrap_or(0), keyed.len(), event.is_held) else { return false };
+                        if let Some(value) = keyed.get(to).filter(|_| Some(to) != chosen) {
+                            this.plugin_do(
+                                PluginDo::Setting { id: keyed_plugin.clone(), key: keyed_key.clone(), value: Value::String(value.clone()) },
+                                cx,
+                            );
+                        }
+                        true
+                    },
+                    bar,
+                    cx,
+                );
                 named(
-                    div().flex_none().child(
-                        TabBar::new(bar_id)
-                            .segmented()
-                            .with_size(Size::Small)
-                            .when_some(chosen, |bar, chosen| bar.selected_index(chosen))
-                            .on_click(cx.listener(move |this, ix: &usize, _, cx| {
-                                if let Some(value) = values.get(*ix) {
-                                    this.plugin_do(PluginDo::Setting { id: plugin.clone(), key: key.clone(), value: Value::String(value.clone()) }, cx);
-                                }
-                            }))
-                            .children(tabs),
-                    ),
+                    div().flex_none().child(stop),
                     {
                         let name = probe_name.clone();
                         move || name
