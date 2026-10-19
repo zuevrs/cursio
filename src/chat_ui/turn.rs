@@ -152,6 +152,13 @@ pub(super) fn is_bare(count: usize, open: bool, shut_of_itself: bool, worked: Op
     count == 1 && open && !shut_of_itself && worked.is_none()
 }
 
+/// Whether the call at `at` is the one that ended its turn badly: it did not go well and the end of a turn that failed comes right after
+/// it, with nothing said between. That failure has the card of the footer (`cards::turn_error_line`), so the fold line of the run does not
+/// count it again; a call that failed and was gone on from is a failure inside the turn, and it is counted.
+pub(super) fn ended_the_turn(items: &[Item], at: usize) -> bool {
+    matches!(items.get(at), Some(Item::Tool(tool)) if activity::went_badly(tool)) && matches!(items.get(at + 1), Some(Item::Footer { how: How::Failed, .. }))
+}
+
 /// How a tool ended when it did not go well, as its row says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Ended {
