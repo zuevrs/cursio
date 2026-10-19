@@ -174,7 +174,13 @@ pub(super) fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tre
         let mut offset = 0;
         while offset < tail_len {
             let at = from + offset;
-            if paired(items, at) || nested[offset] || waits(items, at) || parked(items, at) || folds[offset] == chat::Fold::Again {
+            if paired(items, at)
+                || nested[offset]
+                || waits(items, at)
+                || parked(items, at)
+                || folds[offset] == chat::Fold::Again
+                || crate::chat_states::is_ended_item(items, at)
+            {
                 shown[offset] = Shown::Hidden;
             }
             let mut end = offset;
@@ -281,7 +287,13 @@ pub(super) fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tre
     let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
     while at < count {
-        if paired(items, at) || nested[at] || waits(items, at) || parked(items, at) || folds[at] == chat::Fold::Again {
+        if paired(items, at)
+            || nested[at]
+            || waits(items, at)
+            || parked(items, at)
+            || folds[at] == chat::Fold::Again
+            || crate::chat_states::is_ended_item(items, at)
+        {
             shown[at] = Shown::Hidden;
         }
         let mut end = at;

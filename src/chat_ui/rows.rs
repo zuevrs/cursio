@@ -412,8 +412,10 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
         Shown::Inside(_) => !run_is_open && moving.is_none(),
         _ => false,
     };
-    // A message that waits for its turn is the line over the field and no row of the conversation, whatever the slot says of it.
-    if hidden || is_parked(item) {
+    // A message that waits for its turn is the line over the field and no row of the conversation, whatever the slot says of it; an
+    // end-of-agent note belongs to the bottom band.
+    let ended_note = matches!(item, Item::Note { text, bad: true } if crate::chat_states::is_ended_note(text));
+    if hidden || is_parked(item) || ended_note {
         return div().into_any_element();
     }
     let open_run = matches!(slot.shown, Shown::Run(_)) && run_is_open;

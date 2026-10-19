@@ -1,6 +1,6 @@
 //! Tests of the dead-end states of a Thread: missing agent binaries, failed session loads, stopped agents, and narrow panes.
 
-use super::ended::{DeadEnd, DeadEndButton, Ended, Why, state_buttons};
+use super::ended::{DeadEnd, DeadEndButton, Ended, Why, ended_details_in, is_ended_item, state_buttons};
 use super::window_tests::{click, room, room_of, said, spots};
 use crate::acp::{parse_args as parse_acp_args, spawn_failure_events};
 use crate::chat::Event;
@@ -265,4 +265,33 @@ fn details_lines_of_a_failed_thread_wrap_at_360_pt_instead_of_truncating(cx: &mu
         box_rect[0] >= card_rect[0] - 0.5 && box_rect[0] + box_rect[2] <= card_rect[0] + card_rect[2] + 0.5,
         "detail lines ({box_rect:?}) stay inside card ({card_rect:?}) at 360 pt"
     );
+}
+
+#[gpui_kit::test]
+fn an_ended_agent_is_said_once(cx: &mut TestAppContext) {
+    let room = room(
+        cx,
+        true,
+        "/w",
+        vec![
+            said("hello"),
+            Event::Note { text: "the agent ended (exit code 3)".into(), bad: true },
+            Event::Note { text: "boom: out of memory".into(), bad: false },
+            Event::Over,
+        ],
+    );
+    let seen = spots(cx, room.handle);
+    assert!(seen.contains_key("chat-ended") && seen.contains_key("chat-ended-line"), "{seen:?}");
+    assert!(seen.contains_key("chat-ended-details"), "Details toggle is on the band: {seen:?}");
+    assert!(!seen.contains_key("chat-ended-detail-lines"), "collapsed before click: {seen:?}");
+    cx.update(|cx| {
+        let log = room.terminal.read(cx).chat().expect("chat log stays");
+        assert_eq!(ended_details_in(log), vec!["boom: out of memory".to_string()]);
+        assert!(!is_ended_item(&log.items, 0));
+        assert!(is_ended_item(&log.items, 1));
+        assert!(is_ended_item(&log.items, 2));
+    });
+    click(cx, room.handle, "chat-ended-details");
+    let open = spots(cx, room.handle);
+    assert!(open.contains_key("chat-ended-detail-lines"), "Details on the band reveals the program's last words: {open:?}");
 }
