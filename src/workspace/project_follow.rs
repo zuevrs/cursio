@@ -55,10 +55,7 @@ impl Workspace {
         if crate::widgets::deterministic_clock() && self.far.is_none() {
             let found = asked
                 .into_iter()
-                .map(|(id, cwd)| {
-                    let known = known_roots.iter().find(|root| projects::contains(root, &cwd)).map(PathBuf::as_path);
-                    (id, projects::find_in(&cwd, known, home.as_deref()))
-                })
+                .map(|(id, cwd)| (id, projects::find_among(&cwd, &known_roots, home.as_deref())))
                 .collect::<Vec<_>>();
             self.note_projects(found, front, cx);
             return;
@@ -71,13 +68,7 @@ impl Workspace {
                     let Some(far) = far else {
                         let found = asked
                             .into_iter()
-                            .map(|(id, cwd)| {
-                                let known = known_roots
-                                    .iter()
-                                    .find(|root| projects::contains(root, &cwd))
-                                    .map(PathBuf::as_path);
-                                (id, projects::find_in(&cwd, known, home.as_deref()))
-                            })
+                            .map(|(id, cwd)| (id, projects::find_among(&cwd, &known_roots, home.as_deref())))
                             .collect::<Vec<_>>();
                         return (found, None);
                     };
@@ -216,26 +207,24 @@ impl Workspace {
                 .iter()
                 .map(|root| {
                     let open = self.tab_in(root, cx).is_some();
-                    // The branch is known of a project that a pane is in.
-                    let branch = self
-                        .panes
-                        .values()
-                        .find_map(|pane| pane.project.as_ref().filter(|found| found.root == *root))
-                        .and_then(|found| found.branch.clone());
-                    (Entry::project(root, branch.as_deref(), home.as_deref(), open), open)
+                    // The branch, and what kind it is, are known of a project that a pane is in.
+                    let found = self.panes.values().find_map(|pane| pane.project.as_ref().filter(|found| found.root == *root));
+                    let branch = found.and_then(|found| found.branch.clone());
+                    let kind = found.map_or(projects::Kind::Git, |found| found.kind);
+                    (Entry::project(root, branch.as_deref(), kind, home.as_deref(), open), open)
                 })
                 .collect();
         }
         let home = crate::procinfo::home();
-        // What was worked in lately comes first; then what was found in the folders that are named, by name.
-        let recent = self.projects.recents.list();
-        recent
-            .iter()
-            .chain(self.projects.scanned.iter().filter(|root| !recent.contains(root)))
-            .filter(|root| root.is_dir())
+        // What was worked in lately comes first (repositories and the folders that were opened, which have no branch to say); then what
+        // was found in the folders that are named, by name. A folder that is gone is left out, saying nothing.
+        projects::listed(self.projects.recents.list(), &self.projects.scanned)
+            .into_iter()
             .map(|root| {
-                let open = self.tab_in(root, cx).is_some();
-                (Entry::project(root, files::branch_of(root).as_deref(), home.as_deref(), open), open)
+                let open = self.tab_in(&root, cx).is_some();
+                let kind = projects::kind_of(&root);
+                let branch = (kind == projects::Kind::Git).then(|| files::branch_of(&root)).flatten();
+                (Entry::project(&root, branch.as_deref(), kind, home.as_deref(), open), open)
             })
             .collect()
     }
@@ -268,11 +257,29 @@ impl Workspace {
         let nothing = match &self.machine {
             Some(machine) if self.far.is_none() => format!("{machine} is not in the config any more."),
             Some(machine) => format!("No project of {machine} yet: open a pane in a folder with a git repository."),
-            None => "No project yet: open a pane in a folder with a git repository.".to_string(),
+            None => "No project yet".to_string(),
         };
-        let entries = self.project_entries(cx).into_iter().map(|(entry, _)| entry).collect();
+        let mut entries: Vec<Entry> = self.project_entries(cx).into_iter().map(|(entry, _)| entry).collect();
+        // The way to a folder that is not in the list is its first row, kept there while nothing is typed and found by typing "open";
+        // a list with no project in it has the same words as a button (`with_way`). The dialog is this Mac's: a computer's list has none.
+        let local = self.machine.is_none();
+        if local && !entries.is_empty() {
+            entries.insert(0, Entry::command(Command::OpenFolder));
+        }
         let theme = self.theme;
-        let palette = cx.new(|cx| Palette::projects(entries, nothing, theme, window, cx));
+        let palette = cx.new(|cx| {
+            let palette = Palette::projects(entries, nothing, theme, window, cx);
+            if local {
+                palette.with_way(
+                    "palette-open-folder",
+                    projects::OPEN_FOLDER,
+                    projects::WHAT_A_PROJECT_IS,
+                    Choice::Command(Command::OpenFolder),
+                )
+            } else {
+                palette
+            }
+        });
         self.show_palette(palette, window, cx);
     }
 
@@ -299,5 +306,60 @@ impl Workspace {
             return;
         }
         self.open_tab(Some(root), None, window, cx);
+    }
+
+    /// Open Folder...: the system's dialog for a folder (this Mac's: the window of another computer has no use for it), and what it
+    /// answers goes to `open_folder_chosen`.
+    pub(super) fn open_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Open".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = asked.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update_in(cx, |this, window, cx| this.open_folder_chosen(path, window, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// A folder was chosen to be opened: a new tab in it, and the folder is remembered as a project. This is the one place that the
+    /// answer of the dialog goes to, and where the tests of the window and a script's `answer_paths` come. The project is the repository
+    /// the folder is in, or else the folder itself, and it is put first in the projects that were worked in lately, which is where it is
+    /// kept from one start to the next. The home folder and the root of the disk are no project: a tab opens there and nothing is
+    /// remembered. A folder that is not there, or is not one, or cannot be read says so in one line and opens nothing.
+    pub(super) fn open_folder_chosen(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        let home = crate::procinfo::home();
+        if let Some(trouble) = folder_trouble(&path) {
+            cx.emit(WorkspaceEvent::Tell(format!("{} {trouble}.", projects::shown(&path, home.as_deref()))));
+            return;
+        }
+        if let Some(found) = projects::find_in(&path, Some(&path), home.as_deref())
+            && self.projects.recents.touch(&found.root)
+        {
+            self.touch(cx);
+        }
+        self.open_tab(Some(path), None, window, cx);
+    }
+}
+
+/// What is wrong with a folder that was asked to be opened, in words that go after its name; none when it can be opened.
+fn folder_trouble(path: &Path) -> Option<&'static str> {
+    match std::fs::metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some("is not there any more"),
+        Err(_) => Some("cannot be read"),
+        Ok(meta) if !meta.is_dir() => Some("is not a folder"),
+        Ok(_) if std::fs::read_dir(path).is_err() => Some("cannot be read"),
+        Ok(_) => None,
     }
 }

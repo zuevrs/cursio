@@ -535,15 +535,9 @@ impl Workspace {
         id
     }
 
+    /// The project a folder is in: its repository, or the nearest of the folders that were opened or started in (`projects::find_among`).
     pub(super) fn find_project(&self, dir: &Path, home: Option<&Path>) -> Option<Found> {
-        let known = self
-            .projects
-            .recents
-            .list()
-            .iter()
-            .find(|root| projects::contains(root, dir))
-            .map(PathBuf::as_path);
-        projects::find_in(dir, known, home)
+        projects::find_among(dir, self.projects.recents.list(), home)
     }
 
     pub(super) fn open_tab(

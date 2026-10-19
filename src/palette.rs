@@ -250,6 +250,9 @@ pub enum Command {
     HandOffIssue,
     /// The same, and what it says goes on the line of the agent in this pane instead.
     HandOffIssueHere,
+    /// Asks which folder, in the system's own dialog, and opens a new tab in it: a folder is a project whether it has git or not, and the
+    /// one that was opened is remembered as one (`Workspace::open_folder_chosen`).
+    OpenFolder,
 }
 
 impl Command {
@@ -366,6 +369,7 @@ impl Command {
         Command::AskConflicts,
         Command::HandOffIssue,
         Command::HandOffIssueHere,
+        Command::OpenFolder,
     ];
 
     pub fn title(self) -> &'static str {
@@ -482,6 +486,7 @@ impl Command {
             Command::AskConflicts => "Ask the Agent to Resolve Conflicts",
             Command::HandOffIssue => "Hand an Issue or Pull Request to an Agent...",
             Command::HandOffIssueHere => "Hand an Issue or Pull Request to the Agent in This Pane...",
+            Command::OpenFolder => "Open Folder...",
         }
     }
 
@@ -597,6 +602,7 @@ impl Command {
             | Command::AskConflicts
             | Command::HandOffIssue
             | Command::HandOffIssueHere
+            | Command::OpenFolder
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -752,6 +758,7 @@ impl Command {
             Command::AskConflicts => "git agent line words merge rebase conflict conflicts behind base up to date quick ask",
             Command::HandOffIssue => "github issue pr pull request number url link give send agent task new work on gh ticket",
             Command::HandOffIssueHere => "github issue pr pull request number url link give send agent line pane here gh ticket words",
+            Command::OpenFolder => "folder directory project add choose browse pick dialog finder new tab plain notes dir",
         }
     }
 }
@@ -1163,13 +1170,18 @@ impl Entry {
         }
     }
 
-    /// A project that was worked in lately: its name, and where it is and
-    /// which branch it is on.
-    pub fn project(root: &Path, branch: Option<&str>, home: Option<&Path>, open: bool) -> Entry {
+    /// A project that was worked in lately: its name, and where it is and which branch it is on. A folder with no git has no branch to
+    /// say, and says `Folder` in its place, quietly, so that the two kinds are told apart at a glance.
+    pub fn project(root: &Path, branch: Option<&str>, kind: crate::projects::Kind, home: Option<&Path>, open: bool) -> Entry {
+        use crate::projects::Kind;
         let mut detail = crate::projects::shown(root, home);
-        if let Some(branch) = branch {
-            detail.push_str(" \u{b7} ");
-            detail.push_str(branch);
+        match (branch, kind) {
+            (Some(branch), _) => {
+                detail.push_str(" \u{b7} ");
+                detail.push_str(branch);
+            }
+            (None, Kind::Folder) => detail.push_str(" \u{b7} Folder"),
+            (None, Kind::Git) => {}
         }
         if open {
             detail.push_str(" \u{b7} open in a tab");
@@ -1178,7 +1190,11 @@ impl Entry {
             choice: Choice::Project(root.to_path_buf()),
             title: crate::projects::name_of(root),
             detail: Some(detail),
-            keywords: "project folder repo repository git switch go to open recent".to_string(),
+            keywords: match kind {
+                Kind::Git => "project folder repo repository git switch go to open recent",
+                Kind::Folder => "project folder switch go to open recent directory plain",
+            }
+            .to_string(),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1410,11 +1426,23 @@ pub struct Palette {
     one: Option<One>,
     /// What the list is narrowed to by the prefix that is typed.
     narrow: Narrow,
+    /// What the list offers when it has nothing at all to list (`with_way`).
+    way: Option<EmptyWay>,
     /// How many headings the rows have under them.
     groups: usize,
     /// What the rows of some agents say when the pointer rests on them (`with_tips`).
     tips: Vec<RowTip>,
     _subscription: Subscription,
+}
+
+/// What a list that has nothing at all in it offers to do: a line that says what the thing is, and a button, known to scripts as `name`,
+/// that picks `choice` as its row would have been picked. (A list that has rows, and a query that matches none of them, has no button.)
+#[derive(Clone, Debug)]
+struct EmptyWay {
+    name: &'static str,
+    label: &'static str,
+    hint: &'static str,
+    choice: Choice,
 }
 
 /// What the pointer resting on the row of an agent says: a title and a line more, as every tooltip of the window has. The agent is told
@@ -1523,6 +1551,13 @@ impl Palette {
         self
     }
 
+    /// When the list has nothing at all in it (not when what was typed matches none of its rows), it says `hint` under its sentence and
+    /// has a button, `label`, that picks `choice` as a row would: the one thing to do from an empty place.
+    pub fn with_way(mut self, name: &'static str, label: &'static str, hint: &'static str, choice: Choice) -> Self {
+        self.way = Some(EmptyWay { name, label, hint, choice });
+        self
+    }
+
     /// A palette of the schemes of colour, on the one that is in use. Moving to a row says so in
     /// `PaletteEvent::Preview`, so that the window can wear the scheme before it is chosen.
     pub fn themes(entries: Vec<Entry>, current: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -1589,6 +1624,7 @@ impl Palette {
             themes: None,
             one: None,
             narrow: Narrow::All,
+            way: None,
             groups: 0,
             tips: Vec::new(),
             _subscription: subscription,
@@ -1682,6 +1718,9 @@ impl Palette {
             && let Some(nothing) = self.past.as_ref().map(|past| &past.nothing).or(self.note.as_ref())
         {
             out.push_str(&format!("  nothing: {nothing}\n"));
+            if let Some(way) = &self.way {
+                out.push_str(&format!("  hint: {}\n  button: {}\n", way.hint, way.label));
+            }
         }
         let shown = if self.one.is_some() { DESCRIBED } else { ROWS };
         let mut last = "";
@@ -2824,7 +2863,7 @@ impl Palette {
                 return (past.nothing.clone(), None);
             }
             if let Some(note) = &self.note {
-                return (note.clone(), None);
+                return (note.clone(), self.way.as_ref().map(|way| way.hint.to_string()));
             }
         }
         let Some(one) = &self.one else {
@@ -2908,6 +2947,8 @@ impl Render for Palette {
         let empty = self.rows.is_empty();
         // Why there is nothing: no commands at all, or none like the query; and what to try.
         let (nothing, try_this) = self.empty_words(cx);
+        // The button of a list that has nothing at all in it: the one thing to do from there.
+        let way = self.way.clone().filter(|_| empty && self.entries.is_empty());
         let past = self.past.is_some();
         let themes = self.themes.is_some();
         let typed = !self.query(cx).is_empty();
@@ -3035,6 +3076,16 @@ impl Render for Palette {
                             controls::state_block(controls::Phase::Empty, controls::Room::Page, nothing, &theme)
                                 .icon(assets::SEARCH)
                                 .when_some(try_this, |block, words| block.hint(words))
+                                .when_some(way, |block, way| {
+                                    let choice = way.choice;
+                                    block.action(
+                                        way.name,
+                                        way.label,
+                                        cx.listener(move |_, _: &ClickEvent, _, cx| {
+                                            cx.emit(PaletteEvent::Run { choice: choice.clone(), alternate: false, other: false })
+                                        }),
+                                    )
+                                })
                                 .named("state-palette-empty"),
                         )
                     })
@@ -3416,9 +3467,12 @@ mod tests {
     fn a_project_is_found_by_its_name_and_by_where_it_is_and_is_said_where_and_on_which_branch() {
         let home = Path::new("/Users/me");
         let mut all = entries();
-        all.push(Entry::project(Path::new("/Users/me/code/dockyard"), Some("main"), Some(home), false));
-        all.push(Entry::project(Path::new("/Users/me/work/billing-api"), Some("feature/x"), Some(home), true));
-        all.push(Entry::project(Path::new("/opt/tools"), None, Some(home), false));
+        use crate::projects::Kind;
+        all.push(Entry::project(Path::new("/Users/me/code/dockyard"), Some("main"), Kind::Git, Some(home), false));
+        all.push(Entry::project(Path::new("/Users/me/work/billing-api"), Some("feature/x"), Kind::Git, Some(home), true));
+        all.push(Entry::project(Path::new("/opt/tools"), None, Kind::Git, Some(home), false));
+        // A folder with no git says `Folder` where a repository says its branch, and is not found as a repository.
+        all.push(Entry::project(Path::new("/Users/me/Notes"), None, Kind::Folder, Some(home), false));
         let titles = |query: &str| -> Vec<String> {
             rank(&all, query).iter().map(|hit| all[hit.entry].title.clone()).collect()
         };
@@ -3428,13 +3482,16 @@ mod tests {
         // By the folder it is in (letters strewn over a title may come after it, not before).
         assert_eq!(titles("work")[0], "billing-api");
         assert!(titles("code").contains(&"dockyard".to_string()));
-        // By what it is.
+        // By what it is: a folder with no git is found as a folder and not as a repository.
         assert!(titles("repo").contains(&"tools".to_string()));
-        // Said where it is, which branch, and that it is open.
+        assert!(!titles("repo").contains(&"Notes".to_string()) && !titles("git").contains(&"Notes".to_string()));
+        assert!(titles("folder").contains(&"Notes".to_string()));
+        // Said where it is, which branch (or that it is a folder with none), and that it is open.
         let said = |name: &str| all.iter().find(|entry| entry.title == name).and_then(|entry| entry.detail.clone());
         assert_eq!(said("dockyard").as_deref(), Some("~/code/dockyard \u{b7} main"));
         assert_eq!(said("billing-api").as_deref(), Some("~/work/billing-api \u{b7} feature/x \u{b7} open in a tab"));
         assert_eq!(said("tools").as_deref(), Some("/opt/tools"));
+        assert_eq!(said("Notes").as_deref(), Some("~/Notes \u{b7} Folder"));
         assert_eq!(
             all.iter().find(|entry| entry.title == "tools").map(|entry| entry.choice.clone()),
             Some(Choice::Project(PathBuf::from("/opt/tools")))

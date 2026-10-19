@@ -73,6 +73,8 @@ mod tab_drop_tests;
 mod panel_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod rules_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod open_folder_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
