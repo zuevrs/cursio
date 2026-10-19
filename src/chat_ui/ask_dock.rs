@@ -224,7 +224,9 @@ pub(super) fn ask_key_target(keys: &Keystroke, reach: usize, permits: bool, page
     }
     match keys.key.as_str() {
         "escape" | "enter" => return Keyed::Card,
-        "up" | "down" | "space" if !permits => return Keyed::Card,
+        // Space presses what the keyboard is on: the row of a card that has rows, the button of a permission (as Return does).
+        "space" => return Keyed::Card,
+        "up" | "down" if !permits => return Keyed::Card,
         "left" | "right" if pages => return Keyed::Card,
         // The buttons of a permission are walked with these.
         "tab" | "left" | "right" if permits => return Keyed::Card,
@@ -578,7 +580,8 @@ impl ChatView {
                 true
             }
             _ if !on_card => false,
-            // The buttons of a permission: Tab and the side arrows move the keyboard from one to the next, and Enter presses the one it is on.
+            // The buttons of a permission: Tab and the side arrows move the keyboard from one to the next, and Enter and Space press the one
+            // it is on.
             "tab" | "left" | "right" if spec.permits() => {
                 if let Some(to) = permit_key(keys, self.ask.draft.cursor, spec.permit_acts().len()) {
                     self.ask.draft.cursor = Some(to);
@@ -587,17 +590,13 @@ impl ChatView {
                 }
                 true
             }
+            "space" if spec.permits() => {
+                self.permit_press(&spec, event.is_held, window, cx);
+                true
+            }
             "enter" => {
                 match &spec.foot {
-                    // A permission is answered by Enter only once the keyboard has been used in the card: an Enter that was meant for the
-                    // field, pressed as the card came up, never lets a command run. It presses the button the keyboard is on, and
-                    // `Allow once` when it is on none.
-                    Foot::Permit { .. } if self.ask.draft.keys => {
-                        let acts = spec.permit_acts();
-                        let act = self.ask.draft.cursor.and_then(|at| acts.get(at).copied()).unwrap_or(Act::Allow);
-                        self.ask_act(act, window, cx)
-                    }
-                    Foot::Permit { .. } => {}
+                    Foot::Permit { .. } => self.permit_press(&spec, event.is_held, window, cx),
                     Foot::Pick => {
                         if !self.ask.draft.can_send(&spec, &words) && !spec.multi {
                             // The keyboard is on a row and none is picked: Enter picks it.
@@ -644,6 +643,19 @@ impl ChatView {
                 None => false,
             },
         }
+    }
+
+    /// Enter or Space on a permission presses the button the keyboard is on, and `Allow once` when it is on none. A permission is answered
+    /// so only once the keyboard has been used in the card (an Enter that was meant for the field, pressed as the card came up, never lets a
+    /// command run), and never by a key that is held down: the Enter that opened this thread from the Board goes on repeating while the card
+    /// comes up under it, and must not run a command that nobody has read.
+    fn permit_press(&mut self, spec: &Spec, held: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.ask.draft.keys || held {
+            return;
+        }
+        let acts = spec.permit_acts();
+        let act = self.ask.draft.cursor.and_then(|at| acts.get(at).copied()).unwrap_or(Act::Allow);
+        self.ask_act(act, window, cx)
     }
 
     /// Tab (or Shift-Tab) with a permission waiting and the keyboard elsewhere in the chat: the keyboard goes into the card, to the
@@ -769,9 +781,12 @@ mod tests {
 
     #[test]
     fn a_space_never_begins_a_message() {
-        // On a permission a space is nobody's, and a blank is not a word that moves the keyboard.
-        assert_eq!(ask_key_target(&key("space->\u{20}"), 0, true, false), Keyed::Past);
-        assert_eq!(ask_key_target(&key("space"), 0, true, false), Keyed::Past);
+        // On a permission a space presses the button the keyboard is on, as Return does: it is the card's, and a blank is never a word that
+        // moves the keyboard to the field.
+        assert_eq!(ask_key_target(&key("space->\u{20}"), 0, true, false), Keyed::Card);
+        assert_eq!(ask_key_target(&key("space"), 0, true, false), Keyed::Card);
+        // A card with rows keeps it for the row the keyboard is on.
+        assert_eq!(ask_key_target(&key("space"), 3, false, false), Keyed::Card);
     }
 
     #[test]

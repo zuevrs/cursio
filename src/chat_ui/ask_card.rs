@@ -727,25 +727,52 @@ enum Weight {
     Ghost,
 }
 
-/// The ring of the keyboard over a button of a permission. The primary button is filled in the text's own colour, which the ring is a
-/// fraction of, so there it would not be seen: its ring is the card's ground, two points in.
-fn permit_shadow(primary: bool, theme: Theme) -> Vec<gpui_kit::BoxShadow> {
-    let mut ring = design::focus_ring(&theme);
-    if primary {
-        for shadow in &mut ring {
-            shadow.color = ground(theme);
-        }
-    }
-    ring
+/// How wide the ring of the keyboard is, in points: the controls' own (`controls::focus_ring`), so that the ring round a button of a
+/// permission is the one every control has and no other.
+fn ring_width(theme: Theme) -> gpui_kit::Pixels {
+    controls::focus_ring(&theme).first().map_or(px(0.0), |ring| ring.spread_radius)
 }
 
-/// A button of a permission, with the ring of the keyboard over it when the keyboard is on it.
-fn permit_ring(button: AnyElement, on: bool, primary: bool, theme: Theme) -> AnyElement {
+/// The buttons of a permission as one block that is never wider than the card. The rule: `Reject` and `Allow once` stay together at the
+/// right, and `Always allow` stands at their left while the three have room in one line; when the card has not the room for the three
+/// (a pane of 360 points is a card of about 276, and the three want about 270 of its inside) `Always allow`, the one that matters least,
+/// goes to a second line under the other two, at the right as they are, and no button is cut by the edge of the card. The layout decides:
+/// the card is not told how wide its pane is (the window's width is not the pane's in a split), and a width kept here would be wrong for
+/// the first agent whose words for a button are longer. The block is built in the reverse of the order it is read in so that the line that
+/// wraps is the one at the left; the keys walk the buttons by `Spec::permit_acts`, whatever the order they are drawn in.
+fn permit_buttons(always: Option<AnyElement>, others: Vec<AnyElement>, allow: Option<AnyElement>) -> AnyElement {
+    let pair = div().flex_none().flex().items_center().gap(px(design::SM)).children(others).children(allow);
+    div()
+        .flex_none()
+        .max_w_full()
+        .flex()
+        .flex_row_reverse()
+        .flex_wrap()
+        // The end of the line, which is the right of it (`flex-start` of a reversed row is the same place, `start` is the left).
+        .justify_end()
+        .items_center()
+        .gap(px(design::SM))
+        .child(pair)
+        .children(always)
+        .into_any_element()
+}
+
+/// A button of a permission, with the ring of the keyboard round it when the keyboard is on it: the controls' one ring, in the ink that
+/// reads 3 : 1 on the card, laid just OUTSIDE the button's own box. The three buttons have it alike. The primary button is filled in the
+/// text's own colour, which a ring on its fill is a fraction of and so is not seen (it used to be drawn in the card's ground, two points in,
+/// which looked like a thin dotted line and a button two points smaller), and a ring outside takes nothing from any of them: the box of a
+/// button is the same with the keyboard on it and without. The ring is a layer of its own, a panel's corner (`R_PANEL`) round a button's
+/// (`R_CONTROL`), as a tray is round a card, and a script finds it as `chat-ask-ID-ring`.
+fn permit_ring(button: AnyElement, on: Option<u64>, theme: Theme) -> AnyElement {
+    let width = ring_width(theme);
     div()
         .relative()
         .flex_none()
         .child(button)
-        .when(on, |wrap| wrap.child(div().absolute().top_0().left_0().size_full().rounded(px(R_CONTROL)).shadow(permit_shadow(primary, theme))))
+        .when_some(on, |wrap, id| {
+            let ring = div().absolute().top(-width).left(-width).right(-width).bottom(-width).rounded(px(R_PANEL)).shadow(controls::focus_ring(&theme));
+            wrap.child(named(ring, move || format!("chat-ask-{id}-ring")))
+        })
         .into_any_element()
 }
 
@@ -759,12 +786,16 @@ struct Btn {
     off: bool,
 }
 
+/// How far the fill of a button of the foot goes beyond its label at each side, in points. The box that a script has for a button is the
+/// label's, and the button is this much wider both ways.
+pub(super) const BUTTON_PAD: f32 = 14.0;
+
 fn foot_button(Btn { id, name, label, weight, tip, off }: Btn, theme: Theme, cx: &mut App, on: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
     let button = gpui_kit::component::button::Button::new(id)
         .label(SharedString::from(label))
         .with_size(Size::Small)
         .h(px(controls::CONTROL))
-        .px(px(14.0))
+        .px(px(BUTTON_PAD))
         .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)
         .rounded(px(R_CONTROL))
@@ -1206,7 +1237,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         Foot::Pick => {
             let (skip, send) = (on.clone(), on.clone());
             let sendable = draft.can_send(spec, words);
-            vec![
+            let buttons = vec![
                 foot_button(
                     Btn { id: ("ask-skip", id as usize).into(), name: format!("chat-ask-{id}-skip"), label: "Skip".to_string(), weight: Weight::Ghost, tip: None, off },
                     theme,
@@ -1219,7 +1250,8 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                     cx,
                     move |window, cx| send(Act::Send, window, cx),
                 ),
-            ]
+            ];
+            div().flex_none().flex().items_center().gap(px(design::SM)).children(buttons).into_any_element()
         }
         Foot::Permit { allow, reject, always } => {
             let mut buttons = Vec::new();
@@ -1254,17 +1286,28 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             ));
             // The ring of the keyboard is on the button it is on, while the card has it (as the rows have theirs).
             let ring = look.focused && draft.keys;
-            let primary = buttons.len() - 1;
-            buttons.into_iter().enumerate().map(|(at, button)| permit_ring(button, ring && draft.cursor == Some(at), at == primary, theme)).collect()
+            let mut ringed: Vec<AnyElement> =
+                buttons.into_iter().enumerate().map(|(at, button)| permit_ring(button, (ring && draft.cursor == Some(at)).then_some(id), theme)).collect();
+            let allow = ringed.pop();
+            let always = always.as_ref().map(|_| ringed.remove(0));
+            permit_buttons(always, ringed, allow)
         }
     };
+    // The note, the places of a set and the count of what waits stand at the left of the buttons while there is room for both, and over them
+    // when there is not (the buttons are never given less than they need).
+    let left = steps.is_some() || pending.is_some() || note.is_some();
     let foot = div()
         .w_full()
         .flex()
+        .flex_wrap()
         .items_center()
-        .gap(px(design::MD))
-        .child(div().flex_1().min_w_0().flex().items_center().gap(px(design::MD)).children(steps).children(pending).children(note))
-        .child(div().flex_none().flex().items_center().gap(px(design::SM)).children(buttons));
+        .justify_end()
+        .gap_x(px(design::MD))
+        .gap_y(px(design::SM))
+        .when(left, |foot| {
+            foot.child(div().flex_1().min_w_0().flex().items_center().gap(px(design::MD)).children(steps).children(pending).children(note))
+        })
+        .child(buttons);
     let card = div()
         .id(("ask-card", id as usize))
         .w_full()
@@ -1796,20 +1839,19 @@ mod tests {
     }
 
     #[test]
-    fn the_ring_over_the_primary_button_of_a_permission_is_seen_on_its_fill_in_every_scheme() {
+    fn the_ring_round_a_button_of_a_permission_is_the_one_ring_of_the_controls_and_reads_3_to_1_on_the_card_in_every_scheme() {
         let mut wrong: Vec<String> = Vec::new();
         for scheme in crate::theme::schemes::all() {
             let theme = Theme::from_scheme(scheme);
-            // The other buttons are a fill that is a step over the card or none: the one ring of the app.
-            let other = permit_shadow(false, theme);
-            if other.len() != 1 || other[0].color != theme.focus || !other[0].inset {
-                wrong.push(format!("{}: a button that is not the primary one has another ring", scheme.id));
+            // It is the ring of the app, and not one of its own for the primary button: the same two points, in the ink of the keyboard.
+            let ring = controls::focus_ring(&theme);
+            if ring.len() != 1 || ring[0].color != theme.focus || !ring[0].inset || ring_width(theme) != px(2.0) {
+                wrong.push(format!("{}: the ring is not the controls' one: {ring:?}", scheme.id));
             }
-            // The primary button is filled in the text's colour: the ring over it is told from that, as text is told from the card.
-            let ring = permit_shadow(true, theme);
-            let on_fill = crate::theme::contrast(ring[0].color, theme.text);
-            if ring.len() != 1 || !ring[0].inset || on_fill < 3.0 {
-                wrong.push(format!("{}: the ring over the primary button reads {on_fill:.2} : 1 on its fill", scheme.id));
+            // It lies on the card, outside every button, so the card's ground is what it is read on, whatever a button is filled with.
+            let on_card = crate::theme::contrast(crate::theme::over(theme.focus, ground(theme)), ground(theme));
+            if on_card < crate::theme::FOCUS_LEAST {
+                wrong.push(format!("{}: the ring reads {on_card:.2} : 1 on the card", scheme.id));
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
