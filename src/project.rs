@@ -15,6 +15,11 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
+mod command_words;
+pub use command_words::{command_words, is_cursio_helper};
+#[cfg(test)]
+mod command_words_tests;
+
 pub const USAGE: &str = "\
 usage: cursio project [--pane PANE] [--json] [--machine NAME] VERB ...
 
@@ -620,7 +625,7 @@ pub fn discover_services(root: &Path) -> Vec<ProjectService> {
 }
 
 /// Resource snapshot of one active child process under a pane's shell.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ProcStat {
     /// Process ID.
     pub pid: u32,
@@ -632,6 +637,15 @@ pub struct ProcStat {
     pub rss_bytes: u64,
     /// Total CPU time (user + system) in milliseconds.
     pub cpu_ms: u64,
+    /// What a person typed to start it (`npm run dev`, `cargo build`, `node server.js`): `command_words`. Empty when it was not read.
+    #[serde(default)]
+    pub command: String,
+    /// The folder it works in, when the system said.
+    #[serde(default)]
+    pub cwd: Option<String>,
+    /// It is one of Cursio's own helper programs (`cursio acp|mcp|hooks`), which runs beside an agent and is no program of the person's.
+    #[serde(default)]
+    pub own: bool,
 }
 
 impl ProcStat {
@@ -731,13 +745,36 @@ pub fn proc_stat_of(pid: u32, ppid: u32) -> Option<ProcStat> {
         } else {
             format!("pid-{pid}")
         };
-        let name = crate::procinfo::process_args(pid as libc::pid_t)
-            .map(|args| crate::procinfo::friendly_name(&args, &fallback))
-            .unwrap_or(fallback);
+        let args = crate::procinfo::process_args(pid as libc::pid_t);
+        let name = args.as_deref().map(|args| crate::procinfo::friendly_name(args, &fallback)).unwrap_or_else(|| fallback.clone());
+        let command = args.as_deref().map_or_else(|| fallback.clone(), |args| command_words(args, &fallback));
+        let own = args.as_deref().is_some_and(is_cursio_helper);
         let rss_bytes = info.pti_resident_size;
         let cpu_ms = cpu_ms_of(info.pti_total_user.saturating_add(info.pti_total_system));
-        Some(ProcStat { pid, ppid, name, rss_bytes, cpu_ms })
+        Some(ProcStat { pid, ppid, name, rss_bytes, cpu_ms, command, cwd: cwd_of(pid), own })
     }
+}
+
+/// The folder a process works in, as the system tells it (`PROC_PIDVNODEPATHINFO`); none for a process that is gone or is not ours.
+#[cfg(target_os = "macos")]
+fn cwd_of(pid: u32) -> Option<String> {
+    // SAFETY: a zero-initialised `proc_vnodepathinfo` passed with its exact size to `libproc`, as `procinfo::foreground` does.
+    unsafe {
+        let mut info: libc::proc_vnodepathinfo = std::mem::zeroed();
+        let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as libc::c_int;
+        let got = libc::proc_pidinfo(pid as libc::pid_t, libc::PROC_PIDVNODEPATHINFO, 0, (&raw mut info).cast(), size);
+        if got != size {
+            return None;
+        }
+        let bytes: Vec<u8> = info.pvi_cdir.vip_path.iter().flatten().map(|&c| c as u8).take_while(|&c| c != 0).collect();
+        Some(String::from_utf8_lossy(&bytes).into_owned()).filter(|path| !path.is_empty())
+    }
+}
+
+/// The folder a process works in (`/proc/<pid>/cwd`).
+#[cfg(not(target_os = "macos"))]
+fn cwd_of(pid: u32) -> Option<String> {
+    std::fs::read_link(format!("/proc/{pid}/cwd")).ok().map(|path| path.to_string_lossy().into_owned()).filter(|path| !path.is_empty())
 }
 
 /// The CPU time that `libproc` reports (`pti_total_user` and `pti_total_system`) in milliseconds. They are ticks of the kernel's
@@ -765,9 +802,10 @@ pub fn proc_stat_of(pid: u32, ppid: u32) -> Option<ProcStat> {
     }
     let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
     let fallback = comm.trim().to_string();
-    let name = crate::procinfo::process_args(pid as libc::pid_t)
-        .map(|args| crate::procinfo::friendly_name(&args, &fallback))
-        .unwrap_or(fallback);
+    let args = crate::procinfo::process_args(pid as libc::pid_t);
+    let name = args.as_deref().map(|args| crate::procinfo::friendly_name(args, &fallback)).unwrap_or_else(|| fallback.clone());
+    let command = args.as_deref().map_or_else(|| fallback.clone(), |args| command_words(args, &fallback));
+    let own = args.as_deref().is_some_and(is_cursio_helper);
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
     let rss_kb = status
         .lines()
@@ -775,7 +813,7 @@ pub fn proc_stat_of(pid: u32, ppid: u32) -> Option<ProcStat> {
         .and_then(|rest| rest.split_whitespace().next())
         .and_then(|num| num.parse::<u64>().ok())
         .unwrap_or(0);
-    Some(ProcStat { pid, ppid, name, rss_bytes: rss_kb * 1024, cpu_ms: 0 })
+    Some(ProcStat { pid, ppid, name, rss_bytes: rss_kb * 1024, cpu_ms: 0, command, cwd: cwd_of(pid), own })
 }
 
 /// Pure breadth-first walk of a shell's descendant process tree, bounded by [`PROC_TREE_MOST`] and [`PROC_TREE_DEEP`].
@@ -821,6 +859,17 @@ pub fn pane_process_stats(shell_pid: u32) -> Vec<ProcStat> {
 /// Stops a runaway child process `target_pid` under `shell_pid` with `SIGTERM`, refusing to touch `shell_pid` itself
 /// or any process not currently in `shell_pid`'s descendant tree.
 pub fn stop_child_process(shell_pid: u32, target_pid: u32) -> Result<(), String> {
+    stop_processes(shell_pid, &[target_pid], false)
+}
+
+/// Stops a program of a pane: `pids` are the program (the first) and what belongs to it (what it started, and Cursio's helpers beside an
+/// agent), told to end with `SIGTERM`, or with `SIGKILL` when `force` is set, which a program cannot ignore. The same guards as
+/// `stop_child_process`: the pane's own shell is refused, and so is any process that is not in the shell's tree right now (a number that
+/// another program took since the list was drawn is not touched). Only the first one's refusal is an error: the others may have ended.
+pub fn stop_processes(shell_pid: u32, pids: &[u32], force: bool) -> Result<(), String> {
+    let Some(&target_pid) = pids.first() else {
+        return Err("invalid process id".to_string());
+    };
     if shell_pid == 0 || target_pid <= 1 {
         return Err("invalid process id".to_string());
     }
@@ -831,13 +880,24 @@ pub fn stop_child_process(shell_pid: u32, target_pid: u32) -> Result<(), String>
     if !active.iter().any(|proc| proc.pid == target_pid) {
         return Err(format!("process {target_pid} is not an active child of shell {shell_pid}"));
     }
-    // SAFETY: `target_pid` was verified to be a live child process of `shell_pid`.
-    let rc = unsafe { libc::kill(target_pid as libc::pid_t, libc::SIGTERM) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(format!("Process {target_pid} did not stop: {}", std::io::Error::last_os_error()))
+    let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
+    let mut outcome = Ok(());
+    for &pid in pids {
+        if pid <= 1 || pid == shell_pid || !active.iter().any(|proc| proc.pid == pid) {
+            continue;
+        }
+        // SAFETY: `pid` was found among the live descendants of `shell_pid` a moment ago.
+        let rc = unsafe { libc::kill(pid as libc::pid_t, signal) };
+        if rc != 0 && pid == target_pid {
+            outcome = Err(format!("Process {pid} did not stop: {}", std::io::Error::last_os_error()));
+        }
     }
+    outcome
+}
+
+/// Whether a process still runs: the system has a task for it (a process that ended and was not yet reaped has none).
+pub fn is_running(pid: u32) -> bool {
+    proc_stat_of(pid, 0).is_some()
 }
 
 // ---- the command ------------------------------------------------------------------------------------------------------
@@ -1282,7 +1342,7 @@ mod tests {
                 200 => vec![300, 100],
                 _ => vec![],
             },
-            |pid, ppid| Some(ProcStat { pid, ppid, name: format!("p{pid}"), rss_bytes: 1024 * 1024, cpu_ms: 10 }),
+            |pid, ppid| Some(ProcStat { pid, ppid, name: format!("p{pid}"), rss_bytes: 1024 * 1024, cpu_ms: 10, ..ProcStat::default() }),
         );
         let pids: Vec<u32> = tree.iter().map(|p| p.pid).collect();
         assert_eq!(pids, vec![200, 201, 300]);
