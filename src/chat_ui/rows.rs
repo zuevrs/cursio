@@ -189,6 +189,21 @@ pub(super) fn signatures_from(log: &chat::ChatLog, slots: &[Slot], from: usize) 
     signatures_from_with_tree(log, slots, from, &tree)
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static SIGNATURE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn reset_signature_calls() {
+    SIGNATURE_CALLS.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn signature_calls() -> usize {
+    SIGNATURE_CALLS.with(|c| c.get())
+}
+
 pub(super) fn signature_at(
     log: &chat::ChatLog,
     slots: &[Slot],
@@ -198,6 +213,8 @@ pub(super) fn signature_at(
     again: Option<usize>,
     last_plan: Option<usize>,
 ) -> u64 {
+    #[cfg(test)]
+    SIGNATURE_CALLS.with(|c| c.set(c.get() + 1));
     let mut hasher = DefaultHasher::new();
     signature(item).hash(&mut hasher);
     slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh, slot.fold)).hash(&mut hasher);

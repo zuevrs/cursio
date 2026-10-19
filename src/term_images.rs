@@ -1095,7 +1095,20 @@ impl ApcParser {
     ) {
         use alacritty_terminal::grid::Dimensions as _;
         let mut cursor = 0usize;
-        for (i, &byte) in bytes.iter().enumerate() {
+        let mut i = 0usize;
+        while i < bytes.len() {
+            if self.state == ApcState::Ground {
+                let Some(off) = bytes[i..].iter().position(|&b| b == 0x1b) else {
+                    break;
+                };
+                i += off;
+            } else if self.state == ApcState::Skip {
+                let Some(off) = bytes[i..].iter().position(|&b| matches!(b, 0x07 | 0x1b | 0x18 | 0x1a)) else {
+                    break;
+                };
+                i += off;
+            }
+            let byte = bytes[i];
             if let Some(kind) = self.step(byte) {
                 if cursor <= i {
                     crate::osc::advance(parser, term, taps, None, &bytes[cursor..=i]);
@@ -1106,6 +1119,7 @@ impl ApcParser {
                 let payload = std::mem::take(&mut self.payload);
                 let _ = Self::dispatch(kind, &payload, images, point.line.0, point.column.0 as u16, history);
             }
+            i += 1;
         }
         if cursor < bytes.len() {
             crate::osc::advance(parser, term, taps, None, &bytes[cursor..]);

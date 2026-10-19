@@ -290,6 +290,34 @@ impl Taps {
                 }
                 continue;
             }
+            if self.state == Ask::Osc {
+                let rest = &bytes[at..];
+                let span = rest
+                    .iter()
+                    .position(|&b| matches!(b, BEL | ESC | CAN | SUB))
+                    .unwrap_or(rest.len());
+                if span > 0 {
+                    if !self.long {
+                        if self.command.len() + span <= KEPT {
+                            self.command.extend_from_slice(&rest[..span]);
+                            if self.command.len() >= 5
+                                && !self.command.starts_with(b"7;")
+                                && !self.command.starts_with(b"133;")
+                                && !self.command.starts_with(b"7770;")
+                                && !self.command.starts_with(b"7771;")
+                            {
+                                self.long = true;
+                                self.command.clear();
+                            }
+                        } else {
+                            self.long = true;
+                            self.command.clear();
+                        }
+                    }
+                    at += span;
+                    continue;
+                }
+            }
             let byte = bytes[at];
             at += 1;
             self.state = match (self.state, byte) {
@@ -502,7 +530,7 @@ pub fn advance<L: EventListener>(
 ) {
     let mut from = 0;
     for (end, tap) in taps.hear(bytes) {
-        parser.advance(term, &bytes[from..end]);
+        advance_without_chat(parser, term, &bytes[from..end]);
         from = end;
         match tap {
             Tap::Version => {
@@ -562,7 +590,38 @@ pub fn advance<L: EventListener>(
             }
         }
     }
-    parser.advance(term, &bytes[from..]);
+    advance_without_chat(parser, term, &bytes[from..]);
+}
+
+/// Feeds `bytes` to the terminal emulator while skipping complete `OSC 7700` chat event frames, which the emulator ignores.
+fn advance_without_chat<L: EventListener>(
+    parser: &mut Processor<StdSyncHandler>,
+    term: &mut Term<L>,
+    bytes: &[u8],
+) {
+    const PREFIX: &[u8] = b"\x1b]7700;";
+    let mut from = 0;
+    let mut scan = 0;
+    while let Some(off) = bytes[scan..].iter().position(|&b| b == ESC) {
+        let pos = scan + off;
+        if bytes[pos..].starts_with(PREFIX) {
+            let after = pos + PREFIX.len();
+            if let Some(end_off) = bytes[after..].iter().position(|&b| matches!(b, BEL | ESC | CAN | SUB))
+                && bytes[after + end_off] == BEL
+            {
+                if pos > from {
+                    parser.advance(term, &bytes[from..pos]);
+                }
+                from = after + end_off + 1;
+                scan = from;
+                continue;
+            }
+        }
+        scan = pos + 1;
+    }
+    if from < bytes.len() {
+        parser.advance(term, &bytes[from..]);
+    }
 }
 
 /// A program that goes to a screen of its own (an editor with a terminal in it, which says its marks there) or comes back from it
@@ -678,6 +737,34 @@ impl Scanner {
                     None => break,
                 }
                 continue;
+            }
+            if matches!(self.state, State::Command) {
+                let rest = &bytes[at..];
+                let span = rest
+                    .iter()
+                    .position(|&b| matches!(b, BEL | ESC | CAN | SUB))
+                    .unwrap_or(rest.len());
+                if span > 0 {
+                    if self.command.len() + span <= self.limit {
+                        self.command.extend_from_slice(&rest[..span]);
+                    } else {
+                        self.command.clear();
+                        self.state = State::Skip;
+                    }
+                    at += span;
+                    continue;
+                }
+            }
+            if matches!(self.state, State::Skip) {
+                let rest = &bytes[at..];
+                let span = rest
+                    .iter()
+                    .position(|&b| matches!(b, BEL | ESC | CAN | SUB))
+                    .unwrap_or(rest.len());
+                if span > 0 {
+                    at += span;
+                    continue;
+                }
             }
             let byte = bytes[at];
             at += 1;

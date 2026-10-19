@@ -85,7 +85,7 @@ impl Engine {
         let Some(update) = params.get("update") else {
             return;
         };
-        if self.replaying
+        if self.is_replaying()
             && let Some(total) = params
                 .get("total")
                 .or_else(|| update.get("total"))
@@ -395,7 +395,7 @@ impl Engine {
                 }
                 return;
             }
-            Some("agent_message_chunk") if !matches!(self.phase, Phase::Turn(_)) && !self.replaying => {
+            Some("agent_message_chunk") if !matches!(self.phase, Phase::Turn(_)) && !self.is_replaying() => {
                 if let Some(notify) = crate::vendors::pre_turn_notify(update) {
                     if let Some((note_text, bad)) = notify {
                         let shown = self.look.dim(&format!("  \u{b7} {}", cut(&note_text, self.room())));
@@ -487,10 +487,13 @@ impl Engine {
     }
 
     pub(super) fn show(&mut self, draw: Draw, out: &mut Vec<Out>) {
-        if self.compacting && !self.replaying && matches!(draw, Draw::Said { .. }) {
+        if self.compacting && !self.is_replaying() && matches!(draw, Draw::Said { .. }) {
             return;
         }
         self.window_draws(&draw, false, out);
+        if self.opts.chat && self.replaying && self.replayed > 200 {
+            return;
+        }
         match draw {
             Draw::Said { text, fresh } => {
                 if self.page.last != Block::Words || self.in_thought || fresh {
@@ -521,7 +524,7 @@ impl Engine {
                 }
                 self.line(out, Block::Tool, &shown);
                 // What was done long ago is not what is being done: the rail is told of the latter.
-                if !self.replaying {
+                if !self.is_replaying() {
                     self.transcript.stepped();
                     self.doing = Some(title.clone());
                     // omp asks first, and tells of the tool that asks after it: an agent that waits for an answer is not at

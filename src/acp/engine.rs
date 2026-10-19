@@ -977,7 +977,7 @@ impl Engine {
         self.window(out, event);
         // What it began is what it is doing: unless that was long ago, and is only told again.
         if let Draw::Began { title, .. } = draw
-            && !self.replaying
+            && !self.is_replaying()
         {
             self.window_works(out, Some(title.clone()));
         }
