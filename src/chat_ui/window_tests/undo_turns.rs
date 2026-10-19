@@ -125,3 +125,70 @@ fn undo_of_a_turn_whose_file_changed_afterwards_asks_what_to_do(cx: &mut TestApp
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[gpui_kit::test]
+fn an_undone_turn_is_not_undone_twice(cx: &mut TestAppContext) {
+    let dir = temp_repo("once");
+    let scope = "chat-once";
+    let a = dir.join("a.txt");
+    std::fs::write(&a, "a-before\n").unwrap();
+
+    crate::checkpoint::on_turn_start(scope, &dir).unwrap();
+    std::fs::write(&a, "a-turn\n").unwrap();
+    crate::checkpoint::on_turn_end(scope, &dir).unwrap();
+
+    let events = edit_turn_events(&dir, scope, &[("a.txt", "a-before\n", "a-turn\n")]);
+    let (_guard, handle, terminal, view) = chat_window(cx, true, events);
+    let footer = cx.update(|cx| view.read(cx).terminal.read(cx).chat().unwrap().items.iter().rposition(|item| matches!(item, Item::Footer { .. })).unwrap());
+    let revert = format!("turn-revert-{footer}");
+
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        assert!(view.read(cx).can_undo_last_turn(cx), "before Undo All, the palette offers Undo the Last Turn");
+
+        click_named(window, cx, &revert);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "a-before\n");
+        let after_first = terminal.read(cx).chat().unwrap().items.clone();
+        let undone_count = after_first.iter().filter(|item| matches!(item, Item::Undone { .. })).count();
+        assert_eq!(undone_count, 1, "one Undone row was added: {after_first:?}");
+        assert!(
+            matches!(after_first.last(), Some(Item::Undone { turn: 1, words, .. }) if words == "1 file restored"),
+            "the Undone row says 1 file restored: {:?}",
+            after_first.last()
+        );
+        assert!(!view.read(cx).can_undo_last_turn(cx), "after Undo All, the palette does not offer Undo the Last Turn");
+
+        // Pressing the Undone area again (or calling revert_turn_changes / undo_last_turn) does not add Nothing restored.
+        click_named(window, cx, &revert);
+        view.update(cx, |view, cx| {
+            view.revert_turn_changes(footer, window, cx);
+            view.undo_last_turn(window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    cx.update_window(handle, |_, _, cx| {
+        let after_second = terminal.read(cx).chat().unwrap().items.clone();
+        let undone_rows: Vec<_> = after_second
+            .iter()
+            .filter_map(|item| match item {
+                Item::Undone { words, .. } => Some(words.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(undone_rows, vec!["1 file restored".to_string()], "no second Undone or Nothing restored row was added");
+
+        // A turn whose changes were kept with Keep All is also not offered as Undo the Last Turn in the palette.
+        view.update(cx, |view, cx| {
+            view.kept_turns.insert(footer, chat_tools::HunkState::Accepted);
+            assert!(!view.can_undo_last_turn(cx), "a kept turn is not offered as Undo the Last Turn");
+        });
+    })
+    .unwrap();
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+

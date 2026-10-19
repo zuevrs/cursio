@@ -120,6 +120,20 @@ fn line_row(n: usize, line: Line, theme: Theme, view: &WeakEntity<ChatView>) -> 
     )
 }
 
+/// Whether the turn that ends at `footer_ix` has already been undone (`kept_turns` has `Rejected` or its checkpoint turn is in `put_back`).
+pub(super) fn footer_undone_in(this: &ChatView, footer_ix: usize, cx: &App) -> bool {
+    if this.turn_change_state(footer_ix) == chat_tools::HunkState::Rejected {
+        return true;
+    }
+    this.terminal.read(cx).chat().is_some_and(|log| {
+        matches!(log.items.get(footer_ix + 1), Some(Item::Checkpoint { turn, .. }) if put_back(&log.items, *turn))
+    })
+}
+
+pub(super) fn footer_undone(footer_ix: usize, view: &WeakEntity<ChatView>, cx: &App) -> bool {
+    view.read_with(cx, |this, cx| footer_undone_in(this, footer_ix, cx)).unwrap_or(false)
+}
+
 /// The active undo line for the turn that ends at `footer_ix`, when `checkpoint_row` yielded to `edits_card`.
 pub(super) fn footer_line(footer_ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<Div> {
     let (n, line) = view
@@ -231,7 +245,7 @@ impl ChatView {
     }
 
     fn begin_undo(&mut self, turn: Turn, cx: &mut Context<Self>) {
-        if !may_undo(self, cx) {
+        if !may_undo(self, cx) || self.terminal.read(cx).chat().is_some_and(|log| put_back(&log.items, turn.n)) {
             return;
         }
         let previous = self.undo.as_ref().map(|going| going.turn.clone());
@@ -257,7 +271,17 @@ impl ChatView {
             return None;
         }
         let log = self.terminal.read(cx).chat()?;
-        kept::last_kept(&log.items).map(|(_, turn)| turn)
+        let (at, turn) = kept::last_kept(&log.items)?;
+        if put_back(&log.items, turn.n) {
+            return None;
+        }
+        if at > 0
+            && matches!(log.items.get(at - 1), Some(Item::Footer { .. }))
+            && self.turn_change_state(at - 1) != chat_tools::HunkState::Pending
+        {
+            return None;
+        }
+        Some(turn)
     }
 
     /// Whether the last turn can be taken back from here (see `last_turn_to_undo`): what the palette's command is shown for.

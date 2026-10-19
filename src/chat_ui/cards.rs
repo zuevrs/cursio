@@ -1613,7 +1613,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
     let chevron = |open: bool| glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint);
     let (shut, keep_view, revert_view, review) = (view.clone(), view.clone(), view.clone(), view.clone());
     let kept = turn_state == chat_tools::HunkState::Accepted;
-    let reverted = turn_state == chat_tools::HunkState::Rejected;
+    let reverted = turn_state == chat_tools::HunkState::Rejected || undo::footer_undone(ix, view, cx);
     let card = card_ground(theme);
     // The rows of the card that a press opens are stops of the keyboard, each with a handle that is kept from frame to frame (`stops`).
     let stop_of = |name: &str| view.read_with(cx, |this, cx| this.stop_handle(name, cx)).unwrap_or_else(|_| cx.focus_handle());
@@ -1689,10 +1689,24 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
                 ))
                 .child(named(
                     named(
-                        word(("turn-revert", ix), format!("turn-revert-{ix}"), if reverted { "Undone" } else { "Undo All" }, widgets::Kind::Quiet, Some(if reverted { red(theme) } else { dim }))
-                            .on_click(move |_: &ClickEvent, window, cx| {
-                                revert_view.update(cx, |this, cx| this.revert_turn_changes(ix, window, cx)).ok();
-                            }),
+                        div().child(if reverted {
+                            div()
+                                .id(("turn-revert", ix))
+                                .h(px(24.0))
+                                .px(px(S3))
+                                .flex()
+                                .items_center()
+                                .text_size(px(META))
+                                .text_color(red(theme))
+                                .child("Undone")
+                                .into_any_element()
+                        } else {
+                            word(("turn-revert", ix), format!("turn-revert-{ix}"), "Undo All", widgets::Kind::Quiet, Some(dim))
+                                .on_click(move |_: &ClickEvent, window, cx| {
+                                    revert_view.update(cx, |this, cx| this.revert_turn_changes(ix, window, cx)).ok();
+                                })
+                                .into_any_element()
+                        }),
                         move || format!("turn-revert-{ix}"),
                     ),
                     move || format!("turn-edits-revert-{ix}"),

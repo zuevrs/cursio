@@ -341,6 +341,9 @@ impl ChatView {
     }
 
     pub(crate) fn revert_turn_changes(&mut self, footer_ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if undo::footer_undone_in(self, footer_ix, cx) {
+            return;
+        }
         // Check if this turn has an associated git checkpoint right after its footer.
         let checkpoint_turn = self.terminal.read(cx).chat().and_then(|log| match log.items.get(footer_ix + 1) {
             Some(Item::Checkpoint { turn, scope, root, files }) if *files > 0 => Some(crate::chat_checkpoint::Turn {
@@ -353,6 +356,11 @@ impl ChatView {
         if let Some(turn) = checkpoint_turn
             && let Ok(reading) = crate::chat_checkpoint::read(&turn)
         {
+            if reading.is_back() {
+                self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
+                cx.notify();
+                return;
+            }
             if !reading.conflicts.is_empty() {
                 self.open_undo(turn, window, cx);
                 return;
