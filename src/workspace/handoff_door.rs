@@ -134,9 +134,16 @@ pub(super) fn door_menu(
 }
 
 impl Workspace {
+    /// Which agent in a pane the hand-off door is for, including while the pane is in flight between Thread and Terminal (`held`).
+    fn door_product(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Product> {
+        self.switch_of(id, cx)
+            .map(|switch| switch.product)
+            .or_else(|| self.panes.get(&id)?.held().and_then(|held| Product::named(&held.agent)))
+    }
+
     /// Whether the agent in a pane has a door: it is an agent that a session is read from, and there is another one that can be started.
     pub(super) fn has_door(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
-        self.switch_of(id, cx).is_some_and(|switch| !self.hand_off_targets(Some(switch.product)).is_empty())
+        self.door_product(id, cx).is_some_and(|product| !self.hand_off_targets(Some(product)).is_empty())
     }
 
     /// Where the door of a hand-off for a pane opens under its head: under the tile, a hair below the head.
@@ -161,7 +168,7 @@ impl Workspace {
     /// Opens the door of the agent in a pane, with its top left at `at`. The keyboard goes to it, to be given back when it is closed.
     pub(super) fn open_hand_off_door(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.has_door(id, cx) {
-            let words = if self.switch_of(id, cx).is_some() { "There is no other agent here to hand this session to" } else { "No agent session here to hand off" };
+            let words = if self.door_product(id, cx).is_some() { "There is no other agent here to hand this session to" } else { "No agent session here to hand off" };
             self.say(id, words.to_string(), true, cx);
             return;
         }
@@ -181,7 +188,7 @@ impl Workspace {
     fn open_door(&mut self, door: Door, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         // The pane the menu is kept for: the one the door is of, and for a session of the list the one that has the keyboard.
         let (pane, from, chat) = match &door {
-            Door::Pane(id) => (Some(*id), self.switch_of(*id, cx).map(|switch| switch.product), self.panes.get(id).and_then(|pane| pane.chat.clone())),
+            Door::Pane(id) => (Some(*id), self.door_product(*id, cx), self.panes.get(id).and_then(|pane| pane.chat.clone())),
             Door::Row(past) => (self.tabs.get(self.active).map(|tab| tab.focused), Some(past.product), None),
         };
         let Some(pane) = pane else { return };
@@ -236,7 +243,7 @@ impl Workspace {
     /// What `describe` says of the door while it is open: whose it is, the agents it has and, for a conversation, the level on its switch.
     pub(super) fn door_describe(&self, door: &Door, cx: &gpui_kit::App) -> String {
         let (whose, from, chat) = match door {
-            Door::Pane(id) => (format!("pane {id}"), self.switch_of(*id, cx).map(|switch| switch.product), self.panes.get(id).and_then(|pane| pane.chat.clone())),
+            Door::Pane(id) => (format!("pane {id}"), self.door_product(*id, cx), self.panes.get(id).and_then(|pane| pane.chat.clone())),
             Door::Row(past) => (format!("session {}", past.id), Some(past.product), None),
         };
         let names: Vec<String> = self.hand_off_targets(from).into_iter().map(|target| target.label).collect();
