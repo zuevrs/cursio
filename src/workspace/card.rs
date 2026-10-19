@@ -2007,7 +2007,7 @@ impl Workspace {
     /// advances with the reduced viewport so the bottom rows are never buried under the rising block. The block's open height is
     /// limited by what the panel has left (`USAGE_ROOM` stays as the least list that must remain) and scrolls inside itself past
     /// that. Between the list and the block there is one edge the person can see in dark and light (the sunken well's surface and
-    /// `design::edge` in the dock panel, and a hairline of `theme.line` in the flat sidebar section), so the two never blend.
+    /// `design::edge` in the dock panel, and a hairline of `design::line` in the flat sidebar section), so the two never blend.
     pub(super) fn card_sessions(&self, rect: Rect, in_sidebar: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(root) = self.sessions_root() else {
@@ -2107,17 +2107,14 @@ impl Workspace {
     }
 
     /// The same two parts in the section under the tabs: the column has one ground, so the block has none of its own and no corners,
-    /// and a hairline of `theme.line` separates the list above from the foot below. The words of the foot begin where the words over
+    /// and a hairline of `design::line` separates the list above from the foot below. The words of the foot begin where the words over
     /// the groups of the list above it begin and end where its times end (the plus of New Tab is under it, in the foot of the column).
     /// It keeps the probe name of the block.
     fn usage_flat(theme: Theme, limits: Option<gpui_kit::AnyElement>, spend: Option<gpui_kit::AnyElement>) -> Option<gpui_kit::AnyElement> {
         if limits.is_none() && spend.is_none() {
             return None;
         }
-        let edge = probe::named(
-            div().flex_none().w_full().h(px(1.0)).bg(theme.line),
-            || "card-usage-edge".to_string(),
-        );
+        let edge = probe::named(design::divider(&theme, Tone::Ground), || "card-usage-edge".to_string());
         Some(
             probe::named(
                 div()
