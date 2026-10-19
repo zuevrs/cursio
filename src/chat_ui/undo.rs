@@ -84,6 +84,58 @@ fn quiet(id: (&'static str, usize), label: &'static str, ink: gpui_kit::Hsla) ->
         .key_context(crate::controls::stop_context(format!("{}-{}", id.0, id.1)))
 }
 
+/// The one place that draws what an active undo says ("Undoing…", the conflict question and its buttons, or why it failed):
+/// `checkpoint_row` uses it when the turn has no `edits_card`, and `footer_line` uses it inside `edits_card` when the checkpoint line yields.
+fn line_row(n: usize, line: Line, theme: Theme, view: &WeakEntity<ChatView>) -> Div {
+    let button = |name: &'static str, label: &'static str, ink: gpui_kit::Hsla, on: Way| {
+        let view = view.clone();
+        named(
+            quiet((name, n), label, ink).on_click(move |_: &ClickEvent, _, cx| {
+                view.update(cx, |this, cx| on(this, cx)).ok();
+            }),
+            move || format!("{name}-{n}"),
+        )
+        .into_any_element()
+    };
+    let (words, ways) = match line {
+        Line::Doing => ("Undoing\u{2026}".to_string(), Vec::new()),
+        Line::Asked { words, rest } => {
+            let go = rest.then(|| button("undo-rest", "Undo the rest", theme.text, Box::new(|this, cx| this.undo_go(cx))));
+            (words, go.into_iter().chain([button("undo-cancel", "Cancel", dim(theme), Box::new(|this, cx| this.close_undo(cx)))]).collect())
+        }
+        Line::Failed(error) => (error, vec![button("undo-close", "Close", dim(theme), Box::new(|this, cx| this.close_undo(cx)))]),
+    };
+    named(
+        div()
+            .w_full()
+            .min_h(px(PILL))
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .text_size(px(META))
+            .text_color(dim(theme))
+            .child(div().flex_1().min_w_0().child(SharedString::from(words)))
+            .children((!ways.is_empty()).then(|| div().flex_none().flex().items_center().gap(px(S1)).children(ways))),
+        move || format!("undo-line-{n}"),
+    )
+}
+
+/// The active undo line for the turn that ends at `footer_ix`, when `checkpoint_row` yielded to `edits_card`.
+pub(super) fn footer_line(footer_ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<Div> {
+    let (n, line) = view
+        .read_with(cx, |this, cx| {
+            let log = this.terminal.read(cx).chat()?;
+            let Some(Item::Checkpoint { turn, scope, root, .. }) = log.items.get(footer_ix + 1) else {
+                return None;
+            };
+            let going = this.undo.as_ref().filter(|going| going.turn.n == *turn && going.turn.scope == *scope && going.turn.root == Path::new(root.as_str()))?;
+            Some((*turn as usize, going.line()))
+        })
+        .ok()
+        .flatten()?;
+    Some(line_row(n, line, theme, view))
+}
+
 /// The line under the end of a turn that was kept: how many files the turn changed and, at its right, the one way to take it back. The
 /// way shows on the last such line all the time, and on the others when the pointer is on the line (as the buttons at the end of a turn
 /// do); where the agent is at work, or is on another computer (whose files are not here), it is not offered. A click puts the files back
@@ -101,32 +153,22 @@ pub(super) fn checkpoint_row(ix: usize, turn: Turn, files: usize, theme: Theme, 
             (last, !may_undo(this, cx) || undone, this.local, this.undo.as_ref().filter(|going| going.turn == turn).map(Undoing::line))
         })
         .unwrap_or((false, true, false, None));
-    let group: SharedString = format!("checkpoint-{ix}").into();
     let n = turn.n as usize;
-    let plain = line.is_none();
-    let button = |name: &'static str, label: &'static str, ink: gpui_kit::Hsla, on: Way| {
-        let view = view.clone();
-        named(
-            quiet((name, n), label, ink).on_click(move |_: &ClickEvent, _, cx| {
-                view.update(cx, |this, cx| on(this, cx)).ok();
-            }),
-            move || format!("{name}-{n}"),
-        )
-        .into_any_element()
-    };
-    let (words, ways) = match line {
-        None => {
-            let again = turn.clone();
-            let undo = button("turn-undo", "Undo", dim(theme), Box::new(move |this, cx| this.begin_undo(again.clone(), cx)));
-            (kept::row_words(files), (local && !busy).then_some(undo).into_iter().collect::<Vec<_>>())
-        }
-        Some(Line::Doing) => ("Undoing\u{2026}".to_string(), Vec::new()),
-        Some(Line::Asked { words, rest }) => {
-            let go = rest.then(|| button("undo-rest", "Undo the rest", theme.text, Box::new(|this, cx| this.undo_go(cx))));
-            (words, go.into_iter().chain([button("undo-cancel", "Cancel", dim(theme), Box::new(|this, cx| this.close_undo(cx)))]).collect())
-        }
-        Some(Line::Failed(error)) => (error, vec![button("undo-close", "Close", dim(theme), Box::new(|this, cx| this.close_undo(cx)))]),
-    };
+    if let Some(line) = line {
+        return line_row(n, line, theme, view).into_any_element();
+    }
+    let group: SharedString = format!("checkpoint-{ix}").into();
+    let again = turn.clone();
+    let click_view = view.clone();
+    let undo = named(
+        quiet(("turn-undo", n), "Undo", dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
+            let again = again.clone();
+            click_view.update(cx, |this, cx| this.begin_undo(again, cx)).ok();
+        }),
+        move || format!("turn-undo-{n}"),
+    )
+    .into_any_element();
+    let ways: Vec<AnyElement> = (local && !busy).then_some(undo).into_iter().collect();
     div()
         .w_full()
         .min_h(px(PILL))
@@ -136,10 +178,10 @@ pub(super) fn checkpoint_row(ix: usize, turn: Turn, files: usize, theme: Theme, 
         .gap(px(S2))
         .text_size(px(META))
         .text_color(dim(theme))
-        .child(div().flex_1().min_w_0().child(SharedString::from(words)))
+        .child(div().flex_1().min_w_0().child(SharedString::from(kept::row_words(files))))
         .children((!ways.is_empty()).then(|| {
             let ways = div().flex_none().flex().items_center().gap(px(S1)).children(ways);
-            if last || !plain {
+            if last {
                 ways.into_any_element()
             } else {
                 // Shown where the pointer is on the line, and where the keyboard is among its words.
@@ -174,13 +216,32 @@ impl ChatView {
         self.begin_undo(turn, cx);
     }
 
+    fn remeasure_undo(&mut self, turn: &Turn, cx: &mut Context<Self>) {
+        let Some(at) = self.terminal.read(cx).chat().and_then(|log| {
+            log.items.iter().position(|item| {
+                matches!(item, Item::Checkpoint { turn: n, scope, root, .. } if *n == turn.n && *scope == turn.scope && Path::new(root.as_str()) == turn.root)
+            })
+        }) else {
+            return;
+        };
+        self.remeasure_message(at, cx);
+        if at > 0 {
+            self.remeasure_message(at - 1, cx);
+        }
+    }
+
     fn begin_undo(&mut self, turn: Turn, cx: &mut Context<Self>) {
         if !may_undo(self, cx) {
             return;
         }
+        let previous = self.undo.as_ref().map(|going| going.turn.clone());
         self.undid += 1;
         let id = self.undid;
         self.undo = Some(Undoing { id, turn: turn.clone(), stage: Stage::Reading });
+        if let Some(previous) = previous.filter(|previous| *previous != turn) {
+            self.remeasure_undo(&previous, cx);
+        }
+        self.remeasure_undo(&turn, cx);
         cx.spawn(async move |this, cx| {
             let read = cx.background_executor().spawn(async move { kept::read(&turn) }).await;
             this.update(cx, |this, cx| this.undo_read(id, read, cx)).ok();
@@ -212,9 +273,9 @@ impl ChatView {
     }
 
     fn undo_read(&mut self, id: u64, read: Result<Reading, String>, cx: &mut Context<Self>) {
-        if self.undo.as_ref().is_none_or(|going| going.id != id) {
+        let Some(turn) = self.undo.as_ref().filter(|going| going.id == id).map(|going| going.turn.clone()) else {
             return;
-        }
+        };
         match read {
             Ok(reading) if reading.is_back() => self.undo_failed(id, "The files are as they were before this turn already".to_string()),
             // Nobody changed anything since: there is nothing to ask.
@@ -232,6 +293,7 @@ impl ChatView {
             }
             Err(error) => self.undo_failed(id, error),
         }
+        self.remeasure_undo(&turn, cx);
         cx.notify();
     }
 
@@ -246,7 +308,9 @@ impl ChatView {
         if self.undo.as_ref().is_none_or(|going| matches!(going.stage, Stage::Working)) {
             return;
         }
-        self.undo = None;
+        if let Some(going) = self.undo.take() {
+            self.remeasure_undo(&going.turn, cx);
+        }
         cx.notify();
     }
 
@@ -269,6 +333,7 @@ impl ChatView {
         let Some(going) = self.undo.as_mut().filter(|going| going.id == id) else { return };
         let turn = going.turn.clone();
         going.stage = Stage::Working;
+        self.remeasure_undo(&turn, cx);
         cx.spawn(async move |this, cx| {
             let done = cx.background_executor().spawn(async move { kept::undo(&turn.root, &reading.start, &reading.end, &[]).map(|report| (turn, report)) }).await;
             this.update(cx, |this, cx| this.undo_done(id, done, cx)).ok();
@@ -278,17 +343,27 @@ impl ChatView {
     }
 
     fn undo_done(&mut self, id: u64, done: Result<(Turn, Report), String>, cx: &mut Context<Self>) {
-        if self.undo.as_ref().is_none_or(|going| going.id != id) {
+        let Some(turn) = self.undo.as_ref().filter(|going| going.id == id).map(|going| going.turn.clone()) else {
             return;
-        }
+        };
         match done {
             Ok((turn, report)) => {
                 self.undo = None;
+                if let Some(footer_ix) = self.terminal.read(cx).chat().and_then(|log| {
+                    log.items
+                        .iter()
+                        .position(|item| matches!(item, Item::Checkpoint { turn: n, scope, root, .. } if *n == turn.n && *scope == turn.scope && Path::new(root.as_str()) == turn.root))
+                        .and_then(|at| at.checked_sub(1))
+                        .filter(|ix| matches!(log.items.get(*ix), Some(Item::Footer { .. })))
+                }) {
+                    self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
+                }
                 let said = Item::Undone { turn: turn.n, again: false, words: kept::restored_words(&report), root: turn.root.to_string_lossy().into_owned(), around: None };
                 self.terminal.update(cx, |terminal, cx| terminal.chat_put(said, cx));
             }
             Err(error) => self.undo_failed(id, error),
         }
+        self.remeasure_undo(&turn, cx);
         cx.notify();
     }
 }

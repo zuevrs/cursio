@@ -128,6 +128,7 @@ mod bars;
 mod light_rows;
 mod fold_failures;
 mod keyboard;
+mod undo_turns;
 use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;
