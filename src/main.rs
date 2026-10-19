@@ -91,6 +91,7 @@ mod sha256;
 mod shellint;
 mod snapshot;
 mod stdio;
+mod stop_watch;
 mod suggest;
 mod term_images;
 #[cfg(test)]
