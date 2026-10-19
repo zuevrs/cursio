@@ -61,7 +61,9 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
     )
     .expect("valid config");
 
-    for config in [Config::default(), rich_config] {
+    // Every page of both configs is compared before the test fails, so that one run says all that has drifted apart.
+    let mut drifted = Vec::new();
+    for (which, config) in [("default config", Config::default()), ("rich config", rich_config)] {
         let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
@@ -70,15 +72,20 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
                     let mut from_items = Vec::new();
                     super::searchable(&items, None, &mut from_items);
                     let from_table = view.searchable_of(page);
-                    assert_eq!(
-                        from_table, from_items,
-                        "searchable_of({page:?}) must match searchable(items({page:?})) exactly"
-                    );
+                    if from_table.len() != from_items.len() {
+                        drifted.push(format!("{which}, {page:?}: the table has {} rows and the page {}", from_table.len(), from_items.len()));
+                    }
+                    for (at, (table, page_row)) in from_table.iter().zip(&from_items).enumerate() {
+                        if table != page_row {
+                            drifted.push(format!("{which}, {page:?} row {at}:\n  table {table:?}\n  page  {page_row:?}"));
+                        }
+                    }
                 }
             });
         })
         .expect("the window is open");
     }
+    assert!(drifted.is_empty(), "searchable_of(page) must match searchable(items(page)) exactly:\n{}", drifted.join("\n"));
 
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
 
