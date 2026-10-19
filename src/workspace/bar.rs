@@ -985,8 +985,9 @@ impl Workspace {
 
     /// What each tab is called (`tab_label`: its whole name and its folder) and what the strip says of it. A tab with no twin says
     /// its name, and that is all. Tabs of one name are told apart by what each is for (the task its agent was asked), else by where
-    /// each is, and by that only when it is not the same for them all (`tabs::strip_words`).
-    fn strip_tab_words(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> (Names, Names) {
+    /// each is, and by that only when it is not the same for them all (`tabs::strip_words`). The Board, the List and the Timeline name a
+    /// tab by the title it says here (`tab_titles`), so that one tab has one name wherever it is told.
+    pub(super) fn strip_tab_words(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> (Names, Names) {
         let labels: Names = (0..self.tabs.len()).map(|ix| self.tab_label(ix, cx)).collect();
         let tasks: Vec<Option<String>> = (0..self.tabs.len()).map(|ix| self.tab_task(ix, agents)).collect();
         let words = {

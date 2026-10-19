@@ -712,7 +712,7 @@ fn story_steps(lane: usize, run: usize) -> Vec<String> {
 impl Workspace {
     /// The agents as seats, in the order of every list of agents (a family under its head, what asks first: `family::lines`), with the panes
     /// that an agent began under it whether or not the person folded them away in the Sessions panel: a lane for each.
-    fn timeline_seats(&self, agents: &[rail::Agent], trim_secs: u64) -> Vec<Seat> {
+    fn timeline_seats(&self, agents: &[rail::Agent], trim_secs: u64, titles: &[String]) -> Vec<Seat> {
         let look_of = |agent: &rail::Agent| {
             let standing = (agent.key.0 == self.machine).then(|| self.queue_view.get(&agent.key.1)).flatten();
             rail::look_by_queue(agent.look, standing)
@@ -732,7 +732,7 @@ impl Workspace {
                 let agent = &agents[line.at];
                 Seat {
                     key: agent.key.clone(),
-                    name: self.lane_name(agent),
+                    name: self.lane_name(agent, agents, titles),
                     mark: agent.name.clone(),
                     seat: agent.seat.clone(),
                     place: agent.place.clone(),
@@ -768,9 +768,11 @@ impl Workspace {
         self.tabs.iter().any(|tab| tab.root.contains(id)).then_some(id)
     }
 
-    /// What a lane says under its name (`data::lane_second_line`): for a lane whose tab was never named, the line that the Board's card
+    /// What a lane says under its name (`data::lane_second_line`): for a lane whose tab no person named, the line that the Board's card
     /// tells of its agent (`pane_told`, without the word that the chip has said: `under_its_chip`), else the folder it works in; for one
     /// that was named, what the agent is. A lane that is no pane of this window (the story, an agent that is gone) has no card to tell it.
+    /// The name that the strip chose for a tab that no person named (what its agent was asked) is no name given, so it does not take the
+    /// line from the task: the line says what the agent is at beside it.
     fn lane_second(
         &self,
         lane: &Lane,
@@ -782,19 +784,32 @@ impl Workspace {
     ) -> String {
         let product = lane.model.clone().unwrap_or_else(|| agent.map_or_else(|| product_words(&lane.mark), |agent| agent.name.clone()));
         let told = pane.and_then(|pane| self.pane_told(pane, agents, overview, cx)).map(|line| under_its_chip(line, lane_chip(lane.state)));
-        data::lane_second_line(&lane.name, &product, told.as_deref(), lane.place.as_deref())
+        let unnamed = lane.key.0 == self.machine
+            && self.tabs.iter().find(|tab| tab.root.contains(lane.key.1)).is_some_and(|tab| tabs::non_empty(tab.name.as_deref()).is_none());
+        let name = if unnamed { product.as_str() } else { lane.name.as_str() };
+        data::lane_second_line(name, &product, told.as_deref(), lane.place.as_deref())
     }
 
-    /// What a lane is called: the name its tab was given (by the person, or by `agent start --name`), else what the agent is.
-    fn lane_name(&self, agent: &rail::Agent) -> String {
+    /// What a lane is called: what the tab strip calls its tab (`titles`, from `tab_titles`: the name the tab was given by the person or
+    /// by `agent start --name`, and for tabs of one name what each was asked), when the tab holds this one agent, so that three Threads of one
+    /// agent are three lanes with three names. A tab of several agents has one name for all of them, which would call its lanes alike: such a
+    /// lane says the name the tab was given, else what the agent is.
+    fn lane_name(&self, agent: &rail::Agent, agents: &[rail::Agent], titles: &[String]) -> String {
         let pane = agent.key.1;
-        let named = self.tabs.iter().find(|tab| tab.root.contains(pane)).and_then(|tab| tabs::non_empty(tab.name.as_deref()));
+        let at = if agent.key.0 == self.machine { self.tabs.iter().position(|tab| tab.root.contains(pane)) } else { None };
+        if let Some(ix) = at {
+            let alone = agents.iter().filter(|other| other.key.0 == self.machine && self.tabs[ix].root.contains(other.key.1)).count() == 1;
+            if let Some(title) = titles.get(ix).filter(|_| alone) {
+                return title.clone();
+            }
+        }
+        let named = at.and_then(|ix| tabs::non_empty(self.tabs[ix].name.as_deref()));
         named.unwrap_or(agent.title()).to_string()
     }
 
     /// What there is to draw: the lanes of the agents with the runs the feeds of the managers remember, or the story when a run that takes
     /// pictures asks for it; and whether it is the story (a lane of it is no pane of this window, and is drawn as one).
-    fn timeline_model(&self, agents: &[rail::Agent], window: u32) -> (Timeline, bool) {
+    fn timeline_model(&self, agents: &[rail::Agent], window: u32, cx: &gpui_kit::App) -> (Timeline, bool) {
         let raw_now = widgets::now();
         let now = drawn_now(raw_now, widgets::moves());
         #[cfg(feature = "offscreen")]
@@ -813,7 +828,7 @@ impl Workspace {
             return (story, true);
         }
         let trim_secs = raw_now.saturating_duration_since(now).as_secs();
-        let seats = self.timeline_seats(agents, trim_secs);
+        let seats = self.timeline_seats(agents, trim_secs, &self.tab_titles(agents, cx));
         let feeds: Vec<(data::Key, Vec<crate::manager::Told>)> = agents
             .iter()
             .filter(|agent| agent.key.0 == self.machine && self.session.is_manager(agent.key.1))
@@ -831,7 +846,7 @@ impl Workspace {
         let window = data::window_for(card_w, label_w);
         let raw_now = widgets::now();
         let moves = widgets::moves();
-        let (model, story) = self.timeline_model(agents, window);
+        let (model, story) = self.timeline_model(agents, window, cx);
         let track_room = (card_w - label_w - data::TRACK_GUTTER_PT).max(MIN_TRACK);
         let track_w = (window as f32 * data::PX_PER_MIN).min(track_room);
         let per_min = track_w / window as f32;
@@ -858,6 +873,7 @@ impl Workspace {
 
         probe::forget_named("timeline-needs");
         probe::forget_named("timeline-answer-");
+        probe::forget_named("timeline-name-");
 
         // Which `PaneId` each lane's `Seat` came from (`None` when gone or outside Cursio), and where each pill lies for the keys.
         let lane_panes: Vec<Option<PaneId>> = model
@@ -1156,9 +1172,9 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// What names a lane: the tile of the agent, and, where there is room for it, its name with a chip for how it stands, and under it
-    /// `second`: what it is, or for a lane that was never named what it is at (`lane_second_line`). Under 640 points it is the tile
-    /// alone, and the tile says the name and the second line when it is rested on.
+    /// What names a lane: the tile of the agent, and, where there is room for it, its name, and under it the chip for how it stands (when
+    /// it has one) and `second`: what it is, or for a lane that was never named what it is at (`lane_second_line`). Under 640 points it is
+    /// the tile alone, and the tile says the name and the second line when it is rested on.
     fn lane_label(
         &self,
         (i, lane, second): (usize, &Lane, String),
@@ -1262,15 +1278,18 @@ impl Workspace {
                     .min_w_0()
                     .flex()
                     .flex_col()
+                    // The name has the whole of the column to itself: a chip beside it took half of it and the name was cut to a word and
+                    // an ellipsis ("Claude..."), so the chip stands at the start of the line under it, before what the lane is at.
+                    .child(probe::named(lane_name(lane.name.clone(), there, theme), move || format!("timeline-name-{}", i + 1)))
                     .child(
                         div()
+                            .min_w_0()
                             .flex()
                             .items_center()
                             .gap(px(design::XS))
-                            .child(lane_name(lane.name.clone(), there, theme))
-                            .children(chip),
-                    )
-                    .child(div().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(second))),
+                            .children(chip)
+                            .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(second))),
+                    ),
             )
             .into_any_element()
     }
@@ -1546,7 +1565,7 @@ impl Workspace {
             0 => window_in(960.0),
             drawn => drawn,
         };
-        let (model, story) = self.timeline_model(agents, window);
+        let (model, story) = self.timeline_model(agents, window, cx);
         for line in model.describe() {
             out.push_str(&line);
             out.push('\n');
@@ -2305,7 +2324,7 @@ mod tests {
                 assert_eq!(spy.sync(ws, now, cx), 1);
                 let agents = ws.agents(cx);
                 assert_eq!(agents[0].look, rail::Look::Waiting);
-                let (model, _) = ws.timeline_model(&agents, 30);
+                let (model, _) = ws.timeline_model(&agents, 30, cx);
                 assert_eq!(model.counts.asking, 1);
                 assert_eq!(model.lanes[0].state, Pill::Needs);
                 assert_eq!(lane_chip(model.lanes[0].state), Some("Needs you"));
@@ -2347,7 +2366,7 @@ mod tests {
                 assert_eq!(spy.sync(ws, now, cx), 0);
                 let agents = ws.agents(cx);
                 assert_eq!(agents[0].look, rail::Look::Working);
-                let (model, _) = ws.timeline_model(&agents, 30);
+                let (model, _) = ws.timeline_model(&agents, 30, cx);
                 assert_eq!(model.counts.asking, 0);
                 assert_eq!(model.lanes[0].state, Pill::Running);
                 assert_eq!(lane_chip(model.lanes[0].state), None);
@@ -2386,7 +2405,7 @@ mod tests {
         // Order: `timeline_seats` (`family::lines`) places the two asking agents before the working agent.
         workspace.update(cx, |ws, cx| {
             let agents = ws.agents(cx);
-            let (model, _) = ws.timeline_model(&agents, 30);
+            let (model, _) = ws.timeline_model(&agents, 30, cx);
             assert_eq!(model.counts.asking, 2);
             assert_eq!(model.lanes.iter().map(|l| l.key.1).collect::<Vec<_>>(), vec![2, 3, 1]);
         });
@@ -2447,7 +2466,7 @@ mod tests {
             ghost.look = rail::Look::Waiting;
             ghost.outside = Some(rail::Outside { host: "iTerm".into(), cwd: None, resume: None, quiet_secs: None });
             let agents = vec![ghost];
-            let (model, _) = ws.timeline_model(&agents, 30);
+            let (model, _) = ws.timeline_model(&agents, 30, cx);
             assert_eq!(model.lanes.len(), 1);
             assert_eq!(ws.timeline_pane(&model.lanes[0], &agents, cx), None);
             let now = widgets::now();
