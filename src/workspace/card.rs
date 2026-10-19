@@ -2116,7 +2116,7 @@ impl Workspace {
                 let row_focused = list_focused && self.files.card.session_pick == ix;
                 list = list.child(self.running_row(ix, line, row_focused, cx));
                 // A manager has what its panes did under its row, before the panes themselves.
-                list = list.children(self.feed_section(ix, line, cx));
+                list = list.children(self.feed_section(ix, line, rect.w, window, cx));
             }
         }
         // What was before is under the day it was last at work (the rows are the newest first, so a day is a run).
