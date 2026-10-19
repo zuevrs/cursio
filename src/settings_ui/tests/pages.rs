@@ -36,7 +36,7 @@ fn seconds_step_by_five_and_land_on_the_steps() {
     assert_eq!(longer(QUIET_SECONDS.1), None);
     assert_eq!(longer(QUIET_SECONDS.1 - 1), Some(QUIET_SECONDS.1));
     assert_eq!(seconds_shown(0), "Off");
-    assert_eq!(seconds_shown(30), "30 s");
+    assert_eq!(seconds_shown(30), "30s");
 }
 
 #[test]

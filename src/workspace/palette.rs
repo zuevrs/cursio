@@ -785,8 +785,8 @@ mod tests {
         assert_eq!(tip.label, "Claude Code: plan left");
         assert_eq!(tip.body, "5-hour: 60% left, resets in 31m (13:29). Weekly: 55% left, resets Tue 08:59");
         // A figure that was told a while ago says so, in the words that the card uses.
-        let (old, _) = thread_row(&claude, &State::Found, false, Some(&told(40, 45, Some("as of 12 min ago"))));
-        assert_eq!(old.detail, Some(format!("found \u{b7} 55% left, as of 12 min ago \u{b7} {shown}")));
+        let (old, _) = thread_row(&claude, &State::Found, false, Some(&told(40, 45, Some("as of 12m ago"))));
+        assert_eq!(old.detail, Some(format!("found \u{b7} 55% left, as of 12m ago \u{b7} {shown}")));
     }
 
     #[test]

@@ -1448,21 +1448,6 @@ fn shorten(text: &str, most: usize) -> String {
     cut
 }
 
-/// How long ago, in as few letters as there can be: it is said where there is little room.
-pub fn ago(now: SystemTime, then: SystemTime) -> String {
-    let secs = now.duration_since(then).map_or(0, |ago| ago.as_secs());
-    let (minute, hour, day) = (60, 3600, 86_400);
-    match secs {
-        0..60 => "just now".to_string(),
-        s if s < hour => format!("{}m ago", s / minute),
-        s if s < day => format!("{}h ago", s / hour),
-        s if s < 2 * day => "yesterday".to_string(),
-        s if s < 14 * day => format!("{}d ago", s / day),
-        s if s < 60 * day => format!("{}w ago", s / (7 * day)),
-        s => format!("{}mo ago", s / (30 * day)),
-    }
-}
-
 #[cfg(test)]
 mod fuzz;
 
@@ -3091,22 +3076,6 @@ mod tests {
         assert!(missing.is_empty(), "{} of 300 are not known any more", missing.len());
         drop(known);
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn how_long_ago_is_said_in_a_few_letters() {
-        let now = SystemTime::now();
-        let at = |secs: u64| ago(now, now - Duration::from_secs(secs));
-        assert_eq!(at(5), "just now");
-        assert_eq!(at(90), "1m ago");
-        assert_eq!(at(59 * 60), "59m ago");
-        assert_eq!(at(3 * 3600), "3h ago");
-        assert_eq!(at(30 * 3600), "yesterday");
-        assert_eq!(at(3 * 86_400), "3d ago");
-        assert_eq!(at(15 * 86_400), "2w ago");
-        assert_eq!(at(75 * 86_400), "2mo ago");
-        // A time to come is now.
-        assert_eq!(ago(now, now + Duration::from_secs(500)), "just now");
     }
 
     #[test]

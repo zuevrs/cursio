@@ -1623,7 +1623,7 @@ impl CardView {
                 parts.push(name.to_string());
             }
             if agent.look != Look::Idle || agent.for_secs >= 60 {
-                parts.push(rail::brief(agent.for_secs));
+                parts.push(crate::elapsed::span(agent.for_secs));
             }
             if agent.guessed {
                 parts.push("from its screen".to_string());

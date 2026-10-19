@@ -565,12 +565,9 @@ impl Timeline {
                             Some(began) => {
                                 let end = run.ended.unwrap_or(self.now);
                                 let secs = end.checked_duration_since(began).unwrap_or(Duration::ZERO).as_secs();
-                                let mins = (secs + 30) / 60;
-                                if mins > 0 {
-                                    format!("{word} {mins}m")
-                                } else {
-                                    format!("{word} {secs}s")
-                                }
+                                // To the nearest minute from a minute on: a bar that said seconds would be wrong by the time it was read.
+                                let secs = if secs < 60 { secs } else { (secs + 30) / 60 * 60 };
+                                format!("{word} {}", crate::elapsed::span(secs))
                             }
                             None => word.to_string(),
                         }

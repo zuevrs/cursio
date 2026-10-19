@@ -146,7 +146,7 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
             }
         }
     };
-    let status = status.ok_or_else(|| format!("git did not answer in {} seconds", patience.as_secs()))?;
+    let status = status.ok_or_else(|| format!("git did not answer in {}", crate::elapsed::span(patience.as_secs())))?;
     let until = Instant::now() + crate::gitops::GRACE;
     let (out, err) = (out.take(until), err.take(until));
     Ok(Said {
@@ -992,7 +992,7 @@ fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, c
         }),
         None => {
             let _ = child.wait();
-            failed(format!("it did not end in {} seconds", patience.as_secs().max(1)))
+            failed(format!("it did not end in {}", crate::elapsed::span(patience.as_secs().max(1))))
         }
     }
 }

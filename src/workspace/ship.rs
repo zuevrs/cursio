@@ -643,17 +643,13 @@ pub(super) fn check_word(state: CheckState) -> &'static str {
     }
 }
 
-/// `last checked 40 s ago`: how long it is since GitHub was asked, in a few words.
+/// `checked just now`, `last checked 5m ago`: how long it is since GitHub was asked, in a few words.
 pub(super) fn checked_said(since: Option<Duration>) -> String {
     let Some(since) = since else { return "not checked yet".to_string() };
-    let secs = since.as_secs();
-    let ago = match secs {
-        0..5 => return "checked just now".to_string(),
-        5..60 => format!("{secs} s"),
-        60..3600 => format!("{} min", secs / 60),
-        _ => format!("{} h", secs / 3600),
-    };
-    format!("last checked {ago} ago")
+    match since.as_secs() {
+        0..60 => "checked just now".to_string(),
+        secs => format!("last checked {}", crate::elapsed::ago(secs)),
+    }
 }
 
 // ---- what the window keeps ------------------------------------------------------------
@@ -2550,10 +2546,10 @@ mod tests {
         let secs = Duration::from_secs;
         assert_eq!(checked_said(None), "not checked yet");
         assert_eq!(checked_said(Some(secs(2))), "checked just now");
-        assert_eq!(checked_said(Some(secs(40))), "last checked 40 s ago");
-        assert_eq!(checked_said(Some(secs(60))), "last checked 1 min ago");
-        assert_eq!(checked_said(Some(secs(5 * 60 + 59))), "last checked 5 min ago");
-        assert_eq!(checked_said(Some(secs(3 * 3600))), "last checked 3 h ago");
+        assert_eq!(checked_said(Some(secs(40))), "checked just now");
+        assert_eq!(checked_said(Some(secs(60))), "last checked 1m ago");
+        assert_eq!(checked_said(Some(secs(5 * 60 + 59))), "last checked 5m ago");
+        assert_eq!(checked_said(Some(secs(3 * 3600))), "last checked 3h ago");
     }
 
     #[test]

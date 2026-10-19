@@ -15,7 +15,7 @@ use crate::config::{Overlap, ScheduleConfig};
 use crate::config_edit::ScheduleFields;
 use crate::schedule::{self, Spec};
 use crate::schedule_words::{unix_now, when_words};
-use crate::scheduler::span;
+use crate::elapsed::span_fine;
 use crate::zone::Zone;
 use gpui_kit::App;
 use gpui_kit::component::Selectable as _;
@@ -313,7 +313,7 @@ pub(super) fn check_when(text: &str, zone: &Zone, now: i64) -> WhenCheck {
         Err(error) => WhenCheck::Wrong(unread_time(text, &error)),
         Ok(spec) if spec.is_event() => WhenCheck::Event(when_words(text)),
         Ok(spec) => WhenCheck::Times(
-            schedule::upcoming(&spec, now, zone, NEXT_TIMES).into_iter().map(|at| format!("{}  (in {})", zone.show(at), span(at - now))).collect(),
+            schedule::upcoming(&spec, now, zone, NEXT_TIMES).into_iter().map(|at| format!("{}  (in {})", zone.show(at), span_fine(at - now))).collect(),
         ),
     }
 }

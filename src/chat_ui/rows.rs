@@ -71,24 +71,12 @@ pub(super) fn thought_words(thinking: bool, took: Option<Duration>, title: Optio
     let head = match (thinking, took) {
         (true, _) => "Thinking".to_string(),
         (false, Some(took)) if took < BRIEFLY => "Thought briefly".to_string(),
-        (false, Some(took)) => format!("Thought {}", turn::duration_words(took.as_secs())),
+        (false, Some(took)) => format!("Thought {}", crate::elapsed::took_secs(took.as_secs().max(1))),
         (false, None) => "Thought".to_string(),
     };
     match title {
         Some(title) => format!("{head} \u{b7} {title}"),
         None => head,
-    }
-}
-
-/// How long a tool took, in as few words as are plain: under a second, a second and a tenth, or the words that all times have (`turn::duration_words`).
-pub(super) fn took_words(took: Duration) -> String {
-    let secs = took.as_secs_f32();
-    if secs < 1.0 {
-        "<1 s".to_string()
-    } else if secs < 10.0 {
-        format!("{secs:.1} s")
-    } else {
-        turn::duration_words(took.as_secs())
     }
 }
 
@@ -739,7 +727,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
             .text_size(px(META))
             .text_color(dim(theme))
             .when(how != How::Fine, |this| {
-                this.child(glyph(icon, 12.0, color)).child(div().min_w_0().child(SharedString::from(format!("{words} \u{b7} {}", turn::duration_words(secs)))))
+                this.child(glyph(icon, 12.0, color)).child(div().min_w_0().child(SharedString::from(format!("{words} \u{b7} {}", crate::elapsed::took_secs(secs.max(1))))))
             })
             .when(again, |this| this.child(retry_button(theme, view, cx)))
             .child(actions)
@@ -749,7 +737,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
 }
 /// How long the agent worked, as the line of its work says it: `Worked for 6m 34s`.
 pub(super) fn worked_words(secs: u64) -> String {
-    format!("Worked for {}", turn::duration_words(secs))
+    format!("Worked for {}", crate::elapsed::took_secs(secs.max(1)))
 }
 
 /// The time of day at a moment for someone whose clock is `offset` seconds ahead of UTC: `14:53`.

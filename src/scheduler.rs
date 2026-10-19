@@ -43,20 +43,6 @@ fn unix_now() -> Unix {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs() as i64)
 }
 
-/// A span of time, short: `42s`, `5m`, `2h 5m`, `3d 4h`.
-pub fn span(seconds: i64) -> String {
-    let seconds = seconds.max(0);
-    let (days, hours, minutes) = (seconds / 86_400, seconds % 86_400 / 3600, seconds % 3600 / 60);
-    match (days, hours, minutes) {
-        (0, 0, 0) => format!("{seconds}s"),
-        (0, 0, minutes) => format!("{minutes}m"),
-        (0, hours, 0) => format!("{hours}h"),
-        (0, hours, minutes) => format!("{hours}h {minutes}m"),
-        (days, 0, _) => format!("{days}d"),
-        (days, hours, _) => format!("{days}d {hours}h"),
-    }
-}
-
 // ---- what a run starts ---------------------------------------------------------------------
 
 /// What one run starts: a pane named after the run (`nightly-7/run`).
@@ -582,7 +568,7 @@ impl Engine {
             let limit = if matches!(slot.spec, Spec::Every(_)) { LATE_WINDOW } else { CATCH_UP };
             let name = slot.schedule.name.clone();
             if late > limit {
-                let note = format!("it was due {} ago, while the computer or Cursio's background server was off", span(late));
+                let note = format!("it was due {}, while the computer or Cursio's background server was off", crate::elapsed::ago(late));
                 self.skip(&name, "catch-up", now, note);
                 continue;
             }
@@ -1521,11 +1507,5 @@ host = "me@box"
         );
         engine2.step(rearmed_at, &mut host);
         assert!(host.started.is_empty(), "re-enabling does not fire immediately for a run from two days ago");
-    }
-
-    #[test]
-    fn spans_are_short() {
-        let said: Vec<_> = [0, 42, 300, 3600, 7500, 86_400, 93_600].iter().map(|s| span(*s)).collect();
-        assert_eq!(said, ["0s", "42s", "5m", "1h", "2h 5m", "1d", "1d 2h"]);
     }
 }

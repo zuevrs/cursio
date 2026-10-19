@@ -4,7 +4,7 @@
 
 use crate::rail::{self, Agent, Look};
 use crate::runs::{self, Item, Run, Seat, Status};
-use crate::scheduler::span;
+use crate::elapsed::{ago, took_secs};
 
 /// The number the entry has where an agent's pane number would be. No pane has it, and it is below the entry of a
 /// computer that cannot be reached (`rail::UNREACHABLE`).
@@ -53,8 +53,8 @@ fn reason_of(status: Status, note: Option<&str>) -> String {
 impl Row {
     pub fn of(machine: Option<&str>, item: &Item, now: i64) -> Row {
         let when = match item.finished {
-            Some(end) => format!("{} ago, took {}", span(now - end), span(end - item.started)),
-            None => format!("asked {} ago", span(now - item.started)),
+            Some(end) => format!("{}, took {}", ago(now - end), took_secs(end - item.started)),
+            None => format!("asked {}", ago(now - item.started)),
         };
         Row {
             machine: machine.map(str::to_string),
@@ -175,7 +175,7 @@ mod tests {
         assert_eq!(rows.len(), 1);
         let row = &rows[0];
         assert_eq!((row.chip(), row.reason.as_str()), ("Failed", "ended with code 3"), "the reason is the first line of the note");
-        assert_eq!(row.when, "3m ago, took 1m");
+        assert_eq!(row.when, "3m ago, took 1m 4s");
         assert!(row.can_be_read());
         assert_eq!(row.seats[0].name, "job1-1/run");
     }

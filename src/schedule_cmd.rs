@@ -6,7 +6,8 @@ use crate::config_edit::{self, Change, Setting};
 use crate::control::Args;
 use crate::runs::{self, Run, Status};
 use crate::schedule::{self, Spec};
-use crate::scheduler::{self, span};
+use crate::elapsed::{span_fine, took_secs};
+use crate::scheduler;
 use crate::server::{self, Line};
 use crate::wire::{Reply, Request};
 use crate::zone::{Unix, Zone};
@@ -121,9 +122,9 @@ fn stamp(at: Unix) -> String {
 /// How a run went, in a few words.
 fn went(run: &Run, now: Unix) -> String {
     match run.finished {
-        Some(end) if run.status != Status::Skipped => format!("{}, {} ({} long)", run.status.word(), stamp(run.started), span(end - run.started)),
+        Some(end) if run.status != Status::Skipped => format!("{}, {} ({} long)", run.status.word(), stamp(run.started), took_secs(end - run.started)),
         Some(_) => format!("{}, {}", run.status.word(), stamp(run.started)),
-        None => format!("{}, since {} ({})", run.status.word(), stamp(run.started), span(now - run.started)),
+        None => format!("{}, since {} ({})", run.status.word(), stamp(run.started), took_secs(now - run.started)),
     }
 }
 
@@ -141,7 +142,7 @@ fn list(rest: &[String]) -> Result<i32, String> {
             (false, _, _) => "off".to_string(),
             (_, true, _) => "when it happens".to_string(),
             (_, _, Some(due)) if due <= now => "due now".to_string(),
-            (_, _, Some(due)) => format!("{} (in {})", schedule.zone().map_or_else(|_| stamp(due), |zone| zone.show(due)), span(due - now)),
+            (_, _, Some(due)) => format!("{} (in {})", schedule.zone().map_or_else(|_| stamp(due), |zone| zone.show(due)), span_fine(due - now)),
             _ => "never".to_string(),
         };
         let last = last_run(&history, &schedule.name);
@@ -199,8 +200,8 @@ fn run(rest: &[String]) -> Result<i32, String> {
 /// One line of the history.
 fn history_line(run: &Run, now: Unix) -> String {
     let took = match run.finished {
-        Some(end) => span(end - run.started),
-        None => format!("{} so far", span(now - run.started)),
+        Some(end) => took_secs(end - run.started),
+        None => format!("{} so far", took_secs(now - run.started)),
     };
     let note = run.note.as_deref().map(|note| format!("  {}", note.lines().next().unwrap_or(""))).unwrap_or_default();
     format!("{:>4}  {:<20} {:<9}  {}  {:>11}  {}{note}", run.id, run.schedule, run.status.word(), stamp(run.started), took, run.why)
@@ -248,7 +249,7 @@ fn switch(rest: &[String], on: bool) -> Result<i32, String> {
 
 /// The next times a `when` comes, a line each.
 fn times(spec: &Spec, zone: &Zone, now: Unix, count: usize) -> Vec<String> {
-    schedule::upcoming(spec, now, zone, count).into_iter().map(|at| format!("{}  (in {})", zone.show(at), span(at - now))).collect()
+    schedule::upcoming(spec, now, zone, count).into_iter().map(|at| format!("{}  (in {})", zone.show(at), span_fine(at - now))).collect()
 }
 
 fn check(rest: &[String]) -> Result<i32, String> {
@@ -314,7 +315,7 @@ mod tests {
         assert!(line.starts_with(&format!("  12  {:<20} failed ", "nightly")), "{line}");
         assert!(line.contains("42s") && line.ends_with("schedule  no seat came up"), "{line}");
         let going = history_line(&run(13, Status::Running, None), 1_760_000_100);
-        assert!(going.contains("1m so far"), "{going}");
+        assert!(going.contains("1m 40s so far"), "{going}");
     }
 
     #[test]

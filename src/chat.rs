@@ -492,8 +492,7 @@ impl Goal {
             _ => {}
         }
         if let Some(secs) = self.time_used_seconds.filter(|&s| s > 0) {
-            let time = if secs >= 60 { format!("{}m {}s", secs / 60, secs % 60) } else { format!("{secs}s") };
-            parts.push(time);
+            parts.push(crate::elapsed::took_secs(secs));
         }
         (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
     }

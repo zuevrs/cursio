@@ -2563,7 +2563,7 @@ impl Shell {
                     outside.host,
                     dash(&outside.cwd),
                     dash(&outside.resume),
-                    outside.quiet_secs.map_or("-".to_string(), |secs| format!("{secs}s")),
+                    outside.quiet_secs.map_or("-".to_string(), crate::elapsed::span),
                 ));
             }
             if let Some(silence) = agent.silence {

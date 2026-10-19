@@ -1204,20 +1204,7 @@ fn is_service_busy(lower: &str) -> bool {
 }
 
 fn format_reset_wait(secs: i64) -> String {
-    let secs = secs.max(1);
-    if secs >= 86_400 {
-        let d = secs / 86_400;
-        let h = (secs % 86_400) / 3600;
-        if h > 0 { format!("{d}d {h}h") } else { format!("{d}d") }
-    } else if secs >= 3600 {
-        let h = secs / 3600;
-        let m = (secs % 3600) / 60;
-        if m > 0 { format!("{h}h {m}m") } else { format!("{h}h") }
-    } else if secs >= 60 {
-        format!("{}m", secs / 60)
-    } else {
-        format!("{secs}s")
-    }
+    crate::elapsed::span_fine(secs.max(1))
 }
 
 /// Formats the single quiet line shown when a turn was stopped by the person (`How::Stopped`):

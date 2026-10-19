@@ -892,7 +892,7 @@ impl Workspace {
                 crate::plugin_host::append_plugin_log(
                     &crate::config::data_dir(),
                     plugin,
-                    &format!("[window] dropped a message (more than {TOASTS_PER_PLUGIN} in {} s): {}", RATE_SPAN.as_secs(), cut(title, 90)),
+                    &format!("[window] dropped a message (more than {TOASTS_PER_PLUGIN} in {}): {}", crate::elapsed::span(RATE_SPAN.as_secs()), cut(title, 90)),
                 );
             }
             return;

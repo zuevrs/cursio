@@ -137,6 +137,13 @@ const BANNED_PHRASES: &[(&str, &str)] = &[
     ("copies of the project", "worktrees of the project"),
 ];
 
+/// What a format puts a number in front of when it spells a time by hand: `{} min`, `{secs}s`, `{n} days`, `{} ago`. The window says a time
+/// in one way, `crate::elapsed` (`5m`, `2m 14s`, `5m ago`, `just now`), and nothing else in a window file spells one.
+const TIME_UNITS: &[&str] = &[
+    "s", "m", "h", "d", "w", "y", "mo", "ms", "min", "mins", "sec", "secs", "second", "seconds", "minute", "minutes", "hour", "hours", "day", "days",
+    "week", "weeks", "ago",
+];
+
 /// What a literal is the argument of, when that is a name, a key, a path, a command or a log line and so never read by a person.
 /// A name is what `callee` returns: `KeyBinding::new`, `println!`. (The names of controls, `probe::named(element, || "bar-board")`,
 /// are left out by what they look like, `is_not_prose`: `named` wraps a whole element, whose words are read.)
@@ -505,6 +512,37 @@ fn read_as_prose(text: &str) -> String {
     out
 }
 
+/// The first place where a number that a format puts in is followed by a unit of time: `} min`, `}s`, `} days`, `} ago`. What is between
+/// backticks is a command or a file and is left out.
+fn spelled_time(text: &str) -> Option<String> {
+    // A picture drawn from markup (`<path d="M{x},{y} h{w}">`) has letters that are not words.
+    if text.trim_start().starts_with('<') {
+        return None;
+    }
+    let mut plain = String::new();
+    let mut ticks = false;
+    for c in text.chars() {
+        match c {
+            '`' => ticks = !ticks,
+            _ if !ticks => plain.push(c),
+            _ => {}
+        }
+    }
+    let lower = plain.to_lowercase();
+    let mut from = 0;
+    while let Some(found) = lower[from..].find('}') {
+        let after = from + found + 1;
+        let rest = &lower[after..];
+        let spaced = rest.strip_prefix(' ').unwrap_or(rest);
+        let unit: String = spaced.chars().take_while(char::is_ascii_alphabetic).collect();
+        if TIME_UNITS.contains(&unit.as_str()) {
+            return Some(format!("}}{}{unit}", if spaced.len() < rest.len() { " " } else { "" }));
+        }
+        from = after;
+    }
+    None
+}
+
 /// The first banned word (or phrase) in a text, and what to say instead.
 fn banned_in(text: &str) -> Option<(String, &'static str)> {
     let plain = read_as_prose(text);
@@ -546,7 +584,7 @@ fn banned_in(text: &str) -> Option<(String, &'static str)> {
             from = at + phrase.len();
         }
     }
-    None
+    spelled_time(text).map(|word| (word, "a time from `crate::elapsed`: `5m`, `2m 14s`, `5m ago`, `just now`"))
 }
 
 /// What a literal is, when it is not what a person reads.
@@ -562,7 +600,7 @@ fn not_read(lit: &Literal) -> bool {
     if lit.text.ends_with('\n') {
         return true;
     }
-    is_not_prose(&lit.text) || is_command(&lit.text)
+    (is_not_prose(&lit.text) && spelled_time(&lit.text).is_none()) || is_command(&lit.text)
 }
 
 #[derive(Debug, PartialEq)]
@@ -776,6 +814,26 @@ mod scanner {
         assert_eq!(words(r#"fn f() { say("Please wait"); }"#), ["please"]);
         assert_eq!(words(r#"fn f() { say("Saved successfully"); }"#), ["successfully"]);
         assert!(words(r#"fn f() { say("Pleased to meet you; unsuccessfully is not a word here"); }"#).is_empty());
+    }
+
+    #[test]
+    fn a_time_that_is_spelled_by_hand_is_found_and_one_that_comes_from_the_ladder_is_not() {
+        for (text, word) in [
+            ("{} min ago", "} min"),
+            ("{secs}s", "}s"),
+            ("waited {n} seconds", "} seconds"),
+            ("{} days ago", "} days"),
+            ("last seen {} ago", "} ago"),
+            ("{} h {} min", "} h"),
+        ] {
+            assert_eq!(words(&format!("fn f() {{ say(format!({text:?})); }}")), [word], "{text}");
+        }
+        assert!(words(r#"fn f() { say(format!("finished {}", crate::elapsed::ago(secs))); }"#).is_empty());
+        assert!(words(r#"fn f() { say(format!("waiting for {}", crate::elapsed::span(secs))); }"#).is_empty());
+        assert!(words(r#"fn f() { say("An agent used it a moment ago, so it was left as it is"); }"#).is_empty());
+        assert!(words(r#"fn f() { say(format!("{n} files, {} of them new", count)); }"#).is_empty());
+        assert!(words(r#"fn f() { say(format!("Run `sleep {n}s` first")); }"#).is_empty());
+        assert!(words(r#"fn f() { say(format!("<path d=\"M{x},{y} h{w}\"/>")); }"#).is_empty(), "markup is not a sentence");
     }
 
     #[test]

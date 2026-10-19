@@ -34,7 +34,8 @@ pub(super) struct Elsewhere {
 /// How long an agent that was at work has been quiet, as the rail says it.
 pub fn quiet_words(secs: u64) -> String {
     // To the nearest minute: an agent that is not heard from for a minute and a half has been quiet for two.
-    if secs < 60 { format!("quiet for {secs} s") } else { format!("quiet for {} min", (secs + 30) / 60) }
+    let secs = if secs < 60 { secs } else { (secs + 30) / 60 * 60 };
+    format!("quiet for {}", crate::elapsed::span(secs))
 }
 
 impl Workspace {
@@ -235,9 +236,9 @@ mod tests {
 
     #[test]
     fn how_long_an_agent_has_been_quiet_is_said_in_seconds_and_then_minutes() {
-        assert_eq!(quiet_words(90), "quiet for 2 min");
-        assert_eq!(quiet_words(120), "quiet for 2 min");
-        assert_eq!(quiet_words(150), "quiet for 3 min");
-        assert_eq!(quiet_words(45), "quiet for 45 s");
+        assert_eq!(quiet_words(90), "quiet for 2m");
+        assert_eq!(quiet_words(120), "quiet for 2m");
+        assert_eq!(quiet_words(150), "quiet for 3m");
+        assert_eq!(quiet_words(45), "quiet for 45s");
     }
 }

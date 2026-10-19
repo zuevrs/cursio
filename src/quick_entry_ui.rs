@@ -446,7 +446,7 @@ impl QuickEntryView {
     fn state_words(&self, target: &Target) -> Option<String> {
         let agent = self.agents.iter().find(|agent| Some(&agent.pane) == target.pane())?;
         Some(match agent.look {
-            Look::Waiting => format!("Waiting {}", rail::brief(agent.secs)),
+            Look::Waiting => format!("Waiting {}", crate::elapsed::span(agent.secs)),
             Look::Working => "Working".to_string(),
             Look::Done => "Done".to_string(),
             Look::Error => "Failed".to_string(),

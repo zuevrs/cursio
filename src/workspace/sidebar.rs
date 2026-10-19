@@ -650,7 +650,7 @@ impl Workspace {
             )
         });
         // At the right: how long the agent has been as it is (from a minute on), which gives way to the close under the pointer.
-        let age = row.held.filter(|secs| *secs >= 60).map(model::ago);
+        let age = row.held.filter(|secs| *secs >= 60).map(crate::elapsed::span);
         let slot = div().relative().flex_none().w(px(32.0)).h_full().when(!renaming, |this| {
             let close = controls::small_button(("side-close", id), assets::CLOSE, theme).on(on).lifted();
             this.child(
@@ -1611,7 +1611,7 @@ impl Workspace {
                             row.title,
                             row.second,
                             row.look.word(),
-                            row.held.map(|secs| format!(" | {}", model::ago(secs))).unwrap_or_default(),
+                            row.held.map(|secs| format!(" | {}", crate::elapsed::span(secs))).unwrap_or_default(),
                             if row.unread { " | unread" } else { "" },
                             if row.front { " | picked" } else { "" },
                             after,

@@ -127,26 +127,11 @@ fn one_line_of(said: &str) -> String {
     cut
 }
 
-/// A span of time in the short words of a line of the feed: `40s`, `4m`, `2h`, `3d`.
-fn span_words(secs: u64) -> String {
-    match secs {
-        0..=59 => format!("{secs}s"),
-        60..=3599 => format!("{}m", secs / 60),
-        3600..=86_399 => format!("{}h", secs / 3600),
-        _ => format!("{}d", secs / 86_400),
-    }
-}
-
-/// How long ago a line was: `now` for the first few seconds, then the span.
-pub fn ago_words(secs: u64) -> String {
-    if secs < 5 { "now".to_string() } else { span_words(secs) }
-}
-
 /// What a line says happened, in the words of the feed: `started`, `finished in 4m`, `waiting for you`, `failed`, `ended`.
 pub fn line_words(kind: FeedKind, took: Option<u64>) -> String {
     match (kind, took) {
         (FeedKind::Started, _) => "started".to_string(),
-        (FeedKind::Finished, Some(secs)) if secs > 0 => format!("finished in {}", span_words(secs)),
+        (FeedKind::Finished, Some(secs)) if secs > 0 => format!("finished in {}", crate::elapsed::span(secs)),
         (FeedKind::Finished, _) => "finished".to_string(),
         (FeedKind::Waiting, _) => "waiting for you".to_string(),
         (FeedKind::Failed, _) => "failed".to_string(),
@@ -222,7 +207,7 @@ pub struct Line {
     pub kind: FeedKind,
     /// What happened: `finished in 4m`.
     pub words: String,
-    /// How long ago: `now`, `40s`, `4m`.
+    /// How long ago: `just now`, `4m ago`.
     pub ago: String,
     /// What the pane asked or why it failed, for the line's tooltip.
     pub said: Option<String>,
@@ -265,7 +250,7 @@ pub fn lines(told: &[Told], now: Instant, name_of: impl Fn(u32) -> Option<String
                 name,
                 kind: event.kind,
                 words: line_words(event.kind, event.took),
-                ago: ago_words(now.saturating_duration_since(told.at).as_secs()),
+                ago: crate::elapsed::ago(now.saturating_duration_since(told.at).as_secs()),
                 said: event.said.clone(),
                 there: is_there(event.pane),
                 times: 1,
@@ -300,12 +285,12 @@ pub fn fold(lines: Vec<Line>) -> Vec<Line> {
     folded
 }
 
-/// What the lines of a feed say in a run that takes pictures to keep (`widgets::deterministic_clock`): each is `now`, the word of the
+/// What the lines of a feed say in a run that takes pictures to keep (`widgets::deterministic_clock`): each is `just now`, the word of the
 /// newest bucket, and a pane that finished took no time, so that two pictures of one scene read the same. What the clock of the
 /// machine would change from one picture to the next is how long ago each line was and how long a quick pane took (`finished in 1s`).
 #[cfg(feature = "offscreen")]
 pub fn steady(lines: Vec<Line>) -> Vec<Line> {
-    lines.into_iter().map(|line| Line { ago: ago_words(0), words: line_words(line.kind, None), ..line }).collect()
+    lines.into_iter().map(|line| Line { ago: crate::elapsed::ago(0), words: line_words(line.kind, None), ..line }).collect()
 }
 
 /// What the window tells a manager's two views of its feed (the Sessions row, the strip over its chat): how its panes stand, and what
@@ -469,7 +454,6 @@ mod tests {
         assert_eq!(line_words(FeedKind::Waiting, None), "waiting for you");
         assert_eq!(line_words(FeedKind::Failed, Some(30)), "failed");
         assert_eq!(line_words(FeedKind::Ended, None), "ended");
-        assert_eq!([0, 4, 5, 59, 60, 3599, 3600, 86_400].map(ago_words), ["now", "now", "5s", "59s", "1m", "59m", "1h", "1d"]);
     }
 
     #[test]
@@ -510,10 +494,10 @@ mod tests {
         let shown = lines(&told, at(base, 1060), |pane| (pane == 9).then(|| "reviewer".to_string()), |pane| pane == 9);
         assert_eq!(shown.len(), 3);
         // The first was told as news at 1000; the second telling of it did not move it.
-        assert_eq!((shown[0].name.as_str(), shown[0].words.as_str(), shown[0].ago.as_str()), ("reviewer", "waiting for you", "1m"));
+        assert_eq!((shown[0].name.as_str(), shown[0].words.as_str(), shown[0].ago.as_str()), ("reviewer", "waiting for you", "1m ago"));
         assert_eq!(shown[0].said.as_deref(), Some("Run the tests?"));
         assert!(shown[0].there);
-        assert_eq!((shown[1].name.as_str(), shown[1].words.as_str(), shown[1].ago.as_str()), ("reviewer", "finished in 4m", "6m"));
+        assert_eq!((shown[1].name.as_str(), shown[1].words.as_str(), shown[1].ago.as_str()), ("reviewer", "finished in 4m", "6m ago"));
         // A pane that the window has not (it was closed) is called what the line says, or by its number, and cannot be opened.
         assert_eq!((shown[2].name.as_str(), shown[2].words.as_str(), shown[2].there), ("agent 4", "ended", false));
         let remembered = lines(&told[1..2], at(base, 1060), |_| None, |_| false);
@@ -541,24 +525,24 @@ mod tests {
         let mut feed = Feed {
             count: Count { working: 1, asking: 1, ..Count::default() },
             lines: vec![
-                line(3, "reviewer", "waiting for you", "4s", Some("Run the tests?"), true),
-                line(2, "builder", "finished in 4m", "6m", None, true),
-                line(1, "agent 4", "ended", "15m", None, false),
+                line(3, "reviewer", "waiting for you", "just now", Some("Run the tests?"), true),
+                line(2, "builder", "finished in 4m", "6m ago", None, true),
+                line(1, "agent 4", "ended", "15m ago", None, false),
             ],
         };
         assert_eq!(
             feed.describe("chat feed", 2),
             [
                 "chat feed: 1 working, 1 needs you",
-                "chat feed line: reviewer | waiting for you | 4s | said: Run the tests?",
-                "chat feed line: builder | finished in 4m | 6m",
+                "chat feed line: reviewer | waiting for you | just now | said: Run the tests?",
+                "chat feed line: builder | finished in 4m | 6m ago",
                 "chat feed more: 1",
             ]
         );
-        assert_eq!(feed.describe("sessions feed pane 1", 9)[3], "sessions feed pane 1 line: agent 4 | ended | 15m | gone");
+        assert_eq!(feed.describe("sessions feed pane 1", 9)[3], "sessions feed pane 1 line: agent 4 | ended | 15m ago | gone");
         // A line that stands for a run says how many it counts, between what happened and how long ago.
         feed.lines[0].times = 25;
-        assert_eq!(feed.describe("chat feed", 1)[1], "chat feed line: reviewer | waiting for you | \u{d7}25 | 4s | said: Run the tests?");
+        assert_eq!(feed.describe("chat feed", 1)[1], "chat feed line: reviewer | waiting for you | \u{d7}25 | just now | said: Run the tests?");
         assert!(Feed::default().describe("chat feed", 5).is_empty(), "a strip that is not drawn says nothing");
     }
 
@@ -570,7 +554,7 @@ mod tests {
             name: format!("pane {pane}"),
             kind,
             words: line_words(kind, None),
-            ago: ago_words(60 - n),
+            ago: crate::elapsed::ago(60 - n),
             said: None,
             there: true,
             times: 1,
@@ -588,12 +572,12 @@ mod tests {
         let folded = fold(vec![ask(25, "Run the tests?"), ask(24, "Run the linter?"), ask(23, "Push?")]);
         assert_eq!(folded.len(), 1);
         let line = &folded[0];
-        assert_eq!((line.times, line.n, line.words.as_str(), line.ago.as_str()), (3, 25, "waiting for you", "35s"), "the newest said it");
+        assert_eq!((line.times, line.n, line.words.as_str(), line.ago.as_str()), (3, 25, "waiting for you", "just now"), "the newest said it");
         assert_eq!(line.said.as_deref(), Some("Run the tests?"));
         assert_eq!(times_words(line.times).as_deref(), Some("\u{d7}3"));
         assert_eq!(times_words(1), None, "a line of one has no count");
         assert_eq!(times_words(0), None);
-        assert_eq!(line.describe(), "pane 7 | waiting for you | \u{d7}3 | 35s | said: Run the tests?");
+        assert_eq!(line.describe(), "pane 7 | waiting for you | \u{d7}3 | just now | said: Run the tests?");
     }
 
     #[test]
@@ -640,14 +624,14 @@ mod tests {
 
     #[cfg(feature = "offscreen")]
     #[test]
-    fn a_steady_feed_says_now_for_every_line_and_finished_for_a_pane_that_took_a_while_and_keeps_all_else() {
+    fn a_steady_feed_says_just_now_for_every_line_and_finished_for_a_pane_that_took_a_while_and_keeps_all_else() {
         let slow = Line { words: line_words(FeedKind::Finished, Some(75)), ..happened(5, 1, FeedKind::Finished) };
         let ask = Line { said: Some("Run the tests?".to_string()), times: 12, ..happened(4, 2, FeedKind::Waiting) };
-        assert_eq!((slow.words.as_str(), slow.ago.as_str()), ("finished in 1m", "55s"), "the clock moves what these two lines say");
+        assert_eq!((slow.words.as_str(), slow.ago.as_str()), ("finished in 1m", "just now"), "the clock moves the words of a line that took a while");
         let shown = steady(vec![slow.clone(), ask.clone()]);
-        assert_eq!((shown[0].words.as_str(), shown[0].ago.as_str()), ("finished", "now"));
-        assert_eq!((shown[1].words.as_str(), shown[1].ago.as_str()), ("waiting for you", "now"));
-        assert_eq!(shown[1].describe(), "pane 2 | waiting for you | \u{d7}12 | now | said: Run the tests?");
+        assert_eq!((shown[0].words.as_str(), shown[0].ago.as_str()), ("finished", "just now"));
+        assert_eq!((shown[1].words.as_str(), shown[1].ago.as_str()), ("waiting for you", "just now"));
+        assert_eq!(shown[1].describe(), "pane 2 | waiting for you | \u{d7}12 | just now | said: Run the tests?");
         assert_eq!((shown[0].n, shown[0].pane, shown[0].kind, shown[0].times), (slow.n, slow.pane, slow.kind, slow.times));
         assert_eq!((shown[1].said.clone(), shown[1].times), (ask.said.clone(), 12), "what the pane said and how many it did stay");
     }

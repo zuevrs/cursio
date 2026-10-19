@@ -839,7 +839,7 @@ impl Workspace {
         };
         // The one thing besides the title: when, or in the list of all folders where (the day is the heading over the row). A session that
         // was in a copy of the project (a task's) says which copy, before when.
-        let when = item.at.map(|at| calm::ago_short(now, at)).unwrap_or_default();
+        let when = item.at.map(|at| crate::elapsed::ago_at(now, at)).unwrap_or_default();
         let meta = if self.session_all() {
             projects::name_of(&item.cwd)
         } else {

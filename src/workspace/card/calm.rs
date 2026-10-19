@@ -182,42 +182,9 @@ pub(super) fn beside(
     }
 }
 
-/// How long ago, in two or three letters: `now`, `5m`, `3h`, `2d`, `4w`, `2mo`, `1y`. A time in the future (two clocks that
-/// differ) is now.
-pub(super) fn ago_short(now: SystemTime, then: SystemTime) -> String {
-    let secs = now.duration_since(then).map_or(0, |gone| gone.as_secs());
-    match secs {
-        0..=59 => "now".to_string(),
-        60..=3_599 => format!("{}m", secs / 60),
-        3_600..=86_399 => format!("{}h", secs / 3_600),
-        86_400..=604_799 => format!("{}d", secs / 86_400),
-        604_800..=2_419_199 => format!("{}w", secs / 604_800),
-        2_419_200..=31_535_999 => format!("{}mo", (secs / 2_592_000).max(1)),
-        _ => format!("{}y", secs / 31_536_000),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_time_is_said_in_two_or_three_letters_and_the_future_is_now() {
-        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
-        let ago = |secs: u64| ago_short(now, now - Duration::from_secs(secs));
-        assert_eq!(ago(0), "now");
-        assert_eq!(ago(59), "now");
-        assert_eq!(ago(60), "1m");
-        assert_eq!(ago(5 * 60 + 40), "5m");
-        assert_eq!(ago(3 * 3_600), "3h");
-        assert_eq!(ago(30 * 3_600), "1d");
-        assert_eq!(ago(2 * 86_400), "2d");
-        assert_eq!(ago(21 * 86_400), "3w");
-        assert_eq!(ago(28 * 86_400), "1mo");
-        assert_eq!(ago(70 * 86_400), "2mo");
-        assert_eq!(ago(400 * 86_400), "1y");
-        assert_eq!(ago_short(now, now + Duration::from_secs(500)), "now", "a time ahead of this clock is now");
-    }
 
     #[test]
     fn a_title_has_what_is_left_of_the_panel_when_the_rest_of_the_row_is_taken() {

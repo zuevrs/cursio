@@ -87,10 +87,10 @@ impl Switching {
 
     /// The quiet note that says why the card gave way to what is there.
     fn gave_up(&self) -> String {
-        let secs = GIVES_UP_AFTER.as_secs();
+        let after = crate::elapsed::span(GIVES_UP_AFTER.as_secs());
         match self.to {
-            Form::Terminal => format!("{} has not opened its own screen in {secs} seconds. This is the pane as it is.", self.agent),
-            Form::Chat => format!("The thread has not opened in {secs} seconds. This is the pane as it is."),
+            Form::Terminal => format!("{} has not opened its own screen in {after}. This is the pane as it is.", self.agent),
+            Form::Chat => format!("The thread has not opened in {after}. This is the pane as it is."),
         }
     }
 
@@ -487,12 +487,12 @@ mod tests {
         let began = Instant::now();
         let screen = held(Form::Terminal, began);
         match switch_cover(Some(&screen), false, false, began + GIVES_UP_AFTER) {
-            Cover::GaveUp { note } => assert_eq!(note, "omp has not opened its own screen in 6 seconds. This is the pane as it is."),
+            Cover::GaveUp { note } => assert_eq!(note, "omp has not opened its own screen in 6s. This is the pane as it is."),
             other => panic!("{other:?}"),
         }
         let chat = held(Form::Chat, began);
         match switch_cover(Some(&chat), false, false, began + GIVES_UP_AFTER + Duration::from_secs(3)) {
-            Cover::GaveUp { note } => assert_eq!(note, "The thread has not opened in 6 seconds. This is the pane as it is."),
+            Cover::GaveUp { note } => assert_eq!(note, "The thread has not opened in 6s. This is the pane as it is."),
             other => panic!("{other:?}"),
         }
         // A form that drew in time says nothing of the wait, however late the window looks.

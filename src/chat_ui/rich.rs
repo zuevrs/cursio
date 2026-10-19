@@ -232,7 +232,7 @@ const FAST: Duration = Duration::from_secs(1);
 pub(super) fn time_words(state: ToolState, took: Option<Duration>) -> Option<String> {
     match state {
         ToolState::Stopped | ToolState::Running => None,
-        ToolState::Done | ToolState::Failed => took.filter(|took| *took >= FAST).map(took_words),
+        ToolState::Done | ToolState::Failed => took.filter(|took| *took >= FAST).map(crate::elapsed::took),
     }
 }
 
@@ -1018,7 +1018,7 @@ fn delegation_words(title: &str, agent: Option<&str>, state: ToolState, own: &st
 /// start is noise), and the rest as any row has it (`time_words`).
 fn child_time_words(state: ToolState, took: Option<Duration>) -> Option<String> {
     match state {
-        ToolState::Running => took.filter(|took| *took >= FAST).map(took_words),
+        ToolState::Running => took.filter(|took| *took >= FAST).map(crate::elapsed::took),
         _ => time_words(state, took),
     }
 }
@@ -1679,13 +1679,13 @@ mod tests {
         assert_eq!(time_words(ToolState::Done, Some(MS(0))), None);
         assert_eq!(time_words(ToolState::Done, Some(MS(999))), None);
         assert_eq!(time_words(ToolState::Done, None), None);
-        assert_eq!(time_words(ToolState::Done, Some(FAST)).as_deref(), Some("1.0 s"));
-        assert_eq!(time_words(ToolState::Done, Some(MS(4_200))).as_deref(), Some("4.2 s"));
+        assert_eq!(time_words(ToolState::Done, Some(FAST)).as_deref(), Some("1s"));
+        assert_eq!(time_words(ToolState::Done, Some(MS(4_200))).as_deref(), Some("4.2s"));
         assert_eq!(time_words(ToolState::Done, Some(Duration::from_secs(75))).as_deref(), Some("1m 15s"));
         // A failure keeps its time as well; one that was stopped has no word on its row (the line that ends the turn says `Stopped`, once,
         // and the row has the picture of the stop), and one at work has no clock of its own (its verb shimmers, and the pill over the
         // field has the time of the whole turn).
-        assert_eq!(time_words(ToolState::Failed, Some(MS(3_000))).as_deref(), Some("3.0 s"));
+        assert_eq!(time_words(ToolState::Failed, Some(MS(3_000))).as_deref(), Some("3s"));
         assert_eq!(time_words(ToolState::Failed, Some(MS(10))), None);
         assert_eq!(time_words(ToolState::Stopped, Some(MS(10))), None, "a stopped row does not say Stopped beside the line that does");
         assert_eq!(time_words(ToolState::Stopped, Some(Duration::from_secs(75))), None, "whatever time it had");
@@ -1749,13 +1749,13 @@ mod tests {
     #[test]
     fn a_child_that_runs_has_its_time_on_its_row_and_one_that_is_done_has_how_long_it_took() {
         // At work, from the first second on (a clock that says 0 s at every start is noise); done or failed, as any row has it.
-        assert_eq!(child_time_words(ToolState::Running, Some(MS(40_000))), Some(took_words(MS(40_000))));
-        assert_eq!(child_time_words(ToolState::Running, Some(MS(1_000))), Some(took_words(MS(1_000))));
+        assert_eq!(child_time_words(ToolState::Running, Some(MS(40_000))), Some(crate::elapsed::took(MS(40_000))));
+        assert_eq!(child_time_words(ToolState::Running, Some(MS(1_000))), Some(crate::elapsed::took(MS(1_000))));
         assert_eq!(child_time_words(ToolState::Running, Some(MS(400))), None);
         assert_eq!(child_time_words(ToolState::Running, None), None);
-        assert_eq!(child_time_words(ToolState::Done, Some(MS(4_200))).as_deref(), Some("4.2 s"));
+        assert_eq!(child_time_words(ToolState::Done, Some(MS(4_200))).as_deref(), Some("4.2s"));
         assert_eq!(child_time_words(ToolState::Done, Some(MS(40))), None);
-        assert_eq!(child_time_words(ToolState::Failed, Some(MS(3_000))).as_deref(), Some("3.0 s"));
+        assert_eq!(child_time_words(ToolState::Failed, Some(MS(3_000))).as_deref(), Some("3s"));
         assert_eq!(child_time_words(ToolState::Stopped, None), None, "a child that was stopped has the picture of the stop, and the line of the turn says the word");
         // The time of any other row at work is still not on the row.
         assert_eq!(time_words(ToolState::Running, Some(MS(40_000))), None);

@@ -233,7 +233,7 @@ impl Engine {
         // The line under the turn is told right after it, before what a turn that waited begins.
         self.keep_end(out);
         self.begin(out, Block::Footer, true);
-        let footer = format!("{mark} {}", self.look.dim(&format!("{words} \u{b7} {}", took_words(took))));
+        let footer = format!("{mark} {}", self.look.dim(&format!("{words} \u{b7} {}", crate::elapsed::took(took))));
         self.put(out, &format!("{footer}\n"));
         self.tell(Told { state: Some(state), message: Some(said), ..Told::default() }, out);
         self.doing = None;
@@ -671,7 +671,7 @@ impl Engine {
             // by a rule of its own: it may be one that is gone through in a browser.
             Phase::Session(_) if self.asks.is_empty() && self.now.saturating_sub(self.since) > SESSION_WITHIN => {
                 self.fatal(
-                    format!("the agent said nothing for {} seconds after it was asked for a session", SESSION_WITHIN.as_secs()),
+                    format!("the agent said nothing for {} after it was asked for a session", crate::elapsed::span(SESSION_WITHIN.as_secs())),
                     out,
                 );
             }
@@ -696,7 +696,7 @@ impl Engine {
                         .as_deref()
                         .map(|doing| cut(doing, self.room().saturating_sub(16)))
                         .unwrap_or_else(|| "working".to_string());
-                    let secs = took_words(self.now.saturating_sub(self.turn_began));
+                    let secs = crate::elapsed::took(self.now.saturating_sub(self.turn_began));
                     let shown = self.look.dim(&format!("{frame} {doing} \u{b7} {secs}"));
                     out.push(Out::Screen(format!("\r\x1b[K{shown}")));
                     self.spinner = true;

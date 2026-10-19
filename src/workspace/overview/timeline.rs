@@ -317,7 +317,7 @@ fn window_in(window_w: f32) -> u32 {
     data::window_for(card, label_for(card))
 }
 
-/// How far back the Timeline looks, in the head of the card: "Last 40 m", as plain text. Nothing is behind it (it is no menu of windows and
+/// How far back the Timeline looks, in the head of the card: "Last 40m", as plain text. Nothing is behind it (it is no menu of windows and
 /// a click on it does nothing), so it is not drawn as a button, with a fill and round corners: a person who clicks what looks like one and
 /// sees nothing happen decides that the Timeline is stuck.
 fn window_words(window: u32, theme: Theme) -> Stateful<Div> {
@@ -326,7 +326,7 @@ fn window_words(window: u32, theme: Theme) -> Stateful<Div> {
         .flex_none()
         .text_size(px(12.0))
         .text_color(theme.text_dim)
-        .child(SharedString::from(format!("Last {}", steps::span_words(u64::from(window) * 60))))
+        .child(SharedString::from(format!("Last {}", crate::elapsed::span(u64::from(window) * 60))))
 }
 
 /// The name of a lane, as plain text, with no hand and no fill: a lane has nothing to open (a pill of it goes to its tab, and the chip that
@@ -621,12 +621,12 @@ fn product_words(mark: &str) -> String {
 /// The most characters of a line of a pill's card, its bullet with them: a line is not wrapped, and a card is no wider than a tooltip.
 const HOVER_LINE: usize = 44;
 
-/// The title of a pill's card: "Writer · Working · 16 m": the name, how the run stood (in the words every list of agents uses) and how
+/// The title of a pill's card: "Writer · Working · 16m": the name, how the run stood (in the words every list of agents uses) and how
 /// long it lasted. A run whose start was not told has no length to say and says how long ago it ended.
 fn hover_title(name: &str, pill: Pill, lasted: Option<u64>, ended_ago: Option<u64>) -> String {
     let when = match (lasted, ended_ago) {
-        (Some(secs), _) => steps::span_words(secs),
-        (None, Some(secs)) => format!("{} ago", steps::span_words(secs)),
+        (Some(secs), _) => crate::elapsed::span(secs),
+        (None, Some(secs)) => crate::elapsed::ago(secs),
         (None, None) => String::new(),
     };
     [name.to_string(), look_of(pill).word().to_string(), when].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
@@ -1094,7 +1094,7 @@ impl Workspace {
                         .justify_center()
                         .text_size(px(11.0))
                         .text_color(theme.text_faint)
-                        .child(SharedString::from(format!("\u{2212}{mins} m")))
+                        .child(SharedString::from(format!("\u{2212}{}", crate::elapsed::span(u64::from(mins) * 60))))
                 }))
                 .child(
                     div()
@@ -1485,7 +1485,7 @@ impl Workspace {
         // How a run ended is said as the cards and the rows say it: `stopped` for one that failed, `finished` for the rest.
         let foot = ago.and_then(|secs| match run.state {
             Pill::Done | Pill::Idle | Pill::Failed => steps::foot_words(Column::IdleDone, Some(look_of(run.state)), Some(secs)),
-            Pill::Needs | Pill::Running => Some(format!("ended {} ago", steps::span_words(secs))),
+            Pill::Needs | Pill::Running => Some(format!("ended {}", crate::elapsed::ago(secs))),
         });
         let told = if run.ended.is_none() { self.timeline_steps(lane_at, lane, run_at, frame.story) } else { Vec::new() };
         (title, hover_lines(&told, foot, run.said.as_deref()))
@@ -1762,17 +1762,17 @@ mod tests {
 
     #[test]
     fn the_card_of_a_pill_has_a_title_of_three_parts_and_two_lines_of_what_the_run_did() {
-        assert_eq!(hover_title("Writer", Pill::Running, Some(16 * 60), None), "Writer \u{b7} Working \u{b7} 16 m");
-        assert_eq!(hover_title("Writer", Pill::Needs, Some(20), Some(5)), "Writer \u{b7} Needs you \u{b7} 20 s", "a length is said before an age");
-        assert_eq!(hover_title("Ops", Pill::Failed, None, Some(7 * 60)), "Ops \u{b7} Failed \u{b7} 7 m ago");
+        assert_eq!(hover_title("Writer", Pill::Running, Some(16 * 60), None), "Writer \u{b7} Working \u{b7} 16m");
+        assert_eq!(hover_title("Writer", Pill::Needs, Some(20), Some(5)), "Writer \u{b7} Needs you \u{b7} 20s", "a length is said before an age");
+        assert_eq!(hover_title("Ops", Pill::Failed, None, Some(7 * 60)), "Ops \u{b7} Failed \u{b7} 7m ago");
         assert_eq!(hover_title("Ops", Pill::Failed, None, None), "Ops \u{b7} Failed");
         // An agent that has told its steps: the last two, the older first.
         let told = ["Read the file", "Edited it", "Ran the tests"].map(String::from);
-        assert_eq!(hover_lines(&told, Some("finished 4 m ago".into()), Some("Done")), ["\u{2022} Edited it", "\u{2022} Ran the tests"]);
+        assert_eq!(hover_lines(&told, Some("finished 4m ago".into()), Some("Done")), ["\u{2022} Edited it", "\u{2022} Ran the tests"]);
         assert_eq!(hover_lines(&told[..1], None, None), ["\u{2022} Read the file"]);
         // One that has not: how long ago it ended, and what it said, cut to a line.
         let said = "Smoke gate exited\nwith code 1";
-        assert_eq!(hover_lines(&[], Some("stopped 7 m ago".into()), Some(said)), ["\u{2022} stopped 7 m ago", "\u{2022} Smoke gate exited with code 1"]);
+        assert_eq!(hover_lines(&[], Some("stopped 7m ago".into()), Some(said)), ["\u{2022} stopped 7m ago", "\u{2022} Smoke gate exited with code 1"]);
         assert_eq!(hover_lines(&[], None, Some("  ")), Vec::<String>::new(), "a blank is no line");
         let long = "word ".repeat(40);
         let cut = hover_lines(&[], None, Some(&long));

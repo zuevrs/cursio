@@ -971,7 +971,7 @@ mod tests {
         };
         let rows = facts::card(&found, 160);
         assert_eq!(rows.iter().map(|row| row.label).collect::<Vec<_>>(), ["Last", "Branch", "Ports"]);
-        assert_eq!(rows[0].value, "\"Нормально — жду задачу.\" (claude, 1m)");
+        assert_eq!(rows[0].value, "\"Нормально — жду задачу.\" (claude, 1m ago)");
         // Without a message there is no such row, and so the line under the name is the only place for what the tab says.
         let quiet = Facts { last: None, ..found };
         assert!(facts::card(&quiet, 160).iter().all(|row| row.label != "Last"));

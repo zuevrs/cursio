@@ -228,16 +228,6 @@ pub fn is_stacked(row: &Row) -> bool {
     row.programs >= 2
 }
 
-/// A while as the corner of a row says it: `now` for less than a minute, then `3m`, `2h`, `4d`.
-pub fn ago(secs: u64) -> String {
-    match secs {
-        0..=59 => "now".to_string(),
-        60..=3599 => format!("{}m", secs / 60),
-        3600..=86399 => format!("{}h", secs / 3600),
-        _ => format!("{}d", secs / 86400),
-    }
-}
-
 /// What an agent says under its title: the words every place has for it (`activity::View::line`: what it does while it works, what it
 /// asks, what failed, how it ended). When those say no more than how it stands in a word, a working agent says what it was asked to do
 /// (the title of a tab that has no name of its own is that), and else it is the word.
@@ -421,20 +411,6 @@ mod tests {
             .iter()
             .map(|s| (s.name.clone(), s.groups.iter().map(|g| (g.name.clone(), g.rows.clone())).collect()))
             .collect()
-    }
-
-    #[test]
-    fn a_while_is_said_in_one_short_word() {
-        assert_eq!(ago(0), "now");
-        assert_eq!(ago(59), "now");
-        assert_eq!(ago(60), "1m");
-        assert_eq!(ago(3 * 60 + 59), "3m");
-        assert_eq!(ago(3599), "59m");
-        assert_eq!(ago(3600), "1h");
-        assert_eq!(ago(2 * 3600 + 1800), "2h");
-        assert_eq!(ago(86399), "23h");
-        assert_eq!(ago(86400), "1d");
-        assert_eq!(ago(4 * 86400 + 5), "4d");
     }
 
     #[test]

@@ -1624,15 +1624,9 @@ fn json_of_report(report: &Report) -> serde_json::Value {
     })
 }
 
-/// How long ago, as a person says it.
+/// How long ago, as the window says it everywhere (`crate::elapsed`).
 fn ago(then: i64) -> String {
-    let seconds = (now() - then).max(0);
-    match seconds {
-        0..=89 => format!("{seconds}s ago"),
-        90..=5399 => format!("{}m ago", seconds / 60),
-        5400..=129_599 => format!("{}h ago", seconds / 3600),
-        _ => format!("{}d ago", seconds / 86_400),
-    }
+    crate::elapsed::ago((now() - then).max(0) as u64)
 }
 
 /// The scope a command is about: the one it was given; or the pane it runs in; or, when the project has just one, that one.

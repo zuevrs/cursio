@@ -435,7 +435,7 @@ impl Workspace {
         let mut said: Vec<(String, String)> = self
             .tab_steps(ix)
             .into_iter()
-            .map(|(when, text)| (steps::ago_words(steps::seconds_since(now, when)), text))
+            .map(|(when, text)| (crate::elapsed::ago(steps::seconds_since(now, when)), text))
             .collect();
         if said.is_empty()
             && let Some(last) = self.tab_facts(ix, cx).last

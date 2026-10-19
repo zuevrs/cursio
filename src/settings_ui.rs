@@ -3648,7 +3648,7 @@ fn shortcut_name(which: Shortcut) -> &'static str {
 
 /// A number of seconds, or that it is off.
 fn seconds_shown(seconds: u64) -> String {
-    if seconds == 0 { "Off".to_string() } else { format!("{seconds} s") }
+    if seconds == 0 { "Off".to_string() } else { crate::elapsed::took_secs(seconds) }
 }
 
 /// The step below a number of seconds, on the steps of the stepper, when there

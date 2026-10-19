@@ -12,7 +12,7 @@ use crate::runs::{self, Run, Status};
 use crate::schedule::Spec;
 use crate::schedule_cmd::next_due;
 use crate::schedule_words::{history_of, history_words, last_words, next_words, unix_now, what_words, when_words};
-use crate::scheduler::span;
+use crate::elapsed::span_fine;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use std::time::Duration;
@@ -182,7 +182,7 @@ fn glance_of(schedules: &[ScheduleConfig], refused: usize, history: &[Run], now:
         .min_by_key(|(at, _)| *at);
     let (value, under) = match first {
         Some((at, name)) if at <= now => ("Due now".to_string(), name),
-        Some((at, name)) => (format!("in {}", span(at - now)), name),
+        Some((at, name)) => (format!("in {}", span_fine(at - now)), name),
         None if on > 0 => ("Nothing due".to_string(), "starts on events only"),
         None => ("Nothing due".to_string(), "nothing is on"),
     };
