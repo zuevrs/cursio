@@ -123,3 +123,7 @@ impl Workspace {
         .detach();
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "firstrun_tests.rs"]
+mod tests;
