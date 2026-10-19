@@ -29,9 +29,32 @@ pub(super) enum Busy {
 /// What closing a tab or a pane asks first, when it would close the last pane of a pinned tab or any pane where an
 /// agent is working or waiting for an answer.
 fn closing_asks(pinned: bool, panes: usize, busy: &[(Busy, &str)]) -> Option<String> {
+    closing_asks_with_children(pinned, panes, busy, &[])
+}
+
+fn closing_asks_with_children(
+    pinned: bool,
+    panes: usize,
+    busy: &[(Busy, &str)],
+    started_busy: &[Busy],
+) -> Option<String> {
     match busy {
-        [] if pinned && panes == 1 => Some("Close pinned tab? Close it again to confirm".to_string()),
-        [] => None,
+        [] => match started_busy {
+            [] if pinned && panes == 1 => Some("Close pinned tab? Close it again to confirm".to_string()),
+            [] => None,
+            [Busy::Waiting] => {
+                Some("1 agent it started is waiting for your answer. Close it again to confirm".to_string())
+            }
+            [Busy::Working] => Some("1 agent it started is still working. Close it again to confirm".to_string()),
+            many => {
+                let count = many.len();
+                if many.contains(&Busy::Waiting) {
+                    Some(format!("{count} agents it started are waiting for your answer. Close it again to confirm"))
+                } else {
+                    Some(format!("{count} agents it started are still working. Close it again to confirm"))
+                }
+            }
+        },
         [(Busy::Waiting, who)] => Some(format!("{who} is waiting for your answer. Close it again to confirm")),
         [(Busy::Working, who)] => Some(format!("{who} is working. Close it again to confirm")),
         many => {
@@ -139,6 +162,18 @@ impl Workspace {
         out
     }
 
+    /// Busy states of direct children started by any pane in `closing` (excluding panes in `closing` itself).
+    fn busy_children_of(&self, closing: &[PaneId], cx: &gpui_kit::App) -> Vec<Busy> {
+        let mut children: Vec<PaneId> = closing
+            .iter()
+            .flat_map(|&id| self.session.children_of(id))
+            .filter(|child| !closing.contains(child))
+            .collect();
+        children.sort_unstable();
+        children.dedup();
+        self.busy_in(&children, cx).into_iter().map(|(state, _)| state).collect()
+    }
+
     pub(super) fn split(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
         self.split_with(axis, None, window, cx);
     }
@@ -177,8 +212,9 @@ impl Workspace {
         let tab_id = self.tabs[ix].id;
         let pinned = self.tabs[ix].pinned;
         let busy = self.busy_in(&[id], cx);
+        let started_busy = self.busy_children_of(&[id], cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
-        if let Some(words) = closing_asks(pinned, panes, &borrowed) {
+        if let Some(words) = closing_asks_with_children(pinned, panes, &borrowed, &started_busy) {
             let key = if panes == 1 { tab_id } else { pane_confirm_key(id) };
             if !self.closing_pinned.press(key, Instant::now(), repeated) {
                 self.say_here(words, false, cx);
@@ -546,8 +582,9 @@ impl Workspace {
         let pinned = tab.pinned;
         let leaves = tab.root.leaves();
         let busy = self.busy_in(&leaves, cx);
+        let started_busy = self.busy_children_of(&leaves, cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
-        if let Some(words) = closing_asks(pinned, 1, &borrowed)
+        if let Some(words) = closing_asks_with_children(pinned, 1, &borrowed, &started_busy)
             && !self.closing_pinned.press(id, Instant::now(), repeated)
         {
             self.say_here(words, false, cx);
@@ -844,6 +881,22 @@ mod tests {
         for (pinned, panes, busy, expected) in cases {
             assert_eq!(closing_asks(*pinned, *panes, busy).as_deref(), *expected, "case ({pinned}, {panes}, {busy:?})");
         }
+        assert_eq!(
+            closing_asks_with_children(false, 1, &[], &[Busy::Working]).as_deref(),
+            Some("1 agent it started is still working. Close it again to confirm")
+        );
+        assert_eq!(
+            closing_asks_with_children(false, 1, &[], &[Busy::Working, Busy::Working]).as_deref(),
+            Some("2 agents it started are still working. Close it again to confirm")
+        );
+        assert_eq!(
+            closing_asks_with_children(false, 1, &[], &[Busy::Waiting]).as_deref(),
+            Some("1 agent it started is waiting for your answer. Close it again to confirm")
+        );
+        assert_eq!(
+            closing_asks_with_children(false, 1, &[], &[Busy::Working, Busy::Waiting]).as_deref(),
+            Some("2 agents it started are waiting for your answer. Close it again to confirm")
+        );
     }
 
     #[cfg(feature = "offscreen")]
@@ -1065,6 +1118,130 @@ mod tests {
                 );
                 ws.age_quit_confirm_for_test(Duration::from_secs(1));
                 assert!(ws.confirm_quit_and_end(cx));
+            });
+        });
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn closing_idle_parent_with_busy_children_needs_two_presses_while_idle_children_close_on_one(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::workspace::popover_kit;
+
+        let (_guard, handle, workspace) = popover_kit::window(cx, |window, cx| {
+            let session = Session::connect(false).expect("test session");
+            session.close();
+            let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
+            let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+            let mut ws = Workspace::new(scheme, Config::default(), session, State::default(), None, machines, window, cx);
+            ws._scan = None;
+            ws._quiet = None;
+            ws._news = None;
+            ws.files.watch = None;
+            ws.projects.watch = None;
+            let ids: Vec<PaneId> = ws.panes.keys().copied().collect();
+            for id in ids {
+                ws.session.unregister(id);
+            }
+            ws.tabs.clear();
+            ws.panes.clear();
+
+            // Tab 0 (pane 10): idle Manager parent
+            attach_tab(
+                &mut ws,
+                10,
+                false,
+                &[
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: "Claude Code".into(), cwd: "/tmp".into(), ready: true, session: None },
+                ],
+                window,
+                cx,
+            );
+            // Tab 1 (pane 11): working child of 10
+            attach_tab(
+                &mut ws,
+                11,
+                false,
+                &[
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: "Codex".into(), cwd: "/tmp".into(), ready: true, session: None },
+                    crate::chat::Event::Started,
+                ],
+                window,
+                cx,
+            );
+            // Tab 2 (pane 12): waiting child of 10
+            attach_tab(
+                &mut ws,
+                12,
+                false,
+                &[
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: "Cursor Agent".into(), cwd: "/tmp".into(), ready: true, session: None },
+                    crate::chat::Event::Started,
+                    crate::chat::Event::Ask {
+                        id: 1,
+                        what: crate::chat::AskKind::Permission,
+                        title: "Allow?".into(),
+                        details: Vec::new(),
+                        offers: vec!["Yes".into(), "No".into()],
+                        shape: crate::chat::Shape::default(),
+                    },
+                ],
+                window,
+                cx,
+            );
+            // Tab 3 (pane 20): second idle parent with one working child (pane 11)
+            attach_tab(
+                &mut ws,
+                20,
+                false,
+                &[
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: "Claude Code".into(), cwd: "/tmp".into(), ready: true, session: None },
+                ],
+                window,
+                cx,
+            );
+            // Tab 4 (pane 30): third idle parent with only an idle child (pane 31)
+            attach_tab(&mut ws, 30, false, &[], window, cx);
+            attach_tab(&mut ws, 31, false, &[], window, cx);
+            ws.session.set_parent_for_test(11, Some(10));
+            ws.session.set_parent_for_test(12, Some(10));
+            ws.session.set_parent_for_test(31, Some(30));
+            ws.active = 0;
+            ws
+        });
+
+        let _ = handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                // Idle parent 10 has 2 busy children (1 working, 1 waiting): first press asks about the 2 waiting/working children.
+                ws.request_close_tab(0, window, cx);
+                assert_eq!(ws.tabs.len(), 6);
+                assert_eq!(
+                    ws.panes[&10].note.as_ref().map(|note| note.text.as_str()),
+                    Some("2 agents it started are waiting for your answer. Close it again to confirm")
+                );
+
+                // When child 12 is no longer under 10, parent 10 has 1 working child (11): asks singular working message.
+                ws.closing_pinned.forget();
+                ws.session.set_parent_for_test(12, None);
+                ws.request_close_pane(10, false, window, cx);
+                assert_eq!(ws.tabs.len(), 6);
+                assert_eq!(
+                    ws.panes[&10].note.as_ref().map(|note| note.text.as_str()),
+                    Some("1 agent it started is still working. Close it again to confirm")
+                );
+                ws.closing_pinned.age_for_test(Duration::from_secs(1));
+                ws.request_close_pane(10, false, window, cx);
+                assert_eq!(ws.tabs.len(), 5);
+
+                // Idle parent 30 with only idle child 31 closes on the first press.
+                let ix_30 = ws.tabs.iter().position(|tab| tab.root.contains(30)).unwrap();
+                ws.request_close_tab(ix_30, window, cx);
+                assert_eq!(ws.tabs.len(), 4);
             });
         });
     }
