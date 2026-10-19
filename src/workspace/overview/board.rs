@@ -90,6 +90,9 @@ pub(super) struct Standing {
     pub(super) sent_back: bool,
     /// The tab is in a task that Cursio made, which is what Archive takes away.
     pub(super) task: bool,
+    /// The folder of the tab is in no git repository (a folder that was opened, or one with nothing known of it): there is nothing to
+    /// look over and nothing to ship, and no pull request to fix. What is false is the usual card, which is what `Default` is.
+    pub(super) no_repo: bool,
 }
 
 /// What a card that is pointed at offers: one quiet button and one that is the thing to do, and nothing else. Only the next step is
@@ -120,6 +123,8 @@ pub(super) fn offer(column: Column, standing: Standing) -> Offer {
     match column {
         Column::NeedsInput => Offer { quiet: Some(Act::Resume), main: Some(Act::Answer) },
         Column::Working => Offer { quiet: Some(Act::Resume), main: None },
+        // Review opens the changes and Ship commits them: a folder with no repository has neither, and the buttons would lead nowhere.
+        Column::ReviewReady if standing.no_repo => Offer { quiet: Some(Act::Resume), main: None },
         Column::ReviewReady => Offer { quiet: Some(Act::Diff), main: fix.or(Some(Act::Ship)) },
         // Archive takes a task away: there is nothing of the kind to take away from a tab that is in none.
         Column::IdleDone => Offer { quiet: Some(Act::Resume), main: fix.or(standing.task.then_some(Act::Archive)) },
@@ -244,8 +249,13 @@ fn total_of(counts: &HashMap<String, diff::Count>) -> diff::Count {
     })
 }
 
-/// What a folder has changed, counted: git is asked (so this is not for the window's thread). None when it cannot be said.
+/// What a folder has changed, counted: git is asked (so this is not for the window's thread). None when it cannot be said: git does not
+/// answer, or there is no repository to ask. A folder with no git is not clean, it is unknown: `disk::status` gives it no changes, which
+/// is the answer for a repository that has none and the wrong one here.
 fn count_changes(root: &Path) -> Option<Counted> {
+    if !root.join(".git").exists() {
+        return None;
+    }
     let changes = crate::disk::status(root).ok()?;
     let counts = crate::disk::counts(root, &changes);
     Some(Counted { files: changes.len(), lines: total_of(&counts) })
@@ -350,10 +360,14 @@ pub(super) struct Glance {
     /// What is said is a note of a button and not the usual words.
     pub(super) noted: bool,
     pub(super) offer: Offer,
+    /// The folder of the card is in a git repository: where it is not, the card has no changes, no pull request and no way to ship.
+    pub(super) repo: bool,
 }
 
 /// What a card is made from, as the window knows it.
 pub(super) struct Inputs<'a> {
+    /// The folder of the tab is in a git repository (`Workspace::card_in_repository`).
+    pub(super) repo: bool,
     pub(super) branch: Option<&'a facts::Branch>,
     pub(super) cached: &'a Cached,
     pub(super) asked: Option<&'a str>,
@@ -365,13 +379,17 @@ pub(super) struct Inputs<'a> {
 
 impl Glance {
     pub(super) fn of(column: Column, input: &Inputs) -> Glance {
-        let known = input.branch.map(|branch| branch.dirty as usize);
-        let counted = input.cached.counted.as_ref();
-        let pr = input.cached.pr.as_ref();
+        // Where there is no repository there is nothing to count and nothing to ask GitHub: what a cache holds of the folder (it may have had
+        // a repository once) is not read, and the changes are unknown, never clean.
+        let repo = input.repo;
+        let known = input.branch.filter(|_| repo).map(|branch| branch.dirty as usize);
+        let counted = input.cached.counted.as_ref().filter(|_| repo);
+        let pr = input.cached.pr.as_ref().filter(|_| repo);
         let standing = Standing {
             ci_failed: pr.is_some_and(|pr| pr.ci_failed),
             sent_back: pr.is_some_and(|pr| pr.sent_back),
             task: input.cached.task,
+            no_repo: !repo,
         };
         let words = Words {
             note: input.note,
@@ -390,6 +408,7 @@ impl Glance {
             told: told_line(column, &words),
             noted: input.note.is_some(),
             offer: offer(column, standing),
+            repo,
         }
     }
 
@@ -407,7 +426,8 @@ impl Glance {
             column.label(),
             self.branch.as_deref().unwrap_or("-"),
             delta,
-            self.pill.as_ref().map_or_else(|| "no PR".to_string(), PrPill::text),
+            // A folder with no repository has no pull request to say none of.
+            if self.repo { self.pill.as_ref().map_or_else(|| "no PR".to_string(), PrPill::text) } else { "-".to_string() },
             if buttons.is_empty() { "no buttons".to_string() } else { buttons.join(", ") },
         )
     }
@@ -710,8 +730,24 @@ impl Workspace {
         let note = self.tabs.get(ix).and_then(|tab| overview.board.note(tab.id, Instant::now()));
         Glance::of(
             column,
-            &Inputs { branch: found.branch.as_ref(), cached: &cached, asked: asked.as_deref(), doing: doing.as_deref(), last, look: stand.look, note },
+            &Inputs {
+                repo: self.card_in_repository(ix),
+                branch: found.branch.as_ref(),
+                cached: &cached,
+                asked: asked.as_deref(),
+                doing: doing.as_deref(),
+                last,
+                look: stand.look,
+                note,
+            },
         )
+    }
+
+    /// Whether the folder of the card of the tab at `ix` is in a git repository. A folder that was opened and has no git, and a tab that
+    /// is in no project, have no changes to look over, nothing to ship and no pull request: their card says none of those and has
+    /// none of those buttons (Open, Answer and Archive Task are about the tab, and stay).
+    pub(super) fn card_in_repository(&self, ix: usize) -> bool {
+        self.tabs.get(ix).and_then(|tab| self.tab_project(tab)).is_some_and(|found| found.kind == crate::projects::Kind::Git)
     }
 
     /// Starts the reading that the Board is due for, away from the window: the changes of each tab's folder and, for a branch that
@@ -1049,8 +1085,8 @@ mod tests {
         assert_eq!(offered(Column::ReviewReady, Standing { ci_failed: true, sent_back: true, ..plain }), (Some(Act::Diff), Some(Act::FixCi)));
         // Never more than two, and a card that is not at work always has its tab one click away.
         for column in Column::ALL {
-            for bits in 0..8u8 {
-                let standing = Standing { ci_failed: bits & 1 != 0, sent_back: bits & 2 != 0, task: bits & 4 != 0 };
+            for bits in 0..16u8 {
+                let standing = Standing { ci_failed: bits & 1 != 0, sent_back: bits & 2 != 0, task: bits & 4 != 0, no_repo: bits & 8 != 0 };
                 let given = offer(column, standing);
                 assert!(given.acts().count() <= 2, "{column:?} {standing:?}");
                 assert!(given.quiet.is_some(), "{column:?} {standing:?}");
@@ -1271,7 +1307,7 @@ mod tests {
             pr: Some(PrView::of(&pr)),
         };
         let on = branch("par/r10_kanban_worktree_ci_with_a_very_long_name", 2);
-        let input = Inputs { branch: Some(&on), cached: &cached, asked: None, doing: None, last: Some("Added the board."), look: None, note: None };
+        let input = Inputs { repo: true, branch: Some(&on), cached: &cached, asked: None, doing: None, last: Some("Added the board."), look: None, note: None };
         let glance = Glance::of(Column::ReviewReady, &input);
         assert_eq!(glance.delta, Delta::Lines(diff::Count { added: 12, removed: 3, binary: false }));
         assert_eq!(glance.pill.as_ref().map(PrPill::text).as_deref(), Some("#12 Failing"));
@@ -1282,16 +1318,68 @@ mod tests {
         assert_eq!(glance.describe(Column::ReviewReady), "Review | par/r10_kanban\u{2026}ery_long_name | +12 -3 | #12 Failing | Review, Fix CI");
         // Before anything is read, a card says what the facts of the tab say, and has no pill.
         let none = Cached::default();
-        let input = Inputs { branch: Some(&on), cached: &none, asked: None, doing: None, last: None, look: None, note: Some("Nothing yet") };
+        let input = Inputs { repo: true, branch: Some(&on), cached: &none, asked: None, doing: None, last: None, look: None, note: Some("Nothing yet") };
         let glance = Glance::of(Column::IdleDone, &input);
         assert_eq!((glance.delta, glance.pill.is_none(), glance.noted), (Delta::Files(2), true, true));
         // A tab in no task has nothing to archive: its done card offers Open and no more. A task's offers the Archive.
         assert_eq!((glance.offer.quiet, glance.offer.main), (Some(Act::Resume), None));
         let in_task = Cached { task: true, ..Cached::default() };
-        let input = Inputs { branch: Some(&on), cached: &in_task, asked: None, doing: None, last: None, look: None, note: None };
+        let input = Inputs { repo: true, branch: Some(&on), cached: &in_task, asked: None, doing: None, last: None, look: None, note: None };
         assert_eq!(Glance::of(Column::IdleDone, &input).offer.main, Some(Act::Archive));
-        let input = Inputs { branch: None, cached: &none, asked: None, doing: None, last: None, look: None, note: None };
+        let input = Inputs { repo: true, branch: None, cached: &none, asked: None, doing: None, last: None, look: None, note: None };
         assert_eq!(Glance::of(Column::Working, &input).describe(Column::Working), "Running | - | - | no PR | Open");
+    }
+
+    #[test]
+    fn the_board_never_says_clean_for_a_folder_with_no_git_and_offers_it_no_review_and_no_ship() {
+        let plain = Standing::default();
+        let folder = Standing { no_repo: true, ..plain };
+        let offered = |column, standing| {
+            let offer = offer(column, standing);
+            (offer.quiet, offer.main)
+        };
+        // Review opens changes that cannot be shown and Ship commits what cannot be committed: a card that is ready to look over in a folder
+        // with no repository keeps Open and has no more.
+        assert_eq!(offered(Column::ReviewReady, plain), (Some(Act::Diff), Some(Act::Ship)));
+        assert_eq!(offered(Column::ReviewReady, folder), (Some(Act::Resume), None));
+        // What is about the tab and not about git stays: Answer, Open, Archive Task.
+        assert_eq!(offered(Column::NeedsInput, folder), (Some(Act::Resume), Some(Act::Answer)));
+        assert_eq!(offered(Column::Working, folder), (Some(Act::Resume), None));
+        assert_eq!(offered(Column::IdleDone, Standing { task: true, ..folder }), (Some(Act::Resume), Some(Act::Archive)));
+
+        // The card of the same tab and the same cache, in a repository and in a folder with no git: the count that the cache holds (the
+        // folder had a repository once) and the pull request of the branch it had are not believed where there is none.
+        let pr = pr(PrState::Open, vec![check("ci / clippy", CheckState::Failed)]);
+        let cached = Cached { counted: Some(Counted::default()), task: false, pr: Some(PrView::of(&pr)) };
+        let input = |repo| Inputs { repo, branch: None, cached: &cached, asked: None, doing: None, last: None, look: None, note: None };
+        let git = Glance::of(Column::ReviewReady, &input(true));
+        assert_eq!(git.describe(Column::ReviewReady), "Review | - | clean | #12 Failing | Review, Fix CI");
+        let none = Glance::of(Column::ReviewReady, &input(false));
+        assert_eq!((none.delta, none.pill.is_none()), (Delta::Unknown, true));
+        assert_eq!(none.describe(Column::ReviewReady), "Review | - | - | - | Open");
+        assert_eq!((none.offer.quiet, none.offer.main), (Some(Act::Resume), None));
+        // What a tab of a done agent offers there does not depend on the count either: nothing was counted, nothing is clean.
+        let nothing = Cached::default();
+        let unread = Inputs { repo: false, branch: None, cached: &nothing, asked: None, doing: None, last: None, look: None, note: None };
+        assert_eq!(Glance::of(Column::IdleDone, &unread).delta, Delta::Unknown);
+    }
+
+    #[test]
+    fn a_folder_with_no_git_is_not_counted_and_so_is_unknown_and_a_repository_with_nothing_changed_is_clean() {
+        let dir = std::env::temp_dir().join(format!("cursio-board-count-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (notes, app) = (dir.join("Notes"), dir.join("app"));
+        std::fs::create_dir_all(&notes).expect("a folder");
+        std::fs::create_dir_all(&app).expect("a folder");
+        let init = std::process::Command::new("git").args(["init", "-q"]).current_dir(&app).output().expect("git runs");
+        assert!(init.status.success(), "{}", String::from_utf8_lossy(&init.stderr));
+        // `disk::status` says no changes for a folder with no git (the answer for a repository that has none), and counting that is how a
+        // card came to say clean: no repository is no count.
+        assert_eq!(count_changes(&notes), None);
+        assert_eq!(delta_of(None, count_changes(&notes).as_ref()), Delta::Unknown);
+        assert_eq!(count_changes(&app).map(|counted| counted.files), Some(0));
+        assert_eq!(delta_of(None, count_changes(&app).as_ref()), Delta::Clean);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // ---- what is read ---------------------------------------------------------------------------
