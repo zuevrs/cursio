@@ -670,6 +670,27 @@ impl Tool {
         if self.strict { Params::exactly(&self.args, given) } else { Params::check(&self.args, given) }
     }
 
+    /// A one-line note naming any arguments in `given` that are not in `self.args`, so an agent that passed a wrong
+    /// parameter name (such as `cmd` instead of `run` or `command`) sees what was ignored and what the tool takes.
+    fn ignored_note(&self, given: &Value) -> Option<String> {
+        let map = given.as_object()?;
+        let ignored: Vec<String> = map
+            .keys()
+            .filter(|key| !self.args.iter().any(|arg| arg.name == key.as_str()))
+            .map(|key| format!("`{key}`"))
+            .collect();
+        if ignored.is_empty() {
+            return None;
+        }
+        let takes = if self.args.is_empty() {
+            "takes no arguments.".to_string()
+        } else {
+            let names: Vec<String> = self.args.iter().map(|arg| format!("`{}`", arg.name)).collect();
+            format!("takes {}.", names.join(", "))
+        };
+        Some(format!("Ignored {}: {} {takes}", ignored.join(", "), self.name))
+    }
+
     /// The level of tools (`--tools`, `chat_tools`) that first has it: `read` where it only looks and is among the usual
     /// groups, `panes` where it also does, and `all` where its group is one that is asked for.
     pub fn level(&self) -> &'static str {
@@ -2690,9 +2711,24 @@ impl Server {
             return Err(self.withheld.iter().find(|(left, _)| *left == name).map_or_else(|| format!("no tool {name}"), |(_, why)| why.clone()));
         };
         let given = params.get("arguments").cloned().unwrap_or(Value::Null);
+        let ignored = (!tool.strict).then(|| tool.ignored_note(&given)).flatten();
+        let with_ignored = |mut answer: Value| -> Value {
+            if let Some(ref note) = ignored
+                && let Some(text) = answer
+                    .get("content")
+                    .and_then(Value::as_array)
+                    .and_then(|c| c.first())
+                    .and_then(|b| b.get("text"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            {
+                answer["content"][0]["text"] = json!(format!("{note}\n{text}"));
+            }
+            answer
+        };
         let mut checked = match tool.take(&given) {
             Ok(checked) => checked,
-            Err(message) => return Ok(Some(said(&format!("{name}: {message}"), true))),
+            Err(message) => return Ok(Some(with_ignored(said(&format!("{name}: {message}"), true)))),
         };
         // An agent that does not say which project means its own: the one of the pane it runs in. On another computer that
         // pane's number means nothing, so there the command is left to say which project the folder it is run in is.
@@ -2704,20 +2740,20 @@ impl Server {
         }
         let call = match (tool.plan)(&checked) {
             Ok(call) => call,
-            Err(message) => return Ok(Some(said(&format!("{name}: {message}"), true))),
+            Err(message) => return Ok(Some(with_ignored(said(&format!("{name}: {message}"), true)))),
         };
         if tool.effect == Effect::Does
             && let Some(refusal) = self.aimed_at_own_pane(&checked, cancel)
         {
-            return Ok(Some(said(&format!("{name}: {refusal}"), true)));
+            return Ok(Some(with_ignored(said(&format!("{name}: {refusal}"), true))));
         }
         if tool.name == "worktree_archive"
             && let Some(refusal) = self.archiving_own_task(&checked, cancel)
         {
-            return Ok(Some(said(&format!("{name}: {refusal}"), true)));
+            return Ok(Some(with_ignored(said(&format!("{name}: {refusal}"), true))));
         }
         let outcome = self.runner.run(&call, cancel);
-        Ok(answer_of(&call, outcome))
+        Ok(answer_of(&call, outcome).map(with_ignored))
     }
 }
 
@@ -4271,5 +4307,72 @@ mod tests {
             instructions.contains("When you ask the user a question, its text may include `![alt](/abs/path.png)` to show a picture in the card."),
             "missing question picture hint in instructions: {instructions}"
         );
+    }
+
+    #[test]
+    fn unknown_arguments_are_reported_on_a_prepended_ignored_line_without_failing_the_call() {
+        let fake = Fake::saying("42\n");
+        let srv = server(&Options::default(), &fake);
+
+        let table: &[(&str, Value, Option<&str>)] = &[
+            (
+                "pane_spawn",
+                json!({ "cmd": "claude", "foo": 1 }),
+                Some("Ignored `cmd`, `foo`: pane_spawn takes `name`, `cwd`, `run`, `idem`, `machine`."),
+            ),
+            (
+                "pane_spawn",
+                json!({ "name": "worker", "run": "echo hi" }),
+                None,
+            ),
+            (
+                "agent_start",
+                json!({ "command": "claude", "cmd": "extra" }),
+                Some("Ignored `cmd`: agent_start takes `command`, `prompt`, `name`, `cwd`, `idem`, `wait`, `timeout`, `machine`."),
+            ),
+            (
+                "agent_start",
+                json!({ "command": "claude", "prompt": "hi" }),
+                None,
+            ),
+            (
+                "pane_send",
+                json!({ "pane": 2, "text": "ls", "cmd": "unused" }),
+                Some("Ignored `cmd`: pane_send takes `pane`, `text`, `enter`, `when`, `machine`."),
+            ),
+            (
+                "pane_send",
+                json!({ "pane": 2, "text": "ls", "enter": true }),
+                None,
+            ),
+            (
+                "pane_list",
+                json!({ "filter": "working" }),
+                Some("Ignored `filter`: pane_list takes `machine`."),
+            ),
+            (
+                "pane_whoami",
+                json!({ "verbose": true }),
+                Some("Ignored `verbose`: pane_whoami takes `machine`."),
+            ),
+            (
+                "browser_tabs",
+                json!({ "window": 1 }),
+                Some("Ignored `window`: browser_tabs takes no arguments."),
+            ),
+        ];
+
+        for (tool, given, expected_ignored) in table {
+            let answer = call_tool(&srv, tool, given.clone());
+            assert_eq!(answer["result"]["isError"], false, "{tool} {given}");
+            let text = text_of(&answer);
+            match expected_ignored {
+                Some(line) => assert_eq!(text, format!("{line}\n42"), "{tool} {given}"),
+                None => {
+                    assert!(!text.contains("Ignored "), "{tool} {given}: {text}");
+                    assert_eq!(text, "42", "{tool} {given}");
+                }
+            }
+        }
     }
 }
