@@ -145,6 +145,17 @@ fn the_key_of_dictation_and_pointing_at_the_screen_are_each_set_on_one_page_with
     let boxes = drawn(cx, handle);
     assert!(!boxes.has("shortcut-3") && !boxes.has("region-talk"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(boxes.has("link-point-at-the-screen") && boxes.has("region-now"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    // The page opens with the section for threads, which is long: the link is under the fold, and a click goes where the page is, so the page
+    // is taken down to the link first, as a script would scroll.
+    let (body, at) = (boxes.at("settings-body"), boxes.at("link-point-at-the-screen"));
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.scroll.set_offset(gpui_kit::point(px(0.0), px(-(at.y - body.y - 150.0).max(0.0))));
+            cx.notify();
+        });
+    })
+    .expect("the window is open");
+    drawn(cx, handle);
     click(cx, handle, "link-point-at-the-screen");
     assert_eq!(cx.update(|cx| view.read(cx).page), Page::Shortcuts);
 }
