@@ -256,6 +256,61 @@ fn the_rows_of_the_queue_are_in_the_walk_of_tab_each_with_its_send_now_and_its_m
     .unwrap();
 }
 
+#[gpui_kit::test]
+fn the_copy_and_the_revert_of_a_sent_message_are_in_the_walk_of_tab_in_the_order_they_are_drawn(cx: &mut TestAppContext) {
+    let mut said = vec![claude_settings("default")];
+    said.extend(one_turn());
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_wide(window, cx);
+        assert!(boxes.contains_key("msg-copy-0") && boxes.contains_key("msg-revert-0"), "{:?}", names_with(&boxes, "msg-"));
+        to_the_field(window, cx, &view);
+        let seen = tabbed(window, cx, &view);
+        assert!(in_order(&seen, &["msg-copy-0", "msg-revert-0"]), "the two buttons of a sent message are stops, copy first: {seen:?}");
+        assert!(boxes["msg-copy-0"].0 < boxes["msg-revert-0"].0, "and that is how they stand: {:?} {:?}", boxes["msg-copy-0"], boxes["msg-revert-0"]);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_way_back_to_the_latest_is_in_the_walk_of_tab_and_enter_on_it_brings_a_reader_who_is_up_to_the_end(cx: &mut TestAppContext) {
+    let mut said = vec![claude_settings("default")];
+    for _ in 0..16 {
+        said.extend(one_turn());
+    }
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(640.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        to_the_field(window, cx, &view);
+        assert!(!view.read(cx).list.read(cx).is_scrolled_up(), "the list is at its end, which it follows");
+        // The reader goes up into the conversation: the pill that brings him back is offered, and the keyboard can go to it.
+        view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(0, cx)));
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+    })
+    .unwrap();
+    // The pill comes up over a moment of the clock.
+    let moment = std::time::Duration::from_millis(400);
+    cx.executor().advance_clock(moment);
+    crate::widgets::advance_clock(moment);
+    cx.update_window(handle, |_, window, cx| {
+        assert!(view.read(cx).list.read(cx).is_scrolled_up(), "the reader is up in the conversation");
+        let boxes = drawn_again(window, cx);
+        assert!(boxes.contains_key("chat-latest"), "the pill is drawn: {:?}", names_with(&boxes, "chat-"));
+        tab_to(window, cx, &view, "chat-latest");
+        press(window, cx, "enter");
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+        assert!(!view.read(cx).list.read(cx).is_scrolled_up(), "Enter on the pill took the reader to the end of the conversation");
+    })
+    .unwrap();
+}
+
 /// A surface of the conversation that opens: how it is opened from the field with keys, how it is known to be open, and the width of the pane
 /// that shows it. THE list of them: a surface that opens over or in the conversation is a row here, and it must have its way out by Escape.
 struct Way {
