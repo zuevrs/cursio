@@ -18,7 +18,6 @@ use crate::procinfo;
 use crate::pty::{self, Size};
 use crate::scrollsave;
 use crate::snapshot;
-use crate::tmuxsrv;
 use crate::tsp::Tsp;
 use crate::wire::{self, AgentState, FeedKind, Incoming, Launch, PaneInfo, PaneStatus, Reply, Request, Spawn, SubagentNote};
 use alacritty_terminal::event::{Event as PtyEvent, EventListener, WindowSize};
@@ -948,8 +947,6 @@ pub struct Server {
     standalone: bool,
     /// The agents that were started outside Cursio, and said so through their hooks.
     outside: Mutex<Outside>,
-    /// The sessions of tmux this server is attached to (see `tmuxsrv`).
-    tmux: Mutex<tmuxsrv::Links>,
     /// Idempotence keys `(parent_pane, key) -> IdemEntry`, kept for 10 minutes.
     idem: Mutex<HashMap<(Option<u32>, String), IdemEntry>>,
     /// Per-parent inbox and rate limiter for `[cursio]` reports delivered to terminal parents.
@@ -1166,7 +1163,6 @@ impl Server {
                 sweeping: false,
                 wanted: None,
             }),
-            tmux: Mutex::new(tmuxsrv::Links::default()),
             idem: Mutex::new(HashMap::new()),
             parent_reports: Mutex::new(HashMap::new()),
             held_inputs: Mutex::new(HashMap::new()),
@@ -2557,7 +2553,6 @@ impl Server {
         if self.standalone {
             scrollsave::remove(&config::data_dir(), id);
         }
-        // (A pane of tmux has no program of its own here: `pid` is 0.)
         let running = pane.pid != 0 && lock(&pane.inner).exited.is_none();
         if running {
             pty::hang_up(&pane.master, pane.pid);
@@ -3478,29 +3473,6 @@ impl Server {
                     client.reply(&Reply::Error { pane: None, message: format!("the runs could not be marked read: {error}") });
                 }
             },
-            Request::Tmux(ask) => {
-                match tmuxsrv::attach(self.clone(), &self.tmux, &ask) {
-                    Ok(link) => client.reply(&Reply::TmuxAttached { link }),
-                    Err(message) => client.reply(&Reply::Error { pane: None, message }),
-                };
-            }
-            Request::TmuxDo { link, op } => {
-                match tmuxsrv::act(&self.tmux, link, &op) {
-                    Ok(()) => client.reply(&Reply::Ok),
-                    Err(message) => client.reply(&Reply::Error { pane: None, message }),
-                };
-            }
-            Request::TmuxSessions { socket } => {
-                match tmuxsrv::sessions(socket.as_deref()) {
-                    Ok(rows) => client.reply(&Reply::TmuxSessions(rows)),
-                    Err(message) => client.reply(&Reply::Error { pane: None, message }),
-                };
-            }
-            Request::TmuxSync => {
-                for state in tmuxsrv::states(&self.tmux) {
-                    client.reply(&tmuxsrv::told(&state));
-                }
-            }
             Request::Manager { pane, on } => match self.set_manager(pane, on) {
                 Ok(()) => {
                     client.reply(&Reply::Ok);
@@ -3948,118 +3920,7 @@ impl Server {
     }
 }
 
-// ---- panes of tmux ---------------------------------------------------------
-
-/// What `tmuxsrv` asks of the server: panes that are fed by tmux's output, not by a pty. A pane like that has nothing to hang
-/// up on (`/dev/null` for its master, 0 for its process, so no signal goes anywhere), and what is typed on it goes to the
-/// receiver that `add_pane` gives back, to be sent to tmux as keys. Whatever the emulator here collected to answer a program
-/// is let go of: tmux answers its programs itself.
-impl tmuxsrv::Host for Server {
-    fn add_pane(&self, id: u32, cols: u16, rows: u16, scrollback: usize) -> Option<mpsc::Receiver<Vec<u8>>> {
-        let master = File::open("/dev/null").ok()?;
-        let size = Size { cols: cols.max(2), rows: rows.max(1), cell_w: UNSEEN_SIZE.cell_w, cell_h: UNSEEN_SIZE.cell_h };
-        let scrollback = scrollback.min(100_000);
-        let events = Events::default();
-        let term = Term::new(
-            osc::emulator(scrollback, Osc52::CopyPaste),
-            &GridSize(size.cols as usize, size.rows as usize),
-            events.clone(),
-        );
-        let (input_tx, input_rx) = mpsc::channel::<Vec<u8>>();
-        let pane = Arc::new(Pane {
-            id,
-            pid: 0,
-            parent_pane: Mutex::new(None),
-            manager: AtomicBool::new(false),
-            started_as_agent: false,
-            inner: Mutex::new(PaneInner {
-                term,
-                parser: Processor::new(),
-                events,
-                subscribers: Vec::new(),
-                size,
-                scrollback,
-                title: None,
-                process: "tmux".into(),
-                cwd: None,
-                plugin_cwd: None,
-                exited: None,
-                status: None,
-                ports: Vec::new(),
-                trail: Vec::new(), tracker: Tracker::default(),
-                name: None,
-                reports: osc::Scanner::with_limit(osc::REPORT_LIMIT),
-                taps: osc::Taps::default(),
-                tsp: None,
-                ask: None,
-                chat_over: false,
-                printed: Instant::now(),
-                unsaved: false,
-                last_status_at: None,
-                last_status_source: None,
-                own_state: None,
-                last_human_key_at: None,
-                turn_started_at: Instant::now(),
-            }),
-            master,
-            input: Mutex::new(input_tx),
-            drained: AtomicBool::new(true),
-            watching: AtomicBool::new(false),
-            // What tmux feeds is a terminal and never a chat, so it has no key to be heard by.
-            chat: None,
-        });
-        lock(&self.panes).insert(id, pane);
-        Some(input_rx)
-    }
-
-    fn feed(&self, id: u32, bytes: &[u8]) {
-        let Some(pane) = self.pane(id) else { return };
-        let mut guard = lock(&pane.inner);
-        let inner = &mut *guard;
-        osc::advance(&mut inner.parser, &mut inner.term, &mut inner.taps, Some(&inner.events), bytes);
-        for event in std::mem::take(&mut *lock(&inner.events.0)) {
-            match event {
-                PtyEvent::Title(title) => inner.title = Some(title),
-                PtyEvent::ResetTitle => inner.title = None,
-                _ => {}
-            }
-        }
-        if !inner.subscribers.is_empty() {
-            inner.broadcast(Arc::new(wire::output(id, bytes)));
-        }
-    }
-
-    fn resize_pane(&self, id: u32, cols: u16, rows: u16) {
-        let Some(pane) = self.pane(id) else { return };
-        let mut guard = lock(&pane.inner);
-        let inner = &mut *guard;
-        let size = Size { cols: cols.max(2), rows: rows.max(1), ..inner.size };
-        if (inner.size.cols, inner.size.rows) == (size.cols, size.rows) {
-            return;
-        }
-        inner.term.resize(GridSize(size.cols as usize, size.rows as usize));
-        inner.size = size;
-        // The windows are given the screen again, at its new size: what tmux prints next is drawn on that.
-        if !inner.subscribers.is_empty() {
-            let bytes = snapshot::snapshot(&mut inner.term, inner.title.as_deref());
-            inner.broadcast(Arc::new(wire::snapshot(id, size.cols, size.rows, &bytes)));
-        }
-    }
-
-    fn remove_pane(&self, id: u32) {
-        lock(&self.panes).remove(&id);
-    }
-
-    fn tell(&self, reply: Reply) {
-        self.tell_everyone(&reply);
-    }
-}
-
 fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
-    // The size of a pane of tmux is tmux's to say (see `tmuxsrv`), not a window's.
-    if pane.pid == 0 {
-        return;
-    }
     let size = Size {
         cols: size.cols.max(2),
         rows: size.rows.max(1),
@@ -4823,9 +4684,6 @@ fn answers(request: &Request, reply: &Reply) -> bool {
                 Reply::PluginProgress { done: true, .. },
             )
             | (Request::Runs { .. }, Reply::Runs(_))
-            | (Request::Tmux(_), Reply::TmuxAttached { .. })
-            | (Request::TmuxSessions { .. }, Reply::TmuxSessions(_))
-            | (Request::TmuxDo { .. }, Reply::Ok)
             | (
                 Request::Rename { .. }
                     | Request::Say { .. }

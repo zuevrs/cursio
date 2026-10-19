@@ -309,14 +309,7 @@ impl Workspace {
                     cx.notify();
                 }
             }
-            // A pane of tmux goes when tmux says its window or pane is gone (`News::Tmux`), not when the server lets go of it.
-            News::Gone(pane) if crate::tmuxcc::tmux_pane(pane).is_some() => {}
             News::Gone(pane) => self.close_pane_by_id(pane, window, cx),
-            News::Tmux(state) => self.tmux_state(*state, window, cx),
-            News::TmuxSessions(rows) => self.tmux_sessions(rows, window, cx),
-            News::TmuxAttached => self.tmux_attached(),
-            News::TmuxProblem(message) => self.tmux_problem(message, cx),
-            News::TmuxReset => self.tmux_reset(cx),
             News::Elsewhere(rows) => self.on_elsewhere(rows, window, cx),
             News::Runs(runs) => self.on_runs(runs, cx),
             // The note is on the rows of the pane that asked: they are drawn again. A pane that this window asked to put under a manager,
@@ -652,5 +645,91 @@ impl Workspace {
             return;
         }
         self.close_pane_by_id(id, window, cx);
+    }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+mod tests {
+    use super::*;
+    use crate::workspace::popover_kit;
+
+    fn test_pane_info(id: PaneId) -> PaneInfo {
+        PaneInfo {
+            id,
+            pid: id + 100,
+            cols: 80,
+            rows: 24,
+            scrollback: 100,
+            process: "zsh".to_string(),
+            cwd: Some("/tmp".to_string()),
+            title: None,
+            exited: None,
+            status: None,
+            name: None,
+            ports: Vec::new(),
+            parent: None,
+            children: Vec::new(),
+            manager: false,
+            tab: None,
+        }
+    }
+
+    #[gpui_kit::test]
+    fn hearing_that_a_pane_is_gone_closes_it_and_renaming_updates_its_single_pane_tab(cx: &mut gpui_kit::TestAppContext) {
+        let (_guard, handle, workspace) = popover_kit::window(cx, |window, cx| {
+            let session = Session::connect(false).expect("test session");
+            session.close();
+            let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
+            let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+            let mut ws = Workspace::new(scheme, Config::default(), session, State::default(), None, machines, window, cx);
+            ws._scan = None;
+            ws._quiet = None;
+            ws._news = None;
+            ws.files.watch = None;
+            ws.projects.watch = None;
+            let ids: Vec<PaneId> = ws.panes.keys().copied().collect();
+            for id in ids {
+                ws.session.unregister(id);
+            }
+            ws.tabs.clear();
+            ws.panes.clear();
+
+            for id in [1, 2] {
+                let attached = ws.attach_pane(&test_pane_info(id), window, cx);
+                ws.session.unregister(attached);
+                let tab_id = ws.next_tab;
+                ws.next_tab += 1;
+                ws.tabs.push(Tab {
+                    id: tab_id,
+                    root: Node::Leaf(attached),
+                    focused: attached,
+                    name: None,
+                    kept_with: None,
+                    pinned: false,
+                    zoomed: None,
+                });
+            }
+            ws.active = 0;
+            ws
+        });
+
+        let _ = handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.on_news(News::Named { pane: 1, name: Some("server".to_string()) }, window, cx);
+                assert_eq!(ws.tabs[0].name.as_deref(), Some("server"));
+
+                // A pane started from outside is adopted as a new tab behind the active tab.
+                ws.on_news(News::Appeared(Box::new(test_pane_info(3))), window, cx);
+                ws.session.unregister(3);
+                assert_eq!(ws.tabs.len(), 3);
+                assert_eq!(ws.tabs[2].root.leaves(), vec![3]);
+                assert_eq!(ws.active, 0);
+
+                ws.on_news(News::Gone(1), window, cx);
+                assert_eq!(ws.tabs.len(), 2);
+                assert_eq!(ws.tabs[0].root.leaves(), vec![2]);
+                assert!(!ws.panes.contains_key(&1));
+            });
+        });
     }
 }

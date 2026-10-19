@@ -469,17 +469,6 @@ pub enum Request {
     Runs { news: bool },
     /// The person has read these runs: they are news no more. Answered with `Ok`.
     ReadRuns { ids: Vec<u64> },
-    /// Attaches the server to a tmux session in control mode, on the computer the server is on. Answered with
-    /// `TmuxAttached` when tmux has said what the session is, or `Error`; the panes and their arrangement are told in
-    /// `Tmux`.
-    Tmux(crate::tmuxcc::Attach),
-    /// Something done to an attached session. Answered with `Ok` or `Error`.
-    TmuxDo { link: u32, op: crate::tmuxcc::Op },
-    /// The sessions of the tmux server at `tmux -L socket` (none: the default one), answered with `TmuxSessions`.
-    TmuxSessions { socket: Option<String> },
-    /// Asks for what every attached session is now, told as news (`tmuxsrv::told`): for a window that has come to a server
-    /// that has attachments already.
-    TmuxSync,
     /// Diagnostic explanation of the signals contributing to a pane's current agent state (none: all panes).
     Explain {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -892,10 +881,6 @@ pub enum Reply {
     Elsewhere(Vec<Elsewhere>),
     /// The answer to `Runs`: the runs, oldest first.
     Runs(Vec<crate::runs::Run>),
-    /// The answer to `Tmux`: the number the attachment has.
-    TmuxAttached { link: u32 },
-    /// The answer to `TmuxSessions`.
-    TmuxSessions(Vec<crate::tmuxcc::SessionRow>),
     /// The answer to `Explain`.
     Explained(Vec<PaneExplain>),
     /// Emitted when a child pane transitions to `Waiting` (Needs Input) or finishes (`Done` / `Error`).
@@ -1569,18 +1554,6 @@ mod tests {
             Request::Runs { news: true },
             Request::Runs { news: false },
             Request::ReadRuns { ids: vec![3, 9] },
-            Request::Tmux(crate::tmuxcc::Attach {
-                target: Some("work".into()),
-                socket: None,
-                cols: 100,
-                rows: 30,
-                cell_w: 8,
-                cell_h: 17,
-                scrollback: 10_000,
-            }),
-            Request::TmuxDo { link: 1, op: crate::tmuxcc::Op::Split { pane: 3, side_by_side: true, cwd: None } },
-            Request::TmuxSessions { socket: Some("side".into()) },
-            Request::TmuxSync,
             Request::Manager { pane: 3, on: true },
             Request::Manager { pane: 3, on: false },
             Request::Feed { pane: 3 },
@@ -1661,8 +1634,6 @@ mod tests {
                 read: false,
             }]),
             Reply::Runs(Vec::new()),
-            Reply::TmuxAttached { link: 1 },
-            Reply::TmuxSessions(vec![crate::tmuxcc::SessionRow { id: 0, name: "work".into(), windows: 2, attached: 0 }]),
             Reply::Refused { parent: 7, message: "refused: pane 7 already started 6 agents; raise `orchestration.max_children`".into() },
             Reply::Manager { pane: 7, on: true },
             Reply::Manager { pane: 7, on: false },

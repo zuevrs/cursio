@@ -94,9 +94,6 @@ mod suggest;
 mod term_images;
 #[cfg(test)]
 mod testkit;
-mod tmux_cmd;
-mod tmuxcc;
-mod tmuxsrv;
 mod tsp;
 mod tsp_cards;
 mod ttyio;
@@ -339,12 +336,6 @@ usage: cursio                 open the window
                               kept by the session server (`[[schedule]]` in the
                               config; cursio schedule --help; the window calls
                               them automations, and `cursio automation` is the same)
-       cursio tmux attach [NAME] [--socket NAME] [--machine NAME]
-       cursio tmux sessions [--socket NAME] [--machine NAME] [--json]
-                              a session of tmux as tabs of the windows, one for each
-                              of its windows, over tmux's control mode; closing the
-                              tabs lets go of the session, which goes on where it is
-                              (cursio tmux --help)
        cursio library list|show|remove prompt|skill|server [NAME] [--agent NAME] [--json]
        cursio library add prompt|skill|server NAME [--text TEXT] [--file FILE] [--from DIR]
                     [--url ADDRESS] [--command PROGRAM] [--arg WORD] [--env NAME[=VALUE]]
@@ -490,7 +481,6 @@ fn main() {
         Some("plugin") => {
             std::process::exit(on_machine("plugin", &rest()).unwrap_or_else(|| plugin_cmd::command(&rest())))
         }
-        Some("tmux") => std::process::exit(on_machine("tmux", &rest()).unwrap_or_else(|| tmux_cmd::command(&rest()))),
         Some("library") => std::process::exit(library_cmd::command(&rest())),
         Some("sessions") => {
             std::process::exit(on_machine("sessions", &rest()).unwrap_or_else(|| sessions::command(&rest())))

@@ -775,7 +775,6 @@ impl Workspace {
             if let Some(tab) = self.tabs.get_mut(self.active)
                 && tab.root.reset_ratio(&path)
             {
-                self.tmux_dragged(&path, axis, parent, 0.5, cx);
                 self.touch(cx);
                 cx.notify();
             }
