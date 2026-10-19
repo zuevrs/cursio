@@ -390,7 +390,7 @@ impl ChatView {
             0
         };
         self.tree = chat_tools::Tree::of_from(&log.items, turn_cut, &self.tree);
-        let mut slots = slots_from(&log.items, &self.heads, &self.tree, turn_cut, &self.slots, self.read_mark);
+        let mut slots = slots_when(self.thought_rows, &log.items, &self.heads, &self.tree, turn_cut, &self.slots, self.read_mark);
         let prev_last_plan = self.render_summary.last_plan;
         let prev_last_footer = self.render_summary.last_footer;
         self.render_summary = RenderSummary::compute_from(log, &self.tree, turn_cut, &self.render_summary);

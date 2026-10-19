@@ -289,6 +289,8 @@ pub enum Pick {
     TerminalMinContrast(bool),
     /// Whether pasting two or more lines when bracketed paste is off asks for confirmation first (`terminal.paste_confirm`).
     PasteConfirm(bool),
+    /// Whether a Thread has a row for what the agent thought (`show_thoughts`: on unless the file says it is not).
+    ShowThoughts(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -517,6 +519,7 @@ impl Pick {
             ),
             Pick::TerminalMinContrast(on) => one("terminal", "terminal_min_contrast", Setting::Bool(*on)),
             Pick::PasteConfirm(on) => one("terminal", "paste_confirm", Setting::Bool(*on)),
+            Pick::ShowThoughts(on) => one("", "show_thoughts", Setting::Bool(*on)),
         }
     }
 }
@@ -1522,6 +1525,22 @@ mod tests {
             let on = apply(&off, &Pick::DockBadge(true).changes()).unwrap();
             assert!(Config::parse(&on).unwrap().dock_badge(), "{on}");
             assert_eq!(on.lines().filter(|line| line.starts_with("dock_badge = ")).count(), 1, "{on}");
+        }
+    }
+
+    #[test]
+    fn the_switch_for_the_thoughts_writes_its_key_once_and_it_is_read_back() {
+        // A file that does not say shows them, and the template's line is a comment: nothing is written until the switch is pressed.
+        assert!(Config::parse(SAMPLE).unwrap().show_thoughts());
+        assert!(Config::parse(config::TEMPLATE).unwrap().show_thoughts());
+        assert!(!config::TEMPLATE.lines().any(|line| line.starts_with("show_thoughts")));
+        for start in [config::TEMPLATE, SAMPLE, ""] {
+            let off = apply(start, &Pick::ShowThoughts(false).changes()).unwrap();
+            assert!(!Config::parse(&off).unwrap().show_thoughts(), "{off}");
+            assert_eq!(off.lines().filter(|line| line.starts_with("show_thoughts = ")).count(), 1, "{off}");
+            let on = apply(&off, &Pick::ShowThoughts(true).changes()).unwrap();
+            assert!(Config::parse(&on).unwrap().show_thoughts(), "{on}");
+            assert_eq!(on.lines().filter(|line| line.starts_with("show_thoughts = ")).count(), 1, "{on}");
         }
     }
 

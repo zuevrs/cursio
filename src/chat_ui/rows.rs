@@ -216,7 +216,13 @@ pub(super) fn signature_at(
     #[cfg(test)]
     SIGNATURE_CALLS.with(|c| c.set(c.get() + 1));
     let mut hasher = DefaultHasher::new();
-    signature(item).hash(&mut hasher);
+    // A thought that has no row says nothing to the list: how long it grows, and whether it is at work, change no height.
+    let unseen = matches!((item, slots.get(at).map(|slot| slot.shown)), (Item::Thought(_), Some(Shown::Hidden)));
+    if unseen {
+        0u8.hash(&mut hasher);
+    } else {
+        signature(item).hash(&mut hasher);
+    }
     slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh, slot.fold)).hash(&mut hasher);
     // The card of what a turn changed is part of the row that ends the turn.
     if matches!(item, Item::Footer { .. }) {
@@ -229,7 +235,7 @@ pub(super) fn signature_at(
         (last_plan == Some(at)).hash(&mut hasher);
     }
     // A thought is open while it is the active thought at the end of a working turn, and auto-collapses once completed.
-    if matches!(item, Item::Thought(_)) {
+    if matches!(item, Item::Thought(_)) && !unseen {
         (log.working.is_some() && at + 1 == log.items.len()).hash(&mut hasher);
     }
     // A call that started a child is as tall as what it holds, and as the turn it is of: its row is measured again when they change.
@@ -419,6 +425,12 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
         if matches!(item, Item::Said(_)) {
             forget_named(&format!("chat-said-{ix}"));
             forget_named(&format!("msg-row-{ix}"));
+        }
+        // A thought that has no row (the Thread is set not to show them) leaves no name behind for a script to press.
+        if matches!((item, slot.shown), (Item::Thought(_), Shown::Hidden)) {
+            for name in ["chat-thought", "chat-thought-chevron", "chat-thought-body", "chat-thought-line"] {
+                forget_named(&format!("{name}-{ix}"));
+            }
         }
         return div().into_any_element();
     }

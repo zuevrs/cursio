@@ -118,7 +118,14 @@ pub(super) fn thought_title(text: &str) -> Option<String> {
 /// For each item, whether it is something the agent said while it worked, which the fold of the work of a finished turn takes in with
 /// the rest: the turn is over (its footer is there) and what follows it, not counting more of what the agent said, is work. What it
 /// says last, the answer, has no work after it and stays where it is; so does what is said in a turn that goes on, which is being read.
+#[cfg(test)]
 pub(super) fn folded_narration(items: &[Item]) -> Vec<bool> {
+    folded_narration_when(Thoughts::On, items)
+}
+
+/// `folded_narration` for a conversation whose thoughts are shown or are not (`Thoughts`): a thought with no row is no work that follows,
+/// so what was said before it is taken in or left out as it would be with nothing there.
+pub(super) fn folded_narration_when(thoughts: Thoughts, items: &[Item]) -> Vec<bool> {
     let mut folds = vec![false; items.len()];
     let (mut over, mut work_next) = (false, false);
     for (at, item) in items.iter().enumerate().rev() {
@@ -127,6 +134,7 @@ pub(super) fn folded_narration(items: &[Item]) -> Vec<bool> {
             Item::User { queued: false, .. } => (over, work_next) = (false, false),
             Item::Footer { .. } => (over, work_next) = (true, false),
             Item::Said(_) => folds[at] = over && work_next,
+            Item::Thought(_) if thoughts == Thoughts::Off => {}
             _ => work_next = works(items, at),
         }
     }
