@@ -430,6 +430,19 @@ impl Workspace {
         window.zoom_window();
     }
 
+    pub(super) fn on_new_thread(&mut self, _: &NewThread, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::NewChat, window, cx);
+    }
+
+    pub(super) fn on_toggle_sessions(&mut self, _: &ToggleSessions, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_sessions(window, cx);
+    }
+
+    pub(super) fn on_toggle_tab_layout(&mut self, _: &ToggleTabLayout, window: &mut Window, cx: &mut Context<Self>) {
+        let command = if self.vertical() { Command::HorizontalTabs } else { Command::VerticalTabs };
+        self.run_command(command, window, cx);
+    }
+
     /// Ends the programs this window's server runs, and the app with them.
     pub fn quit_and_end(&mut self, cx: &mut Context<Self>) {
         self.session.shutdown();
