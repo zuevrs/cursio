@@ -484,7 +484,16 @@ impl Render for ChatView {
         // on (see `chat_states::ended`). It is as wide and as high as the card was, and what is round the card (the strips on it, the
         // row under it) stays, so that the list above it does not move.
         let rest = field::height(field::REST_ROWS, 1, field::LINE);
-        let field = match self.states.update(cx, |states, cx| states.band(has_cap, rest, cx)) {
+        let band = self.states.update(cx, |states, cx| states.band(has_cap, rest, cx));
+        // The field is what had the keyboard, and it is not drawn while the band stands in its place: a window with nothing focused hears no
+        // Tab (the root hears it from a focus that is inside), so the keyboard goes to the band, and back to the field when it returns.
+        let band_focus = self.states.read(cx).band_focus();
+        if band.is_some() && self.focus.is_focused(window) {
+            window.focus(&band_focus, cx);
+        } else if band.is_none() && band_focus.is_focused(window) {
+            window.focus(&self.focus, cx);
+        }
+        let field = match band {
             Some(band) => band,
             None => field.into_any_element(),
         };
