@@ -196,6 +196,12 @@ pub(super) struct Card {
     pub(super) new_entry: Option<super::files_choice::NewEntry>,
     /// Which plugin's panel (the plugin and the panel) the panel at the right shows while its view is `View::Plugin`.
     pub(super) plugin: Option<(String, String)>,
+    /// Cached O(1) lookup table for `tree.changes()` and their `diff::Count`s by path.
+    pub(super) changes_lookup: std::cell::RefCell<Option<ChangesLookup>>,
+    /// How many times a changed file's line count was looked up in `Counted` while building `changes_lookup`.
+    pub(super) changes_count_lookups: std::cell::Cell<usize>,
+    /// How many file rows `#card-changes-list` built in its most recent frame.
+    pub(super) changes_rows_drawn: std::cell::Cell<usize>,
 }
 
 /// Which scope of changes the Changes panel displays.
@@ -408,30 +414,75 @@ impl Seen {
     }
 }
 
-struct Counted {
-    root: PathBuf,
+static NEXT_COUNTED_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+pub(super) struct Counted {
+    pub(super) id: u64,
+    pub(super) root: PathBuf,
     /// The changes that were counted: when the list is another, they are counted again.
-    of: Vec<crate::disk::Change>,
+    pub(super) of: Vec<crate::disk::Change>,
     /// How each of them stood, by its path.
     marks: HashMap<String, files::Mark>,
-    counts: HashMap<String, diff::Count>,
-    at: Instant,
+    pub(super) counts: HashMap<String, diff::Count>,
+    pub(super) at: Instant,
 }
 
 impl Counted {
-    fn new(root: PathBuf, of: Vec<crate::disk::Change>, counts: HashMap<String, diff::Count>) -> Counted {
+    pub(super) fn new(root: PathBuf, of: Vec<crate::disk::Change>, counts: HashMap<String, diff::Count>) -> Counted {
         let marks = of.iter().map(|change| (change.path.clone(), change.mark)).collect();
-        Counted { root, of, marks, counts, at: Instant::now() }
+        let id = NEXT_COUNTED_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Counted { id, root, of, marks, counts, at: Instant::now() }
     }
 
     /// The count of a change, when what was counted was this file as it stands now: the same path, in the same state.
     /// A change that is new, or that git says another thing of, has none until it has been counted, and the others keep
     /// theirs meanwhile: the list does not go blank each time it moves.
-    fn count_of(&self, change: &crate::disk::Change) -> Option<&diff::Count> {
+    pub(super) fn count_of(&self, change: &crate::disk::Change) -> Option<&diff::Count> {
         if self.marks.get(&change.path) != Some(&change.mark) {
             return None;
         }
         self.counts.get(&change.path)
+    }
+}
+
+/// Cached O(1) lookup of `tree.changes()` and their `diff::Count`s by path, rebuilt only when `changes` or `Counted` changes.
+pub(super) struct ChangesLookup {
+    counted_id: Option<u64>,
+    changes: Vec<crate::disk::Change>,
+    pub(super) by_path: HashMap<String, (crate::disk::Change, Option<diff::Count>)>,
+    pub(super) total: Option<(usize, usize)>,
+}
+
+impl ChangesLookup {
+    pub(super) fn matches(&self, changes: &[crate::disk::Change], counted: Option<&Counted>) -> bool {
+        self.counted_id == counted.map(|c| c.id) && self.changes.as_slice() == changes
+    }
+
+    pub(super) fn build(
+        changes: &[crate::disk::Change],
+        counted: Option<&Counted>,
+        lookups: &std::cell::Cell<usize>,
+    ) -> Self {
+        let mut by_path = HashMap::with_capacity(changes.len());
+        let mut added = 0usize;
+        let mut removed = 0usize;
+        for change in changes {
+            let count = counted.and_then(|counted| {
+                lookups.set(lookups.get() + 1);
+                counted.count_of(change).copied()
+            });
+            if let Some(count) = count {
+                added += count.added;
+                removed += count.removed;
+            }
+            by_path.insert(change.path.clone(), (change.clone(), count));
+        }
+        Self {
+            counted_id: counted.map(|c| c.id),
+            changes: changes.to_vec(),
+            by_path,
+            total: counted.map(|_| (added, removed)),
+        }
     }
 }
 
@@ -2748,8 +2799,19 @@ impl Workspace {
                     let counts = self.counted_now();
                     // The rows are numbered (`change-N`) in the order they are drawn, in groups: the line names the files in that order.
                     let rows = self.files.card.ship.rows();
+                    let row_pos: HashMap<&str, usize> = rows
+                        .iter()
+                        .enumerate()
+                        .map(|(ix, row)| (row.file.path.as_str(), ix))
+                        .collect();
                     let mut order: Vec<&crate::disk::Change> = tree.changes().iter().collect();
-                    order.sort_by_key(|change| rows.iter().position(|row| row.file.path == change.path).unwrap_or(usize::MAX));
+                    order.sort_by_key(|change| row_pos.get(change.path.as_str()).copied().unwrap_or(usize::MAX));
+                    let mut notes_by_path: HashMap<&str, usize> = HashMap::new();
+                    if let Some(review) = self.files.card.review.as_ref().filter(|review| review.root == tree.root()) {
+                        for comment in &review.comments {
+                            *notes_by_path.entry(comment.path.as_str()).or_insert(0) += 1;
+                        }
+                    }
                     let told: Vec<String> = order
                         .iter()
                         .map(|change| {
@@ -2758,13 +2820,7 @@ impl Workspace {
                                 Some(count) => format!(" +{} -{}", count.added, count.removed),
                                 None => String::new(),
                             };
-                            let notes = self
-                                .files
-                                .card
-                                .review
-                                .as_ref()
-                                .filter(|review| review.root == tree.root())
-                                .map_or(0, |review| review.comments.iter().filter(|c| c.path == change.path).count());
+                            let notes = notes_by_path.get(change.path.as_str()).copied().unwrap_or(0);
                             let notes = if notes > 0 { format!(" [{notes} comments]") } else { String::new() };
                             format!("{} {}{how}{notes}", change.path, change.mark.letter())
                         })

@@ -97,6 +97,20 @@ fn check_colour(state: CheckState, theme: Theme) -> gpui_kit::Hsla {
     }
 }
 
+/// The slice of rows (`first..last`) in a group of `count` rows (each `row_h` high) that intersects `[rel_top, rel_bottom]`.
+pub(super) fn visible_group_rows(rel_top: f32, rel_bottom: f32, row_h: f32, count: usize) -> (usize, usize) {
+    if count == 0 || row_h <= 0.0 || rel_bottom <= 0.0 {
+        return (0, 0);
+    }
+    let total_h = count as f32 * row_h;
+    if rel_top >= total_h {
+        return (count, count);
+    }
+    let first = ((rel_top.max(0.0) / row_h).floor() as usize).min(count);
+    let last = ((rel_bottom.max(0.0) / row_h).ceil() as usize).clamp(first, count);
+    (first, last)
+}
+
 impl Workspace {
     // ---- the view ---------------------------------------------------------------------
 
@@ -128,7 +142,7 @@ impl Workspace {
             _ => {}
         }
         let list = match &ship.read {
-            Some(_) => self.ship_list(width, cx),
+            Some(_) => self.ship_list(width, window, cx),
             None if tree.changes().is_empty() && ship.trouble.is_none() => empty_changes(self.in_repository(tree), theme).into_any_element(),
             // What git said is the line under the sentence, in the font of the terminal.
             None => match &ship.trouble {
@@ -153,7 +167,7 @@ impl Workspace {
     }
 
     /// The files, in the groups of `ship::rows`, under a line that says what they come to.
-    fn ship_list(&self, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn ship_list(&self, width: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let ship = &self.files.card.ship;
         let Some(tree) = self.files.tree.as_ref() else { return div().into_any_element() };
@@ -165,11 +179,13 @@ impl Workspace {
         };
         let changes = tree.changes();
         let counts = self.counted_now();
-        let total = counts.map(|counted| {
-            changes.iter().filter_map(|change| counted.count_of(change)).fold((0, 0), |(added, removed), count| {
-                (added + count.added, removed + count.removed)
-            })
-        });
+        {
+            let mut guard = self.files.card.changes_lookup.borrow_mut();
+            if !guard.as_ref().is_some_and(|lookup| lookup.matches(changes, counts)) {
+                *guard = Some(ChangesLookup::build(changes, counts, &self.files.card.changes_count_lookups));
+            }
+        }
+        let total = self.files.card.changes_lookup.borrow().as_ref().and_then(|lookup| lookup.total);
         let files = match review_scope {
             ReviewScope::Uncommitted => ship.read.as_ref().map_or(changes.len(), |read| read.status.files.len()),
             _ => rows.len(),
@@ -241,44 +257,90 @@ impl Workspace {
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.ship_cancel(window, cx)))
             .child(scope_bar)
             .child(head);
-        if let Some(banner) = self.review_banner(cx) {
+        let has_banner = if let Some(banner) = self.review_banner(cx) {
             list = list.child(banner);
-        }
+            true
+        } else {
+            false
+        };
         if rows.is_empty() {
+            self.files.card.changes_rows_drawn.set(0);
             list = list.child(empty_changes(self.in_repository(tree), theme));
             return widgets::scrolling(list, &self.files.card.scroll_changes).into_any_element();
         }
         let review = self.files.card.review.as_ref().filter(|review| review.root == tree.root());
+        let mut notes_by_path: HashMap<&str, usize> = HashMap::new();
+        if let Some(review) = review {
+            for comment in &review.comments {
+                *notes_by_path.entry(comment.path.as_str()).or_insert(0) += 1;
+            }
+        }
         // Once anything is in the next commit the boxes are shown on every row, so that what is in and what is out can be seen.
         let ticking = ship.staged() > 0;
-        let mut drawn = 0;
+        let row_h = calm::change_row_height();
+        let scroll_top = (-f32::from(self.files.card.scroll_changes.offset().y)).max(0.0);
+        let bound_h = f32::from(self.files.card.scroll_changes.bounds().size.height);
+        let viewport_h = if bound_h > 0.0 {
+            bound_h
+        } else {
+            f32::from(window.viewport_size().height).max(400.0)
+        };
+        let overscan = 2.0 * row_h;
+        let vis_top = (scroll_top - overscan).max(0.0);
+        let vis_bottom = scroll_top + viewport_h + overscan;
+        let mut cursor_y = design::XS + controls::ICON_BUTTON + GROUP + if has_banner { 36.0 } else { 0.0 };
+        let mut listed_total = 0usize;
+        let mut built_rows = 0usize;
+        let has_changes_group = rows.iter().any(|row| row.group == Group::Changes);
         if !folded {
             for group in Group::ALL {
                 let here: Vec<(usize, &Row)> = rows.iter().enumerate().filter(|(_, row)| row.group == group).collect();
                 if here.is_empty() {
                     continue;
                 }
-                list = list.child(self.ship_group_head(group, here.len(), !rows.iter().any(|row| row.group == Group::Changes), cx));
-                for (ix, row) in here {
-                    if drawn == MOST_LISTED {
-                        break;
+                list = list.child(self.ship_group_head(group, here.len(), !has_changes_group, cx));
+                cursor_y += GROUP;
+                let remaining = MOST_LISTED.saturating_sub(listed_total);
+                let shown = &here[..here.len().min(remaining)];
+                listed_total += shown.len();
+                if !shown.is_empty() {
+                    let (first, last) = visible_group_rows(vis_top - cursor_y, vis_bottom - cursor_y, row_h, shown.len());
+                    if first > 0 {
+                        list = list.child(div().h(px(first as f32 * row_h)).flex_none());
                     }
-                    drawn += 1;
-                    let change = changes.iter().find(|change| change.path == row.file.path);
-                    let count = change.and_then(|change| counts.and_then(|counted| counted.count_of(change)));
-                    let notes = review.map_or(0, |review| review.comments.iter().filter(|comment| comment.path == row.file.path).count());
-                    let scope = if review_scope == ReviewScope::BranchVsBase && row.group != Group::Untracked {
-                        Some(gitops::Scope::BranchBase)
-                    } else {
-                        ship::scope_of(row.group)
-                    };
-                    list = list.child(self.ship_row(ix, row, change, (count, notes), (picked == Some((row.file.path.as_str(), scope)), width, ticking), cx));
+                    for &(ix, row) in &shown[first..last] {
+                        built_rows += 1;
+                        let (change, count) = {
+                            let guard = self.files.card.changes_lookup.borrow();
+                            let found = guard.as_ref().and_then(|lookup| lookup.by_path.get(&row.file.path));
+                            (found.map(|(change, _)| change.clone()), found.and_then(|(_, count)| *count))
+                        };
+                        let notes = notes_by_path.get(row.file.path.as_str()).copied().unwrap_or(0);
+                        let scope = if review_scope == ReviewScope::BranchVsBase && row.group != Group::Untracked {
+                            Some(gitops::Scope::BranchBase)
+                        } else {
+                            ship::scope_of(row.group)
+                        };
+                        list = list.child(self.ship_row(
+                            ix,
+                            row,
+                            change.as_ref(),
+                            (count.as_ref(), notes),
+                            (picked == Some((row.file.path.as_str(), scope)), width, ticking),
+                            cx,
+                        ));
+                    }
+                    if last < shown.len() {
+                        list = list.child(div().h(px((shown.len() - last) as f32 * row_h)).flex_none());
+                    }
+                    cursor_y += shown.len() as f32 * row_h;
                 }
             }
             if rows.len() > MOST_LISTED {
                 list = list.child(said(format!("and {} more: the list is cut here", diff::thousands(rows.len() - MOST_LISTED)), theme));
             }
         }
+        self.files.card.changes_rows_drawn.set(built_rows);
         if let Some(problem) = ship.problem.as_ref().filter(|problem| problem.at == Where::List) {
             list = list.child(div().px(px(4.0)).py(px(4.0)).child(self.ship_problem(problem, cx)));
         }
@@ -1645,5 +1707,10 @@ mod tests {
         assert!(!super::can_force_push(true, None), "force push handler requires an upstream");
     }
 }
+
+#[cfg(test)]
+#[path = "ship_perf_tests.rs"]
+mod ship_perf_tests;
+
 
 
