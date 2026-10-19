@@ -13,33 +13,18 @@ use std::cell::{Cell, RefCell};
 pub(super) const FILE_LINK: &str = "Open config file";
 
 /// A key on the list of pages: the page that it goes to from the one at `at` of `count`, or nothing when the key is not the
-/// list's. The arrows go round (the last page is followed by the first, as they always have), Home and End go to the ends.
-pub(super) fn page_key(key: &str, at: usize, count: usize) -> Option<usize> {
-    if count == 0 {
-        return None;
-    }
-    match key {
-        "down" | "right" => Some((at + 1) % count),
-        "up" | "left" => Some((at + count - 1) % count),
-        "home" => Some(0),
-        "end" => Some(count - 1),
-        _ => None,
-    }
+/// list's. The arrows go round (the last page is followed by the first, as they always have), Home and End go to the ends: the one
+/// rule of the arrows, `controls::walk`.
+pub(super) fn page_key(key: &str, at: usize, count: usize, held: bool) -> Option<usize> {
+    controls::walk(key, at, count, held)
 }
 
-/// A key on a row of choices: the choice it goes to from the one at `at` of `count`. The arrows stop at the ends (a row of choices
-/// is not a ring), Home and End go to the ends. A key that is the row's and goes nowhere gives the same choice again, so that it
-/// is taken and does not go on to turn the page.
-pub(super) fn choice_key(key: &str, at: usize, count: usize) -> Option<usize> {
-    let last = count.checked_sub(1)?;
-    let at = at.min(last);
-    match key {
-        "left" | "up" => Some(at.saturating_sub(1)),
-        "right" | "down" => Some((at + 1).min(last)),
-        "home" => Some(0),
-        "end" => Some(last),
-        _ => None,
-    }
+/// A key on a row of choices: the choice it goes to from the one at `at` of `count`, by the one rule of the arrows (`controls::walk`):
+/// they go round, Home and End go to the ends, and a key that is held stops at an end, so that a finger that stays on it does not
+/// choose and save the choices again and again. A key that is the row's and goes nowhere gives the same choice again, so that it is
+/// taken and does not go on to turn the page.
+pub(super) fn choice_key(key: &str, at: usize, count: usize, held: bool) -> Option<usize> {
+    controls::walk(key, at, count, held)
 }
 
 /// A key on a stepper: whether it goes up, or nothing when the key is not the stepper's.
@@ -151,7 +136,7 @@ impl SettingsView {
         }
         let key = event.keystroke.key.as_str();
         let at = Page::ALL.iter().position(|page| *page == self.page).unwrap_or(0);
-        if let Some(to) = page_key(key, at, Page::ALL.len()) {
+        if let Some(to) = page_key(key, at, Page::ALL.len(), event.is_held) {
             self.go(Page::ALL[to], window, cx);
         } else if matches!(key, "enter" | "space") {
             self.go(self.page, window, cx);
@@ -240,31 +225,35 @@ mod tests {
             ("enter", 3, None),
             ("a", 3, None),
         ] {
-            assert_eq!(page_key(key, at, 12), to, "{key} from page {at}");
+            assert_eq!(page_key(key, at, 12, false), to, "{key} from page {at}");
         }
-        assert_eq!(page_key("down", 0, 0), None, "no pages, no move");
+        assert_eq!(page_key("down", 0, 0, false), None, "no pages, no move");
     }
 
     #[test]
-    fn a_row_of_choices_is_walked_by_the_arrows_and_stops_at_its_ends() {
-        for (key, at, to) in [
-            ("right", 0, Some(1)),
-            ("down", 1, Some(2)),
-            ("left", 2, Some(1)),
-            ("up", 1, Some(0)),
-            // Not round: at an end the key is taken and stays where it was.
-            ("left", 0, Some(0)),
-            ("right", 2, Some(2)),
-            ("home", 2, Some(0)),
-            ("end", 0, Some(2)),
-            ("tab", 1, None),
-            ("enter", 1, None),
-            ("space", 1, None),
+    fn a_row_of_choices_is_walked_by_the_one_rule_of_the_arrows_it_goes_round_and_a_held_key_stops() {
+        for (key, at, held, to) in [
+            ("right", 0, false, Some(1)),
+            ("down", 1, false, Some(2)),
+            ("left", 2, false, Some(1)),
+            ("up", 1, false, Some(0)),
+            // Round, as every list of the app goes: a press at an end comes to the other end.
+            ("left", 0, false, Some(2)),
+            ("right", 2, false, Some(0)),
+            // A key that is held stops at the end: it is taken, and stays where it was, so that it does not choose again and again.
+            ("left", 0, true, Some(0)),
+            ("right", 2, true, Some(2)),
+            ("right", 1, true, Some(2)),
+            ("home", 2, false, Some(0)),
+            ("end", 0, false, Some(2)),
+            ("tab", 1, false, None),
+            ("enter", 1, false, None),
+            ("space", 1, false, None),
         ] {
-            assert_eq!(choice_key(key, at, 3), to, "{key} from choice {at}");
+            assert_eq!(choice_key(key, at, 3, held), to, "{key} from choice {at}, held {held}");
         }
-        assert_eq!(choice_key("right", 0, 0), None, "no choices, no move");
-        assert_eq!(choice_key("right", 9, 3), Some(2), "a choice that is not in the row counts as its last");
+        assert_eq!(choice_key("right", 0, 0, false), None, "no choices, no move");
+        assert_eq!(choice_key("right", 9, 3, true), Some(2), "a choice that is not in the row counts as its last");
     }
 
     #[test]

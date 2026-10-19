@@ -80,7 +80,8 @@ fn quiet(id: (&'static str, usize), label: &'static str, ink: gpui_kit::Hsla) ->
         .rounded_full()
         .text_size(px(META))
         .text_color(ink)
-        .tab_stop(false)
+        .tab_stop(true)
+        .key_context(crate::controls::stop_context(format!("{}-{}", id.0, id.1)))
 }
 
 /// The line under the end of a turn that was kept: how many files the turn changed and, at its right, the one way to take it back. The
@@ -138,7 +139,13 @@ pub(super) fn checkpoint_row(ix: usize, turn: Turn, files: usize, theme: Theme, 
         .child(div().flex_1().min_w_0().child(SharedString::from(words)))
         .children((!ways.is_empty()).then(|| {
             let ways = div().flex_none().flex().items_center().gap(px(S1)).children(ways);
-            if last || !plain { ways.into_any_element() } else { div().opacity(0.0).group_hover(group, |style| style.opacity(1.0)).child(ways).into_any_element() }
+            if last || !plain {
+                ways.into_any_element()
+            } else {
+                // Shown where the pointer is on the line, and where the keyboard is among its words.
+                let among = view.read_with(cx, |this, cx| this.group_handle(&format!("checkpoint-ways-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
+                div().id(("checkpoint-ways", ix)).track_focus(&among).opacity(0.0).group_hover(group, |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0)).child(ways).into_any_element()
+            }
         }))
         .into_any_element()
 }

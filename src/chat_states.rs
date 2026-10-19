@@ -669,7 +669,8 @@ impl States {
             .rounded(px(design::R_CONTROL))
             .text_size(px(ROW))
             .font_weight(FontWeight::MEDIUM)
-            .tab_stop(false)
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context(name))
     }
 
     /// A button with its name for the scripts, which says what the person chose.
@@ -851,7 +852,8 @@ impl States {
             .px(px(S2))
             .rounded(px(design::R_CONTROL))
             .text_size(px(META))
-            .tab_stop(false)
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context(format!("chat-state-starter-{name}")))
             .disabled(self.sent)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.begin_with(ix, cx)));
         named(line, move || format!("chat-state-starter-{name}")).into_any_element()

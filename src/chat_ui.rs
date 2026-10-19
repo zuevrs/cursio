@@ -81,6 +81,7 @@ mod selection;
 mod slash;
 mod slots;
 mod strip;
+mod stops;
 mod turn;
 mod undo;
 mod unread;
@@ -676,6 +677,8 @@ pub struct ChatView {
     thoughts: RefCell<motion::Folds>,
     /// The lines of the queue as they were at the last draw of the strip, and those that left since (see `motion::Queue`).
     queue_moves: RefCell<motion::Queue>,
+    /// The focus handles of the stops of the Tab key that are plain elements (see `stops`), by the name that a script knows each by.
+    stops: RefCell<HashMap<String, FocusHandle>>,
     /// The lines of work that the user opened or shut, by the place of their first row: what they chose, which is what stays when the
     /// turn is over and the work would be shut (see `Slot::shut`).
     folds: HashMap<usize, bool>,
@@ -1158,6 +1161,7 @@ impl ChatView {
             moves: RefCell::default(),
             thoughts: RefCell::default(),
             queue_moves: RefCell::default(),
+            stops: RefCell::default(),
             folds: HashMap::new(),
             stamps: HashMap::new(),
             arrived: HashMap::new(),

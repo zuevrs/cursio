@@ -198,6 +198,7 @@ impl Render for ChatView {
         let clip = (self.local && usable).then(|| {
             named(
                 round_button("chat-attach", assets::PLUS, theme, slots::HEIGHT)
+                    .stop("chat-attach")
                     .tooltip(widgets::tip("Attach files", None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_files(cx))),
                 || "chat-attach".to_string(),
@@ -208,6 +209,7 @@ impl Render for ChatView {
         let voice = usable.then(|| {
             named(
                 round_button("chat-voice", assets::MIC, theme, slots::HEIGHT)
+                    .stop("chat-voice")
                     .tooltip(widgets::tip("Dictate", None, None, theme))
                     .on_click(|_: &ClickEvent, _, _| crate::summon::send(crate::summon::Command::Dictate)),
                 || "chat-voice".to_string(),
@@ -265,6 +267,8 @@ impl Render for ChatView {
                     gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
                 })
                 .child(picture);
+            // One stop for both: it is the same button that changes into the other, and the keyboard stays on it while it does.
+            let button = crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme);
             let button = if stopping {
                 button
                     .tooltip(widgets::tip("Stop", None, Some("Esc".to_string()), theme))
@@ -552,6 +556,12 @@ impl Render for ChatView {
                     // The box that edits his message is open: Escape closes it wherever the keyboard is in the chat, and stops there.
                     if keys.key == "escape" && plain && this.editing.is_some() {
                         this.close_edit(Some(window), cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                    // The keyboard is on a button or a row of the conversation (a stop of the Tab key): Escape is one step back, to the field,
+                    // and it is not the stop of the agent yet.
+                    if keys.key == "escape" && plain && this.step_back_to_field(window, cx) {
                         cx.stop_propagation();
                         return;
                     }

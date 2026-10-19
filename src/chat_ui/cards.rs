@@ -913,7 +913,8 @@ pub(super) fn retry_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) 
             .px(px(S3))
             .rounded(px(crate::design::R_SMALL))
             .text_size(px(META))
-            .tab_stop(false)
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context("chat-retry"))
             .tooltip(chat_states::words::TRY_AGAIN_TIP)
             .on_click(move |_: &ClickEvent, _, cx| {
                 view.update(cx, |this, cx| this.retry(cx)).ok();
@@ -938,7 +939,7 @@ pub(super) fn error_button(button: Button, theme: Theme, cx: &App) -> Button {
         .px(px(S3))
         .rounded(px(crate::design::R_SMALL))
         .text_size(px(META))
-        .tab_stop(false)
+        .tab_stop(true)
 }
 
 /// One line in the transcript for a turn that failed: a mark of the danger tone, what happened in plain words (`chat_states::plain_error`)
@@ -966,27 +967,26 @@ pub(super) fn turn_error_line(
     let request_id = chat_states::extract_request_id(chat_states::clean_error_words(words));
     let (icon, danger) = ended(How::Failed, theme);
     let more = (!plain.details.is_empty()).then(|| {
+        let handle = view.read_with(cx, |this, cx| this.stop_handle(&format!("chat-error-more-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
         let view = view.clone();
         let label = if expanded { chat_states::words::LESS } else { chat_states::words::MORE };
-        named(
-            div()
-                .id(("chat-error-more", ix))
-                .flex_none()
-                .h(px(PILL))
-                .min_w(px(PILL))
-                .flex()
-                .items_center()
-                .cursor_pointer()
-                .text_size(px(META))
-                .text_color(dim(theme))
-                .hover(move |style| style.text_color(theme.text))
-                .child(label)
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    view.update(cx, |this, cx| this.toggle(&format!("err-{ix}"), ix, cx)).ok();
-                }),
-            move || format!("chat-error-more-{ix}"),
-        )
-        .into_any_element()
+        let toggle = div()
+            .id(("chat-error-more", ix))
+            .flex_none()
+            .h(px(PILL))
+            .min_w(px(PILL))
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .rounded(px(crate::design::R_SMALL))
+            .text_size(px(META))
+            .text_color(dim(theme))
+            .hover(move |style| style.text_color(theme.text))
+            .child(label)
+            .on_click(move |_: &ClickEvent, _, cx| {
+                view.update(cx, |this, cx| this.toggle(&format!("err-{ix}"), ix, cx)).ok();
+            });
+        named(crate::controls::key_stop(toggle, &handle, format!("chat-error-more-{ix}"), &theme), move || format!("chat-error-more-{ix}")).into_any_element()
     });
     let mut action_els: Vec<AnyElement> = Vec::new();
     if again {
@@ -1005,6 +1005,7 @@ pub(super) fn turn_error_line(
                     match chat_options::footer(who, &settings).model.filter(|control| !control.rows.is_empty()) {
                         Some(control) => {
                             let chip = error_button(Button::new(("chat-error-model", ix)).label(label), theme, cx)
+                                .key_context(crate::controls::stop_context("chat-error-model"))
                                 .dropdown_caret(true)
                                 .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu(&control, theme, view));
                             action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
@@ -1016,7 +1017,7 @@ pub(super) fn turn_error_line(
                     let view = view.clone();
                     action_els.push(
                         named(
-                            error_button(Button::new(("chat-error-switch-account", ix)).label(label), theme, cx).on_click(move |_: &ClickEvent, _, cx| {
+                            error_button(Button::new(("chat-error-switch-account", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-error-switch-account")).on_click(move |_: &ClickEvent, _, cx| {
                                 view.update(cx, |this, cx| this.switch_account_and_retry(profile.clone(), cx)).ok();
                             }),
                             || "chat-error-switch-account".to_string(),
@@ -1028,7 +1029,7 @@ pub(super) fn turn_error_line(
                     let view = view.clone();
                     action_els.push(
                         named(
-                            error_button(Button::new(("chat-error-sign-in", ix)).label(label), theme, cx).on_click(move |_: &ClickEvent, _, cx| {
+                            error_button(Button::new(("chat-error-sign-in", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-error-sign-in")).on_click(move |_: &ClickEvent, _, cx| {
                                 view.update(cx, |_, cx| cx.emit(ChatEvent::OpenTerminal)).ok();
                             }),
                             || "chat-error-sign-in".to_string(),
@@ -1042,7 +1043,7 @@ pub(super) fn turn_error_line(
         if let Some(req_id) = request_id {
             action_els.push(
                 named(
-                    error_button(Button::new(("chat-error-copy-id", ix)).label(chat_states::words::COPY_REQUEST_ID), theme, cx).on_click(move |_: &ClickEvent, _, cx| {
+                    error_button(Button::new(("chat-error-copy-id", ix)).label(chat_states::words::COPY_REQUEST_ID), theme, cx).key_context(crate::controls::stop_context("chat-error-copy-request-id")).on_click(move |_: &ClickEvent, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(req_id.clone()));
                     }),
                     || "chat-error-copy-request-id".to_string(),
@@ -1512,7 +1513,17 @@ pub(super) const REVERT_FILES_SHOWN: usize = 5;
 /// The small round button that opens a menu: three dots, no outline, a tone under it while the pointer is on it.
 pub(super) fn more_button(id: (&'static str, usize), theme: Theme, cx: &App) -> Button {
     let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(theme.text_faint).hover(theme.pill_hover).active(theme.pill_active);
-    Button::new(id).custom(look).compact().with_size(Size::XSmall).h(px(PILL)).w(px(PILL)).px(px(0.0)).rounded_full().tab_stop(false).child(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint))
+    Button::new(id)
+        .custom(look)
+        .compact()
+        .with_size(Size::XSmall)
+        .h(px(PILL))
+        .w(px(PILL))
+        .px(px(0.0))
+        .rounded_full()
+        .tab_stop(true)
+        .key_context(crate::controls::stop_context(format!("{}-{}", id.0, id.1)))
+        .child(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint))
 }
 
 /// The one thing that a message that waits offers: to be said now. The agent is asked to stop what it is doing, and this goes first;
@@ -1530,7 +1541,8 @@ pub(super) fn send_now_button(id: (&'static str, usize), place: usize, text: Str
             .rounded_full()
             .text_size(px(META))
             .text_color(theme.text)
-            .tab_stop(false)
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context(format!("{}-{n}", id.0)))
             .on_click(move |_: &ClickEvent, _, cx| {
                 view.update(cx, |this, cx| this.queue_send_now(place, text.clone(), cx)).ok();
             }),
@@ -1603,9 +1615,17 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
     let kept = turn_state == chat_tools::HunkState::Accepted;
     let reverted = turn_state == chat_tools::HunkState::Rejected;
     let card = card_ground(theme);
+    // The rows of the card that a press opens are stops of the keyboard, each with a handle that is kept from frame to frame (`stops`).
+    let stop_of = |name: &str| view.read_with(cx, |this, cx| this.stop_handle(name, cx)).unwrap_or_else(|_| cx.focus_handle());
     // What can be done is words that are buttons: a tone under `Review`, the other two with nothing round them until they are pointed at.
     let word = |id: (&'static str, usize), label: &'static str, kind: widgets::Kind, ink: Option<gpui_kit::Hsla>| {
-        let button = widgets::button(id, label, kind, theme).h(px(24.0)).px(px(S3)).rounded(px(design::R_SMALL)).text_size(px(META)).tab_stop(false);
+        let button = widgets::button(id, label, kind, theme)
+            .h(px(24.0))
+            .px(px(S3))
+            .rounded(px(design::R_SMALL))
+            .text_size(px(META))
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context(format!("{}-{}", id.0, id.1)));
         match ink {
             Some(ink) => button.text_color(ink),
             None => button,
@@ -1621,25 +1641,31 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
         .gap_x(px(S2))
         .text_size(px(ROW))
         .child(named(
-            div()
-                .id(("edits", ix))
-                .flex_1()
-                .min_w(px(140.0))
-                .h(px(32.0))
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .cursor_pointer()
-                .on_click({
-                    let key = key.clone();
-                    move |_: &ClickEvent, _, cx| {
+            crate::controls::key_stop(
+                div()
+                    .id(("edits", ix))
+                    .flex_1()
+                    .min_w(px(140.0))
+                    .h(px(32.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .rounded(px(design::R_SMALL))
+                    .cursor_pointer()
+                    .on_click({
                         let key = key.clone();
-                        shut.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
-                    }
-                })
-                .child(div().w(px(12.0)).flex_none().child(chevron(open)))
-                .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(title)))
-                .child(counts_chip((added, removed), theme, mono)),
+                        move |_: &ClickEvent, _, cx| {
+                            let key = key.clone();
+                            shut.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+                        }
+                    })
+                    .child(div().w(px(12.0)).flex_none().child(chevron(open)))
+                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(title)))
+                    .child(counts_chip((added, removed), theme, mono)),
+                &stop_of(&format!("turn-changes-{ix}")),
+                format!("turn-changes-{ix}"),
+                &theme,
+            ),
             move || format!("turn-changes-{ix}"),
         ))
         .child(
@@ -1728,6 +1754,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
                 )
                 .child(cursor::plain_counts((file.added, file.removed), theme, mono))
                 .child(chevron(diff));
+            let line = crate::controls::key_stop(line, &stop_of(&format!("chat-edit-{ix}-{at}")), format!("chat-edit-{ix}-{at}"), &theme);
             let line = named(line, move || format!("chat-edit-{ix}-{at}"));
             div()
                 .w_full()
@@ -1767,6 +1794,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
                 })
                 .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint)))
                 .child(div().flex_1().min_w_0().truncate().child(SharedString::from(turn::show_more_words(more))));
+            let line = crate::controls::key_stop(line, &stop_of(&format!("chat-edits-more-{ix}")), format!("chat-edits-more-{ix}"), &theme);
             named(line, move || format!("chat-edits-more-{ix}")).into_any_element()
         });
         div().w_full().flex().flex_col().pb(px(S1)).children(shown).children(more)

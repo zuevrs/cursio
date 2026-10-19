@@ -398,7 +398,8 @@ fn more_button(theme: Theme, menu: impl Fn(PopupMenu, &mut Window, &mut Context<
         .size(px(MORE))
         .p_0()
         .cursor_pointer()
-        .tab_stop(false);
+        .tab_stop(true)
+        .key_context(crate::controls::stop_context("chat-more"));
     // Its tooltip is not drawn over the list it opens: the list says what the dots are (`widgets::TipGate`).
     let wrapper = widgets::list_button("chat-more", button, Anchor::BottomLeft, menu, widgets::tip("More", Some("What did not fit in this width"), None, theme));
     named(wrapper, || "chat-more".to_string()).into_any_element()
@@ -472,6 +473,7 @@ impl ChatView {
             let (plugin, command, name) = (action.plugin.clone(), action.action.clone(), action.probe.clone());
             let button = named(
                 round_button(("chat-plugin", place), action.icon, theme, HEIGHT)
+                    .stop(format!("chat-plugin-{place}"))
                     .tooltip(widgets::tip_with(action.title.clone(), format!("Plugin \u{b7} {}", action.plugin_name), theme))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         cx.emit(ChatEvent::PluginAction { plugin: plugin.clone(), action: command.clone() });

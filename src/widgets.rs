@@ -2733,4 +2733,11 @@ impl RoundButton {
         self.button = self.button.tab_stop(yes);
         self
     }
+
+    /// The button is a stop of the Tab key, known as `name` to `controls::stop_here`: what a person of the keyboard can press has to be
+    /// reachable by it, and Enter and Space press it as a click does, with the library's grey ring drawn only for a key.
+    pub fn stop(mut self, name: impl Into<SharedString>) -> Self {
+        self.button = self.button.tab_stop(true).key_context(crate::controls::stop_context(name));
+        self
+    }
 }

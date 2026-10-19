@@ -550,7 +550,8 @@ fn hunk_cards(
                     .rounded(px(design::R_SMALL))
                     .text_size(px(META))
                     .text_color(if accept_active { green(theme) } else { theme.text })
-                    .tab_stop(false)
+                    .tab_stop(true)
+                    .key_context(crate::controls::stop_context(format!("hunk-accept-{id_prefix}-{h}")))
                     .on_click(move |_: &ClickEvent, _, cx| {
                         accept_view.update(cx, |this, cx| this.accept_hunk(accept_id.clone(), h, root, cx)).ok();
                     }),
@@ -567,7 +568,8 @@ fn hunk_cards(
                     .rounded(px(design::R_SMALL))
                     .text_size(px(META))
                     .text_color(if reject_active { red(theme) } else { dim })
-                    .tab_stop(false)
+                    .tab_stop(true)
+                    .key_context(crate::controls::stop_context(format!("hunk-reject-{id_prefix}-{h}")))
                     .on_click(move |_: &ClickEvent, _, cx| {
                         reject_view.update(cx, |this, cx| this.reject_hunk(reject_id.clone(), h, root, cx)).ok();
                     }),

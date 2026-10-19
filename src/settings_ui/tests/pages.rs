@@ -113,10 +113,10 @@ fn the_pages_are_listed_in_groups_that_stay_together_and_each_page_is_in_the_lis
     // The arrows walk the list as it is shown, and come round again at its ends.
     let count = Page::ALL.len();
     for at in 1..count {
-        assert_eq!(keys::page_key("down", at - 1, count), Some(at));
+        assert_eq!(keys::page_key("down", at - 1, count, false), Some(at));
     }
-    assert_eq!(keys::page_key("down", count - 1, count), Some(0));
-    assert_eq!(keys::page_key("up", 0, count), Some(count - 1));
+    assert_eq!(keys::page_key("down", count - 1, count, false), Some(0));
+    assert_eq!(keys::page_key("up", 0, count, false), Some(count - 1));
 }
 
 #[test]

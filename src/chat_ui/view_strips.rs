@@ -223,14 +223,18 @@ impl ChatView {
                 let carried = queued_files(&text, files.len());
                 let group: SharedString = format!("queued-{n}").into();
                 let menu = queue_menu(n, place, total, text.clone(), files, &view);
-                // The one next thing, and a menu for the rest, show when the pointer is on the row: at rest a row is the words that wait.
+                // The one next thing, and a menu for the rest, show when the pointer is on the row or the keyboard is among them: at rest a row
+                // is the words that wait.
                 let ways = div()
+                    .id(("queued-ways", n))
+                    .track_focus(&self.group_handle(&format!("queued-ways-{n}"), cx))
                     .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(S1))
                     .opacity(0.0)
                     .group_hover(group.clone(), |style| style.opacity(1.0))
+                    .in_focus(|style| style.opacity(1.0))
                     .child(send_now_button(("queue-send-now", n), place, text, theme, &view))
                     .child(named(
                         div().flex_none().child(more_button(("queue-more", n), theme, cx).dropdown_menu_with_anchor(Anchor::BottomRight, menu)),

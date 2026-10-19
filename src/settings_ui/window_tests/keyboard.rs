@@ -87,7 +87,9 @@ fn the_arrows_open_the_pages_while_the_list_has_the_keyboard_and_leave_a_row_of_
     assert_eq!(*picked.borrow(), [Pick::Density(config::Density::Compact)]);
     assert_eq!(page(cx), "appearance", "the arrows did not turn the page");
     press(cx, handle, "left");
-    assert_eq!(picked.borrow().len(), 1, "at its first choice a left arrow goes nowhere: it is the row's and is taken");
+    // The picks are only listened to here, so the row is still at its first choice: a left arrow comes round to the last (the one rule of
+    // the arrows, `controls::walk`: they go round everywhere, and a held key stops), and it is the row's: the page stays.
+    assert_eq!(*picked.borrow(), [Pick::Density(config::Density::Compact), Pick::Density(config::Density::Compact)]);
     assert_eq!(page(cx), "appearance");
     // A stepper goes up and down with them.
     assert!(tab_to(cx, handle, &view, "size", 40), "a stepper is a stop");

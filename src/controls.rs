@@ -1109,6 +1109,51 @@ pub fn tune(cx: &mut App) {
     });
 }
 
+// ---- the keyboard -----------------------------------------------------------------------------------------------------
+
+/// THE rule of the arrow keys, for a list, a menu, a row of choices, a tree and a grid alike: an arrow goes one place on, and from the last
+/// place it comes round to the first (from the first, up and left come round to the last); Home and End go to the first and the last. A
+/// key that is HELD does not come round: it stops at the end, so that what happens as the keys move (a row of choices that is applied as
+/// it is walked) is not cycled and applied again by a finger that stays on the key. `None` is a key that is not of the walk, left to who
+/// else may use it; an `at` past the end is the last place. Where the places are laid out in two ways (the cards of a grid) the caller
+/// finds the neighbour its own way and goes round the same way, as `overview::step` does.
+pub fn walk(key: &str, at: usize, count: usize, held: bool) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    let at = at.min(last);
+    match key {
+        "down" | "right" if at < last => Some(at + 1),
+        "down" | "right" => Some(if held { last } else { 0 }),
+        "up" | "left" if at > 0 => Some(at - 1),
+        "up" | "left" => Some(if held { 0 } else { last }),
+        "home" => Some(0),
+        "end" => Some(last),
+        _ => None,
+    }
+}
+
+/// The key context of a stop of the Tab key that is a control of the library: a button of the library keeps its own focus handle, so the
+/// window cannot ask it who it is, and `stop_context("chat-attach")` on the control puts `stop=chat-attach` on the keyboard's path, which
+/// `stop_here` reads. No key is bound in it: it is there so that a test and a script can say where the keyboard is.
+pub fn stop_context(name: impl Into<SharedString>) -> gpui_kit::KeyContext {
+    let mut context = gpui_kit::KeyContext::default();
+    context.add("Stop");
+    context.set("stop", name);
+    context
+}
+
+/// The name of the stop that has the keyboard (`stop_context`, `key_stop`), when it is on one, from the innermost.
+pub fn stop_here(window: &Window) -> Option<String> {
+    window.context_stack().iter().rev().find_map(|context| context.get("stop")).map(|name| name.to_string())
+}
+
+/// A clickable element made a stop of the Tab key: it keeps `handle` from one frame to the next (so that the keyboard stays on it), it is
+/// pressed by Enter and Space as by a click (GPUI does that for a focused element with a click listener), and it has the one ring, grey,
+/// drawn only for a key and never for the pointer. `name` is what `stop_here` says of it.
+pub fn key_stop(element: Stateful<Div>, handle: &gpui_kit::FocusHandle, name: impl Into<SharedString>, theme: &Theme) -> Stateful<Div> {
+    let theme = *theme;
+    element.track_focus(handle).tab_stop(true).key_context(stop_context(name)).focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+}
+
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with
 /// the pointer, or is hit by a box round it (a name that ends in `*` stands for all that begin so). A window is to be drawn twice first.

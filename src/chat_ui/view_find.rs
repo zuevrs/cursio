@@ -249,6 +249,7 @@ impl ChatView {
         let button = |id: &'static str, icon: &'static str, label: &'static str, key: &'static str, click: ClickHandler| {
             named(
                 round_button(id, icon, theme, STRIP)
+                    .stop(id)
                     .tooltip(widgets::tip(label, None, Some(key.to_string()), theme))
                     .on_click(click),
                 move || id.to_string(),
@@ -322,6 +323,7 @@ impl ChatView {
     pub(super) fn find_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let button = round_button("chat-find-open", assets::SEARCH, theme, CHIP)
+            .stop("chat-find-open")
             .border_1()
             .border_color(if self.find.is_open() { theme.accent } else { theme.card_border })
             .tooltip(widgets::tip("Find in this thread", None, Some("\u{2318}F".to_string()), theme))
