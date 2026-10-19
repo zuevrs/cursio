@@ -344,6 +344,12 @@ pub(super) struct HistoryRail {
     shut: bool,
     /// Whether the panel was drawn at the last frame, to know when it opens.
     was_open: bool,
+    /// The keyboard: the frame is a stop of the Tab key (`focus`), `focused` is whether it has the keyboard as of the last frame, `cursor` the row
+    /// that the arrow keys moved to (the marked row until the Thread moves on by itself), and `seen` the row that was read at the last frame.
+    focus: FocusHandle,
+    focused: bool,
+    cursor: Option<usize>,
+    seen: usize,
     /// The tab that was asked for (the panel opens on the person's own list), the panel's list, and whether it was brought to the message that
     /// is read since the panel opened or the tab changed.
     tab: Tab,
@@ -371,6 +377,7 @@ impl HistoryRail {
         cx: &mut Context<ChatView>,
     ) -> Entity<Self> {
         let (terminal, spans, list) = (terminal.clone(), spans.clone(), list.clone());
+        let focus = cx.focus_handle().tab_stop(true);
         cx.new(|_| Self {
             terminal,
             chat,
@@ -389,6 +396,10 @@ impl HistoryRail {
             linger: None,
             shut: false,
             was_open: false,
+            focus,
+            focused: false,
+            cursor: None,
+            seen: 0,
             tab: Tab::You,
             handle: UniformListScrollHandle::new(),
             centred: false,
@@ -446,9 +457,10 @@ impl HistoryRail {
         cx.notify();
     }
 
-    /// Whether the panel is up: the pointer is on the strip or its panel (or has just left), and Escape has not shut it.
+    /// Whether the panel is up: the pointer is on the strip or its panel (or has just left) or the keyboard is on the strip, and Escape has not
+    /// shut it. What opens for the pointer opens for the keyboard.
     fn open(&self) -> bool {
-        !self.shut && (self.over_frame || self.over_panel || self.lingering)
+        !self.shut && (self.over_frame || self.over_panel || self.lingering || self.focused)
     }
 
     /// Escape: the panel that is up goes, and stays shut until the pointer has left. False where there is none, so that the key goes on.
@@ -484,8 +496,51 @@ impl HistoryRail {
             self.tab = tab;
             self.centred = false;
             self.shown_at = None;
+            self.cursor = None;
         }
         cx.notify();
+    }
+
+    /// The list that the panel shows, and the row in it that is marked: the one that the arrow keys moved to, or else the one that is read.
+    fn shown_list(&self) -> (Rc<Vec<usize>>, usize) {
+        let (list, read) = if self.tab_now() == Tab::You { (self.marks.clone(), self.reading.you) } else { (self.says.clone(), self.reading.said) };
+        let at = self.cursor.unwrap_or(read).min(list.len().saturating_sub(1));
+        (list, at)
+    }
+
+    /// Enter or Space on the frame: the Thread goes to the marked row.
+    fn go_marked(&mut self, cx: &mut Context<Self>) {
+        let (list, at) = self.shown_list();
+        if let Some(&item) = list.get(at) {
+            self.go(item, cx);
+        }
+    }
+
+    /// A key while the frame has the keyboard: Up and Down, Home and End move the marked row (round the ends, as every list of the window does:
+    /// `controls::walk`), Left and Right change the tab. Enter and Space press the frame (`go_marked`), Escape is the Thread's (a step back to the
+    /// field), and a key with a modifier is not ours.
+    fn key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let keys = &event.keystroke;
+        if keys.modifiers.control || keys.modifiers.platform || keys.modifiers.alt || keys.modifiers.shift {
+            return;
+        }
+        match keys.key.as_str() {
+            "up" | "down" | "home" | "end" => {
+                let (list, at) = self.shown_list();
+                if let Some(to) = crate::controls::walk(&keys.key, at, list.len(), event.is_held) {
+                    self.cursor = Some(to);
+                    cx.notify();
+                }
+                cx.stop_propagation();
+            }
+            "left" | "right" => {
+                if !self.says.is_empty() {
+                    self.pick(if keys.key == "left" { Tab::You } else { Tab::Agent }, cx);
+                }
+                cx.stop_propagation();
+            }
+            _ => {}
+        }
     }
 
     /// A mark over the whole transcript, with nothing to see: it says how big the transcript is and where the person is reading, and
@@ -545,8 +600,7 @@ impl HistoryRail {
     fn panel(&mut self, room: (f32, f32), cx: &mut Context<Self>) -> AnyElement {
         let theme = self.told.theme;
         let tab = self.tab_now();
-        let list = if tab == Tab::You { self.marks.clone() } else { self.says.clone() };
-        let at = if tab == Tab::You { self.reading.you } else { self.reading.said }.min(list.len().saturating_sub(1));
+        let (list, at) = self.shown_list();
         let body = body_height(panel_rows(self.marks.len(), self.says.len()), room.1);
         let panel_h = HEAD + body + 2.0 * S1;
         let top = ((room.1 - panel_h) / 2.0).max(S2);
@@ -695,8 +749,9 @@ fn panel_fade(ground: gpui_kit::Hsla, top: bool) -> Div {
 }
 
 impl Render for HistoryRail {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.told.theme;
+        self.focused = self.focus.is_focused(window);
         let root = div().absolute().top_0().left_0().size_full().child(self.measure(cx));
         if hidden_for(self.marks.len(), self.room.map(|(width, _)| width), self.reading.fits).is_some() {
             // What the pointer was on is not there, and so it is not on it any more.
@@ -707,6 +762,18 @@ impl Render for HistoryRail {
             self.shut = false;
             self.was_open = false;
             self.centred = false;
+            self.cursor = None;
+            if self.focused {
+                // The stop the keyboard was on is gone (the window lets go of a focus that has no element in the frame): it goes back to the
+                // field, where it came from, unless it has gone somewhere of its own in the meantime.
+                let (chat, focus) = (self.chat.clone(), self.focus.clone());
+                self.focused = false;
+                cx.defer_in(window, move |_, window, cx| {
+                    if window.focused(cx).is_none_or(|now| now == focus) {
+                        chat.update(cx, |chat, cx| window.focus(&chat.focus, cx)).ok();
+                    }
+                });
+            }
             return root;
         }
         let room = self.room.unwrap_or_default();
@@ -716,17 +783,26 @@ impl Render for HistoryRail {
             self.centred = false;
             self.tab = Tab::You;
             self.shown_at = None;
+            self.cursor = None;
         }
         self.was_open = open;
         if !open {
             self.over_panel = false;
+        }
+        // The Thread moved on by itself: the marked row is the one that is read again, wherever the arrow keys had left it.
+        let read = if self.tab_now() == Tab::You { self.reading.you } else { self.reading.said };
+        if read != self.seen {
+            self.seen = read;
+            if self.cursor != Some(read) {
+                self.cursor = None;
+            }
         }
         let at = self.reading.you.min(self.marks.len() - 1);
         let shown = thinned(self.marks.len(), at, fit_most(room.1));
         // What a press on the frame goes to: the item of the message of the dash that is nearest.
         let items: Vec<usize> = shown.iter().map(|&k| self.marks[k]).collect();
         let bounds = self.frame.clone();
-        let mut frame = div()
+        let frame = div()
             .id("history-rail")
             .relative()
             .flex_none()
@@ -751,10 +827,15 @@ impl Render for HistoryRail {
             // there, and a key that is pressed does not count as the pointer leaving (the default of a hover listener).
             .hover_listener_mode(gpui_kit::HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(|this, over: &bool, _, cx| this.over(Place::Frame, *over, cx)))
-            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                let y = f32::from(event.position().y) - this.frame.get().1;
-                this.go(items[nearest(y, items.len())], cx);
+            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| match event.mouse_position() {
+                Some(at) => {
+                    let y = f32::from(at.y) - this.frame.get().1;
+                    this.go(items[nearest(y, items.len())], cx);
+                }
+                // Enter or Space: the keyboard has no point to press at, so it is the row that is marked.
+                None => this.go_marked(cx),
             }));
+        let mut frame = crate::controls::key_stop(frame, &self.focus, "history-rail", &theme).on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.key(event, cx)));
         for &k in &shown {
             let on = k == at;
             let dash = div().w(px(if on { DASH_ON } else { DASH })).h(px(THICK)).rounded_full().bg(ink(theme, level(open, on)));

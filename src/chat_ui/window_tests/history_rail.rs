@@ -600,3 +600,87 @@ fn the_first_answer_of_a_thread_of_500_is_shown_after_a_press_on_its_row_in_the_
     let at = cx.update_window(handle, |_, _, cx| row_under_top(&view, 1, cx)).unwrap();
     assert!(at.is_some_and(|top| (top - S4).abs() <= 2.0), "and the first answer (the item 1) landed under the top of the list: {at:?}");
 }
+
+/// A key by the window's own input path, and the frames that follow it.
+fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+    cx.update_window(handle, |_, window, cx| window.press(keys, cx)).unwrap();
+    cx.run_until_parked();
+    settle(cx, handle);
+}
+
+/// The stop of the Tab key that has the keyboard, by the name its key context gives it.
+fn stop_of_the_keyboard(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Option<String> {
+    cx.update_window(handle, |_, window, _| crate::controls::stop_here(window)).unwrap()
+}
+
+/// The keyboard put in the field to write in, as it is when a Thread opens.
+fn keyboard_in_the_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
+    cx.update_window(handle, |_, window, cx| {
+        let field = view.read(cx).focus.clone();
+        window.focus(&field, cx);
+    })
+    .unwrap();
+    settle(cx, handle);
+}
+
+#[gpui_kit::test]
+fn the_keys_alone_open_the_panel_move_go_and_give_the_focus_back(cx: &mut TestAppContext) {
+    // Twelve turns of two answers: his message 9 is the item 36, and the answer 18 is the item 37.
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, chatty(12, 2, 4));
+    size_to(cx, handle, 1280.0, 700.0);
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, 200.0, 300.0)).unwrap();
+    keyboard_in_the_field(cx, handle, &view);
+    assert!(panel_names(&boxes(cx, handle)).is_empty(), "no panel with the keyboard in the field and the pointer off the strip");
+    // Shift-Tab goes back from the field to the stop before it, which is the strip: the panel opens for the keyboard as it does for the pointer.
+    key(cx, handle, "shift-tab");
+    assert_eq!(stop_of_the_keyboard(cx, handle).as_deref(), Some("history-rail"), "the keyboard is on the strip");
+    let open = boxes(cx, handle);
+    assert_eq!(open["history-rail-tab-active"], open["history-rail-tab-you"], "the panel is up on his own messages: {:?}", panel_names(&open));
+    assert_eq!(open["history-rail-marked"], open["history-rail-row-11"], "with the row of the message that is read marked");
+    // Up moves the marked row, and the Thread stays where it is until Enter.
+    key(cx, handle, "up");
+    key(cx, handle, "up");
+    let moved = boxes(cx, handle);
+    assert_eq!(moved["history-rail-marked"], moved["history-rail-row-9"], "two presses of Up: the marked row is two up: {:?}", panel_names(&moved));
+    assert_eq!(moved["history-rail-active"], moved["history-rail-dash-11"], "the Thread has not moved: the dash that is read is the last");
+    // Enter goes there.
+    key(cx, handle, "enter");
+    let at = cx.update_window(handle, |_, _, cx| row_under_top(&view, 36, cx)).unwrap();
+    assert!(at.is_some_and(|top| (top - S4).abs() <= 2.0), "the Thread went to his message 9 (the item 36): {at:?}");
+    let went = boxes(cx, handle);
+    assert_eq!(went["history-rail-marked"], went["history-rail-row-9"], "its row stays marked, as it is the one that is read now");
+    assert_eq!(went["history-rail-active"], went["history-rail-dash-9"], "and its dash is the one that is read");
+    assert_eq!(stop_of_the_keyboard(cx, handle).as_deref(), Some("history-rail"), "the keyboard stays on the strip for the next move");
+    // Right changes the tab; the marked row is the last answer that is at or above where he reads, the answer 17. Down and Enter go on.
+    key(cx, handle, "right");
+    let agent = boxes(cx, handle);
+    assert_eq!(agent["history-rail-tab-active"], agent["history-rail-tab-agent"], "Right is the tab of the agent");
+    assert_eq!(agent["history-rail-marked"], agent["history-rail-row-17"], "the answer 17 is the last above his message 9: {:?}", panel_names(&agent));
+    key(cx, handle, "down");
+    key(cx, handle, "enter");
+    let at = cx.update_window(handle, |_, _, cx| row_under_top(&view, 37, cx)).unwrap();
+    assert!(at.is_some_and(|top| (top - S4).abs() <= 2.0), "the Thread went to the answer 18 (the item 37): {at:?}");
+    key(cx, handle, "left");
+    let you = boxes(cx, handle);
+    assert_eq!(you["history-rail-tab-active"], you["history-rail-tab-you"], "Left is his own again");
+    // Escape shuts the panel and gives the keyboard back to the field.
+    key(cx, handle, "escape");
+    assert!(panel_names(&boxes(cx, handle)).is_empty(), "Escape closed the panel: {:?}", panel_names(&boxes(cx, handle)));
+    assert_eq!(stop_of_the_keyboard(cx, handle), None, "the keyboard is not on a stop any more");
+    assert!(cx.update_window(handle, |_, window, cx| view.read(cx).focus.is_focused(window)).unwrap(), "it is in the field to write in");
+}
+
+#[gpui_kit::test]
+fn the_strip_that_goes_while_it_has_the_keyboard_gives_it_back_to_the_field(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, chatty(12, 2, 4));
+    size_to(cx, handle, 1280.0, 700.0);
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, 200.0, 300.0)).unwrap();
+    keyboard_in_the_field(cx, handle, &view);
+    key(cx, handle, "shift-tab");
+    assert_eq!(stop_of_the_keyboard(cx, handle).as_deref(), Some("history-rail"));
+    // The pane is made too narrow for the strip with the keyboard on it.
+    size_to(cx, handle, 800.0, 700.0);
+    settle(cx, handle);
+    assert!(!boxes(cx, handle).contains_key("history-rail"), "the strip is gone at 800");
+    assert!(cx.update_window(handle, |_, window, cx| view.read(cx).focus.is_focused(window)).unwrap(), "the keyboard went back to the field");
+}
