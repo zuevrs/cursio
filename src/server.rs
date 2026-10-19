@@ -4925,7 +4925,7 @@ const STOP_LOOKS: u32 = 16;
 
 /// How many lines of a screen say that the user stopped the agent: what Claude
 /// Code writes when Escape (or a "no") ended its turn, and Codex.
-fn stops_on(screen: &str) -> usize {
+pub(crate) fn stops_on(screen: &str) -> usize {
     screen
         .lines()
         .filter(|line| {
