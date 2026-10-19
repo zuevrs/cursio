@@ -8,8 +8,12 @@
 //! of the window's other colours are held to a contrast.
 
 use super::Kind;
-use crate::theme::{Appearance, Theme, contrast, luminance, mix, to_hsla};
-use gpui_kit::{Hsla, rgb};
+#[cfg(test)]
+use crate::theme::Appearance;
+use crate::theme::{Theme, contrast, luminance, mix, to_hsla};
+use gpui_kit::Hsla;
+#[cfg(test)]
+use gpui_kit::rgb;
 
 /// How much contrast the words of code have against the block's ground, as the web counts it (WCAG's AA for small text).
 pub const READABLE: f32 = 4.5;
@@ -65,6 +69,7 @@ impl Palette {
     }
 
     /// Every kind that has a colour of its own, as the tests walk them.
+    #[cfg(test)]
     pub const KINDS: [Kind; 19] = [
         Kind::Plain,
         Kind::Keyword,
@@ -90,6 +95,7 @@ impl Palette {
 
 /// What a block of code is filled with: a little of the text over the pane that the conversation is read on (which the chat has
 /// as one colour per family: the card of a pane lets the window through, so this is what it comes to).
+#[cfg(test)]
 pub fn ground(theme: &Theme) -> Hsla {
     let pane: Hsla = match theme.appearance {
         Appearance::Dark => rgb(0x23232a).into(),
@@ -119,6 +125,7 @@ pub fn fit(ink: Hsla, ground: Hsla, least: f32) -> Hsla {
 }
 
 /// The colours of the theme's code, on the ground that `ground` says.
+#[cfg(test)]
 pub fn palette(theme: &Theme) -> Palette {
     palette_on(theme, ground(theme))
 }

@@ -11,10 +11,7 @@
 //! to do; nothing is ever forced: a hook that stops a commit stops it, and a push is not a forced one unless
 //! `push_force_with_lease` is called on purpose.
 
-// This is ahead of the window: the card's buttons (the next task) are what call most of it, and until they do a
-// function that only they use would be reported as dead code.
-#![allow(dead_code)]
-
+#[cfg(test)]
 use crate::diff;
 use crate::disk;
 use serde::{Deserialize, Serialize};
@@ -1133,6 +1130,7 @@ pub fn revert_hunk(root: &Path, path: &str, head: &str) -> Result<(), Error> {
 }
 
 /// Every hunk of a file in a scope, to choose from: what `diff` says, read.
+#[cfg(test)]
 pub fn hunks(root: &Path, path: &str, scope: Scope) -> Result<Vec<diff::Hunk>, Error> {
     Ok(diff::parse(&diff_text(root, path, scope)?).hunks)
 }

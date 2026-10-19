@@ -4,8 +4,6 @@
 //! the clock or importing `gpui` or `rail`. The caller passes `now` and the ordered `Seat` slice so that every calculation
 //! is deterministic and testable in the headless build shape as well as the window.
 
-#![allow(dead_code)]
-
 use crate::manager::{Count, FEED_KEPT, Told};
 use crate::wire::{AgentState, FeedEvent, FeedKind};
 use std::time::{Duration, Instant};
@@ -29,6 +27,7 @@ pub const MIN_PILL_PT: f32 = 28.0;
 pub const LEFT_FADE_PT: f32 = 37.0;
 
 /// Width in points of the normal lane label column.
+#[cfg(test)]
 pub const LABEL_PT: f32 = 128.0;
 
 /// Width in points of the compact lane label column when the panel is narrow.
@@ -109,6 +108,7 @@ pub struct Run {
 
 impl Run {
     /// The start of the turn when the whole turn's duration is known, or `None` when the turn's start was not told.
+    #[cfg(test)]
     pub fn turn_began(&self) -> Option<Instant> {
         if self.whole { self.began } else { None }
     }
@@ -131,7 +131,6 @@ pub struct Lane {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkKind {
     Started,
-    Said,
 }
 
 /// A directed connector from `(parent_lane, parent_run)` to `(child_lane, child_run)`.

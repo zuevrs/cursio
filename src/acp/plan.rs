@@ -175,9 +175,7 @@ pub fn phases_of_result(result: &Value) -> Option<Vec<Phase>> {
     phases_of(result.get("details")?.get("phases")?)
 }
 
-/// The phases that omp's RPC says: in the data of `get_state` (`todoPhases`) and in the answer to `set_todos`. Cursio does not speak
-/// RPC yet (see the audit): nothing calls this until it does, and a test says it reads what the wire says.
-#[cfg_attr(not(test), allow(dead_code))]
+/// The phases that omp's RPC says: in the data of `get_state` (`todoPhases`) and in the answer to `set_todos`.
 pub fn phases_of_state(state: &Value) -> Option<Vec<Phase>> {
     phases_of(state.get("todoPhases")?)
 }
@@ -412,20 +410,18 @@ impl Roster {
     }
 
     /// How many of them are at work.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn running(&self) -> usize {
         self.agents.iter().filter(|agent| matches!(agent.status, AgentStatus::Running | AgentStatus::Pending)).count()
     }
 
     /// The host forgets what ended, or what was: a new session.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn clear(&mut self) -> bool {
         !std::mem::take(&mut self.agents).is_empty()
     }
 
-    /// A frame of omp's RPC: whether the roster changed. A frame that is not of subagents changes nothing. The RPC side is not there yet
-    /// (see the audit), so nothing but tests calls this, and `lifecycle`, `progress` and `replace`, which it is made of.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// A frame of omp's RPC: whether the roster changed. A frame that is not of subagents changes nothing.
     pub fn frame(&mut self, frame: &Value) -> bool {
         let Some(payload) = frame.get("payload") else {
             return false;
@@ -494,7 +490,7 @@ impl Roster {
 
     /// The answer to `get_subagents` (`{"subagents": [...]}`, or the list itself): what it lists is the roster now, and it lists the
     /// ones that run.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn replace(&mut self, answer: &Value) -> bool {
         let Some(list) = answer.get("subagents").unwrap_or(answer).as_array() else {
             return false;
