@@ -1066,3 +1066,104 @@ fn manager_wait_start_wait_prompt_wait_and_gap_before_pane_wait_start_one_turn()
     });
     assert_eq!(prompts_gap, ["coordinate"]);
 }
+
+#[test]
+fn three_queued_wakes_coalesce_into_one_turn_and_stop_at_a_user_message() {
+    let wake_cmd = |child_pane: u32, name: &str, msg: &str| {
+        chat::input_command(&chat::Input::SubagentWake(crate::wire::SubagentWake {
+            parent_pane: 1,
+            child_pane,
+            child_name: Some(name.into()),
+            state: crate::wire::AgentState::Done,
+            message: Some(msg.into()),
+            ask: None,
+            report: Some(format!("[cursio] pane {child_pane} ({name}) finished in 1s. Its last answer: \"{msg}\"")),
+            waited: false,
+        }))
+    };
+
+    // Part 1: Three wakes queued while busy give one turn with all three reports in order.
+    let mut talk = Talk::new(Options { prompt: Some("start".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    assert_eq!(prompts_sent(&talk), ["start"]);
+
+    talk.types(wake_cmd(2, "alpha", "done a").as_bytes());
+    talk.types(wake_cmd(3, "beta", "done b").as_bytes());
+    talk.types(wake_cmd(4, "gamma", "done c").as_bytes());
+
+    // Still busy on the first turn: all three notes are already in the transcript, no second turn yet.
+    assert_eq!(prompts_sent(&talk), ["start"]);
+    let notes: Vec<String> = talk
+        .heard()
+        .into_iter()
+        .filter_map(|e| match e {
+            chat::Event::Note { text, bad: false } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert!(notes.iter().any(|n| n.contains("alpha finished")));
+    assert!(notes.iter().any(|n| n.contains("beta finished")));
+    assert!(notes.iter().any(|n| n.contains("gamma finished")));
+
+    // First turn ends -> one coalesced wake turn is sent with all three reports joined by "\n\n".
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    let expected_coalesced = [
+        "[cursio] pane 2 (alpha) finished in 1s. Its last answer: \"done a\"",
+        "[cursio] pane 3 (beta) finished in 1s. Its last answer: \"done b\"",
+        "[cursio] pane 4 (gamma) finished in 1s. Its last answer: \"done c\"",
+    ]
+    .join("\n\n");
+    assert_eq!(prompts_sent(&talk), ["start", &expected_coalesced]);
+
+    // Coalesced wake finishes -> no further turns remain in the queue.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 4, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(prompts_sent(&talk), ["start", &expected_coalesced]);
+    let user_bubbles: Vec<String> = talk
+        .heard()
+        .into_iter()
+        .filter_map(|e| match e {
+            chat::Event::User { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert!(user_bubbles.is_empty());
+
+    // Part 2: A wake, a user message, and a wake queued while busy give three turns in the order they came.
+    let mut talk2 = Talk::new(Options { prompt: Some("start".into()), ..chatty() });
+    talk2.up();
+    talk2.types(wake_cmd(2, "alpha", "done a").as_bytes());
+    talk2.says(chat::Input::Say { text: "user follow-up".into(), files: vec![] });
+    talk2.types(wake_cmd(3, "beta", "done b").as_bytes());
+    assert_eq!(prompts_sent(&talk2), ["start"]);
+
+    talk2.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(
+        prompts_sent(&talk2),
+        [
+            "start",
+            "[cursio] pane 2 (alpha) finished in 1s. Its last answer: \"done a\"",
+        ]
+    );
+
+    talk2.hears(json!({"jsonrpc": "2.0", "id": 4, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(
+        prompts_sent(&talk2),
+        [
+            "start",
+            "[cursio] pane 2 (alpha) finished in 1s. Its last answer: \"done a\"",
+            "user follow-up",
+        ]
+    );
+
+    talk2.hears(json!({"jsonrpc": "2.0", "id": 5, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(
+        prompts_sent(&talk2),
+        [
+            "start",
+            "[cursio] pane 2 (alpha) finished in 1s. Its last answer: \"done a\"",
+            "user follow-up",
+            "[cursio] pane 3 (beta) finished in 1s. Its last answer: \"done b\"",
+        ]
+    );
+}
