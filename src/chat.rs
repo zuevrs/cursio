@@ -452,6 +452,39 @@ pub enum Event {
     Steerable {
         can: bool,
     },
+    /// Something the Thread has off, said once and quietly in its footer and not as a row of the conversation: the word, why, and
+    /// what a person can do about it (`Quiet`). `None` takes the word away, as when Undo works again. It is no part of the
+    /// conversation, and what is told last is what is.
+    Quiet {
+        key: QuietKey,
+        #[serde(default)]
+        quiet: Option<Quiet>,
+    },
+}
+
+/// What a Thread can have off that is a state and no event: each has one word in the footer (see `Event::Quiet`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuietKey {
+    /// Undo cannot keep the files of the folder (`checkpoint::Error`).
+    Undo,
+    /// The agent takes none of Cursio's tools.
+    Tools,
+}
+
+/// The words of one quiet state: the footer shows `word`, its tooltip is `reason` and the card that a press opens has `reason`, then
+/// `what_to_do`, then `details` under a line of their own. Plain words, no code: a person reads them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Quiet {
+    /// One or two words (`Undo off`).
+    pub word: String,
+    /// Why, in one sentence.
+    pub reason: String,
+    /// What a person can do about it, in one sentence (or that nothing is needed).
+    pub what_to_do: String,
+    /// What the program said in its own words, where there is something to say: it is shown under `Details` and nowhere else.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub details: String,
 }
 
 /// A goal that the agent works towards across turns (`omp --mode rpc`: `goal` command, `goal_updated`, `get_state.goal`).
@@ -979,9 +1012,16 @@ pub struct ChatLog {
     /// The agent takes the window's steering and cancelling of a subagent (`Event::Steerable`): the roster has Steer and Cancel for a
     /// subagent that runs only when it does. It stays false for an agent that does not say so.
     pub can_steer_subagents: bool,
+    /// What the Thread has off, one word each in its footer, in the order of `QuietKey` (see `Event::Quiet`).
+    pub quiet: Vec<(QuietKey, Quiet)>,
 }
 
 impl ChatLog {
+    /// The quiet state of `key`, when the Thread has it.
+    pub fn quiet_of(&self, key: QuietKey) -> Option<&Quiet> {
+        self.quiet.iter().find(|(held, _)| *held == key).map(|(_, quiet)| quiet)
+    }
+
     /// What the conversation is doing and what its last turn has done, in the model's words (`activity::of_items`): read from the
     /// items again only when something was told since.
     pub fn doing(&self) -> crate::activity::Doing {
@@ -1049,6 +1089,13 @@ impl ChatLog {
             Event::Forkable { can } => self.set_can_fork(can),
             Event::Rewindable { can } => self.set_can_rewind(can),
             Event::Steerable { can } => self.can_steer_subagents = can,
+            Event::Quiet { key, quiet } => {
+                self.quiet.retain(|(held, _)| *held != key);
+                if let Some(quiet) = quiet {
+                    self.quiet.push((key, quiet));
+                    self.quiet.sort_by_key(|(held, _)| *held);
+                }
+            }
             Event::Takes { image } => self.no_images = !image,
             Event::Hello { who, cwd, ready, session } => {
                 // What was said about how it goes with starting (that it waits for a session to be let go of) is not of
@@ -1538,6 +1585,9 @@ impl ChatLog {
         }
         if let Some(progress) = self.progress() {
             lines.push(format!("plan chip: {}{}", progress.words(), progress.step().map_or(String::new(), |step| format!(" {step}"))));
+        }
+        for (key, quiet) in &self.quiet {
+            lines.push(format!("quiet {}: {}", format!("{key:?}").to_lowercase(), quiet.word));
         }
         lines.extend(crate::acp::plan::describe_todos(&self.todos));
         lines.extend(crate::acp::plan::describe_agents(&self.subagents));

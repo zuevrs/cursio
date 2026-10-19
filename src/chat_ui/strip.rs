@@ -13,7 +13,7 @@
 //! (phases, blockers), the strip's open state does while the plan is at work, and the drawer at the top of the thread when none is.
 
 use crate::acp::plan::{Phase, TodoStatus};
-use crate::chat::{Goal, Step, StepStatus};
+use crate::chat::{Goal, QuietKey, Step, StepStatus};
 
 /// How the link to the session stands, read from the terminal (`lost`, `reconnecting`) and the chat log (`over`, `working`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +51,8 @@ pub(super) struct StripFacts {
     pub(super) allowed: usize,
     pub(super) plain_tools: Option<String>,
     pub(super) other_servers: usize,
+    /// What the thread has off and says in a word (`chat::Event::Quiet`), in the order of the keys.
+    pub(super) quiet: Vec<QuietKey>,
 }
 
 /// One chip in the strip under the message field, in left-to-right order.
@@ -59,6 +61,8 @@ pub(super) enum StripItem {
     Computer { name: String, link: LinkState },
     Tools,
     Allowing(usize),
+    /// A word of what the thread has off (`Undo off`), after the chips of what it has: the last place of the strip.
+    Quiet(QuietKey),
 }
 
 pub(super) fn computer_item_words(machine: Option<&str>, link: LinkState) -> String {
@@ -89,6 +93,7 @@ pub(super) fn strip_items(facts: &StripFacts) -> Vec<StripItem> {
     if facts.allowed > 0 {
         items.push(StripItem::Allowing(facts.allowed));
     }
+    items.extend(facts.quiet.iter().copied().map(StripItem::Quiet));
     items
 }
 
@@ -284,6 +289,7 @@ mod tests {
             allowed: 0,
             plain_tools: None,
             other_servers: 0,
+            quiet: Vec::new(),
         }
     }
 
@@ -464,6 +470,7 @@ mod tests {
             allowed: 2,
             plain_tools: None,
             other_servers: 0,
+            quiet: Vec::new(),
         };
         let items = strip_items(&all);
         assert_eq!(
@@ -613,5 +620,23 @@ mod tests {
         // A sentence that only starts with the word is not a start of ours: it has no name of a subagent.
         assert_eq!(steering("Steer clear of the parser: it is old", "explore", "a-1"), send("Steer clear of the parser: it is old"));
         assert_eq!(steering("Steer: use tabs", "explore", "a-1"), send("Steer: use tabs"));
+    }
+
+    #[test]
+    fn a_thread_with_nothing_off_says_no_word_and_one_with_something_off_says_it_last() {
+        assert_eq!(strip_items(&local_facts()), Vec::new(), "a plain thread has an empty strip");
+        let off = StripFacts { quiet: vec![QuietKey::Undo], ..local_facts() };
+        assert_eq!(strip_items(&off), vec![StripItem::Quiet(QuietKey::Undo)], "the word alone is a strip");
+        let all = StripFacts {
+            local: false,
+            machine: Some("prod".into()),
+            tools: Some("All".into()),
+            allowed: 2,
+            quiet: vec![QuietKey::Undo, QuietKey::Tools],
+            ..local_facts()
+        };
+        let items = strip_items(&all);
+        assert_eq!(items.len(), 5, "{items:?}");
+        assert_eq!(items[3..], [StripItem::Quiet(QuietKey::Undo), StripItem::Quiet(QuietKey::Tools)], "the words of what is off come after the chips of what is on");
     }
 }

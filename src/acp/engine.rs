@@ -92,6 +92,9 @@ pub(super) struct Telling {
     beat: Duration,
     /// Whether the agent takes the window's steering and cancelling of a subagent (`omp --mode rpc`).
     steerable: Option<chat::Event>,
+    /// What the Thread has off, as it is now, one `Event::Quiet` for each key (no part of the conversation either: a window that comes
+    /// later is told them again, and the footer says them once).
+    pub(super) quiet: Vec<(chat::QuietKey, chat::Event)>,
 }
 
 /// How often a window is told that the program is there, which is how a window that comes later knows that it
@@ -909,6 +912,12 @@ impl Engine {
             chat::Event::Goal { .. } => self.chat.goal = Some(event.clone()),
             chat::Event::Takes { .. } => self.chat.takes = Some(event.clone()),
             chat::Event::Titled { .. } => self.chat.titled = Some(event.clone()),
+            chat::Event::Quiet { key, quiet } => {
+                self.chat.quiet.retain(|(held, _)| held != key);
+                if quiet.is_some() {
+                    self.chat.quiet.push((*key, event.clone()));
+                }
+            }
             // What it says is kept as the roster (`Telling::roster`), and is no part of the conversation.
             chat::Event::Subagents { .. } => {}
             // A link is opened once, by the windows that are there when the user says yes: not by one that catches up later.
@@ -934,6 +943,20 @@ impl Engine {
             let steer = chat::Event::Steerable { can: true };
             self.chat.steerable = Some(steer.clone());
             out.push(Out::Chat(steer));
+        }
+    }
+
+    /// Sets or takes away one of the quiet words of the Thread's footer (`chat::Quiet`), and tells a window only when it changed: a word
+    /// that is said again, as at each turn, is no news.
+    pub(super) fn set_quiet(&mut self, out: &mut Vec<Out>, key: chat::QuietKey, quiet: Option<chat::Quiet>) {
+        let held = self.chat.quiet.iter().find(|(held, _)| *held == key).map(|(_, event)| event);
+        let same = match (held, &quiet) {
+            (Some(chat::Event::Quiet { quiet: Some(held), .. }), Some(now)) => held == now,
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.window(out, chat::Event::Quiet { key, quiet });
         }
     }
 
@@ -1025,6 +1048,9 @@ impl Engine {
         }
         if let Some(titled) = self.chat.titled.clone() {
             out.push(Out::Chat(titled));
+        }
+        for (_, quiet) in self.chat.quiet.iter().cloned() {
+            out.push(Out::Chat(quiet));
         }
         if !self.chat.roster.is_empty() {
             out.push(Out::Chat(chat::Event::Subagents { items: self.chat.roster.agents().to_vec() }));

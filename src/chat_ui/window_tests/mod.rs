@@ -134,6 +134,7 @@ mod undo_turns;
 mod perf_thread;
 mod dead_ends;
 mod history_rail;
+mod thread_calm;
 use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;
