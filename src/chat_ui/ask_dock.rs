@@ -22,6 +22,11 @@ use std::rc::Rc;
 /// sent would otherwise leave a card that nothing can be done with).
 const SENT_WAIT: Duration = Duration::from_millis(2500);
 
+/// How long the card of a pick that answered it is kept lit, counted from the press, before it folds into its line: long enough to see which
+/// row was taken, short enough not to be waited for. An agent that is slower than that has the card fold when it takes the answer, as any
+/// card does. Where motion is not wanted (`widgets::moves`) it folds at once.
+const LIT_FOR: Duration = Duration::from_millis(900);
+
 /// Which question of which ask a card is of: the ask's number, and its place in its set (0 for one that is asked alone). The pager moves a
 /// card from a question to another of one ask, and each question is a card of its own.
 type Place = (u64, usize);
@@ -41,6 +46,20 @@ pub(super) struct AskState {
     pub field: Entity<AskField>,
     /// A permission waits (its card is up and not shut to its pill): Tab brings the keyboard into the card from anywhere in the chat.
     pub permit: bool,
+    /// The card of a question that a pick answered (`Spec::answers_by_pick`), as it went, while it is kept lit (`LIT_FOR` from the press):
+    /// the dock draws it where the ask no longer is (`ask_lit_card`), and it folds into the line of the answer when its time is up.
+    pub lit: Option<Lit>,
+    /// A test says whether motion is wanted in its window alone: the answer of `widgets::moves` is every test's.
+    #[cfg(test)]
+    pub motion: Option<bool>,
+}
+
+/// A card that a pick answered, as it was when the answer went: the question, what was picked (`draft.sent`), and when.
+#[derive(Clone)]
+pub(super) struct Lit {
+    pub spec: Spec,
+    pub draft: Draft,
+    pub since: Instant,
 }
 
 impl AskState {
@@ -51,7 +70,19 @@ impl AskState {
             AskFieldEvent::Focused => this.ask_typed(true, cx),
             AskFieldEvent::Entered => this.ask_entered(window, cx),
         });
-        (AskState { of: None, draft: Draft::default(), focus: cx.focus_handle(), field, permit: false }, typing)
+        (
+            AskState {
+                of: None,
+                draft: Draft::default(),
+                focus: cx.focus_handle(),
+                field,
+                permit: false,
+                lit: None,
+                #[cfg(test)]
+                motion: None,
+            },
+            typing,
+        )
     }
 }
 
@@ -312,6 +343,10 @@ impl ChatView {
             _ => 0,
         };
         self.ask.of = place;
+        // A card that asks gives the place to the one that was kept lit.
+        if place.is_some() {
+            self.ask.lit = None;
+        }
         // A question that was answered before comes with its pick and its words; a new one with nothing.
         self.ask.draft = asked.as_ref().map_or_else(Draft::default, |spec| Draft::seeded(spec, moved));
         let words = asked.as_ref().and_then(|spec| spec.typed.clone()).unwrap_or_default();
@@ -387,8 +422,12 @@ impl ChatView {
     pub(super) fn ask_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some((ask, ix)) = self.ask_now(cx) else {
             self.ask.permit = false;
-            return None;
+            return self.ask_lit_card(window, cx);
         };
+        // The card that was kept lit is of the ask that was answered: another ask is a card of its own.
+        if self.ask.lit.as_ref().is_some_and(|lit| lit.spec.id != ask.id) {
+            self.ask.lit = None;
+        }
         let spec = self.ask_spec(&ask, ix, cx);
         self.ask.permit = spec.permits() && !self.ask.draft.shut;
         let theme = self.theme;
@@ -429,6 +468,64 @@ impl ChatView {
                 .child(card)
                 .into_any_element(),
         )
+    }
+
+    /// The card of a pick that answered it, as it was when the answer went, for as long as it is kept lit (`ask_lights`). Nothing in it can
+    /// be pressed (it was sent), the keyboard is back in the field since the agent took the answer, and nothing else stacks over the field
+    /// until it folds, as nothing does while a card asks.
+    fn ask_lit_card(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let Lit { spec, draft, .. } = self.ask_lit()?.clone();
+        let view = cx.entity().downgrade();
+        let on: On = Rc::new(move |act, window, cx| {
+            view.update(cx, |this, cx| this.ask_act(act, window, cx)).ok();
+        });
+        let room = ask_card::room_of(f32::from(crate::scale::viewport(window).height));
+        let look = Look { theme: self.theme, mono: &self.mono, field: None, focused: false, on, room };
+        let card = ask_card::card(&spec, &draft, look, "", cx);
+        Some(div().id(("ask-dock", spec.id as usize)).w_full().pb(px(S2)).child(card).into_any_element())
+    }
+
+    /// The card that is kept lit, while it is: the timer of `ask_lights` says when it is over, and in a run that steps the motion clock by
+    /// hand (`CURSIO_MOTION=step`) that clock does, since a timer of the wall is no time of that run.
+    fn ask_lit(&self) -> Option<&Lit> {
+        self.ask.lit.as_ref().filter(|lit| !widgets::step_mode() || widgets::now().saturating_duration_since(lit.since) < LIT_FOR)
+    }
+
+    /// Whether motion is wanted: what `widgets::moves` says, and in a test what the test says of its own window.
+    fn ask_moves(&self) -> bool {
+        #[cfg(test)]
+        {
+            if let Some(wanted) = self.ask.motion {
+                return wanted;
+            }
+        }
+        widgets::moves()
+    }
+
+    /// A pick answered the question, and the answer went: the card is kept as it is, with the row that was taken lit and the others quiet,
+    /// for `LIT_FOR` from the press, and then it folds into the line that the answer leaves. Where motion is not wanted nothing is kept and
+    /// the card folds as soon as the agent has taken the answer. Words that were open beside the pick are no part of what was sent, so
+    /// their row is shut in the card that is kept.
+    fn ask_lights(&mut self, spec: &Spec, cx: &mut Context<Self>) {
+        if !self.ask_moves() {
+            return;
+        }
+        let since = widgets::now();
+        self.ask.lit = Some(Lit { spec: spec.clone(), draft: Draft { other: false, keys: false, ..self.ask.draft.clone() }, since });
+        if widgets::step_mode() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(LIT_FOR).await;
+            this.update(cx, |this, cx| {
+                if this.ask.lit.as_ref().is_some_and(|lit| lit.since == since) {
+                    this.ask.lit = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// What the card says was done.
@@ -496,6 +593,8 @@ impl ChatView {
     fn ask_send(&mut self, ask: &Ask, spec: &Spec, cx: &mut Context<Self>) {
         let words = self.ask.field.read(cx).text().to_string();
         let Some(reply) = self.ask.draft.reply(spec, &words) else { return };
+        // A pick that answers by itself keeps its card lit for a moment once the answer went; words, with a pick or without, do not.
+        let lights = spec.answers_by_pick() && matches!(reply, Reply::One(_));
         let input = match reply {
             // A row sends the offer it stands for (the select of an extension leaves its cancelling offer out of the rows).
             Reply::One(at) => chat::Input::Answer { ask: ask.id, choice: Some(spec.rows.get(at).map_or(at, |row| row.offer)) },
@@ -503,6 +602,9 @@ impl ChatView {
             Reply::Many(chosen, text) => chat::Input::Pick { ask: ask.id, chosen, text },
         };
         self.ask_tell(place_of(ask), input, cx);
+        if lights && self.ask.draft.sent {
+            self.ask_lights(spec, cx);
+        }
     }
 
     /// The pager goes to question `to` of the set. What is picked and written in this one goes to the program, which keeps it and tells the
