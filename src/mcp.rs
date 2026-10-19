@@ -671,12 +671,16 @@ impl Tool {
     }
 
     /// A one-line note naming any arguments in `given` that are not in `self.args`, so an agent that passed a wrong
-    /// parameter name (such as `cmd` instead of `run` or `command`) sees what was ignored and what the tool takes.
+    /// parameter name (such as `command` or `folder` instead of `run` or `cwd`) sees what was ignored and what the tool takes.
     fn ignored_note(&self, given: &Value) -> Option<String> {
         let map = given.as_object()?;
         let ignored: Vec<String> = map
             .keys()
-            .filter(|key| !self.args.iter().any(|arg| arg.name == key.as_str()))
+            .filter(|key| {
+                !key.starts_with('_')
+                    && !matches!(key.as_str(), "progressToken" | "intent" | "lastIntent")
+                    && !self.args.iter().any(|arg| arg.name == key.as_str())
+            })
             .map(|key| format!("`{key}`"))
             .collect();
         if ignored.is_empty() {
@@ -685,7 +689,7 @@ impl Tool {
         let takes = if self.args.is_empty() {
             "takes no arguments.".to_string()
         } else {
-            let names: Vec<String> = self.args.iter().map(|arg| format!("`{}`", arg.name)).collect();
+            let names: Vec<&str> = self.args.iter().map(|arg| arg.name).collect();
             format!("takes {}.", names.join(", "))
         };
         Some(format!("Ignored {}: {} {takes}", ignored.join(", "), self.name))
@@ -945,7 +949,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "pane_spawn",
             "Start a pane",
-            "Opens a new terminal pane. Give `run` to run a shell command in it (a plain shell opens when `run` is omitted). To start a coding agent as a Thread, use `agent_start` instead.",
+            "Start a new pane for a shell or a program that is not an agent, in `cwd` if named, running `run` if given; to start a coding agent (claude, codex, opencode, pi, omp, cursor), use `agent_start` instead.",
             Group::Panes,
             Effect::Acts,
             vec![
@@ -1008,7 +1012,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "agent_start",
             "Start an agent",
-            "Starts a coding agent in a new pane (`claude`, `codex`, `omp`, `pi`, `opencode`, `cursor`). A plain agent name opens a Thread; a command with flags or shell syntax runs in its own terminal. Pass `prompt` to send the first task once the agent is ready (and `wait: true` to wait for the turn to settle).",
+            "Starts a coding agent in a new pane (`claude`, `codex`, `omp`, `pi`, `opencode`, `cursor`): a plain agent name opens a Thread, and a command with flags or shell syntax runs in its own terminal. Unlike `pane_spawn`, the child shows in this pane's subagent bar, wakes this pane when it finishes or needs input, takes `prompt` (and `wait: true`) in one call, and its answer is read with `pane_read`.",
             Group::Panes,
             Effect::Does,
             vec![
@@ -4311,66 +4315,108 @@ mod tests {
 
     #[test]
     fn unknown_arguments_are_reported_on_a_prepended_ignored_line_without_failing_the_call() {
-        let fake = Fake::saying("42\n");
-        let srv = server(&Options::default(), &fake);
+        let png: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3];
+        let fake = Fake::giving(move |call| {
+            if let Some(pic) = &call.picture {
+                let _ = std::fs::write(pic, &png);
+            }
+            outcome(0, "42\n", "")
+        });
+        let all_opts = Options::parse(&words(&["--all"])).unwrap();
+        let srv = server(&all_opts, &fake);
 
-        let table: &[(&str, Value, Option<&str>)] = &[
-            (
-                "pane_spawn",
-                json!({ "cmd": "claude", "foo": 1 }),
-                Some("Ignored `cmd`, `foo`: pane_spawn takes `name`, `cwd`, `run`, `idem`, `machine`."),
-            ),
-            (
-                "pane_spawn",
-                json!({ "name": "worker", "run": "echo hi" }),
-                None,
-            ),
-            (
-                "agent_start",
-                json!({ "command": "claude", "cmd": "extra" }),
-                Some("Ignored `cmd`: agent_start takes `command`, `prompt`, `name`, `cwd`, `idem`, `wait`, `timeout`, `machine`."),
-            ),
-            (
-                "agent_start",
-                json!({ "command": "claude", "prompt": "hi" }),
-                None,
-            ),
-            (
-                "pane_send",
-                json!({ "pane": 2, "text": "ls", "cmd": "unused" }),
-                Some("Ignored `cmd`: pane_send takes `pane`, `text`, `enter`, `when`, `machine`."),
-            ),
-            (
-                "pane_send",
-                json!({ "pane": 2, "text": "ls", "enter": true }),
-                None,
-            ),
-            (
-                "pane_list",
-                json!({ "filter": "working" }),
-                Some("Ignored `filter`: pane_list takes `machine`."),
-            ),
-            (
-                "pane_whoami",
-                json!({ "verbose": true }),
-                Some("Ignored `verbose`: pane_whoami takes `machine`."),
-            ),
-            (
-                "browser_tabs",
-                json!({ "window": 1 }),
-                Some("Ignored `window`: browser_tabs takes no arguments."),
-            ),
-        ];
+        // 1. Exact reproduction of the owner's `pane_spawn` call with `command` and `folder`.
+        let spawn = call_tool(&srv, "pane_spawn", json!({ "command": "opencode", "folder": "/tmp" }));
+        assert_eq!(spawn["result"]["isError"], false);
+        assert_eq!(
+            text_of(&spawn),
+            "Ignored `command`, `folder`: pane_spawn takes name, cwd, run, idem, machine.\n42"
+        );
 
-        for (tool, given, expected_ignored) in table {
-            let answer = call_tool(&srv, tool, given.clone());
-            assert_eq!(answer["result"]["isError"], false, "{tool} {given}");
-            let text = text_of(&answer);
-            match expected_ignored {
-                Some(line) => assert_eq!(text, format!("{line}\n42"), "{tool} {given}"),
-                None => {
-                    assert!(!text.contains("Ignored "), "{tool} {given}: {text}");
-                    assert_eq!(text, "42", "{tool} {given}");
+        // 2. Agent metadata fields (`_meta`, `progressToken`, `intent`, `lastIntent`) are not reported as unknown.
+        let with_meta = call_tool(
+            &srv,
+            "pane_spawn",
+            json!({
+                "name": "worker",
+                "run": "echo hi",
+                "_meta": { "progressToken": "tok-1" },
+                "progressToken": "tok-1",
+                "intent": "Spawn a worker pane",
+                "lastIntent": "Spawn a worker pane"
+            }),
+        );
+        assert_eq!(with_meta["result"]["isError"], false);
+        assert_eq!(text_of(&with_meta), "42");
+
+        // 3. Table test over every tool in `all_tools(&all_opts)`.
+        let valid_seed = json!({
+            "pane": "2",
+            "text": "ls",
+            "keys": ["enter"],
+            "command": "claude",
+            "prompt": "hi",
+            "tab": "1",
+            "url": "https://example.com",
+            "ref": 1,
+            "choice": "ok",
+            "key": "Enter",
+            "to": "down",
+            "javascript": "1+1",
+            "action": "back",
+            "name": "task",
+            "path": "src/main.rs",
+            "message": "fix",
+            "paths": ["src/main.rs"],
+            "title": "Fix",
+            "window": 1,
+            "x": 10,
+            "y": 20,
+            "from_x": 10,
+            "from_y": 20,
+            "to_x": 30,
+            "to_y": 40,
+            "lines": 5
+        });
+        for tool in all_tools(&all_opts) {
+            let mut given = Map::new();
+            for arg in &tool.args {
+                if arg.need
+                    || (tool.name == "pane_wait" && arg.name == "pane")
+                    || (tool.name == "screen_screenshot" && arg.name == "window")
+                {
+                    if tool.name == "browser_tab" && arg.name == "action" {
+                        given.insert("action".into(), json!("new"));
+                    } else if tool.name == "browser_session" && arg.name == "action" {
+                        given.insert("action".into(), json!("status"));
+                    } else if let Some(val) = valid_seed.get(arg.name) {
+                        given.insert(arg.name.to_string(), val.clone());
+                    }
+                }
+            }
+            given.insert("unknown_extra_arg".to_string(), json!("val"));
+            let expected_line = if tool.args.is_empty() {
+                format!("Ignored `unknown_extra_arg`: {} takes no arguments.", tool.name)
+            } else {
+                let names: Vec<&str> = tool.args.iter().map(|a| a.name).collect();
+                format!("Ignored `unknown_extra_arg`: {} takes {}.", tool.name, names.join(", "))
+            };
+            assert_eq!(
+                tool.ignored_note(&Value::Object(given.clone())).as_deref(),
+                Some(expected_line.as_str()),
+                "ignored_note for {}",
+                tool.name
+            );
+            if !tool.strict {
+                let answer = call_tool(&srv, tool.name, Value::Object(given));
+                assert_eq!(answer["result"]["isError"], false, "{} failed: {answer}", tool.name);
+                if answer["result"]["content"][0]["type"] == "text" {
+                    let text = text_of(&answer);
+                    assert!(
+                        text.starts_with(&format!("{expected_line}\n")),
+                        "{} text did not start with expected ignored line: {text}",
+                        tool.name
+                    );
                 }
             }
         }

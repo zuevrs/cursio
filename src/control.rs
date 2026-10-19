@@ -2357,11 +2357,6 @@ fn command_line(words: &[String]) -> String {
     crate::agents::command_line(words)
 }
 
-#[cfg(test)]
-fn quoted(word: &str) -> String {
-    crate::agents::quoted(word)
-}
-
 fn agent_start(rest: &[String]) -> Done {
     let args = Args::read(rest, &["--wait"], &["--name", "--cwd", "--prompt", "--timeout", "--idem"])?;
     if args.words.is_empty() {
