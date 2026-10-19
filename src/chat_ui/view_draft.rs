@@ -820,9 +820,10 @@ impl ChatView {
 
 // ---- the Stop of a turn that runs
 
-/// The word of the Stop at the right end of the bar: `Stop`, and `Stopping` from a press until the turn is over.
+/// What the Stop at the right end of the bar says, in its tip and to a screen reader (the button itself has no word, only the square):
+/// `Stop`, and `Stopping\u{2026}` from a press until the turn is over.
 pub(super) fn stop_words(stopping: bool) -> &'static str {
-    if stopping { "Stopping" } else { "Stop" }
+    if stopping { "Stopping\u{2026}" } else { "Stop" }
 }
 
 impl ChatView {
@@ -850,11 +851,19 @@ impl ChatView {
     /// The Stop of a turn that runs, where Send was: the round button that Send is (`SEND` points, on the surface that Send has at rest and
     /// in the ink of the theme) with the stop square in it and no word, so that one button becomes the other and nothing moves but its
     /// picture and, where it was lit, its fill (`from` is the fill it came from and `epoch` which change this is: see `Morph`). The keys
-    /// are only in its tip.
+    /// are only in its tip. From a press until the turn is over it is the same button with the square in the quieter ink, with no wash
+    /// under the pointer, no hand and no press (a stop that takes seconds must look as if it had been heard), and its tip and its label
+    /// for a screen reader say `Stopping\u{2026}` (`stop_words`).
     pub(super) fn stop_button(&mut self, colours: widgets::Colours, from: widgets::Colours, epoch: u32, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let stopping = self.stopping(cx);
+        // What a script reads as drawn is the state that is drawn: the square of Stop is gone from it once the button is Stopping, and the
+        // square of Stopping is gone when the turn is over or the next one begins.
+        forget_named(if stopping { "chat-stop-mark" } else { "chat-stopping-mark" });
         let id = "chat-stop";
+        // Stopping is the quieter ink: the button is not to be pressed until the turn is over.
+        let ink = if stopping { dim(theme) } else { colours.text };
+        let mark = if stopping { "chat-stopping-mark" } else { "chat-stop-mark" };
         let button = div()
             .id(id)
             .relative()
@@ -869,17 +878,20 @@ impl ChatView {
                 window.prevent_default();
                 gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
             })
-            .child(named(div().flex_none().child(crate::controls::stop_mark(colours.text)), || "chat-stop-mark".to_string()));
+            .child(named(div().flex_none().child(crate::controls::stop_mark(ink)), || mark.to_string()));
         let button = if stopping {
-            button.cursor_default()
+            button.cursor_default().tooltip(widgets::tip(stop_words(true), None, None, theme))
         } else {
             button
                 .cursor_pointer()
                 .hover(move |style| style.bg(colours.hover))
                 .active(move |style| style.bg(colours.press))
                 .tooltip(widgets::tip(stop_words(false), None, Some("Esc".to_string()), theme))
+                .aria_keyshortcuts("Escape")
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_stop(cx)))
         };
+        // A screen reader is told what the tip says: a button that has no word of its own must still have a name.
+        let button = button.role(gpui_kit::Role::Button).aria_label(stop_words(stopping));
         // The keyboard stays on it while it changes from Send to Stop and back.
         let button = crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme);
         // Only a button that changed fades; the first one is as it is.

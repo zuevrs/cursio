@@ -838,8 +838,8 @@ pub struct ChatView {
     /// The strip at the side of the conversation, a view of its own so that a move of the pointer over it does not ask for the whole
     /// conversation again (see `history_rail`).
     rail: Entity<history_rail::HistoryRail>,
-    /// Whether this window asked the agent to stop the turn that runs (`stop`): the button at the right end of the bar says `Stopping` and
-    /// does not ask again until the turn is over. Another window's or the key's stop is told by the agent (`stopping`).
+    /// Whether this window asked the agent to stop the turn that runs (`stop`): the button at the right end of the bar is `Stopping` (its
+    /// square quieter) and does not ask again until the turn is over. Another window's or the key's stop is told by the agent (`stopping`).
     stop_asked: bool,
     /// How wide the list last drew a note, in points (0 until it has drawn one): what the cut of a note's line is measured against (`notes`).
     note_room: std::rc::Rc<std::cell::Cell<f32>>,
