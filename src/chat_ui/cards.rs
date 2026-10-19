@@ -1800,8 +1800,9 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
         });
         div().w_full().flex().flex_col().pb(px(S1)).children(shown).children(more)
     });
+    let undo_line = undo::footer_line(ix, theme, view, cx).map(|line| div().w_full().px(px(S3)).pb(px(S1)).child(line));
     named(
-        div().w_full().flex().flex_col().rounded(px(design::R_CONTROL)).bg(card).edged(user_box::edge(&theme)).overflow_hidden().child(header).children(rows),
+        div().w_full().flex().flex_col().rounded(px(design::R_CONTROL)).bg(card).edged(user_box::edge(&theme)).overflow_hidden().child(header).children(undo_line).children(rows),
         move || format!("chat-turn-edits-{ix}"),
     )
     .into_any_element()
