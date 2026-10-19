@@ -19,6 +19,8 @@ mod command_words;
 pub use command_words::{command_words, is_cursio_helper};
 #[cfg(test)]
 mod command_words_tests;
+#[cfg(test)]
+mod stop_tests;
 
 pub const USAGE: &str = "\
 usage: cursio project [--pane PANE] [--json] [--machine NAME] VERB ...

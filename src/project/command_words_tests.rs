@@ -43,9 +43,23 @@ fn what_a_program_was_told_to_do_is_kept_while_it_is_plain_words() {
 #[test]
 fn a_shell_that_was_given_a_line_is_told_by_the_line() {
     assert_eq!(words(&["sh", "-c", "sleep 600"]), "sleep 600");
-    assert_eq!(words(&["/bin/zsh", "-c", "cd app && npm start"]), "cd app");
     assert_eq!(words(&["-zsh"]), "zsh");
     assert_eq!(words(&["bash", "-l"]), "bash");
+    // The folder that the line goes into is not the program, and nor is the `exec` that replaces the shell.
+    assert_eq!(words(&["/bin/zsh", "-c", "cd app && npm start"]), "npm start");
+    assert_eq!(words(&["sh", "-c", "cd web; cd ui; npm run dev"]), "npm run dev");
+    assert_eq!(words(&["sh", "-c", "exec node server.js"]), "node server.js");
+    assert_eq!(words(&["sh", "-c", "cd app"]), "cd app");
+}
+
+#[test]
+fn a_script_that_a_shell_runs_is_told_by_the_script_and_not_by_the_shell() {
+    // A script that starts with `#!/bin/sh` and is run by its name is a `sh` with its path in the arguments of the process.
+    assert_eq!(words(&["/bin/sh", "/Users/me/app/bin/run-tests", "--fast"]), "run-tests");
+    assert_eq!(words(&["/bin/sh", "/Users/me/app/bin/deploy", "staging"]), "deploy staging");
+    assert_eq!(words(&["bash", "scripts/deploy.sh", "staging"]), "bash deploy.sh staging");
+    assert_eq!(words(&["bash", "-e", "./build.sh"]), "bash build.sh");
+    assert_eq!(words(&["zsh", "-l", "-i"]), "zsh");
 }
 
 #[test]

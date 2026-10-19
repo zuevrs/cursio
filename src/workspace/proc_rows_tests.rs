@@ -144,9 +144,13 @@ fn the_same_agent_twice_in_a_chain_is_one_row() {
 }
 
 #[test]
-fn the_agents_come_first_and_each_kind_stays_in_the_order_of_the_sample() {
+fn the_agents_come_first_and_the_programs_in_the_order_they_were_started() {
     let tree = [proc(10, 1, 5, &["tail", "-f", "log"]), proc(11, 1, 5, &["omp"]), proc(12, 1, 5, &["cargo", "test"])];
     assert_eq!(names(&rows_of(&tree, &facts())), ["omp", "tail", "cargo test"]);
+    // The system lists the children of a program in no order that stays: the rows do not change places when it says them the other way
+    // round, or a person who aimed at one row would press another.
+    let reversed: Vec<ProcStat> = tree.iter().rev().cloned().collect();
+    assert_eq!(names(&rows_of(&reversed, &facts())), ["omp", "tail", "cargo test"]);
 }
 
 #[test]

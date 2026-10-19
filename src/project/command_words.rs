@@ -31,7 +31,9 @@ fn ends_the_command(word: &str) -> bool {
 
 /// The program and what it was told to do, in up to three words, as it would be typed. An interpreter that runs a script is told by the
 /// script (`node server.js`; a tool that is installed as a script is its own name: `node /opt/homebrew/bin/npm run dev` is `npm run dev`),
-/// a shell that was given a line is told by the line (`sh -c 'sleep 600'` is `sleep 600`), and the words after the program are kept
+/// a shell that was given a line is told by the line (`sh -c 'sleep 600'` is `sleep 600`), a shell that runs a script is told by the script
+/// (`bash deploy.sh staging`; a script with no extension that sits in a folder is its own name, as a script that starts with `#!/bin/sh` is
+/// seen by the system: `/bin/sh /app/bin/deploy staging` is `deploy staging`), and the words after the program are kept
 /// while they are plain words: a flag, a path or a number of flags ends them (`pytest tests/ -x` is `pytest`, `cargo build --release` is
 /// `cargo build`). `fallback` is the name the system gave the process, for when its arguments cannot be read.
 pub fn command_words(args: &[String], fallback: &str) -> String {
@@ -40,13 +42,27 @@ pub fn command_words(args: &[String], fallback: &str) -> String {
     };
     let rest = &args[1..];
     if is_shell(program) {
-        let line = rest.iter().position(|arg| arg == "-c").and_then(|at| rest.get(at + 1));
-        let first: Vec<String> = line.map(|line| line.split_whitespace().take_while(|word| !ends_the_command(word)).map(str::to_string).collect()).unwrap_or_default();
-        return if first.is_empty() { program.to_string() } else { command_words(&first, program) };
+        if let Some(line) = rest.iter().position(|arg| arg == "-c").and_then(|at| rest.get(at + 1)) {
+            let first = first_command(line);
+            return if first.is_empty() { program.to_string() } else { command_words(&first, program) };
+        }
+        // A shell of the person's has no script (`zsh`, `bash -l`); one that runs a script is told by it.
+        return match rest.iter().position(|arg| !arg.starts_with('-')) {
+            Some(at) => {
+                let (words, after) = script_of(program, &rest[at..]);
+                with_plain_words(words, after)
+            }
+            None => program.to_string(),
+        };
     }
     let lowered = program.to_ascii_lowercase();
     let interpreter = matches!(lowered.as_str(), "node" | "nodejs" | "bun" | "deno" | "ruby" | "perl" | "java") || lowered.starts_with("python");
-    let (mut words, after) = if interpreter { script_of(program, rest) } else { (vec![program.to_string()], rest) };
+    let (words, after) = if interpreter { script_of(program, rest) } else { (vec![program.to_string()], rest) };
+    with_plain_words(words, after)
+}
+
+/// The words of a name, and what the program was told after them for as long as it is plain words (three words at most).
+fn with_plain_words(mut words: Vec<String>, after: &[String]) -> String {
     for arg in after {
         if words.len() >= WORDS || !is_word(arg) {
             break;
@@ -54,6 +70,26 @@ pub fn command_words(args: &[String], fallback: &str) -> String {
         words.push(arg.clone());
     }
     words.join(" ")
+}
+
+/// The first command of a line that a shell was given. A folder that the line goes into (`cd web && npm run dev`) or an `exec` that
+/// replaces the shell is not the program: the command after it is.
+fn first_command(line: &str) -> Vec<String> {
+    let mut words: Vec<&str> = line.split_whitespace().collect();
+    loop {
+        match words.first().copied() {
+            Some("exec") => words.remove(0),
+            Some("cd") => match words.iter().position(|word| ends_the_command(word)) {
+                Some(at) => {
+                    words.drain(..=at);
+                    ""
+                }
+                None => break,
+            },
+            _ => break,
+        };
+    }
+    words.into_iter().take_while(|word| !ends_the_command(word)).map(str::to_string).collect()
 }
 
 /// What an interpreter was asked to run: the words that name it, and what is left of the arguments after it. A script that has an

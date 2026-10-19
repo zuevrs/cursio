@@ -708,6 +708,8 @@ impl Workspace {
     fn running_word(&self, id: PaneId, running: &Running, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let quiet = design::quiet(&theme);
+        // The card that the word has just opened is under the pointer's own tooltip otherwise: it says what the card says.
+        let open = panes::pane_hud_popover() == Some(panes::PaneHudPopover::Processes(id));
         probe::named(
             div()
                 .id(("pane-running", id))
@@ -724,7 +726,7 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(if running.heavy { theme.warn } else { theme.text_dim })
-                .tooltip(widgets::tip_with("Programs in this pane".to_string(), crate::project::format_rss(running.memory), theme))
+                .when(!open, |word| word.tooltip(widgets::tip_with("Programs in this pane".to_string(), crate::project::format_rss(running.memory), theme)))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {

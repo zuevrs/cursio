@@ -122,7 +122,9 @@ fn what_is(proc: &ProcStat) -> Is {
 }
 
 /// The rows of what runs in a pane, from a sample of the processes under its program (`project::pane_process_stats`: the pane's own
-/// program is not in it). The agents come first, and each program after them in the order the sample has them.
+/// program is not in it). The agents come first, and each program after them in the order it was started (a process number only grows):
+/// the system lists the children of a program in no order that stays, and a list whose rows changed places at every look would have a
+/// person aim at one row and press another.
 ///
 /// - An agent is one row, under the name of its vendor. The same agent's other processes (what it was started through, what it started
 ///   of itself) belong to it, and so does a program that only started it (`npx omp`): its memory is added.
@@ -207,8 +209,8 @@ pub(super) fn rows_of(procs: &[ProcStat], pane: &PaneFacts) -> Vec<ProcRow> {
             helper: helped.contains(&at),
         });
     }
-    // The agents first; each kind in the order the sample had them (`rows` is in that order).
-    rows.sort_by_key(|row| !row.is_agent());
+    // The agents first; each kind oldest first.
+    rows.sort_by_key(|row| (!row.is_agent(), row.pid));
     rows
 }
 
