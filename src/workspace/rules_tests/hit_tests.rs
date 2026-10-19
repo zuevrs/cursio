@@ -1,0 +1,165 @@
+//! "No control of the window is under 24 points" (S2-7 of the audit of 2026-10-19): in each panel state of the window (the panes, Sessions,
+//! Files, Changes, the Grid, the Board, the List, the Timeline, a Thread) every control that the window names for the scripts is at least
+//! `controls::HIT` points wide and high, in the box that the pointer finds it in, or stands on the list of what is not pressed with the
+//! pointer (or is not this round's to mend), with the reason. A thumb or a trackpad finds 24 points, and no less; what is drawn may be
+//! smaller than that. The Settings window has its own walk (`settings_ui::window_tests::agents`), and a Thread's own boxes are walked
+//! by `chat_ui::hit_tests`.
+
+use crate::chat::Event;
+use crate::workspace::card::View;
+use crate::workspace::door_tests::{quiet_workspace, tab_of};
+use crate::workspace::overview::ViewMode;
+use crate::workspace::popover_kit::window;
+use crate::workspace::*;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::TestAppContext;
+
+/// The boxes of the window that are named for the scripts and are not a control to press, or are pressed by the box round them, or belong to
+/// another round's mend: each with the reason. A name that ends in `*` stands for all that begin so.
+const NOT_PRESSED: &[(&str, &str)] = &[
+    // Another worker's: found by this walk, mended where the control is drawn (`fix2_board_names` owns the Board, the Grid and the Manager's rows).
+    ("overview-close-*", "fix2_board_names: the x on a Grid card is 18 x 18 and closes a tab (overview.rs)"),
+    ("timeline-needs*", "fix2_board_names: the chips of the Timeline that say a lane needs you, 89 x 23 and 66 x 20 (timeline.rs)"),
+    ("board-answer*", "fix2_board_names: the Answer button of a Board card is 51 x 18 (board.rs)"),
+    ("timeline-answer-*", "fix2_board_names: the inline Answer button of a Timeline pill (timeline.rs)"),
+    ("session-family-toggle-*", "fix2_board_names: the fold line under a Manager in Sessions is 188 x 13 (card/family_rows.rs)"),
+    // Words and pictures that are shown, not pressed.
+    ("overview-word-*", "the heading of a column of the Board: words"),
+    ("overview-count-*", "the count in a column's heading: a number to read"),
+    ("timeline-window", "`Last 40m` in the Timeline's head: plain text, a click on it does nothing (it says so where it is drawn)"),
+    ("files-project", "the project's name at the end of the panel's head: words"),
+    ("state-*", "the title of an empty or loading block of a panel: words"),
+    ("pane-head-tile-*", "the picture of the program in a pane's head, 20 x 20: a tooltip and no press (the head takes the press and gives the pane the keyboard)"),
+    // The boxes of a Thread, as the walk of `chat_ui::hit_tests` has them.
+    ("chat-footer-*", "the mark of a row's foot: it has no height, only a place"),
+    ("chat-input", "the line of text inside the field: the field (chat-field, 75 high) takes the press and gives the keyboard to it"),
+    ("chat-model-name", "the words inside the chip of the model (chat-model-picker, 28 high), which takes the press"),
+    ("chat-said-*", "the words of an answer: text to read and to select, not a control"),
+    ("msg-time-*", "the time of a message, as words"),
+    // Pressed, and left under 24 on purpose.
+    ("sessions-edge", "the edge that is dragged to size the Sessions panel: 10 wide down the whole panel, found by a drag, and a wider one would take the panes' room"),
+    ("files-edge", "the edge that is dragged to size the Files panel: as the Sessions one"),
+    ("tab-disc-*", "the pane tiles of a tab are stacked and overlap by design (20 points, 6 apart): a box of 24 would take the press from the tile beside it, and a press next to one selects the tab, 32 high"),
+];
+
+/// A thread that has said something, in the pane `pane`: what a program that began a conversation would have told.
+fn conversation(pane: PaneId) -> Vec<Event> {
+    vec![
+        Event::Reset,
+        Event::Hello { who: "Claude".into(), cwd: format!("/w/rules-hit/{pane}"), ready: true, session: Some(format!("rules-hit-{pane}")) },
+        Event::User { text: "show me the code".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Said { text: "Here it is.".into(), fresh: true },
+        Event::Done { how: crate::chat::How::Fine, words: "done".into(), secs: 1 },
+    ]
+}
+
+/// Three changed files, as git would have said them, in the Changes view of the panel at the right.
+fn changed_files(ws: &mut Workspace) {
+    let root = std::path::PathBuf::from("/tmp/rules-hit-changes");
+    let mut tree = crate::files::Tree::far(root.clone());
+    let (mut changes, mut files) = (Vec::new(), Vec::new());
+    for ix in 0..3 {
+        let path = format!("src/mod_{ix}.rs");
+        changes.push(crate::disk::Change { path: path.clone(), mark: crate::files::Mark::Modified });
+        files.push(crate::gitops::File { path: path.clone(), from: None, index: None, worktree: Some(crate::gitops::Kind::Modified), conflict: None, untracked: false });
+    }
+    tree.set_changes(changes.clone());
+    ws.files.tree = Some(tree);
+    ws.files.open = true;
+    ws.files.card.view = View::Changes;
+    ws.files.card.ship.read = Some(crate::workspace::ship::Read {
+        root,
+        status: crate::gitops::Status {
+            branch: crate::gitops::Branch { name: Some("main".to_string()), oid: Some("0123456789abcdef".to_string()), upstream: None, ahead: 0, behind: 0 },
+            files,
+            more: 0,
+        },
+        branch_changes: None,
+        at: std::time::Instant::now(),
+        of: changes,
+        settled: Vec::new(),
+    });
+    // No background git in a unit test.
+    ws.files.card.ship.reading = None;
+}
+
+/// The window is drawn twice (what it knows is where things are now), and the controls under 24 points are written down under the name
+/// of the state; `wanted` are names (or beginnings of names) that this state must have drawn, so that a state that was not reached is not
+/// taken for one that passed.
+fn look(window: &mut Window, cx: &mut gpui_kit::App, state: &str, wanted: &[&str], misses: &mut String) {
+    // What arrives (a panel opening, the overview) is drawn once, left to arrive, and drawn twice more.
+    window.render_frame(cx);
+    crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+    window.render_frame(cx);
+    crate::probe::forget();
+    window.render_frame(cx);
+    let all = crate::probe::all();
+    for name in wanted {
+        assert!(all.lines().any(|line| line.starts_with(name)), "{state}: {name} is not drawn in:\n{all}");
+    }
+    for line in crate::controls::under_hit(NOT_PRESSED) {
+        misses.push_str(&format!("{state}: {line}\n"));
+    }
+}
+
+#[gpui_kit::test]
+fn no_control_of_the_window_is_under_24_points_in_any_panel_state(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1, 2], "one", window, cx);
+        tab_of(&mut ws, &[3], "two", window, cx);
+        ws.files.following = ws.current_directory(cx);
+        ws
+    });
+    cx.update(|cx| {
+        let terminal = view.read(cx).panes[&2].terminal.clone();
+        terminal.update(cx, |terminal, cx| terminal.hears(&conversation(2), cx));
+    });
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(1320.0), gpui_kit::px(836.0)));
+        let mut misses = String::new();
+
+        // The panes, with the bar, the tabs and a Thread beside a shell: nothing else open.
+        look(window, cx, "the panes with a Thread", &["pane-term-2"], &mut misses);
+
+        // Sessions, the panel at the left.
+        view.update(cx, |ws, cx| {
+            ws.files.sessions.open = true;
+            cx.notify();
+        });
+        look(window, cx, "Sessions", &[], &mut misses);
+
+        // Files and Changes, the panel at the right.
+        view.update(cx, |ws, cx| {
+            ws.files.open = true;
+            ws.files.card.view = View::Files;
+            cx.notify();
+        });
+        look(window, cx, "Files", &[], &mut misses);
+        view.update(cx, |ws, cx| {
+            changed_files(ws);
+            cx.notify();
+        });
+        look(window, cx, "Changes", &["ship-stage-all"], &mut misses);
+
+        // The overview in each of its four views, over the panes.
+        for (mode, state) in [(ViewMode::Grid, "the Grid"), (ViewMode::Board, "the Board"), (ViewMode::List, "the List"), (ViewMode::Timeline, "the Timeline")] {
+            view.update(cx, |ws, cx| {
+                ws.open_overview_in(mode, window, cx);
+            });
+            look(window, cx, state, &[], &mut misses);
+            view.update(cx, |ws, cx| ws.close_overview(window, cx));
+            crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+            window.render_frame(cx);
+        }
+
+        assert!(
+            misses.is_empty(),
+            "controls of the window that are under {} points a side, in the box that the pointer finds them in (`controls::hit_box` and `hit_tall` pad one without moving what is beside it, a row of a menu is `MENU_ROW` high):\n{misses}",
+            crate::controls::HIT
+        );
+    })
+    .unwrap();
+}

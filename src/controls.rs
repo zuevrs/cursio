@@ -362,6 +362,14 @@ pub fn hit_box(id: impl Into<ElementId>, drawn: (f32, f32)) -> Stateful<Div> {
         .my(px(-down / 2.0))
 }
 
+/// `hit_box` for a control that is as wide as its words are and lower than `HIT` (a pill of words, 22 points): the box is `HIT` high at the least,
+/// as wide as what is in it, centred on the drawn control, with the margins that take the extra points back. Same rule, one side: the width
+/// of a pill is its words' and is not known here.
+pub fn hit_tall(id: impl Into<ElementId>, drawn_height: f32) -> Stateful<Div> {
+    let down = (HIT - drawn_height).max(0.0);
+    div().id(id).flex_none().flex().items_center().h(px(drawn_height + down)).my(px(-down / 2.0))
+}
+
 /// The face of a button that is drawn smaller than it is found: its box less `pad` points all round, where the fills of the states are
 /// painted and the picture stands.
 fn face(pad: f32, radius: f32) -> Div {

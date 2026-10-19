@@ -66,7 +66,7 @@ pub(super) struct ManagerLine {
 /// What the menu of an agent's pane says about managers, from what is known of it. With a server that cannot read what managers send,
 /// the two lines that would send it are there all the same, greyed and with the reason (a menu that quietly lacked them would leave a
 /// person looking for a thing that was said to be there).
-fn manager_menu(served: bool, is_manager: bool, can_make: bool, has_agent: bool, managers_to_join: bool) -> Vec<ManagerLine> {
+pub(super) fn manager_menu(served: bool, is_manager: bool, can_make: bool, has_agent: bool, managers_to_join: bool) -> Vec<ManagerLine> {
     let line = |label: &str, key: &'static str, what| ManagerLine { label: label.to_string(), key, what, why_not: (!served).then_some(OLDER_SERVER) };
     if !served {
         return if has_agent {
