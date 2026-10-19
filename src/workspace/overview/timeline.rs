@@ -1665,6 +1665,10 @@ impl Workspace {
     }
 }
 
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "timeline_cuts_tests.rs"]
+mod cuts_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
