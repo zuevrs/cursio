@@ -73,11 +73,3 @@ fn escape_in_history_file_and_fallback_keeps_text_and_defocuses_then_second_esca
     .unwrap();
     assert!(closed.get());
 }
-
-#[test]
-fn a_command_that_ends_has_one_name_and_one_number_and_the_rows_of_notifications_say_something() {
-    assert_eq!(terminal_page::told_after_words(10), "Over 10 seconds, while Cursio is behind");
-    assert_eq!(terminal_page::told_after_words(60), "Over 60 seconds, while Cursio is behind", "the number is the live one");
-    assert_eq!(terminal_page::told_after_words(0), "Off in Notifications");
-}
-

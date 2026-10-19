@@ -157,11 +157,13 @@ fn clipboard_write(setting: ClipboardOsc52, focused: bool, text: String) -> Opti
     (setting == ClipboardOsc52::Write && focused).then(|| ClipboardItem::new_string(text))
 }
 
+/// When `clipboard_osc52` was last read, and what it said.
+static CLIPBOARD_SEEN: std::sync::Mutex<Option<(Instant, ClipboardOsc52)>> = std::sync::Mutex::new(None);
+
 /// What `clipboard_osc52` says now. The config is read again when it was read more than a few seconds ago: seldom enough
 /// for a program that writes the clipboard in a loop, and soon enough for a change to be felt.
 fn clipboard_setting() -> ClipboardOsc52 {
-    static LAST: std::sync::Mutex<Option<(Instant, ClipboardOsc52)>> = std::sync::Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut last = CLIPBOARD_SEEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     match *last {
         Some((at, setting)) if at.elapsed() < Duration::from_secs(3) => setting,
         _ => {
@@ -170,6 +172,12 @@ fn clipboard_setting() -> ClipboardOsc52 {
             setting
         }
     }
+}
+
+/// The window read the config again and `clipboard_osc52` is not what it was: that is what a program is let do from now on, with no
+/// wait for the next read of the file (the row of the Terminal page says so).
+pub(crate) fn clipboard_setting_is_now(setting: ClipboardOsc52) {
+    *CLIPBOARD_SEEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((Instant::now(), setting));
 }
 
 /// Whether the program is running yet.

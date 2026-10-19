@@ -153,9 +153,19 @@ impl SettingsView {
         let suggest = self.switch("suggest", config.terminal.suggest, Pick::Suggest, cx);
         let tab_menu = self.switch("tab-menu", config.terminal.tab_menu, Pick::TabMenu, cx);
         let at_once = self.switch("history-at-once", config.terminal.history_at_once, Pick::HistoryAtOnce, cx);
-        let notify_commands = self.switch("notify-commands", config.terminal.notify_commands, Pick::NotifyCommands, cx);
         let kept = self.switch("scrollback-saved", config.terminal.scrollback_saved > 0, Pick::ScrollbackSaved, cx);
-        let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
+        // The four that the file alone had: what a pane's shell is made to say, what the pane makes of it, and what a program may put on the
+        // clipboard. "On" for the clipboard is `write`, the one thing a program is let do.
+        let shell_says = self.switch("shell-integration", config.terminal.shell_integration, Pick::ShellIntegration, cx);
+        let marks = self.switch("command-blocks", config.terminal.command_blocks, Pick::CommandBlocks, cx);
+        let folded = self.switch("transient-prompts", config.terminal.transient_prompts, Pick::TransientPrompts, cx);
+        let programs_copy = self.switch_for(
+            "clipboard-osc52",
+            "clipboard-osc52".to_string(),
+            config.clipboard_osc52 == config::ClipboardOsc52::Write,
+            |on| Pick::ClipboardOsc52(if on { config::ClipboardOsc52::Write } else { config::ClipboardOsc52::Off }),
+            cx,
+        );
         let now = config.terminal.scrollback;
         let scrollback = self.stepper(
             "scrollback",
@@ -166,6 +176,12 @@ impl SettingsView {
         );
         vec![
             self.row("Copy on select", "", "clipboard mouse selected text is copied as soon as you let go", copy),
+            self.row(
+                "Let programs copy to the clipboard",
+                "tmux and vim over ssh copy to this Mac, only while you are in their pane",
+                "clipboard osc 52 paste copy program programs tmux vim ssh remote write off allow escape sequence",
+                programs_copy,
+            ),
             self.row("Option as Meta", "Option sends Escape-prefixed keys", "alt escape keyboard shells expect", meta),
             self.row("Visual bell", "", "flash beep sound the pane flashes when a program rings the bell", bell),
             self.row(
@@ -193,12 +209,32 @@ impl SettingsView {
                 "history zsh inc_append_history write save file",
                 at_once,
             ),
-            // The same name and the same number as the row of Notifications: the number is read from there (`told_after`).
-            self.row_told(
+            self.row(
+                "Let shells say where commands are",
+                "Marks and jumping between prompts need it; applies to new panes",
+                "shell integration prompts commands start end zsh bash fish startup file osc 133 cmd up down jump between prompts running shell keeps",
+                shell_says,
+            ),
+            self.row(
+                "Mark each command",
+                "A tick in the margin shows how it ended; Copy and more on hover",
+                "command blocks marks margin tick strip each command exit status copy command copy output select output fix with agent rerun gutter",
+                marks,
+            ),
+            self.row(
+                "Fold old prompts",
+                "A prompt of several lines shrinks to one once its command has run",
+                "transient prompts fold collapse compact old prompt one line multi line starship powerlevel10k pure history header",
+                folded,
+            ),
+            // A command that ends is told of where the notifications are set: the time it has to run and how it is told are there, once.
+            self.pointer(
                 "When a command ends",
-                Some((SharedString::from(told_after_words(config.notifications.finished_after)), self.theme.text_dim)),
-                "notify notification tell finished done exit status long command block osc 133 background shells",
-                notify_commands,
+                "Set on the Notifications page",
+                "link-command-ends",
+                "Open Notifications",
+                Page::Notifications,
+                cx,
             ),
             self.advanced(
                 ADVANCED_TERMINAL,
@@ -221,11 +257,14 @@ impl SettingsView {
                 "scrollback history save disk persist restore restart crash lines private colours folder only you can read",
                 kept,
             ),
-            self.row(
+            // Agents are carried on where agents are set: this page is about what a pane keeps, and says where the rest is.
+            self.pointer(
                 "Carry on agents after a restart",
-                "Starts each agent back in its session when Cursio reopens",
-                "resume restore restart session carry on continue reboot crash last agents",
-                resume_agents,
+                "Set on the Agents page",
+                "link-carry-on-agents",
+                "Open Agents",
+                Page::Agents,
+                cx,
             ),
         ])
         .collect()
@@ -562,10 +601,4 @@ impl SettingsView {
         window.focus(&self.focus, cx);
         self.pick(Pick::HistoryFile(String::new()), cx);
     }
-}
-
-/// What the row of the Terminal says of the time a command has to run to be told of: the number of Notifications, which is the one
-/// number for it, or that it is Off there.
-pub(super) fn told_after_words(seconds: u64) -> String {
-    if seconds == 0 { "Off in Notifications".to_string() } else { format!("Over {seconds} seconds, while Cursio is behind") }
 }

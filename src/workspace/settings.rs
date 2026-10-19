@@ -250,6 +250,9 @@ impl Workspace {
                 });
             }
         }
+        if new.clipboard_osc52 != old.clipboard_osc52 {
+            crate::terminal::clipboard_setting_is_now(new.clipboard_osc52);
+        }
         if new.terminal.tab_menu != old.terminal.tab_menu {
             let tab_menu = new.terminal.tab_menu && (self.machine.is_none() || self.far.is_some());
             for pane in self.panes.values() {
