@@ -410,21 +410,96 @@ pub fn rank<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize)
 /// Files, by their paths from the root of the project. The name is what is looked in first: letters that run through the name are
 /// what is meant, above letters that are only found along the folders and the name together (`wsc` is `src/workspace/card.rs`).
 pub fn rank_paths(query: &str, paths: &[String], most: usize) -> Ranked {
-    let wanted = Wanted::new(query);
-    let mut scored = Vec::new();
-    for (at, path) in paths.iter().enumerate() {
-        if wanted.is_empty() {
-            scored.push(Match { at, score: 0, in_title: true });
-            continue;
-        }
-        // What cannot be found in the whole path cannot be found in its end.
-        let Some((whole, intended)) = wanted.score(path) else { continue };
-        let name = &path[path.rfind('/').map_or(0, |slash| slash + 1)..];
-        let by_name = if name.len() == path.len() { Some(whole) } else { title_score(&wanted, name) };
-        let by_path = if intended { FIRM - 50 + whole } else { whole.clamp(1, 60) };
-        let by_name_score = by_name.unwrap_or(i32::MIN);
-        scored.push(Match { at, score: by_name_score.max(by_path), in_title: by_name_score >= by_path });
+    if paths.len() < 64 {
+        return rank_paths_step(query, paths, most, &mut None);
     }
+    LAST_PATHS.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let ptr = paths.as_ptr() as usize;
+        let len = paths.len();
+        let first = paths.first().map(String::as_str).unwrap_or("");
+        let last = paths.last().map(String::as_str).unwrap_or("");
+        let same_slice = guard
+            .as_ref()
+            .is_some_and(|cached| cached.ptr == ptr && cached.len == len && cached.first == first && cached.last == last);
+        if !same_slice {
+            *guard = Some(CachedPaths {
+                ptr,
+                len,
+                first: first.to_string(),
+                last: last.to_string(),
+                prev: None,
+            });
+        }
+        let cached = guard.as_mut().expect("cached paths initialized");
+        rank_paths_step(query, paths, most, &mut cached.prev)
+    })
+}
+
+struct CachedPaths {
+    ptr: usize,
+    len: usize,
+    first: String,
+    last: String,
+    prev: Option<(Vec<char>, Vec<usize>)>,
+}
+
+thread_local! {
+    static LAST_PATHS: std::cell::RefCell<Option<CachedPaths>> = const { std::cell::RefCell::new(None) };
+}
+
+fn score_path(wanted: &Wanted, at: usize, path: &str) -> Option<Match> {
+    if wanted.is_empty() {
+        return Some(Match { at, score: 0, in_title: true });
+    }
+    // What cannot be found in the whole path cannot be found in its end.
+    let (whole, intended) = wanted.score(path)?;
+    let name = &path[path.rfind('/').map_or(0, |slash| slash + 1)..];
+    let by_name = if name.len() == path.len() { Some(whole) } else { title_score(wanted, name) };
+    let by_path = if intended { FIRM - 50 + whole } else { whole.clamp(1, 60) };
+    let by_name_score = by_name.unwrap_or(i32::MIN);
+    Some(Match { at, score: by_name_score.max(by_path), in_title: by_name_score >= by_path })
+}
+
+/// Ranks `paths` for `query`, narrowing from the candidate indices in `prev` when `query` only grew
+/// (its non-space lowercased letters extend the previous query's letters).
+pub fn rank_paths_step(
+    query: &str,
+    paths: &[String],
+    most: usize,
+    prev: &mut Option<(Vec<char>, Vec<usize>)>,
+) -> Ranked {
+    let wanted = Wanted::new(query);
+    if wanted.is_empty() {
+        *prev = None;
+        let scored = (0..paths.len()).map(|at| Match { at, score: 0, in_title: true }).collect();
+        return top(scored, most);
+    }
+    let can_narrow = prev.as_ref().is_some_and(|(prev_letters, _)| {
+        !prev_letters.is_empty()
+            && wanted.letters.len() > prev_letters.len()
+            && wanted.letters.starts_with(prev_letters)
+    });
+    let mut scored = Vec::new();
+    if can_narrow {
+        if let Some((_, candidates)) = prev.as_ref() {
+            for &at in candidates {
+                if let Some(path) = paths.get(at)
+                    && let Some(m) = score_path(&wanted, at, path)
+                {
+                    scored.push(m);
+                }
+            }
+        }
+    } else {
+        for (at, path) in paths.iter().enumerate() {
+            if let Some(m) = score_path(&wanted, at, path) {
+                scored.push(m);
+            }
+        }
+    }
+    let matched: Vec<usize> = scored.iter().map(|m| m.at).collect();
+    *prev = Some((wanted.letters, matched));
     top(scored, most)
 }
 
@@ -835,3 +910,8 @@ mod tests {
         assert!(found.best.iter().all(|m| paths[m.at].contains("workspace_3")));
     }
 }
+
+#[cfg(test)]
+#[path = "goto_rank_tests.rs"]
+mod goto_rank_tests;
+

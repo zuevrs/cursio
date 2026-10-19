@@ -412,12 +412,22 @@ pub fn project_of(dir: &Path, home: Option<&Path>) -> Option<(PathBuf, Option<St
 }
 
 /// The most files of a project that are looked through by name.
-const INDEXED: usize = 40_000;
+pub(crate) const INDEXED: usize = 100_000;
 
 /// Every file of a project, by its path from the root, as `git` would list
 /// them (what the ignore files leave out is not there), in the order of the
 /// names.
 pub fn index(root: &Path) -> Vec<String> {
+    index_up_to(root, INDEXED)
+}
+
+/// Every file of a project up to `cap`, by its path from the root, as `git`
+/// would list them (what the ignore files leave out is not there), in the
+/// order of the names.
+pub fn index_up_to(root: &Path, cap: usize) -> Vec<String> {
+    if cap == 0 {
+        return Vec::new();
+    }
     let walk = ignore::WalkBuilder::new(root)
         .hidden(false)
         .git_ignore(true)
@@ -439,7 +449,7 @@ pub fn index(root: &Path) -> Vec<String> {
         }
         if let Ok(path) = entry.path().strip_prefix(root) {
             found.push(path.to_string_lossy().into_owned());
-            if found.len() >= INDEXED {
+            if found.len() >= cap {
                 break;
             }
         }
@@ -1473,3 +1483,8 @@ mod glance_tests {
         let _ = fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+#[path = "disk_index_tests.rs"]
+mod disk_index_tests;
+
