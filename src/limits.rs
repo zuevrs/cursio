@@ -1392,4 +1392,26 @@ mod tests {
             Some("5-hour: 19% left, resets in 1h (14:00). Weekly: 60% left, resets Thu 13:00")
         );
     }
+
+    #[test]
+    fn two_renders_of_the_tip_agree_while_the_machine_clock_moves_on() {
+        // A picture taken at one moment and another a second later (two runs of a scene, on two machines) read the fixed clock, and say the
+        // same words; the clock of the machine, which they do not read, did move between them.
+        let tip = |(now, offset): (i64, i64)| {
+            let told = Limits {
+                five_hour: Some(Window { used: 81.0, resets_at: now + 3600 }),
+                week: Some(Window { used: 40.0, resets_at: now + 259_200 }),
+                seen_at: now,
+                plan: None,
+            };
+            left_tip(&said(&told, now, offset).unwrap())
+        };
+        let machine_before = clock_for(false).0;
+        let first = tip(clock_for(true));
+        std::thread::sleep(Duration::from_millis(1100));
+        let second = tip(clock_for(true));
+        assert!(clock_for(false).0 > machine_before, "the machine's own clock moved between the two renders");
+        assert_eq!(first, second);
+        assert_eq!(first.as_deref(), Some("5-hour: 19% left, resets in 1h (13:58). Weekly: 60% left, resets Sun 12:58"));
+    }
 }
