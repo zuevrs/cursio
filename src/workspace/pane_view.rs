@@ -298,8 +298,11 @@ enum Piece {
 
 /// In the order they give way as the head narrows: the buttons of plugins, what the agent said, the branch, what the head offers (a
 /// program that says nothing of itself, a program that may be an agent, a pane that was zoomed), the buttons behind the `...`, the
-/// folder, the manager's badge (its word, then its crown), the word that says how many programs run, the words of a pane that needs a
+/// folder, the word that says how many programs run, the manager's badge (its word, then its crown), the words of a pane that needs a
 /// person, the switch.
+/// The word of what runs is a piece that the head did not have before, and it is wide (72 points): it goes before the crown, so that it
+/// takes nothing from what the head showed without it (a head of 252 points showed the crown alone, and with the word after the crown
+/// it lost both, the crown first and then the word that was too wide to stay: the crown would have fitted).
 /// The folder is behind the buttons, not before them: at 360 points the head keeps the folder, the switch, the `...` and the close
 /// button, and the buttons hold 102 points at rest that no one sees. The close button is never given up (the buttons that go are the
 /// others), so the folder and the switch, which come after the buttons, give way 26 points sooner than they would if the head kept the
@@ -317,8 +320,8 @@ const GIVEN_UP: [Piece; 12] = [
     Piece::Zoomed,
     Piece::Buttons,
     Piece::Folder,
-    Piece::Manager,
     Piece::Running,
+    Piece::Manager,
     Piece::State,
     Piece::Form,
 ];
@@ -1763,6 +1766,22 @@ mod tests {
         assert!(word_gone > badge_gone, "the word goes before the crown");
         // Narrower than any of that it is the pane's menu that says it is one (`manager_lines`), and the name was never given up.
         assert_eq!(prev.manager, ChipFit::Hidden);
+    }
+
+    #[test]
+    fn the_crown_of_a_manager_outlasts_the_word_of_what_runs() {
+        // A head of 252 points (a pane of 280) held the crown alone before the word of what runs came, and the word is wider than the
+        // crown: given up after it, it took the crown with it. Before the crown, the head is as it was without the word.
+        let head = HeaderChips { manager: true, running: true, ..an_agent_head() };
+        let without = HeaderChips { running: false, ..head };
+        let fit = header_fit(252.0, head);
+        assert_eq!((fit.manager, fit.running), (ChipFit::Icon, ChipFit::Hidden), "{fit:?}");
+        assert_eq!(header_fit(252.0, without).manager, ChipFit::Icon, "the same crown as the head that has no word");
+        // Wide enough for both, both are there; narrower than the crown, neither.
+        let wide = header_fit(860.0, head);
+        assert_eq!((wide.manager, wide.running), (ChipFit::Full, ChipFit::Full));
+        let none = header_fit(120.0, head);
+        assert_eq!((none.manager, none.running), (ChipFit::Hidden, ChipFit::Hidden));
     }
 
     #[test]
