@@ -348,7 +348,8 @@ fn boolean_config_options_mixed_modes_and_subagent_compaction_notice_updates_wor
     assert!(events.iter().any(|ev| matches!(ev, chat::Event::ToolEnded { id, ok: true, .. } if id == "sub-1")));
     assert!(events.iter().any(|ev| matches!(ev, chat::Event::Thought { text } if text.contains("Summary of earlier turns"))));
     assert!(events.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: false } if text == "Context compacted")));
-    assert!(events.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: true } if text.contains("Rate limit approaching"))));
+    // A warning is a note like the others: red is for what failed.
+    assert!(events.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: false } if text.contains("Rate limit approaching"))));
 }
 
 #[test]

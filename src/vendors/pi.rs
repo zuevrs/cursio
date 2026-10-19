@@ -156,7 +156,8 @@ impl VendorAcpQuirks for PiQuirks {
         let Some(note_text) = note_text else {
             return Some(None);
         };
-        let bad = matches!(level.as_str(), Some("error" | "fatal" | "warning" | "warn"));
+        // Red is for what failed: a warning is a note like the others.
+        let bad = matches!(level.as_str(), Some("error" | "fatal"));
         Some(Some((note_text.to_string(), bad)))
     }
 
@@ -200,7 +201,14 @@ mod tests {
             "content": {"type": "text", "text": "Extension warning"},
             "_meta": {"piAcp": {"notify": "warn"}}
         });
-        assert_eq!(QUIRKS.pre_turn_notify(&warn_chunk), Some(Some(("Extension warning".into(), true))));
+        // A warning is a note like the others (red is for what failed), and an error is red.
+        assert_eq!(QUIRKS.pre_turn_notify(&warn_chunk), Some(Some(("Extension warning".into(), false))));
+        let error_chunk = json!({
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "Extension failed"},
+            "_meta": {"piAcp": {"notify": "error"}}
+        });
+        assert_eq!(QUIRKS.pre_turn_notify(&error_chunk), Some(Some(("Extension failed".into(), true))));
 
         assert!(QUIRKS.should_retry_without_mcp_servers("Invalid params: mcpServers is not supported", None));
 

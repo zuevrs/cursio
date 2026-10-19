@@ -122,7 +122,8 @@ impl ChatView {
         }
         if self.tell(&chat::Input::CancelSubagent { id: id.clone() }, cx) {
             self.cancelled_subagents.insert(id.clone());
-            self.terminal.update(cx, |terminal, cx| terminal.note(&format!("Stopped subagent {agent}#{id}"), cx));
+            // That it was stopped is what the person asked for, not a failure: a plain note.
+            self.terminal.update(cx, |terminal, cx| terminal.note_plainly(&format!("Stopped subagent {agent}#{id}"), cx));
         }
         cx.notify();
     }
@@ -454,8 +455,10 @@ fn quiet_card(quiet: chat::Quiet, name: String, theme: Theme) -> impl Fn(PopupMe
             let mut card = div().w(px(QUIET_CARD - 2.0 * S2)).flex().flex_col().gap(px(S2)).py(px(S1));
             let reason = name.clone();
             card = card.child(named(line(&quiet.reason, theme.text, 12.5, FontWeight::NORMAL), move || format!("{reason}-reason")));
-            let todo = name.clone();
-            card = card.child(named(line(&quiet.what_to_do, dim(theme), 12.0, FontWeight::NORMAL), move || format!("{todo}-todo")));
+            if !quiet.what_to_do.is_empty() {
+                let todo = name.clone();
+                card = card.child(named(line(&quiet.what_to_do, dim(theme), 12.0, FontWeight::NORMAL), move || format!("{todo}-todo")));
+            }
             if !quiet.details.is_empty() {
                 let details = name.clone();
                 card = card.child(named(

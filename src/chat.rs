@@ -1068,6 +1068,15 @@ impl ChatLog {
         self.apply(Event::Note { text: text.to_string(), bad: true });
     }
 
+    /// What the window says of something that happened and that is no failure (a subagent that was stopped when it was asked to): a plain
+    /// note that stays, grey (`say_here` is red). Said again straight after itself it is one note.
+    pub fn say_plainly(&mut self, text: &str) {
+        if matches!(self.items.last(), Some(Item::Note { text: last, bad: false }) if last == text) {
+            return;
+        }
+        self.put(Item::Note { text: text.to_string(), bad: false });
+    }
+
     /// Takes in what happened.
     pub fn apply(&mut self, event: Event) {
         if event == Event::Beat {

@@ -341,6 +341,20 @@ mod tests {
         ]
     }
 
+    /// What every word of the footer is, whatever it says: at most two words, a reason and a thing to do in one plain sentence each (no
+    /// code, no path), a reason that is one line, and details of one line.
+    fn is_plain_and_short(which: &str, state: &chat::Quiet) {
+        assert!(state.word.split_whitespace().count() <= 2, "{which}: a word of at most two words: {}", state.word);
+        for (part, text) in [("word", &state.word), ("reason", &state.reason), ("what to do", &state.what_to_do)] {
+            assert!(!text.contains('`'), "{which}: no backtick in the {part}: {text}");
+            assert!(!text.contains('\n') && !text.is_empty(), "{which}: the {part} is one line: {text}");
+            assert!(!text.contains("/work/gone"), "{which}: no path in the {part}: {text}");
+        }
+        assert!(state.reason.ends_with('.') && state.what_to_do.ends_with('.'), "{which}: sentences: {state:?}");
+        assert!(state.reason.chars().count() <= 110, "{which}: a reason of one line: {}", state.reason);
+        assert!(!state.details.contains('\n'), "{which}: the details are one line: {}", state.details);
+    }
+
     #[test]
     fn each_reason_that_makes_undo_unavailable_has_one_short_word_and_a_reason_with_no_backtick() {
         let all = reasons();
@@ -348,17 +362,18 @@ mod tests {
         for error in &all {
             let state = undo_state(error);
             assert_eq!(state.word, "Undo off", "{error:?}");
-            assert!(state.word.split_whitespace().count() <= 2, "a word of at most two words: {}", state.word);
-            for (part, text) in [("word", &state.word), ("reason", &state.reason), ("what to do", &state.what_to_do)] {
-                assert!(!text.contains('`'), "{error:?}: no backtick in the {part}: {text}");
-                assert!(!text.contains('\n') && !text.is_empty(), "{error:?}: the {part} is one line: {text}");
-                assert!(!text.contains("/work/gone"), "{error:?}: no path in the {part}: {text}");
-            }
-            assert!(state.reason.ends_with('.') && state.what_to_do.ends_with('.'), "{error:?}: sentences: {state:?}");
-            assert!(state.reason.chars().count() <= 110, "{error:?}: a reason of one line: {}", state.reason);
+            is_plain_and_short(&format!("{error:?}"), &state);
             assert!(!state.reason.contains("not a git repository"), "a plain folder is no reason now: {}", state.reason);
-            assert!(!state.details.contains('\n'), "{error:?}: the details are one line: {}", state.details);
         }
+    }
+
+    #[test]
+    fn the_word_of_an_agent_that_takes_no_tools_is_as_short_and_plain_as_the_words_of_undo() {
+        let state = super::super::session::tools_state("Fake Agent 1.2");
+        assert_eq!(state.word, "No tools");
+        is_plain_and_short("no tools", &state);
+        assert!(state.reason.starts_with("Fake Agent 1.2 does not take tools"), "{}", state.reason);
+        assert!(state.details.is_empty(), "there is nothing more to say of it");
     }
 
     #[test]

@@ -325,10 +325,8 @@ impl Engine {
                     (None, None) => None,
                 };
                 if let Some(note_text) = msg {
-                    let bad = matches!(
-                        text(update, "level").or_else(|| text(update, "severity")),
-                        Some("error" | "fatal" | "warning" | "warn")
-                    );
+                    // Red is for what failed: a warning is a note like the others.
+                    let bad = matches!(text(update, "level").or_else(|| text(update, "severity")), Some("error" | "fatal"));
                     self.window(out, chat::Event::Note { text: note_text, bad });
                 }
                 return;

@@ -312,7 +312,7 @@ impl Engine {
         Value::Array(self.opts.mcp_servers.iter().map(McpServerSpec::to_json).collect())
     }
 
-    /// The one line that says an agent has none of Cursio's tools because it does not take any.
+    /// The one line that says an agent has none of Cursio's tools because it does not take any (the screen's: a Terminal form has no footer).
     fn no_tools_words(&self) -> String {
         format!("{} does not take tools, so this thread has none of Cursio's tools", self.who)
     }
@@ -430,8 +430,9 @@ impl Engine {
             self.window(out, chat::Event::Resumed { loaded, told: self.replayed });
         }
         // After that, not before: a chat takes back what it was told while it started, and this is for good.
+        // That is how the agent works, a state of the thread and no event of it: the footer says it as a word, and the conversation has no row.
         if self.servers_refused {
-            self.window(out, chat::Event::Note { text: self.no_tools_words(), bad: false });
+            self.set_quiet(out, chat::QuietKey::Tools, Some(tools_state(&self.who)));
         }
         if let Some(words) = self.fork_fallback_note.take() {
             self.window(out, chat::Event::Note { text: words, bad: false });
@@ -613,6 +614,17 @@ impl Engine {
     fn told_settings(&mut self, out: &mut Vec<Out>) {
         let items = self.settings.clone();
         self.window(out, chat::Event::Settings { items });
+    }
+}
+
+/// What the footer of a thread says when its agent has none of Cursio's tools because it takes none: the word, why, and that there is
+/// nothing to do about it (it is how the agent works). The same words as the table of `keep::undo_state` is written in.
+pub(super) fn tools_state(who: &str) -> chat::Quiet {
+    chat::Quiet {
+        word: "No tools".to_string(),
+        reason: format!("{who} does not take tools from other programs, so this thread has none of Cursio's."),
+        what_to_do: "Nothing to do: this is how this agent works.".to_string(),
+        details: String::new(),
     }
 }
 
