@@ -656,6 +656,115 @@ pub fn primary_area() -> Option<(Frame, f64)> {
     Some((frame_of(screen.visibleFrame()), whole.origin.y + whole.size.height))
 }
 
+/// `NSInformationalRequest` in AppKit's `NSRequestUserAttentionType`: a single bounce of the Dock icon.
+#[cfg(not(feature = "offscreen"))]
+const NS_INFORMATIONAL_REQUEST: usize = 10;
+
+/// Asks the Dock icon to bounce once (`NSInformationalRequest`) while Cursio is in the background.
+///
+/// Offscreen builds and tests never bounce the real Dock icon.
+#[cfg(not(feature = "offscreen"))]
+pub fn request_user_attention_once() {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    if app.isActive() {
+        return;
+    }
+    // SAFETY: `requestUserAttention:` takes `NSRequestUserAttentionType` (`NSUInteger`) and returns an `NSInteger` request id.
+    let _: isize = unsafe { msg_send![&app, requestUserAttention: NS_INFORMATIONAL_REQUEST] };
+}
+
+#[cfg(feature = "offscreen")]
+pub fn request_user_attention_once() {}
+
+#[cfg(not(feature = "offscreen"))]
+#[link(name = "ServiceManagement", kind = "framework")]
+unsafe extern "C" {}
+
+/// Reads `SMAppService.mainAppService.status` (`0` = not registered, `1` = enabled, `2` = requires approval, `3` = not found).
+///
+/// Offscreen and scripted runs never query or touch macOS Login Items.
+#[cfg(not(feature = "offscreen"))]
+pub fn login_item_status_raw() -> isize {
+    if std::env::var_os("CURSIO_SCRIPT").is_some() {
+        return 0;
+    }
+    let Some(cls) = AnyClass::get(c"SMAppService") else {
+        return 3;
+    };
+    // SAFETY: `+[SMAppService mainAppService]` returns the shared login-item service for the main bundle, and `-[SMAppService status]`
+    // returns `SMAppServiceStatus` (`NSInteger`).
+    unsafe {
+        let service: *mut AnyObject = msg_send![cls, mainAppService];
+        if service.is_null() {
+            return 3;
+        }
+        msg_send![service, status]
+    }
+}
+
+#[cfg(feature = "offscreen")]
+pub fn login_item_status_raw() -> isize {
+    0
+}
+
+/// Registers or unregisters `SMAppService.mainAppService` as a login item, returning the new raw `SMAppServiceStatus` on success.
+///
+/// Offscreen and scripted runs never register or unregister a login item on the host machine.
+#[cfg(not(feature = "offscreen"))]
+pub fn set_login_item_enabled(enable: bool) -> Result<isize, String> {
+    if std::env::var_os("CURSIO_SCRIPT").is_some() {
+        return Ok(isize::from(enable));
+    }
+    let Some(cls) = AnyClass::get(c"SMAppService") else {
+        return Err("Available when Cursio is in Applications".to_string());
+    };
+    // SAFETY: `registerAndReturnError:` and `unregisterAndReturnError:` take an out `NSError **` pointer and return `BOOL`.
+    unsafe {
+        let service: *mut AnyObject = msg_send![cls, mainAppService];
+        if service.is_null() {
+            return Err("Available when Cursio is in Applications".to_string());
+        }
+        let mut err: *mut AnyObject = std::ptr::null_mut();
+        let ok: Bool = if enable {
+            msg_send![service, registerAndReturnError: &mut err]
+        } else {
+            msg_send![service, unregisterAndReturnError: &mut err]
+        };
+        let status: isize = msg_send![service, status];
+        if ok.as_bool() || (enable && status == 2) {
+            Ok(status)
+        } else {
+            Err("Move Cursio to Applications to open it at login".to_string())
+        }
+    }
+}
+
+#[cfg(feature = "offscreen")]
+pub fn set_login_item_enabled(enable: bool) -> Result<isize, String> {
+    Ok(isize::from(enable))
+}
+
+/// Opens System Settings at General -> Login Items (`+[SMAppService openSystemSettingsLoginItems]`).
+#[cfg(not(feature = "offscreen"))]
+pub fn open_login_items_settings() {
+    if std::env::var_os("CURSIO_SCRIPT").is_some() {
+        return;
+    }
+    let Some(cls) = AnyClass::get(c"SMAppService") else {
+        return;
+    };
+    // SAFETY: `+[SMAppService openSystemSettingsLoginItems]` is a class method taking no arguments and returning void.
+    unsafe {
+        let _: () = msg_send![cls, openSystemSettingsLoginItems];
+    }
+}
+
+#[cfg(feature = "offscreen")]
+pub fn open_login_items_settings() {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -705,26 +814,4 @@ mod tests {
     }
 }
 
-/// `NSInformationalRequest` in AppKit's `NSRequestUserAttentionType`: a single bounce of the Dock icon.
-#[cfg(not(feature = "offscreen"))]
-const NS_INFORMATIONAL_REQUEST: usize = 10;
-
-/// Asks the Dock icon to bounce once (`NSInformationalRequest`) while Cursio is in the background.
-///
-/// Offscreen builds and tests never bounce the real Dock icon.
-#[cfg(not(feature = "offscreen"))]
-pub fn request_user_attention_once() {
-    let Some(mtm) = MainThreadMarker::new() else {
-        return;
-    };
-    let app = NSApplication::sharedApplication(mtm);
-    if app.isActive() {
-        return;
-    }
-    // SAFETY: `requestUserAttention:` takes `NSRequestUserAttentionType` (`NSUInteger`) and returns an `NSInteger` request id.
-    let _: isize = unsafe { msg_send![&app, requestUserAttention: NS_INFORMATIONAL_REQUEST] };
-}
-
-#[cfg(feature = "offscreen")]
-pub fn request_user_attention_once() {}
 

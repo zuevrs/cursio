@@ -639,6 +639,7 @@ impl Workspace {
                                     .rounded(px(design::R_SMALL))
                                     .overflow_x_scroll()
                                     .track_scroll(&self.tab_scroll)
+                                    .when(tab_drop::script_drag_over_strip(), |el| el.bg(design::selected(&theme, Tone::Ground)))
                                     .hover(|style| style)
                                     .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(design::selected(&theme, Tone::Ground)))
                                     .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
@@ -710,6 +711,8 @@ impl Workspace {
                             .id("strip-free")
                             .flex_1()
                             .h_full()
+                            .rounded(px(design::R_SMALL))
+                            .when(tab_drop::script_drag_over_strip(), |el| el.bg(design::selected(&theme, Tone::Ground)))
                             .hover(|style| style)
                             .on_mouse_down(MouseButton::Left, drag_window)
                             // A pane carried to the free space of the strip has a tab of its own, as on the plus.

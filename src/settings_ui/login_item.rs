@@ -1,0 +1,490 @@
+//! The "Open Cursio at login" row of the Appearance page in Settings.
+//!
+//! macOS keeps login-item registration in `SMAppService.mainApp`, which the person can also change in System Settings -> General -> Login
+//! Items. This row reads and updates that system state directly (never `config.toml`) and stays behind a seam so tests and offscreen or
+//! scripted runs never register a login item on the machine they run on.
+
+use super::*;
+use std::sync::Mutex;
+
+/// Search keywords for finding the "Open Cursio at login" row on the Appearance page.
+pub(super) const LOGIN_ITEM_WORDS: &str =
+    "login item launch startup start boot open automatically macos system settings";
+
+/// The state of Cursio's login item as reported by `SMAppService.mainApp` (or by the fake seam in tests and offscreen runs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoginItemStatus {
+    /// `SMAppServiceStatusNotRegistered` (`0`): off, pressable.
+    NotRegistered,
+    /// `SMAppServiceStatusEnabled` (`1`): on, pressable.
+    Enabled,
+    /// `SMAppServiceStatusRequiresApproval` (`2`): waiting for approval in System Settings -> Login Items.
+    RequiresApproval,
+    /// `SMAppServiceStatusNotFound` (`3`): Cursio is not running from an app bundle where macOS accepts a login item.
+    NotFound,
+    /// A call to `register` or `unregister` was refused by macOS.
+    Failed,
+}
+
+impl LoginItemStatus {
+    /// Maps the raw `SMAppServiceStatus` integer (`NSInteger`) to [`LoginItemStatus`].
+    pub fn from_raw(raw: isize) -> Self {
+        match raw {
+            0 => Self::NotRegistered,
+            1 => Self::Enabled,
+            2 => Self::RequiresApproval,
+            _ => Self::NotFound,
+        }
+    }
+}
+
+/// What the "Open Cursio at login" row shows for a given [`LoginItemStatus`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoginItemRow {
+    pub title: &'static str,
+    pub detail: &'static str,
+    pub checked: bool,
+    pub enabled: bool,
+    pub show_open_settings: bool,
+    pub describe: &'static str,
+}
+
+/// Plain mapping from [`LoginItemStatus`] to what the Settings row shows.
+pub fn login_item_row(status: LoginItemStatus) -> LoginItemRow {
+    match status {
+        LoginItemStatus::NotRegistered => LoginItemRow {
+            title: "Open Cursio at login",
+            detail: "",
+            checked: false,
+            enabled: true,
+            show_open_settings: false,
+            describe: "off",
+        },
+        LoginItemStatus::Enabled => LoginItemRow {
+            title: "Open Cursio at login",
+            detail: "",
+            checked: true,
+            enabled: true,
+            show_open_settings: false,
+            describe: "on",
+        },
+        LoginItemStatus::RequiresApproval => LoginItemRow {
+            title: "Open Cursio at login",
+            detail: "Needs your approval in System Settings \u{2192} Login Items",
+            checked: false,
+            enabled: true,
+            show_open_settings: true,
+            describe: "requires approval",
+        },
+        LoginItemStatus::NotFound => LoginItemRow {
+            title: "Open Cursio at login",
+            detail: "Available when Cursio is in Applications",
+            checked: false,
+            enabled: false,
+            show_open_settings: false,
+            describe: "unavailable",
+        },
+        LoginItemStatus::Failed => LoginItemRow {
+            title: "Open Cursio at login",
+            detail: "Move Cursio to Applications to open it at login",
+            checked: false,
+            enabled: false,
+            show_open_settings: false,
+            describe: "unavailable",
+        },
+    }
+}
+
+/// Seam for querying and changing the login item without calling `SMAppService` in tests or scripted runs.
+#[derive(Clone, Copy)]
+pub struct LoginItemSeam {
+    pub status: fn() -> LoginItemStatus,
+    pub set_enabled: fn(bool) -> Result<LoginItemStatus, String>,
+    pub open_settings: fn(),
+}
+
+/// In-memory fake behaviour for tests and offscreen / scripted runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FakeLoginItem {
+    /// Normal switch that toggles between `NotRegistered` (`false`) and `Enabled` (`true`).
+    Normal(bool),
+    /// Reports `RequiresApproval`, and opening login items increments the fake counter.
+    RequiresApproval,
+    /// Reports `NotFound` (unbundled binary or outside `/Applications`).
+    NotFound,
+    /// Starts `NotRegistered`, and attempting to flip it fails and moves to `Failed`.
+    FailOnChange,
+    /// Already in `Failed` after an earlier failed registration attempt.
+    Failed,
+}
+
+struct FakeState {
+    initialized: bool,
+    mode: FakeLoginItem,
+    opened_settings: usize,
+}
+
+static FAKE_STATE: Mutex<FakeState> = Mutex::new(FakeState {
+    initialized: false,
+    mode: FakeLoginItem::Normal(false),
+    opened_settings: 0,
+});
+
+fn parse_env_fake() -> FakeLoginItem {
+    match std::env::var("CURSIO_FAKE_LOGIN_ITEM").ok().as_deref() {
+        Some("enabled" | "on") => FakeLoginItem::Normal(true),
+        Some("requires_approval") => FakeLoginItem::RequiresApproval,
+        Some("not_found") => FakeLoginItem::NotFound,
+        Some("fail") => FakeLoginItem::FailOnChange,
+        Some("failed") => FakeLoginItem::Failed,
+        _ => FakeLoginItem::Normal(false),
+    }
+}
+
+fn with_fake<R>(f: impl FnOnce(&mut FakeState) -> R) -> R {
+    let mut guard = FAKE_STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !guard.initialized {
+        guard.initialized = true;
+        guard.mode = parse_env_fake();
+    }
+    f(&mut guard)
+}
+
+#[cfg(test)]
+pub fn set_fake_login_item(mode: FakeLoginItem) {
+    let mut guard = FAKE_STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.initialized = true;
+    guard.mode = mode;
+    guard.opened_settings = 0;
+}
+
+#[cfg(test)]
+pub fn fake_opened_settings_count() -> usize {
+    with_fake(|state| state.opened_settings)
+}
+
+fn fake_status() -> LoginItemStatus {
+    with_fake(|state| match state.mode {
+        FakeLoginItem::Normal(false) | FakeLoginItem::FailOnChange => LoginItemStatus::NotRegistered,
+        FakeLoginItem::Normal(true) => LoginItemStatus::Enabled,
+        FakeLoginItem::RequiresApproval => LoginItemStatus::RequiresApproval,
+        FakeLoginItem::NotFound => LoginItemStatus::NotFound,
+        FakeLoginItem::Failed => LoginItemStatus::Failed,
+    })
+}
+
+fn fake_set_enabled(enable: bool) -> Result<LoginItemStatus, String> {
+    with_fake(|state| match state.mode {
+        FakeLoginItem::Normal(_) => {
+            state.mode = FakeLoginItem::Normal(enable);
+            Ok(if enable { LoginItemStatus::Enabled } else { LoginItemStatus::NotRegistered })
+        }
+        FakeLoginItem::RequiresApproval => {
+            if enable {
+                Ok(LoginItemStatus::RequiresApproval)
+            } else {
+                state.mode = FakeLoginItem::Normal(false);
+                Ok(LoginItemStatus::NotRegistered)
+            }
+        }
+        FakeLoginItem::NotFound => Ok(LoginItemStatus::NotFound),
+        FakeLoginItem::FailOnChange | FakeLoginItem::Failed => {
+            state.mode = FakeLoginItem::Failed;
+            Err("Move Cursio to Applications to open it at login".to_string())
+        }
+    })
+}
+
+fn fake_open_settings() {
+    with_fake(|state| {
+        state.opened_settings += 1;
+    });
+}
+
+fn system_status() -> LoginItemStatus {
+    #[cfg(target_os = "macos")]
+    {
+        LoginItemStatus::from_raw(crate::macos::login_item_status_raw())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        LoginItemStatus::NotFound
+    }
+}
+
+fn system_set_enabled(enable: bool) -> Result<LoginItemStatus, String> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::macos::set_login_item_enabled(enable).map(LoginItemStatus::from_raw)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = enable;
+        Err("Available when Cursio is in Applications".to_string())
+    }
+}
+
+fn system_open_settings() {
+    #[cfg(target_os = "macos")]
+    crate::macos::open_login_items_settings();
+}
+
+fn active_seam() -> LoginItemSeam {
+    if cfg!(test)
+        || cfg!(feature = "offscreen")
+        || std::env::var_os("CURSIO_SCRIPT").is_some()
+        || std::env::var_os("CURSIO_FAKE_LOGIN_ITEM").is_some()
+    {
+        LoginItemSeam {
+            status: fake_status,
+            set_enabled: fake_set_enabled,
+            open_settings: fake_open_settings,
+        }
+    } else {
+        LoginItemSeam {
+            status: system_status,
+            set_enabled: system_set_enabled,
+            open_settings: system_open_settings,
+        }
+    }
+}
+
+pub(super) fn current_status() -> LoginItemStatus {
+    (active_seam().status)()
+}
+
+pub(super) fn apply_login_item(enable: bool, seam: LoginItemSeam) -> LoginItemStatus {
+    match (seam.set_enabled)(enable) {
+        Ok(status) => status,
+        Err(_) => LoginItemStatus::Failed,
+    }
+}
+
+impl SettingsView {
+    pub(super) fn login_item_row(&self) -> LoginItemRow {
+        login_item_row(self.login_item)
+    }
+
+    pub(super) fn change_login_item(&mut self, enable: bool, cx: &mut Context<Self>) {
+        if !self.login_item_row().enabled {
+            return;
+        }
+        self.login_item = apply_login_item(enable, active_seam());
+        cx.notify();
+    }
+
+    pub(super) fn open_login_item_settings(&mut self, cx: &mut Context<Self>) {
+        (active_seam().open_settings)();
+        cx.notify();
+    }
+
+    pub(super) fn login_item_item(&self, cx: &mut Context<Self>) -> Item {
+        let row = self.login_item_row();
+        let detail = (!row.detail.is_empty()).then(|| (SharedString::from(row.detail), self.theme.text_dim));
+        if !row.enabled {
+            let disabled_switch = named(
+                controls::hit_box("login-item", SWITCH)
+                    .child(Switch::new("login-item-switch").checked(false).disabled(true)),
+                || "login-item".to_string(),
+            );
+            return self.row_told(row.title, detail, LOGIN_ITEM_WORDS, disabled_switch);
+        }
+        let switch = self.switched(
+            "login-item".into(),
+            "login-item".to_string(),
+            row.checked,
+            |this: &mut Self, now: bool, cx: &mut Context<Self>| this.change_login_item(now, cx),
+            cx,
+        );
+        if row.show_open_settings {
+            let open_button = named(
+                widgets::button("login-item-settings", "Open login items", Kind::Secondary, self.theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_login_item_settings(cx))),
+                || "login-item-settings".to_string(),
+            );
+            let control = div().flex().items_center().gap(px(controls::MD)).child(open_button).child(switch);
+            self.row_told(row.title, detail, LOGIN_ITEM_WORDS, control)
+        } else {
+            self.row_told(row.title, detail, LOGIN_ITEM_WORDS, switch)
+        }
+    }
+
+    pub(super) fn login_item_describe(&self) -> String {
+        format!("  login item: {}\n", self.login_item_row().describe)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_login_item_status_maps_to_its_row_state_and_words() {
+        struct Case {
+            raw: Option<isize>,
+            status: LoginItemStatus,
+            expected: LoginItemRow,
+        }
+
+        let cases = [
+            Case {
+                raw: Some(0),
+                status: LoginItemStatus::NotRegistered,
+                expected: LoginItemRow {
+                    title: "Open Cursio at login",
+                    detail: "",
+                    checked: false,
+                    enabled: true,
+                    show_open_settings: false,
+                    describe: "off",
+                },
+            },
+            Case {
+                raw: Some(1),
+                status: LoginItemStatus::Enabled,
+                expected: LoginItemRow {
+                    title: "Open Cursio at login",
+                    detail: "",
+                    checked: true,
+                    enabled: true,
+                    show_open_settings: false,
+                    describe: "on",
+                },
+            },
+            Case {
+                raw: Some(2),
+                status: LoginItemStatus::RequiresApproval,
+                expected: LoginItemRow {
+                    title: "Open Cursio at login",
+                    detail: "Needs your approval in System Settings \u{2192} Login Items",
+                    checked: false,
+                    enabled: true,
+                    show_open_settings: true,
+                    describe: "requires approval",
+                },
+            },
+            Case {
+                raw: Some(3),
+                status: LoginItemStatus::NotFound,
+                expected: LoginItemRow {
+                    title: "Open Cursio at login",
+                    detail: "Available when Cursio is in Applications",
+                    checked: false,
+                    enabled: false,
+                    show_open_settings: false,
+                    describe: "unavailable",
+                },
+            },
+            Case {
+                raw: None,
+                status: LoginItemStatus::Failed,
+                expected: LoginItemRow {
+                    title: "Open Cursio at login",
+                    detail: "Move Cursio to Applications to open it at login",
+                    checked: false,
+                    enabled: false,
+                    show_open_settings: false,
+                    describe: "unavailable",
+                },
+            },
+        ];
+
+        for case in cases {
+            if let Some(raw) = case.raw {
+                assert_eq!(LoginItemStatus::from_raw(raw), case.status);
+            }
+            let got = login_item_row(case.status);
+            assert_eq!(got, case.expected);
+            assert!(!got.detail.starts_with("Could not") && !got.detail.starts_with("Couldn't"));
+        }
+    }
+
+    #[test]
+    fn login_item_seam_toggles_fake_state_and_maps_registration_failure_without_touching_the_os() {
+        set_fake_login_item(FakeLoginItem::Normal(false));
+        let seam = active_seam();
+        assert_eq!((seam.status)(), LoginItemStatus::NotRegistered);
+        assert_eq!(apply_login_item(true, seam), LoginItemStatus::Enabled);
+        assert_eq!((seam.status)(), LoginItemStatus::Enabled);
+        assert_eq!(apply_login_item(false, seam), LoginItemStatus::NotRegistered);
+        assert_eq!((seam.status)(), LoginItemStatus::NotRegistered);
+
+        set_fake_login_item(FakeLoginItem::FailOnChange);
+        assert_eq!((seam.status)(), LoginItemStatus::NotRegistered);
+        assert_eq!(apply_login_item(true, seam), LoginItemStatus::Failed);
+        assert!(!login_item_row((seam.status)()).enabled);
+
+        set_fake_login_item(FakeLoginItem::RequiresApproval);
+        assert_eq!(fake_opened_settings_count(), 0);
+        (seam.open_settings)();
+        assert_eq!(fake_opened_settings_count(), 1);
+
+        // Leave the fake in its default state for other tests.
+        set_fake_login_item(FakeLoginItem::Normal(false));
+    }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+mod window_tests {
+    use super::*;
+    use crate::settings_ui::window_tests::{click, drawn, listen, said, settings_window, Drawn};
+    use gpui_kit::{px, AnyWindowHandle, Entity, TestAppContext};
+
+    fn scroll_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
+        let first = drawn(cx, handle);
+        let (body, at) = (first.at("settings-body"), first.at(name));
+        cx.update_window(handle, |_, _, cx| {
+            view.update(cx, |view, cx| {
+                view.scroll.set_offset(gpui_kit::point(px(0.0), px(-(at.y - body.y - 150.0).max(0.0))));
+                cx.notify();
+            });
+        })
+        .expect("window is open");
+        drawn(cx, handle)
+    }
+
+    #[gpui_kit::test]
+    fn login_item_row_on_appearance_page_reflects_system_status_and_never_writes_config(cx: &mut TestAppContext) {
+        set_fake_login_item(FakeLoginItem::Normal(false));
+        let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+        let (picked, _sub) = listen(cx, &view);
+
+        let boxes = scroll_to(cx, handle, &view, "login-item");
+        assert!(boxes.has("login-item"));
+        assert!(!boxes.has("login-item-settings"));
+        assert!(said(cx, &view).contains("login item: off\n"));
+
+        // Clicking `login-item` turns it on through the seam and emits no config `Pick`.
+        click(cx, handle, "login-item");
+        drawn(cx, handle);
+        assert!(said(cx, &view).contains("login item: on\n"));
+        assert!(picked.borrow().is_empty(), "Open Cursio at login must never write to config.toml");
+
+        // When macOS requires approval in Login Items, the row shows the button that opens System Settings -> Login Items.
+        set_fake_login_item(FakeLoginItem::RequiresApproval);
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Appearance, window, cx)))
+            .expect("window is open");
+        let boxes = scroll_to(cx, handle, &view, "login-item");
+        assert!(boxes.has("login-item"));
+        assert!(boxes.has("login-item-settings"));
+        assert!(said(cx, &view).contains("login item: requires approval\n"));
+        click(cx, handle, "login-item-settings");
+        assert_eq!(fake_opened_settings_count(), 1);
+
+        // When Cursio is not in Applications (`NotFound`), the switch is off and clicking it does nothing.
+        set_fake_login_item(FakeLoginItem::NotFound);
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Appearance, window, cx)))
+            .expect("window is open");
+        let boxes = scroll_to(cx, handle, &view, "login-item");
+        assert!(boxes.has("login-item"));
+        assert!(!boxes.has("login-item-settings"));
+        assert!(said(cx, &view).contains("login item: unavailable\n"));
+        click(cx, handle, "login-item");
+        drawn(cx, handle);
+        assert!(said(cx, &view).contains("login item: unavailable\n"));
+        assert!(picked.borrow().is_empty());
+
+        set_fake_login_item(FakeLoginItem::Normal(false));
+    }
+}
+

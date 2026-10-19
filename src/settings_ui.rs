@@ -54,6 +54,7 @@ pub(crate) mod teach_page;
 pub(crate) mod presets;
 mod terminal_page;
 mod editor_row;
+pub(crate) mod login_item;
 mod keys;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
@@ -638,6 +639,8 @@ pub struct SettingsView {
     claude_limits: bool,
     limits_busy: bool,
     limits_said: Option<String>,
+    /// What macOS (`SMAppService.mainApp`, or the test seam) says about opening Cursio at login.
+    login_item: login_item::LoginItemStatus,
     /// The rows that the search showed in the last frame, in the order they were shown, and the one the keyboard is on.
     results_shown: Vec<(Page, &'static str, Option<&'static str>)>,
     cursor: usize,
@@ -740,6 +743,7 @@ impl SettingsView {
             claude_limits: initial_page == Page::Tools && crate::install::usage_on(),
             limits_busy: false,
             limits_said: None,
+            login_item: login_item::current_status(),
             results_shown: Vec::new(),
             cursor: 0,
             counts: [0; Page::ALL.len()],
@@ -845,6 +849,9 @@ impl SettingsView {
         }
         self.page = page;
         LAST_PAGE.store(Page::ALL.iter().position(|known| *known == page).unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+        if page == Page::Appearance {
+            self.login_item = login_item::current_status();
+        }
         if page == Page::Projects {
             self.root_note = None;
             self.look_in_roots(cx);
@@ -1107,6 +1114,7 @@ impl SettingsView {
             + &self.teach_describe()
             + &self.agents_describe()
             + &self.editor_describe()
+            + &self.login_item_describe()
             + &self.describe_keyboard()
     }
 
@@ -3361,6 +3369,12 @@ impl SettingsView {
                     None,
                 ),
                 ("Menu bar icon", "\u{2325}-click shows or hides the window".to_string(), "tray status bar menu list", None),
+                (
+                    "Open Cursio at login",
+                    self.login_item_row().detail.to_string(),
+                    login_item::LOGIN_ITEM_WORDS,
+                    None,
+                ),
                 (
                     "Tab details",
                     String::new(),
