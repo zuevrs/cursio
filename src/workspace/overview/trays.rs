@@ -34,8 +34,7 @@ const HEAD_H: f32 = 28.0;
 /// The pill beside a heading that says how many cards the tray has: this high, and no narrower than it is high, so that one digit is a
 /// round dot and two are a short pill.
 const CHIP_H: f32 = 18.0;
-/// The room between the parts of a head (the word, its pill, the manager's words): the most that lets `Needs you`, its pill and
-/// `+2 manager's` stand whole in a tray at its narrowest (200 points, 176 of them for the head).
+/// The room between the word of a head and its pill.
 const HEAD_GAP: f32 = 6.0;
 /// The head of a tray on the Board: the room over its heading and the line of the heading. It is the top of the tray and stays where it
 /// is when the cards scroll (`board_heads`); the first card begins `CARD_GAP_Y` under it, as it always did.
@@ -183,14 +182,6 @@ fn empty_line(column: Column) -> &'static str {
         Column::ReviewReady => "Nothing to review",
         Column::IdleDone => "Nothing is done yet",
     }
-}
-
-/// What a head says after its pill about the cards that travel with a manager's family: the words of `along_words` without the dot that
-/// parts the number from them in the plain line (`head_words`). Here the pill parts them, and the dot costs the room that lets `Needs
-/// you`, its pill and `+2 manager's` stand whole in a tray at its narrowest; they are drawn at 11 pt, the size of the pill's number, for
-/// at 12 they end a point short of the tray's edge.
-fn along_beside_pill(along: usize) -> Option<String> {
-    along_words(along).map(|words| words.trim_start_matches('\u{b7}').trim_start().to_string())
 }
 
 /// What a column is called in the names that a script knows the parts of its head by (`overview-word-needs-input`,
@@ -958,10 +949,10 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The word over a tray, in plain words and read first (13 pt, 600), and how many cards it has in a small pill beside it (`count_chip`);
-    /// the first tray also says, quietly after them, how many more of its cards are only there with a manager's family (`Laid::head`). The
-    /// Board pins it over its tray (`board_heads`) and the List puts it over its rows, so that both say it in one way.
-    fn tray_heading(&self, column: Column, (count, along): (usize, usize)) -> Div {
+    /// The word over a tray, in plain words and read first (13 pt, 600), and how many cards it has in a small pill beside it (`count_chip`;
+    /// for the first tray the cards that call for the person, `Laid::head`). The Board pins it over its tray (`board_heads`) and the List
+    /// puts it over its rows, so that both say it in one way.
+    fn tray_heading(&self, column: Column, count: usize) -> Div {
         let theme = self.theme;
         let slug = column_slug(column);
         let word = div().flex_none().text_size(px(13.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(column.label());
@@ -973,10 +964,6 @@ impl Workspace {
             .gap(px(HEAD_GAP))
             .child(probe::named(word, move || format!("overview-word-{slug}")))
             .child(probe::named(count_chip(&theme, count), move || format!("overview-count-{slug}")))
-            .children(along_beside_pill(along).map(|more| {
-                let words = div().min_w_0().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(more));
-                probe::named(words, move || format!("overview-along-{slug}"))
-            }))
     }
 
     /// The line over the trays: "New task", what waits for the person in a few words, and how the tabs are told, in a window `width` wide.
@@ -1334,15 +1321,6 @@ mod tests {
         for column in Column::ALL {
             assert!(column.probe_name().ends_with(column_slug(column)) && column.head_name().ends_with(column_slug(column)), "{}", column.label());
         }
-    }
-
-    #[test]
-    fn beside_its_pill_a_head_says_the_managers_words_without_the_dot_that_parts_them_from_the_number_in_a_plain_line() {
-        assert_eq!(along_beside_pill(0), None);
-        assert_eq!(along_beside_pill(2).as_deref(), Some("+2 manager's"));
-        assert_eq!(along_beside_pill(14).as_deref(), Some("+14 manager's"));
-        // A script's line has no pill to part the number from the words: it keeps its dot.
-        assert_eq!(head_words(Column::NeedsInput, 2, 2), "Needs you 2 \u{b7} +2 manager's");
     }
 
     #[test]

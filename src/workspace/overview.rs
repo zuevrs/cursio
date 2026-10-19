@@ -277,47 +277,28 @@ pub(super) struct Laid {
     pub(super) calls: Vec<bool>,
 }
 
-/// How many cards call for the person, and how many of the first tray are there only with their family (`Laid::needs`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Needs {
-    /// The cards that ask or failed, and the ones that ended unseen where nothing of their family asks or failed.
-    pub(super) calls: usize,
-    /// The cards in the first tray that call for nothing themselves: the manager's own card and the panes of its family that did not
-    /// ask, which travel with the one that does.
-    pub(super) along: usize,
-}
-
 impl Laid {
-    /// How the cards call for the person.
-    pub(super) fn needs(&self) -> Needs {
-        Needs { calls: self.calls.iter().filter(|&&calls| calls).count(), along: self.head(0).1 }
+    /// How many cards call for the person.
+    pub(super) fn needs(&self) -> usize {
+        self.calls.iter().filter(|&&calls| calls).count()
     }
 
-    /// The number that the head of the tray in `slot` shows, and how many more cards are in it that are not counted in it: for the first
-    /// tray the cards that call for the person and the ones that are only there with their family, for the others all of their cards.
-    pub(super) fn head(&self, slot: usize) -> (usize, usize) {
+    /// The number that the head of the tray in `slot` shows: for the first tray the cards that call for the person, and not the ones that
+    /// are only there with their family (the manager's own card and the panes of its family that did not ask, which stand under their head
+    /// and say how they stand themselves), so that it is the number that the bar and the Board's button say; for the others all of their
+    /// cards. A head used to add `+2 manager's` for those: words that no one knew and that were cut at the narrowest tray.
+    pub(super) fn head(&self, slot: usize) -> usize {
         let cards = &self.by_col[slot];
         if slot != 0 {
-            return (cards.len(), 0);
+            return cards.len();
         }
-        let along = cards.iter().filter(|&&ix| !self.calls.get(ix).copied().unwrap_or(true)).count();
-        (cards.len() - along, along)
+        cards.iter().filter(|&&ix| self.calls.get(ix).copied().unwrap_or(true)).count()
     }
 }
 
-/// What the head of a tray says of its cards in one line, for a script: the label, the number, and for the first tray what rides along.
-pub(super) fn head_words(column: Column, count: usize, along: usize) -> String {
-    match along_words(along) {
-        Some(more) => format!("{} {count} {more}", column.label()),
-        None => format!("{} {count}", column.label()),
-    }
-}
-
-/// What the head of the first tray adds to its number when cards of a manager's family lie in it that call for nothing themselves:
-/// `· +2 manager's`. The words are the fewest that say whose they are and fit after `Needs you 2` in a tray at its narrowest (200 points,
-/// a window of 760); `+2 of a manager's` and `2 more of a manager's` are cut short there.
-pub(super) fn along_words(along: usize) -> Option<String> {
-    (along > 0).then(|| format!("\u{b7} +{along} manager's"))
+/// What the head of a tray says of its cards in one line, for a script: the label and the number.
+pub(super) fn head_words(column: Column, count: usize) -> String {
+    format!("{} {count}", column.label())
 }
 
 /// For each of the tabs, whose panes are `tabs`, the tab that holds a pane which began one of its panes, when that is another tab: the
@@ -562,7 +543,7 @@ impl Alerts {
     /// its family that did not ask are not one more for each of the ones that did), and the tabs that are for review by what they do
     /// themselves.
     pub(super) fn of(laid: &Laid) -> Alerts {
-        Alerts { asking: laid.needs().calls, review: laid.own.iter().filter(|&&column| column == Column::ReviewReady).count() }
+        Alerts { asking: laid.needs(), review: laid.own.iter().filter(|&&column| column == Column::ReviewReady).count() }
     }
 
     pub(super) fn total(self) -> usize {
@@ -583,8 +564,8 @@ impl Alerts {
     pub(super) fn words(self) -> String {
         let asks = match self.asking {
             0 => None,
-            1 => Some("1 tab asks for you".to_string()),
-            many => Some(format!("{many} tabs ask for you")),
+            1 => Some("1 tab needs you".to_string()),
+            many => Some(format!("{many} tabs need you")),
         };
         let looks = (self.review > 0).then(|| format!("{} to review", self.review));
         match (asks, looks) {
@@ -1605,10 +1586,7 @@ impl Workspace {
             let heads: Vec<String> = Column::ALL
                 .iter()
                 .enumerate()
-                .map(|(slot, column)| {
-                    let (count, along) = laid.head(slot);
-                    head_words(*column, count, along)
-                })
+                .map(|(slot, column)| head_words(*column, laid.head(slot)))
                 .collect();
             out.push_str(&format!("overview heads: {}\n", heads.join(" | ")));
             let alerts = Alerts::of(laid);
@@ -2291,20 +2269,20 @@ mod tests {
 
         let asks = of(&[(NeedsInput, NeedsYou), (IdleDone, Done)]);
         assert_eq!((asks.badge().as_deref(), asks.urgent()), (Some("1"), true));
-        assert_eq!(asks.words(), "1 tab asks for you");
+        assert_eq!(asks.words(), "1 tab needs you");
 
         let both = of(&[(NeedsInput, NeedsYou), (ReviewReady, Done), (NeedsInput, Failed), (Working, Running)]);
         assert_eq!(both, Alerts { asking: 2, review: 1 });
         assert_eq!(both.badge().as_deref(), Some("3"));
-        assert_eq!(both.words(), "2 tabs ask for you, 1 to review");
+        assert_eq!(both.words(), "2 tabs need you, 1 to review");
     }
 
-    /// The cards of the first tray as `(calls, along)`, from tabs that are `(own tray, how it stands, head)`.
-    fn counted(tabs: &[(Column, crate::activity::Stand, Option<usize>)]) -> (Needs, Alerts, String) {
+    /// How many cards call for the person, what the bar says of them, and what the head of the first tray says, from tabs that are
+    /// `(own tray, how it stands, head)`.
+    fn counted(tabs: &[(Column, crate::activity::Stand, Option<usize>)]) -> (usize, Alerts, String) {
         let placed: Vec<Placed> = tabs.iter().map(|&(column, stand, head)| placed(column, stand, head)).collect();
         let laid = lay_out(&placed);
-        let (count, along) = laid.head(0);
-        (laid.needs(), Alerts::of(&laid), head_words(Column::NeedsInput, count, along))
+        (laid.needs(), Alerts::of(&laid), head_words(Column::NeedsInput, laid.head(0)))
     }
 
     #[test]
@@ -2319,11 +2297,11 @@ mod tests {
             (Working, Running, None),
             (IdleDone, Done, None),
         ]);
-        assert_eq!(needs, Needs { calls: 3, along: 0 });
+        assert_eq!(needs, 3);
         assert_eq!(alerts, Alerts { asking: 3, review: 0 });
         assert_eq!(head, "Needs you 3", "a tray with no family says what it always said");
         // No tabs, nothing to say.
-        assert_eq!(counted(&[]).0, Needs::default());
+        assert_eq!(counted(&[]).0, 0);
     }
 
     #[test]
@@ -2337,9 +2315,9 @@ mod tests {
             (NeedsInput, NeedsYou, Some(0)),
             (NeedsInput, Failed, Some(0)),
         ]);
-        assert_eq!(needs, Needs { calls: 2, along: 2 });
-        assert_eq!((alerts.words().as_str(), alerts.badge().as_deref()), ("2 tabs ask for you", Some("2")));
-        assert_eq!(head, "Needs you 2 \u{b7} +2 manager's");
+        assert_eq!(needs, 2);
+        assert_eq!((alerts.words().as_str(), alerts.badge().as_deref()), ("2 tabs need you", Some("2")));
+        assert_eq!(head, "Needs you 2", "the four cards of the family lie in the tray, and the head counts the two that call for the person");
         // The same when the manager still works and the pane that finished was seen: the family is in the first tray all the same.
         let (needs, alerts, head) = counted(&[
             (Working, Running, None),
@@ -2347,13 +2325,13 @@ mod tests {
             (NeedsInput, NeedsYou, Some(0)),
             (NeedsInput, Failed, Some(0)),
         ]);
-        assert_eq!(needs, Needs { calls: 2, along: 2 });
+        assert_eq!(needs, 2);
         assert_eq!(alerts.asking, 2);
-        assert_eq!(head, "Needs you 2 \u{b7} +2 manager's");
+        assert_eq!(head, "Needs you 2");
         // A manager that asks itself counts, and what travels with it does not.
         let (needs, _, head) = counted(&[(NeedsInput, NeedsYou, None), (IdleDone, Done, Some(0)), (IdleDone, Done, Some(0))]);
-        assert_eq!(needs, Needs { calls: 1, along: 2 });
-        assert_eq!(head, "Needs you 1 \u{b7} +2 manager's");
+        assert_eq!(needs, 1);
+        assert_eq!(head, "Needs you 1");
     }
 
     #[test]
@@ -2369,9 +2347,9 @@ mod tests {
             (IdleDone, Done, Some(2)),
             (NeedsInput, NeedsYou, None),
         ]);
-        assert_eq!(needs, Needs { calls: 3, along: 3 });
+        assert_eq!(needs, 3);
         assert_eq!(alerts, Alerts { asking: 3, review: 0 });
-        assert_eq!(head, "Needs you 3 \u{b7} +3 manager's");
+        assert_eq!(head, "Needs you 3");
     }
 
     #[test]
@@ -2380,26 +2358,25 @@ mod tests {
         use Column::*;
         // Every card of this family ended unseen and none speaks for the others: each wants the person, as before.
         let (needs, _, head) = counted(&[(NeedsInput, Unread, None), (NeedsInput, Unread, Some(0)), (IdleDone, Done, Some(0))]);
-        assert_eq!(needs, Needs { calls: 2, along: 1 });
-        assert_eq!(head, "Needs you 2 \u{b7} +1 manager's");
+        assert_eq!(needs, 2);
+        assert_eq!(head, "Needs you 2");
         // A family that works with a card under it that is done is in the second tray, and the first has nothing to say of it.
         let (needs, alerts, head) = counted(&[(Working, Running, None), (IdleDone, Done, Some(0))]);
-        assert_eq!(needs, Needs::default());
+        assert_eq!(needs, 0);
         assert_eq!(alerts, Alerts::default());
         assert_eq!(head, "Needs you 0");
         // A tray that is not the first says its cards as they are, a family in it or not.
         let laid = lay_out(&[placed(Working, Running, None), placed(IdleDone, Done, Some(0)), placed(Working, Running, None)]);
-        assert_eq!(laid.head(1), (3, 0));
-        assert_eq!(laid.head(3), (0, 0));
+        assert_eq!(laid.head(1), 3);
+        assert_eq!(laid.head(3), 0);
     }
 
     #[test]
-    fn the_head_of_the_first_tray_says_the_cards_that_travel_with_a_family_in_a_few_words() {
-        assert_eq!(along_words(0), None);
-        assert_eq!(along_words(1).as_deref(), Some("\u{b7} +1 manager's"));
-        assert_eq!(head_words(Column::NeedsInput, 2, 0), "Needs you 2");
-        assert_eq!(head_words(Column::Working, 3, 0), "Running 3");
-        assert_eq!(head_words(Column::NeedsInput, 2, 2), "Needs you 2 \u{b7} +2 manager's");
+    fn the_head_of_a_tray_says_its_word_and_its_number_and_nothing_of_whose_cards_they_are() {
+        assert_eq!(head_words(Column::NeedsInput, 2), "Needs you 2");
+        assert_eq!(head_words(Column::Working, 3), "Running 3");
+        assert_eq!(head_words(Column::ReviewReady, 0), "Review 0");
+        assert_eq!(head_words(Column::IdleDone, 14), "Done 14");
     }
 
     #[test]
@@ -2412,6 +2389,10 @@ mod tests {
 #[cfg(test)]
 #[path = "overview/perf_tests.rs"]
 mod perf_tests;
+
+#[cfg(test)]
+#[path = "overview/sentences_tests.rs"]
+mod sentences_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "overview/hits_tests.rs"]
