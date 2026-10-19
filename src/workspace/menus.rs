@@ -271,6 +271,37 @@ impl Workspace {
         self.show_pane_menu(id, at, says, popup, window, cx);
     }
 
+    /// Remembers where the keyboard was before a context menu opened so that Esc gives it back to that control.
+    pub(super) fn remember_menu_return_focus(&mut self, window: &Window, cx: &gpui_kit::App) {
+        if self.pane_menu.is_none() && self.files_menu.is_none() && self.sidebar.menu.is_none() && !self.files.card.has_menu() {
+            self.menu_return_focus = window.focused(cx);
+        }
+    }
+
+    /// Restores the keyboard to the control that had it before the menu opened, or to the current pane.
+    pub(super) fn restore_menu_return_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(focus) = self.menu_return_focus.take() {
+            window.focus(&focus, cx);
+        } else {
+            self.focus_current(window, cx);
+        }
+    }
+
+    /// Gives the keyboard to a newly opened context menu and highlights its first row so Up/Down and Return work right away.
+    pub(super) fn focus_popup_menu_first_item(focus: &FocusHandle, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(focus, cx);
+        window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
+        window.defer(cx, {
+            let focus = focus.clone();
+            move |window, cx| {
+                if !focus.is_focused(window) {
+                    window.focus(&focus, cx);
+                    window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
+                }
+            }
+        });
+    }
+
     /// Puts a popup in the place of the pane's menu: the keyboard goes to it, and when it is let go the menu is closed.
     #[allow(clippy::too_many_arguments)]
     fn show_pane_menu(
@@ -282,9 +313,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.remember_menu_return_focus(window, cx);
         let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_pane_menu(window, cx));
         let focus = popup.focus_handle(cx);
-        window.focus(&focus, cx);
+        Self::focus_popup_menu_first_item(&focus, window, cx);
         self.pane_menu_focus = Some(focus);
         self.pane_menu = Some(PaneMenu { pane: id, at: (f32::from(at.x), f32::from(at.y)), says, door: None, popup, _let_go: let_go });
         self.files_menu = None;
@@ -324,7 +356,7 @@ impl Workspace {
 
     pub(super) fn close_pane_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.pane_menu.take().is_some() {
-            self.focus_current(window, cx);
+            self.restore_menu_return_focus(window, cx);
             cx.notify();
         }
     }
@@ -408,14 +440,12 @@ impl Workspace {
                 menu
             }
         });
+        self.remember_menu_return_focus(window, cx);
         let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_files_menu(window, cx));
         let focus = popup.focus_handle(cx);
         // When the press is over: the tree of the files takes the keyboard on a press that is on it, after the row has
         // had it, and the menu is to have it, for Esc and the arrows.
-        window.defer(cx, {
-            let focus = focus.clone();
-            move |window, cx| window.focus(&focus, cx)
-        });
+        Self::focus_popup_menu_first_item(&focus, window, cx);
         self.files_menu_focus = Some(focus);
         self.files_menu = Some(FilesMenu { at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
         self.mark_menu = None;
@@ -426,7 +456,7 @@ impl Workspace {
         if self.files_menu.take().is_some() {
             // The row the menu was of is outlined by the tree until its rows are made again.
             self.files.list_made = 0;
-            self.focus_current(window, cx);
+            self.restore_menu_return_focus(window, cx);
             cx.notify();
         }
     }
@@ -630,6 +660,97 @@ impl Workspace {
         // What was woken for is looked at again now that the list is as git says: a change that is looked at, and the
         // counts of the lines.
         self.card_catch_up(cx);
+    }
+
+    /// Opens the right-click menu of whatever currently has the keyboard (`ContextMenu` / `Shift-F10` / `Menu`), placed at the
+    /// pointer if it is inside the target's bounds or at the target's left edge just under its row (`probe::context_menu_at`).
+    pub(super) fn open_focused_context_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(stop) = controls::stop_here(window) {
+            if let Some(ix) = stop.strip_prefix("tab-").or_else(|| stop.strip_prefix("side-tab-")).and_then(|s| s.parse::<usize>().ok()) {
+                if let Some(id) = self.tabs.get(ix).map(|tab| tab.id) {
+                    let spot = probe::context_menu_at(&stop, (40.0, self.bar_height()), window);
+                    self.open_tab_menu(id, spot, window, cx);
+                }
+                return;
+            }
+            if let Some(id) = stop
+                .strip_prefix("pane-head-")
+                .or_else(|| stop.strip_prefix("pane-move-"))
+                .and_then(|s| s.parse::<PaneId>().ok())
+            {
+                if self.panes.contains_key(&id) {
+                    let fallback = self
+                        .layout
+                        .panes
+                        .iter()
+                        .find(|(pane_id, _)| *pane_id == id)
+                        .map_or((80.0, 60.0), |(_, rect)| (rect.x + 14.0, rect.y + HEADER_HEIGHT));
+                    let spot = probe::context_menu_at(&stop, fallback, window);
+                    self.open_head_menu(id, spot, window, cx);
+                }
+                return;
+            }
+            if stop == "sessions-list" {
+                self.open_focused_session_menu(window, cx);
+                return;
+            }
+            if stop == "files-tree" {
+                let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
+                let searching = self.files.search.as_ref().is_some_and(|field| !field.read(cx).text().trim().is_empty());
+                if searching {
+                    if let Some(&at) = self.files.found.get(self.files.pick)
+                        && let Some(relative) = self.files.index.as_ref().and_then(|index| index.files.get(at)).cloned()
+                    {
+                        let probe_name = format!("files-found-{}", probe::slug(&relative, || self.files.pick.to_string()));
+                        let spot = probe::context_menu_at(&probe_name, (200.0, 160.0), window);
+                        self.open_files_menu(root.join(&relative), false, spot, window, cx);
+                    }
+                    return;
+                }
+                if let Some((ix, path, dir)) = self.files.list.as_ref().and_then(|list| {
+                    let state = list.read(cx);
+                    let ix = state.selected_index()?;
+                    let entry = state.entry(ix)?;
+                    let path = PathBuf::from(entry.item().id.as_str());
+                    Some((ix, path, entry.is_folder()))
+                }) {
+                    let relative = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().into_owned();
+                    let probe_name = format!("file-{}", probe::slug(&relative, || ix.to_string()));
+                    let spot = probe::context_menu_at(&probe_name, (200.0, 160.0), window);
+                    self.open_files_menu(path, dir, spot, window, cx);
+                }
+                return;
+            }
+            if stop == "changes-list" {
+                let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
+                let rows = self.ship_visual_rows();
+                if rows.is_empty() {
+                    return;
+                }
+                let pick = self.files.card.change_pick.min(rows.len() - 1);
+                self.files.card.change_pick = pick;
+                let row = &rows[pick];
+                let probe_name = format!("change-{pick}");
+                let spot = probe::context_menu_at(&probe_name, (200.0, 160.0), window);
+                self.open_files_menu(root.join(&row.file.path), false, spot, window, cx);
+                return;
+            }
+        }
+        // Fallback when the active pane itself (or its header area) has the keyboard: open the active pane's head menu.
+        if let Some(tab) = self.tabs.get(self.active) {
+            let id = tab.focused;
+            if self.panes.contains_key(&id) {
+                let fallback = self
+                    .layout
+                    .panes
+                    .iter()
+                    .find(|(pane_id, _)| *pane_id == id)
+                    .map_or((80.0, 60.0), |(_, rect)| (rect.x + 14.0, rect.y + HEADER_HEIGHT));
+                let probe_name = format!("pane-head-name-{id}");
+                let spot = probe::context_menu_at(&probe_name, fallback, window);
+                self.open_head_menu(id, spot, window, cx);
+            }
+        }
     }
 }
 

@@ -465,6 +465,12 @@ impl Workspace {
                         )
                     });
                 let chip = probe::named(chip, move || format!("tab-{ix}"));
+                let chip = if active && !renaming {
+                    let focus = self.card_stop_handle(&format!("tab-{ix}"), cx);
+                    controls::key_stop(chip, &focus, SharedString::from(format!("tab-{ix}")), &theme)
+                } else {
+                    chip
+                };
                 let chip = probe::named(chip, move || format!("drop-tab-{ix}"));
                 // A tab that came from somewhere (a pane moved out, a new one) comes into view: the one motion that says where it is.
                 if widgets::moves() && self.arrived == Some(tab.id) {

@@ -759,6 +759,9 @@ pub struct ChatView {
     revert_asks: u64,
     /// His message that is being edited where it stands, while there is one (see `edit_box`).
     editing: Option<Edit>,
+    /// The right-click / `ContextMenu` popup of a message row (`msg-menu`), while it is open.
+    msg_menu: Option<MsgMenu>,
+    msg_menu_return_focus: Option<FocusHandle>,
     /// Unsent edits of earlier user messages (`ix -> SavedEdit`), kept when an edit box is closed after a change.
     edit_drafts: std::collections::BTreeMap<usize, crate::scrollsave::SavedEdit>,
     /// Message index whose edit box should be reopened as soon as its row is loaded and editable.
@@ -950,6 +953,13 @@ struct RevertAsk {
     preview: Preview,
     /// What is done when it is answered: the bar has two buttons for the arrow and three for the box.
     then: Then,
+}
+
+/// The right-click / `ContextMenu` popup of a message in the conversation (`msg-menu`).
+struct MsgMenu {
+    at: (f32, f32),
+    popup: Entity<PopupMenu>,
+    _let_go: Subscription,
 }
 
 /// His message that is open as the box that edits it (`edit_box`), one at a time. The words are in a text area of their own: the field
@@ -1196,6 +1206,8 @@ impl ChatView {
             revert_ask: None,
             revert_asks: 0,
             editing: None,
+            msg_menu: None,
+            msg_menu_return_focus: None,
             edit_drafts: std::collections::BTreeMap::new(),
             pending_open_edit: None,
             suggested_files: Vec::new(),

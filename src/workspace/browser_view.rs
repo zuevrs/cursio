@@ -3352,6 +3352,7 @@ mod tests {
                     files_menu_focus: None,
                     pane_menu: None,
                     pane_menu_focus: None,
+                    menu_return_focus: None,
                     pick: None,
                     pick_focus: cx.focus_handle(),
                     adopting: None,

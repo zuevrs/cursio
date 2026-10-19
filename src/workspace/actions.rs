@@ -398,6 +398,10 @@ impl Workspace {
         self.focus_changes_panel(window, cx);
     }
 
+    pub(super) fn on_context_menu(&mut self, _: &ContextMenu, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_focused_context_menu(window, cx);
+    }
+
     pub(super) fn on_open_projects(&mut self, _: &OpenProjects, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::Projects, window, cx);
     }

@@ -565,6 +565,11 @@ impl Render for ChatView {
                         cx.stop_propagation();
                     }
                 }))
+                .capture_action(cx.listener(|this, _: &crate::actions::ContextMenu, window, cx| {
+                    if this.open_focused_msg_context_menu(window, cx) {
+                        cx.stop_propagation();
+                    }
+                }))
                 // Ctrl-C stops the agent, as it does on the screen of the program; the field has no use for it.
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     let keys = &event.keystroke;
@@ -672,6 +677,7 @@ impl Render for ChatView {
                 .child(rest::pane_mark(&marks, &view))
                 .child(composer)
                 .children(selection)
+                .children(self.msg_menu_layer(cx))
                 .children(self.omp_sheet.as_ref().map(|open| open.sheet.clone())),
             || "chat".to_string(),
         )

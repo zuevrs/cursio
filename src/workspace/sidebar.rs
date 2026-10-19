@@ -66,7 +66,7 @@ pub(super) struct TabMenu {
     /// What the layer it is drawn in is called: the menu of a tab, the list of the closed ones, the bar's own menu.
     pub(super) layer: &'static str,
     /// Where, across the window and down it.
-    at: (f32, f32),
+    pub(super) at: (f32, f32),
     popup: Entity<PopupMenu>,
     _let_go: Subscription,
 }
@@ -777,6 +777,12 @@ impl Workspace {
             .child(words)
             .child(slot);
         let body = probe::named(body, move || format!("side-tab-{ix}"));
+        let body = if picked && !renaming {
+            let focus = self.card_stop_handle(&format!("side-tab-{ix}"), cx);
+            controls::key_stop(body, &focus, SharedString::from(format!("side-tab-{ix}")), &theme)
+        } else {
+            body
+        };
         let body = probe::named(body, move || format!("drop-tab-{ix}"));
         if widgets::moves() && self.arrived == Some(id) {
             body.with_animation(("side-arrives", id), Animation::new(widgets::FADE), |row, done| {
@@ -1587,9 +1593,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.remember_menu_return_focus(window, cx);
         let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_tab_menu(window, cx));
         let focus = popup.focus_handle(cx);
-        window.focus(&focus, cx);
+        Self::focus_popup_menu_first_item(&focus, window, cx);
         self.sidebar.menu_focus = Some(focus);
         self.sidebar.menu = Some(TabMenu { tab, layer, at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
         self.pane_menu = None;
@@ -1608,7 +1615,7 @@ impl Workspace {
 
     pub(super) fn close_tab_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.sidebar.menu.take().is_some() {
-            self.focus_current(window, cx);
+            self.restore_menu_return_focus(window, cx);
             cx.notify();
         }
     }

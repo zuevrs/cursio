@@ -851,6 +851,8 @@ pub struct Workspace {
     files_menu_focus: Option<FocusHandle>,
     pane_menu: Option<PaneMenu>,
     pane_menu_focus: Option<FocusHandle>,
+    /// Where the keyboard was right before a context menu opened, so that Esc gives the keyboard right back to that control.
+    menu_return_focus: Option<FocusHandle>,
     /// The list of agents that something is to be sent to one of.
     pick: Option<AgentPick>,
     pick_focus: FocusHandle,
@@ -1387,6 +1389,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_new_thread))
             .on_action(cx.listener(Self::on_toggle_sessions))
             .on_action(cx.listener(Self::on_toggle_tab_layout))
+            .on_action(cx.listener(Self::on_context_menu))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 this.drag_divider(event, cx);
                 this.drag_docks(event, f32::from(crate::scale::viewport(window).width), cx);

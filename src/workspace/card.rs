@@ -333,6 +333,32 @@ impl Card {
         self.field.as_ref()
     }
 
+    pub(super) fn has_menu(&self) -> bool {
+        self.menu.is_some()
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_test_earlier(&mut self, root: PathBuf, list: Vec<sessions::Past>) {
+        self.earlier = Some(Earlier {
+            id: 1,
+            root: root.clone(),
+            all: false,
+            list,
+            trouble: None,
+            at: Instant::now(),
+            digests: HashMap::new(),
+        });
+        self.heard = Some(Heard {
+            id: 1,
+            root: root.clone(),
+            roots: vec![root],
+            of: Vec::new(),
+            caches: Vec::new(),
+            at: Instant::now(),
+        });
+        self.marks_at = Some(Instant::now());
+    }
+
     /// The place the sessions are filtered in, when it is made.
     pub(super) fn filter_field(&self) -> Option<&Entity<Field>> {
         self.filter.as_ref()
@@ -2453,12 +2479,16 @@ impl Workspace {
         // The row carries its agent, and the row of a manager takes what is dropped on it: an agent goes under it.
         let row = if naming { row } else { self.family_drag(row, pane, drag_label, cx) };
         let shown = probe::named(
-            row.when(in_family && !naming, |row| {
+            row.when(!naming, |row| {
                 row.on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
-                        this.open_family_menu(pane, event.position, window, cx);
+                        if in_family {
+                            this.open_family_menu(pane, event.position, window, cx);
+                        } else {
+                            this.open_head_menu(pane, event.position, window, cx);
+                        }
                     }),
                 )
             })

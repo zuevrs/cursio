@@ -368,13 +368,11 @@ impl Workspace {
             }
             menu
         });
+        self.remember_menu_return_focus(window, cx);
         let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_session_menu(window, cx));
         let focus = popup.focus_handle(cx);
         // When the press is over: the panel takes the keyboard on a press that is on it, and the menu is to have it, for Esc and the arrows.
-        window.defer(cx, {
-            let focus = focus.clone();
-            move |window, cx| window.focus(&focus, cx)
-        });
+        Self::focus_popup_menu_first_item(&focus, window, cx);
         let card = &mut self.files.card;
         card.menu_focus = Some(focus);
         card.menu = Some(session_rows::SessionMenu { at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
