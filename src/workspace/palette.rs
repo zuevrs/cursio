@@ -433,11 +433,11 @@ impl Workspace {
             .iter()
             .map(Entry::agent)
             .collect();
-        // The agent in this pane, when it has both forms: the other one is a choice away.
+        // The agent in this pane, when it has both forms: the other one is a choice away (while one is opening, the one it came from).
         if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused)
-            && let Some(switch) = self.switch_of(id, cx)
+            && let Some((agent, to)) = self.switch_offer(id, cx)
         {
-            entries.push(Entry::switch(switch.product.name(), switch.from.other() == Form::Chat));
+            entries.push(Entry::switch(&agent, to == Form::Chat));
         }
         // The settings of omp, where the pane in front is a thread of omp.
         if self.front_omp_thread(cx).is_some() {
@@ -633,9 +633,10 @@ impl Workspace {
                     self.teach(&program, id, cx);
                 }
             }
-            Choice::Switch { .. } => {
+            // To the form the line said, so that a line that was offered for a pane that has changed since does not turn it the other way.
+            Choice::Switch { chat } => {
                 if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
-                    self.switch_form(id, window, cx);
+                    self.switch_form_with(id, Some(if chat { Form::Chat } else { Form::Terminal }), false, window, cx);
                 }
             }
             Choice::Family { to, .. } => {

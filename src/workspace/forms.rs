@@ -155,22 +155,20 @@ impl Workspace {
         })
     }
 
-    /// What the agent of a pane is turned to by the switch at the top of it, when it has one.
-    pub(super) fn form_to_switch_to(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Form> {
-        form_switch_request(
-            self.switching_in_flight(id, cx),
-            self.switch_of(id, cx).map(|switch| switch.from.other()),
-            None,
-        )
+    /// What the switch at the top of a pane offers: the agent, as the card names it, and the form it goes to. That is the other form of the
+    /// agent in the pane; and while a switch is on its way and the form the pane came from can be opened again, that form: the press goes back.
+    pub(super) fn switch_offer(&self, id: PaneId, cx: &gpui_kit::App) -> Option<(String, Form)> {
+        if let Some(flight) = self.flight_of(id, cx) {
+            let agent = self.panes.get(&id)?.switching.as_ref()?.agent.clone();
+            return flight.way_back.then(|| (agent, flight.opening.other()));
+        }
+        let switch = self.switch_of(id, cx)?;
+        Some((switch.product.name().to_string(), switch.from.other()))
     }
 
-    /// Puts the agent of a pane in its other form: its own screen, or a conversation. It goes back to the session
-    /// it is in (the agent says which: see `Terminal::session`), so what was said is there, and the agent goes on
-    /// from it; with no session known, the files it wrote are looked at for it, and where there is none the other form starts anew.
-    /// A turn that is going on is broken off, which
-    /// the user is asked once: the same ask again, once the question could be read and in a few seconds, does it.
-    pub(super) fn switch_form(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        self.switch_form_with(id, false, window, cx);
+    /// What the agent of a pane is turned to by the switch at the top of it, when it has one (see `switch_offer`).
+    pub(super) fn form_to_switch_to(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Form> {
+        self.switch_offer(id, cx).map(|(_, to)| to)
     }
 
     /// What is typed in a shell to start or resume a conversation of `product`: the pane's own recorded chat command first, then
@@ -185,16 +183,29 @@ impl Workspace {
         chat_command_for_product(product, recorded, &candidates, session)
     }
 
-    /// The same, for a click that knows whether it is the second of a double click (`repeated`): that one is not the answer.
-    pub(super) fn switch_form_with(&mut self, id: PaneId, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let in_flight = self.switching_in_flight(id, cx);
-        let Some(switch) = self.switch_of(id, cx) else {
-            return;
-        };
-        if form_switch_request(in_flight, Some(switch.from.other()), None).is_none() {
-            return;
+    /// A press of the switch of the pane `id`, by the icon, the pane's menu or the palette: what it does is `press_of_switch`'s to say.
+    /// `requested` is the form the press was drawn for (the icon and the palette line name the place they go to), and `repeated` is
+    /// whether it is the second click of a double click (or a repeat of a held key): that one is never an answer.
+    ///
+    /// With nothing on its way, it puts the agent of the pane in its other form: its own screen, or a conversation. It goes back to the
+    /// session it is in (the agent says which: see `Terminal::session`), so what was said is there, and the agent goes on from it; with no
+    /// session known, the files it wrote are looked at for it, and where there is none the other form starts anew. A turn that is going on
+    /// is broken off, which the user is asked once: the same ask again, once the question could be read and in a few seconds, does it.
+    ///
+    /// While the other form is still opening, the press goes back to the form the pane came from (`switch_back`), or, when that cannot
+    /// be opened again, says quietly that the form is still on its way. What is at work is asked once in either case, and only what is
+    /// at work: the turn that the first press broke off (the person confirmed it) is over, and the form that opens has none yet.
+    pub(super) fn switch_form_with(&mut self, id: PaneId, requested: Option<Form>, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let switch = self.switch_of(id, cx);
+        let press = press_of_switch(switch.as_ref().map(|switch| switch.from.other()), self.flight_of(id, cx), requested, repeated);
+        match press {
+            Press::Nothing => return,
+            Press::StillOpening => return self.say_for(id, STILL_OPENING.to_string(), false, SETTLED, cx),
+            Press::Switch | Press::GoBack => {}
         }
-        if switch.working && !self.switching.press(id, Instant::now(), repeated) {
+        if let Some(switch) = switch.as_ref().filter(|switch| switch.working)
+            && !self.switching.press(id, Instant::now(), repeated)
+        {
             self.say_for(
                 id,
                 format!(
@@ -209,6 +220,12 @@ impl Workspace {
             return;
         }
         self.switching.forget();
+        if press == Press::GoBack {
+            return self.switch_back(id, window, cx);
+        }
+        let Some(switch) = switch else {
+            return;
+        };
         // A session that nobody said is looked for by what the agent wrote, so that the other form goes back to it and does not
         // begin another conversation without a word.
         let back = self.back_of(id, &switch, cx);
@@ -244,9 +261,7 @@ impl Workspace {
 
     /// The agent of a conversation in its own screen, at the session the conversation is of: the way out of one that could not show it.
     fn open_in_terminal(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.switch_of(id, cx).is_some_and(|switch| switch.from == Form::Chat) {
-            self.switch_form(id, window, cx);
-        }
+        self.switch_form_with(id, Some(Form::Terminal), false, window, cx);
     }
 
     /// A conversation with the same agent, new, in the folder and the place of this one: the way out of one that could not go back
@@ -472,20 +487,75 @@ pub(super) fn shows_form_switch(switch_to: Option<Form>) -> bool {
     switch_to.is_some()
 }
 
-/// Which form a click (or `SwitchForm`, when `requested` is `None`) switches the pane to: `None` while an
-/// in-flight form switch has not yet cleared (`switching_in_flight`), or when no target form is available, or
-/// when the click asked for the form the pane is already in.
-pub(super) fn form_switch_request(
-    switching_in_flight: bool,
-    available: Option<Form>,
-    requested: Option<Form>,
-) -> Option<Form> {
-    if switching_in_flight {
-        return None;
+/// What the pane says, in the voice of its other notes, when the switch is pressed while a form is opening that cannot be turned back.
+const STILL_OPENING: &str = "Still opening. Give it a moment.";
+/// What the switch says of itself while that is so: it is dimmed, and its tip is the short form of the note.
+pub(super) const STILL_OPENING_TIP: &str = "Still opening";
+
+/// What a press of the switch does. `press_of_switch` is the one place that says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Press {
+    /// Nothing: the agent has no other form, the press was drawn for another form than the one on offer, or it is the second click of a
+    /// double click, or comes before the card has come in.
+    Nothing,
+    /// The agent is put in its other form (and asked once first, when it is at work).
+    Switch,
+    /// The form that is opening is let go of, and the form the pane came from is opened again, at its session (and asked once first, when
+    /// the form that is opening is itself at work).
+    GoBack,
+    /// A form is opening and the one it came from cannot be opened again: a quiet note says that it is still on its way.
+    StillOpening,
+}
+
+/// A switch that is on its way, as a press of the switch sees it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Flight {
+    /// The form that is being opened.
+    pub(super) opening: Form,
+    /// How long ago the press was that began it.
+    pub(super) age: Duration,
+    /// Whether the form it came from can be opened again (`Switching::back`).
+    pub(super) way_back: bool,
+    /// Whether the pane ended before the form was up: it is not on its way any more, and the card says so.
+    pub(super) ended: bool,
+}
+
+impl Flight {
+    /// Whether the switch of the pane is dimmed meanwhile: it is where a press cannot go back.
+    pub(super) fn dims_the_switch(&self) -> bool {
+        !self.way_back
     }
-    match requested {
-        Some(want) => available.filter(|&target| target == want),
-        None => available,
+
+    /// Whether the switch (its tip, its line in the pane's menu) says that the form is still opening: no way back, and the pane is
+    /// not over (the card says what happened to it).
+    pub(super) fn says_still_opening(&self) -> bool {
+        !self.way_back && !self.ended
+    }
+}
+
+/// What a press of the switch does. `available` is the form the agent in the pane goes to when nothing is on its way, `flight` the
+/// switch that is on its way, if one is, `requested` the form the press was drawn for (`None` for one that names none), and `repeated`
+/// whether it is the second click of a double click or a repeat of a held key.
+///
+/// With nothing on its way the agent goes to its other form, when it has one and the press asked for that one. With a switch on its way
+/// the press is the person's answer to the card they are looking at, and goes back to the form they came from: unless it is a repeat of
+/// the press that began the switch (the second click of a double click, anything inside the time the card takes to come in), or asks for
+/// the form that is being opened, which is a press drawn before the switch began. With no way back the press only says that it is still
+/// opening: it is never taken for nothing, except where the pane ended, which the card says and a note would contradict.
+pub(super) fn press_of_switch(available: Option<Form>, flight: Option<Flight>, requested: Option<Form>, repeated: bool) -> Press {
+    let Some(flight) = flight else {
+        return match available {
+            Some(to) if requested.is_none_or(|want| want == to) => Press::Switch,
+            _ => Press::Nothing,
+        };
+    };
+    if repeated || flight.age < switch_cover::COMES_IN || requested == Some(flight.opening) {
+        return Press::Nothing;
+    }
+    match (flight.way_back, flight.ended) {
+        (true, _) => Press::GoBack,
+        (false, false) => Press::StillOpening,
+        (false, true) => Press::Nothing,
     }
 }
 
@@ -809,7 +879,7 @@ mod tests {
                 assert!(!reopened_cmd.contains("npx"), "{reopened_cmd}");
 
                 // 2. Switch Tab 0 (pane 11, Terminal) to Thread: must launch the configured stand-in, not npx.
-                ws.switch_form_with(11, false, window, cx);
+                ws.switch_form_with(11, None, false, window, cx);
                 let switched_pane = ws.tabs[0].focused;
                 let switched_cmd = ws.panes[&switched_pane].terminal.read(cx).initial_command().unwrap_or_default().to_string();
                 assert_eq!(
@@ -822,27 +892,66 @@ mod tests {
     }
 
     #[test]
-    fn form_switch_request_blocks_when_switching_is_in_flight() {
-        // When no switch is in flight, a request for the available target form (or `None` from `SwitchForm`) succeeds.
-        assert_eq!(form_switch_request(false, Some(Form::Terminal), None), Some(Form::Terminal));
-        assert_eq!(form_switch_request(false, Some(Form::Terminal), Some(Form::Terminal)), Some(Form::Terminal));
-        assert_eq!(form_switch_request(false, Some(Form::Terminal), Some(Form::Chat)), None);
-        assert_eq!(form_switch_request(false, Some(Form::Chat), None), Some(Form::Chat));
-        assert_eq!(form_switch_request(false, Some(Form::Chat), Some(Form::Chat)), Some(Form::Chat));
-        assert_eq!(form_switch_request(false, Some(Form::Chat), Some(Form::Terminal)), None);
-        assert_eq!(form_switch_request(false, None, None), None);
-        assert_eq!(form_switch_request(false, None, Some(Form::Chat)), None);
+    fn a_press_of_the_switch_does_what_the_table_says() {
+        use Form::{Chat, Terminal};
+        use Press::{GoBack, Nothing, StillOpening, Switch};
+        let ms = Duration::from_millis;
+        let comes_in = switch_cover::COMES_IN;
+        let opening = |opening, age, way_back| Some(Flight { opening, age, way_back, ended: false });
+        let ended = |opening, age, way_back| Some(Flight { opening, age, way_back, ended: true });
 
-        // While a switch is already in flight (`switching_in_flight == true`), every second form-switch request is ignored.
-        for available in [None, Some(Form::Chat), Some(Form::Terminal)] {
-            for requested in [None, Some(Form::Chat), Some(Form::Terminal)] {
-                assert_eq!(
-                    form_switch_request(true, available, requested),
-                    None,
-                    "in_flight with available={available:?}, requested={requested:?}"
-                );
+        // Nothing on its way: the agent goes to its other form when the press was drawn for it (or for none in particular).
+        // The second click of a double click is no different here: whether it is an answer is the question of an agent at work, which
+        // `Confirm` asks.
+        for repeated in [false, true] {
+            assert_eq!(press_of_switch(Some(Terminal), None, None, repeated), Switch, "the palette in a thread, repeated={repeated}");
+            assert_eq!(press_of_switch(Some(Terminal), None, Some(Terminal), repeated), Switch, "the icon in a thread");
+            assert_eq!(press_of_switch(Some(Chat), None, None, repeated), Switch, "the palette in a terminal");
+            assert_eq!(press_of_switch(Some(Chat), None, Some(Chat), repeated), Switch, "the icon in a terminal");
+            assert_eq!(press_of_switch(Some(Terminal), None, Some(Chat), repeated), Nothing, "an icon drawn for the other place");
+            assert_eq!(press_of_switch(Some(Chat), None, Some(Terminal), repeated), Nothing);
+            for requested in [None, Some(Chat), Some(Terminal)] {
+                assert_eq!(press_of_switch(None, None, requested, repeated), Nothing, "an agent with one form, requested={requested:?}");
             }
         }
+
+        // A switch to the Terminal is on its way (the pane came from a thread), the way back is known. The card is coming in: the press is
+        // part of the one that began the switch. Once it is in, a press goes back, whatever else the pane says it could be switched to.
+        for available in [None, Some(Chat), Some(Terminal)] {
+            let says = |age, requested, repeated| press_of_switch(available, opening(Terminal, age, true), requested, repeated);
+            assert_eq!(says(ms(0), None, false), Nothing, "at the press itself, available={available:?}");
+            assert_eq!(says(comes_in - ms(1), Some(Chat), false), Nothing, "a hair before the card is in");
+            assert_eq!(says(comes_in, Some(Chat), false), GoBack, "the card is in: the icon says the thread, and goes there");
+            assert_eq!(says(ms(2500), None, false), GoBack, "the palette's line, and the pane's menu, name no form");
+            assert_eq!(says(ms(2500), Some(Chat), true), Nothing, "the second click of a double click never bounces back");
+            assert_eq!(says(ms(2500), Some(Terminal), false), Nothing, "a press drawn for the form that is being opened is not a way back");
+        }
+        // And the other way: a thread is on its way (the pane came from the terminal).
+        assert_eq!(press_of_switch(None, opening(Chat, ms(900), true), Some(Terminal), false), GoBack);
+        assert_eq!(press_of_switch(None, opening(Chat, ms(900), true), Some(Chat), false), Nothing);
+        assert_eq!(press_of_switch(None, opening(Chat, ms(900), true), Some(Terminal), true), Nothing);
+
+        // No way back is known: the press is not taken for nothing once the card is in, it says that the form is still opening.
+        assert_eq!(press_of_switch(None, opening(Terminal, ms(0), false), None, false), Nothing, "at the press itself");
+        assert_eq!(press_of_switch(None, opening(Terminal, comes_in - ms(1), false), Some(Chat), false), Nothing);
+        assert_eq!(press_of_switch(None, opening(Terminal, comes_in, false), Some(Chat), false), StillOpening);
+        assert_eq!(press_of_switch(None, opening(Chat, ms(4000), false), None, false), StillOpening);
+        assert_eq!(press_of_switch(None, opening(Chat, ms(4000), false), Some(Terminal), true), Nothing, "not the second of a double click");
+        assert_eq!(press_of_switch(None, opening(Chat, ms(4000), false), Some(Chat), false), Nothing, "not a press for the form that opens");
+
+        // The pane ended before the form was up: the card says so and has the button, so the press goes back where it could (as the button
+        // does), and where it could not it says nothing, rather than that the form is still opening.
+        assert_eq!(press_of_switch(None, ended(Terminal, ms(900), true), Some(Chat), false), GoBack);
+        assert_eq!(press_of_switch(None, ended(Terminal, ms(900), false), Some(Chat), false), Nothing);
+        assert_eq!(press_of_switch(None, ended(Chat, ms(9000), false), None, false), Nothing);
+
+        // The switch itself is lit where a press goes back and dimmed where it cannot; it says that the form is still opening only where
+        // that is so.
+        let flight = |way_back, ended| Flight { opening: Chat, age: ms(500), way_back, ended };
+        assert!(!flight(true, false).dims_the_switch() && !flight(true, false).says_still_opening());
+        assert!(!flight(true, true).dims_the_switch(), "a pane that ended has the button on its card, and the switch goes back as it does");
+        assert!(flight(false, false).dims_the_switch() && flight(false, false).says_still_opening());
+        assert!(flight(false, true).dims_the_switch() && !flight(false, true).says_still_opening(), "dimmed, and no word that the card would contradict");
     }
 
     #[cfg(feature = "offscreen")]
@@ -928,24 +1037,26 @@ mod tests {
                 ws.card_peek(change.clone(), None, window, cx);
                 assert!(ws.files.card.peek.is_some(), "peek should be open before switching form");
 
-                // First form switch (`Thread -> Terminal`) closes the peek, spawns a single replacement pane, and enters `switching_in_flight`.
-                ws.switch_form_with(20, false, window, cx);
+                // First form switch (`Thread -> Terminal`) closes the peek, spawns a single replacement pane, and puts it in flight.
+                ws.switch_form_with(20, None, false, window, cx);
                 assert!(ws.files.card.peek.is_none(), "switching a pane's form must close an open peek");
                 let first_switched = ws.tabs[0].focused;
                 assert_ne!(first_switched, 20);
-                assert!(ws.switching_in_flight(first_switched, cx), "replacement pane is switching in flight");
-                assert_eq!(ws.form_to_switch_to(first_switched, cx), None, "in-flight pane offers no second switch target");
+                assert!(ws.flight_of(first_switched, cx).is_some(), "replacement pane is switching in flight");
+                assert_eq!(ws.form_to_switch_to(first_switched, cx), Some(Form::Chat), "in-flight pane offers the way back: the form it came from");
 
                 // Simulate the process name already changing to `claude` before the screen has drawn:
                 ws.panes[&first_switched].terminal.update(cx, |terminal, _| {
                     terminal.process = Some("claude".to_string());
                 });
-                assert!(ws.switching_in_flight(first_switched, cx));
+                assert!(ws.flight_of(first_switched, cx).is_some());
 
-                // Rapid subsequent form-switch clicks while `switching_in_flight` is true must be ignored (same pane id, no second launch).
-                ws.switch_form_with(first_switched, false, window, cx);
-                ws.switch_form_with(first_switched, false, window, cx);
-                ws.switch_form_with(first_switched, false, window, cx);
+                // Rapid subsequent form-switch presses while the card is still coming in, and the second click of a double click at any
+                // time, are the press that began the switch again: ignored (same pane id, no second launch, no way back taken).
+                ws.panes.get_mut(&first_switched).and_then(|pane| pane.switching.as_mut()).expect("the pane is switched").since = Instant::now();
+                ws.switch_form_with(first_switched, None, false, window, cx);
+                ws.switch_form_with(first_switched, Some(Form::Chat), false, window, cx);
+                ws.switch_form_with(first_switched, Some(Form::Chat), true, window, cx);
                 assert_eq!(ws.tabs[0].focused, first_switched, "in-flight pane must not be replaced by rapid clicks");
 
                 // Opening a new tab or starting a Thread also closes an open peek.

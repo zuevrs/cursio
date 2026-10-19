@@ -7,6 +7,10 @@
 //! look of the chat's own wait (`chat_states::waiting_room`). The card comes in over `COMES_IN` and, when the other form has drawn, goes
 //! out over `GOES_OUT` while the real thing comes in under it, so that it is one movement and not a blink. `switch_cover` says what is
 //! shown, from what the window sees of the pane and never from the clock alone, except to give up; `pane_view.rs` draws the layer.
+//!
+//! While the card is up the pane's switch (the icon, its line in the pane's menu, the palette's line) stays pressable and says the place the
+//! person came from: a press, once the card has come in, goes back to it (`switch_back`), and where that cannot be done it says that the
+//! form is still opening. `forms::press_of_switch` decides that; this file keeps what it is decided from (`Workspace::flight_of`).
 
 use super::*;
 use crate::chat_states::{self, Look};
@@ -203,15 +207,25 @@ impl Pane {
     pub(super) fn held(&self) -> Option<&Switching> {
         self.switching.as_ref().filter(|held| held.wearing)
     }
+
+    /// Whether the form the pane is in, for its switch, is the thread: while it is switched that is the form that is being opened (what is
+    /// live in it is a shell until then), and otherwise the one that is shown. The switch names the other one.
+    pub(super) fn form_shown_is_chat(&self) -> bool {
+        self.held().map_or_else(|| self.shows_chat(), |held| held.to == Form::Chat)
+    }
 }
 
 impl Workspace {
-    /// Whether `id` has an in-flight form switch whose target form has not yet drawn.
-    pub(super) fn switching_in_flight(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
-        let Some(held) = self.panes.get(&id).and_then(|pane| pane.switching.as_ref()) else {
-            return false;
-        };
-        held.left.is_none() && !self.switch_seen(id, cx).0
+    /// The switch of the pane `id` that is on its way: the other form has not drawn (and the card has not begun to go out). What a press of
+    /// the pane's switch is told about it (`forms::press_of_switch`).
+    pub(super) fn flight_of(&self, id: PaneId, cx: &gpui_kit::App) -> Option<forms::Flight> {
+        let held = self.panes.get(&id)?.switching.as_ref()?;
+        let (drawn, ended) = self.switch_seen(id, cx);
+        if held.left.is_some() || drawn {
+            return None;
+        }
+        let age = Instant::now().saturating_duration_since(held.since);
+        Some(forms::Flight { opening: held.to, age, way_back: held.back.is_some(), ended })
     }
 
     /// What the head and the tab of the pane `id` call it: the name it had while it is switched, else the program's.
@@ -380,8 +394,12 @@ impl Workspace {
         }
     }
 
-    /// The way out of a pane that ended before the other form was up: the form it came from, in the place of the pane, which wears the
-    /// same name and tile again while that one opens.
+    /// The way out of a pane whose other form is not up: the form it came from, in the place of the pane, which wears the same name and
+    /// tile again while that one opens. It is what a press of the switch does while the card is up (`forms::press_of_switch`), and what
+    /// the button of a pane that ended before the other form was up does. The form that was opening is let go of (`replace_pane` drops its
+    /// pane first, so the session is never in two agents at once). The form that opens again has no way back of its own: it was opened to
+    /// undo a press, and a press on it says that it is still opening, so that a hand that goes on pressing does not start one agent after
+    /// another.
     pub(super) fn switch_back(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(held) = self.panes.get(&id).and_then(|pane| pane.switching.as_ref()) else {
             return;
