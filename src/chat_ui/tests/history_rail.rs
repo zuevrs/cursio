@@ -323,3 +323,18 @@ fn the_words_of_a_row_can_be_read_on_the_panels_ground_in_every_colour_scheme() 
         assert!(ratio >= READABLE, "{}: the words of a row are {ratio:.2} to 1 on the panel (least {READABLE})", scheme.name);
     }
 }
+
+#[test]
+fn the_agents_tab_is_shown_only_where_the_agent_has_an_answer_to_list_and_otherwise_the_persons_own() {
+    assert_eq!(tab_shown(Tab::Agent, 3), Tab::Agent);
+    assert_eq!(tab_shown(Tab::You, 3), Tab::You);
+    assert_eq!(tab_shown(Tab::Agent, 0), Tab::You, "no answer to list: the list is his own, whatever was asked for");
+    assert_eq!(Tab::default(), Tab::You, "the panel opens on his own messages");
+}
+
+#[test]
+fn the_panel_is_made_tall_for_the_longer_of_its_two_lists_so_that_a_press_on_a_tab_does_not_move_it() {
+    assert_eq!(panel_rows(12, 24), 24);
+    assert_eq!(panel_rows(24, 12), 24);
+    assert_eq!(panel_rows(5, 0), 5, "no answers: the person's own list alone");
+}
