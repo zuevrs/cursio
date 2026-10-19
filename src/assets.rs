@@ -38,6 +38,9 @@ pub const SPLIT_RIGHT: &str = "cursio/split-right.svg";
 pub const SPLIT_DOWN: &str = "cursio/split-down.svg";
 pub const LAPTOP: &str = "cursio/laptop.svg";
 pub const PROMPT: &str = "cursio/prompt.svg";
+/// A prompt in a box (Lucide's square-terminal): the pane head's switch to the Terminal, drawn on the grid of the speech bubble that
+/// switches to the Thread (the outer 18 points, 2 point strokes) so that the two marks of one button are the same size.
+pub const TERMINAL: &str = "cursio/terminal.svg";
 pub const SEARCH: &str = "cursio/search.svg";
 pub const COMMAND: &str = "cursio/command.svg";
 pub const BOT: &str = "icons/bot.svg";
@@ -209,6 +212,7 @@ const ICONS: &[(&str, &str)] = &[
         r#"<rect width="14" height="10" x="5" y="5" rx="2"/><path d="M2.5 19h19"/>"#
     ),
     icon!("prompt", r#"<path d="m5 8 5 4-5 4"/><path d="M13 17h6"/>"#),
+    icon!("terminal", r#"<path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>"#),
     icon!("search", r#"<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>"#),
     icon!(
         "command",
