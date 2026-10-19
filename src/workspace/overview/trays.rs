@@ -51,6 +51,23 @@ fn board_row(width: f32) -> (f32, f32, f32) {
     (tray_w, row_w, ((width - row_w) / 2.0).max(PANEL_PAD))
 }
 
+/// How far the Board can be taken sideways in a window `width` wide: the row of trays with its margin at each end, less the window. It
+/// is nothing in a window that holds the four trays (the row is centred there), and in a narrower one the row begins at the left margin,
+/// so that the first tray, the one that calls the person, is whole, and the rest is reached by scrolling.
+pub(super) fn most_sideways(width: f32) -> f32 {
+    (board_row(width).1 + 2.0 * PANEL_PAD - width).max(0.0)
+}
+
+/// How far from its left end the Board is taken once the tray at `slot` is whole in a window `width` wide, from where it was (`seen`):
+/// what is already in sight with a margin round it stays, and where the window cannot show a tray and its margins the tray's left edge
+/// wins. The keys that walk onto a card in a tray that is out of sight bring it in with this.
+pub(super) fn seen_with_tray(width: f32, slot: usize, seen: f32) -> f32 {
+    let (tray_w, _, left) = board_row(width);
+    let from = left + slot as f32 * (tray_w + TRAY_GAP);
+    let (latest, earliest) = ((from - PANEL_PAD).max(0.0), from + tray_w + PANEL_PAD - width);
+    seen.max(earliest).min(latest).clamp(0.0, most_sideways(width))
+}
+
 /// The line over every way of telling the tabs, holding `row`: as high as the Board's header, so that the switch of the ways stands in one
 /// place in all four, and in a container that is at most as wide as the row of trays and centred as it is. In a very wide window "New
 /// task" is then over the first tray and the switch over the last, and not at the two edges of the window, hundreds of points from what
@@ -803,7 +820,7 @@ impl Workspace {
             overview.inbox.settle(&[], on, now);
             return (None, self.render_list(viewport, &laid, open, overview, agents, &titles, many, cx));
         }
-        let (tray_w, _, left) = board_row(viewport.0);
+        let (tray_w, row_w, left) = board_row(viewport.0);
         // What the trays are at least as high as under their heads, so that they reach the foot of the window and a Board of few cards
         // does not scroll.
         let room = (viewport.1 - self.bar_height() - HEADER_H - TRAY_HEAD_H - PANEL_PAD).max(240.0 - TRAY_HEAD_H);
@@ -888,14 +905,24 @@ impl Workspace {
         overview.drawn.set(drawn);
         // The trays are as high as the highest of them, so that the head of a tray that has few cards still has its tray under it when the
         // cards of a long one have scrolled far: the four wells end together.
-        let body = div().w_full().flex().justify_center().pb(px(PANEL_PAD)).child(div().flex().gap(px(TRAY_GAP)).children(trays));
-        (Some(self.board_heads(tray_w, &laid)), body.into_any_element())
+        // In a window too narrow for them the body is as wide as the row and its two margins, whatever the window is: the row then begins
+        // at the left margin (it was centred, and the part that stuck out on the left was out of reach) and the area goes sideways.
+        let body = div()
+            .w_full()
+            .min_w(px(row_w + 2.0 * PANEL_PAD))
+            .flex()
+            .justify_center()
+            .pb(px(PANEL_PAD))
+            .child(div().flex().gap(px(TRAY_GAP)).children(trays));
+        let seen = (-crate::scale::design(f32::from(overview.scroll.offset().x))).clamp(0.0, most_sideways(viewport.0));
+        (Some(self.board_heads(tray_w, row_w, seen, &laid)), body.into_any_element())
     }
 
     /// The four heads of the Board, each the top of its tray: a line of its own over the scroll area, in the row that the trays under it
     /// stand in, so that to the eye head and tray are one well. They stay where they are when the cards scroll, and the name of a column
-    /// is in sight however far the cards have gone.
-    fn board_heads(&self, tray_w: f32, laid: &Laid) -> gpui_kit::AnyElement {
+    /// is in sight however far the cards have gone. When the window shows only part of the row they go sideways with the trays, `seen`
+    /// points of it, so that each is over its own.
+    fn board_heads(&self, tray_w: f32, row_w: f32, seen: f32, laid: &Laid) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let heads: Vec<gpui_kit::AnyElement> = Column::ALL
             .into_iter()
@@ -914,7 +941,21 @@ impl Workspace {
                 probe::named(head, move || column.head_name().to_string()).into_any_element()
             })
             .collect();
-        div().w_full().flex_none().flex().justify_center().child(div().flex().items_start().gap(px(TRAY_GAP)).children(heads)).into_any_element()
+        div()
+            .w_full()
+            .flex_none()
+            .overflow_hidden()
+            .child(
+                div()
+                    .w_full()
+                    .min_w(px(row_w + 2.0 * PANEL_PAD))
+                    .flex()
+                    .justify_center()
+                    .relative()
+                    .left(px(-seen))
+                    .child(div().flex().items_start().gap(px(TRAY_GAP)).children(heads)),
+            )
+            .into_any_element()
     }
 
     /// The word over a tray, in plain words and read first (13 pt, 600), and how many cards it has in a small pill beside it (`count_chip`);
@@ -1693,4 +1734,9 @@ mod perf_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_names_tests.rs"]
 mod names_tests;
+
+/// The Board in a window too narrow for its four trays: whole first tray, sideways scrolling, keys that bring a tray in.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_narrow_tests.rs"]
+mod narrow_tests;
 

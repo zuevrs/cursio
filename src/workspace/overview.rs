@@ -638,6 +638,9 @@ pub(super) struct Overview {
     cols: usize,
     card_w: f32,
     room: f32,
+    /// How wide the window was at the last frame (design points): the Board is taken sideways by it, when the keys walk into a tray
+    /// that is out of sight.
+    width: f32,
     /// What the last frame cost, for a script to see that a long list is not drawn whole and what a repaint takes: how
     /// many cards it drew, how many runs those were, how long the cards took to make, and how long to paint.
     drawn: Cell<usize>,
@@ -681,6 +684,17 @@ impl Overview {
         };
         let most = (GRID_TOP + cards.div_ceil(cols) as f32 * row_h - CARD_GAP + FOOT_ROOM - self.room).max(0.0);
         self.scroll.set_offset(point(px(0.0), px(-seen.clamp(0.0, most))));
+    }
+
+    /// Takes the Board sideways, in a window that shows only part of its row of trays, so that the tray at `slot` is whole in sight: the
+    /// keys came to a card there, and a card must not be half out of the window (`trays::seen_with_tray`).
+    fn reveal_tray(&self, slot: usize) {
+        if self.width <= 0.0 {
+            return;
+        }
+        let now = self.scroll.offset();
+        let seen = trays::seen_with_tray(self.width, slot, -crate::scale::design(f32::from(now.x)));
+        self.scroll.set_offset(point(crate::scale::px(-seen), now.y));
     }
 }
 
@@ -768,6 +782,7 @@ impl Workspace {
             cols: 1,
             card_w: CARD_MIN,
             room: 0.0,
+            width: 0.0,
             drawn: Cell::new(0),
             runs: Cell::new(0),
             marks: Default::default(),
@@ -996,6 +1011,10 @@ impl Workspace {
                     overview.cursor = next;
                     // The keys have moved it: that card is the one that is open, where the pointer is on none.
                     overview.inbox.keyed.set(true);
+                    // A window that shows only part of the Board brings the tray of that card into sight.
+                    if let Some(slot) = by_col.iter().position(|members| members.contains(&next)).filter(|_| mode == ViewMode::Board) {
+                        overview.reveal_tray(slot);
+                    }
                 }
             }
             ViewMode::Timeline => {
@@ -1038,6 +1057,7 @@ impl Workspace {
         let room = (viewport.1 - bar_h).max(0.0);
         let moved = (overview.cols, overview.card_w, overview.room) != (cols, card_w, room);
         (overview.cols, overview.card_w, overview.room) = (cols, card_w, room);
+        overview.width = viewport.0;
         if !widgets::step_mode()
             && (is_moving(widgets::moves(), now.saturating_duration_since(overview.opened), None)
                 || (overview.mode.inbox() && overview.inbox.moving(now)))
@@ -1212,12 +1232,16 @@ impl Workspace {
             window.request_animation_frame();
         }
         overview.built.set(after.saturating_duration_since(began));
+        // The Board in a window that cannot hold its four trays goes sideways as well, and says so with a bar at its foot.
+        let sideways = mode == ViewMode::Board && trays::most_sideways(viewport.0) > 0.0;
         let area = div()
             .id("overview-scroll")
             .size_full()
             .overflow_y_scroll()
+            .when(sideways, |area| area.overflow_x_scroll())
             .track_scroll(&overview.scroll)
             .child(body);
+        let area = if sideways { widgets::scrolling_both(area, &overview.scroll) } else { widgets::scrolling(area, &overview.scroll) };
         let inbox = mode.inbox();
         let modes = self.overview_modes(mode, cx);
         let content = if inbox {
@@ -1228,14 +1252,14 @@ impl Workspace {
                 .flex_col()
                 .child(self.inbox_header(viewport.0, &agents, modes, cx))
                 .children(heads)
-                .child(widgets::scrolling(area, &overview.scroll))
+                .child(area)
         } else {
             div()
                 .size_full()
                 .relative()
                 .flex()
                 .flex_col()
-                .child(widgets::scrolling(area, &overview.scroll))
+                .child(area)
                 // The pill is in the line that the header of the Board has, at its end, and what scrolls goes under it.
                 .child(crate::probe::with_opacity(
                     veil,

@@ -6,7 +6,7 @@ use crate::design::{self, Surface as _, Tone};
 use crate::theme::Theme;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::scroll::{ScrollableElement as _, ScrollbarAxis};
 use gpui_kit::component::{Icon, Size, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::{lens, px, raw};
@@ -242,6 +242,12 @@ impl RenderOnce for Pill {
 /// the room in a column that `area` would have taken.
 pub fn scrolling(area: impl IntoElement, handle: &ScrollHandle) -> Div {
     div().relative().flex_1().min_h_0().flex().flex_col().child(area).vertical_scrollbar(handle)
+}
+
+/// `scrolling` for an area that goes sideways as well (it has `overflow_x_scroll` too): each axis has its bar at its own edge, shown as
+/// the other is, while there is more of that axis than the window holds.
+pub fn scrolling_both(area: impl IntoElement, handle: &ScrollHandle) -> Div {
+    div().relative().flex_1().min_h_0().flex().flex_col().child(area).scrollbar(handle, ScrollbarAxis::Both)
 }
 
 /// Whether the system was asked for less motion ("Reduce motion", under Accessibility, Display).
