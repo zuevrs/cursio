@@ -2657,22 +2657,51 @@ impl SettingsView {
         } else {
             describe_key(true, spec)
         };
+        // The key box and its cross are stops of the Tab key, in the order they are drawn: Enter or Space on the box begins recording the
+        // key, as a click does (Esc then leaves it as it is, `record_key`), and on the cross turns the key off.
+        let well = named(
+            controls::key_well(("shortcut", id), &theme, recording, on, valid, shown)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.record(which, window, cx))),
+            move || format!("shortcut-{id}"),
+        );
+        let well = self.stop_of(
+            &format!("shortcut-{id}"),
+            controls::RADIUS_CARD,
+            move |this, event, window, cx| {
+                if !matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                    return false;
+                }
+                this.record(which, window, cx);
+                true
+            },
+            well,
+            cx,
+        );
         div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(6.0))
-            .child(named(
-                controls::key_well(("shortcut", id), &theme, recording, on, valid, shown)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.record(which, window, cx))),
-                move || format!("shortcut-{id}"),
-            ))
+            .child(well)
             .child(if on && !recording && which != Shortcut::Dictation {
-                named(
+                let cross = named(
                     controls::icon_button(("shortcut-off", id), assets::CLOSE, theme).on(Tone::Card).on_click(cx.listener(
                         move |this, _: &ClickEvent, _, cx| this.pick(Pick::Shortcut(which, None), cx),
                     )),
                     move || format!("shortcut-off-{id}"),
+                );
+                self.stop_of(
+                    &format!("shortcut-off-{id}"),
+                    controls::RADIUS,
+                    move |this, event, _, cx| {
+                        if !matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                            return false;
+                        }
+                        this.pick(Pick::Shortcut(which, None), cx);
+                        true
+                    },
+                    cross,
+                    cx,
                 )
                 .into_any_element()
             } else {

@@ -50,18 +50,42 @@ impl SettingsView {
             });
             named(tab, move || format!("editor-{slug}"))
         });
-        let control = div().flex_none().child(
-            TabBar::new("editor")
-                .segmented()
-                .with_size(Size::Small)
-                .when_some(lit.and_then(|lit| Editor::ALL.iter().position(|editor| *editor == lit)), |bar, at| bar.selected_index(at))
-                .on_click(cx.listener(move |this, ix: &usize, _, cx| {
-                    if let Some(editor) = Editor::ALL.get(*ix).filter(|_| installed.get(*ix).copied().unwrap_or(false)) {
-                        this.pick(Pick::Editor(editor.word().to_string()), cx);
+        let lit_at = lit.and_then(|lit| Editor::ALL.iter().position(|editor| *editor == lit));
+        let (installed_keys, installed_click) = (installed.clone(), installed);
+        let bar = TabBar::new("editor")
+            .segmented()
+            .with_size(Size::Small)
+            .when_some(lit_at, |bar, at| bar.selected_index(at))
+            .on_click(cx.listener(move |this, ix: &usize, _, cx| {
+                if let Some(editor) = Editor::ALL.get(*ix).filter(|_| installed_click.get(*ix).copied().unwrap_or(false)) {
+                    this.pick(Pick::Editor(editor.word().to_string()), cx);
+                }
+            }))
+            .children(tabs);
+        // One stop of the Tab key for the row, and the arrows go by the one rule (`controls::walk`), over the editors that are not found.
+        let control = div().flex_none().child(self.stop_of(
+            "editor",
+            controls::RADIUS_CARD,
+            move |this, event, _, cx| {
+                let key = event.keystroke.key.as_str();
+                let Some(mut to) = keys::choice_key(key, lit_at.unwrap_or(0), Editor::ALL.len(), event.is_held) else { return false };
+                for _ in 0..Editor::ALL.len() {
+                    if installed_keys.get(to).copied().unwrap_or(false) {
+                        break;
                     }
-                }))
-                .children(tabs),
-        );
+                    match keys::choice_key(key, to, Editor::ALL.len(), event.is_held) {
+                        Some(next) if next != to => to = next,
+                        _ => return true,
+                    }
+                }
+                if let Some(editor) = Editor::ALL.get(to).filter(|_| Some(to) != lit_at && installed_keys.get(to).copied().unwrap_or(false)) {
+                    this.pick(Pick::Editor(editor.word().to_string()), cx);
+                }
+                true
+            },
+            bar,
+            cx,
+        ));
         vec![self.row("Editor", "", EDITOR_WORDS, control), Item::About(editor::REMOTE_LINE)]
     }
 

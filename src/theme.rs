@@ -8,6 +8,8 @@ mod builtin;
 #[path = "theme/catalog.rs"]
 pub mod schemes;
 pub mod custom;
+#[cfg(test)]
+mod off_switch_tests;
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
@@ -527,6 +529,10 @@ pub const OUTLINE_LEAST: f32 = 1.3;
 /// "visual information required to identify user interface components and states".
 pub const FOCUS_LEAST: f32 = 3.0;
 
+/// The least that the track of a switch that is off may read on the card or the sheet it stands on (the same WCAG 1.4.11 3 : 1: the track
+/// is the one thing that tells an off switch from the card). A dark scheme's well is told by its edge of light and keeps its tone.
+pub const OFF_TRACK_LEAST: f32 = 3.0;
+
 /// Where the keyboard is, as one colour: the scheme's own text at the alpha that reads `FOCUS_LEAST` to 1 on every one of the
 /// `surfaces` a field lies on (the four tones of the Calm design and the composer's own fill, `field_ground_of`). It starts at
 /// 0.38 on a dark scheme and 0.50 on a light one, where the first fit of every look is, and goes up in small steps only as far as
@@ -657,6 +663,24 @@ fn apart(dim: Hsla, faint: Hsla, surfaces: &[Hsla]) -> Hsla {
 }
 
 impl Theme {
+    /// The track of a switch that is off. On a dark scheme it is the well (`sunken`), as it always was. On a paper one the well is a pale grey
+    /// that the card all but hides (1.2 to 1 on Cursio Light), so the track is the well taken towards the text, as little as it takes to
+    /// read `OFF_TRACK_LEAST` to 1 on the card and on the sheet; the thumb on it is the raised white and reads on it too.
+    pub fn off_track(&self) -> Hsla {
+        if self.appearance == Appearance::Dark {
+            return self.sunken;
+        }
+        let stands_on = [over(self.card, to_hsla(self.term.bg)), self.overlay];
+        let mut step = 0.0;
+        loop {
+            let track = mix(self.sunken, self.text, step);
+            if step >= 1.0 || stands_on.iter().all(|surface| contrast(track, *surface) >= OFF_TRACK_LEAST + 0.05) {
+                return track;
+            }
+            step += 0.02;
+        }
+    }
+
     /// Every surface the quiet words are drawn on, as `(held, pressed)`: the five tones of the design (the ground, a pane, a well, what
     /// floats and the card) each at rest, pointed at and picked, the sidebar, the terminal's own ground, a pane's card, a chip, the two pills
     /// and the field of a conversation. `pressed` is what a press makes of each tone, where the faintest words are held to less
@@ -867,7 +891,7 @@ fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
     colors.warning = ours.waiting;
     colors.warning_foreground = ours.on_fill;
     // A switch is a well when it is off, with a thumb that is lit; the accent when it is on.
-    colors.switch = ours.sunken;
+    colors.switch = ours.off_track();
     colors.switch_thumb = if dark { ours.text } else { ours.raised };
     colors.scrollbar = transparent_black();
     colors.scrollbar_thumb = ours.text_faint;
@@ -1189,6 +1213,11 @@ mod tests {
         pairs.push(("on_fill on the accent".to_string(), theme.on_fill, theme.accent, 4.5));
         pairs.push(("on_fill on the danger red".to_string(), theme.on_fill, theme.danger, 4.5));
         pairs.push(("on_pick on the picked row".to_string(), theme.on_pick, theme.pick, 4.5));
+        // A switch that is off: on a paper scheme its track is the one thing that tells it from the card.
+        if theme.appearance == Appearance::Light {
+            pairs.push(("an off switch on a card".to_string(), theme.off_track(), over(theme.card, ground), OFF_TRACK_LEAST));
+            pairs.push(("an off switch on the sheet".to_string(), theme.off_track(), theme.overlay, OFF_TRACK_LEAST));
+        }
         pairs.push(("the focus ring on the terminal".to_string(), theme.focus, ground, FOCUS_LEAST));
         pairs.push(("the focus ring on the sheet".to_string(), theme.focus, theme.overlay, FOCUS_LEAST));
         pairs.push(("the line round the focused pane".to_string(), theme.pane_focus, ground, 1.5));
