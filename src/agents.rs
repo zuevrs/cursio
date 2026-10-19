@@ -349,6 +349,67 @@ pub fn starts_as_chat(config: &Config, name: &str) -> bool {
     said(&config.acp_agents) || (starts_as_chat_unless_told(name) && !said(&config.own_screen_agents))
 }
 
+/// What `agent start` runs: a Thread when a single plain known agent name was given and its Thread form can run,
+/// or the command line as given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StartLine {
+    Thread(String),
+    AsGiven(String),
+}
+
+/// A word as the shell takes it: as it is if it is plain, else in quotes.
+pub(crate) fn quoted(word: &str) -> String {
+    let plain = |ch: char| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch);
+    let tilde = word.strip_prefix("~/").unwrap_or(word);
+    if !word.is_empty() && tilde.chars().all(plain) {
+        word.to_string()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
+    }
+}
+
+/// What is typed to start an agent from the words of the command. One word is
+/// the command line itself (`"claude --resume"`, or `"cd src && codex"`); several are
+/// a program and what it is given, and each is quoted for the shell where it
+/// has to be (`claude --allowedTools "Bash(ls:*)" "fix the build"`).
+pub fn command_line(words: &[String]) -> String {
+    match words {
+        [one] => one.clone(),
+        several => several.iter().map(|word| quoted(word)).collect::<Vec<_>>().join(" "),
+    }
+}
+
+/// Chooses the command line for `cursio agent start`: when `words` is a single plain token matching the binary of a
+/// known agent that has a Thread twin, `config.own_screen_agents` does not name it, and the programs its Thread form
+/// needs are in `found`, returns `StartLine::Thread` with its `cursio acp` command; otherwise `StartLine::AsGiven`.
+pub fn start_line(words: &[String], config: &Config, found: &HashSet<String>) -> StartLine {
+    if let [only] = words
+        && config.builtin_agents != Some(false)
+        && !only.is_empty()
+        && !only.starts_with('-')
+        && !only.contains('/')
+        && only.chars().all(|ch| ch.is_ascii_alphanumeric() || "_-.".contains(ch))
+        && let Some(&(name, command)) = KNOWN
+            .iter()
+            .find(|&&(_, cmd)| acp_command_of(cmd).is_none() && cmd.eq_ignore_ascii_case(only))
+        && let twin_name = format!("{name} (ACP)")
+        && let Some(&(_, chat_cmd)) = KNOWN.iter().find(|&&(known, _)| known == twin_name)
+        && !config
+            .agents
+            .iter()
+            .any(|own| own.name.trim().eq_ignore_ascii_case(name) || own.command.trim().eq_ignore_ascii_case(command))
+        && !config
+            .own_screen_agents
+            .iter()
+            .any(|asked| asked.eq_ignore_ascii_case(name) || asked.eq_ignore_ascii_case(command))
+        && needs_over_acp(name).is_some_and(|program| found.contains(program))
+        && needs_of(chat_cmd).is_some_and(|program| found.contains(program))
+    {
+        return StartLine::Thread(chat_cmd.to_string());
+    }
+    StartLine::AsGiven(command_line(words))
+}
+
 /// Every agent that could be offered: the known ones, then the user's. A
 /// listed agent replaces a known one with the same name or command.
 pub fn candidates(config: &Config) -> Vec<Agent> {
@@ -1246,5 +1307,66 @@ mod tests {
             Some("/tmp/cursio acp --name \"omp\" -- omp acp --resume keep-agent-flag".to_string())
         );
         assert_eq!(fresh_chat_command("claude --resume sess-1\r"), None);
+    }
+
+    #[test]
+    fn start_line_opens_a_thread_for_a_plain_known_agent_and_runs_anything_else_as_given() {
+        let words = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let found = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
+        let all = found(&["pi", "claude", "codex", "omp", "opencode", "cursor-agent", "gemini", "aider", "npx"]);
+        let cfg = Config::default();
+
+        let table: &[(&[&str], &Config, &HashSet<String>, StartLine)] = &[
+            (&["pi"], &cfg, &all, StartLine::Thread(acp!("pi", "npx -y pi-acp").into())),
+            (
+                &["claude"],
+                &cfg,
+                &all,
+                StartLine::Thread(acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp").into()),
+            ),
+            (
+                &["codex"],
+                &cfg,
+                &all,
+                StartLine::Thread(acp!("Codex", "npx -y @agentclientprotocol/codex-acp").into()),
+            ),
+            (&["omp"], &cfg, &all, StartLine::Thread(acp!("omp", "omp acp").into())),
+            (&["opencode"], &cfg, &all, StartLine::Thread(acp!("OpenCode", "opencode acp").into())),
+            (&["cursor-agent"], &cfg, &all, StartLine::Thread(acp!("Cursor Agent", "cursor-agent acp").into())),
+            (&["gemini"], &cfg, &all, StartLine::Thread(acp!("Gemini CLI", "gemini --acp").into())),
+            // Case-insensitive match on a known agent token.
+            (
+                &["CLAUDE"],
+                &cfg,
+                &all,
+                StartLine::Thread(acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp").into()),
+            ),
+            // Two or more words, or a single word with spaces, or flags.
+            (&["claude", "--resume"], &cfg, &all, StartLine::AsGiven("claude --resume".into())),
+            (&["claude --resume"], &cfg, &all, StartLine::AsGiven("claude --resume".into())),
+            (&["claude", "fix the build"], &cfg, &all, StartLine::AsGiven("claude 'fix the build'".into())),
+            // An agent without a Thread twin, a shell command, or a path.
+            (&["aider"], &cfg, &all, StartLine::AsGiven("aider".into())),
+            (&["sh", "-c", "echo hi"], &cfg, &all, StartLine::AsGiven("sh -c 'echo hi'".into())),
+            (&["/usr/local/bin/claude"], &cfg, &all, StartLine::AsGiven("/usr/local/bin/claude".into())),
+        ];
+        for (input, config, installed_set, expected) in table {
+            assert_eq!(&start_line(&words(input), config, installed_set), expected, "{input:?}");
+        }
+
+        // An agent listed in `own_screen_agents` (by name or command, in any case) runs in its own screen.
+        let own_by_name = Config { own_screen_agents: vec!["claude code".into()], ..Config::default() };
+        assert_eq!(start_line(&words(&["claude"]), &own_by_name, &all), StartLine::AsGiven("claude".into()));
+        let own_by_cmd = Config { own_screen_agents: vec!["PI".into()], ..Config::default() };
+        assert_eq!(start_line(&words(&["pi"]), &own_by_cmd, &all), StartLine::AsGiven("pi".into()));
+
+        // Missing `npx` falls back to the agent's own screen for adapters (`claude`, `codex`, `pi`), and missing `pi` does too.
+        let no_npx = found(&["pi", "claude", "codex", "omp"]);
+        assert_eq!(start_line(&words(&["claude"]), &cfg, &no_npx), StartLine::AsGiven("claude".into()));
+        assert_eq!(start_line(&words(&["codex"]), &cfg, &no_npx), StartLine::AsGiven("codex".into()));
+        assert_eq!(start_line(&words(&["pi"]), &cfg, &no_npx), StartLine::AsGiven("pi".into()));
+        assert_eq!(start_line(&words(&["omp"]), &cfg, &no_npx), StartLine::Thread(acp!("omp", "omp acp").into()));
+        let only_npx = found(&["npx"]);
+        assert_eq!(start_line(&words(&["pi"]), &cfg, &only_npx), StartLine::AsGiven("pi".into()));
     }
 }
