@@ -14,6 +14,16 @@ use std::time::Duration;
 /// Key in `meters` for this computer's own readings.
 pub(super) const THIS_MAC_KEY: &str = "__this_mac__";
 
+/// How tall the room for a computer's answer is, once the computer has been asked: a line or two of what is wrong and the two chips
+/// under it (`Show how`), or the meters of one that answers. It is kept from the press that asks (`reach` marks the computer in the
+/// same call), and not before: a computer that was never asked has none, and its row is one line high (`P2-11`).
+pub(super) const ANSWER_ROOM: f32 = 45.0;
+
+/// How wide the box for the name of a new computer is: a name is a word or two ("devbox", "mac-mini"), and the address beside it, which is
+/// `me@host.example` or the name of an ssh config, is what the room of the row is for (`FORM_NAME` is the width of the forms where the
+/// name is the longer one).
+const MACHINE_NAME_BOX: f32 = 120.0;
+
 /// How often reached computers and this Mac are asked for load readings while the Computers page is open.
 const METERS_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -1648,6 +1658,7 @@ impl SettingsView {
                 let missing = matches!(standing, Some(Standing::Failed(why)) if remote::is_missing(why));
                 let reached = matches!(standing, Some(Standing::Reached(_)));
                 let asking = self.asking(&name);
+                let asked = standing.is_some();
                 // What went wrong is told under the computer, unless the
                 // steps of reaching it, which say it, are on the page.
                 let connecting = self.connecting.as_deref() == Some(name.as_str());
@@ -1819,14 +1830,18 @@ impl SettingsView {
                                 move || format!("forget-machine-{ix}"),
                             )),
                     )
-                    .child(
+                    // The room for what the computer answers is kept from the press that asks it (`reach` marks the computer at once), so that
+                    // the answer lands in room that is there and moves nothing; a computer that was never asked has no such room.
+                    .when(asked, |row| row.child(
                         div()
-                            .min_h(px(45.0))
+                            .min_h(px(ANSWER_ROOM))
                             .flex()
                             .flex_col()
                             .gap(px(controls::XS))
                             .when(!told.is_empty(), |column| {
-                                column.child(
+                                // A line that is too long for the card goes on under itself: it is the sentence that carries the way on,
+                                // and a cut one (`... or giv`) says nothing (`P2-12`).
+                                column.child(named(
                                     div()
                                         .pl(px(18.0))
                                         .flex()
@@ -1835,8 +1850,9 @@ impl SettingsView {
                                         .text_size(px(12.0))
                                         .line_height(px(17.0))
                                         .text_color(if failed && !missing { theme.danger } else { theme.text_dim })
-                                        .children(told.into_iter().map(|line| div().truncate().child(SharedString::from(line)))),
-                                )
+                                        .children(told.into_iter().map(|line| div().child(SharedString::from(line)))),
+                                    move || format!("machine-told-{ix}"),
+                                ))
                             })
                             .when(how_text.is_some() || details_text.is_some(), |column| {
                                 let has_how = how_text.is_some();
@@ -1946,7 +1962,7 @@ impl SettingsView {
                             })
                             .when(reached, |column| column.child(self.meter_line(&name, &name)))
                             .when_some(menu_at, |column, at| column.child(self.computer_menu_layer(&name, ix, at, cx))),
-                    )
+                    ))
                     .when(open_block || has_update, |column| {
                         column.child(self.computers_under(&name, ix, window, cx))
                     })
@@ -2006,7 +2022,7 @@ impl SettingsView {
             .and_then(|host| host.detail())
             .map(|detail| format!("ssh goes to {detail}"));
 
-        let name = self.text_box("machine-name", &self.machine_name, false, window, cx).flex_none().w(px(FORM_NAME));
+        let name = self.text_box("machine-name", &self.machine_name, false, window, cx).flex_none().w(px(MACHINE_NAME_BOX));
         let host = self.text_box("machine-host", &self.machine_host, false, window, cx).flex_1();
         let steps = self.connecting.as_deref().and_then(|name| self.steps(name));
         let ready = !typed.is_empty() && !self.machine_host.read(cx).text().trim().is_empty();

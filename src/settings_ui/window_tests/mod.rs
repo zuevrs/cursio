@@ -19,6 +19,7 @@ mod agent_list;
 mod agents;
 mod automations;
 mod computers;
+mod computers_idle;
 mod keyboard;
 mod one_place;
 mod pages;

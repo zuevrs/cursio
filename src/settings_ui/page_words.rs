@@ -18,3 +18,8 @@ pub(super) const AGENTS_WITH_THE_TOOLS: &str = "Which agents have the tools";
 
 /// The words that find that card.
 pub(super) const AGENTS_WITH_THE_TOOLS_WORDS: &str = "mcp tools claude codex cursor omp pi opencode give update take away";
+
+/// What the address box of a new computer says while it is empty. It is short enough to be read whole in the box at the width of a
+/// small window (640 points), where the one it had before ("me@mini.local, or a name from your ssh config") was cut in the middle of a
+/// word (`P2-13`).
+pub(super) const MACHINE_HOST_HINT: &str = "me@host, or a name from ~/.ssh/config";
