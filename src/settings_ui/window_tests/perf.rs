@@ -13,17 +13,30 @@ fn rendering_the_appearance_page_twice_asks_for_the_fonts_once(cx: &mut TestAppC
     })
     .expect("the window is open");
 
-    // Render the Appearance page twice before the background font lookup completes:
-    // the current font is shown while the list is not there yet, and the lookup is started once.
+    // Rendering the Appearance page does not ask for the system monospace font list at all.
     cx.update_window(handle, |_, window, cx| {
         crate::probe::forget();
         window.render_frame(cx);
         window.render_frame(cx);
     })
     .expect("the window is open");
+    assert_eq!(
+        crate::termfont::font_lookup_count(),
+        0,
+        "rendering the Appearance page does not enumerate system monospace fonts"
+    );
+
+    // Switching to the Terminal page starts the background font lookup once.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.go(Page::Terminal, window, cx));
+        crate::probe::forget();
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
     assert!(
-        crate::probe::drawn_of("font-menlo").is_some() && crate::probe::drawn_of("font-sf-mono").is_none(),
-        "the page shows its current font while the font list is still on the way"
+        crate::probe::drawn_of("font-family-menlo").is_some() && crate::probe::drawn_of("font-family-sf-mono").is_none(),
+        "the Terminal page shows its current font while the font list is still on the way"
     );
 
     // Let the background executor finish discovering fonts and notify the view, then render twice more.
@@ -31,13 +44,13 @@ fn rendering_the_appearance_page_twice_asks_for_the_fonts_once(cx: &mut TestAppC
     let boxes = drawn(cx, handle);
     let _boxes_second = drawn(cx, handle);
     assert!(
-        boxes.has("font-sf-mono") && boxes.has("font-menlo") && boxes.has("font-monaco"),
-        "once the background lookup completes, the Appearance page offers the discovered fonts"
+        boxes.has("font-family-sf-mono") && boxes.has("font-family-menlo") && boxes.has("font-family-monaco"),
+        "once the background lookup completes, the Terminal page offers the discovered fonts"
     );
     assert_eq!(
         crate::termfont::font_lookup_count(),
         1,
-        "rendering the Appearance page multiple times asks for the fonts only once"
+        "rendering the Terminal page multiple times asks for the fonts only once"
     );
 }
 
@@ -117,7 +130,6 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
         ligature_hits,
         vec![
             (Page::Terminal, "Ligatures", None),
-            (Page::Appearance, "Pane font", None),
         ]
     );
 

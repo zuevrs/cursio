@@ -399,6 +399,8 @@ impl Workspace {
         let look = crate::termfont::Look::of(&self.config.font, crate::termfont::installed(cx));
         let option_as_meta = self.config.terminal.option_as_meta;
         let copy_on_select = self.config.terminal.copy_on_select;
+        let min_contrast = self.config.terminal.terminal_min_contrast;
+        let paste_confirm = self.config.terminal.paste_confirm;
         let (command_blocks, transient_prompts, notify_commands) = (
             self.config.terminal.command_blocks,
             self.config.terminal.transient_prompts,
@@ -419,6 +421,8 @@ impl Workspace {
             view.look = look;
             view.option_as_meta = option_as_meta;
             view.copy_on_select = copy_on_select;
+            view.min_contrast = min_contrast;
+            view.paste_confirm = paste_confirm;
             view.suggest = suggest;
             view.tab_menu = tab_menu;
             view.far = far;

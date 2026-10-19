@@ -360,7 +360,7 @@ impl Theme {
             mix(sunken, extreme, PRESSED_STEP),
             mix(overlay, extreme, PRESSED_STEP),
         ];
-        let text = readable(if dark { mix(fg, white(), 0.30) } else { mix(fg, black(), 0.25) }, &surfaces, 7.0);
+        let text = readable_on(if dark { mix(fg, white(), 0.30) } else { mix(fg, black(), 0.25) }, &surfaces, 7.0);
         let focus = focus_of(text, &[sunken, overlay, raised, ground, field_ground_of(raised, chip, dark)], dark);
         // What is written on the accent: white when the accent is deep, a dark of the background's own tone when not.
         let ink = mix(bg, black(), 0.85);
@@ -408,11 +408,11 @@ impl Theme {
             chip,
             accent,
             on_fill,
-            danger: readable(danger, &surfaces, 4.5),
-            waiting: readable(waiting, &surfaces, 3.0),
-            done: readable(done, &surfaces, 3.0),
-            warn: readable(warn, &surfaces, 4.5),
-            ok: readable(ok, &surfaces, 4.5),
+            danger: readable_on(danger, &surfaces, 4.5),
+            waiting: readable_on(waiting, &surfaces, 3.0),
+            done: readable_on(done, &surfaces, 3.0),
+            warn: readable_on(warn, &surfaces, 4.5),
+            ok: readable_on(ok, &surfaces, 4.5),
             overlay,
             overlay_border: fg.opacity(if dark { 0.12 } else { 0.10 }),
             sidebar,
@@ -442,7 +442,7 @@ impl Theme {
         theme.ground = Hsla { a: theme.card.a, ..self.ground };
         theme.glass = true;
         let worst = [over(theme.card, if dark { white() } else { black() })];
-        theme.text = readable(self.text, &worst, 7.0);
+        theme.text = readable_on(self.text, &worst, 7.0);
         // A quieter colour is made more of itself; when all of itself is not enough, it becomes the text's colour.
         let fit = |old: Hsla, least: f32| {
             let held = firm(Hsla { a: 1.0, ..old }, &worst, old.a, least);
@@ -568,9 +568,43 @@ pub fn over(top: Hsla, base: Hsla) -> Hsla {
     mix(Hsla { a: 1.0, ..base }, Hsla { a: 1.0, ..top }, top.a)
 }
 
+/// The gentle contrast floor for terminal cells when `terminal_min_contrast` is on: lifts unreadable dark-on-dark
+/// and light-on-light text while leaving normal dim text (`~3 : 1`..`5 : 1`) and concealed text (`fg == bg`) untouched.
+pub const TERMINAL_MIN_CONTRAST: f32 = 2.5;
+
+/// Moves a terminal cell's foreground lightness toward the end of the lightness scale that is farther from `bg`
+/// when `fg != bg` and `contrast(fg, bg) < floor`, keeping hue, saturation and alpha.
+#[inline]
+pub fn readable(fg: Hsla, bg: Hsla, floor: f32) -> Hsla {
+    if fg == bg || to_rgb(fg) == to_rgb(bg) || contrast(fg, bg) >= floor {
+        return fg;
+    }
+    let bg_lum = luminance(bg);
+    let lighten = (1.05 / (bg_lum + 0.05)) >= ((bg_lum + 0.05) / 0.05);
+    let (mut lo, mut hi) = if lighten { (fg.l, 1.0) } else { (0.0, fg.l) };
+    let mut best = Hsla { l: if lighten { 1.0 } else { 0.0 }, ..fg };
+    for _ in 0..16 {
+        let mid = (lo + hi) * 0.5;
+        let candidate = Hsla { l: mid, ..fg };
+        if contrast(candidate, bg) >= floor {
+            best = candidate;
+            if lighten {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        } else if lighten {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    best
+}
+
 /// A solid colour moved towards white or black (whichever the surfaces are far from), in small steps and no further
 /// than it takes, until it is at least `least` to 1 against every one of the surfaces.
-fn readable(color: Hsla, surfaces: &[Hsla], least: f32) -> Hsla {
+fn readable_on(color: Hsla, surfaces: &[Hsla], least: f32) -> Hsla {
     let lit = surfaces.iter().map(|surface| luminance(*surface)).sum::<f32>() / surfaces.len().max(1) as f32;
     let towards = if lit < 0.4 { white() } else { black() };
     (0..=25)
@@ -1418,5 +1452,51 @@ mod tests {
                 assert_eq!(after.expand(), Duration::ZERO, "{}: scheme change must not bring expand back", scheme.name);
             }
         });
+    }
+
+    #[test]
+    fn terminal_contrast_floor_lifts_unreadable_pairs_and_leaves_concealed_and_dim_alone() {
+        let floor = TERMINAL_MIN_CONTRAST;
+        let dark_bg = to_hsla(c(0x0d0f12));
+        // Concealed text (`fg == bg`) is returned unchanged.
+        assert_eq!(readable(dark_bg, dark_bg, floor), dark_bg);
+        let light_bg = to_hsla(c(0xf7f7f9));
+        assert_eq!(readable(light_bg, light_bg, floor), light_bg);
+
+        // Normal dim text already at or above the floor (~3.2 : 1 against #0d0f12) is returned unchanged.
+        let dim_fg = to_hsla(c(0x5e6268));
+        assert!(contrast(dim_fg, dark_bg) >= 3.0 && contrast(dim_fg, dark_bg) < 3.6);
+        assert_eq!(readable(dim_fg, dark_bg, floor), dim_fg);
+
+        // The four unreadable pairs from emit_contrast.py are lifted to at least floor - 0.05, preserving hue.
+        for (name, fg_hex, bg_hex) in [
+            ("SGR 30 #1d1f21 on #0d0f12", 0x1d1f21, 0x0d0f12),
+            ("256-colour 233 #121212 on #0d0f12", 0x121212, 0x0d0f12),
+            ("#1e1e22 on #131313", 0x1e1e22, 0x131313),
+            ("blue #2850b4 on blue #2248aa", 0x2850b4, 0x2248aa),
+        ] {
+            let (fg, bg) = (to_hsla(c(fg_hex)), to_hsla(c(bg_hex)));
+            assert!(contrast(fg, bg) < 1.3, "{name}: starts unreadable");
+            let lifted = readable(fg, bg, floor);
+            assert!(
+                contrast(lifted, bg) >= floor - 0.05,
+                "{name}: lifted contrast {:.2} is below {:.2}",
+                contrast(lifted, bg),
+                floor - 0.05
+            );
+            if fg.s > 0.1 {
+                assert!((lifted.h - fg.h).abs() <= 0.02, "{name}: hue moved from {} to {}", fg.h, lifted.h);
+            }
+            // Idempotent and never changes bg.
+            assert_eq!(readable(lifted, bg, floor), lifted, "{name}: must be idempotent");
+        }
+
+        // Works the other way round on a light ground (light grey on #f7f7f9 is darkened to the floor).
+        let pale_fg = to_hsla(c(0xebebef));
+        assert!(contrast(pale_fg, light_bg) < 1.3);
+        let darkened = readable(pale_fg, light_bg, floor);
+        assert!(darkened.l < pale_fg.l, "light ground darkens fg: {darkened:?} vs {pale_fg:?}");
+        assert!(contrast(darkened, light_bg) >= floor - 0.05, "contrast {:.2}", contrast(darkened, light_bg));
+        assert_eq!(readable(darkened, light_bg, floor), darkened);
     }
 }

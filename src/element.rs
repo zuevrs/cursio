@@ -428,7 +428,7 @@ impl Element for TerminalElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        let (terminal, theme, font_size, family, marked_text, look) = {
+        let (terminal, theme, font_size, family, marked_text, look, min_contrast) = {
             let view = self.view.read(cx);
             (
                 view.terminal.clone(),
@@ -437,6 +437,7 @@ impl Element for TerminalElement {
                 view.font_family.clone(),
                 view.marked_text.clone(),
                 view.look.clone(),
+                view.min_contrast,
             )
         };
         let palette = theme.term;
@@ -522,6 +523,8 @@ impl Element for TerminalElement {
                 .then(|| (cursor.point.line.0 + display_offset, cursor.point.column.0));
 
             let mut last_fg: Option<(Color, Hsla)> = None;
+            let default_bg = to_hsla(palette.bg);
+            let mut last_contrast: Option<(Hsla, Hsla, Hsla)> = None;
             let mut last_custom_ul: Option<(usize, usize, usize, UnderlineKind, Hsla)> = None;
             for indexed in content.display_iter {
                 let row_signed = indexed.point.line.0 + display_offset;
@@ -566,6 +569,17 @@ impl Element for TerminalElement {
                     let cell_bounds = Bounds::new(cell_at(row, col), size(px(cell_w), px(cell_h)));
                     blocks_out.push((cell_bounds, ch, fg));
                     ch = ' ';
+                }
+                if min_contrast && ch != ' ' && !('\u{2500}'..='\u{259f}').contains(&ch) {
+                    let cell_bg = build.bg[col].unwrap_or(default_bg);
+                    fg = match last_contrast {
+                        Some((in_fg, in_bg, out_fg)) if in_fg == fg && in_bg == cell_bg => out_fg,
+                        _ => {
+                            let out_fg = crate::theme::readable(fg, cell_bg, crate::theme::TERMINAL_MIN_CONTRAST);
+                            last_contrast = Some((fg, cell_bg, out_fg));
+                            out_fg
+                        }
+                    };
                 }
 
                 // A symbol of a symbol font, or an emoji that took one cell, is drawn on its own to fit what it has.

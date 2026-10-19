@@ -305,7 +305,7 @@ fn saved_bounds(state: &State, persistent: bool, cx: &gpui_kit::App) -> Option<B
     ))
 }
 
-fn bind_keys(cx: &mut gpui_kit::App) {
+pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
     let mut bindings = vec![
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-alt-q", QuitAndEndSessions, None),
@@ -379,6 +379,8 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-m", Minimize, None),
         KeyBinding::new("cmd-shift-p", TogglePalette, Some("Workspace")),
         KeyBinding::new("cmd-p", TogglePalette, Some("Workspace")),
+        KeyBinding::new("cmd-k", TogglePalette, Some("Chat")),
+        KeyBinding::new("cmd-k", TogglePalette, Some("Palette")),
         KeyBinding::new("cmd-,", OpenSettings, Some("Workspace")),
         KeyBinding::new("cmd-f", OpenFind, Some("Workspace")),
         KeyBinding::new("cmd-g", FindNext, Some("Workspace")),

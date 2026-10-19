@@ -41,7 +41,7 @@ fn tab_goes_from_the_search_to_the_list_of_pages_to_the_file_and_on_to_the_page_
     // The pages are one stop between the search and the file; the controls of the page come after them.
     assert_eq!(walked[..3].iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["search", "pages", "open-config"], "{walked:?}");
     assert!(walked[3..].iter().any(|(name, _)| name == "density"), "the controls of the page are stops too: {walked:?}");
-    assert!(walked[3..].iter().any(|(name, _)| name == "size"), "the steppers are stops too: {walked:?}");
+    assert!(walked[3..].iter().any(|(name, _)| name == "ui-scale"), "the steppers are stops too: {walked:?}");
     // The ring is drawn wherever a key put the keyboard, and it never leaves the settings: it comes round to the search again.
     assert!(walked.iter().skip(1).all(|(_, ring)| *ring), "{walked:?}");
     // (A button of the library, the menu of the colour scheme for one, is a stop with a ring of its own and no name here.)
@@ -92,12 +92,12 @@ fn the_arrows_open_the_pages_while_the_list_has_the_keyboard_and_leave_a_row_of_
     assert_eq!(*picked.borrow(), [Pick::Density(config::Density::Compact), Pick::Density(config::Density::Compact)]);
     assert_eq!(page(cx), "appearance");
     // A stepper goes up and down with them.
-    assert!(tab_to(cx, handle, &view, "size", 40), "a stepper is a stop");
+    assert!(tab_to(cx, handle, &view, "ui-scale", 40), "a stepper is a stop");
     press(cx, handle, "up");
     press(cx, handle, "down");
-    let sizes: Vec<f32> = picked.borrow().iter().filter_map(|pick| if let Pick::FontSize(size) = pick { Some(*size) } else { None }).collect();
-    let now = Config::default().font.size;
-    assert_eq!(sizes, [now + 1.0, now - 1.0]);
+    let scales: Vec<u32> = picked.borrow().iter().filter_map(|pick| if let Pick::UiScale(scale) = pick { Some(*scale) } else { None }).collect();
+    let now = Config::default().ui_scale;
+    assert_eq!(scales, [now.stepped(true).0, now.stepped(false).0]);
 }
 
 /// Every title the search can find, page by page, as the rows are built now.

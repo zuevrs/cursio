@@ -285,6 +285,10 @@ pub enum Pick {
     TransientPrompts(bool),
     /// Whether a program in a pane may put text on the clipboard (`clipboard_osc52`: it may write, or it may not; reading is never allowed).
     ClipboardOsc52(config::ClipboardOsc52),
+    /// Whether text in a pane whose colour is too close to its background is lifted to a gentle contrast floor (`terminal.terminal_min_contrast`).
+    TerminalMinContrast(bool),
+    /// Whether pasting two or more lines when bracketed paste is off asks for confirmation first (`terminal.paste_confirm`).
+    PasteConfirm(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -511,6 +515,8 @@ impl Pick {
                     .to_string(),
                 ),
             ),
+            Pick::TerminalMinContrast(on) => one("terminal", "terminal_min_contrast", Setting::Bool(*on)),
+            Pick::PasteConfirm(on) => one("terminal", "paste_confirm", Setting::Bool(*on)),
         }
     }
 }

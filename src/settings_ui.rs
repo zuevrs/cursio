@@ -3139,6 +3139,32 @@ impl SettingsView {
             "hotkey global rail jump next waiting agent asks finished failed longest cycle",
             self.shortcut(Shortcut::NextWaiting, cx),
         ));
+        items.push(Item::Heading("In the window"));
+        let key_badge = |text: &'static str| {
+            div()
+                .flex_none()
+                .h(px(22.0))
+                .px(px(controls::SM))
+                .flex()
+                .items_center()
+                .rounded_full()
+                .tone(&self.theme, Tone::Sunken)
+                .text_size(px(11.5))
+                .text_color(self.theme.text)
+                .child(text)
+        };
+        items.push(self.row(
+            "Command palette",
+            "Commands, tabs, files and projects",
+            "command palette search goto cmd p cmd k thread",
+            key_badge("\u{2318}P / \u{21e7}\u{2318}P"),
+        ));
+        items.push(self.row(
+            "Clear terminal screen",
+            "Clears the screen and scrollback in a Terminal pane (\u{2318}K opens the palette in a Thread)",
+            "clear screen terminal scrollback cmd k",
+            key_badge("\u{2318}K"),
+        ));
         items.extend(self.trouble.iter().map(|line| Item::Trouble(SharedString::from(line.clone()))));
         items
     }
@@ -3328,13 +3354,6 @@ impl SettingsView {
                     None,
                 ),
                 ("Density", String::new(), "density compact comfortable tight rows spacing dense roomy lists sessions files changes tabs palette", None),
-                ("Pane text size", String::new(), "text size font zoom bigger smaller what every pane uses", None),
-                (
-                    "Pane font",
-                    String::new(),
-                    "font family typeface monospace menlo monaco mono jetbrains fira courier line height ligatures at once",
-                    None,
-                ),
                 (
                     "Agent icons",
                     String::new(),
@@ -3423,6 +3442,18 @@ impl SettingsView {
                     "hotkey global rail jump next waiting agent asks finished failed longest cycle",
                     None,
                 ));
+                entries.push((
+                    "Command palette",
+                    "Commands, tabs, files and projects".to_string(),
+                    "command palette search goto cmd p cmd k thread",
+                    None,
+                ));
+                entries.push((
+                    "Clear terminal screen",
+                    "Clears the screen and scrollback in a Terminal pane (\u{2318}K opens the palette in a Thread)".to_string(),
+                    "clear screen terminal scrollback cmd k",
+                    None,
+                ));
                 entries
             }
             Page::Dictation => {
@@ -3483,7 +3514,24 @@ impl SettingsView {
                 ]
             }
             Page::Terminal => vec![
-                ("Copy on select", String::new(), "clipboard mouse selected text is copied as soon as you let go", None),
+                (
+                    "Copy on select",
+                    "Copies selected text to the clipboard when you let go of the mouse".to_string(),
+                    "clipboard mouse selected text is copied as soon as you let go",
+                    None,
+                ),
+                (
+                    "Ask before pasting several lines",
+                    "Confirms multi-line pastes when bracketed paste is off".to_string(),
+                    "paste confirm multiline multiple lines warning bracketed paste shell safety",
+                    None,
+                ),
+                (
+                    "Make hard-to-read colours readable",
+                    "Lifts text that blends into its background".to_string(),
+                    "contrast readable illegible dim dark colour color floor minimum contrast",
+                    None,
+                ),
                 (
                     "Let programs copy to the clipboard",
                     "tmux and vim over ssh copy to this Mac, only while you are in their pane".to_string(),
@@ -4164,7 +4212,7 @@ impl Render for SettingsView {
         self.note_keyboard(window, cx);
         let viewport = crate::scale::viewport(window);
         let shape = card_shape(f32::from(viewport.width), f32::from(viewport.height));
-        if matches!(self.page, Page::Appearance | Page::Terminal) {
+        if self.page == Page::Terminal {
             self.look_for_monospace(cx);
         }
 
