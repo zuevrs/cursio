@@ -717,7 +717,8 @@ impl Engine {
 }
 
 /// Matches a pasted answer from the parent's subagent bar (`Answer…` + `Send`) to an option index of a non-text `Pending` ask:
-/// accepts a 1-based option number, an exact case-insensitive option label, or `yes`/`allow` vs `no`/`reject` for a permission ask.
+/// accepts a 1-based option number, an exact case-insensitive option label, or `yes`/`allow` vs `no`/`reject` for a permission,
+/// plan, link, or yes/no form ask.
 fn pasted_ask_choice(pending: &Pending, raw: &str) -> Option<usize> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -737,25 +738,40 @@ fn pasted_ask_choice(pending: &Pending, raw: &str) -> Option<usize> {
     {
         return Some(at);
     }
-    if matches!(pending.what, What::Permission) {
-        match lower.as_str() {
-            "y" | "yes" | "allow" | "ok" => {
-                if let Some(at) = pending
+    let yes = matches!(lower.as_str(), "y" | "yes" | "allow" | "ok" | "accept" | "open");
+    let no = matches!(lower.as_str(), "n" | "no" | "reject" | "deny" | "cancel");
+    match &pending.what {
+        What::Permission => {
+            if yes {
+                return pending
                     .ask
                     .offers
                     .iter()
-                    .position(|offer| matches!(offer.way, Way::AllowOnce | Way::AllowAlways))
-                {
-                    return Some(at);
-                }
+                    .position(|offer| matches!(offer.way, Way::AllowOnce | Way::AllowAlways));
             }
-            "n" | "no" | "reject" | "deny" => {
-                if let Some(at) = pending.ask.rejecting() {
-                    return Some(at);
-                }
+            if no {
+                return pending.ask.rejecting();
             }
-            _ => {}
         }
+        What::Plan | What::Link { .. } => {
+            if yes && !pending.choice.options.is_empty() {
+                return Some(0);
+            }
+            if no && pending.choice.options.len() > 1 {
+                return Some(pending.choice.options.len() - 1);
+            }
+        }
+        What::Form { form, at, stage: Stage::Field, .. }
+            if matches!(form.fields.get(*at).map(|field| &field.kind), Some(elicit::Kind::Yes)) =>
+        {
+            if yes {
+                return Some(0);
+            }
+            if no {
+                return Some(1);
+            }
+        }
+        _ => {}
     }
     None
 }

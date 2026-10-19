@@ -528,10 +528,22 @@ impl Workspace {
             });
             return;
         }
+        if terminal.read(cx).chat().is_none()
+            && let Some(menu) = self.pane_screen_marked(id, cx).and_then(|screen| crate::menu::find(&screen))
+            && let Some(option) = menu_choice_of(&menu, &text)
+        {
+            let keys = crate::menu::answer(&menu, option);
+            if !keys.is_empty() {
+                self.press_in(id, keys, cx);
+                return;
+            }
+        }
         terminal.update(cx, |terminal, cx| {
             terminal.paste(&text);
-            // Answering is moving on from whatever the agent said.
-            terminal.acknowledge(cx);
+            // A thread's own answer event clears its waiting state when the ask is really settled; a terminal has none.
+            if terminal.chat().is_none() {
+                terminal.acknowledge(cx);
+            }
         });
         let terminal = terminal.downgrade();
         cx.spawn(async move |_, cx| {
@@ -697,3 +709,30 @@ impl Workspace {
         }
     }
 }
+
+/// Matches an answer from the parent's subagent bar to a 0-based option index of a terminal's menu:
+/// a 1-based option number, an exact case-insensitive option label, or `y`/`yes` vs `n`/`no` for a yes/no prompt.
+fn menu_choice_of(menu: &crate::menu::Menu, text: &str) -> Option<usize> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(num) = trimmed.parse::<usize>()
+        && (1..=menu.options.len()).contains(&num)
+    {
+        return Some(num - 1);
+    }
+    let lower = trimmed.to_lowercase();
+    if let Some(at) = menu.options.iter().position(|opt| opt.trim().to_lowercase() == lower) {
+        return Some(at);
+    }
+    if menu.kind == crate::menu::Kind::YesNo {
+        match lower.as_str() {
+            "y" | "yes" => return (!menu.options.is_empty()).then_some(0),
+            "n" | "no" => return (menu.options.len() > 1).then_some(1),
+            _ => {}
+        }
+    }
+    None
+}
+
