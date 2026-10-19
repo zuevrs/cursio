@@ -512,8 +512,10 @@ mod tests {
 
         let (_guard, handle, workspace) = popover_kit::window(cx, |window, cx| {
             let mut ws = quiet_workspace(window, cx);
-            tab_of(&mut ws, &[10, 11, 12], "threads", window, cx);
-            for id in [10_u32, 11, 12] {
+            // Pane numbers of its own: a Thread keeps its draft on disk under its pane's number, and `door_tests` leave the words
+            // they asked about under 12, which this test then found in the composer when the two ran in the one process (r48's gate).
+            tab_of(&mut ws, &[7810, 7811, 7812], "threads", window, cx);
+            for id in [7810_u32, 7811, 7812] {
                 let terminal = ws.panes[&id].terminal.clone();
                 terminal.update(cx, |terminal, cx| {
                     terminal.hears(
@@ -533,20 +535,20 @@ mod tests {
                 ws.panes.get_mut(&id).unwrap().chat = Some(chat);
                 ws.session.set_manager(id, true);
             }
-            // Pane 10: started with `--tools panes`
-            ws.panes[&10].terminal.update(cx, |terminal, _| {
+            // Pane 7810: started with `--tools panes`
+            ws.panes[&7810].terminal.update(cx, |terminal, _| {
                 terminal.remember_chat_command(Some(
                     "\"$CURSIO_BIN\" acp --name \"Claude Code\" --tools panes -- claude-agent-acp".into(),
                 ));
             });
-            // Pane 11: started before `Panes` was default (no `--tools` flag in its command), even though config now defaults to `Panes`
-            ws.panes[&11].terminal.update(cx, |terminal, _| {
+            // Pane 7811: started before `Panes` was default (no `--tools` flag in its command), even though config now defaults to `Panes`
+            ws.panes[&7811].terminal.update(cx, |terminal, _| {
                 terminal.remember_chat_command(Some(
                     "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- claude-agent-acp".into(),
                 ));
             });
-            // Pane 12: started with `--tools read`
-            ws.panes[&12].terminal.update(cx, |terminal, _| {
+            // Pane 7812: started with `--tools read`
+            ws.panes[&7812].terminal.update(cx, |terminal, _| {
                 terminal.remember_chat_command(Some(
                     "\"$CURSIO_BIN\" acp --name \"Claude Code\" --tools read -- claude-agent-acp".into(),
                 ));
@@ -557,21 +559,21 @@ mod tests {
 
         let _ = handle.update(cx, |_, window, cx| {
             workspace.update(cx, |ws, cx| {
-                ws.brief_manager(10, window, cx);
-                let text_10 = ws.panes[&10].chat.as_ref().unwrap().read(cx).draft(cx);
+                ws.brief_manager(7810, window, cx);
+                let text_10 = ws.panes[&7810].chat.as_ref().unwrap().read(cx).draft(cx);
                 assert_eq!(text_10, format!("{} ", crate::manager::brief_words()));
                 assert!(!text_10.contains(crate::hint::ACT_LINE));
 
-                ws.brief_manager(11, window, cx);
-                let text_11 = ws.panes[&11].chat.as_ref().unwrap().read(cx).draft(cx);
+                ws.brief_manager(7811, window, cx);
+                let text_11 = ws.panes[&7811].chat.as_ref().unwrap().read(cx).draft(cx);
                 assert_eq!(
                     text_11,
                     format!("{} {} ", crate::manager::brief_words(), crate::hint::ACT_LINE)
                 );
                 assert!(!text_11.contains('\n'));
 
-                ws.brief_manager(12, window, cx);
-                let text_12 = ws.panes[&12].chat.as_ref().unwrap().read(cx).draft(cx);
+                ws.brief_manager(7812, window, cx);
+                let text_12 = ws.panes[&7812].chat.as_ref().unwrap().read(cx).draft(cx);
                 assert_eq!(
                     text_12,
                     format!("{} {} ", crate::manager::brief_words(), crate::hint::ACT_LINE)
