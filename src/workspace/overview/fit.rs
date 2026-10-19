@@ -1,17 +1,13 @@
 //! What is drawn of a line of words when the room it has is less than it needs. The owner's rule since r42 is that a word a person has to
 //! read is never drawn cut and left at that: a line is said whole; or, where it is the second line of a lane, it is its own beginning to
-//! a whole word and an ellipsis, with the whole of it in the tooltip of the lane; or, where it is the head's hint, it is another form that
-//! is a whole sentence too, and when no form fits nothing is drawn (a hint is not worth a cut). The rest of the Timeline and of the head
-//! only draws what is decided here.
+//! a whole word and an ellipsis, with the whole of it in the tooltip of the lane. The rest of the Timeline only draws what is decided here.
+//! (The head's hint, which has to be another form that is a whole sentence too, is the next piece: its draft is in
+//! `.par/ref/timeline_cuts_draft/`.)
 //!
-//! The functions are arithmetic on widths that the caller measures (`width`), so that the rule is tested with a width of its own making;
-//! `Forms` is the one element, for what has to be decided by the room that the layout gives and not by a number that is known
-//! beforehand.
+//! The functions are arithmetic on widths that the caller measures (`width`), so that the rule is tested with a width of its own making.
 
 use super::*;
-use gpui_kit::{
-    App, Bounds, Element, ElementId, FontWeight, GlobalElementId, InspectorElementId, LayoutId, Pixels, ShapedLine, Style, TextAlign, point, relative, size,
-};
+use gpui_kit::FontWeight;
 
 /// What a width may be over the room by and still be said to fit: the half point that a layout rounds a box to.
 const SLACK: f32 = 0.5;
@@ -49,113 +45,6 @@ pub(super) fn tail(line: &str, room: f32, width: impl Fn(&str) -> f32) -> Option
         return Some(cut);
     }
     Some("\u{2026}".to_string())
-}
-
-/// Which of `forms` (each a whole sentence, the longest first) is the first to fit a room of `room` points, if any does: the long form
-/// when the room has it, then each shorter one, and none when not even the shortest fits, which is no form to be drawn.
-pub(super) fn first_that_fits(forms: &[String], room: f32, width: impl Fn(&str) -> f32) -> Option<usize> {
-    forms.iter().position(|form| width(form) <= room + SLACK)
-}
-
-/// How high a line of this size (in design points) is in the window's text style: the height that the layout gives a text of it.
-fn line_height(window: &Window, size: f32) -> Pixels {
-    let mut style = window.text_style();
-    style.font_size = px(size).into();
-    style.line_height_in_pixels(window.rem_size())
-}
-
-/// A sentence in the forms that it can be said in, drawn as the first of them that fits the room that the layout gave it: the longest
-/// when it has the room, a shorter one that is a whole sentence too when it has less, and nothing when it has not room for the least. It
-/// takes the rest of the row, and its words stand at the left of it. It is for the lines that are decided by the room that is left, and the
-/// room is known only to the layout (the head's hint has a button and a switch of its own width at its two sides); it is measured in the
-/// frame that draws it, so that nothing is a frame late and nothing is guessed. Which form was drawn (none, for no room) is put in `shown`
-/// each time, for `describe`.
-pub(super) struct Forms {
-    forms: Vec<SharedString>,
-    size: f32,
-    weight: FontWeight,
-    colour: Hsla,
-    shown: Rc<Cell<Option<usize>>>,
-}
-
-impl Forms {
-    pub(super) fn new(forms: &[String], size: f32, weight: FontWeight, colour: Hsla, shown: Rc<Cell<Option<usize>>>) -> Self {
-        Forms { forms: forms.iter().map(|form| SharedString::from(form.clone())).collect(), size, weight, colour, shown }
-    }
-
-    /// The form as a line of text, shaped as it is drawn.
-    fn shaped(&self, form: &SharedString, window: &Window) -> ShapedLine {
-        let mut style = window.text_style();
-        style.font_weight = self.weight;
-        let mut run = style.to_run(form.len());
-        run.color = self.colour;
-        window.text_system().shape_line(form.clone(), px(self.size), &[run], None)
-    }
-}
-
-impl IntoElement for Forms {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
-impl Element for Forms {
-    type RequestLayoutState = ();
-    /// The form that fits the room, shaped, or none.
-    type PrepaintState = Option<ShapedLine>;
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, _: &mut App) -> (LayoutId, ()) {
-        // All the room that is left in the row, and as high as a line of its size: how much of it is words is for `prepaint`, which is told
-        // how wide it is.
-        let height = line_height(window, self.size);
-        let mut style = Style::default();
-        style.flex_grow = 1.0;
-        style.flex_shrink = 1.0;
-        style.flex_basis = relative(0.0).into();
-        style.min_size.width = relative(0.0).into();
-        let layout = window.request_measured_layout(style, move |known, _, _, _| size(known.width.unwrap_or_default(), known.height.unwrap_or(height)));
-        (layout, ())
-    }
-
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, _: &mut App) -> Option<ShapedLine> {
-        let room = f32::from(bounds.size.width);
-        for (at, form) in self.forms.iter().enumerate() {
-            let line = self.shaped(form, window);
-            if f32::from(line.width) <= room + SLACK {
-                self.shown.set(Some(at));
-                return Some(line);
-            }
-        }
-        self.shown.set(None);
-        None
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _: &mut (),
-        line: &mut Option<ShapedLine>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        if let Some(line) = line {
-            let height = line_height(window, self.size);
-            let origin = point(bounds.origin.x, bounds.origin.y + (bounds.size.height - height) / 2.0);
-            let _ = line.paint(origin, height, TextAlign::Left, None, window, cx);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -209,15 +98,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn the_form_that_is_drawn_is_the_first_of_them_that_fits_and_none_when_none_does() {
-        let forms: Vec<String> = ["Nothing waits for you", "Nothing needs you"].iter().map(|form| form.to_string()).collect();
-        assert_eq!(first_that_fits(&forms, 148.0, seven), Some(0), "the long form has 21 letters, 147 points");
-        assert_eq!(first_that_fits(&forms, 146.0, seven), Some(1), "the short one, 17 letters and 119 points, when the long one has not the room");
-        assert_eq!(first_that_fits(&forms, 119.0, seven), Some(1));
-        assert_eq!(first_that_fits(&forms, 118.0, seven), None, "no form that fits is nothing drawn, not a form that is cut");
-        assert_eq!(first_that_fits(&[], 500.0, seven), None);
     }
 }

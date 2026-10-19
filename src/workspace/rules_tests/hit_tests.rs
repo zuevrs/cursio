@@ -28,6 +28,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("overview-count-*", "the count in a column's heading: a number to read"),
     ("timeline-window", "`Last 40m` in the Timeline's head: plain text, a click on it does nothing (it says so where it is drawn)"),
     ("timeline-name-*", "the name of a lane of the Timeline: plain text with no hand and no fill (a lane has nothing to open; a pill of it goes to its tab)"),
+    ("timeline-line-*", "the second line of a lane's label (what the lane is at): plain words as the name above it; its tooltip holds what the cut took off (`fix3_timeline_cuts`), and nothing is pressed"),
     ("files-project", "the project's name at the end of the panel's head: words"),
     ("state-*", "the title of an empty or loading block of a panel: words"),
     ("pane-head-tile-*", "the picture of the program in a pane's head, 20 x 20: a tooltip and no press (the head takes the press and gives the pane the keyboard)"),
