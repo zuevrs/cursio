@@ -5,12 +5,22 @@
 use crate::acp::Detail;
 use crate::chat::Item;
 use crate::chat_msgs;
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
 
 /// How the row of an item stands to the find: it is the match that is looked at, or one of the others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     Current,
     Other,
+}
+
+#[derive(Clone, Debug)]
+struct CachedSaidPlain {
+    len: usize,
+    hash: u64,
+    plain: Arc<str>,
 }
 
 /// The find of a chat: whether its bar is open, what is looked for, the items that say it and the one that is looked at.
@@ -23,6 +33,15 @@ pub struct Find {
     matches: Vec<usize>,
     /// The match that is looked at: its place in `matches` (0 while there are none).
     current: usize,
+    /// Cached plain words of `Item::Said` items by index while the bar is open, so keystrokes do not re-parse Markdown.
+    said_plain: Vec<Option<CachedSaidPlain>>,
+    /// Deduplicated `plain_of` results by `(len, hash)` while the bar is open.
+    said_by_hash: HashMap<(usize, u64), Arc<str>>,
+    /// Lowercased needle and item bounds of the last search pass, used to narrow from `matches` when a new query extends the previous one.
+    last_needle: String,
+    last_items_len: usize,
+    last_first_sig: Option<u64>,
+    last_tail_sig: Option<u64>,
 }
 
 impl Find {
@@ -49,7 +68,16 @@ impl Find {
     pub fn close(&mut self) {
         self.open = false;
         self.matches.clear();
+        self.matches.shrink_to_fit();
         self.current = 0;
+        self.said_plain.clear();
+        self.said_plain.shrink_to_fit();
+        self.said_by_hash.clear();
+        self.said_by_hash.shrink_to_fit();
+        self.last_needle.clear();
+        self.last_items_len = 0;
+        self.last_first_sig = None;
+        self.last_tail_sig = None;
     }
 
     /// What is looked for is another. The match that was looked at stays the one that is looked at while it still says the words, so that
@@ -68,8 +96,128 @@ impl Find {
 
     fn look(&mut self, items: &[Item]) {
         let was = self.item();
-        self.matches = matches(items, &self.query);
+        if items.len() < self.said_plain.len() {
+            self.said_plain.truncate(items.len());
+        }
+        let first_sig = items.first().map(quick_item_sig);
+        let tail_sig = items.last().map(quick_item_sig);
+        if blank(&self.query) {
+            self.matches.clear();
+            self.current = 0;
+            self.last_needle.clear();
+            self.last_items_len = items.len();
+            self.last_first_sig = first_sig;
+            self.last_tail_sig = tail_sig;
+            return;
+        }
+        let needle = self.query.to_lowercase();
+        let can_narrow = !self.last_needle.is_empty()
+            && needle.contains(&self.last_needle)
+            && items.len() >= self.last_items_len
+            && first_sig == self.last_first_sig;
+        if can_narrow {
+            let unchanged_end = if self.last_items_len > 0
+                && items.get(self.last_items_len - 1).map(quick_item_sig) == self.last_tail_sig
+            {
+                self.last_items_len
+            } else {
+                self.last_items_len.saturating_sub(1)
+            };
+            let mut next = Vec::with_capacity(self.matches.len());
+            if needle == self.last_needle {
+                next.extend(self.matches.iter().copied().take_while(|&at| at < unchanged_end));
+            } else {
+                let prev = std::mem::take(&mut self.matches);
+                for at in prev {
+                    if at >= unchanged_end {
+                        break;
+                    }
+                    if self.item_matches(at, &items[at], &needle) {
+                        next.push(at);
+                    }
+                }
+            }
+            for (offset, item) in items[unchanged_end..].iter().enumerate() {
+                let at = unchanged_end + offset;
+                if self.item_matches(at, item, &needle) {
+                    next.push(at);
+                }
+            }
+            self.matches = next;
+        } else {
+            let mut next = Vec::new();
+            for (at, item) in items.iter().enumerate() {
+                if self.item_matches(at, item, &needle) {
+                    next.push(at);
+                }
+            }
+            self.matches = next;
+        }
+        self.last_needle = needle;
+        self.last_items_len = items.len();
+        self.last_first_sig = first_sig;
+        self.last_tail_sig = tail_sig;
         self.current = keep(&self.matches, was);
+    }
+
+    fn said_plain_at(&mut self, at: usize, text: &str) -> &str {
+        let len = text.len();
+        let hash = quick_str_hash(text);
+        if self.said_plain.len() <= at {
+            self.said_plain.resize(at + 1, None);
+        }
+        if self.said_plain[at].as_ref().is_none_or(|c| c.len != len || c.hash != hash) {
+            let plain = self
+                .said_by_hash
+                .entry((len, hash))
+                .or_insert_with(|| Arc::from(plain_of_said(text)))
+                .clone();
+            self.said_plain[at] = Some(CachedSaidPlain { len, hash, plain });
+        }
+        &self.said_plain[at].as_ref().unwrap().plain
+    }
+
+    fn item_matches(&mut self, at: usize, item: &Item, needle: &str) -> bool {
+        if let Item::Said(text) = item {
+            let plain = self.said_plain_at(at, text);
+            return contains_folded(plain, needle);
+        }
+        if needle.contains('\n') {
+            return contains_folded(&words(item), needle);
+        }
+        match item {
+            Item::User { queued: true, .. } | Item::Footer { .. } | Item::Checkpoint { .. } => false,
+            Item::User { text, files, .. } => {
+                contains_folded(text, needle)
+                    || files
+                        .iter()
+                        .any(|file| contains_folded(file.rsplit('/').next().unwrap_or(file), needle))
+            }
+            Item::Said(_) => unreachable!(),
+            Item::Thought(text) | Item::Note { text, .. } | Item::Undone { words: text, .. } => {
+                contains_folded(text, needle)
+            }
+            Item::Tool(tool) => {
+                contains_folded(&tool.title, needle)
+                    || tool.args.as_deref().is_some_and(|args| contains_folded(args, needle))
+                    || tool
+                        .details
+                        .iter()
+                        .chain(&tool.whole)
+                        .filter_map(printed)
+                        .any(|text| contains_folded(text, needle))
+            }
+            Item::Plan(steps) => steps.iter().any(|step| contains_folded(&step.what, needle)),
+            Item::Ask(ask) => {
+                contains_folded(&ask.title, needle)
+                    || ask.offers.iter().any(|offer| contains_folded(offer, needle))
+                    || ask
+                        .details
+                        .iter()
+                        .filter_map(printed)
+                        .any(|text| contains_folded(text, needle))
+            }
+        }
     }
 
     /// The arrow keys: the next match, toward newer rows (`forward`), or the one before it, toward older; at an end it goes round to the
@@ -124,12 +272,63 @@ fn blank(query: &str) -> bool {
 }
 
 /// The items that say `query`, by their place, in order. Case does not matter: `error` finds `Error`, and `привет` finds `Привет`.
+#[cfg(test)]
 pub fn matches(items: &[Item], query: &str) -> Vec<usize> {
     if blank(query) {
         return Vec::new();
     }
-    let needle = query.to_lowercase();
-    items.iter().enumerate().filter(|(_, item)| words(item).to_lowercase().contains(&needle)).map(|(at, _)| at).collect()
+    let mut find = Find::default();
+    find.ask(items, query);
+    find.matches
+}
+
+fn contains_folded(haystack: &str, needle_lower: &str) -> bool {
+    if needle_lower.is_empty() {
+        return true;
+    }
+    if haystack.len() < needle_lower.len() {
+        return false;
+    }
+    if haystack.is_ascii() && needle_lower.is_ascii() {
+        let h = haystack.as_bytes();
+        let n = needle_lower.as_bytes();
+        let first = n[0];
+        let first_up = first.to_ascii_uppercase();
+        let rest = &n[1..];
+        let end = h.len() - n.len();
+        for i in 0..=end {
+            let b = h[i];
+            if (b == first || b == first_up) && h[i + 1..i + n.len()].eq_ignore_ascii_case(rest) {
+                return true;
+            }
+        }
+        false
+    } else {
+        haystack.to_lowercase().contains(needle_lower)
+    }
+}
+
+fn quick_str_hash(text: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn quick_item_sig(item: &Item) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    match item {
+        Item::User { text, queued, files } => (0u8, text.len(), *queued, files.len()).hash(&mut hasher),
+        Item::Said(text) => (1u8, text.len(), quick_str_hash(text)).hash(&mut hasher),
+        Item::Thought(text) => (2u8, text.len()).hash(&mut hasher),
+        Item::Tool(tool) => (3u8, tool.id.len(), tool.title.len(), tool.details.len(), tool.whole.len()).hash(&mut hasher),
+        Item::Plan(steps) => (4u8, steps.len()).hash(&mut hasher),
+        Item::Ask(ask) => (5u8, ask.id, ask.title.len(), ask.offers.len(), ask.details.len()).hash(&mut hasher),
+        Item::Footer { how, words, secs } => (6u8, *how as u8, words.len(), *secs).hash(&mut hasher),
+        Item::Note { text, bad } => (7u8, text.len(), *bad).hash(&mut hasher),
+        Item::Checkpoint { turn, files, .. } => (8u8, *turn, *files).hash(&mut hasher),
+        Item::Undone { turn, again, words, .. } => (9u8, *turn, *again, words.len()).hash(&mut hasher),
+    }
+    hasher.finish()
 }
 
 /// What an item says that can be looked for, as one text: what a person said (and the names of the files that went along), what the agent
@@ -146,7 +345,7 @@ fn words(item: &Item) -> String {
                 line(&mut out, file.rsplit('/').next().unwrap_or(file));
             }
         }
-        Item::Said(text) => out = chat_msgs::plain_of(text),
+        Item::Said(text) => out = plain_of_said(text),
         Item::Thought(text) | Item::Note { text, .. } | Item::Undone { words: text, .. } => out.push_str(text),
         Item::Tool(tool) => {
             line(&mut out, &tool.title);
@@ -193,6 +392,22 @@ fn line(out: &mut String, text: &str) {
         out.push('\n');
     }
     out.push_str(text);
+}
+
+#[cfg(test)]
+thread_local! {
+    static PLAIN_OF_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn plain_of_said(text: &str) -> String {
+    #[cfg(test)]
+    PLAIN_OF_CALLS.with(|c| c.set(c.get() + 1));
+    chat_msgs::plain_of(text)
+}
+
+#[cfg(test)]
+pub(super) fn take_plain_of_calls() -> usize {
+    PLAIN_OF_CALLS.with(|c| c.replace(0))
 }
 
 #[cfg(test)]
@@ -401,5 +616,45 @@ mod tests {
         assert_eq!(find.count(), 0);
         find.open(&more);
         assert_eq!((find.query(), find.count(), find.label()), ("tokenizer", 3, "1 of 3".to_string()));
+    }
+
+    #[test]
+    fn extending_a_query_narrows_from_previous_matches_without_reparsing_said_items() {
+        let mut items = Vec::with_capacity(1000);
+        for turn in 1..=200 {
+            items.push(user(&format!("Turn {turn}: inspect module {turn} (needle_match_token_{turn})")));
+            items.push(Item::Thought(format!("Checking call graph in module {turn}.")));
+            items.push(tool(&format!("cargo test --lib mod_{turn}"), &["running 4 tests", "test smoke ... ok"]));
+            items.push(tool(&format!("Edit src/mod_{turn}.rs"), &["+pub fn render_row() {}"]));
+            if turn % 2 == 0 {
+                items.push(Item::Said(format!("### Verification {turn}\n\nInline `code` and **bold** text. Needle token: `needle_match_token`.")));
+            } else {
+                items.push(Item::Said(format!("### Analysis {turn}\n\nHere is what the layout pass does on frame {turn} without the token.")));
+            }
+        }
+        let mut find = Find::default();
+        find.open(&items);
+        let _ = take_plain_of_calls();
+
+        find.ask(&items, "needle_match_token");
+        let first_calls = take_plain_of_calls();
+        assert_eq!(find.count(), 300);
+        assert!(first_calls <= 200, "each Said item is parsed at most once on the first query: {first_calls}");
+
+        // Extending the query narrows from the previous matches and never re-parses Said items.
+        find.ask(&items, "needle_match_token_1");
+        let second_calls = take_plain_of_calls();
+        assert_eq!(second_calls, 0, "extending the query must not call plain_of again: {second_calls}");
+        assert_eq!(find.count(), 111);
+
+        // Narrowing further to a single item also does zero plain_of calls.
+        find.ask(&items, "needle_match_token_199");
+        assert_eq!(take_plain_of_calls(), 0);
+        assert_eq!(find.matches, vec![(199 - 1) * 5]);
+
+        // Backspacing to a broader query reuses cached plain text for Said items with zero plain_of calls.
+        find.ask(&items, "needle_match_token");
+        assert_eq!(take_plain_of_calls(), 0, "backspacing must reuse cached plain text");
+        assert_eq!(find.count(), 300);
     }
 }

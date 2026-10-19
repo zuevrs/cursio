@@ -47,8 +47,8 @@ impl ChatView {
                     .chat()
                     .and_then(|log| match log.items.get(ix) {
                         Some(Item::Said(text)) => {
-                            let cached = ensure_said(&self.said_blocks, ix, text);
-                            cached.split.then(|| first_matching_part(&cached.blocks, self.find.query()))
+                            ensure_split_said(&self.said_blocks, ix, text)
+                                .map(|cached| first_matching_part(&cached.blocks, self.find.query()))
                         }
                         _ => None,
                     })
@@ -91,7 +91,19 @@ impl ChatView {
                 fresh_moved = true;
             }
         }
-        let sigs = signatures_from_with_tree(log, &self.slots, to, &self.tree);
+        let sigs = if !fresh_moved && self.sigs.len() == log.items.len().saturating_sub(old) {
+            let again = log.retry().map(|retry| retry.row);
+            let last_plan = log.items.iter().rposition(|item| matches!(item, Item::Plan(_)));
+            let mut out = Vec::with_capacity(log.items.len().saturating_sub(to));
+            for (offset, item) in log.items[to..old].iter().enumerate() {
+                let at = to + offset;
+                out.push(signature_at(log, &self.slots, &self.tree, at, item, again, last_plan));
+            }
+            out.extend_from_slice(&self.sigs);
+            out
+        } else {
+            signatures_from_with_tree(log, &self.slots, to, &self.tree)
+        };
         let added_rows = build_rows_range(log, &self.slots, &sigs, to, to..old, self.render_summary.last_footer, &self.said_blocks);
         let added_count = added_rows.len();
         self.rows = if fresh_moved {
@@ -142,6 +154,8 @@ impl ChatView {
             return;
         }
         self.find_update(false, cx, |find, _| find.close());
+        self.said_blocks.borrow_mut().retain(|&ix, c| c.split && ix >= self.from);
+        self.said_blocks.borrow_mut().shrink_to_fit();
         window.focus(&self.focus, cx);
     }
 

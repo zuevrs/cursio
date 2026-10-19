@@ -230,10 +230,6 @@ pub(super) fn first_matching_part(blocks: &[SharedBlock], query: &str) -> usize 
 pub(super) const SPLIT_BLOCKS: usize = 12;
 pub(super) const SPLIT_BYTES: usize = 1_200;
 
-pub(super) fn should_split_said(text: &str, cut: &[Block]) -> bool {
-    cut.len() > 1 && (cut.len() > SPLIT_BLOCKS || text.len() > SPLIT_BYTES)
-}
-
 #[derive(Clone, Debug)]
 pub(super) struct CachedSaid {
     pub(super) len: usize,
@@ -267,15 +263,77 @@ pub(super) fn hash_of<T: Hash + ?Sized>(value: &T) -> u64 {
     hasher.finish()
 }
 
-pub(super) fn ensure_said(cache: &RefCell<HashMap<usize, CachedSaid>>, ix: usize, text: &str) -> CachedSaid {
-    let len = text.len();
-    let hash = hash_of(&text);
-    if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
-        return found.clone();
+fn prose_paragraphs_count(words: &str) -> usize {
+    let mut count = 0;
+    let mut in_para = false;
+    for line in words.lines() {
+        if line.trim().is_empty() {
+            in_para = false;
+        } else if !in_para {
+            count += 1;
+            in_para = true;
+        }
     }
-    let cut = row_blocks(text);
-    let split = should_split_said(text, &cut);
-    let raw = if split { cut } else { blocks(text) };
+    count
+}
+
+fn row_blocks_count(raw: &[Block]) -> usize {
+    raw.iter()
+        .map(|block| match block {
+            Block::Prose(words) => prose_paragraphs_count(words),
+            _ => 1,
+        })
+        .sum()
+}
+
+pub(super) fn might_split_said(text: &str) -> bool {
+    if text.len() > SPLIT_BYTES {
+        return text.contains('\n');
+    }
+    let mut max_blocks = 0usize;
+    let mut fence: Option<(u8, usize)> = None;
+    for line in text.lines() {
+        let trimmed = line.trim_start_matches(' ');
+        if let Some((mark, flen)) = fence {
+            let close_trimmed = line.trim();
+            if close_trimmed.len() >= flen && close_trimmed.bytes().all(|b| b == mark) {
+                fence = None;
+            }
+            continue;
+        }
+        if trimmed.trim().is_empty() {
+            continue;
+        }
+        let bytes = trimmed.as_bytes();
+        if matches!(bytes.first(), Some(b'`' | b'~')) {
+            let mark = bytes[0];
+            let flen = bytes.iter().take_while(|&&b| b == mark).count();
+            if flen >= 3 && !(mark == b'`' && bytes[flen..].contains(&b'`')) {
+                fence = Some((mark, flen));
+                max_blocks += 1;
+                if max_blocks > SPLIT_BLOCKS {
+                    return true;
+                }
+                continue;
+            }
+        }
+        max_blocks += 1;
+        if max_blocks > SPLIT_BLOCKS {
+            return true;
+        }
+    }
+    false
+}
+
+fn finish_cached_said(
+    cache: &RefCell<HashMap<usize, CachedSaid>>,
+    ix: usize,
+    text: &str,
+    len: usize,
+    hash: u64,
+    split: bool,
+    raw: Vec<Block>,
+) -> CachedSaid {
     let ends_open = visual::ends_open(text);
     let prev = cache.borrow().get(&ix).cloned();
     let mut shared = Vec::with_capacity(raw.len());
@@ -306,6 +364,42 @@ pub(super) fn ensure_said(cache: &RefCell<HashMap<usize, CachedSaid>>, ix: usize
     entry
 }
 
+pub(super) fn ensure_split_said(
+    cache: &RefCell<HashMap<usize, CachedSaid>>,
+    ix: usize,
+    text: &str,
+) -> Option<CachedSaid> {
+    if !might_split_said(text) {
+        return None;
+    }
+    let len = text.len();
+    let hash = hash_of(&text);
+    if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
+        return found.split.then(|| found.clone());
+    }
+    let raw = blocks(text);
+    let cut_len = row_blocks_count(&raw);
+    let split = cut_len > 1 && (cut_len > SPLIT_BLOCKS || len > SPLIT_BYTES);
+    if !split {
+        return None;
+    }
+    let cut = row_blocks_from(raw);
+    Some(finish_cached_said(cache, ix, text, len, hash, true, cut))
+}
+
+pub(super) fn ensure_said(cache: &RefCell<HashMap<usize, CachedSaid>>, ix: usize, text: &str) -> CachedSaid {
+    let len = text.len();
+    let hash = hash_of(&text);
+    if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
+        return found.clone();
+    }
+    let raw = blocks(text);
+    let cut_len = row_blocks_count(&raw);
+    let split = cut_len > 1 && (cut_len > SPLIT_BLOCKS || len > SPLIT_BYTES);
+    let raw = if split { row_blocks_from(raw) } else { raw };
+    finish_cached_said(cache, ix, text, len, hash, split, raw)
+}
+
 pub(super) fn build_rows_range(
     log: &chat::ChatLog,
     slots: &[Slot],
@@ -324,32 +418,30 @@ pub(super) fn build_rows_range(
         let item_sig = sigs.get(ix - from).copied().unwrap_or(0);
         if let Item::Said(text) = item
             && matches!(slot.shown, Shown::Plain)
+            && let Some(cached) = ensure_split_said(said_blocks, ix, text)
         {
-            let cached = ensure_said(said_blocks, ix, text);
-            if cached.split {
-                let parts_len = cached.blocks.len();
-                let writing = log.working.is_some() && ix + 1 == log.items.len();
-                let closes_last = turn_end(&log.items, ix).is_some_and(|foot| last_footer == Some(foot));
-                for (part, &block_sig) in cached.block_sigs.iter().enumerate() {
-                    let is_first = part == 0;
-                    let is_last = part + 1 == parts_len;
-                    let mut hasher = DefaultHasher::new();
-                    block_sig.hash(&mut hasher);
-                    if is_first {
-                        (slot.head, slot.gap.to_bits(), slot.shown, slot.fresh).hash(&mut hasher);
-                    }
-                    if is_last {
-                        (writing && cached.ends_open, closes_last, log.working.is_some()).hash(&mut hasher);
-                    }
-                    out.push(RowEntry {
-                        ix,
-                        part,
-                        parts_len,
-                        sig: hasher.finish(),
-                    });
+            let parts_len = cached.blocks.len();
+            let writing = log.working.is_some() && ix + 1 == log.items.len();
+            let closes_last = turn_end(&log.items, ix).is_some_and(|foot| last_footer == Some(foot));
+            for (part, &block_sig) in cached.block_sigs.iter().enumerate() {
+                let is_first = part == 0;
+                let is_last = part + 1 == parts_len;
+                let mut hasher = DefaultHasher::new();
+                block_sig.hash(&mut hasher);
+                if is_first {
+                    (slot.head, slot.gap.to_bits(), slot.shown, slot.fresh).hash(&mut hasher);
                 }
-                continue;
+                if is_last {
+                    (writing && cached.ends_open, closes_last, log.working.is_some()).hash(&mut hasher);
+                }
+                out.push(RowEntry {
+                    ix,
+                    part,
+                    parts_len,
+                    sig: hasher.finish(),
+                });
             }
+            continue;
         }
         out.push(RowEntry {
             ix,
@@ -625,13 +717,17 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
     out
 }
 
-/// Cuts what the agent said into blocks for the rows of a long answer: each paragraph or table is its own `Block::Prose`, while a
-/// fenced code block (even with blank lines inside), a nested list, a quotation and a heading each stay one block.
-pub(super) fn row_blocks(text: &str) -> Vec<Block> {
-    let mut out = Vec::new();
-    for block in blocks(text) {
+fn row_blocks_from(raw: Vec<Block>) -> Vec<Block> {
+    let mut out = Vec::with_capacity(raw.len());
+    for block in raw {
         match block {
             Block::Prose(words) => {
+                if !words.lines().any(|line| line.trim().is_empty()) {
+                    if !words.is_empty() {
+                        out.push(Block::Prose(words));
+                    }
+                    continue;
+                }
                 let mut para: Vec<&str> = Vec::new();
                 for line in words.lines() {
                     if line.trim().is_empty() {
@@ -651,6 +747,13 @@ pub(super) fn row_blocks(text: &str) -> Vec<Block> {
         }
     }
     out
+}
+
+/// Cuts what the agent said into blocks for the rows of a long answer: each paragraph or table is its own `Block::Prose`, while a
+/// fenced code block (even with blank lines inside), a nested list, a quotation and a heading each stay one block.
+#[cfg(test)]
+pub(super) fn row_blocks(text: &str) -> Vec<Block> {
+    row_blocks_from(blocks(text))
 }
 
 /// How the library sets the paragraphs that are left to it: a gap of ten points between them, a hierarchy of headings where there are

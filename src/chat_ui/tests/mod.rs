@@ -7,5 +7,6 @@ mod code_and_blocks;
 mod cards_and_modes;
 mod light_rows;
 mod fold_failures;
+mod perf_thread;
 use rows_and_slots::*;
 use code_and_blocks::*;
