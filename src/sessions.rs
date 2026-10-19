@@ -19,7 +19,7 @@ use std::collections::HashMap;
 #[cfg(any(test, feature = "gui"))]
 use std::collections::HashSet;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -28,6 +28,8 @@ mod cli;
 pub(crate) mod codex;
 #[cfg(test)]
 mod codex_fixture;
+#[cfg(test)]
+mod digest_tests;
 mod live;
 // The window's side of going back to a session: a build with no window has no use for them.
 #[cfg(feature = "gui")]
@@ -838,40 +840,93 @@ const RECAP: usize = 110;
 /// before did. A digest is a few hundred bytes, so this is about a megabyte at the most.
 const MOST_KNOWN: usize = 4096;
 
-/// What a file was like when it was read (its time and its length), and what
-/// was read of it.
-type Known = (SystemTime, u64, Digest);
+/// How many bytes at the head of a session file are hashed so that a rotated or rewritten file is read from byte 0.
+const HEAD_CHECK: usize = 4096;
+
+/// What a file was like when it was read, how far its complete lines reached, and the running fold and digest at that offset.
+#[derive(Clone)]
+struct KnownUsage {
+    product: Product,
+    mtime: SystemTime,
+    len: u64,
+    offset: u64,
+    head_len: usize,
+    head_hash: u64,
+    fold: Fold,
+    digest: Digest,
+}
+
+#[cfg(test)]
+thread_local! {
+    static DIGEST_OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static DIGEST_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+struct Counted<R>(R);
+
+impl<R: Read> Read for Counted<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.0.read(buf)?;
+        #[cfg(test)]
+        DIGEST_BYTES.with(|bytes| bytes.set(bytes.get().saturating_add(read as u64)));
+        Ok(read)
+    }
+}
+
+impl<R: Seek> Seek for Counted<R> {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        self.0.seek(pos)
+    }
+}
+
+/// Fast deterministic hash of the first up-to-4-KiB bytes of a session file.
+fn head_hash(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
 
 /// What was read of the files already, and what they were like then: a file
-/// that has not changed is not read again.
-fn digests() -> &'static Mutex<HashMap<PathBuf, Known>> {
-    static KNOWN: OnceLock<Mutex<HashMap<PathBuf, Known>>> = OnceLock::new();
+/// that has not changed is not read again, and one that grew is read only from
+/// the end of its last complete line.
+fn digests() -> &'static Mutex<HashMap<PathBuf, KnownUsage>> {
+    static KNOWN: OnceLock<Mutex<HashMap<PathBuf, KnownUsage>>> = OnceLock::new();
     KNOWN.get_or_init(Mutex::default)
 }
 
-/// What a session used and how it ended, from its file. A file is read through
-/// (a long one takes a moment: this is for a thread that is not the window's),
-/// once for as long as it is the same.
+/// What a session used and how it ended, from its file. A file that has not
+/// changed is returned from cache without opening it; a file that grew with the
+/// same head is read only from the previous complete-line offset; a file that
+/// shrank or had its head rewritten is read again from byte 0.
 pub fn digest(past: &Past) -> Option<Digest> {
     let path = past.file.as_ref()?;
     let meta = std::fs::metadata(path).ok()?;
-    let (at, len) = (meta.modified().ok()?, meta.len());
+    let (mtime, len) = (meta.modified().ok()?, meta.len());
     if len > MOST_DIGESTED {
         return None;
     }
-    if let Ok(known) = digests().lock()
-        && let Some((seen_at, seen_len, digest)) = known.get(path)
-        && *seen_at == at
-        && *seen_len == len
-    {
-        return Some(digest.clone());
-    }
-    let digest = digest_file(past.product, path)?;
+    let previous = if let Ok(known) = digests().lock() {
+        if let Some(entry) = known.get(path) {
+            if entry.product == past.product && entry.mtime == mtime && entry.len == len {
+                return Some(entry.digest.clone());
+            }
+            (entry.product == past.product).then(|| entry.clone())
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let entry = digest_file_from(past.product, path, mtime, len, previous.as_ref())?;
+    let digest = entry.digest.clone();
     if let Ok(mut known) = digests().lock() {
-        if known.len() >= MOST_KNOWN {
+        if known.len() >= MOST_KNOWN && !known.contains_key(path) {
             known.clear();
         }
-        known.insert(path.clone(), (at, len, digest.clone()));
+        known.insert(path.clone(), entry);
     }
     Some(digest)
 }
@@ -896,71 +951,348 @@ enum Next {
     Long,
 }
 
-/// The next line of `reader` into `line` (emptied first), with its newline, if it is no more than `most` bytes long without it. A
-/// longer one is read to its end and let go of, a buffer of the reader at a time, and none of it is kept.
-fn next_line(reader: &mut impl BufRead, line: &mut Vec<u8>, most: usize) -> std::io::Result<Next> {
+/// The next line of `reader` into `line` (emptied first), with its newline, if it is no more than `most` bytes long without it,
+/// together with how many bytes of `reader` were consumed by a newline-terminated line (`0` when the line had no newline).
+fn next_line_counted(reader: &mut impl BufRead, line: &mut Vec<u8>, most: usize) -> std::io::Result<(Next, u64)> {
     line.clear();
     // The line and its newline are `most + 1` bytes at the most, and a byte more is a line that is longer. This is read with
     // `read_until`, as a line was before, and is as fast.
     let read = reader.by_ref().take(most.saturating_add(1) as u64).read_until(b'\n', line)?;
     if read == 0 {
-        return Ok(Next::End);
+        return Ok((Next::End, 0));
     }
     if line.last() == Some(&b'\n') {
-        return Ok(Next::Whole);
+        return Ok((Next::Whole, read as u64));
     }
     if read <= most {
-        return Ok(Next::Cut);
+        return Ok((Next::Cut, 0));
     }
     line.clear();
-    reader.skip_until(b'\n')?;
-    Ok(Next::Long)
+    let mut total = read as u64;
+    loop {
+        let buf = reader.fill_buf()?;
+        if buf.is_empty() {
+            return Ok((Next::Long, 0));
+        }
+        if let Some(pos) = buf.iter().position(|&byte| byte == b'\n') {
+            let step = pos + 1;
+            reader.consume(step);
+            total = total.saturating_add(step as u64);
+            return Ok((Next::Long, total));
+        }
+        let step = buf.len();
+        reader.consume(step);
+        total = total.saturating_add(step as u64);
+    }
+}
+
+#[cfg(test)]
+fn next_line(reader: &mut impl BufRead, line: &mut Vec<u8>, most: usize) -> std::io::Result<Next> {
+    next_line_counted(reader, line, most).map(|(next, _)| next)
+}
+
+/// Folds complete (`\n`-terminated) lines from `reader` into `fold`, returning `(committed_bytes, long_lines_let_go)`.
+/// An unterminated last line (`Next::Cut` or `Next::Long` without a newline) neither folds nor advances `committed_bytes`.
+fn fold_reader(
+    fold: &mut Fold,
+    mut reader: impl BufRead,
+    most: usize,
+    mut head_buf: Option<&mut Vec<u8>>,
+) -> Option<(u64, usize)> {
+    let (mut line, mut committed, mut let_go) = (Vec::new(), 0u64, 0usize);
+    loop {
+        match next_line_counted(&mut reader, &mut line, most).ok()? {
+            (Next::End, _) | (Next::Cut, _) => break,
+            (Next::Whole, step) => {
+                if let Some(head) = head_buf.as_deref_mut()
+                    && head.len() < HEAD_CHECK
+                {
+                    let want = (HEAD_CHECK - head.len()).min(line.len());
+                    head.extend_from_slice(&line[..want]);
+                }
+                fold.line(&String::from_utf8_lossy(&line));
+                committed = committed.saturating_add(step);
+            }
+            (Next::Long, 0) => {
+                let_go += 1;
+                break;
+            }
+            (Next::Long, step) => {
+                let_go += 1;
+                committed = committed.saturating_add(step);
+            }
+        }
+    }
+    Some((committed, let_go))
+}
+
+/// Reads `path` incrementally from `previous.offset` when the file grew and its head hash still matches, or from byte 0 otherwise.
+fn digest_file_from(
+    product: Product,
+    path: &Path,
+    mtime: SystemTime,
+    len: u64,
+    previous: Option<&KnownUsage>,
+) -> Option<KnownUsage> {
+    let mut file = Counted(open_regular(path)?);
+    #[cfg(test)]
+    DIGEST_OPENS.with(|opens| opens.set(opens.get().saturating_add(1)));
+
+    let mut head_buf = Vec::with_capacity(HEAD_CHECK);
+    let (mut fold, mut offset) = if let Some(prev) =
+        previous.filter(|prev| len > prev.len && prev.offset > 0 && prev.head_len > 0 && prev.offset <= prev.len)
+    {
+        head_buf.resize(prev.head_len, 0);
+        if file.read_exact(&mut head_buf).is_ok()
+            && head_hash(&head_buf) == prev.head_hash
+            && file.seek(SeekFrom::Start(prev.offset)).is_ok()
+        {
+            (prev.fold.clone(), prev.offset)
+        } else {
+            head_buf.clear();
+            file.seek(SeekFrom::Start(0)).ok()?;
+            (Fold::of(product)?, 0)
+        }
+    } else {
+        (Fold::of(product)?, 0)
+    };
+
+    let remaining = len.saturating_sub(offset);
+    if remaining > 0 {
+        let cap = remaining.clamp(8 * 1024, 256 * 1024) as usize;
+        let reader = BufReader::with_capacity(cap, (&mut file).take(remaining));
+        let (committed, _) = fold_reader(&mut fold, reader, MOST_LINE, Some(&mut head_buf))?;
+        offset = offset.saturating_add(committed);
+    }
+
+    let want_head = offset.min(HEAD_CHECK as u64) as usize;
+    if head_buf.len() < want_head {
+        head_buf.resize(want_head, 0);
+        file.seek(SeekFrom::Start(0)).ok()?;
+        file.read_exact(&mut head_buf).ok()?;
+    }
+    let head_len = head_buf.len();
+    let head_hash = head_hash(&head_buf);
+    let digest = fold.digest();
+    Some(KnownUsage { product, mtime, len, offset, head_len, head_hash, fold, digest })
 }
 
 /// What the lines of `reader` add up to for an agent, and how many were longer than `most` and let go of. A line that is not UTF-8
 /// is read as the text it is with what is not marked (`\u{fffd}`), and a read that fails is none.
-fn digest_lines(product: Product, mut reader: impl BufRead, most: usize) -> Option<(Digest, usize)> {
+#[cfg(test)]
+fn digest_lines(product: Product, reader: impl BufRead, most: usize) -> Option<(Digest, usize)> {
     let mut fold = Fold::of(product)?;
-    let (mut line, mut let_go) = (Vec::new(), 0);
-    loop {
-        match next_line(&mut reader, &mut line, most).ok()? {
-            Next::End => break,
-            // A line that is cut off by the end of the file is one that is being written.
-            Next::Cut => break,
-            Next::Whole => fold.line(&String::from_utf8_lossy(&line)),
-            Next::Long => let_go += 1,
-        }
-    }
-    Some((fold.done(), let_go))
+    let (_, let_go) = fold_reader(&mut fold, reader, most, None)?;
+    Some((fold.digest(), let_go))
 }
 
-/// A file read a line at a time, each handed to what makes a digest of the lines of an agent. A line of more than `MOST_LINE` is
-/// not (it is no message of an agent that says what it used), and what the session shows is what the others add up to.
+/// A file read from byte 0 a line at a time, each handed to what makes a digest of the lines of an agent.
+#[cfg(test)]
 fn digest_file(product: Product, path: &Path) -> Option<Digest> {
-    let reader = BufReader::with_capacity(256 * 1024, open_regular(path)?);
+    let file = Counted(open_regular(path)?);
+    #[cfg(test)]
+    DIGEST_OPENS.with(|opens| opens.set(opens.get().saturating_add(1)));
+    let reader = BufReader::with_capacity(256 * 1024, file);
     digest_lines(product, reader, MOST_LINE).map(|(digest, _)| digest)
 }
 
-/// What each agent's lines add up to.
-struct Fold(Box<dyn crate::vendors::SessionFold>);
+/// What each agent's lines add up to, kept across incremental reads of a growing session file.
+#[derive(Clone)]
+enum Fold {
+    Claude(ClaudeFold),
+    Codex(CodexFold),
+    Omp(OmpFold),
+}
 
 impl Fold {
     /// None for an agent that has no file to read (Cursor Agent, OpenCode). Claude, Codex, omp, and pi
     /// (verified on a real Pi 0.73.1 session in `src/sessions/pi_0.73.1_real_session.jsonl`) fold through
-    /// their `VendorSessionStore::new_fold`.
+    /// their stateful line accumulators.
     fn of(product: Product) -> Option<Fold> {
-        product.spec().sessions.map(|store| Fold(store.new_fold()))
+        match product {
+            Product::Claude => Some(Fold::Claude(ClaudeFold::default())),
+            Product::Codex => Some(Fold::Codex(CodexFold::default())),
+            Product::Omp | Product::Pi => Some(Fold::Omp(OmpFold::default())),
+            Product::Cursor | Product::OpenCode => None,
+        }
     }
 
     fn line(&mut self, text: &str) {
-        self.0.line(text);
+        match self {
+            Fold::Claude(fold) => fold.line(text),
+            Fold::Codex(fold) => fold.line(text),
+            Fold::Omp(fold) => fold.line(text),
+        }
     }
 
-    fn done(self) -> Digest {
-        let (usage, models, recap) = self.0.done();
+    fn digest(&self) -> Digest {
+        let (usage, models, recap) = match self {
+            Fold::Claude(fold) => fold.snapshot(),
+            Fold::Codex(fold) => fold.snapshot(),
+            Fold::Omp(fold) => fold.snapshot(),
+        };
         let usage = usage.filter(|usage| usage.total() > 0 || usage.cached > 0);
         let models = if usage.is_some() { models } else { Vec::new() };
         Digest { usage, models, recap: recap.and_then(|said| recap_of(&said)) }
+    }
+}
+
+#[derive(Clone, Default)]
+struct ClaudeFold {
+    by_message: HashMap<String, (Option<usize>, Usage)>,
+    models: Vec<String>,
+    said: Option<String>,
+}
+
+impl ClaudeFold {
+    fn line(&mut self, text: &str) {
+        if !text.contains("\"usage\"") {
+            return;
+        }
+        let Ok(line) = serde_json::from_str::<Value>(text) else { return };
+        if line.get("type").and_then(Value::as_str) != Some("assistant") {
+            return;
+        }
+        let Some(message) = line.get("message") else { return };
+        let Some(usage) = message.get("usage") else { return };
+        let key = [message.get("id"), line.get("requestId"), line.get("uuid")]
+            .into_iter()
+            .flatten()
+            .find_map(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let used = Usage {
+            fresh: count(usage, "input_tokens").saturating_add(count(usage, "cache_creation_input_tokens")),
+            out: count(usage, "output_tokens"),
+            cached: count(usage, "cache_read_input_tokens"),
+        };
+        let model = message.get("model").and_then(Value::as_str).and_then(model_named).map(|model| {
+            self.models.iter().position(|known| known == model).unwrap_or_else(|| {
+                self.models.push(model.to_string());
+                self.models.len() - 1
+            })
+        });
+        if key.is_empty() {
+            self.by_message.insert(format!("line-{}", self.by_message.len()), (model, used));
+        } else {
+            self.by_message.insert(key, (model, used));
+        }
+        if line.get("isSidechain").and_then(Value::as_bool) != Some(true)
+            && let Some(words) = message.get("content").and_then(last_words)
+        {
+            self.said = Some(words);
+        }
+    }
+
+    fn snapshot(&self) -> (Option<Usage>, Vec<ByModel>, Option<String>) {
+        let mut by_model = vec![Usage::default(); self.models.len() + 1];
+        let mut all = Usage::default();
+        for (model, used) in self.by_message.values() {
+            all.add(*used);
+            by_model[model.unwrap_or(self.models.len())].add(*used);
+        }
+        let models = parts_of(self.models.iter().cloned().map(Some).chain([None]).zip(by_model));
+        (Some(all), models, self.said.clone())
+    }
+}
+
+#[derive(Clone, Default)]
+struct CodexFold {
+    total: Option<Usage>,
+    model: Option<String>,
+    parts: Vec<ByModel>,
+    said: Option<String>,
+}
+
+impl CodexFold {
+    fn line(&mut self, text: &str) {
+        if text.contains("\"total_token_usage\"") {
+            self.counted(text);
+        } else if text.contains("\"agent_message\"")
+            && let Ok(line) = serde_json::from_str::<Value>(text)
+            && let Some(payload) = line.get("payload")
+            && payload.get("type").and_then(Value::as_str) == Some("agent_message")
+            && let Some(words) = payload.get("message").and_then(Value::as_str).filter(|words| !words.trim().is_empty())
+        {
+            self.said = Some(words.to_string());
+        } else if text.contains("\"turn_context\"")
+            && let Ok(line) = serde_json::from_str::<Value>(text)
+            && line.get("type").and_then(Value::as_str) == Some("turn_context")
+        {
+            self.model = line
+                .get("payload")
+                .and_then(|payload| payload.get("model"))
+                .and_then(Value::as_str)
+                .and_then(model_named)
+                .map(str::to_string);
+        }
+    }
+
+    fn counted(&mut self, text: &str) {
+        let Ok(line) = serde_json::from_str::<Value>(text) else { return };
+        let Some(total) = line.get("payload").and_then(|payload| payload.get("info")).and_then(|info| info.get("total_token_usage")) else {
+            return;
+        };
+        let cached = count(total, "cached_input_tokens");
+        let now = Usage { fresh: count(total, "input_tokens").saturating_sub(cached), out: count(total, "output_tokens"), cached };
+        let before = self.total.unwrap_or_default();
+        let grew = now.fresh >= before.fresh && now.out >= before.out && now.cached >= before.cached;
+        let added = if grew {
+            Usage { fresh: now.fresh - before.fresh, out: now.out - before.out, cached: now.cached - before.cached }
+        } else {
+            self.parts.clear();
+            now
+        };
+        self.total = Some(now);
+        if added.total() > 0 || added.cached > 0 {
+            add_part(&mut self.parts, self.model.clone(), added);
+        }
+    }
+
+    fn snapshot(&self) -> (Option<Usage>, Vec<ByModel>, Option<String>) {
+        let models = parts_of(self.parts.iter().map(|part| (part.model.clone(), part.usage)));
+        (self.total, models, self.said.clone())
+    }
+}
+
+#[derive(Clone, Default)]
+struct OmpFold {
+    all: Usage,
+    any: bool,
+    parts: Vec<ByModel>,
+    said: Option<String>,
+}
+
+impl OmpFold {
+    fn line(&mut self, text: &str) {
+        if !text.contains("\"usage\"") {
+            return;
+        }
+        let Ok(line) = serde_json::from_str::<Value>(text) else { return };
+        let Some(message) = line.get("message").filter(|_| line.get("type").and_then(Value::as_str) == Some("message")) else {
+            return;
+        };
+        if message.get("role").and_then(Value::as_str) != Some("assistant") {
+            return;
+        }
+        let Some(usage) = message.get("usage") else { return };
+        self.any = true;
+        let used = Usage {
+            fresh: count(usage, "input").saturating_add(count(usage, "cacheWrite")),
+            out: count(usage, "output"),
+            cached: count(usage, "cacheRead"),
+        };
+        self.all.add(used);
+        let model = message.get("model").and_then(Value::as_str).and_then(model_named).map(str::to_string);
+        add_part(&mut self.parts, model, used);
+        if let Some(words) = message.get("content").and_then(last_words) {
+            self.said = Some(words);
+        }
+    }
+
+    fn snapshot(&self) -> (Option<Usage>, Vec<ByModel>, Option<String>) {
+        let models = parts_of(self.parts.iter().map(|part| (part.model.clone(), part.usage)));
+        (self.any.then_some(self.all), models, self.said.clone())
     }
 }
 
