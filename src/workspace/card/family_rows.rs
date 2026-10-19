@@ -28,6 +28,9 @@ pub(super) struct Second {
 
 /// What one more line under a name costs a row.
 const NOTE_ROOM: f32 = 14.0;
+/// What the fold line under a head's name costs a row beyond the 13 points of its words: it is a control, so it is `HIT` high, and
+/// the row of 32 points grows by what the line is taller than its words.
+const FOLD_ROOM: f32 = crate::controls::HIT - 13.0;
 
 /// A line of the Running list: an agent, and how it stands in its family.
 pub(super) struct Line {
@@ -174,23 +177,29 @@ impl Workspace {
     /// does or asks. A row that is alone has none.
     pub(super) fn running_second(&self, ix: usize, title: &str, line: &Line, cx: &mut Context<Self>) -> Second {
         let theme = self.theme;
-        let said = match &line.role {
-            Role::Alone => None,
-            Role::Head { kids, folded } => Some(self.started_line(ix, &line.agent, kids, *folded, cx)),
-            Role::Kid { via, .. } => family::kid_line(via.as_deref(), detail_of(title, &line.agent).as_deref()).map(|words| {
-                let ink = if line.agent.look == rail::Look::Waiting { theme.waiting } else { theme.text_faint };
-                div().w_full().min_w_0().truncate().text_size(px(10.5)).line_height(px(13.0)).text_color(ink).child(SharedString::from(words)).into_any_element()
-            }),
+        // A manager that has its feed under its row has the fold line there (`feed_section`), as the line that says how its panes stand:
+        // under its name it has nothing, and the row is the one line it is for any other agent.
+        let (said, room) = match &line.role {
+            Role::Alone => (None, 0.0),
+            Role::Head { .. } if self.feed_holds_the_fold(&line.agent, cx) => (None, 0.0),
+            Role::Head { kids, folded } => (Some(self.started_line(ix, &line.agent, kids, *folded, cx)), FOLD_ROOM),
+            Role::Kid { via, .. } => (
+                family::kid_line(via.as_deref(), detail_of(title, &line.agent).as_deref()).map(|words| {
+                    let ink = if line.agent.look == rail::Look::Waiting { theme.waiting } else { theme.text_faint };
+                    div().w_full().min_w_0().truncate().text_size(px(10.5)).line_height(px(13.0)).text_color(ink).child(SharedString::from(words)).into_any_element()
+                }),
+                0.0,
+            ),
         };
         // A start that the caps refused for this pane stands under it, also when it has nothing else to say there; with something it
         // is a line more, and the row is made that much taller.
-        let Some(refused) = asked::refusal_of(line.agent.key.1) else { return Second { element: said, taller: 0.0 } };
+        let Some(refused) = asked::refusal_of(line.agent.key.1) else { return Second { element: said, taller: room } };
         let note = self.refusal_line(ix, &family::refusal_note(&refused), cx);
         match said {
             None => Second { element: Some(note), taller: 0.0 },
             Some(said) => Second {
                 element: Some(div().w_full().min_w_0().flex().flex_col().child(said).child(note).into_any_element()),
-                taller: NOTE_ROOM,
+                taller: room + NOTE_ROOM,
             },
         }
     }
@@ -235,11 +244,17 @@ impl Workspace {
     /// What the line under a head's name says of the panes it began: how many, and what of them wants the person. For a manager whose row
     /// has its feed under it, how many only: the head of the feed says how they stand, and two counts in different words are one too many.
     pub(super) fn started_words_of(&self, agent: &rail::Agent, kids: &[rail::Agent], cx: &gpui_kit::App) -> String {
-        if agent.key.0 == self.machine && !self.manager_feed(agent.key.1, cx).is_empty() {
+        if self.feed_holds_the_fold(agent, cx) {
             return format!("{} started", kids.len());
         }
         let looks: Vec<rail::Look> = kids.iter().map(|kid| kid.look).collect();
         family::started_words(&looks)
+    }
+
+    /// Whether the fold line of a manager's row is in the head of its feed, under the row (`feed_section`), because the feed is shown there:
+    /// the line that says how its panes stand is the one that folds them, and `3 started` is not said as well.
+    pub(super) fn feed_holds_the_fold(&self, agent: &rail::Agent, cx: &gpui_kit::App) -> bool {
+        agent.key.0 == self.machine && !self.manager_feed(agent.key.1, cx).is_empty()
     }
 
     /// The line under the name of an agent that began panes: a chevron, how many it started, and what of them wants the person. A click
@@ -255,6 +270,13 @@ impl Workspace {
         } else {
             theme.text_faint
         };
+        self.fold_toggle(ix, agent, folded, words, ink, cx)
+    }
+
+    /// The control that folds the panes of `agent` away and opens them: a chevron and `words`, `HIT` high and as wide as the room it has (a
+    /// line of its own, under the row of the head or in the head of its feed). What the person chose stays, whatever the panes do after.
+    pub(super) fn fold_toggle(&self, ix: usize, agent: &rail::Agent, folded: bool, words: String, ink: Hsla, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
         let head = agent.key.clone();
         let hint = if folded { "Show the panes it started." } else { "Fold the panes it started away." };
         probe::named(
@@ -262,12 +284,12 @@ impl Workspace {
                 .id(("session-family-toggle", ix))
                 .flex_none()
                 .max_w_full()
+                .h(px(crate::controls::HIT))
                 .flex()
                 .items_center()
                 .gap(px(3.0))
                 .cursor_pointer()
                 .text_size(px(10.5))
-                .line_height(px(13.0))
                 .text_color(ink)
                 .tooltip(widgets::tip_with(words.clone(), hint.to_string(), theme))
                 .child(glyph(if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, crate::controls::ICON_SMALL, ink))

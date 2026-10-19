@@ -7,8 +7,53 @@ use super::*;
 /// How many lines stand under a manager's row before the rest is said in one line (a window shows 50 lines of what a pane did, a run of one
 /// thing folded into one; the strip over the manager's chat scrolls through all of them).
 const SHOWN: usize = 5;
-/// How tall a line of the feed is.
-const LINE: f32 = 20.0;
+/// How tall a line of the feed is: a row of the list (`controls::ROW`, 32), so that the lines stand on the list's pitch and the button that
+/// opens the pane, 24 points, has 4 over it and 4 under it and never reaches into the line beside it.
+const LINE: f32 = crate::controls::ROW;
+/// The room the feed has beside the rows of the list: the list's edge at each side, and the section's own, which stands in line with the
+/// words of the row above, past its tile (`card_sessions`, `feed_section`).
+fn room_of_a_line(panel: f32) -> f32 {
+    panel - 2.0 * calm::LIST_EDGE - (design::SM + calm::TILE + design::SM) - design::SM
+}
+
+/// How wide the parts of a line of the feed are when they are set on one line, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Widths {
+    pub(super) name: f32,
+    pub(super) words: f32,
+    /// How many times, when the line is a run that was folded into one (`×30`); nothing for a line that is one thing.
+    pub(super) times: f32,
+    pub(super) age: f32,
+}
+
+/// What a line has beside its parts: the dot, the most that a name takes before it is cut, the cell of the open button, and the gap
+/// between one part and the next.
+const DOT: f32 = 5.0;
+const NAME_MOST: f32 = 92.0;
+const GAP: f32 = 6.0;
+
+/// The room a line needs to say all of it: the dot, the name, what happened, how many times, the age and the open button.
+pub(super) fn line_needs(widths: Widths, with_age: bool) -> f32 {
+    let mut parts = vec![DOT, widths.name.min(NAME_MOST), widths.words];
+    if widths.times > 0.0 {
+        parts.push(widths.times);
+    }
+    if with_age {
+        parts.push(widths.age);
+    }
+    parts.push(controls::ICON_BUTTON_SMALL);
+    parts.iter().sum::<f32>() + GAP * (parts.len() - 1) as f32
+}
+
+/// Whether the age of a line is drawn, in a line `room` points wide: when it stands whole beside the rest. What happened (`waiting for you`)
+/// is what the line is for and is never cut; the age gives way, and it goes whole or not at all (`just now` cut to `just n` is no age).
+pub(super) fn age_has_room(room: f32, widths: Widths) -> bool {
+    line_needs(widths, true) <= room
+}
+
+#[cfg(test)]
+#[path = "feed_tests.rs"]
+mod feed_tests;
 
 impl Workspace {
     /// What the section under the row of `manager` says, in words, for a script: the words of its head, a row for each line it shows and
@@ -21,7 +66,7 @@ impl Workspace {
     }
 
     /// The feed that stands under the row of `line`, when its agent is a manager that has something to show.
-    pub(super) fn feed_section(&self, ix: usize, line: &family_rows::Line, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    pub(super) fn feed_section(&self, ix: usize, line: &family_rows::Line, panel: f32, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let agent = &line.agent;
         if agent.key.0 != self.machine {
             return None;
@@ -38,16 +83,26 @@ impl Workspace {
         } else {
             theme.text_faint
         };
-        let head = div()
-            .w_full()
-            .h(px(18.0))
-            .flex()
-            .items_center()
-            .gap(px(4.0))
-            .text_size(px(10.5))
-            .text_color(ink)
-            .child(glyph(assets::CROWN, crate::controls::ICON_SMALL, ink))
-            .child(div().min_w_0().truncate().child(SharedString::from(feed.count.words())));
+        // Where the manager's row has panes under it, the head of the feed is what folds them and what says how they stand: one line, which
+        // is a control. Where it has none in this list, the head only says how they stand.
+        let head = match &line.role {
+            family_rows::Role::Head { folded, .. } => self.fold_toggle(ix, agent, *folded, feed.count.words(), ink, cx),
+            _ => probe::named(
+                div()
+                    .w_full()
+                    .h(px(18.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .text_size(px(10.5))
+                    .text_color(ink)
+                    .child(glyph(assets::CROWN, crate::controls::ICON_SMALL, ink))
+                    .child(div().min_w_0().truncate().child(SharedString::from(feed.count.words()))),
+                move || format!("session-feed-head-{ix}"),
+            )
+            .into_any_element(),
+        };
+        let room = room_of_a_line(panel);
         let more = feed.lines.len().saturating_sub(SHOWN);
         let section = div()
             .id(("session-feed", ix))
@@ -59,8 +114,8 @@ impl Workspace {
             .pb(px(design::XS))
             .flex()
             .flex_col()
-            .child(probe::named(head, move || format!("session-feed-head-{ix}")))
-            .children(feed.lines.iter().take(SHOWN).enumerate().map(|(at, shown)| self.feed_line(ix, at, shown, cx)))
+            .child(head)
+            .children(feed.lines.iter().take(SHOWN).enumerate().map(|(at, shown)| self.feed_line(ix, at, shown, room, window, cx)))
             .when(more > 0, |section| {
                 section.child(div().w_full().h(px(LINE)).flex().items_center().text_size(px(10.5)).text_color(theme.text_faint).child(SharedString::from(format!("and {more} more"))))
             });
@@ -69,8 +124,17 @@ impl Workspace {
 
     /// One line of the feed: a dot in the colour of what the pane became, its name, what happened, how many times when it did it again and
     /// again, how long ago, and the way to the pane (a line of a pane that is gone has none). What the pane asked or why it failed is what the line says when it is rested on.
-    fn feed_line(&self, ix: usize, at: usize, line: &crate::manager::Line, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn feed_line(&self, ix: usize, at: usize, line: &crate::manager::Line, room: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let times = crate::manager::times_words(line.times);
+        let (small, medium) = (gpui_kit::FontWeight::NORMAL, gpui_kit::FontWeight::MEDIUM);
+        let widths = Widths {
+            name: calm::text_width(window, &line.name, 10.5, medium),
+            words: calm::text_width(window, &line.words, 10.5, small),
+            times: times.as_deref().map_or(0.0, |times| calm::text_width(window, times, 10.5, small)),
+            age: calm::text_width(window, &line.ago, 10.5, small),
+        };
+        let with_age = age_has_room(room, widths);
         let pane = line.pane;
         let tone = crate::rail_ui::tone(family::feed_look(line.kind), &theme);
         // What a pane that is gone once asked or failed is history: nothing in the colour of what wants the person.
@@ -109,17 +173,22 @@ impl Workspace {
             .child(widgets::dot(tone, 5.0))
             .child(
                 div()
-                    .flex_none()
-                    .max_w(px(92.0))
+                    .min_w_0()
+                    .max_w(px(NAME_MOST))
                     .truncate()
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(name_ink)
                     .child(SharedString::from(line.name.clone())),
             )
-            .child(div().flex_1().min_w_0().truncate().text_color(words_ink).child(SharedString::from(line.words.clone())))
+            // What happened is never cut: the name is what gives way first, and the age, which goes whole or not at all.
+            .child(probe::named(
+                div().flex_none().text_color(words_ink).child(SharedString::from(line.words.clone())),
+                move || format!("session-feed-words-{ix}-{at}"),
+            ))
+            .child(div().flex_1().min_w_0())
             // A run that was folded says how many it was, and the how-long-ago after it is the newest of them.
-            .children(crate::manager::times_words(line.times).map(|times| div().flex_none().text_color(theme.text_faint).child(SharedString::from(times))))
-            .child(div().flex_none().text_color(theme.text_faint).child(SharedString::from(line.ago.clone())))
+            .children(times.map(|times| div().flex_none().text_color(theme.text_faint).child(SharedString::from(times))))
+            .when(with_age, |row| row.child(div().flex_none().text_color(theme.text_faint).child(SharedString::from(line.ago.clone()))))
             // A cell as wide as the button, empty for a pane that is gone: the how-long-ago of every line then ends at the same place.
             .child(div().flex_none().w(px(controls::ICON_BUTTON_SMALL)).flex().justify_end().children(open));
         probe::named(row, move || format!("session-feed-line-{ix}-{at}")).into_any_element()
