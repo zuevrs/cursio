@@ -522,19 +522,43 @@ pub fn builtins(talk: &Talk) -> Vec<Builtin> {
         .collect()
 }
 
+/// What stands between the model and how much it thinks, in the small tag of `/model`.
+const TAG_JOIN: &str = " \u{b7} ";
+
 /// Where a command of the window's own stands now, in a few words.
 fn now_of(which: Builtin, footer: &Footer) -> Option<String> {
     // How much it thinks, in the words that its rows have.
     let level = |model: &chat_options::ModelControl| model.levels.iter().find(|row| row.current).map(|row| row.label.clone()).or_else(|| model.level.clone());
     match which {
         Builtin::Model => footer.model.as_ref().map(|model| match level(model) {
-            Some(level) => format!("{} \u{b7} {level}", model.chip),
+            Some(level) => format!("{}{TAG_JOIN}{level}", model.chip),
             None => model.chip.clone(),
         }),
         Builtin::Thinking => footer.model.as_ref().and_then(level),
         Builtin::Mode => footer.mode.as_ref().map(|mode| mode.chip.clone()),
         Builtin::Fast => fast_switch(footer).map(|fast| if fast.on { "On" } else { "Off" }.to_string()),
         _ => None,
+    }
+}
+
+/// The small tags of the rows that tell where a setting stands say each thing once down the list, in the words the agent has for it. What
+/// an agent calls its usual value (`Default`) is left out, as the bar leaves it out: it tells what differs, not everything, and it is no
+/// news. So is a value that a row above says already (`/model` says `gpt-5.4 \u{b7} Medium`, and `/thinking` under it need not say `Medium`
+/// again). The model's own name stays as it is, whatever it is called: it is what the row is about.
+fn say_once(rows: &mut [Offer]) {
+    let mut said: Vec<String> = Vec::new();
+    for row in rows {
+        let Offer::Builtin(own) = row else { continue };
+        let Some(now) = own.now.take() else { continue };
+        let name_first = own.which == Builtin::Model;
+        let kept: Vec<&str> = now
+            .split(TAG_JOIN)
+            .enumerate()
+            .filter(|(at, part)| (*at == 0 && name_first) || !(chat_options::is_usual(part) || said.iter().any(|seen| seen.eq_ignore_ascii_case(part))))
+            .map(|(_, part)| part)
+            .collect();
+        said.extend(kept.iter().map(|part| part.to_string()));
+        own.now = (!kept.is_empty()).then(|| kept.join(TAG_JOIN));
     }
 }
 
@@ -565,6 +589,7 @@ pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Of
     let theirs: Vec<Command> = talk.commands.iter().filter(|command| !taken(&command.name)).cloned().collect();
     let kept: Vec<Skill> = skills.iter().filter(|skill| !taken(&skill.name)).cloned().collect();
     let mut rows: Vec<Offer> = first.into_iter().map(|(_, _, offer)| offer).collect();
+    say_once(&mut rows);
     rows.extend(slash(&theirs, &kept, &typed, usize::MAX));
     if !typed.is_empty() {
         let terminal = talk.terminal().is_some();
@@ -1343,10 +1368,11 @@ mod tests {
         let sections: Vec<_> = rows.iter().map(|row| row.section()).collect();
         assert!(sections[..9].iter().all(|section| *section == Some(Section::Thread)), "{sections:?}");
         assert!(sections[9..].iter().all(|section| *section == Some(Section::Agent)), "{sections:?}");
-        // What each stands at now is its small tag.
+        // What each stands at now is its small tag, each thing said once: the level is `/model`'s and `/thinking` under it does not say it
+        // again, and a mode that is only called `Default` says nothing (T2-12; `chat_ui::tests::slash_values` has it for three agents).
         assert_eq!(rows[0].badge(), Some("Claude Sonnet 4.5 \u{b7} High"));
-        assert_eq!(rows[1].badge(), Some("High"));
-        assert_eq!(rows[2].badge(), Some("Default"));
+        assert_eq!(rows[1].badge(), None);
+        assert_eq!(rows[2].badge(), None);
         assert_eq!(rows[3].badge(), None);
         // The screens that a thread has not are not there until they are asked for.
         assert!(rows.iter().all(|row| !matches!(row, Offer::TerminalOnly(_))));

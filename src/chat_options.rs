@@ -207,7 +207,7 @@ pub fn chip_label(setting: &chat::Setting) -> String {
 }
 
 /// Whether these words are the agent's own way of saying "nothing chosen": the value an option has before anyone has touched it.
-fn is_usual(words: &str) -> bool {
+pub(crate) fn is_usual(words: &str) -> bool {
     let lower = words.trim().to_lowercase();
     lower.is_empty() || lower == "default" || lower == "provider default" || lower.starts_with("default (")
 }
