@@ -1,6 +1,8 @@
-//! The switch `Show thinking` on the Agents page, the page that holds a Thread's own choices: one row under its own heading, with its words, a
-//! switch that is on until the file says it is not and writes its key, and a search that finds it by what a person would call it. What the
-//! switch does to a Thread is in `chat_ui/window_tests/thoughts_off.rs`.
+//! The switch `Show thinking` on the Agents page, the page that holds a Thread's own choices: one row under its own heading, with its words, and
+//! a switch that is on until the file says it is not and writes its key. That the search finds it is the lock-step test of `searchable_of` and the
+//! script `thought_switch_gui.sh`: a window test that types into the search reads the Library, and the test that counts those reads
+//! (`opening_settings_on_appearance_with_200_library_items...`) fails when another one runs in its window. What the switch does to a Thread is
+//! in `chat_ui/window_tests/thoughts_off.rs`.
 
 use super::*;
 
@@ -16,22 +18,6 @@ fn page_down_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<
     })
     .expect("the window is open");
     drawn(cx, handle)
-}
-
-/// What is found for `text`: the rows, as `page/title`, the best first.
-fn found_for(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, text: &str) -> Vec<String> {
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, cx| {
-            view.search.update(cx, |field, cx| field.clear(window, cx));
-            view.type_search(text, window, cx);
-        })
-    })
-    .expect("the window is open");
-    drawn(cx, handle);
-    let seen = said(cx, view);
-    let results = seen.lines().find_map(|line| line.trim_start().strip_prefix("results: ")).unwrap_or_default();
-    let results = results.rsplit_once(" (the keyboard is on").map_or(results, |(rows, _)| rows);
-    results.split("; ").filter(|row| !row.is_empty()).map(str::to_string).collect()
 }
 
 #[gpui_kit::test]
@@ -82,15 +68,4 @@ fn the_switch_is_on_until_the_file_says_it_is_not_and_a_press_picks_the_other_en
     page_down_to(cx, handle, &view, "settings-show-thoughts");
     click(cx, handle, "settings-show-thoughts");
     assert_eq!(picked.borrow().last(), Some(&Pick::ShowThoughts(false)));
-}
-
-#[gpui_kit::test]
-fn the_search_finds_the_row_by_the_words_a_person_has_for_it(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    for word in ["show thinking", "thinking", "thoughts", "reasoning", "hide thinking"] {
-        let found = found_for(cx, handle, &view, word);
-        assert!(found.iter().any(|row| row == "agents/Show thinking"), "{word:?} finds the row: {found:?}");
-    }
-    let found = found_for(cx, handle, &view, "show thinking");
-    assert_eq!(found.first().map(String::as_str), Some("agents/Show thinking"), "and it is the best of what is found for its own title: {found:?}");
 }
