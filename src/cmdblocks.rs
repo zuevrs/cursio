@@ -336,7 +336,7 @@ pub enum Status {
 /// stand on a block (`chips_for`); the others are the rows of the two menus that `Copy` and `More` open (`controls_for`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// "Ask Agent": the one chip a failed block keeps while nothing points at it, because it is the next thing to do. It puts
+    /// "Ask agent": the one chip a failed block keeps while nothing points at it, because it is the next thing to do. It puts
     /// the failed command on the agent's line (`ask::text_for`), and the person adds the words.
     AskAgent,
     /// The command again, at the prompt.
@@ -355,7 +355,7 @@ pub enum Action {
 impl Action {
     pub fn label(self) -> &'static str {
         match self {
-            Action::AskAgent => "Ask Agent",
+            Action::AskAgent => "Ask agent",
             Action::Rerun => "Rerun",
             Action::Copy => "Copy",
             Action::More => "More",
@@ -385,7 +385,7 @@ impl Action {
 pub const MOST_CONTROLS: usize = 3;
 
 /// The controls that stand on a block, left to right: none while nothing points at it, but for the one next thing to do. A block
-/// that failed keeps "Ask Agent" (`AskAgent`), when there is an agent to take it; a block that is pointed at has `Copy` and
+/// that failed keeps "Ask agent" (`AskAgent`), when there is an agent to take it; a block that is pointed at has `Copy` and
 /// `Rerun` (a block that still runs has nothing to run again), and `More` for the rest. A failed block that has the chip has
 /// `Copy` in `More`, so that it never has more than `MOST_CONTROLS`.
 pub fn chips_for(status: Status, hovered: bool, has_agent: bool) -> Vec<Action> {
@@ -1977,7 +1977,7 @@ mod tests {
 
     #[test]
     fn the_names_of_the_controls_of_a_block_are_kept() {
-        assert_eq!(Action::AskAgent.label(), "Ask Agent");
+        assert_eq!(Action::AskAgent.label(), "Ask agent");
         assert_eq!(Action::AskAgent.probe_id(), "block-fix-agent");
         assert_eq!(Action::Rerun.label(), "Rerun");
         assert_eq!(Action::Rerun.probe_id(), "block-rerun");

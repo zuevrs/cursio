@@ -1,6 +1,6 @@
 //! The schedules at a glance, in a popover that hangs from the bar: what comes next, how the last runs went, a button to run one now,
-//! and the way to the page of the settings where they are changed. When there are none it offers the templates that the settings page
-//! has, and a click on one opens that page with the form of it filled in.
+//! and the way to the page of the settings where they are changed. When there are none it says so and has one button, "New automation",
+//! which opens the page with the empty form (the templates are behind the form).
 //!
 //! What a schedule says in words is `schedule_words` and what a run is, is `runs`; this only lays them out. The session server is
 //! asked through `Asks`, so that a test never starts anything: "Run now" is a request to the real server in the window.
@@ -9,7 +9,7 @@ use super::*;
 use crate::config::ScheduleConfig;
 use crate::runs::{self, Run, Status};
 use crate::schedule_cmd::next_due;
-use crate::schedule_words::{history_words, next_words, unix_now, what_words, when_words};
+use crate::schedule_words::{history_words, next_words, unix_now, what_words};
 use gpui_kit::{AnyElement, FontWeight};
 
 /// How wide the popover is.
@@ -178,7 +178,8 @@ pub(super) fn news_fill(theme: Theme, news: &[Run]) -> Hsla {
 pub(super) enum SchedulesEvent {
     /// Put it away.
     Close,
-    /// Go to the page of the schedules in the settings, with the form of this template open (its place in the settings' list), or none.
+    /// Go to the page of the schedules in the settings, with the empty form open (`settings_ui::NEW_FORM`), or the form of a template
+    /// (its place in the settings' list), or none.
     Settings(Option<usize>),
 }
 
@@ -196,8 +197,6 @@ pub(super) struct SchedulesView {
     said: HashMap<String, (String, bool)>,
     /// The schedules that were asked to run and have not been answered.
     asking: HashSet<String>,
-    /// The templates to start from, as the settings have them: the id, the word over it, when it comes, what it is for.
-    templates: Vec<(&'static str, &'static str, &'static str, &'static str)>,
     asks: Asks,
     focus: FocusHandle,
     scroll: ScrollHandle,
@@ -222,7 +221,6 @@ impl SchedulesView {
             history,
             said: HashMap::new(),
             asking: HashSet::new(),
-            templates: crate::settings_ui::schedule_templates(),
             asks,
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
@@ -336,55 +334,28 @@ impl SchedulesView {
             .into_any_element()
     }
 
-    /// What the popover has when there is no schedule: what one is, and the templates to start from.
+    /// What the popover has when there is no schedule: one line that says so and the one button that starts the first. The templates
+    /// are behind the form that the button opens (the Settings page has them), not on this small card.
     fn starting(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
-        let mut drawn: Vec<AnyElement> = vec![
+        vec![
             div()
                 .w_full()
                 .px(px(8.0))
                 .pt(px(6.0))
-                .pb(px(4.0))
+                .pb(px(8.0))
                 .flex()
                 .flex_col()
-                .gap(px(4.0))
-                .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("No automations yet"))
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(theme.text_dim)
-                        .child("An automation starts an agent or a command by itself, at a time or when something happens."),
-                )
-                .into_any_element(),
-            self.title("Start from a template"),
-        ];
-        for (ix, (id, title, when, about)) in self.templates.iter().copied().enumerate() {
-            let row = div()
-                .id(("schedules-pop-template", ix))
-                .w_full()
-                .px(px(8.0))
-                .py(px(6.0))
-                .flex()
-                .items_center()
+                .items_start()
                 .gap(px(8.0))
-                .rounded(px(crate::design::R_SMALL))
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SchedulesEvent::Settings(Some(ix)))))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(1.0))
-                        .child(div().truncate().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(title))
-                        .child(div().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(about)),
-                )
-                .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(when_words(when))));
-            drawn.push(probe::named(row, move || format!("schedules-pop-template-{id}")).into_any_element());
-        }
-        drawn
+                .child(div().text_size(px(13.0)).text_color(theme.text_dim).child("No automations yet"))
+                .child(probe::named(
+                    widgets::button("schedules-pop-new", "New automation", widgets::Kind::Primary, theme)
+                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SchedulesEvent::Settings(Some(crate::settings_ui::NEW_FORM))))),
+                    || "schedules-pop-new".to_string(),
+                ))
+                .into_any_element(),
+        ]
     }
 
     fn coming_row(&self, ix: usize, one: &Coming, cx: &mut Context<Self>) -> AnyElement {
@@ -715,6 +686,7 @@ mod tests {
                     told.borrow_mut().push(match event {
                         SchedulesEvent::Close => "close".to_string(),
                         SchedulesEvent::Settings(None) => "settings".to_string(),
+                        SchedulesEvent::Settings(Some(ix)) if *ix == crate::settings_ui::NEW_FORM => "settings new form".to_string(),
                         SchedulesEvent::Settings(Some(ix)) => format!("settings template {ix}"),
                     })
                 })
@@ -794,27 +766,18 @@ mod tests {
         }
 
         #[gpui_kit::test]
-        fn with_no_schedules_it_offers_the_templates_and_a_click_on_one_opens_the_settings_with_its_form(cx: &mut TestAppContext) {
+        fn with_no_schedules_it_says_so_in_one_line_and_has_one_button_that_opens_the_empty_form(cx: &mut TestAppContext) {
             let (_guard, handle, view) = glance(cx, &[], 0);
             let (heard, _listening) = listen(cx, &view);
-            let templates = crate::settings_ui::schedule_templates();
-            assert_eq!(templates.iter().map(|template| template.0).collect::<Vec<_>>(), ["triage", "tests", "health", "changelog"]);
-            drawn_all(
-                cx,
-                handle,
-                &[
-                    "schedules-pop-template-triage",
-                    "schedules-pop-template-tests",
-                    "schedules-pop-template-health",
-                    "schedules-pop-template-changelog",
-                    "schedules-pop-settings",
-                ],
+            drawn_all(cx, handle, &["schedules-pop-new", "schedules-pop-settings"]);
+            let drawn = kit::drawn(cx, handle, "schedules-pop-");
+            assert!(
+                !drawn.iter().any(|name| name.starts_with("schedules-pop-template-") || name.starts_with("schedules-pop-run-")),
+                "no template card and nothing to run: {drawn:?}"
             );
-            assert!(!kit::drawn(cx, handle, "schedules-pop-").iter().any(|name| name.starts_with("schedules-pop-run-")), "there is nothing to run");
-            click(cx, handle, "schedules-pop-template-health");
-            // The place of "health" in the settings' list is what the settings open the form of.
-            assert_eq!(*heard.borrow(), ["settings template 2"]);
-            assert_eq!(templates[2].0, "health");
+            click(cx, handle, "schedules-pop-new");
+            // The form that opens is empty: the templates are on the page behind it.
+            assert_eq!(*heard.borrow(), ["settings new form"]);
         }
 
         #[gpui_kit::test]

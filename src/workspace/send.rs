@@ -1,7 +1,7 @@
 use super::*;
 
 /// Who takes the words of an ask made in a pane. It is decided from plain facts (`taker`), and the door and the row of the pane's menu
-/// read the same answer: the row says "Ask Agent" or "Ask Agent…" by it, and is greyed when nobody can take the words.
+/// read the same answer: the row says "Ask agent" or "Ask agent…" by it, and is greyed when nobody can take the words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Taker {
     /// This agent: the nearest one in the pane's own tab, else the one the keyboard is in or the only one there is.
@@ -370,8 +370,8 @@ impl Workspace {
         }
     }
 
-    /// Who takes the words of an ask made in `from` (see `taker`): what the row of the pane's menu reads to say "Ask Agent" or
-    /// "Ask Agent…", and whether it can be taken, and what the door does.
+    /// Who takes the words of an ask made in `from` (see `taker`): what the row of the pane's menu reads to say "Ask agent" or
+    /// "Ask agent…", and whether it can be taken, and what the door does.
     pub(super) fn taker_for(&self, from: PaneId, cx: &gpui_kit::App) -> Taker {
         let (who, choices) = self.who(cx);
         taker(self.agent_near(from, cx), &who, choices.first().map(|first| first.pane), || self.can_start_thread())

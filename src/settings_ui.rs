@@ -65,11 +65,9 @@ mod window_tests;
 #[path = "settings_ui/window_tests/perf.rs"]
 mod perf_window_tests;
 
-/// The schedules that a page with none offers to start from, as the bar's popover offers them too: the id, the word over it, when it
-/// comes and what it is for. The place of one in this list is what `SettingsView::show_schedules` opens the form of.
-pub fn schedule_templates() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
-    schedule_form::TEMPLATES.iter().map(|template| (template.id, template.title, template.when, template.about)).collect()
-}
+/// What the bar's popover of the automations asks `SettingsView::show_schedules` for when it wants the empty form and not the form of a
+/// template (whose place in `schedule_form::TEMPLATES` is what it is asked for otherwise).
+pub const NEW_FORM: usize = usize::MAX;
 
 /// What the settings ask of the window.
 pub enum SettingsEvent {
@@ -837,12 +835,14 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The page of the schedules (the bar's popover goes here for what it cannot do): with the form of a template open when one is
-    /// named, by its place in `schedule_templates`.
+    /// The page of the schedules (the bar's popover goes here for what it cannot do): with the empty form open (`NEW_FORM`), or the form
+    /// of a template when one is named, by its place in `schedule_form::TEMPLATES`.
     pub fn show_schedules(&mut self, template: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Schedules, window, cx);
-        if let Some(ix) = template {
-            self.schedule_from_template(ix, window, cx);
+        match template {
+            Some(NEW_FORM) => self.schedule_new(window, cx),
+            Some(ix) => self.schedule_from_template(ix, window, cx),
+            None => {}
         }
         cx.notify();
     }

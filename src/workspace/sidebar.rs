@@ -209,20 +209,20 @@ fn tab_menu_look(what: TabDo) -> controls::MenuLook {
 /// project (which it can be let go of even when its shell is in none); `in_project` one that has a project to be
 /// kept with; `vertical` says which way "after" goes.
 pub(super) fn tab_menu_items(pinned: bool, kept: bool, in_project: bool, vertical: bool) -> Vec<(&'static str, &'static str, TabDo)> {
-    let mut items = vec![("Rename Tab", "rename", TabDo::Rename), ("Mark Agent\u{2026}", "mark", TabDo::Mark)];
-    items.push(if pinned { ("Unpin Tab", "unpin", TabDo::Unpin) } else { ("Pin Tab", "pin", TabDo::Pin) });
+    let mut items = vec![("Rename tab", "rename", TabDo::Rename), ("Mark agent\u{2026}", "mark", TabDo::Mark)];
+    items.push(if pinned { ("Unpin tab", "unpin", TabDo::Unpin) } else { ("Pin tab", "pin", TabDo::Pin) });
     if kept {
-        items.push(("Let Go of Project", "let-go", TabDo::LetGo));
+        items.push(("Let go of project", "let-go", TabDo::LetGo));
     } else if in_project {
-        items.push(("Keep with Project", "keep", TabDo::Keep));
+        items.push(("Keep with project", "keep", TabDo::Keep));
     }
     // The strip folds the tabs of a project into one chip; the pill on every tab's label that did it is gone, and it is here and in the palette.
     if in_project && !vertical {
-        items.push(("Fold Project\u{2019}s Tabs", "fold", TabDo::Fold));
+        items.push(("Fold project\u{2019}s tabs", "fold", TabDo::Fold));
     }
-    items.push((if pinned { "Close Pinned Tab\u{2026}" } else { "Close Tab" }, "close", TabDo::Close));
-    items.push(("Close Other Tabs", "close-others", TabDo::CloseOthers));
-    let after = if vertical { "Close Tabs Below" } else { "Close Tabs to the Right" };
+    items.push((if pinned { "Close pinned tab\u{2026}" } else { "Close tab" }, "close", TabDo::Close));
+    items.push(("Close other tabs", "close-others", TabDo::CloseOthers));
+    let after = if vertical { "Close tabs below" } else { "Close tabs to the right" };
     items.push((after, "close-after", TabDo::CloseAfter));
     items
 }
@@ -1774,10 +1774,10 @@ mod tests {
         let words = |pinned, vertical| -> Vec<&'static str> {
             tab_menu_items(pinned, false, false, vertical).into_iter().map(|(label, _, _)| label).collect()
         };
-        assert_eq!(words(false, true).last(), Some(&"Close Tabs Below"));
-        assert_eq!(words(false, false).last(), Some(&"Close Tabs to the Right"));
-        assert!(words(true, false).contains(&"Close Pinned Tab\u{2026}"));
-        assert!(words(false, false).contains(&"Close Tab"));
+        assert_eq!(words(false, true).last(), Some(&"Close tabs below"));
+        assert_eq!(words(false, false).last(), Some(&"Close tabs to the right"));
+        assert!(words(true, false).contains(&"Close pinned tab\u{2026}"));
+        assert!(words(false, false).contains(&"Close tab"));
     }
 
     #[test]

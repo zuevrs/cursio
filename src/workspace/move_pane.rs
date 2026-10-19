@@ -94,7 +94,7 @@ impl Workspace {
         };
         let alone = self.tabs[from].root.leaves().len() == 1;
         moves.zoom = self.zoom_state(id).map(|zoomed| {
-            let (label, key) = if zoomed { ("Unzoom Pane", "unzoom") } else { ("Zoom Pane", "zoom") };
+            let (label, key) = if zoomed { ("Unzoom pane", "unzoom") } else { ("Zoom pane", "zoom") };
             MenuLine::new(label, key, "⇧⌘↩", menus::LineDo::Pane(PaneDo::Zoom))
         });
         let others: Vec<(usize, u64)> = self
@@ -113,7 +113,7 @@ impl Workspace {
             moves.tabs.push(MenuLine { note, ..MenuLine::new(name, format!("move-{ix}"), "", menus::LineDo::Pane(PaneDo::MoveTo(tab))) });
         }
         if !alone {
-            moves.break_out = Some(MenuLine::new("Break Pane Out to a Tab", "break-out", "", menus::LineDo::Pane(PaneDo::BreakOut)));
+            moves.break_out = Some(MenuLine::new("Break pane out to a tab", "break-out", "", menus::LineDo::Pane(PaneDo::BreakOut)));
         }
         moves
     }

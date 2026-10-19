@@ -807,7 +807,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Vec<gpui_kit::AnyElement> {
         let mut overlays: Vec<gpui_kit::AnyElement> = Vec::new();
-        // The views of the panes are drawn after this: a failed block says "Ask Agent" at rest only when there is an agent.
+        // The views of the panes are drawn after this: a failed block says "Ask agent" at rest only when there is an agent.
         crate::view::set_agent_around(self.agent_around(cx));
         // A list that is not open is not where it was (see `render_pane_header_hud`): the names of its controls go with it.
         let popover = pane_hud_popover().filter(|_| !dead);
@@ -852,7 +852,7 @@ impl Workspace {
     }
 
     /// Whether there is an agent in this window that the error of a failed command could be taken to: a pane that is one's (it
-    /// said how it is, tells a conversation, or runs a program that is known as one). A failed block has its "Ask Agent" at
+    /// said how it is, tells a conversation, or runs a program that is known as one). A failed block has its "Ask agent" at
     /// rest only then; without one it is in the block's list, the same, for when one is started.
     pub(super) fn agent_around(&self, cx: &gpui_kit::App) -> bool {
         self.panes.values().any(|pane| {
@@ -992,7 +992,7 @@ impl Workspace {
         .into_any_element())
     }
 
-    /// What can be done with what is selected (`pane-selection-actions`): two ghost buttons on a floating capsule, Ask Agent (the one
+    /// What can be done with what is selected (`pane-selection-actions`): two ghost buttons on a floating capsule, Ask agent (the one
     /// that puts the selection on the agent's line, in the accent) and Copy.
     fn render_selection_action_pill(
         &self,
@@ -1038,7 +1038,7 @@ impl Workspace {
                 .gap(px(2.0))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
-                    action_btn(("pane-sel-send", id), "Ask Agent", "pane-sel-send", true).on_mouse_down(
+                    action_btn(("pane-sel-send", id), "Ask agent", "pane-sel-send", true).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
