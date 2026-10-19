@@ -1190,13 +1190,16 @@ impl Workspace {
         // the menu do (`toggle_session_pin`, `toggle_session_archive`); the thread button is the menu's "Open as thread".
         let mut actions: Vec<gpui_kit::AnyElement> = Vec::new();
         let mut chat = chat;
+        // The tips of the buttons stand beside the panel, as the tip of the row does: down and to the right of the pointer they would lie
+        // over the next button, which is where the hand goes next.
+        let edge = rect.x + rect.w;
         for button in &buttons {
             actions.push(match button {
                 Button::Archive => probe::named(
                     controls::icon_button(("session-archive", ix), assets::ARCHIVE, theme)
                         .lifted()
                         .selected(archived)
-                        .tooltip(widgets::tip_for_icon(archive_word(archived), None, theme))
+                        .tooltip(calm::beside(edge, widgets::tip_for_icon(archive_word(archived), None, theme)))
                         .on_click({
                             let item = item.clone();
                             cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -1210,7 +1213,7 @@ impl Workspace {
                 Button::Pin => probe::named(
                     controls::icon_button(("session-pin", ix), if pinned { assets::PINNED } else { assets::PIN }, theme)
                         .lifted()
-                        .tooltip(widgets::tip_for_icon(pin_word(pinned), None, theme))
+                        .tooltip(calm::beside(edge, widgets::tip_for_icon(pin_word(pinned), None, theme)))
                         .on_click({
                             let key = item.key.clone();
                             cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -1226,7 +1229,7 @@ impl Workspace {
                     probe::named(
                         controls::icon_button(("session-chat", ix), assets::CHAT, theme)
                             .lifted()
-                            .tooltip(widgets::tip_for_icon("Open as thread", None, theme))
+                            .tooltip(calm::beside(edge, widgets::tip_for_icon("Open as thread", None, theme)))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
                                 if let Some(chat) = &chat {
@@ -1241,7 +1244,7 @@ impl Workspace {
                     controls::icon_button(("session-menu", ix), assets::MORE, theme)
                         .lifted()
                         .opens_list(false)
-                        .tooltip(widgets::tip_for_icon("More", None, theme))
+                        .tooltip(calm::beside(edge, widgets::tip_for_icon("More", None, theme)))
                         .on_click({
                             let (item, seen) = (menu_item.clone(), menu_seen.clone());
                             cx.listener(move |this, event: &ClickEvent, window, cx| {
