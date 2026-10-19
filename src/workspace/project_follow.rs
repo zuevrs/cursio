@@ -310,7 +310,7 @@ impl Workspace {
 
     /// Open Folder...: the system's dialog for a folder (this Mac's: the window of another computer has no use for it), and what it
     /// answers goes to `open_folder_chosen`.
-    pub(super) fn open_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.machine.is_some() {
             return;
         }

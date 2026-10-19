@@ -24,6 +24,7 @@ mod keyboard;
 mod one_place;
 mod pages;
 mod plugins;
+mod projects_page;
 mod welcome_settings;
 mod shortcut_keys;
 /// Where a control was drawn, in points: its left and top edge, and its width and height.
