@@ -335,6 +335,13 @@ impl Workspace {
             }
             None => return None,
         };
+        let old_parent = self.session.parent_pane(id);
+        let children: Vec<PaneId> = self
+            .panes
+            .keys()
+            .copied()
+            .filter(|&child| child != id && self.session.parent_pane(child) == Some(id))
+            .collect();
         let lookup = if session.is_none()
             && self.machine.is_none()
             && crate::agents::form_of(input.trim()) == crate::agents::Form::Chat
@@ -357,8 +364,14 @@ impl Workspace {
         } else {
             None
         };
-        // The old one goes first: a session is not to be in two agents at once.
-        self.drop_pane(id, cx);
+        // The old one goes first: a session is not to be in two agents at once, and its children stay running under the
+        // pane that takes its place.
+        super::panes::forget_pane_hud(id);
+        if let Some(old_pane) = self.panes.remove(&id)
+            && let Some(chat) = &old_pane.chat
+        {
+            chat.read(cx).draft_save_now(cx);
+        }
         let new = self.spawn_pane(cwd, Some(input), window, cx);
         if let Some(created) = self.panes.get_mut(&new) {
             created.mark = mark;
@@ -376,6 +389,14 @@ impl Workspace {
                 }
             });
         }
+        self.session.replace_pane(id, new);
+        if let Some(parent) = old_parent {
+            rail::set_parent(&(self.machine.clone(), new), Some((self.machine.clone(), parent)));
+        }
+        for child in children {
+            rail::set_parent(&(self.machine.clone(), child), Some((self.machine.clone(), new)));
+        }
+        rail::set_parent(&(self.machine.clone(), id), None);
         let tab = &mut self.tabs[ix];
         tab.root.replace(id, new);
         if tab.focused == id {
@@ -1228,5 +1249,118 @@ mod tests {
         });
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn switching_a_managers_form_leaves_its_children_running(cx: &mut gpui_kit::TestAppContext) {
+        use crate::chat;
+        use crate::workspace::popover_kit;
+        use crate::wire::PaneInfo;
+
+        let (_guard, handle, workspace) = popover_kit::window(cx, |window, cx| {
+            let mut ws = crate::workspace::door_tests::quiet_workspace(window, cx);
+            for (id, pid, process) in [(10u32, 100u32, "cursio"), (11u32, 101u32, "claude"), (12u32, 102u32, "claude")] {
+                let info = PaneInfo {
+                    id,
+                    pid,
+                    cols: 80,
+                    rows: 24,
+                    scrollback: 100,
+                    process: process.to_string(),
+                    cwd: Some("/tmp".to_string()),
+                    title: None,
+                    exited: None,
+                    status: None,
+                    name: None,
+                    ports: Vec::new(),
+                    parent: None,
+                    children: Vec::new(),
+                    manager: false,
+                    tab: None,
+                };
+                let pane_id = ws.attach_pane(&info, window, cx);
+                ws.session.unregister(pane_id);
+            }
+            ws.panes[&10].terminal.update(cx, |terminal, cx| {
+                terminal.remember_chat_command(Some("\"$CURSIO_BIN\" acp --name \"Claude Code\" -- claude\r".into()));
+                terminal.resumes("mgr-sess-1".to_string());
+                terminal.hears(
+                    &[
+                        chat::Event::Reset,
+                        chat::Event::Hello {
+                            who: "Claude Code".to_string(),
+                            session: Some("mgr-sess-1".to_string()),
+                            cwd: "/tmp".to_string(),
+                            ready: true,
+                        },
+                    ],
+                    cx,
+                );
+            });
+            for child in [11, 12] {
+                ws.session.set_parent_pane(child, 10);
+                crate::rail::set_parent(&(None, child), Some((None, 10)));
+            }
+            ws.session.set_manager(10, true);
+            ws.tabs.push(Tab {
+                id: 1,
+                name: Some("lead".into()),
+                kept_with: None,
+                pinned: false,
+                root: Node::Leaf(10),
+                focused: 10,
+                zoomed: None,
+            });
+            ws.tabs.push(Tab {
+                id: 2,
+                name: Some("workers".into()),
+                kept_with: None,
+                pinned: false,
+                root: Node::Split {
+                    axis: Axis::Columns,
+                    ratio: 0.5,
+                    first: Box::new(Node::Leaf(11)),
+                    second: Box::new(Node::Leaf(12)),
+                },
+                focused: 11,
+                zoomed: None,
+            });
+            ws.active = 0;
+            ws
+        });
+
+        // Switch the Manager pane from Thread to Terminal, then back to Thread.
+        let _ = handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.switch_form_with(10, None, false, window, cx);
+            });
+        });
+        let term_id = workspace.read_with(cx, |ws, _| {
+            let new_id = ws.tabs[0].focused;
+            assert_ne!(new_id, 10, "the Manager pane was replaced in place");
+            assert!(ws.panes.contains_key(&11) && ws.panes.contains_key(&12), "both children are still in the window");
+            assert!(ws.session.is_manager(new_id), "the Manager mark moved to the new Terminal pane");
+            assert!(!ws.session.is_manager(10), "the old pane no longer holds the Manager mark");
+            assert_eq!(ws.session.parent_pane(11), Some(new_id), "child 11 is re-parented to the new Terminal pane");
+            assert_eq!(ws.session.parent_pane(12), Some(new_id), "child 12 is re-parented to the new Terminal pane");
+            new_id
+        });
+
+        let _ = handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.panes.get_mut(&term_id).and_then(|pane| pane.switching.as_mut()).expect("the pane is switched").since =
+                    Instant::now() - Duration::from_secs(1);
+                ws.switch_form_with(term_id, Some(Form::Chat), false, window, cx);
+            });
+        });
+        workspace.read_with(cx, |ws, _| {
+            let chat_id = ws.tabs[0].focused;
+            assert_ne!(chat_id, term_id);
+            assert!(ws.panes.contains_key(&11) && ws.panes.contains_key(&12), "both children remain after switching back");
+            assert!(ws.session.is_manager(chat_id), "the Manager mark moved back to the Thread pane");
+            assert_eq!(ws.session.parent_pane(11), Some(chat_id), "child 11 is re-parented to the Thread pane");
+            assert_eq!(ws.session.parent_pane(12), Some(chat_id), "child 12 is re-parented to the Thread pane");
+        });
     }
 }
