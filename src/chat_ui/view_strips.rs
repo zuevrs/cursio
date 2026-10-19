@@ -390,7 +390,7 @@ impl ChatView {
                 }).map(|words| {
                     named(div().flex_none().child(SharedString::from(format!("\u{b7} {words}"))), || "chat-subagents".to_string())
                 }))
-                // What is going on and for how long, and nothing else: how to stop it is said by the Stop at the right end of the bar (`stop_pill`).
+                // What is going on and for how long, and nothing else: how to stop it is said by the Stop at the right end of the bar (`stop_button`).
                 .child(named(
                     div().flex_none().child(SharedString::from(format!("\u{b7} {}", crate::elapsed::took_secs(secs.max(1))))),
                     || "chat-edge-time".to_string(),

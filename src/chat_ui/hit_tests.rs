@@ -22,9 +22,9 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("msg-time-*", "the time of a message, as words"),
     ("history-rail-dash-*", "a mark of 12 x 3 inside the strip's frame (history-rail, 28 wide): the frame takes the press and goes to the nearest of them"),
     ("history-rail-active", "the dash that is read, the same box as one of the marks above"),
-    ("chat-stop-mark", "the square inside the Stop pill (chat-stop, 28 high), which takes the press"),
-    ("chat-stop-word", "the word inside the Stop pill (chat-stop, 28 high), which takes the press"),
-    ("chat-stopping-word", "the word inside the Stop pill while it says Stopping: the pill takes a press and ignores it"),
+    // Mended with the Stop that lost its word: it is the round button of Send (28 across) with a square in it, and the pill's two words are gone.
+    ("chat-stop-mark", "the square inside the Stop button (chat-stop, 28 across), which takes the press"),
+    ("chat-stopping-mark", "the square inside the Stop button while it is Stopping: the button takes a press and ignores it"),
     ("chat-edge-time", "the time inside the working pill (chat-edge): text to read"),
 ];
 
@@ -107,6 +107,10 @@ fn every_named_control_of_a_thread_is_24_points_each_way_to_hit_or_is_not_one_to
         click_at(window, cx, x, y);
         window.render_frame(cx);
         look(window, cx, "the list of a waiting message", &["queue-edit-0", "queue-down-0", "queue-remove-0"], &mut misses);
+
+        // A press on Stop: the same button with its square under the name of Stopping, which is no more a thing to press than the first.
+        view.update(cx, |view, cx| view.press_stop(cx));
+        look(window, cx, "a stop that is on its way", &["chat-stopping-mark"], &mut misses);
 
         assert!(
             misses.is_empty(),
