@@ -783,7 +783,7 @@ impl Engine {
             }
             Err(failure) => {
                 self.set_current(id, before, out);
-                let words = format!("could not change {id} to {value}: {}", failure.said());
+                let words = format!("{id} did not change to {value}: {}", failure.said());
                 let shown = format!("{} {}", self.look.red("\u{2717}"), words);
                 self.line(out, Block::Tool, &shown);
                 self.window(out, chat::Event::Note { text: words, bad: true });

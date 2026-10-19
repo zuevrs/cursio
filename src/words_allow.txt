@@ -19,3 +19,4 @@ src/palette/goto.rs	"cmd:Run a Schedule...",	The key that the one search kept a 
 src/palette/goto.rs	"cmd:Show Schedule Runs",	The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
 src/chat_ui/render.rs	.key_context(if self.ask.permit { "Chat Permit" } else { "Chat" })	A key context of the keymap (a permission waits for Tab), never read as words; the bindings name it
 src/workspace/card.rs	{} in {} days	A count of the days that the usage window holds (7 or 30), not how long ago anything was
+src/chat_states.rs	["Error:", "error:", "ERROR:"]	The prefixes of a program's own error line that are cut off, so that the sentence is what is shown: they are matched, not said

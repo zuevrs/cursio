@@ -492,7 +492,7 @@ pub(crate) fn apply_omp_preset(value: &str) -> VendorSlashOutcome {
             set_model: None,
             set_preset: None,
             force_tell_settings: false,
-            note: format!("Could not update omp config.yml: {err}"),
+            note: format!("omp config.yml was not updated: {err}"),
             bad: true,
         },
     }
@@ -511,7 +511,7 @@ pub(crate) fn apply_omp_role(role: &str, model: &str) -> VendorSlashOutcome {
             set_model: None,
             set_preset: None,
             force_tell_settings: false,
-            note: format!("Could not update omp role {role}: {err}"),
+            note: format!("omp role {role} was not updated: {err}"),
             bad: true,
         },
     }

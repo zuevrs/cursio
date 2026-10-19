@@ -735,7 +735,7 @@ fn states(theme: &Theme) -> Div {
             .child(
                 controls::StateBlock::failed(
                     Room::Page,
-                    "Could not load the session",
+                    "The session did not load",
                     controls::Why::said("connection reset by peer", "Menlo"),
                     controls::Way::retry("gallery-retry", |_, _, _| {}),
                     theme,

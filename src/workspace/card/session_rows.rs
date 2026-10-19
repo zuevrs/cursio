@@ -284,7 +284,7 @@ pub(super) fn menu_lines(
 ) -> Vec<(&'static str, &'static str, SessionDo)> {
     let mut lines = Vec::new();
     if terminal {
-        lines.push(("Open in terminal", "resume", SessionDo::Resume));
+        lines.push(("Open in Terminal", "resume", SessionDo::Resume));
     }
     if chat {
         lines.push(("Open as thread", "chat", SessionDo::Chat));
@@ -698,7 +698,7 @@ impl Workspace {
             let again = Way::retry("sessions-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.card_again(cx)));
             list = list
                 .child(heading("Earlier", theme))
-                .child(StateBlock::failed(Room::Panel, "Could not read the earlier sessions", why, again, &theme).named("state-sessions-failed"));
+                .child(StateBlock::failed(Room::Panel, "The earlier sessions did not load", why, again, &theme).named("state-sessions-failed"));
         } else if rows.is_empty() && !card.asking.iter().any(|asking| asking.root == root) {
             let others = !self.card_askers().is_empty();
             let empty = quiet(

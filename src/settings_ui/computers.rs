@@ -2070,7 +2070,7 @@ impl SettingsView {
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.look_there(&again, cx)),
                 );
                 block = block.child(
-                    controls::StateBlock::failed(controls::Room::Panel, "Could not ask the agents there", controls::Why::said(why, mono), retry, &theme)
+                    controls::StateBlock::failed(controls::Room::Panel, "The agents there did not answer", controls::Why::said(why, mono), retry, &theme)
                         .hint("Check that Cursio answers on that computer"),
                 );
             }
@@ -2229,7 +2229,7 @@ impl SettingsView {
             ),
             Some(Standing::Failed(why)) => steps(
                 [Mark::Failed, Mark::Todo, Mark::Todo],
-                ["Could not reach it over ssh", "Look for Cursio there", "Open it as a tab"],
+                ["It did not answer over ssh", "Look for Cursio there", "Open it as a tab"],
                 Some((why.clone(), true)),
             ),
         })

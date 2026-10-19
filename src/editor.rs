@@ -429,7 +429,7 @@ pub fn nobody() -> String {
 }
 
 pub fn failed(editor: Editor, error: &std::io::Error) -> String {
-    format!("Could not start {}: {error}", editor.name())
+    format!("{} did not start: {error}", editor.name())
 }
 
 pub fn not_connected(machine: &str) -> String {
@@ -968,7 +968,7 @@ mod tests {
     fn the_lines_the_window_says_are_plain_and_name_the_editor_and_the_computer() {
         assert_eq!(absent(Editor::Zed), "Zed was not found");
         assert_eq!(nobody(), "No editor was found: Cursor, Zed or VS Code");
-        assert_eq!(failed(Editor::Cursor, &std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied")), "Could not start Cursor: denied");
+        assert_eq!(failed(Editor::Cursor, &std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied")), "Cursor did not start: denied");
         assert_eq!(not_connected("devbox"), "devbox is not connected");
         assert_eq!(door_title(Editor::Zed, None), "Open in Zed");
         assert_eq!(door_title(Editor::VsCode, Some("devbox")), "Open in VS Code on devbox");
@@ -1001,6 +1001,6 @@ mod tests {
     fn a_program_that_is_not_there_is_an_error_to_say_and_not_a_silence_or_a_wait() {
         let error = spawn(Path::new("/cursio-no-such-editor/zed"), &args(&["/tmp"])).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
-        assert!(failed(Editor::Zed, &error).starts_with("Could not start Zed: "), "{}", failed(Editor::Zed, &error));
+        assert!(failed(Editor::Zed, &error).starts_with("Zed did not start: "), "{}", failed(Editor::Zed, &error));
     }
 }

@@ -471,7 +471,7 @@ fn first_line(text: &str) -> String {
 /// What a refusal says under the row: omp's own words where it spoke (`Valid values: ...`), plain ones where it did not.
 pub fn failure(error: &Error) -> String {
     match error {
-        Error::Ssh(text) => format!("Could not reach the computer: {}", first_line(text)),
+        Error::Ssh(text) => format!("The computer did not answer: {}", first_line(text)),
         other => first_line(other.message()),
     }
 }
@@ -480,7 +480,7 @@ pub fn failure(error: &Error) -> String {
 pub fn read_failed(error: &Error, machine: Option<&str>) -> (String, String) {
     let what = match error {
         Error::NoOmp(_) => "omp was not found".to_string(),
-        Error::Ssh(_) => format!("Could not reach {}", machine.unwrap_or("the computer")),
+        Error::Ssh(_) => format!("{} did not answer", machine.unwrap_or("The computer")),
         Error::Timeout(_) => "omp took too long to answer".to_string(),
         _ => "omp's settings could not be read".to_string(),
     };
@@ -812,7 +812,7 @@ mod tests {
     fn a_refusal_is_in_omps_words_where_omp_spoke_and_in_plain_ones_where_it_did_not() {
         assert_eq!(failure(&Error::Invalid("Invalid value: x. Valid values: a, b".to_string())), "Invalid value: x. Valid values: a, b");
         assert_eq!(failure(&Error::Timeout("omp config did not finish within 20 seconds".to_string())), "omp config did not finish within 20 seconds");
-        assert_eq!(failure(&Error::Ssh("ssh: connect to host build port 22: Operation timed out".to_string())), "Could not reach the computer: ssh: connect to host build port 22: Operation timed out");
+        assert_eq!(failure(&Error::Ssh("ssh: connect to host build port 22: Operation timed out".to_string())), "The computer did not answer: ssh: connect to host build port 22: Operation timed out");
         assert_eq!(failure(&Error::Failed("one\ntwo".to_string())), "one", "the first line of what failed");
         assert_eq!(failure(&Error::Failed("Error: EACCES: permission denied".to_string())), "EACCES: permission denied", "without the Error: that omp puts first");
         assert_eq!(failure(&Error::Failed("error:no space".to_string())), "no space");
@@ -824,7 +824,7 @@ mod tests {
         let (what, why) = read_failed(&Error::NoOmp("omp is not installed or was not found on PATH".to_string()), None);
         assert_eq!(what, "omp was not found");
         assert_eq!(why, "omp is not installed or was not found on PATH");
-        assert_eq!(read_failed(&Error::Ssh("refused".to_string()), Some("build")).0, "Could not reach build");
+        assert_eq!(read_failed(&Error::Ssh("refused".to_string()), Some("build")).0, "build did not answer");
         assert_eq!(read_failed(&Error::Timeout("slow".to_string()), None).0, "omp took too long to answer");
         assert_eq!(read_failed(&Error::Format("no tabs".to_string()), None).0, "omp's settings could not be read");
     }

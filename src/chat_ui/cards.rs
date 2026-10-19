@@ -1416,7 +1416,7 @@ pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme,
         Preview::Reading => ("Checking what would change\u{2026}".to_string(), dim(theme), &[][..], false),
         Preview::Ready(files) if files.is_empty() => (crate::chat_checkpoint::preview_words(files), dim(theme), &[][..], true),
         Preview::Ready(files) => (crate::chat_checkpoint::preview_words(files), theme.warn, &files[..], true),
-        Preview::Failed(why) => (format!("Could not tell which files would change: {why}"), theme.warn, &[][..], true),
+        Preview::Failed(why) => (format!("The files that would change are not known: {why}"), theme.warn, &[][..], true),
     };
     let button = |id: &'static str, label: &'static str, fill: gpui_kit::Hsla, hover: gpui_kit::Hsla, ink: gpui_kit::Hsla, live: bool| {
         let on = view.clone();
@@ -1701,7 +1701,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
                                 .child("Undone")
                                 .into_any_element()
                         } else {
-                            word(("turn-revert", ix), format!("turn-revert-{ix}"), "Undo All", widgets::Kind::Quiet, Some(dim))
+                            word(("turn-revert", ix), format!("turn-revert-{ix}"), "Undo all", widgets::Kind::Quiet, Some(dim))
                                 .on_click(move |_: &ClickEvent, window, cx| {
                                     revert_view.update(cx, |this, cx| this.revert_turn_changes(ix, window, cx)).ok();
                                 })
@@ -1713,7 +1713,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
                 ))
                 .child(named(
                     named(
-                        word(("turn-keep", ix), format!("turn-keep-all-{ix}"), if kept { "Kept" } else { "Keep All" }, widgets::Kind::Quiet, Some(if kept { green(theme) } else { theme.text }))
+                        word(("turn-keep", ix), format!("turn-keep-all-{ix}"), if kept { "Kept" } else { "Keep all" }, widgets::Kind::Quiet, Some(if kept { green(theme) } else { theme.text }))
                             .on_click(move |_: &ClickEvent, _, cx| {
                                 keep_view.update(cx, |this, cx| this.keep_turn_changes(ix, cx)).ok();
                             }),

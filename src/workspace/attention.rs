@@ -97,7 +97,7 @@ impl Workspace {
             }
             Err(error) => {
                 eprintln!("cursio: {error}");
-                self.say(id, "Could not save to the config".to_string(), true, cx);
+                self.say(id, "The config was not saved".to_string(), true, cx);
             }
         }
     }

@@ -353,8 +353,8 @@ impl Workspace {
                 StateBlock::failed(Room::Panel, title, why, update, &theme)
             } else {
                 let title = match &self.machine {
-                    Some(machine) => format!("Could not read the files on {machine}"),
-                    None => "Could not read the files".to_string(),
+                    Some(machine) => format!("The files on {machine} did not load"),
+                    None => "The files did not load".to_string(),
                 };
                 let again = Way::retry("files-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.files_again(cx)));
                 StateBlock::failed(Room::Panel, title, why, again, &theme)
