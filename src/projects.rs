@@ -1,20 +1,38 @@
 //! The model of projects and their linked worktree copies.
 //!
-//! A project is a folder (a git repository, or a plain folder that a tab or agent was started in). A linked git
-//! worktree is a copy of its main repository's project, never a project of its own:
+//! What a project is, said once (git is not needed):
+//! - a folder with a `.git` (a repository, `Kind::Git`);
+//! - a folder that was opened with Open Folder... (`Workspace::open_folder_chosen`), `Kind::Folder`;
+//! - a folder that a tab was started in (the folder the window began in, a folder picked in `⌘O` or in a new task), `Kind::Folder`.
+//!
+//! The last two are REMEMBERED: they are in `Recents`, which the window keeps in its `state.json` (`projects`), so that they are
+//! projects after a restart too. A pane whose folder is inside a git repository, or inside a remembered folder, is in that
+//! project, and the NEAREST wins: a repository inside a remembered folder is its own project, and of two remembered folders
+//! the deeper one is it (`find_among`). A remembered folder that is itself inside a repository is part of that repository: the
+//! repository is its project. A plain `cd` into a folder that was never opened registers nothing: the shell moving about is not
+//! the person saying "this is a project", and `scan` (the folders the config names) looks for repositories only.
+//!
+//! A linked git worktree is a copy of its main repository's project, never a project of its own:
 //! - For a normal repository (`<project>/.git/worktrees/<id>`) or a `.bare` layout (`<project>/.bare/worktrees/<id>`),
 //!   the project root is `<project>`, the folder that holds the worktrees' common git directory.
 //! - For a standalone bare repository (`<name>.git/worktrees/<id>`), the project root is the bare repository folder
 //!   `<name>.git` itself (and `name_of` strips the trailing `.git`).
-//! - A folder with no git is a `Kind::Folder` project only when a tab or agent was started in it (`started` is passed
-//!   to `find_in` / `project_of`), and its root stays that starting folder even if the shell `cd`s into a subfolder or
-//!   elsewhere. `~` and `/` are never a project; panes started there sit under `"No project"`.
+//! - A folder with no git is a `Kind::Folder` project only when it is remembered (`started` is passed to `find_in` /
+//!   `project_of`), and its root stays that folder even if the shell `cd`s into a subfolder. `~` and `/` are never a project;
+//!   panes started there sit under `"No project"`.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// How many projects are kept.
 pub const MOST: usize = 12;
+
+/// What a button that opens a folder says, wherever the window has one (the empty list of `⌘O`, Settings): the same words as the
+/// command `Open Folder...` of the palette, in the case and with the ellipsis that a button has.
+pub const OPEN_FOLDER: &str = "Open folder\u{2026}";
+
+/// The one line that says what a project is, in the places that list them and have none, or that explain them.
+pub const WHAT_A_PROJECT_IS: &str = "A folder you opened, or a folder with a git repository.";
 
 /// The quiet group name for tabs, chats, and shells outside any project.
 pub const NO_PROJECT: &str = "No project";
@@ -144,6 +162,33 @@ pub fn find_in(dir: &Path, started: Option<&Path>, home: Option<&Path>) -> Optio
             })
         }
     }
+}
+
+/// The project a folder is in, given the folders that were remembered (`Recents`): the repository the folder is in, or else the
+/// remembered folder that holds it, the deepest of them. A repository wins over a remembered folder that holds it (the
+/// folder is one of its places, and git is what knows its changes) and a remembered folder never makes a repository that
+/// is inside it anything else than its own project. A folder in none of them is in no project: moving about with `cd` is not
+/// a way to make one.
+pub fn find_among(dir: &Path, remembered: &[PathBuf], home: Option<&Path>) -> Option<Found> {
+    find_in(dir, nearest_folder(dir, remembered), home)
+}
+
+/// Of the remembered folders, the one that holds `dir` and is the deepest, which is the nearest to it (the one that was
+/// remembered first among two as deep, and so the later in the list).
+pub fn nearest_folder<'a>(dir: &Path, remembered: &'a [PathBuf]) -> Option<&'a Path> {
+    let mut nearest: Option<(&PathBuf, usize)> = None;
+    for root in remembered.iter().filter(|root| contains(root, dir)) {
+        let depth = root.components().count();
+        if nearest.is_none_or(|(_, deepest)| depth > deepest) {
+            nearest = Some((root, depth));
+        }
+    }
+    nearest.map(|(root, _)| root.as_path())
+}
+
+/// What a root is by what is in it: a `.git` makes it a repository, and a folder without one is a plain folder.
+pub fn kind_of(root: &Path) -> Kind {
+    if root.join(".git").exists() { Kind::Git } else { Kind::Folder }
 }
 
 /// Resolves `dir` (and optional starting folder `started`) into `(Project, Option<Copy>)`.
@@ -395,6 +440,19 @@ impl Recents {
     }
 }
 
+/// The projects the list of `⌘O` offers: the ones that were worked in lately (repositories and remembered folders, the latest
+/// first), then the repositories that were found in the folders the config names, each once. A folder that is not there any more
+/// is left out without a word: it is no error to have moved or deleted a project, and it comes back when the folder does.
+pub fn listed(recent: &[PathBuf], scanned: &[PathBuf]) -> Vec<PathBuf> {
+    let mut all: Vec<PathBuf> = Vec::new();
+    for root in recent.iter().chain(scanned.iter().filter(|root| !recent.contains(root))) {
+        if root.is_dir() && !all.contains(root) {
+            all.push(root.clone());
+        }
+    }
+    all
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -605,6 +663,152 @@ mod tests {
         assert_eq!(find_in(&sub, Some(&notes), Some(&home)), Some(expected.clone()));
         assert_eq!(find_in(&elsewhere, Some(&notes), Some(&home)), Some(expected));
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A home folder with a folder that has no git (`Notes`, with `daily/2026` in it), one that is somewhere else (`Downloads`) and
+    /// a repository (`code/app`).
+    fn a_home() -> (PathBuf, PathBuf) {
+        let dir = folder("among");
+        let home = dir.join("home");
+        fs::create_dir_all(home.join("Notes/daily/2026")).unwrap();
+        fs::create_dir_all(home.join("Downloads")).unwrap();
+        init_repo(&home.join("code/app"));
+        (dir, home)
+    }
+
+    #[test]
+    fn a_folder_with_no_git_that_was_opened_is_a_project() {
+        let (dir, home) = a_home();
+        let notes = home.join("Notes");
+        // Opened (remembered), it is a project of the kind that has no git, and it is called by its folder.
+        let found = find_among(&notes, std::slice::from_ref(&notes), Some(&home)).expect("an opened folder is a project");
+        assert_eq!((found.root.as_path(), found.kind, found.branch.as_deref(), found.copy.as_deref()), (notes.as_path(), Kind::Folder, None, None));
+        assert_eq!(found.project().name, "Notes");
+        assert_eq!(kind_of(&notes), Kind::Folder);
+        // Not opened, the same folder is no project at all: a folder is not one for being there.
+        assert_eq!(find_among(&notes, &[], Some(&home)), None);
+        // A repository is one with nothing opened, and says so by what is in it.
+        let app = home.join("code/app");
+        assert_eq!(find_among(&app, &[], Some(&home)).map(|found| (found.root, found.kind)), Some((app.clone(), Kind::Git)));
+        assert_eq!(kind_of(&app), Kind::Git);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_remembered_folder_is_the_project_of_what_is_inside_it_and_of_nothing_else() {
+        let (dir, home) = a_home();
+        let notes = home.join("Notes");
+        fs::create_dir_all(home.join("Notes2")).unwrap();
+        let remembered = [notes.clone()];
+        // Found from deeper down, and the root is the folder that was remembered, not where the shell is.
+        for inside in [notes.join("daily"), notes.join("daily/2026")] {
+            assert_eq!(find_among(&inside, &remembered, Some(&home)).map(|found| found.root), Some(notes.clone()), "{inside:?}");
+        }
+        // A folder whose name only begins the same, one beside it and the home folder are not in it.
+        for outside in [home.join("Notes2"), home.join("Downloads"), home.clone()] {
+            assert_eq!(find_among(&outside, &remembered, Some(&home)), None, "{outside:?}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn of_two_places_that_hold_a_folder_the_nearest_is_the_project() {
+        let (dir, home) = a_home();
+        let notes = home.join("Notes");
+        let work = notes.join("work");
+        fs::create_dir_all(work.join("q3")).unwrap();
+        let blog = notes.join("blog");
+        init_repo(&blog);
+        fs::create_dir_all(blog.join("src")).unwrap();
+        let root_of = |dir: &Path, remembered: &[PathBuf]| find_among(dir, remembered, Some(&home)).map(|found| (found.root, found.kind));
+        // Two remembered folders, one in the other: the deeper holds what is deep in it, whichever was remembered first.
+        for remembered in [vec![notes.clone(), work.clone()], vec![work.clone(), notes.clone()]] {
+            assert_eq!(root_of(&work.join("q3"), &remembered), Some((work.clone(), Kind::Folder)));
+            assert_eq!(root_of(&notes.join("daily"), &remembered), Some((notes.clone(), Kind::Folder)));
+            // A repository inside a remembered folder is its own project, and what is in it is not the folder's.
+            assert_eq!(root_of(&blog.join("src"), &remembered), Some((blog.clone(), Kind::Git)));
+        }
+        assert_eq!(nearest_folder(&work.join("q3"), &[notes.clone(), work.clone()]), Some(work.as_path()));
+        assert_eq!(nearest_folder(&home.join("Downloads"), &[notes.clone(), work]), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_remembered_folder_inside_a_repository_is_part_of_the_repository() {
+        let (dir, home) = a_home();
+        let app = home.join("code/app");
+        let docs = app.join("docs/guide");
+        fs::create_dir_all(&docs).unwrap();
+        // Opening a folder of a repository makes the repository the project: git is what knows what changed there.
+        let found = find_among(&docs, std::slice::from_ref(&docs), Some(&home)).unwrap();
+        assert_eq!((found.root, found.kind), (app, Kind::Git));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_plain_cd_registers_nothing() {
+        let (dir, home) = a_home();
+        let (notes, downloads) = (home.join("Notes"), home.join("Downloads"));
+        // Nothing was opened, so the shell going from folder to folder finds no project among folders without git...
+        for visited in [&notes, &notes.join("daily/2026"), &downloads, &home] {
+            assert_eq!(find_among(visited, &[], Some(&home)), None, "{visited:?}");
+        }
+        // ...and the one way into the list is to be put there: the shell having been in a folder does not.
+        let mut recents = Recents::new(&[]);
+        let _ = find_among(&notes, recents.list(), Some(&home));
+        assert!(recents.list().is_empty());
+        // A folder that was opened does not make its neighbour one.
+        assert!(recents.touch(&notes));
+        assert_eq!(find_among(&downloads, recents.list(), Some(&home)), None);
+        assert_eq!(recents.list(), [notes]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_home_folder_and_the_root_of_the_disk_are_not_made_projects_by_opening_them() {
+        let (dir, home) = a_home();
+        assert_eq!(find_among(&home, std::slice::from_ref(&home), Some(&home)), None);
+        assert_eq!(find_among(&home.join("Downloads"), std::slice::from_ref(&home), Some(&home)), None);
+        assert_eq!(find_among(Path::new("/"), &[PathBuf::from("/")], Some(&home)), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_is_dropped_without_an_error() {
+        let (dir, home) = a_home();
+        let (notes, gone) = (home.join("Notes"), home.join("Moved"));
+        fs::create_dir_all(gone.join("deep")).unwrap();
+        let remembered = [gone.clone(), notes.clone()];
+        let app = home.join("code/app");
+        assert_eq!(listed(&remembered, std::slice::from_ref(&app)), [gone.clone(), notes.clone(), app.clone()]);
+        // The folder is moved away: it is not listed, and what the shell had in it is in no project, and nothing says why.
+        let deep = gone.join("deep");
+        fs::remove_dir_all(&gone).unwrap();
+        assert_eq!(listed(&remembered, std::slice::from_ref(&app)), [notes.clone(), app.clone()]);
+        assert_eq!(find_among(&deep, &remembered, Some(&home)), None);
+        assert_eq!(find_among(&gone, &remembered, Some(&home)), None);
+        // What is remembered and scanned both is listed once, and the remembered order is kept.
+        assert_eq!(listed(&[app.clone(), notes.clone()], &[notes.clone(), app.clone()]), [app, notes]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_was_opened_is_kept_in_the_saved_state_and_is_a_project_after_a_restart() {
+        let (dir, home) = a_home();
+        let (notes, app) = (home.join("Notes"), home.join("code/app"));
+        let mut recents = Recents::new(&[]);
+        recents.touch(&app);
+        recents.touch(&notes);
+        // What the window writes into `state.json` (`State::projects`) and reads from it when it starts again.
+        let written = serde_json::to_string(&crate::config::State { projects: recents.list().to_vec(), ..Default::default() }).unwrap();
+        let read: crate::config::State = serde_json::from_str(&written).unwrap();
+        let again = Recents::new(&read.projects);
+        assert_eq!(again, recents);
+        assert_eq!(again.list(), [notes.clone(), app]);
+        // The folder is a project in the window that read it, with nothing opened in it.
+        let found = find_among(&notes.join("daily"), again.list(), Some(&home)).expect("remembered across a restart");
+        assert_eq!((found.root, found.kind), (notes, Kind::Folder));
         let _ = fs::remove_dir_all(&dir);
     }
 

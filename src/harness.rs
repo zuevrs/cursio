@@ -32,6 +32,10 @@
 //! keyboard /tmp/k.txt    where the Tab key has the keyboard: the name of the control that holds it (the name `controls` lists), or `none`,
 //!                     and a line of the key contexts along the focused path
 //! opened /tmp/o.txt   what `open` was asked to do with a file (an offscreen build opens nothing)
+//! answer_paths PATH...   answer the oldest dialog for a folder or files that the app asked for (Open Folder..., the chooser of a
+//!                     message's attachments) with these paths, as the person would choose them; with none, the dialog is cancelled.
+//!                     A scripted run never opens a native dialog, so the dialog waits for this step (a script says it after the click
+//!                     that asked, then waits for what the answer does)
 //! settingslibrary name fix   type into the form of Settings -> Library (`name`, `first` or `second` is the field)
 //! settingscatalogue line x   type into the form of an agent of your own, Settings -> Agents (`name`, `line` or `env`)
 //! dump /tmp/s.txt     the visible screen as text
@@ -184,6 +188,17 @@ pub fn application(scripted: bool) -> gpui_kit::Application {
     } else {
         gpui_kit::Application::with_platform(platform)
     }
+}
+
+/// What the dialogs for paths that a scripted run asked for wait on, the oldest first: each is answered by a step `answer_paths`.
+type PathAnswer = futures::channel::oneshot::Sender<gpui_kit::Result<Option<Vec<std::path::PathBuf>>>>;
+static PATH_PROMPTS: std::sync::Mutex<std::collections::VecDeque<PathAnswer>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+
+/// The oldest dialog for paths that is waiting is answered with `paths`; with none, as if the person had pressed Cancel. Whether there
+/// was one waiting is the answer.
+fn answer_path_prompt(paths: Vec<std::path::PathBuf>) -> bool {
+    let waiting = PATH_PROMPTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).pop_front();
+    waiting.is_some_and(|asked| asked.send(Ok((!paths.is_empty()).then_some(paths))).is_ok())
 }
 
 #[derive(Default)]
@@ -342,11 +357,14 @@ impl gpui_kit::Platform for ScriptedPlatform {
         self.inner.register_url_scheme(url)
     }
 
+    // A script cannot answer a native dialog, and one that opened would stay there: it waits for the step `answer_paths` instead.
     fn prompt_for_paths(
         &self,
-        options: gpui_kit::PathPromptOptions,
+        _options: gpui_kit::PathPromptOptions,
     ) -> futures::channel::oneshot::Receiver<gpui_kit::Result<Option<Vec<std::path::PathBuf>>>> {
-        self.inner.prompt_for_paths(options)
+        let (asked, answer) = futures::channel::oneshot::channel();
+        PATH_PROMPTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push_back(asked);
+        answer
     }
 
     fn prompt_for_new_path(
@@ -681,6 +699,13 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             workspace.update(cx, |workspace, cx| workspace.attach_files(&paths, cx));
                         }
                     });
+                }
+                // What the person would choose in the dialog the app is waiting on (Open Folder...): the paths, or none for Cancel.
+                "answer_paths" => {
+                    let paths: Vec<std::path::PathBuf> = split_words(rest).into_iter().map(std::path::PathBuf::from).collect();
+                    if !answer_path_prompt(paths) {
+                        eprintln!("cursio: answer_paths: no dialog for paths is waiting");
+                    }
                 }
                 "key" => match Keystroke::parse(rest.trim()) {
                     Ok(keystroke) => {

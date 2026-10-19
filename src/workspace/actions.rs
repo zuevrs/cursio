@@ -215,6 +215,7 @@ impl Workspace {
             | Command::AskConflicts
             | Command::HandOffIssue
             | Command::HandOffIssueHere => self.run_git_command(command, window, cx),
+            Command::OpenFolder => self.open_folder(window, cx),
         }
     }
 

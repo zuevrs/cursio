@@ -455,6 +455,8 @@ impl Workspace {
                     Command::VerticalTabs => !self.vertical(),
                     Command::HorizontalTabs => self.vertical(),
                     Command::NewTask => self.machine.is_none(),
+                    // The dialog is this Mac's: a folder of another computer is not one to choose from here.
+                    Command::OpenFolder => self.machine.is_none(),
                     Command::ArchiveTask => in_task,
                     // What is done with the changes of the project that is shown.
                     Command::Commit | Command::Push | Command::CreatePullRequest | Command::StageAll => self.files.tree.is_some(),
@@ -808,6 +810,19 @@ mod tests {
         assert_eq!(thread_row_detail("ready", true, None, "dsh --acp"), "ready, the default \u{b7} dsh --acp");
         assert_eq!(thread_row_detail("found", false, Some("8% left"), "dsh --acp"), "found \u{b7} 8% left \u{b7} dsh --acp");
         assert_eq!(thread_row_detail("needs sign-in", true, Some("55% left"), "x"), "needs sign-in, the default \u{b7} 55% left \u{b7} x");
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn the_palette_offers_open_folder_on_this_mac_and_not_in_the_window_of_a_computer(cx: &mut gpui_kit::TestAppContext) {
+        let (_guard, handle, workspace) = super::super::popover_kit::window(cx, super::super::door_tests::quiet_workspace);
+        let row_of = |entries: &[Entry]| entries.iter().find(|entry| entry.choice == Choice::Command(Command::OpenFolder)).map(|entry| entry.title.clone());
+        let here = cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open");
+        assert_eq!(row_of(&here).as_deref(), Some("Open Folder..."), "the palette has it, in the words of the other commands");
+        // The dialog is this Mac's: the window of another computer has no folder to choose from it.
+        cx.update(|cx| workspace.update(cx, |ws, _| ws.machine = Some("elsewhere".to_string())));
+        let there = cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open");
+        assert_eq!(row_of(&there), None);
     }
 
     #[cfg(feature = "offscreen")]
