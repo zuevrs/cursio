@@ -1074,78 +1074,96 @@ impl Workspace {
     /// left of the window from top to bottom, so that the traffic lights are on it.
     pub(super) fn render_sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let rows = self.sidebar_rows(cx);
-        // Which tabs have a name that another has: those say where they are.
-        let twins = tabs::shared_names(&rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>());
+        let overview_open = self.overview.as_ref().is_some_and(|ov| ov.closing.is_none());
+        let draw_rows = bar::sidebar_rows_drawn(true, overview_open, self.gallery);
         let activity = self.sidebar.activity;
-        let news = model::unread(&rows);
-        let (count, front) = {
-            let machines = self.machines.read(cx);
-            (machines.chips.len(), machines.active)
-        };
+        let (rows, news, list, want, front_at) = if draw_rows {
+            let rows = self.sidebar_rows(cx);
+            // Which tabs have a name that another has: those say where they are.
+            let twins = tabs::shared_names(&rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>());
+            let news = model::unread(&rows);
+            let (count, front) = {
+                let machines = self.machines.read(cx);
+                (machines.chips.len(), machines.active)
+            };
 
-        let mut list: Vec<gpui_kit::AnyElement> = Vec::new();
-        let mut heading = 0;
-        // How high the list would be if it showed every row, for the share of the column that the Sessions section leaves it.
-        let mut want = LIST_END;
-        // Where the row of the tab in front stands, from the top of the list, and how high it is.
-        let mut front_at: Option<(f32, f32)> = None;
-        for machine in 0..count {
-            // The computers are told apart only when there is more than one: with this Mac alone its name would say nothing.
-            if count > 1 {
-                list.push(self.side_machine(machine, machine == 0, cx));
-                want += MACHINE + if machine == 0 { 2.0 } else { 14.0 };
-            }
-            if machine != front {
-                continue;
-            }
-            let sections = model::sections(&rows, activity, &[]);
-            if sections.is_empty() {
-                list.push(
-                    div()
-                        .mx(px(SIDE))
-                        .child(
-                            controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No agent is running here", &theme)
-                                .icon(assets::BOT)
-                                .named("side-empty"),
-                        )
-                        .into_any_element(),
-                );
-                want += NO_ROWS;
-            }
-            for section in &sections {
-                for group in &section.groups {
-                    if group.headed {
-                        list.push(Self::side_heading(&group.name, theme, heading));
-                        heading += 1;
-                        want += HEADING;
-                    }
-                    // A picture of a tab that was just closed stands where its row was: under the row that was above it.
-                    let here = (group.pinned, group.project.clone());
-                    let ghosts = |above: Option<u64>| {
-                        let here = &here;
-                        self.leaving.iter().filter(move |ghost| ghost.group == *here && ghost.above == above)
-                    };
-                    let pictures = |above: Option<u64>| -> Vec<gpui_kit::AnyElement> {
-                        ghosts(above).map(|ghost| self.side_leaving(ghost)).collect()
-                    };
-                    // It still takes the room it has left, so that what is under the list does not jump when it is gone.
-                    let narrowing = |above: Option<u64>| -> f32 { ghosts(above).map(ghost_height).sum() };
-                    list.extend(pictures(None));
-                    want += narrowing(None);
-                    for at in &group.rows {
-                        let height = self.side_row_height(&rows[*at], cx);
-                        if rows[*at].front {
-                            front_at = Some((want - LIST_END, height));
+            let mut list: Vec<gpui_kit::AnyElement> = Vec::new();
+            let mut heading = 0;
+            // How high the list would be if it showed every row, for the share of the column that the Sessions section leaves it.
+            let mut want = LIST_END;
+            // Where the row of the tab in front stands, from the top of the list, and how high it is.
+            let mut front_at: Option<(f32, f32)> = None;
+            for machine in 0..count {
+                // The computers are told apart only when there is more than one: with this Mac alone its name would say nothing.
+                if count > 1 {
+                    list.push(self.side_machine(machine, machine == 0, cx));
+                    want += MACHINE + if machine == 0 { 2.0 } else { 14.0 };
+                }
+                if machine != front {
+                    continue;
+                }
+                let sections = model::sections(&rows, activity, &[]);
+                if sections.is_empty() {
+                    list.push(
+                        div()
+                            .mx(px(SIDE))
+                            .child(
+                                controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No agent is running here", &theme)
+                                    .icon(assets::BOT)
+                                    .named("side-empty"),
+                            )
+                            .into_any_element(),
+                    );
+                    want += NO_ROWS;
+                }
+                for section in &sections {
+                    for group in &section.groups {
+                        if group.headed {
+                            list.push(Self::side_heading(&group.name, theme, heading));
+                            heading += 1;
+                            want += HEADING;
                         }
-                        list.push(self.side_row(&rows[*at], activity, twins[*at], window, cx));
-                        want += height;
-                        list.extend(pictures(Some(rows[*at].tab)));
-                        want += narrowing(Some(rows[*at].tab));
+                        // A picture of a tab that was just closed stands where its row was: under the row that was above it.
+                        let here = (group.pinned, group.project.clone());
+                        let ghosts = |above: Option<u64>| {
+                            let here = &here;
+                            self.leaving.iter().filter(move |ghost| ghost.group == *here && ghost.above == above)
+                        };
+                        let pictures = |above: Option<u64>| -> Vec<gpui_kit::AnyElement> {
+                            ghosts(above).map(|ghost| self.side_leaving(ghost)).collect()
+                        };
+                        // It still takes the room it has left, so that what is under the list does not jump when it is gone.
+                        let narrowing = |above: Option<u64>| -> f32 { ghosts(above).map(ghost_height).sum() };
+                        list.extend(pictures(None));
+                        want += narrowing(None);
+                        for at in &group.rows {
+                            let height = self.side_row_height(&rows[*at], cx);
+                            if rows[*at].front {
+                                front_at = Some((want - LIST_END, height));
+                            }
+                            list.push(self.side_row(&rows[*at], activity, twins[*at], window, cx));
+                            want += height;
+                            list.extend(pictures(Some(rows[*at].tab)));
+                            want += narrowing(Some(rows[*at].tab));
+                        }
                     }
                 }
             }
-        }
+            (rows, news, list, want, front_at)
+        } else {
+            let news = self
+                .tabs
+                .iter()
+                .enumerate()
+                .filter(|(ix, tab)| {
+                    *ix != self.active
+                        && tab.root.leaves().iter().any(|id| {
+                            self.panes.get(id).is_some_and(|pane| pane.attention || pane.seen == Some(Seen::Asking))
+                        })
+                })
+                .count();
+            (Vec::new(), news, Vec::new(), LIST_END, None)
+        };
 
         let eye = div()
             .relative()
@@ -1225,7 +1243,7 @@ impl Workspace {
         // The sessions are a section under the tabs, in the same column, while the sidebar is on the screen and they are open: the
         // list of the tabs and the section share what is between the first row and the foot (`model::split`).
         let viewport = crate::scale::viewport(window);
-        let shown = self.files.sessions.open && self.side_width(f32::from(viewport.width)) > 0.0;
+        let shown = draw_rows && self.files.sessions.open && self.side_width(f32::from(viewport.width)) > 0.0;
         let column = (f32::from(viewport.height) - BAR_HEIGHT - FOOT).max(0.0);
         let folded = self.files.sessions.folded;
         // What the person made it with the divider, or what its rows take.
@@ -1233,8 +1251,10 @@ impl Workspace {
         let (tabs_room, section_height) = model::split(column, asked, shown, folded);
         // A folded section is under the rows of the tabs, where its arrow was pressed, and not at the bottom of the room they have.
         let tabs_height = if folded { tabs_room.min(want) } else { tabs_room };
-        self.sidebar.split.set(shown.then_some((tabs_height, section_height)));
-        self.reveal_front_row(&rows, front_at, tabs_height);
+        if draw_rows {
+            self.sidebar.split.set(shown.then_some((tabs_height, section_height)));
+            self.reveal_front_row(&rows, front_at, tabs_height);
+        }
         let section = shown.then(|| self.side_sessions(width, BAR_HEIGHT + tabs_height, section_height, window, cx));
         let divider = (shown && !folded).then(|| self.side_split(width, BAR_HEIGHT + tabs_height, cx));
         let scrolling = div()
