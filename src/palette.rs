@@ -1836,6 +1836,7 @@ impl Palette {
                     urgent: entry.urgent,
                     tint: entry.tint.map(|rgb| gpui_kit::rgb(rgb).into()),
                     agent: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_)),
+                    standing: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_) | Choice::Tab(_)),
                     mono: matches!(entry.choice, Choice::History(_)),
                     swatch: match &entry.choice {
                         Choice::Scheme(id) => schemes::find(id).map(Swatch::of),
@@ -2422,6 +2423,9 @@ struct Line {
     /// The colour of its project.
     tint: Option<Hsla>,
     agent: bool,
+    /// The second line says how it stands (`Needs you`, `working 5m`): a row of an agent, a session or a live tab. A long title gives way
+    /// to it, and it is never cut.
+    standing: bool,
     /// The title is a command line: written in the font of the terminal.
     mono: bool,
     /// What stands in place of the icon, for a scheme: how it looks.
@@ -2650,10 +2654,10 @@ impl ListDelegate for Rows {
             .collect::<Vec<_>>();
         // Only a command line is written in the font of the terminal.
         let mono = if line.mono { self.mono.clone() } else { None };
-        // The row of an agent or a session says a name and, after it, how it stands (`Needs you`): a long name is what gives way, with an
-        // ellipsis, and the standing is never cut and keeps the right edge of the row. A row of anything else keeps the title whole, up
-        // to most of the row, and gives way in its second line.
-        let standing = line.agent;
+        // The row of an agent, a session or a tab says a name and, after it, how it stands (`Needs you`): a long name is what gives way,
+        // with an ellipsis, and the standing is never cut and keeps the right edge of the row. A row of anything else keeps the title
+        // whole, up to most of the row, and gives way in its second line.
+        let standing = line.standing;
         let trailing = match &line.trailing {
             Trailing::Command { show, keys, chevron } => Some(
                 div()
@@ -3512,6 +3516,7 @@ mod tests {
             urgent: false,
             tint: None,
             agent: false,
+            standing: false,
             mono: false,
             swatch: None,
             trailing: Trailing::None,
