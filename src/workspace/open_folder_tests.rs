@@ -92,7 +92,7 @@ fn a_folder_with_no_git_that_was_opened_is_a_new_tab_in_it_and_a_project_that_is
         let ws = workspace.read(cx);
         assert_eq!(ws.tabs.len(), 2, "a new tab opens, and the one that was there stays");
         assert_eq!(front_of(ws, cx), (Some(notes.clone()), Some((notes.clone(), projects::Kind::Folder))), "the tab is in the folder, a project of its own");
-        assert_eq!(ws.projects.recents.list(), [notes.clone()], "and it is kept with the projects that were worked in");
+        assert_eq!(ws.projects.recents.list(), std::slice::from_ref(&notes), "and it is kept with the projects that were worked in");
         // The chip in the bar names it, as it names a repository, and has no branch to say.
         assert!(ws.describe(cx).contains("bar: projects chip: Notes\n"), "{}", ws.describe(cx));
         // What is inside it is in it, the nearest being the folder itself.
