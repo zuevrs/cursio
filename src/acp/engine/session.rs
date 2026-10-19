@@ -314,7 +314,7 @@ impl Engine {
 
     /// The one line that says an agent has none of Cursio's tools because it does not take any.
     fn no_tools_words(&self) -> String {
-        format!("{} does not take tools, so this thread has none of Cursio's", self.who)
+        format!("{} does not take tools, so this thread has none of Cursio's tools", self.who)
     }
 
     pub(super) fn new_session(&mut self, out: &mut Vec<Out>) {
