@@ -820,6 +820,7 @@ impl Workspace {
         let product = lane.model.clone().unwrap_or_else(|| agent.map_or_else(|| product_words(&lane.mark), |agent| agent.name.clone()));
         let told = pane.and_then(|pane| self.pane_told(pane, agents, overview, cx)).map(|line| under_its_chip(line, lane_chip(lane.state)));
         let unnamed = lane.key.0 == self.machine
+            && self.own_name(lane.key.1).is_none()
             && self.tabs.iter().find(|tab| tab.root.contains(lane.key.1)).is_some_and(|tab| tabs::non_empty(tab.name.as_deref()).is_none());
         let name = if unnamed { product.as_str() } else { lane.name.as_str() };
         data::lane_second_line(name, &product, told.as_deref(), lane.place.as_deref())
@@ -831,6 +832,10 @@ impl Workspace {
     /// lane says the name the tab was given, else what the agent is.
     fn lane_name(&self, agent: &rail::Agent, agents: &[rail::Agent], titles: &[String]) -> String {
         let pane = agent.key.1;
+        // A pane that stands beside its parent shares the tab but not the name: it says what it was started with (`own_name`).
+        if let Some(own) = Some(()).filter(|_| agent.key.0 == self.machine).and_then(|_| self.own_name(pane)) {
+            return own.to_string();
+        }
         let at = if agent.key.0 == self.machine { self.tabs.iter().position(|tab| tab.root.contains(pane)) } else { None };
         if let Some(ix) = at {
             let alone = agents.iter().filter(|other| other.key.0 == self.machine && self.tabs[ix].root.contains(other.key.1)).count() == 1;

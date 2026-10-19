@@ -577,7 +577,8 @@ pub struct PaneLine<M> {
     /// The pane that began this one (`cursio agent start`).
     pub parent: Option<u32>,
     /// The name it was given, which names it before anything else: the tab that holds only this pane has one (`cursio agent start --name
-    /// builder`), and the Sessions panel calls the pane so.
+    /// builder`), and a pane that stands beside its parent in a shared tab keeps the one it was started with; the Sessions panel calls the
+    /// pane so.
     pub called: Option<String>,
 }
 
