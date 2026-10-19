@@ -8,8 +8,6 @@ use crate::sidebar as model;
 use model::Row;
 
 // How tall a row is, with the second line and with the title alone, is `scale::row_height` (it follows the density).
-/// What a line of facts under the others adds to a row.
-const ROW_FACTS: f32 = 15.0;
 /// The heading of a project, and the heading of a machine.
 const HEADING: f32 = 28.0;
 const MACHINE: f32 = 32.0;
@@ -245,10 +243,11 @@ fn closed_line(title: &str, detail: &str, theme: Theme) -> gpui_kit::Div {
         .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(detail.to_string())))
 }
 
-/// How high the row of a tab is: a line, or two when the list is of what the agents do, and the quiet line of what the tab
-/// knows of itself makes it one line more.
-fn row_height(two: bool, with_facts: bool) -> f32 {
-    crate::scale::row_height(if two { crate::scale::Row::Two } else { crate::scale::Row::Tab }) + if with_facts { ROW_FACTS } else { 0.0 }
+/// How high the row of a tab is: a line, or the two lines that every list gives a row with a second one. The second line is what the
+/// agent does when the list is of that (`two`), and else the quiet line of what the tab knows of itself (`with_facts`): a row is
+/// never three lines, so the facts do not add a height of their own.
+pub(super) fn row_height(two: bool, with_facts: bool) -> f32 {
+    crate::scale::row_height(if two || with_facts { crate::scale::Row::Two } else { crate::scale::Row::Tab })
 }
 
 /// How much of its height the picture of a tab that was closed a moment ago still has: the room it takes in the list as it
@@ -709,7 +708,9 @@ impl Workspace {
                         .child(SharedString::from(row.second.clone())),
                 )
             })
-            .when(with_facts, |this| {
+            // The second line of a row that does not say what its agent does. Where it does, what the tab knows of itself is in the card
+            // that opens when the row is rested on (`facts_card`).
+            .when(with_facts && !two, |this| {
                 this.child(div().when_some(hang, |this, by| this.pl(px(by))).child(super::tab_facts::facts_line(facts_pieces, theme, 11.0)))
             });
         // A tab that knows something about itself has a card for that when it is rested on, which has all of it.
