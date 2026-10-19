@@ -569,26 +569,31 @@ impl Workspace {
             widgets::dot(schedules_view::news_fill(theme, news), 6.0).absolute().top(px(3.0)).right(px(3.0))
         });
 
+        let pad_left = if left > 0.0 {
+            controls::LG
+        } else {
+            left_room(window.is_fullscreen(), crate::scale::factor())
+        };
         div()
             .absolute()
             .top_0()
             .left(px(left))
             .right_0()
             .h(px(bar_height))
-            .pl(px(if left > 0.0 { controls::LG } else { BAR_LEFT }))
+            .pl(px(pad_left))
             .pr(px(INSET))
             .flex()
             .items_center()
             .gap(px(controls::SM))
             // The window has no title bar of its own to drag it by, so the
             // empty parts of this one do the job. (With a sidebar, the traffic lights are on that.)
-            .when(left == 0.0, |this| {
+            .when(left == 0.0 && !window.is_fullscreen(), |this| {
                 this.child(
                     div()
                         .absolute()
                         .top_0()
                         .left_0()
-                        .w(px(BAR_LEFT - 8.0))
+                        .w(px(pad_left - 8.0))
                         .h_full()
                         .on_mouse_down(MouseButton::Left, drag_window),
                 )
