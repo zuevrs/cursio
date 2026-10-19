@@ -833,6 +833,18 @@ pub(super) const GO_TO_PROJECT: &str = "Go to a Project";
 /// What the Sessions list says of itself when it is empty: what it is for (the one button under it starts a thread).
 const SESSIONS_ARE_FOR: &str = "Your agents' sessions show here, to open again";
 
+/// What the line of an agent that is asked when it is clicked offers on its right (`ask_row`), by where it stands: before it was asked, to
+/// load its sessions (the word says what the click does, which is to start the agent for a moment; `Show` was read as unfolding a list that
+/// is there already), when it did not say, to retry, once it has, to refresh, and while it is asked, nothing.
+fn ask_offer(asking: bool, failed: bool, kept: bool) -> Option<&'static str> {
+    match (asking, failed, kept) {
+        (true, _, _) => None,
+        (false, true, _) => Some("Retry"),
+        (false, false, true) => Some("Refresh"),
+        (false, false, false) => Some("Load"),
+    }
+}
+
 /// A row that stands for the ones that are not listed: the three dots where a mark would be, and how many there are.
 fn fold_row(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
     div()
@@ -2567,8 +2579,8 @@ impl Workspace {
     }
 
     /// The line of an agent that is asked when it is clicked (its program is fetched by a package runner, which is not done unless
-    /// it is wanted): one line, and one thing to do. Before it was asked the line offers to show its sessions; while it is asked it
-    /// says so; after, it offers to ask again (what it told is in the list above, as rows); if it did not say, it says that.
+    /// it is wanted): one line, and one thing to do. Before it was asked the line offers to load its sessions (`ask_offer`); while it is
+    /// asked it says so; after, it offers to ask again (what it told is in the list above, as rows); if it did not say, it says that.
     fn ask_row(&self, ix: usize, asker: &asked::Asker, root: &Path, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
@@ -2581,13 +2593,13 @@ impl Workspace {
             None => widgets::Face::Initials(rail::monogram(name)),
         };
         let slug = probe::slug(name, || "agent".to_string());
-        // The words of the line, what it offers, and what its tooltip adds: the reason of a failure, how long ago it was asked.
-        let (words, offer, tip) = if asking {
-            (format!("{name} sessions"), None, Some(("It can take a minute".to_string(), "Its program may be fetched first.".to_string())))
+        // What the line offers, the words of the line, and what its tooltip adds: the reason of a failure, how long ago it was asked.
+        let offer = ask_offer(asking, failed.is_some(), kept.is_some());
+        let (words, tip) = if asking {
+            (format!("{name} sessions"), Some(("It can take a minute".to_string(), "Its program may be fetched first.".to_string())))
         } else if let Some(why) = failed {
             (
                 format!("Couldn\u{2019}t load {name} sessions"),
-                Some("Retry"),
                 Some((format!("{name} did not list its sessions"), format!("{} Check that it starts in a terminal, then try again.", controls::reason_line(why)))),
             )
         } else if let Some(kept) = kept {
@@ -2595,7 +2607,6 @@ impl Workspace {
             let count = kept.sessions.len();
             (
                 format!("{name} sessions"),
-                Some("Refresh"),
                 Some((
                     format!("Asked {}", crate::elapsed::ago_at(sessions::wall_now(), at)),
                     format!("{count} session{} in this project.", if count == 1 { "" } else { "s" }),
@@ -2604,8 +2615,7 @@ impl Workspace {
         } else {
             (
                 format!("{name} sessions"),
-                Some("Show"),
-                Some((format!("Show the sessions of {name}"), "Starts it for a moment to list the sessions of this project.".to_string())),
+                Some((format!("Load the sessions of {name}"), "Starts it for a moment to list the sessions of this project.".to_string())),
             )
         };
         let lead = if failed.is_some() && !asking {
@@ -3032,6 +3042,10 @@ impl Workspace {
     }
 }
 
+
+#[cfg(test)]
+#[path = "card/ask_tests.rs"]
+mod ask_tests;
 
 #[cfg(test)]
 mod tests {
