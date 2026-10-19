@@ -45,10 +45,22 @@ pub(super) fn line_needs(widths: Widths, with_age: bool) -> f32 {
     parts.iter().sum::<f32>() + GAP * (parts.len() - 1) as f32
 }
 
-/// Whether the age of a line is drawn, in a line `room` points wide: when it stands whole beside the rest. What happened (`waiting for you`)
+/// Whether ` age ` of a line is drawn, in a line `room` points wide: when it stands whole beside the rest. What happened (`waiting for you`)
 /// is what the line is for and is never cut; the age gives way, and it goes whole or not at all (`just now` cut to `just n` is no age).
 pub(super) fn age_has_room(room: f32, widths: Widths) -> bool {
     line_needs(widths, true) <= room
+}
+
+/// Whether `line` in the Sessions feed only repeats what a live child row shown below the manager already says:
+/// the child is listed below with `live_look`, the line is not a folded run (`times == 1`), and the line is either
+/// `Started` or the same state (`feed_look(line.kind) == look`) that the live row already shows.
+pub(super) fn said_by_live_row(line: &crate::manager::Line, live_look: Option<rail::Look>) -> bool {
+    let Some(look) = live_look else {
+        return false;
+    };
+    line.there
+        && line.times == 1
+        && (line.kind == crate::wire::FeedKind::Started || family::feed_look(line.kind) == look)
 }
 
 #[cfg(test)]
@@ -59,7 +71,8 @@ impl Workspace {
     /// What the section under the row of `manager` says, in words, for a script: the words of its head, a row for each line it shows and
     /// how many more there are. Nothing when the pane is no manager or has nothing to show.
     pub(super) fn feed_describe(&self, manager: PaneId, out: &mut String, cx: &gpui_kit::App) {
-        for line in self.manager_feed(manager, cx).describe(&format!("sessions feed pane {manager}"), SHOWN) {
+        let shown_kids = self.shown_kids_of(manager, cx);
+        for line in self.sessions_feed(manager, &shown_kids, cx).describe(&format!("sessions feed pane {manager}"), SHOWN) {
             out.push_str(&line);
             out.push('\n');
         }
@@ -71,7 +84,11 @@ impl Workspace {
         if agent.key.0 != self.machine {
             return None;
         }
-        let feed = self.manager_feed(agent.key.1, cx);
+        let shown_kids: &[rail::Agent] = match &line.role {
+            family_rows::Role::Head { kids, folded: false } => kids,
+            _ => &[],
+        };
+        let feed = self.sessions_feed(agent.key.1, shown_kids, cx);
         if feed.is_empty() {
             return None;
         }

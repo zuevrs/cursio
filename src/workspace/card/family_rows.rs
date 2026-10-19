@@ -144,6 +144,35 @@ impl Workspace {
         crate::manager::Feed { count, lines }
     }
 
+    /// The feed of `manager` for its row in the Sessions panel: when the panes it started are unfolded below its row (`shown_kids`),
+    /// lines that only repeat what those live rows already say (`said_by_live_row`) are left out; lines of panes that ended (`!there`),
+    /// folded runs (`times > 1`), or earlier turns stay, and when the family is folded (`shown_kids` is empty) every line stays.
+    pub(super) fn sessions_feed(&self, manager: PaneId, shown_kids: &[rail::Agent], cx: &gpui_kit::App) -> crate::manager::Feed {
+        let mut feed = self.manager_feed(manager, cx);
+        if !shown_kids.is_empty() {
+            feed.lines.retain(|line| {
+                let live_look = shown_kids.iter().find(|kid| kid.key.1 == line.pane).map(|kid| kid.look);
+                !feed_rows::said_by_live_row(line, live_look)
+            });
+        }
+        feed
+    }
+
+    /// The live child rows shown under `manager` in the Sessions panel when its family is open (`Role::Head { kids, folded: false }`).
+    pub(super) fn shown_kids_of(&self, manager: PaneId, cx: &gpui_kit::App) -> Vec<rail::Agent> {
+        let Some(root) = self.sessions_root() else {
+            return Vec::new();
+        };
+        let key = (self.machine.clone(), manager);
+        self.running_lines(&root, cx)
+            .into_iter()
+            .find_map(|line| match line.role {
+                Role::Head { kids, folded: false } if line.agent.key == key => Some(kids),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
     /// The agents that are at work in the project as lines of a list: what asks first and what failed next, as every list of agents
     /// has them, with the panes that an agent began under it (see `family::lines`). Of two alike, the order of the tabs.
     pub(super) fn running_lines(&self, root: &Path, cx: &gpui_kit::App) -> Vec<Line> {
