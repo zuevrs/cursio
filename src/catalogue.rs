@@ -1633,7 +1633,7 @@ mod tests {
             assert_eq!(state_after(&reply, here), state, "{reply:?} {here}");
         }
         let State::Failed(silent) = state_after(&Reply::Silent, false) else { panic!("a failure") };
-        assert!(silent.contains("15 seconds"), "{silent}");
+        assert!(silent.ends_with("in 15s"), "{silent}");
         let State::Failed(ended) = state_after(&Reply::Ended { code: Some(2), printed: "boom".into() }, false) else { panic!("a failure") };
         assert_eq!(ended, "it ended with exit code 2; it printed: boom");
         let State::Failed(plain) = state_after(&Reply::NotAcp("hello".into()), false) else { panic!("a failure") };

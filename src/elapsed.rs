@@ -73,7 +73,7 @@ pub fn took(took: Duration) -> String {
             tenths => format!("{}.{}s", tenths / 10, tenths % 10),
         },
         10..MINUTE => format!("{secs}s"),
-        MINUTE..=599 if secs % MINUTE != 0 => format!("{}m {}s", secs / MINUTE, secs % MINUTE),
+        MINUTE..=599 if !secs.is_multiple_of(MINUTE) => format!("{}m {}s", secs / MINUTE, secs % MINUTE),
         _ => span_fine(secs),
     }
 }
