@@ -1287,12 +1287,32 @@ impl Terminal {
     pub fn set_size(&mut self, cols: u16, rows: u16, cell_w: f32, cell_h: f32) -> bool {
         let cols = cols.max(2);
         let rows = rows.max(1);
+        let wanted = (cols, rows, cell_w as u16, cell_h as u16);
+        let unchanged = !matches!(self.link, Link::Waiting { .. })
+            && self.cols == cols
+            && self.rows == rows
+            && self.cell_w == cell_w
+            && self.cell_h == cell_h
+            && self.sent == Some(wanted);
         self.cols = cols;
         self.rows = rows;
         self.cell_w = cell_w;
         self.cell_h = cell_h;
         let mut resized = false;
-        {
+        if unchanged {
+            let Some(mut term) = self.term.try_lock_unfair() else {
+                return false;
+            };
+            if term.columns() == cols as usize && term.screen_lines() == rows as usize {
+                return false;
+            }
+            term.resize(GridSize {
+                cols: cols as usize,
+                rows: rows as usize,
+            });
+            resized = true;
+            self.sent = None;
+        } else {
             let mut term = self.term.lock();
             if term.columns() != cols as usize || term.screen_lines() != rows as usize {
                 term.resize(GridSize {
@@ -1302,7 +1322,6 @@ impl Terminal {
                 resized = true;
             }
         }
-        let wanted = (cols, rows, cell_w as u16, cell_h as u16);
         if matches!(self.link, Link::Waiting { .. }) {
             self.launch();
         } else if self.sent != Some(wanted) {
@@ -1845,6 +1864,10 @@ impl Drop for Terminal {
         }
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_size_tests.rs"]
+mod size_tests;
 
 #[cfg(test)]
 mod tests {
