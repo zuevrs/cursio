@@ -836,7 +836,9 @@ impl Shell {
                 // What an agent in a pane waits for is told from the queue, once for each ask (see `asking`); what is not a pane's (an
                 // agent that runs outside Cursio) and everything else is told as it always was.
                 let asked_in_a_pane = note.kind == notify::Kind::Waiting && !crate::workspace::elsewhere::is_elsewhere(note.pane);
-                if !asked_in_a_pane {
+                if asked_in_a_pane {
+                    self.notifier.bounce_if_needed(note.kind);
+                } else {
                     self.notifier.deliver(note.clone(), cx);
                 }
             }
