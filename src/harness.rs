@@ -28,6 +28,7 @@
 //! ctlm overview-card-2   and with the middle one
 //! ctldrag tab-0 tab-3   take one control to another by hand (from the middle of the first to the middle of the second)
 //! ctlscroll body -5   the wheel on a control, as `scroll` is at a point
+//! keyboard /tmp/k.txt    where the Tab key has the keyboard: the name of the control that holds it (the name `controls` lists), or `none`
 //! opened /tmp/o.txt   what `open` was asked to do with a file (an offscreen build opens nothing)
 //! settingslibrary name fix   type into the form of Settings -> Library (`name`, `first` or `second` is the field)
 //! settingscatalogue line x   type into the form of an agent of your own, Settings -> Agents (`name`, `line` or `env`)
@@ -932,6 +933,11 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 #[cfg(feature = "offscreen")]
                 "controls" => {
                     let _ = std::fs::write(rest.trim(), crate::probe::all());
+                }
+                // Where the Tab key has the keyboard: the name of the stop that holds it, or `none` (a field, the terminal, a menu).
+                "keyboard" => {
+                    let here = window.update(cx, |_, window, _| crate::controls::stop_here(window)).ok().flatten();
+                    let _ = std::fs::write(rest.trim(), format!("{}\n", here.unwrap_or_else(|| "none".to_string())));
                 }
                 // What `open` was asked to do, a line each: a build that is looked at opens nothing.
                 #[cfg(feature = "offscreen")]

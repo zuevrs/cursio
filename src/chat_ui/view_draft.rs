@@ -109,6 +109,11 @@ impl ChatView {
             self.ask.field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
+        // Where the keyboard is in the bar of the find, the words are what is looked for.
+        if self.find.is_open() && self.find_field.read(cx).focus.is_focused(window) {
+            self.find_type(text, window, cx);
+            return;
+        }
         // And where it is in the field that heads the menu of the model, what is typed is what is searched for, not the message.
         if let Some(field) = self.model_search.as_ref().and_then(WeakEntity::upgrade).filter(|field| field.read(cx).focus.is_focused(window)) {
             field.update(cx, |field, cx| field.type_text(text, window, cx));

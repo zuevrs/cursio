@@ -1154,6 +1154,10 @@ pub fn key_stop(element: Stateful<Div>, handle: &gpui_kit::FocusHandle, name: im
     element.track_focus(handle).tab_stop(true).key_context(stop_context(name)).focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
 }
 
+#[cfg(test)]
+#[path = "controls/keys_tests.rs"]
+mod keys_tests;
+
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with
 /// the pointer, or is hit by a box round it (a name that ends in `*` stands for all that begin so). A window is to be drawn twice first.
