@@ -139,7 +139,7 @@ const BANNED_PHRASES: &[(&str, &str)] = &[
 
 /// Words that keep their capital inside a button: the window's own named views and the names of programs and services. A button is in
 /// sentence case (`Copy request ID`, `Create branch and commit`): only its first word and these have a capital.
-const KEPT_CAPITALS: &[&str] = &[
+pub(crate) const KEPT_CAPITALS: &[&str] = &[
     "Cursio", "Terminal", "Thread", "Settings", "Automations", "Library", "Board", "Manager", "Sessions", "Files", "Changes", "GitHub", "Git",
     "Mac", "Claude", "Code", "Codex", "Cursor", "Gemini", "OpenCode", "Google", "Finder", "Xcode", "Zed", "iTerm", "Homebrew", "Node",
     // The pages of Settings, which a button can open, and the names of keys, which a shortcut is spelled with.
@@ -432,7 +432,7 @@ fn literals(source: &str) -> Vec<Literal> {
 /// The source with each `#[cfg(test)]` item blanked: what a test is made of is not what a person reads. The newlines stay, so the
 /// lines of what is left are the lines of the file. A test that needs GPUI's test context is marked `#[cfg(all(test, feature =
 /// "offscreen"))]` and is just as much a test.
-fn without_test_items(source: &str) -> String {
+pub(crate) fn without_test_items(source: &str) -> String {
     let once = blank_items_marked(source, "#[cfg(test)]");
     blank_items_marked(&once, "#[cfg(all(test, feature = \"offscreen\"))]")
 }
@@ -563,7 +563,7 @@ fn spelled_time(text: &str) -> Option<String> {
 
 /// The first word of a button's label that has a capital it should not (`Create Branch & Commit`: `Branch`), or its `&`. The first word
 /// has one, a word of `KEPT_CAPITALS` keeps it and an acronym (`ID`, `URL`) is not a Title Case word.
-fn title_case_in(label: &str) -> Option<String> {
+pub(crate) fn title_case_in(label: &str) -> Option<String> {
     let plain = read_as_prose(label);
     let mut first = true;
     for word in plain.split_whitespace() {
@@ -724,7 +724,7 @@ fn root() -> PathBuf {
 }
 
 /// Every source file of `UI`, as a path from the root of the crate (with `/`) and its text.
-fn ui_sources() -> Vec<(String, String)> {
+pub(crate) fn ui_sources() -> Vec<(String, String)> {
     fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for entry in entries.flatten() {

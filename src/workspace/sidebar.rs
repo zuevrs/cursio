@@ -73,7 +73,7 @@ pub(super) struct TabMenu {
 
 /// What the menu of a tab does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TabDo {
+pub(super) enum TabDo {
     Rename,
     Mark,
     /// Pin it to the start of the row, or let go of that.
@@ -210,7 +210,7 @@ fn tab_menu_look(what: TabDo) -> controls::MenuLook {
 /// The lines of the menu of a tab. `pinned` is a tab pinned to the start of the row; `kept` one that is kept with a
 /// project (which it can be let go of even when its shell is in none); `in_project` one that has a project to be
 /// kept with; `vertical` says which way "after" goes.
-fn tab_menu_items(pinned: bool, kept: bool, in_project: bool, vertical: bool) -> Vec<(&'static str, &'static str, TabDo)> {
+pub(super) fn tab_menu_items(pinned: bool, kept: bool, in_project: bool, vertical: bool) -> Vec<(&'static str, &'static str, TabDo)> {
     let mut items = vec![("Rename Tab", "rename", TabDo::Rename), ("Mark Agent\u{2026}", "mark", TabDo::Mark)];
     items.push(if pinned { ("Unpin Tab", "unpin", TabDo::Unpin) } else { ("Pin Tab", "pin", TabDo::Pin) });
     if kept {
