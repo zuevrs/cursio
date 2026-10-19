@@ -777,7 +777,7 @@ impl Workspace {
                     let text = area::report(&path, size, &url, &title, &errors);
                     this.browser_deliver_to_agent(text, "Area screenshot sent to the agent", None, cx);
                 }
-                Err(error) => this.browser_say(format!("Could not keep the picture: {error}"), cx),
+                Err(error) => this.browser_say(format!("The picture was not kept: {error}"), cx),
             });
         })
         .detach();
@@ -3181,7 +3181,7 @@ mod tests {
         ] {
             assert!(is_info_notice(info), "{info}");
         }
-        for trouble in ["That part is too small: drag over a larger part of the page", "Could not keep the picture: no room", "not understood: x"] {
+        for trouble in ["That part is too small: drag over a larger part of the page", "The picture was not kept: no room", "not understood: x"] {
             assert!(!is_info_notice(trouble), "{trouble}");
         }
     }

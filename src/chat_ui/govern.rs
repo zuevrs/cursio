@@ -450,7 +450,7 @@ impl ChatView {
         (!pending.is_empty() || !accepted.is_empty()).then(|| Strays { pending, accepted: accepted.len(), cwd: log.cwd.clone() })
     }
 
-    /// "Accept into Plan": the files are part of what was meant, and the banner is a quiet line. The row of the footer at `ix` is measured again.
+    /// "Accept into plan": the files are part of what was meant, and the banner is a quiet line. The row of the footer at `ix` is measured again.
     pub(super) fn accept_drift(&mut self, ix: usize, files: Vec<String>, cx: &mut Context<Self>) {
         self.govern.accepted.extend(files);
         if let Some(rows) = self.list_rows_of(ix) {
@@ -579,7 +579,7 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
                         ),
                 )
                 .child(div().flex_none().flex().items_center().gap(px(S1)).child(named(
-                    button("drift-accept", "Accept into Plan", "Treat these files as part of the plan").on_click(move |_: &ClickEvent, _, cx| {
+                    button("drift-accept", "Accept into plan", "Treat these files as part of the plan").on_click(move |_: &ClickEvent, _, cx| {
                         let files = files.clone();
                         accept.update(cx, |this, cx| this.accept_drift(ix, files, cx)).ok();
                     }),

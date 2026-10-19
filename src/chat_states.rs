@@ -48,7 +48,9 @@ const WAITING: &str = "waiting for the program";
 /// Every word that the error rows, the card of a Thread that did not open and the wait for a held session say, in one place: the sweep of the
 /// window's vocabulary edits this section and nothing round it. A line says what happened, in sentence case and with no full stop at its
 /// end; a button says what to do about it. A line is in the words of the person and not of the program: the program's own words are one
-/// press away (`more` on a row, `Details` on the card).
+/// press away (`more` on a row, `Details` on the card). This is the one pattern of an error anywhere in the window, chosen because what
+/// happened is what a person reads first and what to do is a button they can press: the words test fails an error that opens with a
+/// code, or with `Could not` or `Couldn't` (`The files did not load`, `Cursor did not start`: the thing is the subject).
 pub(crate) mod words {
     use super::LimitKind;
 
@@ -836,7 +838,7 @@ impl States {
                         .text_color(dim)
                         .child("Previous messages aren't shown here. Send a message to continue."),
                 )
-                .child(div().mt(px(S1)).child(self.button("chat-state-terminal", "Open in terminal", Way::Terminal, cx))),
+                .child(div().mt(px(S1)).child(self.button("chat-state-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx))),
             || "chat-state-silent".to_string(),
         )
         .into_any_element()

@@ -854,7 +854,7 @@ impl ChatView {
     fn saved_visual(&mut self, wrote: std::io::Result<PathBuf>, cx: &mut Context<Self>) {
         let item = match wrote {
             Ok(path) => Item::Note { text: format!("Saved {}", path.display()), bad: false },
-            Err(error) => Item::Note { text: format!("Could not save the file: {error}"), bad: true },
+            Err(error) => Item::Note { text: format!("The file was not saved: {error}"), bad: true },
         };
         self.terminal.update(cx, |terminal, cx| terminal.chat_put(item, cx));
     }

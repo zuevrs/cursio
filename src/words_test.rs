@@ -137,6 +137,24 @@ const BANNED_PHRASES: &[(&str, &str)] = &[
     ("copies of the project", "worktrees of the project"),
 ];
 
+/// Words that keep their capital inside a button: the window's own named views and the names of programs and services. A button is in
+/// sentence case (`Copy request ID`, `Create branch and commit`): only its first word and these have a capital.
+const KEPT_CAPITALS: &[&str] = &[
+    "Cursio", "Terminal", "Thread", "Settings", "Automations", "Library", "Board", "Manager", "Sessions", "Files", "Changes", "GitHub", "Git",
+    "Mac", "Claude", "Code", "Codex", "Cursor", "Gemini", "OpenCode", "Google", "Finder", "Xcode", "Zed", "iTerm", "Homebrew", "Node",
+    // The pages of Settings, which a button can open, and the names of keys, which a shortcut is spelled with.
+    "Computers", "Shortcuts", "Dictation", "Enter", "Return", "Tab", "Esc", "Escape", "Shift", "Space", "Backspace", "Delete",
+];
+
+/// The error numbers of the system that a program prints as a name; one of them first in an error is its code, not what happened.
+const ERRNOS: &[&str] = &[
+    "ENOENT", "EACCES", "EPERM", "EEXIST", "ENOTDIR", "EISDIR", "ENOSPC", "EPIPE", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EADDRINUSE", "EAGAIN",
+    "EINVAL", "EIO",
+];
+
+/// The callees whose string is the label of a button: `widgets::button(id, "Label", ..)`, `self.button(name, "Label", ..)`.
+const BUTTONS: &[&str] = &["widgets::button", "button", "destructive_button", "look_button", "button_of", "also", "word", "pill", "Way::new"];
+
 /// What a format puts a number in front of when it spells a time by hand: `{} min`, `{secs}s`, `{n} days`, `{} ago`. The window says a time
 /// in one way, `crate::elapsed` (`5m`, `2m 14s`, `5m ago`, `just now`), and nothing else in a window file spells one.
 const TIME_UNITS: &[&str] = &[
@@ -543,6 +561,49 @@ fn spelled_time(text: &str) -> Option<String> {
     None
 }
 
+/// The first word of a button's label that has a capital it should not (`Create Branch & Commit`: `Branch`), or its `&`. The first word
+/// has one, a word of `KEPT_CAPITALS` keeps it and an acronym (`ID`, `URL`) is not a Title Case word.
+fn title_case_in(label: &str) -> Option<String> {
+    let plain = read_as_prose(label);
+    let mut first = true;
+    for word in plain.split_whitespace() {
+        if word == "&" {
+            return Some("&".to_string());
+        }
+        // A picture in the label (`\u{2190} Fetch`) is not its first word.
+        let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
+        if bare.is_empty() {
+            continue;
+        }
+        let capital = bare.chars().next().is_some_and(char::is_uppercase) && bare.chars().skip(1).any(char::is_lowercase);
+        if !first && capital && !KEPT_CAPITALS.contains(&bare) {
+            return Some(bare.to_string());
+        }
+        first = false;
+    }
+    None
+}
+
+/// The code that an error opens with when it should open with what happened: `error:`, `-32603`, `404`, `ENOENT`, `HTTP 429`. The
+/// program's own words and numbers are behind `Details`, and the line says it in plain words first.
+fn opens_with_code(text: &str) -> Option<String> {
+    let text = text.trim_start();
+    let first = text.split(|c: char| c.is_whitespace() || c == ':').next().unwrap_or("");
+    let digits = first.trim_start_matches('-');
+    let numbered = digits.len() >= 3 && digits.chars().all(|c| c.is_ascii_digit());
+    let errno = ERRNOS.contains(&first);
+    let named = ["error", "err", "fatal", "exception", "errno", "panic"].iter().any(|word| first.eq_ignore_ascii_case(word));
+    let colon = text[first.len()..].starts_with(':');
+    ((named && colon) || numbered || errno).then(|| first.to_string())
+}
+
+/// `Could not` or `Couldn't` as the first words of an error: an error says what happened with the thing as its subject (`The files did not
+/// load`, `Cursor did not start`) and only then, if there is a way on, what to do. `The agent could not load it` has its subject first.
+fn opens_with_could_not(text: &str) -> Option<String> {
+    let lower = text.trim_start().to_lowercase();
+    ["could not", "couldn't"].into_iter().find(|opener| lower.starts_with(opener)).map(str::to_string)
+}
+
 /// The first banned word (or phrase) in a text, and what to say instead.
 fn banned_in(text: &str) -> Option<(String, &'static str)> {
     let plain = read_as_prose(text);
@@ -622,7 +683,14 @@ fn scan(file: &str, source: &str) -> Vec<Hit> {
         if not_read(&lit) {
             continue;
         }
-        if let Some((word, say)) = banned_in(&lit.text) {
+        let found = banned_in(&lit.text)
+            .or_else(|| opens_with_code(&lit.text).map(|code| (code, "an error opens with what happened in plain words, not with its code")))
+            .or_else(|| opens_with_could_not(&lit.text).map(|opener| (opener, "an error says what happened with the thing as its subject: `The files did not load`")))
+            .or_else(|| {
+                let label = lit.chain.first().is_some_and(|name| BUTTONS.contains(&name.as_str()));
+                title_case_in(&lit.text).filter(|_| label).map(|word| (word, "a button is in sentence case: `Copy request ID`; only its first word and a proper name have a capital"))
+            });
+        if let Some((word, say)) = found {
             let code = lines.get(lit.line - 1).map_or(String::new(), |l| l.trim().to_string());
             hits.push(Hit { file: file.to_string(), line: lit.line, word, say, text: lit.text, code });
         }
@@ -834,6 +902,38 @@ mod scanner {
         assert!(words(r#"fn f() { say(format!("{n} files, {} of them new", count)); }"#).is_empty());
         assert!(words(r#"fn f() { say(format!("Run `sleep {n}s` first")); }"#).is_empty());
         assert!(words(r#"fn f() { say(format!("<path d=\"M{x},{y} h{w}\"/>")); }"#).is_empty(), "markup is not a sentence");
+    }
+
+    #[test]
+    fn a_button_in_title_case_is_found_and_one_in_sentence_case_is_not() {
+        assert_eq!(words(r#"fn f() { widgets::button("x", "Create Branch & Commit", Kind::Primary, theme); }"#), ["Branch"]);
+        assert_eq!(words(r#"fn f() { this.button(name, "Undo All", way, cx); }"#), ["All"]);
+        assert_eq!(words(r#"fn f() { widgets::button("x", "Copy Request ID", Kind::Primary, theme); }"#), ["Request"]);
+        assert_eq!(words(r#"fn f() { widgets::button("x", "Create branch & commit", Kind::Primary, theme); }"#), ["&"]);
+        assert!(words(r#"fn f() { widgets::button("x", "Create branch and commit", Kind::Primary, theme); }"#).is_empty());
+        assert!(words(r#"fn f() { widgets::button("x", "Open in Terminal", Kind::Primary, theme); }"#).is_empty());
+        assert!(words(r#"fn f() { widgets::button("x", "Copy request ID", Kind::Primary, theme); }"#).is_empty());
+        assert!(words(r#"fn f() { widgets::button("x", "Back to Thread", Kind::Primary, theme); }"#).is_empty());
+        // A heading or a row of the palette is not a button.
+        assert!(words(r#"fn f() { heading("Active Automations and Next Up"); }"#).is_empty());
+    }
+
+    #[test]
+    fn an_error_that_opens_with_a_code_is_found_and_one_that_says_what_happened_is_not() {
+        for (text, code) in [("error: boom", "error"), ("Error: {}", "Error"), ("-32603: Internal error", "-32603"), ("ENOENT: no such file", "ENOENT")] {
+            assert_eq!(words(&format!("fn f() {{ say({text:?}); }}")), [code], "{text}");
+        }
+        assert!(words(r#"fn f() { say("The thread did not open"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("Exit code 3 is what it said"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("Error handling is in Settings"); }"#).is_empty());
+    }
+
+    #[test]
+    fn could_not_is_not_how_an_error_begins() {
+        assert_eq!(words(r#"fn f() { say("Could not save the file"); }"#), ["could not"]);
+        assert_eq!(words("fn f() { say(\"Couldn't load this thread\"); }"), ["couldn't"]);
+        assert!(words(r#"fn f() { say("The file did not save"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("The agent could not load this session"); }"#).is_empty());
     }
 
     #[test]

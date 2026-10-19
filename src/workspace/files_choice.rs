@@ -155,7 +155,7 @@ fn folder_inside<'a>(root: &Path, path: &'a Path) -> Result<&'a Path, String> {
 /// not written over: `create_new` and `create_dir` refuse it.
 fn make_entry(root: &Path, path: &Path, make: Make) -> Result<(), String> {
     let parent = folder_inside(root, path)?;
-    std::fs::create_dir_all(parent).map_err(|error| format!("Could not make the folder: {error}"))?;
+    std::fs::create_dir_all(parent).map_err(|error| format!("The folder was not made: {error}"))?;
     let made = match make {
         Make::File => std::fs::OpenOptions::new().write(true).create_new(true).open(path).map(drop),
         Make::Folder => std::fs::create_dir(path),
@@ -164,7 +164,7 @@ fn make_entry(root: &Path, path: &Path, make: Make) -> Result<(), String> {
         if error.kind() == std::io::ErrorKind::AlreadyExists {
             "There is something with that name already".to_string()
         } else {
-            format!("Could not make the {}: {error}", make.word())
+            format!("The {} was not made: {error}", make.word())
         }
     })
 }

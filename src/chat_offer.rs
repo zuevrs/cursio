@@ -208,7 +208,7 @@ impl Offer {
             Offer::Skill(skill) => Some(skill.badge.as_str()),
             Offer::Builtin(own) => own.now.as_deref(),
             Offer::Pick(pick) => pick.current.then_some("Current"),
-            Offer::TerminalOnly(away) => away.terminal.then_some("Open in terminal"),
+            Offer::TerminalOnly(away) => away.terminal.then_some("Open in Terminal"),
             _ => None,
         }
     }
@@ -292,7 +292,7 @@ const OMP_SETTINGS_ABOUT: &str = "Open omp's settings, in this thread";
 /// The row of omp's settings among the rows of a `/` that begins a message in a thread of omp. It stands where the word goes with
 /// `settings` as the commands do (before the first row that goes with the word no better, and before the commands of the agent's own
 /// screen, which are the last tier), and a command of the agent that is also called `settings`, and the row of the same name that
-/// says "Open in terminal", are not offered beside it: the window's is the one that opens, and it is the one that is not said to the agent.
+/// says "Open in Terminal", are not offered beside it: the window's is the one that opens, and it is the one that is not said to the agent.
 pub fn with_omp_settings(mut rows: Vec<Offer>, typed: &str, most: usize) -> Vec<Offer> {
     let typed = typed.to_lowercase();
     rows.retain(|row| match row {
@@ -1406,12 +1406,12 @@ mod tests {
         assert!(offers(&omp(), &[], "", 80).iter().all(|row| !matches!(row, Offer::TerminalOnly(_))), "none until something is typed");
         let rows = offers(&omp(), &[], "set", 40);
         assert_eq!(titles(&rows), ["/settings", "/setup"]);
-        assert_eq!(rows[0].badge(), Some("Open in terminal"));
+        assert_eq!(rows[0].badge(), Some("Open in Terminal"));
         assert_eq!(rows[0].section(), Some(Section::Terminal));
         assert_eq!(rows[0].text(), "/settings ");
         for who in ["omp", "Claude", "Codex", "pi", "OpenCode", "Cursor Agent"] {
             let rows = offers(&talk(who, vec![], vec![]), &[], "settings", 8);
-            assert_eq!(rows[0].badge(), Some("Open in terminal"), "{who}");
+            assert_eq!(rows[0].badge(), Some("Open in Terminal"), "{who}");
         }
         // An agent with no screen of its own has nowhere to send it: the row says so, with no tag.
         let rows = offers(&dsh(), &[], "set", 40);

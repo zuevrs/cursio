@@ -1672,7 +1672,7 @@ mod gui {
                     })
                 })
                 .when(card.can_copy, |row| {
-                    let btn = pill("Copy Output".to_string(), theme.text_dim, false)
+                    let btn = pill("Copy output".to_string(), theme.text_dim, false)
                         .id(("tsp-card-copy", at))
                         .cursor_pointer()
                         .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))

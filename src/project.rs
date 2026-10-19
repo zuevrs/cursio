@@ -836,7 +836,7 @@ pub fn stop_child_process(shell_pid: u32, target_pid: u32) -> Result<(), String>
     if rc == 0 {
         Ok(())
     } else {
-        Err(format!("could not stop process {target_pid}: {}", std::io::Error::last_os_error()))
+        Err(format!("Process {target_pid} did not stop: {}", std::io::Error::last_os_error()))
     }
 }
 
