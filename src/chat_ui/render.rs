@@ -281,7 +281,10 @@ impl Render for ChatView {
                     .child(glyph(assets::SEND, crate::controls::ICON, colours.text));
                 // One stop for both: it is the same button that changes into the other, and the keyboard stays on it while it does.
                 let button = crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme)
-                    .tooltip(widgets::tip("Send", Some("Enter sends, Shift and Enter begin a new line"), Some("\u{21a9}".to_string()), theme))
+                    .tooltip(widgets::tip_rows(
+                        vec![("Send", Some("\u{21a9}".to_string())), ("New line", Some("\u{21e7}\u{21a9}".to_string()))],
+                        theme,
+                    ))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)));
                 // Only a button that changed fades; the first one is as it is.
                 let from = colours_of(self.morph.from_lit, false);
