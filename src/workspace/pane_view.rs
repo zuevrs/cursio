@@ -494,7 +494,8 @@ impl Workspace {
         };
         let shows_chat = pane.shows_chat();
         let switch_to = self.form_to_switch_to(id, cx);
-        let has_form_switch = forms::shows_form_switch(switch_to);
+        // The same as the head says (`render_pane`): a pane that is switched has its control until the other form has drawn.
+        let has_form_switch = forms::shows_form_switch(switch_to) || pane.held().is_some();
         let (heading, dir, exited, lost, reconnecting, status, process, asking) = {
             let terminal = pane.terminal.read(cx);
             (
@@ -582,9 +583,13 @@ impl Workspace {
         }
         if fit.form == ChipFit::Hidden && has_form_switch {
             // The words of the button, which the head had no room for: the same two in the menu.
-            let button = forms::switch_button(shows_chat);
-            let key = if shows_chat { "form-screen" } else { "form-chat" };
-            rows.push((button.tip.to_string(), key.to_string(), HeaderMenuDo::SwitchForm(button.to), true));
+            let shown_is_chat = pane.form_shown_is_chat();
+            let button = forms::switch_button(shown_is_chat);
+            let key = if shown_is_chat { "form-screen" } else { "form-chat" };
+            // While the form opens and the one it came from cannot be opened again, the line says so, as the icon's tip does.
+            let still_opening = self.flight_of(id, cx).is_some_and(|flight| flight.says_still_opening());
+            let words = if still_opening { forms::STILL_OPENING_TIP } else { button.tip };
+            rows.push((words.to_string(), key.to_string(), HeaderMenuDo::SwitchForm(button.to), true));
         }
         if fit.silence == ChipFit::Hidden
             && let Some(silence) = silence
@@ -645,11 +650,7 @@ impl Workspace {
         self.pane_menu = None;
         self.focus_current(window, cx);
         match what {
-            HeaderMenuDo::SwitchForm(want) => {
-                if forms::form_switch_request(self.switching_in_flight(id, cx), self.form_to_switch_to(id, cx), Some(want)).is_some() {
-                    self.switch_form_with(id, false, window, cx);
-                }
-            }
+            HeaderMenuDo::SwitchForm(want) => self.switch_form_with(id, Some(want), false, window, cx),
             HeaderMenuDo::SetUp => self.set_up_pane(id, cx),
             HeaderMenuDo::Track(program) => self.teach(&program, id, cx),
             HeaderMenuDo::NotAnAgent(program) => self.not_an_agent(&program, cx),
@@ -796,11 +797,14 @@ impl Workspace {
         let shows_chat = pane.shows_chat();
         // The form it would be switched to, when the agent in the pane has both.
         let switch_to = self.form_to_switch_to(id, cx);
-        // A pane that is being switched keeps its control, which cannot be pressed while the other form opens, and keeps the name its head
-        // said before the press until that form has drawn (`switch_cover`): the shell that stands in for it meanwhile is nobody's business.
-        let switching = pane.held().map(|held| held.to);
-        let has_form_switch = forms::shows_form_switch(switch_to) || switching.is_some();
-        let form_shown_is_chat = switching.map_or(shows_chat, |to| to == Form::Chat);
+        // A pane that is being switched keeps its control, which goes back to the form the pane came from while the other form opens (it is
+        // dimmed only where there is no way back, and a press then says that the form is still opening), and keeps the name its head said
+        // before the press until that form has drawn (`switch_cover`): the shell that stands in for it meanwhile is nobody's business.
+        let flight = self.flight_of(id, cx);
+        let still_opening = flight.is_some_and(|flight| flight.says_still_opening());
+        let no_way_back = flight.is_some_and(|flight| flight.dims_the_switch());
+        let has_form_switch = forms::shows_form_switch(switch_to) || pane.held().is_some();
+        let form_shown_is_chat = pane.form_shown_is_chat();
         let layer = self.switch_layer(id, cx);
         let (heading, dir, exited, lost, reconnecting, status, process, asking) = {
             let terminal = pane.terminal.read(cx);
@@ -1339,16 +1343,17 @@ impl Workspace {
             // An agent that has both forms (Claude Code, Codex, omp, pi, Cursor Agent, OpenCode) can be switched between its thread and its
             // own screen; a thread-only agent has no terminal form to switch to. One button, 24 points, as the head's others are, that
             // shows the place it goes to (the speech bubble in a terminal, the prompt in a thread) and is there at rest: a person looks for
-            // a way to the thread before the pointer comes. While the other form opens it cannot be pressed, and shows where the pane
-            // will be then.
+            // a way to the thread before the pointer comes. While the other form opens it still says the place it goes to, which is the one
+            // the pane came from, and a press there goes back (`forms::press_of_switch`); it is dimmed only where it cannot.
             .when(has_form_switch && fit.form != ChipFit::Hidden, |this| {
                 let flip = cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    if forms::form_switch_request(this.switching_in_flight(id, cx), this.form_to_switch_to(id, cx), Some(switch.to)).is_some() {
-                        this.switch_form_with(id, event.click_count() > 1, window, cx);
-                    }
+                    this.switch_form_with(id, Some(switch.to), event.click_count() > 1, window, cx);
                 });
                 this.child(probe::named(
-                    controls::icon_button(("pane-form", id), switch.picture, theme).disabled(switching.is_some()).tip(switch.tip, None).on_click(flip),
+                    controls::icon_button(("pane-form", id), switch.picture, theme)
+                        .disabled(no_way_back)
+                        .tip(if still_opening { forms::STILL_OPENING_TIP } else { switch.tip }, None)
+                        .on_click(flip),
                     move || format!("{}-{id}", switch.probe),
                 ))
             })
