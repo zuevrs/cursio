@@ -86,6 +86,54 @@ const LIST_ROW: f32 = 36.0;
 const LIST_HEAD: f32 = 32.0;
 /// The most room that the name of a row keeps for itself when the row has a task line to say after it.
 const LIST_NAME_MOST: f32 = 200.0;
+/// How much of the scroll area above and below the visible window is still built as cards or rows: two cards each way, so a wheel
+/// step shows a card or row at once.
+const INBOX_OVERSCAN: f32 = 240.0;
+
+/// The range of items `0..heights.len()` whose vertical spans (beginning at `start` and separated by `gap`) overlap
+/// `[view_top - INBOX_OVERSCAN, view_top + view_height + INBOX_OVERSCAN]`, together with the spacer heights before and after that
+/// range inside a container whose items are separated by `gap`.
+pub(super) fn slice_spans(heights: &[f32], start: f32, gap: f32, view_top: f32, view_height: f32) -> (usize, usize, f32, f32) {
+    if heights.is_empty() {
+        return (0, 0, 0.0, 0.0);
+    }
+    let low = view_top - INBOX_OVERSCAN;
+    let high = view_top + view_height + INBOX_OVERSCAN;
+    let mut y = start;
+    let mut first = heights.len();
+    let mut last = 0;
+    for (at, &h) in heights.iter().enumerate() {
+        if y + h >= low && y <= high {
+            if first == heights.len() {
+                first = at;
+            }
+            last = at + 1;
+        }
+        y += h + gap;
+    }
+    spans_around(heights, gap, first, last)
+}
+
+fn spans_around(heights: &[f32], gap: f32, first: usize, last: usize) -> (usize, usize, f32, f32) {
+    if heights.is_empty() {
+        return (0, 0, 0.0, 0.0);
+    }
+    if first >= last {
+        let total = heights.iter().sum::<f32>() + gap * (heights.len().saturating_sub(1) as f32);
+        return (0, 0, total, 0.0);
+    }
+    let before = if first > 0 {
+        heights[..first].iter().sum::<f32>() + gap * ((first - 1) as f32)
+    } else {
+        0.0
+    };
+    let after = if last < heights.len() {
+        heights[last..].iter().sum::<f32>() + gap * ((heights.len() - last - 1) as f32)
+    } else {
+        0.0
+    };
+    (first, last, before, after)
+}
 
 /// How much room a card needs under its foot to say what it says when it is grown: a rule, the model, the steps with the air before
 /// them, and the buttons with the air before them.
@@ -748,43 +796,74 @@ impl Workspace {
             names.dedup();
             names.len() > 1
         };
-        overview.drawn.set(self.tabs.len());
         let open = overview.inbox.open_card(self.tabs.get(overview.cursor).map(|tab| tab.id));
         if overview.mode == ViewMode::List {
             overview.inbox.settle(&[], on, now);
-            return (None, self.render_list(&laid, open, overview, agents, many, cx));
+            return (None, self.render_list(viewport, &laid, open, overview, agents, many, cx));
         }
         let (tray_w, _, left) = board_row(viewport.0);
         // What the trays are at least as high as under their heads, so that they reach the foot of the window and a Board of few cards
         // does not scroll.
         let room = (viewport.1 - self.bar_height() - HEADER_H - TRAY_HEAD_H - PANEL_PAD).max(240.0 - TRAY_HEAD_H);
+        let view_h = (viewport.1 - self.bar_height() - HEADER_H - TRAY_HEAD_H).max(160.0);
         // Where each card lies at rest in the scroll area, for the cards that change place to fly from where they were.
         let mut spots: Vec<(u64, usize, f32, f32)> = Vec::new();
+        let mut col_heights: [Vec<f32>; 4] = std::array::from_fn(|_| Vec::new());
+        let mut max_col_h = room;
         for (slot, members) in by_col.iter().enumerate() {
             let mut y = CARD_GAP_Y;
             for &ix in members {
                 let kid = laid.under[ix].is_some();
+                let h = if kid { KID_REST_H } else { REST_H };
                 let x = left + slot as f32 * (tray_w + TRAY_GAP) + TRAY_PAD + if kid { KID_INDENT } else { 0.0 };
                 spots.push((self.tabs[ix].id, slot, x, y));
-                y += if kid { KID_REST_H } else { REST_H } + CARD_GAP_Y;
+                col_heights[slot].push(h);
+                y += h + CARD_GAP_Y;
             }
+            let total = if members.is_empty() { 0.0 } else { y - CARD_GAP_Y + TRAY_PAD };
+            max_col_h = max_col_h.max(total);
         }
         overview.inbox.settle(&spots, on, now);
+        let max_scroll = (max_col_h + PANEL_PAD - view_h).max(0.0);
+        let view_top = (-crate::scale::design(f32::from(overview.scroll.offset().y))).clamp(0.0, max_scroll);
+        let mut drawn = 0;
         let trays: Vec<gpui_kit::AnyElement> = Column::ALL
             .into_iter()
             .enumerate()
             .map(|(slot, column)| {
                 let members = &by_col[slot];
-                let cards: Vec<gpui_kit::AnyElement> = members
-                    .iter()
-                    .map(|&ix| {
-                        // A card under a head says how it stands itself, and not how its head does.
-                        let face = self.inbox_face(ix, &laid, agents, overview, many, cx);
-                        let id = face.id;
-                        let grown = overview.inbox.grow(id, if open == Some(id) { 1.0 } else { 0.0 }, motion::takes(on, GROW), now);
-                        self.inbox_card(face, grown, overview.inbox.flight(id, now), overview, cx)
-                    })
-                    .collect();
+                let heights = &col_heights[slot];
+                let (mut first, mut last, mut before, mut after) = slice_spans(heights, CARD_GAP_Y, CARD_GAP_Y, view_top, view_h);
+                for (at, &ix) in members.iter().enumerate() {
+                    let id = self.tabs[ix].id;
+                    if open == Some(id) || overview.inbox.flight(id, now) != (0.0, 0.0) {
+                        if first >= last {
+                            first = at;
+                            last = at + 1;
+                        } else {
+                            first = first.min(at);
+                            last = last.max(at + 1);
+                        }
+                        let updated = spans_around(heights, CARD_GAP_Y, first, last);
+                        before = updated.2;
+                        after = updated.3;
+                    }
+                }
+                let mut cards: Vec<gpui_kit::AnyElement> = Vec::new();
+                if before > 0.0 {
+                    cards.push(div().w_full().h(px(before)).flex_none().into_any_element());
+                }
+                for &ix in &members[first..last] {
+                    drawn += 1;
+                    // A card under a head says how it stands itself, and not how its head does.
+                    let face = self.inbox_face(ix, &laid, agents, overview, many, cx);
+                    let id = face.id;
+                    let grown = overview.inbox.grow(id, if open == Some(id) { 1.0 } else { 0.0 }, motion::takes(on, GROW), now);
+                    cards.push(self.inbox_card(face, grown, overview.inbox.flight(id, now), overview, cx));
+                }
+                if after > 0.0 {
+                    cards.push(div().w_full().h(px(after)).flex_none().into_any_element());
+                }
                 let tray = div()
                     .id(column.probe_name())
                     .w(px(tray_w))
@@ -804,6 +883,7 @@ impl Workspace {
                 probe::named(tray, move || column.probe_name().to_string()).into_any_element()
             })
             .collect();
+        overview.drawn.set(drawn);
         // The trays are as high as the highest of them, so that the head of a tray that has few cards still has its tray under it when the
         // cards of a long one have scrolled far: the four wells end together.
         let body = div().w_full().flex().justify_center().pb(px(PANEL_PAD)).child(div().flex().gap(px(TRAY_GAP)).children(trays));
@@ -878,21 +958,52 @@ impl Workspace {
 
     /// The same cards as dense rows under the same headings: the tile, the title, how it stands, and where the buttons come when
     /// the pointer is on the row.
-    fn render_list(&self, laid: &Laid, open: Option<u64>, overview: &Overview, agents: &[rail::Agent], many: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn render_list(
+        &self,
+        viewport: (f32, f32),
+        laid: &Laid,
+        open: Option<u64>,
+        overview: &Overview,
+        agents: &[rail::Agent],
+        many: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let view_h = (viewport.1 - self.bar_height() - HEADER_H).max(160.0);
+        let mut total_h = PANEL_PAD;
+        for (slot, members) in laid.by_col.iter().enumerate() {
+            if slot > 0 {
+                total_h += design::SM;
+            }
+            total_h += LIST_HEAD + if members.is_empty() { 24.0 } else { members.len() as f32 * LIST_ROW };
+        }
+        let max_scroll = (total_h - view_h).max(0.0);
+        let view_top = (-crate::scale::design(f32::from(overview.scroll.offset().y))).clamp(0.0, max_scroll);
+        let mut section_y = 0.0_f32;
+        let mut drawn = 0;
         let sections: Vec<gpui_kit::AnyElement> = Column::ALL
             .into_iter()
             .enumerate()
             .map(|(slot, column)| {
                 let members = &laid.by_col[slot];
-                let rows: Vec<gpui_kit::AnyElement> = members
-                    .iter()
-                    .map(|&ix| {
-                        let face = self.inbox_face(ix, laid, agents, overview, many, cx);
-                        let hot = open == Some(face.id);
-                        self.inbox_row(face, hot, overview, cx)
-                    })
-                    .collect();
+                let heights = vec![LIST_ROW; members.len()];
+                let (first, last, before, after) = slice_spans(&heights, section_y + LIST_HEAD, 0.0, view_top, view_h);
+                section_y += LIST_HEAD
+                    + if members.is_empty() { 24.0 } else { members.len() as f32 * LIST_ROW }
+                    + design::SM;
+                let mut rows: Vec<gpui_kit::AnyElement> = Vec::new();
+                if before > 0.0 {
+                    rows.push(div().w_full().h(px(before)).flex_none().into_any_element());
+                }
+                for &ix in &members[first..last] {
+                    drawn += 1;
+                    let face = self.inbox_face(ix, laid, agents, overview, many, cx);
+                    let hot = open == Some(face.id);
+                    rows.push(self.inbox_row(face, hot, overview, cx));
+                }
+                if after > 0.0 {
+                    rows.push(div().w_full().h(px(after)).flex_none().into_any_element());
+                }
                 div()
                     .id(column.probe_name())
                     .flex()
@@ -905,6 +1016,7 @@ impl Workspace {
                     .into_any_element()
             })
             .collect();
+        overview.drawn.set(drawn);
         div()
             .w_full()
             .flex()
@@ -1568,3 +1680,8 @@ mod window_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "trays_perf_tests.rs"]
+mod perf_tests;
+
