@@ -43,6 +43,113 @@ pub fn emulator(scrollback: usize, osc52: Osc52) -> Config {
 /// taken without them.
 pub const WORD_ENDS: &str = ",;`|\"' ()[]{}<>\t\u{2502}";
 
+/// Whether a colon (`:`) acts as a word boundary given the character immediately after it.
+///
+/// Rule: a colon stops a word when it is followed by an ASCII digit (`src/view.rs:1503:19` -> `src/view.rs`, `1503`,
+/// `19`) or ends the word (`error:` -> `error`, `19:` -> `19`). A colon followed by any other word character (`/` in
+/// `https://...`, `:` or a letter in `std::mem::replace`, or a path in `git@github.com:owner/repo`) stays inside the
+/// word.
+pub fn colon_stops_word(next: Option<char>) -> bool {
+    next.is_none_or(|ch| WORD_ENDS.contains(ch) || ch.is_ascii_digit())
+}
+
+fn is_word_break(chars: &[char], idx: usize) -> bool {
+    let ch = chars[idx];
+    WORD_ENDS.contains(ch) || (ch == ':' && colon_stops_word(chars.get(idx + 1).copied()))
+}
+
+/// Returns the inclusive `(start, end)` character indices of the double-click word containing `at`.
+pub fn word_span(chars: &[char], at: usize) -> (usize, usize) {
+    if chars.is_empty() {
+        return (0, 0);
+    }
+    let at = at.min(chars.len() - 1);
+    if is_word_break(chars, at) {
+        return (at, at);
+    }
+    let mut start = at;
+    while start > 0 && !is_word_break(chars, start - 1) {
+        start -= 1;
+    }
+    let mut end = at;
+    while end + 1 < chars.len() && !is_word_break(chars, end + 1) {
+        end += 1;
+    }
+    (start, end)
+}
+
+/// Returns the double-click word slice inside `line` at the character covering `within`.
+pub fn word_at<'a>(line: &'a str, within: &str) -> &'a str {
+    let byte_pos = line.find(within).unwrap_or_else(|| panic!("{within:?} not found in {line:?}")) + within.len() / 2;
+    let indexed: Vec<(usize, char)> = line.char_indices().collect();
+    if indexed.is_empty() {
+        return "";
+    }
+    let at = indexed
+        .iter()
+        .position(|(b, ch)| *b <= byte_pos && byte_pos < *b + ch.len_utf8())
+        .unwrap_or(0);
+    let chars: Vec<char> = indexed.iter().map(|(_, ch)| *ch).collect();
+    let (start, end) = word_span(&chars, at);
+    let start_byte = indexed[start].0;
+    let end_byte = indexed[end].0 + indexed[end].1.len_utf8();
+    &line[start_byte..end_byte]
+}
+
+/// Refines a double-click selection at `point` in `term` so colons before digits or at word ends stop the word, while
+/// bracket matching falls back to `SelectionType::Semantic`.
+pub fn word_in_term<T>(
+    term: &Term<T>,
+    point: alacritty_terminal::index::Point,
+) -> Option<(alacritty_terminal::index::Point, alacritty_terminal::index::Point)> {
+    use alacritty_terminal::grid::Dimensions as _;
+    use alacritty_terminal::index::{Column, Point};
+    use alacritty_terminal::term::cell::Flags;
+
+    if term.bracket_search(point).is_some() {
+        return None;
+    }
+    let start = term.semantic_search_left(point);
+    let end = term.semantic_search_right(point);
+    let grid = term.grid();
+    let cols = grid.columns();
+    if cols == 0 || start > end {
+        return None;
+    }
+    let mut cells: Vec<(Point, char, Flags)> = Vec::new();
+    let mut cur = start;
+    loop {
+        let cell = &grid[cur];
+        if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+            cells.push((cur, cell.c, cell.flags));
+        }
+        if cur == end {
+            break;
+        }
+        if cur.column.0 + 1 < cols {
+            cur.column = Column(cur.column.0 + 1);
+        } else {
+            cur.line += 1;
+            cur.column = Column(0);
+        }
+    }
+    if cells.is_empty() {
+        return None;
+    }
+    let clicked_idx = cells
+        .iter()
+        .rposition(|(p, _, _)| *p <= point)
+        .unwrap_or(0);
+    let chars: Vec<char> = cells.iter().map(|(_, ch, _)| *ch).collect();
+    let (first_idx, last_idx) = word_span(&chars, clicked_idx);
+    let first_point = cells[first_idx].0;
+    let (mut last_point, _, last_flags) = cells[last_idx];
+    if last_flags.contains(Flags::WIDE_CHAR) && last_point.column.0 + 1 < cols {
+        last_point.column = Column(last_point.column.0 + 1);
+    }
+    Some((first_point, last_point))
+}
+
 /// The answer to `CSI > q` (XTVERSION): what the terminal is, and which version. xterm made the question up and kitty,
 /// foot and WezTerm answer in the same shape, `name(version)` in a device control string; a program matches on the
 /// name to learn what it may use, instead of asking for each thing.
@@ -1334,5 +1441,44 @@ mod tests {
         );
         assert_eq!(taps_state.tsp_events.len(), 1);
         assert_eq!(taps_state.tsp_events[0].0, history + cursor_row);
+    }
+
+    #[test]
+    fn a_double_click_on_a_path_stops_before_the_line_number() {
+        use super::{word_at, word_in_term};
+        use alacritty_terminal::index::{Column, Line, Point};
+
+        let cases = [
+            ("  src/view.rs:1503:19:  let count = whole as i32;", "view.rs", "src/view.rs"),
+            ("  src/view.rs:1503:19:  let count = whole as i32;", "1503", "1503"),
+            ("  src/view.rs:1503:19:  let count = whole as i32;", "19", "19"),
+            ("  --> ~/src/cursio-dev/lib.rs:12:5", "cursio-dev", "~/src/cursio-dev/lib.rs"),
+            ("  --> ~/src/cursio-dev/lib.rs:12:5", "12", "12"),
+            ("  --> ~/src/cursio-dev/lib.rs:12:5", "5", "5"),
+            ("error: mismatched types in std::mem::replace", "error", "error"),
+            ("error: mismatched types in std::mem::replace", "mem", "std::mem::replace"),
+            ("see https://example.com/a/b?x=1&y=2#top, then", "example", "https://example.com/a/b?x=1&y=2#top"),
+            ("clone git@github.com:owner/repo.git now", "owner", "git@github.com:owner/repo.git"),
+            ("say \"quoted word\" and (in parens) [or brackets]", "quoted", "quoted"),
+            ("KEY=value;other and a_b-c.d", "value", "KEY=value"),
+        ];
+        for (line, click_in, expected) in cases {
+            assert_eq!(word_at(line, click_in), expected, "line={line:?} click_in={click_in:?}");
+        }
+
+        // Also verify `word_in_term` on an emulator grid row.
+        let (term, _) = run(Osc52::OnlyCopy, b"  src/view.rs:1503:19:  std::mem::take  https://example.com/path");
+        assert_eq!(
+            word_in_term(&term, Point::new(Line(0), Column(6))),
+            Some((Point::new(Line(0), Column(2)), Point::new(Line(0), Column(12))))
+        );
+        assert_eq!(
+            word_in_term(&term, Point::new(Line(0), Column(15))),
+            Some((Point::new(Line(0), Column(14)), Point::new(Line(0), Column(17))))
+        );
+        assert_eq!(
+            word_in_term(&term, Point::new(Line(0), Column(28))),
+            Some((Point::new(Line(0), Column(24)), Point::new(Line(0), Column(37))))
+        );
     }
 }
