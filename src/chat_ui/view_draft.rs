@@ -833,12 +833,14 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The Stop of a turn that runs, where Send was: a pill as high as the other controls of the bar, in the quiet raised surface and the
-    /// ink of the theme, with the stop square before its word, and the keys only in its tip. From a press until the turn is over it is
-    /// the word `Stopping` in the same pill, and does nothing (a stop that takes seconds must look as if it had been heard).
+    /// The Stop of a turn that runs, where Send was: a pill as high as the other controls of the bar, on the surface that Send has at rest
+    /// and in the ink of the theme, with the stop square before its word, and the keys only in its tip. From a press until the turn is
+    /// over it is the word `Stopping` in the same pill, and does nothing (a stop that takes seconds must look as if it had been heard).
     pub(super) fn stop_pill(&mut self, colours: widgets::Colours, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let theme = self.theme;
         let stopping = self.stopping(cx);
+        // What a script reads as drawn is the state that is drawn: the square and the word of Stop are gone from it once the word is Stopping.
+        forget_named(if stopping { "chat-stop-" } else { "chat-stopping-" });
         let id = "chat-stop";
         let pill = div()
             .id(id)
@@ -854,7 +856,8 @@ impl ChatView {
             .bg(colours.fill)
             .text_size(px(META))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(colours.text)
+            // Stopping is the quieter ink: the pill is not to be pressed until the turn is over.
+            .text_color(if stopping { dim(theme) } else { colours.text })
             .whitespace_nowrap()
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();

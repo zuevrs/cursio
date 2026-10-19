@@ -28,6 +28,7 @@ impl Render for ChatView {
         forget_named("chat-find-");
         forget_named("chat-retry");
         forget_named("chat-error-");
+        forget_named("chat-note-");
         forget_named("msg-");
         forget_named("chat-copy-");
         forget_named("chat-footer-");
@@ -233,18 +234,16 @@ impl Render for ChatView {
             // A lit button is the colour of the words with the ground of the pane for its arrow; pointed at and pressed it goes away from the
             // arrow, not towards it, so that the arrow is read on every fill it has.
             let (lit_hover, lit_press) = crate::controls::deep_states(theme.text, pane(theme));
+            // The surface that the button has at rest: a step from the card towards the ink, which is seen in Dark and in Light.
+            let at_rest = mix(theme.chip, theme.text, 0.07);
             let colours_of = |lit: bool, as_stop: bool| {
                 if as_stop {
-                    // Stop is the quiet raised surface and the ink of the theme: nothing in the window is heavier than the answer it stops.
-                    widgets::Colours {
-                        fill: crate::design::fill(&theme, crate::design::Tone::Raised),
-                        text: theme.text,
-                        hover: theme.pill_hover,
-                        press: theme.pill_active,
-                    }
+                    // Stop keeps the surface that Send has at rest (the card's own tone would show no button in Light) and takes the ink of the
+                    // theme: nothing in the window is heavier than the answer it stops.
+                    widgets::Colours { fill: at_rest, text: theme.text, hover: theme.pill_hover, press: theme.pill_active }
                 } else {
                     widgets::Colours {
-                        fill: if lit { theme.text } else { mix(theme.chip, theme.text, 0.07) },
+                        fill: if lit { theme.text } else { at_rest },
                         text: if lit { pane(theme) } else { dim(theme) },
                         hover: if lit { lit_hover } else { theme.pill_hover },
                         press: if lit { lit_press } else { theme.pill_active },
