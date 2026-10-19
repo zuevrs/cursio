@@ -391,6 +391,9 @@ impl Workspace {
         let palette = self.theme.term;
         let terminal = cx.new(|cx| Terminal::attach(&session, info, palette, cx));
         let id = self.add_pane(info.id, terminal, window, cx);
+        if let Some(pane) = self.panes.get_mut(&id) {
+            pane.own_name = tabs::non_empty(info.name.as_deref()).map(str::to_string);
+        }
         note_pane_shell_pid(id, info.pid);
         if let Some(parent) = self.session.parent_pane(id) {
             rail::set_parent(&(self.machine.clone(), id), Some((self.machine.clone(), parent)));
@@ -547,6 +550,7 @@ impl Workspace {
                 project: None,
                 _subscriptions: subscriptions,
                 switching: None,
+                own_name: None,
             },
         );
         id

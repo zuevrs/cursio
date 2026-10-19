@@ -100,7 +100,8 @@ impl Workspace {
                     key,
                     name,
                     seat: None,
-                    place: tabs::non_empty(tab.name.as_deref())
+                    place: self.own_name(id)
+                        .or_else(|| tabs::non_empty(tab.name.as_deref()))
                         .map(str::to_string)
                         .or_else(|| terminal.folder().filter(|folder| !folder.trim().is_empty())),
                     look,
