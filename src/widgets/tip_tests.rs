@@ -66,7 +66,7 @@ fn the_run_of_tooltips_is_warm_while_one_is_up_and_for_the_warm_window_after_the
 fn the_card_is_made_of_the_smaller_of_cursios_numbers_and_cursors() {
     // Corner: Cursor 4 (hover card), Cursio 10 -> the nearest rung of the ladder under Cursio's, which is 6.
     assert_eq!(TIP_RADIUS, design::R_SMALL);
-    assert!(TIP_RADIUS < design::R_CONTROL, "smaller than the 10 it was");
+    const { assert!(TIP_RADIUS < design::R_CONTROL, "smaller than the 10 it was") };
     // The gap to its element: Cursor 8, Cursio 12 -> 8, and a card that is set from the pointer keeps the 12 that clears the element.
     assert_eq!((TIP_BESIDE, TIP_GAP), (8.0, 12.0));
     // It fades in over Cursor's 100 ms, which is `Dur::FAST`, and is there at once where nothing moves (`render`).
@@ -198,9 +198,11 @@ mod drawn {
         fn row<'a>(words: &'a str, key: Option<&'a str>) -> (&'a str, Option<&'a str>) {
             (words, key)
         }
+        // A case: its name, its rows (words and key), the line under them, whether the title was cut, the height the card has, and whether it is as wide as the widest card (none: not asked).
+        type Case<'a> = (&'a str, Vec<(&'a str, Option<&'a str>)>, Option<&'a str>, bool, f32, Option<bool>);
         let (one, two, three) = (31.0, 51.0, 7.0 + 3.0 * 17.0 + 2.0 * 3.0 + 7.0);
         let six_lines = 6.0 * 17.0;
-        let cases: Vec<(&str, Vec<(&str, Option<&str>)>, Option<&str>, bool, f32, Option<bool>)> = vec![
+        let cases: Vec<Case> = vec![
             ("one row, no key", vec![row("Close the tab", None)], None, false, one, Some(false)),
             ("one row with a key", vec![row("Split right", Some("\u{2318}D"))], None, false, one, Some(false)),
             ("one row, a key and a line under it", vec![row("New tab", Some("\u{2318}T"))], Some("Right click: closed tabs"), false, one + 3.0 + 16.0, Some(false)),

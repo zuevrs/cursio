@@ -937,7 +937,7 @@ impl Workspace {
                 let agent = agents.iter().find(|agent| agent.key == lane.key);
                 let pane = lane_panes[i];
                 let second = self.lane_second(lane, agent, pane, overview, agents, cx);
-                let (label, said) = self.lane_label((i, lane, second), agent, pane, label_w, &frame, win, cx);
+                let (label, said) = self.lane_label((i, lane, second), (agent, pane), label_w, &frame, win, cx);
                 said_of_all.borrow_mut().push(said);
                 let pills: Vec<gpui_kit::AnyElement> = placed
                     .iter()
@@ -1213,8 +1213,7 @@ impl Workspace {
     fn lane_label(
         &self,
         (i, lane, second): (usize, &Lane, String),
-        agent: Option<&rail::Agent>,
-        pane: Option<PaneId>,
+        (agent, pane): (Option<&rail::Agent>, Option<PaneId>),
         label_w: f32,
         frame: &Frame,
         window: &Window,
