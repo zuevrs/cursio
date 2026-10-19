@@ -533,6 +533,8 @@ impl SettingsView {
         }
         let Some(machine) = self.machine_named(name) else { return };
         let name = name.to_string();
+        // How it goes, and the offers to reconnect or go back, are under the line: it is pressed open for them.
+        self.computers.unfolded.insert(name.clone());
         if let Some(command) = machine.command.as_deref().map(str::trim).filter(|command| !command.is_empty()) {
             let said = format!(
                 "{name} runs Cursio from {command}, as its entry in the file says: a build put in ~/.cursio/bin would never be \
@@ -842,6 +844,9 @@ impl SettingsView {
     }
 
     fn open_block(&mut self, name: &str, block: Block, window: &mut Window, cx: &mut Context<Self>) {
+        // The block is under the line of its computer, which is pressed open for it: a palette item or a Download that asks for one
+        // must not leave the keyboard in a field that is not drawn.
+        self.computers.unfolded.insert(name.to_string());
         self.computers.open = Some((name.to_string(), block));
         self.computers.port_note = None;
         if block == Block::Files {

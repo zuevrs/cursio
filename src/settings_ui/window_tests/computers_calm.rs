@@ -229,3 +229,24 @@ fn a_computer_that_was_just_added_keeps_its_strip_and_the_steps_under_the_form_s
     assert!(install.x >= told.right() - 0.5 && install.y >= page.at("machine-row-0").bottom() - 1.0, "{told:?} {install:?}");
     assert!(page.at("machine-steps").y > install.bottom(), "the steps are under the list, with the form: {:?}", page.0.get("machine-steps"));
 }
+
+/// "What is asked of a computer from outside opens its line": a palette item (Forward a port) puts the keyboard in a field that is under
+/// the line, and Update there shows how it goes under it. Neither may leave the line shut with what it asked for not drawn (the Files
+/// card's Download goes the same way as Forward: `computers3_gui.sh` fetches through it).
+#[gpui_kit::test]
+fn what_is_asked_of_a_computer_from_outside_opens_its_line(cx: &mut TestAppContext) {
+    let mut config = three_computers();
+    // `away` runs a program of its own, so that asking it to update says why not at once, with no ssh started.
+    config.machines[2].command = Some("/opt/cursio/bin/cursio".into());
+    let (_guard, handle, view) = settings_window(cx, Page::Computers, &config);
+    let shut = settled(cx, handle);
+    assert!(!shut.has("add-forward-1") && !shut.has("forget-machine-1") && !shut.has("forget-machine-2"), "the lines are shut");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_computer("denied", Computing::Forward, window, cx))).expect("the window is open");
+    let forwarding = settled(cx, handle);
+    assert!(forwarding.has("add-forward-1"), "Forward opens its block under the line of that computer: {:?}", forwarding.0.keys().collect::<Vec<_>>());
+    assert!(forwarding.has("forget-machine-1") && !forwarding.has("forget-machine-2"), "the line of that computer is open, and no other");
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.update_machine("away", false, cx))).expect("the window is open");
+    let updating = settled(cx, handle);
+    assert!(updating.has("forget-machine-2"), "Update there opens the line that it goes on under");
+    assert!(said(cx, &view).contains("update away: failed: away runs Cursio from"), "{}", said(cx, &view));
+}
