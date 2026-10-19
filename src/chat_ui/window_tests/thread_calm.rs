@@ -1,5 +1,5 @@
 //! What the Thread says about itself and stops: the quiet words of its footer (`Undo off`) that used to be a row of the conversation, and the
-//! one Stop (`chat-stop`) that was a black disc beside a pill that said `esc to stop`.
+//! one Stop (`chat-stop`) that was a black disc beside a pill that said `esc to stop`, and is the round button of Send with a square in it.
 
 use super::*;
 use crate::chat::{How, Quiet, QuietKey};
@@ -323,36 +323,85 @@ fn drawn_at_width(window: &mut Window, cx: &mut App, width: f32) -> std::collect
     frames_of(window, cx)
 }
 
-/// The Stop of a turn that runs says its word, with the square of the stop before it, in a pill as high as the chips beside it; pressed it
-/// says `Stopping` in the same pill, which does not move, and what goes with it is not drawn.
+/// Whether two boxes (x, y, width, height) are the same box, to half a point.
+fn same_box(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> bool {
+    (a.0 - b.0).abs() <= 0.5 && (a.1 - b.1).abs() <= 0.5 && (a.2 - b.2).abs() <= 0.5 && (a.3 - b.3).abs() <= 0.5
+}
+
+/// The Stop of a turn that runs is the round button that Send is (the 28 points of the bar each way, in the middle of the row of the chips
+/// beside it) with the stop square in the middle of it and no word; pressed it is the same button in the same place and of the same size,
+/// its square under the name that says Stopping, and what goes with Stop is not drawn.
 #[gpui_kit::test]
-fn stop_says_stop_and_then_stopping(cx: &mut TestAppContext) {
-    assert_eq!((stop_words(false), stop_words(true)), ("Stop", "Stopping"));
+fn stop_is_the_round_button_of_send_with_the_square_and_no_word_and_stopping_is_that_button_again(cx: &mut TestAppContext) {
+    // Mended with the Stop that lost its word: `Stop` and `Stopping\u{2026}` are what its tip says and what a screen reader is told, not a word drawn in it.
+    assert_eq!((stop_words(false), stop_words(true)), ("Stop", "Stopping\u{2026}"));
     for width in [860.0f32, 360.0] {
         let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn_that_runs());
         cx.update_window(handle, |_, window, cx| {
             let running = drawn_at_width(window, cx, width);
             let names = || running.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>();
-            let (pill, mark, word) = (running["chat-stop"], running["chat-stop-mark"], running["chat-stop-word"]);
-            assert!(!running.contains_key("chat-send") && !running.contains_key("chat-stopping-word"), "at {width}: the button is Stop, not Send, and has not been pressed: {:?}", names());
-            assert!(mark.0 >= pill.0 && mark.0 + mark.2 <= word.0 + 0.5 && word.0 + word.2 <= pill.0 + pill.2 + 0.5, "at {width}: the square, then the word, inside the pill: {mark:?} {word:?} {pill:?}");
+            let (button, mark) = (running["chat-stop"], running["chat-stop-mark"]);
+            assert!(!running.contains_key("chat-send") && !running.contains_key("chat-stopping-mark"), "at {width}: the button is Stop, not Send, and has not been pressed: {:?}", names());
+            // Mended with the Stop that lost its word: the pill had `chat-stop-word` (and `chat-stopping-word` once pressed); neither is drawn now.
+            assert!(!running.keys().any(|name| name.starts_with("chat-stop") && name.ends_with("-word")), "at {width}: no word of the Stop is drawn: {:?}", names());
+            // Mended with the Stop that is the round button of Send: the pill was at least 72 wide with the word after the square; the button is
+            // as wide as it is high and the square is in the middle of it.
+            assert!((button.2 - slots::HEIGHT).abs() <= 0.5 && (button.3 - slots::HEIGHT).abs() <= 0.5, "at {width}: the button is round, the {} of the bar each way: {button:?}", slots::HEIGHT);
             assert!((mark.2 - crate::controls::ICON_LARGE).abs() <= 0.5 && (mark.3 - crate::controls::ICON_LARGE).abs() <= 0.5, "at {width}: the square is the one of the stop (a slot of {} with 10 drawn in it): {mark:?}", crate::controls::ICON_LARGE);
-            assert!(pill.3 >= crate::controls::HIT && pill.2 >= crate::controls::HIT, "at {width}: a hand finds at least {} points each way: {pill:?}", crate::controls::HIT);
+            assert!(((mark.0 + mark.2 / 2.0) - (button.0 + button.2 / 2.0)).abs() <= 0.5 && ((mark.1 + mark.3 / 2.0) - (button.1 + button.3 / 2.0)).abs() <= 0.5, "at {width}: the square is in the middle of the button: {mark:?} in {button:?}");
+            assert!(button.3 >= crate::controls::HIT && button.2 >= crate::controls::HIT, "at {width}: a hand finds at least {} points each way: {button:?}", crate::controls::HIT);
             let (model, attach) = (running["chat-setting-model"], running.get("chat-attach").copied().unwrap_or(running["chat-setting-model"]));
-            assert!((pill.3 - model.3).abs() <= 0.5 && (pill.3 - attach.3).abs() <= 0.5, "at {width}: as high as the chips beside it: {pill:?} {model:?} {attach:?}");
-            assert!(pill.1 + pill.3 / 2.0 > 0.0 && (pill.1 + pill.3 / 2.0 - (model.1 + model.3 / 2.0)).abs() <= 0.5, "at {width}: in the middle of their row: {pill:?} {model:?}");
+            assert!((button.3 - model.3).abs() <= 0.5 && (button.3 - attach.3).abs() <= 0.5, "at {width}: as high as the chips beside it: {button:?} {model:?} {attach:?}");
+            assert!(button.1 + button.3 / 2.0 > 0.0 && (button.1 + button.3 / 2.0 - (model.1 + model.3 / 2.0)).abs() <= 0.5, "at {width}: in the middle of their row: {button:?} {model:?}");
 
             click_on(window, cx, "chat-stop");
             let stopping = frames_of(window, cx);
-            assert!(stopping.contains_key("chat-stopping-word"), "at {width}: from a press the word is Stopping: {:?}", stopping.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
-            assert!(!stopping.contains_key("chat-stop-word") && !stopping.contains_key("chat-stop-mark"), "at {width}: and the Stop and its square are not drawn");
-            // What a script reads is the registry as the frames left it, with nothing wiped in between: Stop's square and word are not in it.
+            // Mended with the Stop that lost its word: the word `Stopping` is gone, and the square that the button keeps says it in its name.
+            assert!(stopping.contains_key("chat-stopping-mark"), "at {width}: from a press the square is the one of Stopping: {:?}", stopping.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
+            assert!(!stopping.contains_key("chat-stop-mark"), "at {width}: and the square of Stop is not drawn");
+            // What a script reads is the registry as the frames left it, with nothing wiped in between: Stop's square is not in it.
             window.render_frame(cx);
             window.render_frame(cx);
             let listed = boxes_drawn();
-            assert!(!listed.contains_key("chat-stop-word") && !listed.contains_key("chat-stop-mark") && listed.contains_key("chat-stopping-word"), "at {width}: the list of what is drawn says Stopping and not Stop: {:?}", listed.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
-            let after = stopping["chat-stop"];
-            assert!((after.0 - pill.0).abs() <= 0.5 && (after.2 - pill.2).abs() <= 0.5 && (after.3 - pill.3).abs() <= 0.5, "at {width}: the pill does not move or change its size: {pill:?} then {after:?}");
+            assert!(!listed.contains_key("chat-stop-mark") && listed.contains_key("chat-stopping-mark"), "at {width}: the list of what is drawn says Stopping and not Stop: {:?}", listed.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
+            // Mended with the Stop that is a round button: the pill was held to its x, width and height; the button and its square keep all four numbers.
+            let (after, mark_after) = (stopping["chat-stop"], stopping["chat-stopping-mark"]);
+            assert!(same_box(after, button), "at {width}: the button does not move or change its size when it is pressed: {button:?} then {after:?}");
+            assert!(same_box(mark_after, mark), "at {width}: nor does its square: {mark:?} then {mark_after:?}");
+        })
+        .unwrap();
+    }
+}
+
+/// Send and Stop are one button: the box of Send (quiet, with nothing to send), the box of Stop when a turn begins and the box of Send when it
+/// is over are the same box, and the bar holds the same controls, each where it was, at 860 points and at 360 (where the pill, at least 72 wide,
+/// pushed chips behind the overflow when a turn began, and the bar was drawn again).
+#[gpui_kit::test]
+fn send_and_stop_are_one_button_in_one_place_and_the_bar_is_the_same_with_each(cx: &mut TestAppContext) {
+    // What the bar holds, with the one button named for what it is now: `chat-stop` is `chat-send` in the lists that are compared.
+    let bar = |boxes: &Drawn| -> Drawn {
+        let names = bar_names(boxes);
+        boxes.iter().filter(|(name, _)| names.contains(name)).map(|(name, at)| (name.replace("chat-stop", "chat-send"), *at)).collect()
+    };
+    for width in [860.0f32, 360.0] {
+        let (_guard, handle, terminal, _view) = chat_window(cx, true, a_turn());
+        cx.update_window(handle, |_, window, cx| {
+            let idle = drawn_at_width(window, cx, width);
+            let send = idle["chat-send"];
+            let begins = [Event::User { text: "again".into(), queued: false, files: Vec::new() }, Event::Started, Event::Working { doing: Some("thinking".into()), secs: 1 }];
+            terminal.update(cx, |terminal, cx| terminal.hears(&begins, cx));
+            let running = frames_of(window, cx);
+            let stop = running["chat-stop"];
+            assert!(same_box(send, stop), "at {width}: Send becomes Stop in the same place and of the same size: {send:?} then {stop:?}");
+            let (before, during) = (bar(&idle), bar(&running));
+            assert_eq!(before.keys().collect::<Vec<_>>(), during.keys().collect::<Vec<_>>(), "at {width}: the bar holds the same controls when a turn begins");
+            for (name, was) in &before {
+                assert!(same_box(*was, during[name]), "at {width}: {name} stays where it was when the turn begins: {was:?} then {:?}", during[name]);
+            }
+            let over = [Event::Done { how: How::Fine, words: "done".into(), secs: 3 }];
+            terminal.update(cx, |terminal, cx| terminal.hears(&over, cx));
+            let after = frames_of(window, cx);
+            assert!(same_box(after["chat-send"], send), "at {width}: and Send is back in the same place when it is over: {send:?} then {:?}", after["chat-send"]);
         })
         .unwrap();
     }
@@ -397,17 +446,19 @@ fn a_second_press_on_stopping_sends_nothing_and_the_next_turn_has_its_stop_again
         click_on(window, cx, "chat-stop");
         click_on(window, cx, "chat-stop");
         assert_eq!(said_so(), vec![crate::chat::Input::Cancel], "three presses are one stop");
-        assert!(frames_of(window, cx).contains_key("chat-stopping-word"));
+        // Mended with the Stop that lost its word: Stopping is told by the name of the square (`chat-stopping-mark`), not by a word.
+        assert!(frames_of(window, cx).contains_key("chat-stopping-mark"));
         // The turn is over: Send is back (the field is empty, so it is the quiet one), and nothing says Stopping.
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Done { how: How::Stopped, words: "stopped".into(), secs: 4 }], cx));
         let over = frames_of(window, cx);
-        assert!(over.contains_key("chat-send") && !over.contains_key("chat-stop") && !over.contains_key("chat-stopping-word"), "{:?}", over.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
-        // The next turn is not one that is being stopped: its button says Stop.
+        assert!(over.contains_key("chat-send") && !over.contains_key("chat-stop") && !over.contains_key("chat-stopping-mark"), "{:?}", over.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
+        // The next turn is not one that is being stopped: its button is Stop (the square of Stop, and not the one of Stopping).
         terminal.update(cx, |terminal, cx| {
             terminal.hears(&[Event::User { text: "again".into(), queued: false, files: Vec::new() }, Event::Started, Event::Working { doing: Some("thinking".into()), secs: 1 }], cx)
         });
         let next = frames_of(window, cx);
-        assert!(next.contains_key("chat-stop-word") && !next.contains_key("chat-stopping-word"), "{:?}", next.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
+        // Mended with the Stop that lost its word: it was `chat-stop-word` and not `chat-stopping-word`.
+        assert!(next.contains_key("chat-stop-mark") && !next.contains_key("chat-stopping-mark"), "{:?}", next.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
         forget_told();
         click_on(window, cx, "chat-stop");
         assert_eq!(said_so(), vec![crate::chat::Input::Cancel], "and it can be pressed once more");
@@ -415,7 +466,7 @@ fn a_second_press_on_stopping_sends_nothing_and_the_next_turn_has_its_stop_again
     .unwrap();
 }
 
-/// A stop that the agent says it is doing (another window pressed, or the key did) reads Stopping here too, with no press of this window.
+/// A stop that the agent says it is doing (another window pressed, or the key did) is Stopping here too, with no press of this window.
 #[gpui_kit::test]
 fn a_stop_that_the_agent_says_it_is_doing_reads_stopping_with_no_press_here(cx: &mut TestAppContext) {
     let mut said = a_turn_that_runs();
@@ -423,7 +474,8 @@ fn a_stop_that_the_agent_says_it_is_doing_reads_stopping_with_no_press_here(cx: 
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_boxes(window, cx);
-        assert!(boxes.contains_key("chat-stopping-word") && !boxes.contains_key("chat-stop-word"), "{:?}", boxes.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
+        // Mended with the Stop that lost its word: it was `chat-stopping-word` and not `chat-stop-word`.
+        assert!(boxes.contains_key("chat-stopping-mark") && !boxes.contains_key("chat-stop-mark"), "{:?}", boxes.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
         forget_told();
         click_on(window, cx, "chat-stop");
         assert!(said_so().is_empty(), "a press says nothing: {:?}", said_so());
