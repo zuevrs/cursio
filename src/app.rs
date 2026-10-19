@@ -800,13 +800,11 @@ mod tests {
             div()
                 .size_full()
                 .relative()
-                .on_action(move |_: &Minimize, window, _| {
+                .on_action(move |_: &Minimize, _, _| {
                     minimized.set(minimized.get() + 1);
-                    window.minimize_window();
                 })
-                .on_action(move |_: &Zoom, window, _| {
+                .on_action(move |_: &Zoom, _, _| {
                     zoomed.set(zoomed.get() + 1);
-                    window.zoom_window();
                 })
                 .on_action(cx.listener(|this, _: &ClosePane, _, cx| {
                     if this.welcome.is_some() {
@@ -985,7 +983,9 @@ mod tests {
                 window.is_action_available(&action, cx),
                 "ShowCharacterPalette must be handled on TerminalView"
             );
-            let bindings = window.bindings_for_action(&action);
+            let mut ctx = gpui_kit::KeyContext::default();
+            ctx.add("Terminal");
+            let bindings = window.bindings_for_action_in_context(&action, ctx);
             assert!(
                 bindings.iter().any(|binding| binding.keystrokes().len() == 1
                     && binding.keystrokes()[0].key() == "space"
@@ -1059,5 +1059,26 @@ mod tests {
         assert!(menu_action(cx, "Cursio", "Show All").partial_eq(&ShowAll));
         assert!(menu_action(cx, "Help", "Welcome and Setup…").partial_eq(&OpenWelcome));
         assert!(menu_action(cx, "Help", "Open Config File").partial_eq(&OpenConfigFile));
+    }
+
+    #[test]
+    fn window_title_includes_project_and_tab_with_truncation() {
+        use crate::workspace::window_title;
+        let cases: &[(Option<&str>, Option<&str>, &str)] = &[
+            (None, None, "Cursio"),
+            (Some(""), Some("  "), "Cursio"),
+            (Some("cursio"), None, "Cursio · cursio"),
+            (None, Some("zsh"), "Cursio · zsh"),
+            (Some("cursio"), Some("cursio"), "Cursio · cursio"),
+            (Some("cursio"), Some("Claude"), "Cursio · cursio · Claude"),
+            (
+                Some("very-long-project-folder-name-that-goes-past-thirty-six"),
+                Some("fix the window title in mission control and dock menu"),
+                "Cursio · very-long-project-folder-name-that-… · fix the window title in mission con…",
+            ),
+        ];
+        for &(project, tab, expected) in cases {
+            assert_eq!(window_title(project, tab), expected, "for ({project:?}, {tab:?})");
+        }
     }
 }
