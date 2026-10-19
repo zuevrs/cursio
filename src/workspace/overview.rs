@@ -535,13 +535,15 @@ pub(super) fn stand_of(looks: &[rail::Look], attention: bool) -> crate::activity
 
 /// Places a tab into one of the four Kanban columns from its panes' agent looks, whether any pane asks for attention,
 /// and how many uncommitted files its project has: what wants a look (it asks, it failed, it ended unseen) is in the first
-/// column, then what runs, and then what rests, which is for review while its folder has changes.
+/// column, then what runs, and then what rests, which is for review when an agent in it finished and its folder has changes.
+/// Only an agent says it finished (`Look::Done`): a shell in a folder with changes did none of that work, and neither did an agent that
+/// has not done a turn yet, so neither is ever for review (the number on the bar counted every shell of a folder with changes).
 pub(super) fn classify_tab(looks: &[rail::Look], attention: bool, dirty_files: usize) -> Column {
     use crate::activity::Stand;
     match stand_of(looks, attention) {
         stand if stand.wants_a_look() => Column::NeedsInput,
         Stand::Running => Column::Working,
-        _ if dirty_files > 0 => Column::ReviewReady,
+        _ if dirty_files > 0 && looks.contains(&rail::Look::Done) => Column::ReviewReady,
         _ => Column::IdleDone,
     }
 }
@@ -1909,8 +1911,9 @@ mod tests {
             "Working takes priority over dirty files"
         );
         assert_eq!(classify_tab(&[rail::Look::Done], false, 2), Column::ReviewReady);
-        assert_eq!(classify_tab(&[rail::Look::Idle], false, 1), Column::ReviewReady);
-        assert_eq!(classify_tab(&[], false, 4), Column::ReviewReady);
+        // A shell, or an agent that has done nothing yet, in a folder with changes is done, not for review (`review_tests`).
+        assert_eq!(classify_tab(&[rail::Look::Idle], false, 1), Column::IdleDone);
+        assert_eq!(classify_tab(&[], false, 4), Column::IdleDone);
         assert_eq!(classify_tab(&[rail::Look::Done], false, 0), Column::IdleDone);
         assert_eq!(classify_tab(&[rail::Look::Idle], false, 0), Column::IdleDone);
         assert_eq!(classify_tab(&[], false, 0), Column::IdleDone);
@@ -2373,4 +2376,9 @@ mod tests {
 #[cfg(test)]
 #[path = "overview/perf_tests.rs"]
 mod perf_tests;
+
+/// What puts a tab in Review, and so into the number on the Board's button.
+#[cfg(test)]
+#[path = "overview/review_tests.rs"]
+mod review_tests;
 
