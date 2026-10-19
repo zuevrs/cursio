@@ -46,7 +46,7 @@ fn the_call_that_ended_a_failed_turn_is_not_counted_again_and_a_call_that_the_ag
 
 #[test]
 fn a_run_counts_its_failed_calls_and_not_those_of_a_child_agent() {
-    let items = vec![
+    let items = [
         user(),
         call("1", ToolState::Done, vec![]),
         call("2", ToolState::Failed, vec![]),
