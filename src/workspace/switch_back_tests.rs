@@ -401,3 +401,22 @@ fn a_press_on_an_agent_at_work_with_nothing_on_its_way_still_asks_first(cx: &mut
         assert_ne!(ws.tabs[0].focused, 49);
     });
 }
+
+#[gpui_kit::test]
+fn the_hand_off_door_stays_on_the_pane_head_while_a_switch_is_in_flight(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = scene(cx, 50, Form::Chat, "steady-door", false);
+    with(cx, handle, &workspace, |ws, window, cx| {
+        ws.config.agents.push(crate::config::AgentConfig { name: "Codex".to_string(), command: "codex".to_string() });
+        assert!(ws.has_door(50, cx), "before the switch the pane has a hand-off door");
+        ws.switch_form_with(50, None, false, window, cx);
+        let opening = ws.tabs[0].focused;
+        assert_ne!(opening, 50);
+        assert!(ws.panes[&opening].held().is_some(), "the new pane wears the old one's identity while opening");
+        assert!(ws.switch_of(opening, cx).is_none(), "its shell has not started the agent yet");
+        assert!(
+            ws.has_door(opening, cx),
+            "the hand-off door (and its chevron after the name) stays on the pane while the switch is in flight"
+        );
+    });
+}
+

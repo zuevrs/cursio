@@ -2749,19 +2749,23 @@ impl Server {
         } else {
             state == AgentState::Waiting && menu::find(&snapshot::text_marked(&inner.term, 0)).is_some()
         };
-        inner.stop_watch.key(Instant::now(), serial, before, asked);
+        let now = Instant::now();
+        inner.stop_watch.key(now, serial, before, asked);
+        if let Some(at) = inner.stop_watch.trailing_wake() {
+            self.schedule_stop_watch(pane.id, at);
+        }
     }
 
     /// Checks a pane's screen after output arrived (`read_pane`) or after a burst quieted down (`stop_timer`).
-    fn check_stop_watch(&self, pane: &Arc<Pane>, inner: &mut PaneInner) {
+    fn check_stop_watch(&self, pane: &Arc<Pane>, inner: &mut PaneInner, now: Instant) -> Option<Instant> {
         let Some((serial, before, asked)) = inner.stop_watch.armed() else {
-            return;
+            return None;
         };
         if inner.exited.is_some()
             || inner.status.as_ref().is_none_or(|status| status.serial != serial)
         {
             inner.stop_watch.done();
-            return;
+            return None;
         }
         #[cfg(test)]
         pane.stop_looks.fetch_add(1, Ordering::Relaxed);
@@ -2771,14 +2775,21 @@ impl Server {
             let said = Said::of(AgentState::Done, Some("Interrupted"));
             inner.last_status_source = Some("screen");
             self.apply_said(pane, inner, said);
-            return;
+            return None;
         }
-        if asked && menu::find(&snapshot::text_marked(&inner.term, 0)).is_none() {
-            inner.stop_watch.done();
-            let said = Said::of(AgentState::Working, None);
-            inner.last_status_source = Some("screen");
-            self.apply_said(pane, inner, said);
+        if asked {
+            if menu::find(&snapshot::text_marked(&inner.term, 0)).is_none() {
+                if let Some(at) = inner.stop_watch.confirm_menu_gone(now) {
+                    return Some(at);
+                }
+                let said = Said::of(AgentState::Working, None);
+                inner.last_status_source = Some("screen");
+                self.apply_said(pane, inner, said);
+            } else {
+                inner.stop_watch.saw_menu();
+            }
         }
+        None
     }
 
     /// Schedules a trailing stop-watch check on the server's single timer thread.
@@ -4445,10 +4456,7 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
             None
         } else {
             match inner.stop_watch.heard(now) {
-                crate::stop_watch::Look::Now => {
-                    server.check_stop_watch(&pane, inner);
-                    None
-                }
+                crate::stop_watch::Look::Now => server.check_stop_watch(&pane, inner, now),
                 crate::stop_watch::Look::Later(at) => Some(at),
                 crate::stop_watch::Look::None => None,
             }
@@ -5255,10 +5263,7 @@ fn run_stop_timer(server: std::sync::Weak<Server>) {
             let next = {
                 let mut inner = lock(&pane.inner);
                 match inner.stop_watch.quiet(now) {
-                    crate::stop_watch::Look::Now => {
-                        server.check_stop_watch(&pane, &mut inner);
-                        None
-                    }
+                    crate::stop_watch::Look::Now => server.check_stop_watch(&pane, &mut inner, now),
                     crate::stop_watch::Look::Later(at) => Some(at),
                     crate::stop_watch::Look::None => None,
                 }
@@ -6769,9 +6774,21 @@ sleep 6
         server.after_input(&pane2);
         assert_eq!(lock(&pane2.inner).stop_watch.armed().map(|(_, _, asked)| asked), Some(true));
         let (reading2, mut writing2) = UnixStream::pair().unwrap();
+        let reader_server2 = server.clone();
+        let reader_pane2 = pane2.clone();
+        let handle2 = std::thread::spawn(move || {
+            read_pane(reader_server2, reader_pane2, File::from(std::os::fd::OwnedFd::from(reading2)));
+        });
         writing2.write_all(b"\x1b[2J\x1b[Hrunning...\r\n").unwrap();
+        let started2 = Instant::now();
+        while started2.elapsed() < Duration::from_secs(2) {
+            if lock(&pane2.inner).status.as_ref().is_some_and(|s| s.state == AgentState::Working) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
         drop(writing2);
-        read_pane(server.clone(), pane2.clone(), File::from(std::os::fd::OwnedFd::from(reading2)));
+        let _ = handle2.join();
         let inner2 = lock(&pane2.inner);
         assert_eq!(
             inner2.status.as_ref().map(|s| (s.state, s.message.as_deref())),
@@ -6780,7 +6797,7 @@ sleep 6
         assert_eq!(inner2.last_status_source, Some("screen"));
         assert!(inner2.stop_watch.armed().is_none());
         drop(inner2);
-        assert_eq!(pane2.stop_looks.load(Ordering::Relaxed), 1);
+        assert_eq!(pane2.stop_looks.load(Ordering::Relaxed), 2);
 
         // Case (g): a stop line already on the screen before `after_input` is counted in `before`, so non-stop output
         // in `read_pane` leaves the pane Working until a second stop line arrives.

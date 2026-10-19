@@ -47,6 +47,10 @@ struct Armed {
     last_look: Option<Instant>,
     /// Trailing look scheduled when output arrived less than `LOOK_MIN` after `last_look`.
     trailing: Option<Instant>,
+    /// Whether the previous look while `asked` found no menu on the screen and scheduled a
+    /// confirmation look `LOOK_MIN` later (so a multi-chunk PTY redraw does not clear `Waiting`
+    /// on the opening `\x1b[H\x1b[J` chunk before the rest of the menu frame arrives).
+    menu_missing: bool,
 }
 
 impl StopWatch {
@@ -61,6 +65,11 @@ impl StopWatch {
         match &mut self.armed {
             Some(armed) if now < armed.deadline && armed.serial == serial => {
                 armed.deadline = deadline;
+                armed.menu_missing = false;
+                if armed.last_look.is_some() {
+                    armed.last_look = Some(now);
+                    armed.trailing = Some((now + LOOK_MIN).min(deadline));
+                }
             }
             _ => {
                 self.armed = Some(Armed {
@@ -70,6 +79,7 @@ impl StopWatch {
                     deadline,
                     last_look: None,
                     trailing: None,
+                    menu_missing: false,
                 });
             }
         }
@@ -83,6 +93,40 @@ impl StopWatch {
     /// Returns `(serial, before, asked)` if currently armed.
     pub fn armed(&self) -> Option<(u64, usize, bool)> {
         self.armed.as_ref().map(|a| (a.serial, a.before, a.asked))
+    }
+
+    /// Any trailing look instant currently scheduled on this watch.
+    pub fn trailing_wake(&self) -> Option<Instant> {
+        self.armed.as_ref().and_then(|a| a.trailing)
+    }
+
+    /// Records that the menu is still on the screen on this look.
+    pub fn saw_menu(&mut self) {
+        if let Some(armed) = &mut self.armed {
+            armed.menu_missing = false;
+        }
+    }
+
+    /// Called when `asked` is true and no menu is found on the screen on a look at `now`.
+    ///
+    /// A TUI redraws its menu across several PTY `read()` chunks starting with `\x1b[H\x1b[J`, so the
+    /// first look on the opening chunk sees a half-drawn screen with no menu yet. The first look that
+    /// misses the menu schedules a trailing check `LOOK_MIN` later (`Some(at)`); if the menu is still
+    /// gone on that second look, the watch is disarmed and `None` is returned so the pane becomes `Working`.
+    pub fn confirm_menu_gone(&mut self, now: Instant) -> Option<Instant> {
+        let armed = self.armed.as_mut()?;
+        if armed.menu_missing {
+            self.armed = None;
+            return None;
+        }
+        armed.menu_missing = true;
+        let at = now + LOOK_MIN;
+        if at > armed.deadline {
+            armed.deadline = at;
+        }
+        armed.last_look = Some(now);
+        armed.trailing = Some(at);
+        Some(at)
     }
 
     /// The earliest instant at which the server's shared timer should call `quiet` for this watch.
@@ -206,7 +250,7 @@ mod tests {
             }
             let look = self.watch.heard(now);
             if look == Look::Now {
-                self.inspect();
+                self.inspect(now);
             }
             look
         }
@@ -219,12 +263,12 @@ mod tests {
             }
             let look = self.watch.quiet(now);
             if look == Look::Now {
-                self.inspect();
+                self.inspect(now);
             }
             look
         }
 
-        fn inspect(&mut self) {
+        fn inspect(&mut self, now: Instant) {
             let Some((serial, before, asked)) = self.watch.armed() else {
                 return;
             };
@@ -238,11 +282,16 @@ mod tests {
                 self.message = Some("Interrupted");
                 self.serial += 1;
                 self.watch.done();
-            } else if asked && menu::find(&self.screen).is_none() {
-                self.state = AgentState::Working;
-                self.message = None;
-                self.serial += 1;
-                self.watch.done();
+            } else if asked {
+                if menu::find(&self.screen).is_none() {
+                    if self.watch.confirm_menu_gone(now).is_none() {
+                        self.state = AgentState::Working;
+                        self.message = None;
+                        self.serial += 1;
+                    }
+                } else {
+                    self.watch.saw_menu();
+                }
             }
         }
     }
@@ -351,15 +400,37 @@ mod tests {
 
     #[test]
     fn answering_a_menu_returns_to_working_once_when_the_menu_clears() {
-        // (f) Menu on screen when key is typed; program clears it -> Working again, once.
+        // (f) Menu on screen when key is typed; program clears it -> first look schedules confirmation
+        // 100 ms later so a multi-chunk menu redraw does not clear `Waiting` on its opening chunk,
+        // and the trailing look confirms the menu is gone -> Working again, once.
         let menu_screen = "Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel\n";
         let mut s = Sim::new(AgentState::Waiting, menu_screen);
         s.press_key(0);
         assert_eq!(s.watch.armed(), Some((1, 0, true)));
         s.screen.clear();
         assert_eq!(s.print(150, "running...\n"), Look::Now);
-        assert_eq!((s.state, s.message, s.looks), (AgentState::Working, None, 1));
+        assert_eq!(
+            (s.state, s.watch.trailing_wake()),
+            (AgentState::Waiting, Some(s.at(250))),
+            "first missing-menu look waits 100 ms to confirm it is not a split-chunk redraw"
+        );
+        assert_eq!(s.tick(250), Look::Now);
+        assert_eq!((s.state, s.message, s.looks), (AgentState::Working, None, 2));
         assert!(s.watch.armed().is_none());
+
+        // A multi-page menu redrawing across two PTY chunks (first chunk clears and prints only the
+        // heading, second chunk 5 ms later prints the options and footer) keeps `Waiting`.
+        let mut redraw = Sim::new(AgentState::Waiting, menu_screen);
+        redraw.press_key(0);
+        redraw.screen.clear();
+        assert_eq!(redraw.print(10, "Which parts should be checked? (2/2)\n"), Look::Now);
+        assert_eq!(redraw.state, AgentState::Waiting);
+        assert_eq!(
+            redraw.print(15, " ❯ 1. Tests\n   2. Lints\n\n Esc to cancel\n"),
+            Look::Later(redraw.at(110))
+        );
+        assert_eq!(redraw.tick(110), Look::Now);
+        assert_eq!(redraw.state, AgentState::Waiting, "new menu page arrived before the trailing look");
 
         // Where the menu stays at the bottom of the screen, nothing happens.
         let mut stays = Sim::new(AgentState::Waiting, "thinking\n");
