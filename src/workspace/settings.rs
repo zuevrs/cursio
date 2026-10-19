@@ -18,7 +18,7 @@ impl Workspace {
         }));
     }
 
-    fn state(&self, cx: &gpui_kit::App) -> State {
+    pub(super) fn state(&self, cx: &gpui_kit::App) -> State {
         let cwd_of = |id: PaneId| -> Option<String> {
             let terminal = self.panes.get(&id)?.terminal.read(cx);
             terminal.cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned())
@@ -86,6 +86,16 @@ impl Workspace {
             closed_tabs: self.closed.clone(),
             sidebar_split: self.sidebar.chosen,
             sessions_folded: self.files.sessions.folded,
+            parents: self
+                .panes
+                .keys()
+                .filter_map(|&id| {
+                    self.session
+                        .parent_pane(id)
+                        .filter(|parent| *parent != id && self.panes.contains_key(parent))
+                        .map(|parent| (id, parent))
+                })
+                .collect(),
         }
     }
 

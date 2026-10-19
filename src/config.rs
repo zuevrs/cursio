@@ -2616,6 +2616,10 @@ pub struct State {
     /// open or shut: a section that is put away and brought back is as it was left.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sessions_folded: bool,
+    /// Which pane started which (`child -> parent`): when the server is restarted and makes new panes for the saved
+    /// tabs, each child is put back under the pane its parent became.
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub parents: std::collections::HashMap<u32, u32>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -3917,9 +3921,13 @@ mod tests {
             }],
             sidebar_split: Some(0.4),
             sessions_folded: true,
+            parents: [(1, 2)].into(),
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
+        assert!(text.contains(r#""parents":{"1":2}"#), "{text}");
+        assert!(!serde_json::to_string(&State { parents: Default::default(), ..state.clone() }).unwrap().contains("parents"));
+        assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().parents.is_empty());
         // The fold of the Sessions section is written when it is folded, whether or not the section is open, and not at all when
         // it is not (which is what every layout from before the fold was kept has).
         assert!(text.contains(r#""sessions_folded":true"#), "{text}");
