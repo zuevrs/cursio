@@ -114,7 +114,7 @@ pub(super) enum HeaderMenuDo {
 
 /// The lines of the pane's menu for the buttons of the head that had no room: zoom is in the pane's menu already (`move_lines`) and the
 /// close button stays in the head, so the splits are what the `...` has to add.
-fn button_rows(buttons: Buttons) -> Vec<(String, String, HeaderMenuDo, bool)> {
+pub(super) fn button_rows(buttons: Buttons) -> Vec<(String, String, HeaderMenuDo, bool)> {
     match buttons {
         Buttons::Full => Vec::new(),
         Buttons::Folded => vec![
@@ -1045,6 +1045,8 @@ impl Workspace {
                         .id(("pane-drag", id))
                         .min_w_0()
                         .max_w(px(fit.heading_max))
+                        // A control: it is picked up by, and for a hand-off it is pressed. The head centres it, so that its words stay where they were.
+                        .h(px(controls::HIT))
                         .flex()
                         .items_center()
                         .cursor_grab()

@@ -396,9 +396,10 @@ impl Workspace {
             }
             _ => None,
         };
+        // The pill is drawn 22 high and found in 24 (`controls::hit_tall`): the handlers and the name are of the box, the pill is its face.
         let head = match button {
             Some((id, label, help)) => head.child(div().flex_1()).child(probe::named(
-                foot_button(id, label, false, !busy, theme)
+                controls::hit_tall(id, 22.0)
                     .tooltip(widgets::tip(help, None, None, theme))
                     .when(!busy, |button| {
                         button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -408,7 +409,8 @@ impl Workspace {
                                 this.ship_stage_all(window, cx);
                             }
                         }))
-                    }),
+                    })
+                    .child(foot_button((id, 0usize), label, false, !busy, theme)),
                 move || id.to_string(),
             )),
             None => head,
