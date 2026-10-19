@@ -1357,6 +1357,11 @@ impl Workspace {
                 ))
             })
             .child(controls);
+        let head_focus = self.card_stop_handle(&format!("pane-head-{id}"), cx);
+        let header = probe::named(
+            controls::key_stop(header.id(("pane-head", id)), &head_focus, SharedString::from(format!("pane-head-{id}")), &theme),
+            move || format!("pane-head-{id}"),
+        );
 
         div()
             .id(("pane", id))

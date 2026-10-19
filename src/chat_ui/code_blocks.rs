@@ -864,7 +864,9 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
         ),
     };
     let open_at = (writing && ends_open).then(|| parts.len().saturating_sub(1));
+    let on_menu = view.clone();
     let body = div()
+        .id(("chat-said-row", ix))
         .w_full()
         .flex()
         .flex_col()
@@ -872,10 +874,18 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
         .text_size(px(PROSE))
         .text_color(theme.text)
         .line_height(relative(PROSE_LINE))
+        .on_mouse_down(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
+        })
         .children((0..parts.len()).map(|at| {
             shared_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx)
         }));
-    named(body, move || format!("chat-said-{ix}")).into_any_element()
+    let body = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {
+        Some(stop) => crate::controls::key_stop(body, &stop, format!("msg-row-{ix}"), &theme),
+        None => body,
+    };
+    named(named(body, move || format!("msg-row-{ix}")), move || format!("chat-said-{ix}")).into_any_element()
 }
 
 /// One block of a long answer of the agent (`parts_len > 1`), as its own row of the virtual list: the first block carries the room and
@@ -914,14 +924,24 @@ pub(super) fn said_part_row(
     else {
         return div().into_any_element();
     };
+    let on_menu = view.clone();
     let one = div()
+        .id(("chat-said-part", ix * 1000 + part))
         .w_full()
         .text_size(px(PROSE))
         .text_color(theme.text)
         .line_height(relative(PROSE_LINE))
+        .on_mouse_down(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
+        })
         .child(shared_block_view(&block, ix, part, open_block, theme, mono, view, cx));
     let body = if part == 0 {
-        named(one, move || format!("chat-said-{ix}")).into_any_element()
+        let one = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {
+            Some(stop) => crate::controls::key_stop(one, &stop, format!("msg-row-{ix}"), &theme),
+            None => one,
+        };
+        named(named(one, move || format!("msg-row-{ix}")), move || format!("chat-said-{ix}")).into_any_element()
     } else {
         one.into_any_element()
     };

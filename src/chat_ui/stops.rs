@@ -7,7 +7,7 @@ use super::*;
 impl ChatView {
     /// The focus handle of the stop called `name`, made on the first ask and the same on every later one, so that the keyboard stays on
     /// the stop while the rows are drawn again. The name is what a script and `controls::stop_here` call the stop.
-    pub(super) fn stop_handle(&self, name: &str, cx: &App) -> FocusHandle {
+    pub(crate) fn stop_handle(&self, name: &str, cx: &App) -> FocusHandle {
         self.stops.borrow_mut().entry(name.to_string()).or_insert_with(|| cx.focus_handle().tab_stop(true)).clone()
     }
 
@@ -34,5 +34,139 @@ impl ChatView {
         window.focus(&self.focus, cx);
         cx.notify();
         true
+    }
+
+    /// Opens the right-click / `ContextMenu` menu for the message at `ix` if it has actions.
+    pub(super) fn open_msg_menu(
+        &mut self,
+        ix: usize,
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((actions, can_edit)) = self.terminal.read(cx).chat().and_then(|log| {
+            let item = log.items.get(ix)?;
+            let now = chat_msgs::Now::of(log);
+            let actions = chat_msgs::actions(item, chat_msgs::in_flight(log, ix), now);
+            let can_edit = matches!(item, Item::User { .. }) && edit_box::editable(item, &now);
+            (!actions.is_empty() || can_edit).then_some((actions, can_edit))
+        }) else {
+            return;
+        };
+        if self.msg_menu.is_none() {
+            self.msg_menu_return_focus = window.focused(cx);
+        }
+        let (theme, view) = (self.theme, cx.entity().downgrade());
+        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.min_w(px(196.0));
+            if can_edit {
+                let on = view.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        named(
+                            crate::controls::menu_line("Edit message", crate::controls::MenuLook::default(), true, theme),
+                            move || format!("msg-menu-edit-{ix}"),
+                        )
+                    })
+                    .on_click(move |_, window, cx| {
+                        on.update(cx, |this, cx| {
+                            this.msg_menu = None;
+                            this.msg_menu_return_focus = None;
+                            this.open_edit(ix, window, cx);
+                        })
+                        .ok();
+                    }),
+                );
+            }
+            for action in actions {
+                let (name, label) = (action.name(), action.label());
+                let on = view.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        named(
+                            crate::controls::menu_line(label, crate::controls::MenuLook::default(), true, theme),
+                            move || format!("msg-menu-{name}-{ix}"),
+                        )
+                    })
+                    .on_click(move |_, window, cx| {
+                        on.update(cx, |this, cx| {
+                            this.close_msg_menu(window, cx);
+                        })
+                        .ok();
+                        cards::do_action(&on, action, ix, window, cx);
+                    }),
+                );
+            }
+            menu
+        });
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &gpui_kit::DismissEvent, window, cx| {
+            this.close_msg_menu(window, cx);
+        });
+        let focus = gpui_kit::Focusable::focus_handle(&popup, cx);
+        window.focus(&focus, cx);
+        window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
+        window.defer(cx, {
+            let focus = focus.clone();
+            move |window, cx| {
+                if !focus.is_focused(window) {
+                    window.focus(&focus, cx);
+                    window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
+                }
+            }
+        });
+        self.msg_menu = Some(MsgMenu {
+            at: (f32::from(at.x), f32::from(at.y)),
+            popup,
+            _let_go: let_go,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn close_msg_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.msg_menu.take().is_some() {
+            if let Some(focus) = self.msg_menu_return_focus.take() {
+                window.focus(&focus, cx);
+            } else {
+                window.focus(&self.focus, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    /// Opens the context menu of the focused message in the thread when `ContextMenu` (`Shift-F10` / `Menu`) is pressed on it;
+    /// returns `true` if a message stop had the keyboard and handled the key.
+    pub(super) fn open_focused_msg_context_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(stop) = crate::controls::stop_here(window) else {
+            return false;
+        };
+        let ix = stop
+            .strip_prefix("msg-row-")
+            .or_else(|| stop.strip_prefix("msg-copy-"))
+            .or_else(|| stop.strip_prefix("msg-revert-"))
+            .or_else(|| stop.strip_prefix("msg-fork-"))
+            .or_else(|| stop.strip_prefix("msg-send-now-"))
+            .and_then(|s| s.parse::<usize>().ok());
+        let Some(ix) = ix else {
+            return false;
+        };
+        let probe_name = if crate::probe::drawn_of(&stop).is_some() {
+            stop
+        } else if crate::probe::drawn_of(&format!("msg-box-{ix}")).is_some() {
+            format!("msg-box-{ix}")
+        } else {
+            format!("chat-said-{ix}")
+        };
+        let spot = crate::probe::context_menu_at(&probe_name, (120.0, 120.0), window);
+        self.open_msg_menu(ix, spot, window, cx);
+        true
+    }
+
+    pub(super) fn msg_menu_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let menu = self.msg_menu.as_ref()?;
+        let this = cx.entity();
+        let away: widgets::MenuDismiss = std::rc::Rc::new(move |window, cx| {
+            this.update(cx, |this, cx| this.close_msg_menu(window, cx));
+        });
+        Some(crate::controls::popup_layer("msg-menu", &menu.popup, menu.at, away))
     }
 }

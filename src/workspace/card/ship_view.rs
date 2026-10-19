@@ -613,6 +613,15 @@ impl Workspace {
                     )
                 })
                 .children(trailing)
+                .on_mouse_down(MouseButton::Right, {
+                    let path = clicked.path.clone();
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        if let Some(root) = this.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) {
+                            this.open_files_menu(root.join(&path), false, event.position, window, cx);
+                        }
+                    })
+                })
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     this.card_peek(clicked.clone(), scope, window, cx);
                 })),

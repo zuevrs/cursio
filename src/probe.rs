@@ -277,6 +277,21 @@ pub fn drawn_of(_name: &str) -> Option<(f32, f32, f32, f32, f32, f32, f32)> {
     None
 }
 
+/// Where a context menu (`ContextMenu` / `Shift-F10` / `Menu`) opens for a control whose probe name is `probe_name`: if the
+/// pointer (`window.mouse_position()`) is inside the control's last drawn bounds, it opens at the pointer's position; otherwise
+/// it opens at the control's left edge just under the row (`(x, y + h)`), or `fallback` when the bounds are not in the table.
+pub fn context_menu_at(probe_name: &str, fallback: (f32, f32), window: &gpui_kit::Window) -> gpui_kit::Point<gpui_kit::Pixels> {
+    let mouse = window.mouse_position();
+    let (mx, my) = (crate::scale::design(f32::from(mouse.x)), crate::scale::design(f32::from(mouse.y)));
+    if let Some((x, y, w, h, ..)) = drawn_of(probe_name) {
+        if w > 0.0 && h > 0.0 && mx >= x && mx <= x + w && my >= y && my <= y + h {
+            return mouse;
+        }
+        return gpui_kit::point(crate::scale::px(x), crate::scale::px(y + h));
+    }
+    gpui_kit::point(crate::scale::px(fallback.0), crate::scale::px(fallback.1))
+}
+
 /// The name and middle of the lowest control starting with `prefix` whose vertical centre lies in `y_min..=y_max`.
 #[cfg(feature = "offscreen")]
 pub fn lowest_with_prefix(prefix: &str, y_min: f32, y_max: f32) -> Option<(String, (f32, f32))> {

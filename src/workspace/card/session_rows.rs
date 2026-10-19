@@ -1327,6 +1327,36 @@ impl Workspace {
         }
     }
 
+    /// Opens the right-click menu of the currently picked row in the Sessions panel (`ContextMenu` / `Shift-F10` / `Menu`).
+    pub(in crate::workspace) fn open_focused_session_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.sessions_root() else { return };
+        let in_sidebar = self.vertical() && self.side_width(f32::from(crate::scale::viewport(window).width)) > 0.0;
+        let running = if in_sidebar { Vec::new() } else { self.running_lines(&root, cx) };
+        let earlier = self.shown_earlier_rows(&root, cx);
+        let total = running.len() + earlier.len();
+        if total == 0 {
+            return;
+        }
+        let pick = self.files.card.session_pick.min(total - 1);
+        self.files.card.session_pick = pick;
+        if let Some(line) = running.get(pick) {
+            let pane = line.agent.key.1;
+            let in_family = !matches!(line.role, super::family_rows::Role::Alone);
+            let probe_name = format!("session-running-{pick}");
+            let spot = probe::context_menu_at(&probe_name, (60.0, 120.0), window);
+            if in_family {
+                self.open_family_menu(pane, spot, window, cx);
+            } else {
+                self.open_head_menu(pane, spot, window, cx);
+            }
+        } else if let Some((item, seen)) = earlier.get(pick - running.len()).cloned() {
+            let ix = pick - running.len();
+            let probe_name = format!("session-row-{ix}");
+            let spot = probe::context_menu_at(&probe_name, (60.0, 160.0), window);
+            self.open_session_menu(item, seen, spot, window, cx);
+        }
+    }
+
     // ---- the menu of a row ---------------------------------------------------------------------------------------------------
 
     /// The session of this agent that has this id, when the list of sessions has read it: where a hand-off from a pane finds the file.
@@ -1379,13 +1409,11 @@ impl Workspace {
             }
             menu
         });
+        self.remember_menu_return_focus(window, cx);
         let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_session_menu(window, cx));
         let focus = popup.focus_handle(cx);
         // When the press is over: the panel takes the keyboard on a press that is on it, and the menu is to have it, for Esc and the arrows.
-        window.defer(cx, {
-            let focus = focus.clone();
-            move |window, cx| window.focus(&focus, cx)
-        });
+        Self::focus_popup_menu_first_item(&focus, window, cx);
         let card = &mut self.files.card;
         card.menu_focus = Some(focus);
         card.menu = Some(SessionMenu { at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
@@ -1395,7 +1423,7 @@ impl Workspace {
 
     pub(super) fn close_session_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.files.card.menu.take().is_some() {
-            self.focus_current(window, cx);
+            self.restore_menu_return_focus(window, cx);
             cx.notify();
         }
     }

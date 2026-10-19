@@ -17,7 +17,7 @@ fn temp_folder(tag: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("cursio-panel-keys-{tag}-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&path);
     fs::create_dir_all(&path).unwrap();
-    path
+    fs::canonicalize(&path).unwrap_or(path)
 }
 
 fn setup_changes(ws: &mut Workspace, root: &Path) {
@@ -226,6 +226,275 @@ fn panel_keys_open_and_focus_sessions_files_and_changes_walk_rows_and_escape_ret
         })
         .unwrap();
     assert!(back_in_pane, "Escape in Sessions list must return keyboard focus to the pane");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn context_menu_key_opens_right_click_menu_on_active_tab_pane_head_session_file_change_and_thread_message(cx: &mut TestAppContext) {
+    let dir = temp_folder("context-menu");
+    let src = dir.join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("a.rs"), "pub fn a() {}\n").unwrap();
+    fs::write(src.join("b.rs"), "pub fn b() {}\n").unwrap();
+    fs::write(dir.join("README.md"), "# readme\n").unwrap();
+
+    let (_guard, handle, view) = window(cx, |window, cx| {
+        crate::app::bind_keys(cx);
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "main", window, cx);
+        if let Some(pane) = ws.panes.get(&1) {
+            pane.terminal.update(cx, |t, _| {
+                t.cwd = Some(dir.clone());
+            });
+        }
+        ws.files.following = Some(dir.clone());
+        setup_changes(&mut ws, &dir);
+        ws.found.clear();
+        ws.files.card.set_test_earlier(
+            dir.clone(),
+            vec![crate::sessions::Past {
+                product: crate::sessions::Product::Claude,
+                id: "past-session-1".into(),
+                title: "Earlier session".into(),
+                cwd: dir.clone(),
+                at: std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
+                file: Some(dir.join("README.md")),
+                named: false,
+                archived: false,
+            }],
+        );
+        ws.focus_current(window, cx);
+        ws
+    });
+    cx.update(|cx| {
+        let terminal = view.read(cx).panes[&1].terminal.clone();
+        terminal.update(cx, |t, cx| {
+            t.hears(
+                &[
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello {
+                        who: "Claude Code".into(),
+                        cwd: dir.to_string_lossy().into_owned(),
+                        ready: true,
+                        session: Some("ctx-test-1".into()),
+                    },
+                    crate::chat::Event::User {
+                        text: "hello from keyboard".into(),
+                        queued: false,
+                        files: Vec::new(),
+                    },
+                    crate::chat::Event::Said {
+                        text: "Here is the answer.".into(),
+                        fresh: false,
+                    },
+                    crate::chat::Event::Done {
+                        how: crate::chat::How::Fine,
+                        words: String::new(),
+                        secs: 1,
+                    },
+                ],
+                cx,
+            );
+        });
+    });
+    cx.executor().run_until_parked();
+
+    // 1. Active tab (`tab-0`): `shift-f10` opens `tab-menu`, positioned at `(x, y + h)` when mouse is at `(0, 0)`, and `escape` restores focus to `tab-0`.
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let focus = view.read(cx).card_stop_handle("tab-0", cx);
+        window.focus(&focus, cx);
+        window.render_frame(cx);
+        assert_eq!(controls::stop_here(window).as_deref(), Some("tab-0"));
+        window.press("shift-f10", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.executor().run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let ws = view.read(cx);
+        let menu = ws.sidebar.menu.as_ref().expect("shift-f10 on tab-0 must open tab_menu");
+        let (tx, ty, _, th, ..) = probe::drawn_of("tab-0").expect("tab-0 drawn");
+        assert!((menu.at.0 - tx).abs() < 1.0 && (menu.at.1 - (ty + th)).abs() < 1.0, "menu at left edge under tab-0: {:?} vs ({tx}, {})", menu.at, ty + th);
+        assert!(probe::drawn_of("tab-menu-rename").is_some(), "tab menu items drawn");
+        window.press("escape", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.executor().run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(view.read(cx).sidebar.menu.is_none(), "Esc closes tab menu");
+        assert_eq!(controls::stop_here(window).as_deref(), Some("tab-0"), "Esc restores focus to tab-0");
+    })
+    .unwrap();
+
+    // 2. Pane's head (`pane-head-1`): `shift-f10` opens `pane_menu` and `escape` restores focus to `pane-head-1`.
+    cx.update_window(handle, |_, window, cx| {
+        let focus = view.read(cx).card_stop_handle("pane-head-1", cx);
+        window.focus(&focus, cx);
+        window.render_frame(cx);
+        assert_eq!(controls::stop_here(window).as_deref(), Some("pane-head-1"));
+        window.press("shift-f10", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.executor().run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(view.read(cx).pane_menu.is_some(), "shift-f10 on pane-head-1 must open pane_menu");
+        window.press("escape", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.executor().run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(view.read(cx).pane_menu.is_none(), "Esc closes pane menu");
+        assert_eq!(controls::stop_here(window).as_deref(), Some("pane-head-1"), "Esc restores focus to pane-head-1");
+    })
+    .unwrap();
+
+    // 3. Session row in Sessions (`sessions-list`): `cmd-alt-s` focuses `sessions-list`, `Down` moves to the earlier session row, `shift-f10` opens `session-menu`, and `escape` returns focus to `sessions-list`.
+    cx.update_window(handle, |_, window, cx| {
+        window.press("cmd-alt-s", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.executor().run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| {
+            ws.files.card.set_test_earlier(
+                dir.clone(),
+                vec![crate::sessions::Past {
+                    product: crate::sessions::Product::Claude,
+                    id: "past-session-1".into(),
+                    title: "Earlier session".into(),
+                    cwd: dir.clone(),
+                    at: std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
+                    file: Some(dir.join("README.md")),
+                    named: false,
+                    archived: false,
+                }],
+            );
+            cx.notify();
+        });
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(controls::stop_here(window).as_deref(), Some("sessions-list"));
+        if !view.read(cx).agents(cx).is_empty() {
+            window.press("down", cx);
+            window.render_frame(cx);
+        }
+        window.press("shift-f10", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.executor().run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(view.read(cx).files.card.has_menu(), "shift-f10 on sessions-list must open session menu");
+        assert!(probe::drawn_of("session-menu-resume").is_some() || probe::drawn_of("session-menu-rename").is_some(), "session menu rows drawn");
+        window.press("escape", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.executor().run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(!view.read(cx).files.card.has_menu(), "Esc closes session menu");
+        assert_eq!(controls::stop_here(window).as_deref(), Some("sessions-list"), "Esc restores focus to sessions-list");
+    })
+    .unwrap();
+
+    // 4. File in Files (`files-tree`): `cmd-alt-f` focuses `files-tree`, `shift-f10` opens `files_menu`, and `escape` returns focus to `files-tree`.
+    cx.update_window(handle, |_, window, cx| {
+        window.press("cmd-alt-f", cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(controls::stop_here(window).as_deref(), Some("files-tree"));
+        window.press("shift-f10", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.executor().run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(view.read(cx).files_menu.is_some(), "shift-f10 on files-tree must open files_menu");
+        assert!(probe::drawn_of("files-menu-mention").is_some(), "files menu rows drawn");
+        window.press("escape", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.executor().run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(view.read(cx).files_menu.is_none(), "Esc closes files menu");
+        assert_eq!(controls::stop_here(window).as_deref(), Some("files-tree"), "Esc restores focus to files-tree");
+    })
+    .unwrap();
+
+    // 5. File in Changes (`changes-list`): `cmd-alt-c` focuses `changes-list`, `shift-f10` opens `files_menu`, and `escape` returns focus to `changes-list`.
+    cx.update_window(handle, |_, window, cx| {
+        window.press("cmd-alt-c", cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(controls::stop_here(window).as_deref(), Some("changes-list"));
+        window.press("shift-f10", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.executor().run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(view.read(cx).files_menu.is_some(), "shift-f10 on changes-list must open files_menu");
+        window.press("escape", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.executor().run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(view.read(cx).files_menu.is_none(), "Esc closes changes files menu");
+        assert_eq!(controls::stop_here(window).as_deref(), Some("changes-list"), "Esc restores focus to changes-list");
+    })
+    .unwrap();
+
+    // 6. Message in a Thread (`msg-row-0`): focus `msg-row-0`, `shift-f10` opens `msg-menu`, and `escape` restores focus to `msg-row-0`.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| {
+            ws.files.sessions.open = false;
+            ws.files.open = false;
+            cx.notify();
+        });
+        window.render_frame(cx);
+        window.render_frame(cx);
+        let chat = view.read(cx).panes.get(&1).and_then(|p| p.chat.clone()).expect("pane 1 has chat view");
+        let focus = chat.read(cx).stop_handle("msg-row-0", cx);
+        window.focus(&focus, cx);
+        window.render_frame(cx);
+        assert_eq!(controls::stop_here(window).as_deref(), Some("msg-row-0"));
+        window.press("shift-f10", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.executor().run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(probe::drawn_of("msg-menu-copy-0").is_some(), "shift-f10 on msg-row-0 must open msg-menu with copy action");
+        window.press("escape", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.executor().run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(controls::stop_here(window).as_deref(), Some("msg-row-0"), "Esc closes msg-menu and restores focus to msg-row-0");
+    })
+    .unwrap();
 
     let _ = fs::remove_dir_all(&dir);
 }

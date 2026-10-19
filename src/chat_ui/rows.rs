@@ -855,7 +855,20 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         } else {
             card
         };
-        div().w_full().pl(px(user_box::INSET)).child(named(card, move || format!("msg-box-{ix}")))
+        let on_menu = view.clone();
+        let card = card.on_mouse_down(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
+        });
+        let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok();
+        let card = match stop {
+            Some(stop) => crate::controls::key_stop(card, &stop, format!("msg-row-{ix}"), &theme),
+            None => card,
+        };
+        div()
+            .w_full()
+            .pl(px(user_box::INSET))
+            .child(named(named(card, move || format!("msg-row-{ix}")), move || format!("msg-box-{ix}")))
     });
     // What went along is above the words, at the same edge.
     let called = pasted_names(&files.iter().map(String::as_str).collect::<Vec<_>>(), &pasted_dir());
