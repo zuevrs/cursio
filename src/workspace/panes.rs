@@ -188,6 +188,7 @@ impl Workspace {
         let mut shown: HashSet<u32> = HashSet::new();
 
         let saved: &[TabState] = if self.persist { &state.tabs } else { &[] };
+        let mut all_mapped: HashMap<u32, PaneId> = HashMap::new();
         for tab in saved {
             // What the user marked the panes with goes to the panes they are now.
             let mut marked: Vec<(PaneId, Mark)> = Vec::new();
@@ -249,6 +250,7 @@ impl Workspace {
                     self.session.set_manager(made, true);
                 }
                 mapped.push((pane, made));
+                all_mapped.insert(pane, made);
                 Some(made)
             };
             let Some(root) = Node::from_state(&tab.root, &mut resolve) else {
@@ -296,6 +298,21 @@ impl Workspace {
         }
         self.active = front.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)).unwrap_or(0);
         if !same_server {
+            // A child may live in a split or in another tab: once every tab has made its new panes, rebuild the family links.
+            let mut pairs: Vec<(PaneId, PaneId)> = state
+                .parents
+                .iter()
+                .filter_map(|(&old_child, &old_parent)| {
+                    let child = *all_mapped.get(&old_child)?;
+                    let parent = *all_mapped.get(&old_parent)?;
+                    (child != parent).then_some((child, parent))
+                })
+                .collect();
+            pairs.sort_unstable();
+            for (child, parent) in pairs {
+                self.session.restore_parent(child, parent);
+                rail::set_parent(&(self.machine.clone(), child), Some((self.machine.clone(), parent)));
+            }
             self.apply_carry_on_after_restore(cx);
         }
 
@@ -1801,6 +1818,83 @@ mod tests {
 
         forget_pane_hud(pane_id);
         assert_eq!(pane_hud_popover(), None);
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn family_parent_links_survive_state_round_trip_and_restore_on_a_new_server(cx: &mut gpui_kit::TestAppContext) {
+        use crate::workspace::door_tests::{quiet_workspace, tab_of};
+        use crate::workspace::popover_kit;
+
+        let (_guard, handle, workspace) = popover_kit::window(cx, move |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            tab_of(&mut ws, &[10, 11], "lead", window, cx);
+            tab_of(&mut ws, &[20], "worker", window, cx);
+            ws.active = 0;
+            ws.session.set_manager(10, true);
+            ws.session.set_parent_for_test(11, Some(10));
+            ws.session.set_parent_for_test(20, Some(10));
+            // A stale link to a closed pane is not saved.
+            ws.session.set_parent_for_test(99, Some(10));
+            ws
+        });
+
+        let saved_json = cx.update(|cx| {
+            let ws = workspace.read(cx);
+            let state = ws.state(cx);
+            assert_eq!(state.parents, HashMap::from([(11, 10), (20, 10)]));
+            serde_json::to_string(&state).expect("serialize state")
+        });
+        let mut decoded: State = serde_json::from_str(&saved_json).expect("deserialize state");
+        assert_eq!(decoded.parents, HashMap::from([(11, 10), (20, 10)]));
+
+        // Restore on a new server (`server_id` differs): new panes are spawned across both tabs, and the family links
+        // in `session` and `rail` are rebuilt for the mapped pane IDs.
+        decoded.server_id = 999_999;
+        let (new_lead, new_split_kid, new_tab_kid) = handle
+            .update(cx, |_, window, cx| {
+                workspace.update(cx, |ws, cx| {
+                    ws.tabs.clear();
+                    ws.panes.clear();
+                    ws.persist = true;
+                    ws.restore(&decoded, window, cx);
+                    ws.save_task = None;
+                    ws.persist = false;
+                    let first = ws.tabs[0].root.leaves();
+                    let second = ws.tabs[1].root.leaves();
+                    (first[0], first[1], second[0])
+                })
+            })
+            .expect("window open");
+
+        cx.update(|cx| {
+            let ws = workspace.read(cx);
+            assert!(ws.session.is_manager(new_lead));
+            assert_eq!(ws.session.parent_pane(new_split_kid), Some(new_lead));
+            assert_eq!(ws.session.parent_pane(new_tab_kid), Some(new_lead));
+            assert_eq!(rail::parent_of(&(None, new_split_kid)), Some((None, new_lead)));
+            assert_eq!(rail::parent_of(&(None, new_tab_kid)), Some((None, new_lead)));
+        });
+
+        // When `same_server` is true (`state.server_id == ws.session.server_id()`), `restore` does not rewrite parent links.
+        handle
+            .update(cx, |_, window, cx| {
+                workspace.update(cx, |ws, cx| {
+                    let mut same = decoded.clone();
+                    same.server_id = ws.session.server_id();
+                    same.parents = HashMap::from([(new_split_kid, new_tab_kid)]);
+                    ws.persist = true;
+                    ws.restore(&same, window, cx);
+                    ws.save_task = None;
+                    ws.persist = false;
+                });
+            })
+            .expect("window open");
+
+        cx.update(|cx| {
+            let ws = workspace.read(cx);
+            assert_eq!(ws.session.parent_pane(new_split_kid), Some(new_lead));
+        });
     }
 }
 

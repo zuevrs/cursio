@@ -974,6 +974,36 @@ impl Session {
         self.request(&Request::Adopt { pane, parent });
     }
 
+    /// Rebuilds the link of `pane` under `parent` when `Workspace::restore` brings a saved family back on a new server:
+    /// records the parent here for the window and asks the server to adopt the child.
+    pub fn restore_parent(&self, pane: u32, parent: u32) {
+        if !self.serves_managers() || pane == parent {
+            return;
+        }
+        {
+            let mut map = lock(&self.shared.parent_panes);
+            if !crate::family::is_under(parent, pane, |id| map.get(&id).copied()) {
+                map.insert(pane, parent);
+            } else {
+                return;
+            }
+        }
+        self.adopt(pane, parent);
+    }
+
+    #[cfg(test)]
+    pub fn set_parent_for_test(&self, pane: u32, parent: Option<u32>) {
+        let mut map = lock(&self.shared.parent_panes);
+        match parent.filter(|&p| p != pane) {
+            Some(p) => {
+                map.insert(pane, p);
+            }
+            None => {
+                map.remove(&pane);
+            }
+        }
+    }
+
     /// The pid of the pane's own program on the computer of the server, once the server has said it (when this window
     /// first looked at the pane): the way to it for a pane that this window made, which `panes` does not list.
     pub fn shell_pid(&self, pane: u32) -> Option<u32> {
