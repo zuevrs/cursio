@@ -76,12 +76,12 @@ impl Workspace {
         handoff::fork_route(source.product, chat, session)
     }
 
-    /// The lines that a menu of a pane has for carrying its session on: a fork where the agent has a way, and one line for the door of a
-    /// hand-off where there is another agent to give it to (which agent is chosen in the door). Nothing for a pane that has no agent in it.
+    /// The lines that a menu of a pane has for carrying its session on: a fork where the agent has a way (the hand-off door is opened from
+    /// the agent's name in the head or from the palette, not from the pane's menu). Nothing for a pane that has no agent in it.
     pub(super) fn carry_lines(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<(String, String, Carry)> {
         let Some(source) = self.source_of_pane(id, cx) else { return Vec::new() };
         let fork = self.pane_fork_route(id, &source, cx).is_some().then_some("Fork this session");
-        carry_rows(fork, !self.hand_off_targets(Some(source.product)).is_empty())
+        carry_rows(fork, false)
     }
 
     /// The same for the row of a session that is over: its agent's own ways to fork, which need no conversation to ask, and the door of a
