@@ -238,6 +238,10 @@ fn a_press_on_details_opens_the_rest_of_a_note_under_its_line_and_a_second_press
         click_on(window, cx, "chat-note-more-1");
         let again = frames_of(window, cx);
         assert!(!again.contains_key("chat-note-1-more"), "a second press shuts it");
+        // What a script reads is the registry as the frames left it, with nothing wiped in between.
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert!(!boxes_drawn().contains_key("chat-note-1-more"), "and what was behind Details is no longer listed as drawn");
         assert!((again["chat-said-2"].1 - shut["chat-said-2"].1).abs() <= 0.5, "and the answer is where it was");
     })
     .unwrap();
@@ -304,6 +308,11 @@ fn stop_says_stop_and_then_stopping(cx: &mut TestAppContext) {
             let stopping = frames_of(window, cx);
             assert!(stopping.contains_key("chat-stopping-word"), "at {width}: from a press the word is Stopping: {:?}", stopping.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
             assert!(!stopping.contains_key("chat-stop-word") && !stopping.contains_key("chat-stop-mark"), "at {width}: and the Stop and its square are not drawn");
+            // What a script reads is the registry as the frames left it, with nothing wiped in between: Stop's square and word are not in it.
+            window.render_frame(cx);
+            window.render_frame(cx);
+            let listed = boxes_drawn();
+            assert!(!listed.contains_key("chat-stop-word") && !listed.contains_key("chat-stop-mark") && listed.contains_key("chat-stopping-word"), "at {width}: the list of what is drawn says Stopping and not Stop: {:?}", listed.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
             let after = stopping["chat-stop"];
             assert!((after.0 - pill.0).abs() <= 0.5 && (after.2 - pill.2).abs() <= 0.5 && (after.3 - pill.3).abs() <= 0.5, "at {width}: the pill does not move or change its size: {pill:?} then {after:?}");
         })
