@@ -62,6 +62,54 @@ pub const NOT_RESUMED_UNKNOWN: &str = "Not resumed: Cursio does not know how to 
 /// The words that the engine ends a Thread with when the agent's program ended (`acp::engine::turns`): its exit code, when it had one.
 const ENDED_WITH: &str = "the agent ended (exit code ";
 
+/// Whether `text` is the engine's plain note that the agent's program ended (`the agent ended`, `the agent ended (exit code N)`, or
+/// `the agent ended; ...`).
+pub fn is_ended_note(text: &str) -> bool {
+    let text = text.trim();
+    text == "the agent ended" || text.starts_with(ENDED_WITH) || text.starts_with("the agent ended; ")
+}
+
+/// Whether `items[at]` is the engine's end-of-agent note, or the quiet technical note (`bad: false`) of the program's last words that
+/// immediately follows it: the bottom band says the stop and folds the program's last words under `Details`, so the transcript list
+/// does not say the same stop a second time.
+pub fn is_ended_item(items: &[Item], at: usize) -> bool {
+    match items.get(at) {
+        Some(Item::Note { text, bad: true }) => is_ended_note(text),
+        Some(Item::Note { text, bad: false }) => {
+            !super::is_refusal(text)
+                && at
+                    .checked_sub(1)
+                    .and_then(|prev| items.get(prev))
+                    .is_some_and(|prev| matches!(prev, Item::Note { text, bad: true } if is_ended_note(text)))
+        }
+        _ => false,
+    }
+}
+
+/// The program's last words when an agent ended: the quiet technical note (`bad: false`) immediately after the last end-of-agent note
+/// in `log`, split into non-empty lines and capped at `MOST_DETAILS`.
+pub fn ended_details_in(log: &ChatLog) -> Vec<String> {
+    let Some(at) = log
+        .items
+        .iter()
+        .rposition(|item| matches!(item, Item::Note { text, bad: true } if is_ended_note(text)))
+    else {
+        return Vec::new();
+    };
+    let Some(Item::Note { text, bad: false }) = log.items.get(at + 1) else {
+        return Vec::new();
+    };
+    if super::is_refusal(text) {
+        return Vec::new();
+    }
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .take(super::MOST_DETAILS)
+        .collect()
+}
+
 /// The exit code of the agent's program, as the engine said it in the Thread: the last failure that was told and that carries one.
 pub fn exit_code_in(log: &ChatLog) -> Option<i32> {
     log.items.iter().rev().find_map(|item| match item {
@@ -217,7 +265,8 @@ impl States {
         let who = terminal.chat().map(|log| log.who.clone()).unwrap_or_default();
         let session = terminal.session().map(str::to_string);
         let command = terminal.chat_command().map(str::to_string);
-        let Look { theme, red, .. } = self.look;
+        let details = terminal.chat().map(ended_details_in).unwrap_or_default();
+        let Look { theme, red, dim, .. } = self.look;
         let line = ended_line(&who, ended.code, ended.why);
         let alarming = ended.code.is_some_and(|code| code != 0);
         let missing = command.as_deref().is_some_and(program_missing);
@@ -233,6 +282,43 @@ impl States {
                 DeadEndButton::TryAgain | DeadEndButton::ShowInstall | DeadEndButton::StartNewThread => {}
             }
         }
+        let toggle = (!details.is_empty()).then(|| {
+            named(
+                div()
+                    .id("chat-ended-fold")
+                    .flex()
+                    .items_center()
+                    .gap(px(S1))
+                    .cursor_pointer()
+                    .text_size(px(META))
+                    .text_color(dim)
+                    .child(SharedString::from(format!("{} {}", if self.open { "\u{25be}" } else { "\u{25b8}" }, words::DETAILS)))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.open = !this.open;
+                        cx.notify();
+                    })),
+                || "chat-ended-details".to_string(),
+            )
+            .into_any_element()
+        });
+        buttons.extend(toggle);
+        let shown = (self.open && !details.is_empty()).then(|| {
+            named(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .p(px(S2))
+                    .rounded(px(design::R_SMALL))
+                    .tone(&theme, Tone::Sunken)
+                    .font_family(self.mono.clone())
+                    .text_size(px(META - 0.5))
+                    .text_color(dim)
+                    .children(details.iter().map(|line| div().w_full().min_w_0().child(SharedString::from(line.clone())))),
+                || "chat-ended-detail-lines".to_string(),
+            )
+        });
         // Only S2 above and below: where the buttons wrap under the line (a narrow pane) the two rows still fit in the height of the
         // field at rest, and the list above does not move at any width.
         let card = div()
@@ -268,7 +354,8 @@ impl States {
                     || "chat-ended-line".to_string(),
                 ),
             )
-            .child(div().max_w_full().flex().flex_wrap().items_center().gap(px(S2)).children(buttons));
+            .child(div().max_w_full().flex().flex_wrap().items_center().gap(px(S2)).children(buttons))
+            .children(shown);
         Some(named(card, || "chat-ended".to_string()).into_any_element())
     }
 }

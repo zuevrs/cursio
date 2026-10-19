@@ -28,8 +28,9 @@ use gpui_kit::{
 
 mod ended;
 pub use ended::{
-    DeadEnd, DeadEndButton, Ended, Why, ended_from_log, ended_line, end_thread, install_line_of, program_missing, state_buttons,
-    who_of_command, NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
+    DeadEnd, DeadEndButton, Ended, Why, ended_details_in, ended_from_log, ended_line, end_thread, install_line_of,
+    is_ended_item, is_ended_note, program_missing, state_buttons, who_of_command, NOT_RESUMED_BUSY,
+    NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
 };
 
 // The scale that chat_ui sets the conversation on, so that these stand in its rhythm.

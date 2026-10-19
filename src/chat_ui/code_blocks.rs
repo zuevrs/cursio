@@ -413,6 +413,9 @@ pub(super) fn build_rows_range(
     let start = range.start.max(from).min(log.items.len());
     let end = range.end.min(log.items.len());
     for ix in start..end {
+        if crate::chat_states::is_ended_item(&log.items, ix) {
+            continue;
+        }
         let item = &log.items[ix];
         let slot = slots.get(ix).copied().unwrap_or(Slot::ALONE);
         let item_sig = sigs.get(ix - from).copied().unwrap_or(0);
