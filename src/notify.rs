@@ -92,6 +92,68 @@ pub fn dock_label(wanted: bool, asks: usize, window_active: bool) -> Option<Stri
     (wanted && !window_active && asks > 0).then(|| badge_text(asks))
 }
 
+/// Which notification kind an agent's state maps to: waiting and error want attention, finished is a completion note, and working asks for
+/// nothing.
+pub fn agent_kind(state: crate::wire::AgentState) -> Option<Kind> {
+    match state {
+        crate::wire::AgentState::Waiting => Some(Kind::Waiting),
+        crate::wire::AgentState::Done => Some(Kind::Finished),
+        crate::wire::AgentState::Error => Some(Kind::Failed),
+        crate::wire::AgentState::Working => None,
+    }
+}
+
+/// Minimum gap between two Dock attention bounces so a burst of waiting or failing agents bounces once.
+pub const BOUNCE_COOLDOWN: Duration = Duration::from_secs(30);
+
+/// Whether an event of `kind` should bounce the Dock icon: only when notifications are on, Cursio is not the active app, the pane is not
+/// being watched, and an agent is waiting or has failed (never when finished, working, ringing the bell, or sending a general note).
+pub fn should_bounce_dock(kind: Option<Kind>, notifications_enabled: bool, active_app: bool, watched: bool) -> bool {
+    notifications_enabled
+        && !active_app
+        && !watched
+        && matches!(kind, Some(Kind::Waiting | Kind::Failed))
+}
+
+/// One candidate attention event at `at` after a reference instant, for deciding whether to bounce the Dock icon.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BounceCandidate {
+    pub at: Duration,
+    pub kind: Option<Kind>,
+    pub notifications_enabled: bool,
+    pub active_app: bool,
+    pub watched: bool,
+}
+
+/// Rate-limits Dock attention requests to at most one bounce per [`BOUNCE_COOLDOWN`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DockBounce {
+    last: Option<Instant>,
+}
+
+impl DockBounce {
+    /// Evaluates `event` at `epoch + event.at` and invokes `request` at most once per [`BOUNCE_COOLDOWN`].
+    pub fn poll(&mut self, epoch: Instant, event: BounceCandidate, request: impl FnOnce()) -> bool {
+        if !should_bounce_dock(event.kind, event.notifications_enabled, event.active_app, event.watched) {
+            return false;
+        }
+        let now = epoch + event.at;
+        if self.last.is_some_and(|last| now.saturating_duration_since(last) < BOUNCE_COOLDOWN) {
+            return false;
+        }
+        self.last = Some(now);
+        request();
+        true
+    }
+}
+
+fn system_dock_bounce() {
+    #[cfg(target_os = "macos")]
+    crate::macos::request_user_attention_once();
+}
+
+fn noop_dock_bounce() {}
+
 /// `8s`, `2m 14s`, `1h 5m`.
 pub fn how_long(took: Duration) -> String {
     crate::elapsed::took(took)
@@ -256,6 +318,8 @@ pub struct Notifier {
     log: Option<PathBuf>,
     recent: HashMap<String, Instant>,
     ledger: Ledger,
+    bounce: DockBounce,
+    bounce_seam: fn(),
     count: usize,
     last: Option<Note>,
     withdrawn: usize,
@@ -268,10 +332,30 @@ impl Notifier {
             log: std::env::var_os("CURSIO_NOTIFY_LOG").map(PathBuf::from),
             recent: HashMap::new(),
             ledger: Ledger::new(),
+            bounce: DockBounce::default(),
+            bounce_seam: if system && !cfg!(test) { system_dock_bounce } else { noop_dock_bounce },
             count: 0,
             last: None,
             withdrawn: 0,
         }
+    }
+
+    /// Bounces the Dock icon once when an agent is waiting or has failed while Cursio is in the background, rate-limited by
+    /// [`BOUNCE_COOLDOWN`]. Callers have already gated on notifications being enabled, the window being away, and the pane not being
+    /// watched.
+    pub fn bounce_if_needed(&mut self, kind: Kind) -> bool {
+        let seam = self.bounce_seam;
+        self.bounce.poll(
+            Instant::now(),
+            BounceCandidate {
+                at: Duration::ZERO,
+                kind: Some(kind),
+                notifications_enabled: true,
+                active_app: false,
+                watched: false,
+            },
+            seam,
+        )
     }
 
     /// Says it, unless this pane said something a moment ago. Whether it
@@ -287,6 +371,7 @@ impl Notifier {
             return false;
         }
         self.recent.insert(tag.clone(), now);
+        self.bounce_if_needed(note.kind);
         self.record(&note);
         if self.system {
             let (name, before) = self.ledger.post(&tag);
@@ -351,6 +436,7 @@ impl Notifier {
             {
                 cx.dismiss_system_notification(&before);
             }
+            self.bounce_if_needed(note.kind);
             self.count += 1;
             self.record_as(note.kind.word(), &note);
         } else {
@@ -638,5 +724,149 @@ mod tests {
         }
         assert!(!activity.went_quiet(start + Duration::from_millis(1500), secs(1), secs(1)));
         assert!(activity.went_quiet(start + Duration::from_millis(2300), secs(1), secs(1)));
+    }
+
+    fn run_bounces(epoch: Instant, events: &[BounceCandidate]) -> (Vec<usize>, usize) {
+        let mut seam_calls = 0usize;
+        let mut gate = DockBounce::default();
+        let mut bounced = Vec::new();
+        for (idx, &event) in events.iter().enumerate() {
+            if gate.poll(epoch, event, || seam_calls += 1) {
+                bounced.push(idx);
+            }
+        }
+        (bounced, seam_calls)
+    }
+
+    #[test]
+    fn no_dock_bounce_while_cursio_is_the_active_app() {
+        let epoch = Instant::now();
+        let events = [
+            BounceCandidate {
+                at: secs(0),
+                kind: agent_kind(crate::wire::AgentState::Waiting),
+                notifications_enabled: true,
+                active_app: true,
+                watched: false,
+            },
+            BounceCandidate {
+                at: secs(45),
+                kind: agent_kind(crate::wire::AgentState::Error),
+                notifications_enabled: true,
+                active_app: true,
+                watched: false,
+            },
+        ];
+        let (bounced, calls) = run_bounces(epoch, &events);
+        assert!(bounced.is_empty());
+        assert_eq!(calls, 0);
+    }
+
+    #[test]
+    fn no_dock_bounce_for_a_pane_the_person_is_looking_at() {
+        let epoch = Instant::now();
+        let events = [
+            BounceCandidate {
+                at: secs(0),
+                kind: agent_kind(crate::wire::AgentState::Waiting),
+                notifications_enabled: true,
+                active_app: false,
+                watched: true,
+            },
+            BounceCandidate {
+                at: secs(45),
+                kind: agent_kind(crate::wire::AgentState::Error),
+                notifications_enabled: true,
+                active_app: false,
+                watched: true,
+            },
+        ];
+        let (bounced, calls) = run_bounces(epoch, &events);
+        assert!(bounced.is_empty());
+        assert_eq!(calls, 0);
+    }
+
+    #[test]
+    fn five_agents_that_wait_within_thirty_seconds_make_one_dock_bounce() {
+        let epoch = Instant::now();
+        let waiting = |at| BounceCandidate {
+            at,
+            kind: agent_kind(crate::wire::AgentState::Waiting),
+            notifications_enabled: true,
+            active_app: false,
+            watched: false,
+        };
+        let events = [
+            waiting(secs(0)),
+            waiting(secs(4)),
+            waiting(secs(11)),
+            waiting(secs(19)),
+            waiting(secs(29)),
+            // Once the 30-second window has elapsed, a new waiting agent bounces again.
+            waiting(secs(30)),
+        ];
+        let (bounced, calls) = run_bounces(epoch, &events[..5]);
+        assert_eq!(bounced, vec![0]);
+        assert_eq!(calls, 1);
+
+        let (bounced_with_after, calls_with_after) = run_bounces(epoch, &events);
+        assert_eq!(bounced_with_after, vec![0, 5]);
+        assert_eq!(calls_with_after, 2);
+    }
+
+    #[test]
+    fn no_dock_bounce_for_a_finished_or_working_agent_or_when_notifications_are_off() {
+        let epoch = Instant::now();
+        let events = [
+            // Finished (`AgentState::Done`) never bounces.
+            BounceCandidate {
+                at: secs(0),
+                kind: agent_kind(crate::wire::AgentState::Done),
+                notifications_enabled: true,
+                active_app: false,
+                watched: false,
+            },
+            // Working (`AgentState::Working`) never bounces.
+            BounceCandidate {
+                at: secs(40),
+                kind: agent_kind(crate::wire::AgentState::Working),
+                notifications_enabled: true,
+                active_app: false,
+                watched: false,
+            },
+            // Bell and general messages never bounce.
+            BounceCandidate {
+                at: secs(80),
+                kind: Some(Kind::Bell),
+                notifications_enabled: true,
+                active_app: false,
+                watched: false,
+            },
+            BounceCandidate {
+                at: secs(120),
+                kind: Some(Kind::Message),
+                notifications_enabled: true,
+                active_app: false,
+                watched: false,
+            },
+            // Waiting or failing when notifications are off never bounces.
+            BounceCandidate {
+                at: secs(160),
+                kind: agent_kind(crate::wire::AgentState::Waiting),
+                notifications_enabled: false,
+                active_app: false,
+                watched: false,
+            },
+            BounceCandidate {
+                at: secs(200),
+                kind: agent_kind(crate::wire::AgentState::Error),
+                notifications_enabled: false,
+                active_app: false,
+                watched: false,
+            },
+        ];
+        let (bounced, calls) = run_bounces(epoch, &events);
+        assert!(bounced.is_empty());
+        assert_eq!(calls, 0);
     }
 }

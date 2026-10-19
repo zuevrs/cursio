@@ -704,3 +704,27 @@ mod tests {
         assert_eq!(Policy::from_number(objc2_app_kit::NSApplicationActivationPolicy::Prohibited.0 as i64), Some(Policy::Prohibited));
     }
 }
+
+/// `NSInformationalRequest` in AppKit's `NSRequestUserAttentionType`: a single bounce of the Dock icon.
+#[cfg(not(feature = "offscreen"))]
+const NS_INFORMATIONAL_REQUEST: usize = 10;
+
+/// Asks the Dock icon to bounce once (`NSInformationalRequest`) while Cursio is in the background.
+///
+/// Offscreen builds and tests never bounce the real Dock icon.
+#[cfg(not(feature = "offscreen"))]
+pub fn request_user_attention_once() {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    if app.isActive() {
+        return;
+    }
+    // SAFETY: `requestUserAttention:` takes `NSRequestUserAttentionType` (`NSUInteger`) and returns an `NSInteger` request id.
+    let _: isize = unsafe { msg_send![&app, requestUserAttention: NS_INFORMATIONAL_REQUEST] };
+}
+
+#[cfg(feature = "offscreen")]
+pub fn request_user_attention_once() {}
+

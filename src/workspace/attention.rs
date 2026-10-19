@@ -181,7 +181,8 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.watched(id, window) {
+        let watched = self.watched(id, window);
+        if !watched {
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.attention = true;
             }
@@ -194,7 +195,7 @@ impl Workspace {
                 Kind::Message => settings.programs,
                 Kind::Finished | Kind::Waiting | Kind::Failed => true,
             };
-        if wanted && !notify::window_active(window) {
+        if wanted && !notify::window_active(window) && !watched {
             let note = self.note(id, kind, title, text, cx);
             cx.emit(WorkspaceEvent::Notify(note));
         }
@@ -219,26 +220,27 @@ impl Workspace {
             return;
         };
         // What the notification says is what every place says of the agent (`activity`): what it asks, how its turn ended, what failed.
-        match status.state {
-            AgentState::Waiting => {
+        match notify::agent_kind(status.state) {
+            Some(Kind::Waiting) => {
                 let text = self.pane_says(id, Some(AgentState::Waiting), cx, |view| view.sentence());
                 self.attend(id, Kind::Waiting, None, Some(text), window, cx);
             }
-            AgentState::Done => {
+            Some(Kind::Finished) => {
                 let text = self.pane_says(id, Some(AgentState::Done), cx, |view| view.card().text());
                 self.attend(id, Kind::Finished, None, Some(text), window, cx);
             }
-            AgentState::Error => {
+            Some(Kind::Failed) => {
                 let text = self.pane_says(id, Some(AgentState::Error), cx, |view| view.sentence());
                 self.attend(id, Kind::Failed, None, Some(text), window, cx);
             }
-            AgentState::Working => {
+            None => {
                 // Answered, or on to the next thing: nothing is wanted now.
                 if let Some(pane) = self.panes.get_mut(&id) {
                     pane.attention = false;
                 }
                 self.report_attention(cx);
             }
+            Some(Kind::Bell | Kind::Message) => {}
         }
         cx.notify();
     }
