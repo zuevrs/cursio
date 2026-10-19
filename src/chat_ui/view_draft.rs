@@ -860,7 +860,9 @@ impl ChatView {
         // What a script reads as drawn is the state that is drawn: the square of Stop is gone from it once the button is Stopping, and the
         // square of Stopping is gone when the turn is over or the next one begins.
         forget_named(if stopping { "chat-stop-mark" } else { "chat-stopping-mark" });
-        let id = "chat-stop";
+        // Stopping is a button of its own to GPUI, so that the tip that the pointer's rest brought up for Stop (`Stop`, `Esc`) is gone at
+        // the press and the one of Stopping comes after the usual wait if the pointer stays, and a screen reader meets a new button.
+        let id = if stopping { "chat-stopping" } else { "chat-stop" };
         // Stopping is the quieter ink: the button is not to be pressed until the turn is over.
         let ink = if stopping { dim(theme) } else { colours.text };
         let mark = if stopping { "chat-stopping-mark" } else { "chat-stop-mark" };
@@ -893,7 +895,7 @@ impl ChatView {
         // A screen reader is told what the tip says: a button that has no word of its own must still have a name.
         let button = button.role(gpui_kit::Role::Button).aria_label(stop_words(stopping));
         // The keyboard stays on it while it changes from Send to Stop and back.
-        let button = crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme);
+        let button = crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), "chat-stop", &theme);
         // Only a button that changed fades; the first one is as it is.
         if epoch == 0 {
             return button.into_any_element();
