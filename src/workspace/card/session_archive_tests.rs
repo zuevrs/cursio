@@ -9,8 +9,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, InputEvent as _, MouseMoveEvent, TestAppContext};
 
 /// The letters of a title that a pointed row shows at least, at any width the panel can have, with a pin before the title or none:
-/// five (the narrowest panel, a pinned row: "Refac..."), and seven where there is no pin. At the width the panel begins at it is six and
-/// eight with four buttons.
+/// five (the narrowest panel, a pinned row: "Refac..."), and seven where there is no pin.
 const LETTERS_LEAST: usize = 5;
 
 /// The folder the panel is of. It need not exist: nothing here goes back to a session.
@@ -140,16 +139,17 @@ fn archive_and_pin_on_hover_do_what_the_menu_lines_do(cx: &mut TestAppContext) {
         past("on-hover-4", "Add the cache", 240),
     ];
     let (_guard, handle, view) = panel(cx, 244.0, list.clone());
-    // A pointed row has its four buttons, in the order they stand, each 24 points.
+    // A pointed row has its two buttons and the dots, in the order they stand, each 24 points; the thread is a line of the menu.
     point_at(cx, handle, "session-earlier-2");
     let at = spots(cx, handle, "session-");
-    let buttons = ["session-archive-2", "session-pin-2", "session-chat-2", "session-menu-2"];
+    assert!(!at.contains_key("session-chat-2"), "the thread is no button of a row: {:?}", at.keys().collect::<Vec<_>>());
+    let buttons = ["session-archive-2", "session-pin-2", "session-menu-2"];
     for name in buttons {
         assert!(at.contains_key(name), "{name} is not drawn in {:?}", at.keys().collect::<Vec<_>>());
         assert!(at[name][2] >= 24.0 && at[name][3] >= 24.0, "{name} is {} x {}: a button is 24 points", at[name][2], at[name][3]);
     }
     let order = buttons.map(|name| at[name][0]);
-    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "Archive, Pin, the thread, the menu, from the left: {order:?}");
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "Archive, Pin, the menu, from the left: {order:?}");
 
     // Archive: the button of the first row, and the menu's line for the second. The same mark is made, and both leave the list.
     click(cx, handle, "session-", "session-archive-0");
@@ -264,7 +264,7 @@ fn an_archived_session_comes_back_into_the_list_with_its_mark_when_its_agent_wor
 
 #[gpui_kit::test]
 fn a_session_whose_folder_is_gone_is_not_opened_and_so_is_not_taken_out_of_the_fold(cx: &mut TestAppContext) {
-    // `resume_session` is where every way of opening a session ends (a click, a key, the menu, the thread button). A session whose folder
+    // `resume_session` is where every way of opening a session ends (a click, a key, a line of the menu). A session whose folder
     // is not there any more is not opened, and so is not taken out of the fold either.
     let list = vec![past("gone-1", "Fix the loader", 60)];
     let (_guard, handle, view) = panel(cx, 244.0, list.clone());
@@ -285,12 +285,14 @@ fn the_title_is_left_its_least_at_every_width_and_the_buttons_that_do_not_fit_ar
     // The older session is pinned: the list is the pinned row and, under it, the other. A pinned row has a pin before its title.
     cx.update(|cx| view.update(cx, |ws, cx| ws.toggle_session_pin(&key(&list[1]), cx)));
     let all = ["session-archive-", "session-pin-", "session-chat-", "session-menu-"];
-    // The narrowest panel is 180, the one that begins is 244: what each width has, pinned or not.
+    let (archive, pin, menu) = (all[0], all[1], all[3]);
+    // The narrowest panel is 180, the one that begins is 244: what each width has, pinned or not. The thread is never one of them.
     for (width, pinned, unpinned) in [
-        (180.0, vec![all[0], all[3]], vec![all[0], all[3]]),
-        (200.0, vec![all[0], all[3]], vec![all[0], all[1], all[3]]),
-        (244.0, all.to_vec(), all.to_vec()),
-        (340.0, all.to_vec(), all.to_vec()),
+        (180.0, vec![archive, menu], vec![archive, menu]),
+        (200.0, vec![archive, menu], vec![archive, pin, menu]),
+        (216.0, vec![archive, pin, menu], vec![archive, pin, menu]),
+        (244.0, vec![archive, pin, menu], vec![archive, pin, menu]),
+        (340.0, vec![archive, pin, menu], vec![archive, pin, menu]),
     ] {
         cx.update(|cx| {
             view.update(cx, |ws, cx| {
@@ -376,4 +378,131 @@ fn the_menu_of_a_row_has_a_pin_line_and_an_archive_line_and_the_archive_line_arc
     let mark = mark_of(cx, &view, &list[0]);
     assert!(mark.is_some_and(|mark| mark.hidden && mark.hidden_at > 0), "the line archived the session of the row");
     assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0"], "and the row left the list");
+}
+
+#[gpui_kit::test]
+fn a_row_shows_two_buttons_on_hover_archive_and_pin_and_then_the_dots_and_nothing_at_rest(cx: &mut TestAppContext) {
+    let list = vec![past("two-1", "Fix the loader", 60), past("two-2", "Write the changelog", 120)];
+    let (_guard, handle, _view) = panel(cx, 244.0, list);
+    settle(cx, handle);
+    let named = |at: &std::collections::BTreeMap<String, [f32; 4]>, row: usize| -> Vec<String> {
+        ["archive", "pin", "chat", "menu"].iter().map(|kind| format!("session-{kind}-{row}")).filter(|name| at.contains_key(name)).collect()
+    };
+    point_at(cx, handle, "session-earlier-1");
+    let at = spots(cx, handle, "session-");
+    assert_eq!(named(&at, 1), ["session-archive-1", "session-pin-1", "session-menu-1"], "two buttons and the dots, and no thread button");
+    for name in named(&at, 1) {
+        assert!(at[&name][2] >= controls::HIT && at[&name][3] >= controls::HIT, "{name} is under 24 points");
+    }
+    let (archive, pin, menu) = (at["session-archive-1"], at["session-pin-1"], at["session-menu-1"]);
+    assert!(archive[0] + archive[2] <= pin[0] && pin[0] + pin[2] <= menu[0], "Archive, Pin, the dots, from the left, and no two over each other");
+    // The pointer is taken off the panel: the row is as it was, with its time where the buttons stood.
+    cx.update_window(handle, |_, window, cx| {
+        let position = gpui_kit::point(gpui_kit::px(900.0), gpui_kit::px(400.0));
+        window.dispatch_event(MouseMoveEvent { position, pressed_button: None, modifiers: Default::default() }.to_platform_input(), cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    let at = spots(cx, handle, "session-");
+    let rest = at["session-title-1"][2];
+    assert!((rest - calm::title_room(244.0, calm::SLOT, 0.0)).abs() < 0.5, "at rest the title has what the slot of the time leaves it: {rest}");
+}
+
+#[gpui_kit::test]
+fn open_as_thread_is_a_line_of_the_menu_in_its_own_words_and_it_goes_to_the_session(cx: &mut TestAppContext) {
+    let list = vec![past("thread-1", "Fix the loader", 60)];
+    let (_guard, handle, view) = panel(cx, 244.0, list);
+    let told = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    cx.update(|cx| {
+        let told = told.clone();
+        cx.subscribe(&view, move |_, event: &WorkspaceEvent, _| {
+            if let WorkspaceEvent::Tell(text) = event {
+                told.borrow_mut().push(text.clone());
+            }
+        })
+        .detach();
+    });
+    settle(cx, handle);
+    point_at(cx, handle, "session-earlier-0");
+    assert!(!spots(cx, handle, "session-").contains_key("session-chat-0"), "the row has no thread button");
+
+    // The dots open the menu, and the line is there, in the words the button's tip had.
+    click(cx, handle, "session-", "session-menu-0");
+    cx.executor().run_until_parked();
+    let lines = drawn(cx, handle, "session-menu-");
+    assert!(lines.iter().any(|name| name == "session-menu-chat"), "Open as thread is not in the menu of the row: {lines:?}");
+    let words = menu_lines(true, true, true, false, false, false).into_iter().find(|line| line.1 == "chat").map(|line| line.0);
+    assert_eq!(words, Some("Open as thread"));
+
+    // The line goes to the session as a thread. The folder of this one is not there, so it is not opened and the window says so: the
+    // line got to `resume_session`, where every way of opening a session ends.
+    click(cx, handle, "session-menu-", "session-menu-chat");
+    cx.executor().run_until_parked();
+    assert!(told.borrow().iter().any(|text| text.contains("is not there any more")), "the line did not go to the session: {:?}", told.borrow());
+}
+
+#[gpui_kit::test]
+fn a_title_that_fits_the_room_of_the_pointed_row_is_not_cut_at_the_width_the_panel_begins_at(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = panel(cx, 244.0, vec![past("fits-1", "x", 60)]);
+    // The longest title of these words that is 96 points wide or less: more than the 72 that four buttons left, less than the 100 that two
+    // and the dots leave.
+    let (title, text) = cx
+        .update_window(handle, |_, window, _| {
+            let width = |text: &str| calm::text_width(window, text, 13.0, gpui_kit::FontWeight::MEDIUM);
+            let sentence = "Fix the flaky retry test in the loader now";
+            let mut title = String::new();
+            for (at, letter) in sentence.char_indices() {
+                if width(&sentence[..at + letter.len_utf8()]) > 96.0 {
+                    break;
+                }
+                title = sentence[..at + letter.len_utf8()].trim_end().to_string();
+            }
+            let text = width(&title);
+            (title, text)
+        })
+        .expect("the window is open");
+    assert!(text > 72.0 && text <= 96.0, "{title:?} is {text} points");
+    read_again(cx, &view, vec![past("fits-1", &title, 60)]);
+    settle(cx, handle);
+    point_at(cx, handle, "session-earlier-0");
+    let pointed = spots(cx, handle, "session-")["session-title-0"][2];
+    assert!(pointed >= text, "the title {title:?} needs {text} points and the pointed row leaves it {pointed}: it would be cut");
+    assert!((pointed - text).abs() < 1.0, "a title that fits is as wide as its text ({text}) and not as wide as the room: {pointed}");
+    assert!(
+        !described(cx, &view).contains("session 0:") || line_of(&described(cx, &view), &title).contains(&title),
+        "the title is said whole: {}",
+        described(cx, &view)
+    );
+}
+
+#[gpui_kit::test]
+fn the_middle_of_a_pointed_row_is_never_a_button_at_any_width_so_a_click_there_goes_back_to_the_session(cx: &mut TestAppContext) {
+    // The scripts press a row where `ctl session-earlier-N` does: the middle of its box, after the pointer came on it.
+    let long = "Refactor the parser so it keeps going after an error in the middle of a file";
+    let list = vec![past("middle-1", long, 60), past("middle-2", long, 120)];
+    let (_guard, handle, view) = panel(cx, 244.0, list.clone());
+    cx.update(|cx| view.update(cx, |ws, cx| ws.toggle_session_pin(&key(&list[1]), cx)));
+    let mut widths: Vec<f32> = (180..=340).step_by(4).map(|width| width as f32).collect();
+    widths.extend([199.0, 200.0, 215.0, 216.0, 243.0, 244.0, 245.0]);
+    for width in widths {
+        cx.update(|cx| {
+            view.update(cx, |ws, cx| {
+                ws.files.sessions.width = Some(width);
+                cx.notify();
+            })
+        });
+        settle(cx, handle);
+        for row in 0..2 {
+            point_at(cx, handle, &format!("session-earlier-{row}"));
+            let at = spots(cx, handle, "session-");
+            let [x, y, w, h] = at[&format!("session-earlier-{row}")];
+            let (middle_x, middle_y) = (x + w / 2.0, y + h / 2.0);
+            for kind in ["archive", "pin", "chat", "menu"] {
+                let Some(button) = at.get(&format!("session-{kind}-{row}")) else { continue };
+                let inside = middle_x >= button[0] && middle_x < button[0] + button[2] && middle_y >= button[1] && middle_y < button[1] + button[3];
+                assert!(!inside, "{width} wide, row {row}: the middle of the row ({middle_x}, {middle_y}) is on its {kind} button {button:?}");
+            }
+        }
+    }
 }
