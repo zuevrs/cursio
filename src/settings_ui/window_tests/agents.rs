@@ -53,6 +53,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("tools-set-*", "a segment: the pill of a tab whose root is 24 high"),
     // Words and values that are shown, not pressed.
     ("checkpoints-max-*", "a value that is shown (it is set in the config file), not a control"),
+    ("shortcut-panel-*", "a shortcut key badge that is shown, not a control"),
     ("catalogue-state-*", "the state word inside the row of an agent (catalogue-row-*), which takes the press"),
     ("font-fallback-yes-*", "a family that is installed, said with a tick: words, not a control"),
     ("font-fallback-no-*", "a family that is not installed, said with a cross: words, not a control"),
