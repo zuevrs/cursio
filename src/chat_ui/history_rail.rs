@@ -41,14 +41,31 @@ pub(super) fn hides_below() -> f32 {
 
 // ---- what counts ------------------------------------------------------------------------------------------------------------------
 
-/// The items that are messages of the person: the queued ones wait in a strip over the field and are not in the list yet.
+/// The items that are messages of the person: the queued ones wait in a strip over the field and are not in the list yet, a prompt that
+/// repeats a failed or stopped try before it (`Fold::Again`) has no row of its own in the Thread, and a prompt with neither words nor
+/// attached files draws nothing.
 pub(super) fn marks_of(items: &[Item]) -> Vec<usize> {
-    items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { queued: false, .. })).map(|(ix, _)| ix).collect()
+    let folds = chat::folds(items);
+    items
+        .iter()
+        .enumerate()
+        .filter(|(ix, item)| {
+            folds.get(*ix).copied() != Some(chat::Fold::Again)
+                && matches!(item, Item::User { text, queued: false, files } if !text.trim().is_empty() || !files.is_empty())
+        })
+        .map(|(ix, _)| ix)
+        .collect()
 }
 
-/// The items that are answers of the agent: what it said, with words in it (what it did, thought or asked is not a message).
+/// The items that are answers of the agent: what it said, with words or a block in it (what it did, thought or asked, or an empty fence
+/// with no words inside, is not a message).
 pub(super) fn answers_of(items: &[Item]) -> Vec<usize> {
-    items.iter().enumerate().filter(|(_, item)| matches!(item, Item::Said(text) if !text.trim().is_empty())).map(|(ix, _)| ix).collect()
+    items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| matches!(item, Item::Said(text) if !text.trim().is_empty() && !answer_words(text).is_empty()))
+        .map(|(ix, _)| ix)
+        .collect()
 }
 
 /// Whether the message at the item `ix` is older than what the Thread has built (`from` is the first item it built): it has no row, it is
@@ -209,7 +226,19 @@ pub(super) fn answer_words(markdown: &str) -> String {
     let head: String = markdown.chars().take(READ).collect();
     let plain = chat_msgs::plain_of(&head);
     let words = two_lines(&plain.lines().map(without_list_mark).collect::<Vec<_>>().join("\n"));
-    if words.is_empty() { two_lines(&head) } else { words }
+    if !words.is_empty() {
+        return words;
+    }
+    let without_fences: String = head
+        .lines()
+        .filter(|line| {
+            let trimmed = line.trim();
+            fence_open(line).is_none()
+                && !(trimmed.len() >= 3 && (trimmed.bytes().all(|b| b == b'`') || trimmed.bytes().all(|b| b == b'~')))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    two_lines(&without_fences)
 }
 
 /// A line without the mark of a list or a quote that it begins with (`- `, `* `, `+ `, `1. `, `2) `, `> `): a row says the words and not how
