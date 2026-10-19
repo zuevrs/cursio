@@ -987,8 +987,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "agent_start",
             "Start an agent",
-            "Start an agent (claude, codex, ...) in a new pane, and with `prompt` give it its first work. Says the \
-             pane's number. With `wait`, returns only when the agent is done with the prompt or needs the user.",
+            "Starts a coding agent in a new pane (`claude`, `codex`, `omp`, `pi`, `opencode`, `cursor`). A plain agent name opens a Thread; a command with flags or shell syntax runs in its own terminal. Pass `prompt` to send the first task once the agent is ready (and `wait: true` to wait for the turn to settle).",
             Group::Panes,
             Effect::Does,
             vec![
