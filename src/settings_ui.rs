@@ -101,6 +101,8 @@ pub enum SettingsEvent {
     Import,
     /// Something is to be done to a plugin, or a plugin asked for: the window does it (the chat of New plugin... puts the settings away).
     Plugin(plugins_page::PluginDo),
+    /// A folder is to be chosen and opened as a project (Open folder... of the Projects page), and the settings put away to let the tab be seen.
+    OpenFolder,
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -1205,6 +1207,9 @@ impl SettingsView {
         }
         if let Some(flash) = &self.flash {
             out.push_str(&format!("  lit: {} on {}\n", flash.title, flash.page.name()));
+        }
+        if self.page == Page::Projects {
+            out.push_str(&format!("  projects: {} [button: {}]\n", projects::WHAT_A_PROJECT_IS, projects::OPEN_FOLDER));
         }
         if !self.config.project_roots.is_empty() {
             out.push_str(&format!("  project roots: {}\n", self.config.project_roots.join(", ")));
@@ -2785,7 +2790,7 @@ impl SettingsView {
             Page::Projects => {
                 let mut items = vec![Item::Block {
                     label: "Project folders",
-                    words: "projects folders roots where code repos repositories git look find known directory list palette workspace workspaces",
+                    words: "projects folders roots where code repos repositories git look find known directory list palette workspace workspaces open folder choose browse",
                     body: self.roots_block(window, cx).into_any_element(),
                 }];
                 items.extend(self.editor_items(cx));
@@ -2949,23 +2954,7 @@ impl SettingsView {
             })
             .collect();
 
-        // What was found, in a line: a few names, and how many more.
-        let found = match (&self.roots_found, self.config.project_roots.is_empty()) {
-            (_, true) => None,
-            (None, false) => Some("Looking\u{2026}".to_string()),
-            (Some(found), false) if found.is_empty() => {
-                Some("No project found: a project is a folder with a git repository".to_string())
-            }
-            (Some(found), false) => {
-                let names: Vec<String> = found.iter().take(8).map(|project| projects::name_of(project)).collect();
-                let more = found.len().saturating_sub(names.len());
-                let mut text = format!("Found {}: {}", found.len(), names.join(", "));
-                if more > 0 {
-                    text.push_str(&format!(" and {more} more"));
-                }
-                Some(text)
-            }
-        };
+        let found = roots_found_line(self.roots_found.as_deref(), !self.config.project_roots.is_empty());
         let field = self.text_box("root-field", &self.root_field, false, window, cx).flex_1();
         let ready = !self.root_field.read(cx).text().trim().is_empty();
         div()
@@ -2973,6 +2962,20 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(10.0))
+            // What a project is, in one line, and the way to open a folder that is not one yet (the dialog of the window asks for it).
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::MD))
+                    .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(theme.text_dim).child(projects::WHAT_A_PROJECT_IS))
+                    .child(named(
+                        widgets::button("open-folder", projects::OPEN_FOLDER, Kind::Secondary, theme)
+                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenFolder))),
+                        || "open-folder".to_string(),
+                    )),
+            )
             .child(self.block_title(
                 "Folders to look in",
                 "Folders named here are searched for projects too (\u{2318}O)",
@@ -3618,7 +3621,7 @@ impl SettingsView {
                     (
                         "Project folders",
                         String::new(),
-                        "projects folders roots where code repos repositories git look find known directory list palette workspace workspaces",
+                        "projects folders roots where code repos repositories git look find known directory list palette workspace workspaces open folder choose browse",
                         None,
                     ),
                     (
@@ -4562,6 +4565,26 @@ impl Render for SettingsView {
 /// Which of the folders are not folders. It asks the disk of each, so it is for a thread that is not the window's.
 fn missing_folders(folders: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
     folders.iter().filter(|folder| !folder.is_dir()).cloned().collect()
+}
+
+/// What the scan of the folders named in the settings found, in a line: a few names, and how many more. `None` when no folder is
+/// named, and `Looking...` while the scan has not answered. The scan finds git repositories only: a folder that was opened is a
+/// project too, but it is not found by looking, and so the line never says what a project is.
+fn roots_found_line(found: Option<&[std::path::PathBuf]>, any_named: bool) -> Option<String> {
+    match (found, any_named) {
+        (_, false) => None,
+        (None, true) => Some("Looking\u{2026}".to_string()),
+        (Some(found), true) if found.is_empty() => Some("No git repository found in these folders".to_string()),
+        (Some(found), true) => {
+            let names: Vec<String> = found.iter().take(8).map(|project| projects::name_of(project)).collect();
+            let more = found.len().saturating_sub(names.len());
+            let mut text = format!("Found {}: {}", found.len(), names.join(", "));
+            if more > 0 {
+                text.push_str(&format!(" and {more} more"));
+            }
+            Some(text)
+        }
+    }
 }
 
 /// Whether pressing Escape in Settings should first release keyboard focus from a value field (`history_file` or `fallback`)
