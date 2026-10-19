@@ -95,7 +95,7 @@ fn a_message_that_waits_for_the_turn_at_work_changes_nothing() {
     let mut page = holding();
     page.sent(true, true, 6);
     assert!(page.holds(), "a page that holds goes on holding when a message is queued behind its turn");
-    assert_eq!(page.arrived(&[user("a"); 0]), None, "and the queued message is not waited for");
+    assert_eq!(page.arrived(&[]), None, "and the queued message is not waited for");
 }
 
 #[test]
