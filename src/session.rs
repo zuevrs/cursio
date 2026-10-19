@@ -919,7 +919,7 @@ impl Session {
     }
 
     /// Records `parent` as the parent pane of `child`.
-    #[allow(dead_code)]
+    #[cfg(all(test, feature = "offscreen"))]
     pub fn set_parent_pane(&self, child: u32, parent: u32) {
         if child != parent {
             lock(&self.shared.parent_panes).insert(child, parent);
@@ -927,7 +927,6 @@ impl Session {
     }
 
     /// Returns the `parent_pane` of `child`, if any.
-    #[allow(dead_code)]
     pub fn parent_pane(&self, child: u32) -> Option<u32> {
         lock(&self.shared.parent_panes).get(&child).copied()
     }
@@ -982,7 +981,6 @@ impl Session {
     }
 
     /// Returns all pane IDs in `root`'s subtree (`[root, ...descendants]`).
-    #[allow(dead_code)]
     pub fn subtree_panes(&self, root: u32) -> Vec<u32> {
         let map = lock(&self.shared.parent_panes);
         let mut relations: Vec<(u32, Option<u32>)> = map.iter().map(|(&c, &p)| (c, Some(p))).collect();
@@ -1041,7 +1039,6 @@ impl Session {
     }
 
     /// Terminates `root` and all descendant panes in its subtree cleanly (children first, then parent).
-    #[allow(dead_code)]
     pub fn close_subtree(&self, root: u32) -> Vec<u32> {
         let mut ids = self.subtree_panes(root);
         ids.reverse();
@@ -1059,33 +1056,13 @@ impl Session {
     }
 
     /// Returns all `SubagentWake` notifications received for `parent_pane`.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn subagent_wakes_for(&self, parent_pane: u32) -> Vec<crate::wire::SubagentWake> {
         lock(&self.shared.subagent_wakes)
             .iter()
             .filter(|w| w.parent_pane == parent_pane)
             .cloned()
             .collect()
-    }
-
-    /// Atomically persists the session's pane metadata, parent-child subtree links, and active subagent
-    /// wakes to `target` using a temporary `.part` sibling file, `sync_all` (`fsync`), and `rename`.
-    #[allow(dead_code)]
-    pub fn save_state_atomic(&self, target: &std::path::Path) -> std::io::Result<()> {
-        let parents: Vec<(u32, u32)> = {
-            let mut v: Vec<(u32, u32)> = lock(&self.shared.parent_panes).iter().map(|(&c, &p)| (c, p)).collect();
-            v.sort_by_key(|&(c, _)| c);
-            v
-        };
-        let wakes = lock(&self.shared.subagent_wakes).clone();
-        let payload = serde_json::json!({
-            "server_id": self.server_id(),
-            "saved_at": crate::scrollsave::now(),
-            "parent_panes": parents,
-            "subagent_wakes": wakes,
-        });
-        let bytes = serde_json::to_vec_pretty(&payload).unwrap_or_default();
-        crate::scrollsave::write_atomic_file(target, &bytes, 0o600)
     }
 
     /// Starts talking to a server that was started now. What the old one ran
@@ -2989,16 +2966,6 @@ sleep 30
             crate::asked::subagent_ask_for(110).as_deref(),
             Some("pane 111 (worker-111): Allow file write?")
         );
-
-        // Save state atomically and verify it writes without leaving .part files.
-        let dir = std::env::temp_dir().join(format!("cursio-sess-atomic-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let state_file = dir.join("session.json");
-        session.save_state_atomic(&state_file).unwrap();
-        let saved_json: serde_json::Value = serde_json::from_slice(&std::fs::read(&state_file).unwrap()).unwrap();
-        assert_eq!(saved_json["server_id"], 42);
-        assert_eq!(saved_json["parent_panes"], serde_json::json!([[111, 110], [112, 111]]));
-        let _ = std::fs::remove_dir_all(&dir);
 
         // Closing the parent's subtree terminates descendants in bottom-up order and clears asks.
         let closed = session.close_subtree(110);

@@ -879,18 +879,8 @@ impl SubagentAskStore {
             .find(|item| item.parent_pane == parent_pane && item.state == crate::wire::AgentState::Waiting && item.ask.is_some())
     }
 
-    /// Returns all active child asks (`AgentState::Waiting`) surfaced on `parent_pane`.
-    #[allow(dead_code)]
-    pub fn asks_for_parent(&self, parent_pane: u32) -> Vec<&SubagentAskEntry> {
-        self.entries
-            .iter()
-            .filter(|item| item.parent_pane == parent_pane && item.state == crate::wire::AgentState::Waiting && item.ask.is_some())
-            .collect()
-    }
-
     /// Returns the question that `child_pane` waits with, whichever pane began it: the chat of the pane at the head of a family lists its
     /// panes at any depth, and a pane that was begun by a pane under the head has that one for its `parent_pane`.
-    #[allow(dead_code)]
     pub fn ask_of_child(&self, child_pane: u32) -> Option<&SubagentAskEntry> {
         self.entries
             .iter()
@@ -898,7 +888,7 @@ impl SubagentAskStore {
     }
 
     /// Returns all recorded child wake entries for `parent_pane`.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn wakes_for_parent(&self, parent_pane: u32) -> Vec<&SubagentAskEntry> {
         self.entries.iter().filter(|item| item.parent_pane == parent_pane).collect()
     }
@@ -931,16 +921,9 @@ pub fn subagent_ask_for(parent_pane: u32) -> Option<String> {
 
 /// The question that the pane `child_pane` waits with, as its parent was told of it (see `SubagentAskStore::record`): the chat roster
 /// shows it beside the pane and answers it in place.
-#[allow(dead_code)]
 pub fn subagent_question_of(child_pane: u32) -> Option<String> {
     let guard = global_subagent_asks().lock().unwrap_or_else(|e| e.into_inner());
     guard.ask_of_child(child_pane).and_then(|entry| entry.ask.clone())
-}
-
-#[allow(dead_code)]
-pub fn subagent_entry_for(parent_pane: u32) -> Option<SubagentAskEntry> {
-    let guard = global_subagent_asks().lock().unwrap_or_else(|e| e.into_inner());
-    guard.ask_for_parent(parent_pane).cloned()
 }
 
 pub fn clear_subagent_asks_for(pane: u32) {

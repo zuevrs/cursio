@@ -1463,21 +1463,6 @@ pub fn link_keeps_address(command: &[String]) -> bool {
     product_of(command) != Some(crate::sessions::Product::Omp)
 }
 
-/// Maps a `NativeAction` to the native slash command or CLI invocation for the agent running `command`.
-#[allow(dead_code)]
-pub fn native_command_for(command: &[String], action: crate::sessions::NativeAction) -> Option<&'static str> {
-    product_of(command)?.native_command(action)
-}
-
-/// Extracts the user's native flags and plugin arguments from an ACP or TUI `command`.
-#[allow(dead_code)]
-pub fn native_flags_of(command: &[String]) -> Vec<String> {
-    match product_of(command) {
-        Some(product) => product.preserve_native_args(command),
-        None => Vec::new(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
