@@ -121,7 +121,7 @@ pub const VERBS: &[Verb] = &[
         "checkpoint",
         "the files of a project at the start and end of each turn of an agent",
         &["save", "list", "diff", "undo", "prune"],
-        &["--scope", "--json", "--help"],
+        &["--scope", "--root", "--machine", "--json", "--help"],
         More::Nothing,
     ),
     verb(

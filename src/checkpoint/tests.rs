@@ -27,6 +27,19 @@ impl Project {
         Some(project)
     }
 
+    fn folder(name: &str) -> Option<Project> {
+        static MADE: AtomicU32 = AtomicU32::new(0);
+        if crate::disk::git().is_none() {
+            println!("SKIPPED: git is not here");
+            return None;
+        }
+        let base = std::env::temp_dir().join(format!("cursio-checkpoint-folder-{name}-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("work")).unwrap();
+        let base = base.canonicalize().unwrap();
+        Some(Project { dir: base.join("work"), base })
+    }
+
     /// What git said, as a person's own git would say it: with an identity, with nothing of the person's hooks and nothing of
     /// their global settings (a home that signs every commit with a key that is not loaded stops a fixture without saying so).
     fn git_in(&self, dir: &Path, args: &[&str]) -> std::process::Output {
@@ -134,6 +147,8 @@ impl Project {
 
 impl Drop for Project {
     fn drop(&mut self) {
+        let shadow = shadow_git_dir_in(&shadows_dir(), &self.dir);
+        let _ = std::fs::remove_dir_all(shadow);
         let _ = std::fs::remove_dir_all(&self.base);
     }
 }
@@ -944,7 +959,7 @@ fn scopes_and_labels_are_plain_words() {
 #[test]
 fn what_is_not_a_project_is_said_and_not_a_panic() {
     let dir = scratch("nowhere");
-    assert!(matches!(snapshot(&dir, "s", "manual"), Err(Error::NotARepo(_))));
+    assert!(matches!(Repo::open(&dir, &Limits::default()), Err(Error::NotARepo(_))));
     assert!(matches!(snapshot(&dir.join("not-there"), "s", "manual"), Err(Error::NotARepo(_))));
     let Some(p) = Project::new("bare") else { return };
     p.run(&["init", "-q", "--bare", p.base.join("bare.git").to_str().unwrap()]);
@@ -1027,9 +1042,8 @@ fn a_hook_makes_a_checkpoint_only_when_the_config_says_so() {
     assert!(matches!(hook_with(&on, 7, Some(root), Edge::End, wait), Some(Ok(None))));
     let other = hook_with(&on, 8, Some(root), Edge::Start, wait).unwrap().unwrap().unwrap();
     assert_eq!((other.scope.as_str(), other.label.as_str()), ("pane-8", "1-start"));
-    let nowhere = scratch("hook");
+    let nowhere = p.base.join("not-there");
     assert!(matches!(hook_with(&on, 7, nowhere.to_str(), Edge::Start, wait), Some(Err(Error::NotARepo(_)))));
-    let _ = std::fs::remove_dir_all(nowhere);
     // The limits are the config's.
     let tiny = Config::parse("checkpoints = true\ncheckpoints_max_files = 2").unwrap();
     assert_eq!(Limits::from_config(&tiny).max_files, 2);
@@ -1083,4 +1097,261 @@ fn git_started_by_a_checkpoint_does_not_receive_the_chat_key() {
         .get_envs()
         .any(|(name, value)| name == OsStr::new(crate::chat::PANE_VARIABLE) && value.is_none());
     assert!(removed, "the chat key of the pane must not reach git or its filter/fsmonitor children");
+}
+
+// ---- shadow store (folders with no git) -------------------------------------------------------------------------
+
+#[test]
+fn a_folder_with_no_git_keeps_a_turns_copy_and_undoes_it() {
+    let Some(p) = Project::folder("no-git") else { return };
+    p.write("keep.txt", "keep\n");
+    p.write("edit.txt", "before\n");
+    p.write("gone.txt", "was here\n");
+
+    let start = on_turn_start("pane-1", &p.dir).unwrap().unwrap();
+    p.write("edit.txt", "after\n");
+    p.remove("gone.txt");
+    p.write("made.txt", "agent\n");
+    let end = on_turn_end("pane-1", &p.dir).unwrap().unwrap();
+
+    assert_eq!(p.changes(&start, &end), ["M edit.txt", "D gone.txt", "A made.txt"]);
+    let report = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!(report.restored, ["edit.txt", "gone.txt"]);
+    assert_eq!(report.deleted, ["made.txt"]);
+    assert!(report.skipped.is_empty());
+    assert_eq!(p.read("edit.txt"), "before\n");
+    assert_eq!(p.read("gone.txt"), "was here\n");
+    assert!(!p.exists("made.txt"));
+}
+
+#[test]
+fn an_undo_removes_a_file_that_the_agent_made() {
+    let Some(p) = Project::folder("remove-made") else { return };
+    p.write("existing.txt", "stay\n");
+
+    let start = on_turn_start("s", &p.dir).unwrap().unwrap();
+    p.write("new_file.txt", "created\n");
+    p.write("nested/deep/created.rs", "fn main() {}\n");
+    let end = on_turn_end("s", &p.dir).unwrap().unwrap();
+
+    let report = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!(report.deleted, ["nested/deep/created.rs", "new_file.txt"]);
+    assert!(report.restored.is_empty());
+    assert!(!p.exists("new_file.txt"));
+    assert!(!p.exists("nested/deep/created.rs"));
+    assert!(!p.exists("nested"), "empty directories made by the agent are removed too");
+    assert_eq!(p.read("existing.txt"), "stay\n");
+}
+
+#[test]
+fn the_projects_gitignore_is_honoured_by_the_store_and_node_modules_is_left_out_with_none() {
+    let Some(no_ig) = Project::folder("no-ignore") else { return };
+    no_ig.write("app.js", "console.log(1);\n");
+    no_ig.write("node_modules/pkg/index.js", "module.exports = {};\n");
+    no_ig.write("target/debug/bin", "elf\n");
+    no_ig.write(".venv/pyvenv.cfg", "home = /usr/bin\n");
+    no_ig.write("__pycache__/mod.pyc", "pyc\n");
+    no_ig.write("sub/foo.pyc", "pyc\n");
+    no_ig.write(".DS_Store", "ds\n");
+    let c1 = no_ig.snap("s", "1-start");
+    let repo1 = Repo::open_or_shadow(&no_ig.dir, &Limits::default()).unwrap();
+    let tree1 = repo1.git().text(&["ls-tree", "-r", "--name-only", &c1.commit]).unwrap();
+    assert_eq!(tree1.lines().collect::<Vec<_>>(), ["app.js"]);
+
+    let Some(with_ig) = Project::folder("with-ignore") else { return };
+    with_ig.write(".gitignore", "secret/\n*.tmp\n");
+    with_ig.write("secret/key.txt", "shh\n");
+    with_ig.write("notes.tmp", "temp\n");
+    with_ig.write("node_modules/a.js", "ignored by default\n");
+    with_ig.write("src/main.rs", "fn main() {}\n");
+    let c2 = with_ig.snap("s", "1-start");
+    let repo2 = Repo::open_or_shadow(&with_ig.dir, &Limits::default()).unwrap();
+    let tree2 = repo2.git().text(&["ls-tree", "-r", "--name-only", &c2.commit]).unwrap();
+    assert_eq!(tree2.lines().collect::<Vec<_>>(), [".gitignore", "src/main.rs"]);
+}
+
+#[test]
+fn no_git_appears_in_the_folder() {
+    let Some(p) = Project::folder("no-dot-git") else { return };
+    p.write("a.txt", "before\n");
+    p.write("sub/b.txt", "keep\n");
+    let list_entries = |dir: &Path| -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let before = list_entries(&p.dir);
+    assert!(!p.exists(".git"));
+
+    let start = on_turn_start("s", &p.dir).unwrap().unwrap();
+    assert!(!p.exists(".git"));
+    assert_eq!(list_entries(&p.dir), before);
+
+    p.write("a.txt", "after\n");
+    p.write("made.txt", "temp\n");
+    let end = on_turn_end("s", &p.dir).unwrap().unwrap();
+    assert!(!p.exists(".git"));
+
+    undo(&p.dir, &start, &end, &[]).unwrap();
+    assert!(!p.exists(".git"));
+    assert_eq!(list_entries(&p.dir), before);
+}
+
+#[test]
+fn a_file_over_the_per_file_cap_is_left_out_and_said() {
+    let Some(p) = Project::folder("per-file-cap") else { return };
+    p.write("small.txt", "ok\n");
+    p.write_bytes("huge.bin", &[b'x'; 256]);
+    let limits = Limits { max_file: 100, ..Limits::default() };
+    let made = snapshot_with(&p.dir, "s", "1-start", &limits).unwrap();
+    assert_eq!(made.left_out, ["huge.bin"]);
+    let found = list(&p.dir, "s").unwrap();
+    assert_eq!(found[0].left_out, ["huge.bin"]);
+    let repo = Repo::open_or_shadow(&p.dir, &limits).unwrap();
+    let files = repo.git().text(&["ls-tree", "-r", "--name-only", &made.commit]).unwrap();
+    assert_eq!(files.lines().collect::<Vec<_>>(), ["small.txt"]);
+}
+
+#[test]
+fn a_folder_inside_a_repository_still_uses_the_repository() {
+    let Some(p) = Project::new("inside-repo") else { return };
+    p.write("sub/file.txt", "one\n");
+    p.commit_all("init");
+    let sub = p.dir.join("sub");
+    let repo = Repo::open_or_shadow(&sub, &Limits::default()).unwrap();
+    assert!(!repo.shadow);
+    assert_eq!(repo.top, p.dir);
+    assert_eq!(repo.git_dir, p.dir.join(".git"));
+    assert!(!shadow_git_dir_in(&shadows_dir(), &p.dir).exists());
+    assert!(!shadow_git_dir_in(&shadows_dir(), &sub).exists());
+
+    let start = on_turn_start("s", &sub).unwrap().unwrap();
+    p.write("sub/file.txt", "two\n");
+    let end = on_turn_end("s", &sub).unwrap().unwrap();
+    assert_eq!(p.changes(&start, &end), ["M sub/file.txt"]);
+    assert!(!shadow_git_dir_in(&shadows_dir(), &p.dir).exists());
+    assert!(!shadow_git_dir_in(&shadows_dir(), &sub).exists());
+}
+
+#[test]
+fn two_sessions_in_one_folder_keep_their_own_turns() {
+    let Some(p) = Project::folder("two-sessions") else { return };
+    p.write("a.txt", "0\n");
+    p.write("b.txt", "0\n");
+
+    let a_start = on_turn_start("chat-alpha", &p.dir).unwrap().unwrap();
+    p.write("a.txt", "alpha-1\n");
+    let a_end = on_turn_end("chat-alpha", &p.dir).unwrap().unwrap();
+
+    let b_start = on_turn_start("chat-beta", &p.dir).unwrap().unwrap();
+    p.write("b.txt", "beta-1\n");
+    let b_end = on_turn_end("chat-beta", &p.dir).unwrap().unwrap();
+
+    assert_eq!((a_start.turn, a_end.turn), (Some(1), Some(1)));
+    assert_eq!((b_start.turn, b_end.turn), (Some(1), Some(1)));
+    assert_eq!(p.changes(&a_start, &a_end), ["M a.txt"]);
+    assert_eq!(p.changes(&b_start, &b_end), ["M b.txt"]);
+
+    let report = undo(&p.dir, &a_start, &a_end, &[]).unwrap();
+    assert_eq!(report.restored, ["a.txt"]);
+    assert_eq!(p.read("a.txt"), "0\n");
+    assert_eq!(p.read("b.txt"), "beta-1\n", "the other session's file stays untouched");
+}
+
+#[test]
+fn the_store_of_a_folder_that_is_gone_is_removed() {
+    let Some(gone) = Project::folder("gone-folder") else { return };
+    let Some(alive) = Project::folder("alive-folder") else { return };
+    let shadows = gone.base.join("shadows");
+    gone.write("a.txt", "1\n");
+    alive.write("b.txt", "2\n");
+
+    let gone_repo = Repo::open_or_shadow_in(&gone.dir, &shadows, &Limits::default()).unwrap();
+    let alive_repo = Repo::open_or_shadow_in(&alive.dir, &shadows, &Limits::default()).unwrap();
+    snapshot_in(&gone_repo, "s", "1-start").unwrap();
+    snapshot_in(&alive_repo, "s", "1-start").unwrap();
+    assert!(gone_repo.git_dir.is_dir());
+    assert!(alive_repo.git_dir.is_dir());
+
+    // While both folders exist, nothing is removed.
+    assert_eq!(prune_shadows_in(&shadows), 0);
+    assert!(gone_repo.git_dir.is_dir());
+
+    // Once `gone.dir` is removed from disk, housekeeping removes its shadow store and keeps `alive`'s.
+    std::fs::remove_dir_all(&gone.dir).unwrap();
+    assert_eq!(prune_shadows_in(&shadows), 1);
+    assert!(!gone_repo.git_dir.exists());
+    assert!(alive_repo.git_dir.is_dir());
+
+    // And an open Thread whose shadow store was removed under it mid-turn says so once and keeps working on the next turn.
+    on_turn_start("chat-open", &alive.dir).unwrap().unwrap();
+    let alive_default_shadow = shadow_git_dir_in(&shadows_dir(), &alive.dir);
+    assert!(alive_default_shadow.is_dir());
+    std::fs::remove_dir_all(&alive_default_shadow).unwrap();
+    let interrupted = on_turn_end("chat-open", &alive.dir);
+    assert!(matches!(interrupted, Err(Error::Missing(ref why)) if why.contains("removed")), "{interrupted:?}");
+    let next_start = on_turn_start("chat-open", &alive.dir).unwrap().unwrap();
+    alive.write("b.txt", "3\n");
+    let next_end = on_turn_end("chat-open", &alive.dir).unwrap().unwrap();
+    assert_eq!(alive.changes(&next_start, &next_end), ["M b.txt"]);
+}
+
+#[test]
+fn the_oldest_sessions_copies_of_a_folder_are_dropped_when_the_store_passes_the_cap() {
+    let s = |name: &str, at: i64, turns: &[&str]| -> (String, i64, Vec<String>) {
+        (name.to_string(), at, turns.iter().map(|t| (*t).to_string()).collect())
+    };
+    type SessionTurns = (String, i64, Vec<String>);
+    let cases: &[(Vec<SessionTurns>, usize, &[&str])] = &[
+        // Under or at the cap: nothing is dropped.
+        (vec![s("s1", 100, &["s1/2", "s1/1"]), s("s2", 200, &["s2/2", "s2/1"])], 4, &[]),
+        (vec![s("s1", 100, &["s1/2", "s1/1"]), s("s2", 200, &["s2/2", "s2/1"])], 10, &[]),
+        // Over the cap: the oldest session's copies go first.
+        (
+            vec![s("old", 100, &["old/2", "old/1"]), s("mid", 200, &["mid/2", "mid/1"]), s("new", 300, &["new/2", "new/1"])],
+            4,
+            &["old/2", "old/1"],
+        ),
+        // Straddling a session: the oldest session goes whole, and the oldest turn of the middle session goes next.
+        (
+            vec![s("old", 100, &["old/2", "old/1"]), s("mid", 200, &["mid/2", "mid/1"]), s("new", 300, &["new/2", "new/1"])],
+            3,
+            &["mid/1", "old/2", "old/1"],
+        ),
+    ];
+    for (sessions, cap, expected) in cases {
+        let dropped = drop_oldest_sessions(sessions, *cap);
+        let exp: Vec<String> = expected.iter().map(|item| (*item).to_string()).collect();
+        assert_eq!(dropped, exp, "cap={cap}");
+    }
+    assert_eq!(MAX_STORE_TURNS, 200);
+}
+
+#[test]
+fn a_warm_turn_of_five_thousand_files_in_a_shadow_store_takes_under_one_second() {
+    let Some(p) = Project::folder("five-thousand-shadow") else { return };
+    for dir in 0..50 {
+        for file in 0..100 {
+            p.write(&format!("d{dir:02}/f{file:03}.txt"), &format!("file {dir} {file}\n"));
+        }
+    }
+    let cold_started = Instant::now();
+    let start1 = on_turn_start("s", &p.dir).unwrap().unwrap();
+    let cold_took = cold_started.elapsed();
+
+    for file in 0..5 {
+        p.write(&format!("d00/f{file:03}.txt"), "edited by agent\n");
+    }
+    p.write("made_by_agent.txt", "new\n");
+
+    let warm_started = Instant::now();
+    let end1 = on_turn_end("s", &p.dir).unwrap().unwrap();
+    let warm_took = warm_started.elapsed();
+    println!("shadow 5,000 files: cold start {cold_took:?}, warm end {warm_took:?}");
+    assert!(warm_took < Duration::from_secs(1), "warm shadow turn took {warm_took:?} (>= 1s)");
+    assert_eq!(turn_diff(&p.dir, &start1.commit, &end1.commit).unwrap().len(), 6);
+    assert!(!p.exists(".git"));
 }

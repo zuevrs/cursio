@@ -149,9 +149,6 @@ pub(super) fn off_note(error: &checkpoint::Error, lost: bool) -> (String, bool) 
     let why = match error {
         Error::NoGit => "git is not installed on this computer. Install git to turn it on.".to_string(),
         Error::NotARepo(said) if said.contains("bare repository") => "this is a bare git repository, which has no files to keep.".to_string(),
-        Error::NotARepo(said) if said.ends_with("is not in a git repository") => {
-            "this folder is not a git repository. Run `git init` in it to turn it on.".to_string()
-        }
         Error::NotARepo(said) => format!("{}.", said.trim_end_matches('.')),
         // `what` is the limit that was passed, as `more than 50000 files` or `more than 2.0 GiB of files`: which of the two it is says which
         // key of the config file raises it.
@@ -247,7 +244,6 @@ mod tests {
         use checkpoint::Error;
         vec![
             Error::NoGit,
-            Error::NotARepo("/work/a is not in a git repository".into()),
             Error::NotARepo("a bare repository has no files to keep a checkpoint of".into()),
             Error::NotARepo("/work/gone is not a folder".into()),
             Error::TooBig { what: "more than 50000 files".into(), files: 60_000, bytes: 0 },
@@ -263,20 +259,19 @@ mod tests {
         let said = |error: checkpoint::Error| off_note(&error, false).0;
         let all = reasons();
         assert_eq!(said(all[0].clone()), "Undo is not available here: git is not installed on this computer. Install git to turn it on.");
-        assert_eq!(said(all[1].clone()), "Undo is not available here: this folder is not a git repository. Run `git init` in it to turn it on.");
-        assert_eq!(said(all[2].clone()), "Undo is not available here: this is a bare git repository, which has no files to keep.");
-        assert_eq!(said(all[3].clone()), "Undo is not available here: /work/gone is not a folder.");
+        assert_eq!(said(all[1].clone()), "Undo is not available here: this is a bare git repository, which has no files to keep.");
+        assert_eq!(said(all[2].clone()), "Undo is not available here: /work/gone is not a folder.");
         assert_eq!(
-            said(all[4].clone()),
+            said(all[3].clone()),
             "Undo is not available here: this folder has more than 50000 files, which is too many to keep. To allow more, set `checkpoints_max_files` in the config file."
         );
         assert_eq!(
-            said(all[5].clone()),
+            said(all[4].clone()),
             "Undo is not available here: this folder has more than 2.0 GiB of files, which is too much to keep. To allow more, set `checkpoints_max_mib` in the config file."
         );
-        assert_eq!(said(all[6].clone()), "Undo is not available here: the name of this thread cannot be used to keep its files.");
-        assert_eq!(said(all[7].clone()), "Undo is not available here: no such checkpoint.");
-        assert_eq!(said(all[8].clone()), "Undo is not available here: git said: fatal: unable to read tree.");
+        assert_eq!(said(all[5].clone()), "Undo is not available here: the name of this thread cannot be used to keep its files.");
+        assert_eq!(said(all[6].clone()), "Undo is not available here: no such checkpoint.");
+        assert_eq!(said(all[7].clone()), "Undo is not available here: git said: fatal: unable to read tree.");
     }
 
     #[test]

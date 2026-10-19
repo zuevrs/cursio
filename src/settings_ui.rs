@@ -3608,7 +3608,7 @@ impl SettingsView {
                     ),
                     (
                         "Keep a checkpoint at each turn",
-                        "Lets Undo take a turn back. It reads the whole project at the start and end of each turn, and writes only objects and refs into the project's .git. On for threads unless you turn it off".to_string(),
+                        "Lets Undo take a turn back. It reads the whole project at the start and end of each turn, and writes only objects and refs into the project's .git (or Cursio's own store when the folder is not in git). On for threads unless you turn it off".to_string(),
                         "checkpoint checkpoints undo turn snapshot git back restore revert thread chat",
                         None,
                     ),

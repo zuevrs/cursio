@@ -3,9 +3,11 @@
 //!
 //! A checkpoint is a git commit that no branch has, made without touching the person's index, HEAD or files (a
 //! temporary index file takes the tree, `git commit-tree` makes the commit) and kept alive by a ref of its own,
-//! `refs/cursio/checkpoints/<scope>/<n>`. The scope is whatever the caller counts turns in (a pane: `pane-3`) and `n`
-//! counts up in it. Why git and not a copy of the files: the objects are shared with the project's own history, a tree
-//! of thousands of files costs what changed and no more, and `git diff` already says what changed.
+//! `refs/cursio/checkpoints/<scope>/<n>` in the project's `.git`, or in a bare shadow repository under Cursio's data
+//! folder (`<data_dir>/shadows/<sha256>.git`) when the folder is not in a git repository. The scope is whatever the
+//! caller counts turns in (a pane: `pane-3`) and `n` counts up in it. Why git and not a copy of the files: the objects
+//! are shared across turns, a tree of thousands of files costs what changed and no more, and `git diff` already says
+//! what changed.
 //!
 //! A turn has two, `N-start` (the person sent the prompt) and `N-end` (the agent stopped); the turn's own change is the
 //! difference between them. Undo of a turn puts a path back to its `N-start` version only while it still is what
@@ -43,6 +45,38 @@ pub const HOOK_WAIT: Duration = Duration::from_millis(2500);
 
 /// How long a refusal for being too big is taken as said: a project that is too big is not walked again for each turn.
 const REFUSAL_FRESH: i64 = 3600;
+
+/// The most turns a folder's checkpoint store keeps across all of its sessions; past this, the oldest sessions' copies go first.
+pub const MAX_STORE_TURNS: usize = 200;
+
+/// Heavy or generated paths left out of a shadow store even when the folder has no `.gitignore` of its own.
+const SHADOW_EXCLUDE: &str = "\
+node_modules/\n\
+target/\n\
+dist/\n\
+build/\n\
+.next/\n\
+.venv/\n\
+venv/\n\
+__pycache__/\n\
+*.pyc\n\
+.DS_Store\n";
+
+/// Where Cursio keeps the bare git stores of folders that have no `.git` of their own (`<data_dir>/shadows`).
+pub fn shadows_dir() -> PathBuf {
+    crate::config::data_dir().join("shadows")
+}
+
+/// The shadow store folder for a canonical project root (`<shadows>/<sha256(root)>.git`).
+pub fn shadow_git_dir_in(shadows: &Path, top: &Path) -> PathBuf {
+    let hash = crate::sha256::hex(top.as_os_str().as_bytes());
+    shadows.join(format!("{hash}.git"))
+}
+
+fn known_shadows() -> &'static std::sync::Mutex<std::collections::HashSet<PathBuf>> {
+    static KNOWN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<PathBuf>>> = std::sync::OnceLock::new();
+    KNOWN.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
+}
 
 // ---- what can be asked, and what can go wrong -------------------------------------------------------------------
 
@@ -368,13 +402,25 @@ const OUT_MOST: usize = 256 << 20;
 #[derive(Clone)]
 struct Git {
     dir: PathBuf,
+    git_dir: Option<PathBuf>,
+    work_tree: Option<PathBuf>,
     timeout: Duration,
     index: Option<PathBuf>,
 }
 
 impl Git {
     fn new(dir: &Path, timeout: Duration) -> Git {
-        Git { dir: dir.to_path_buf(), timeout, index: None }
+        Git { dir: dir.to_path_buf(), git_dir: None, work_tree: None, timeout, index: None }
+    }
+
+    fn shadow(dir: &Path, git_dir: &Path, timeout: Duration) -> Git {
+        Git {
+            dir: dir.to_path_buf(),
+            git_dir: Some(git_dir.to_path_buf()),
+            work_tree: Some(dir.to_path_buf()),
+            timeout,
+            index: None,
+        }
     }
 
     fn with_index(&self, index: &Path) -> Git {
@@ -410,6 +456,12 @@ impl Git {
             crate::chat::PANE_VARIABLE,
         ] {
             command.env_remove(var);
+        }
+        if let Some(git_dir) = &self.git_dir {
+            command.env("GIT_DIR", git_dir);
+        }
+        if let Some(work_tree) = &self.work_tree {
+            command.env("GIT_WORK_TREE", work_tree);
         }
         if let Some(index) = &self.index {
             command.env("GIT_INDEX_FILE", index);
@@ -480,14 +532,17 @@ impl Git {
 }
 
 /// A project as git has it: the top of its working tree, the folder of its git data, and how git is asked about it.
-struct Repo {
+#[derive(Debug, Clone)]
+pub struct Repo {
     top: PathBuf,
     git_dir: PathBuf,
     limits: Limits,
+    shadow: bool,
+    recreated: bool,
 }
 
 impl Repo {
-    fn open(root: &Path, limits: &Limits) -> Result<Repo> {
+    pub fn open(root: &Path, limits: &Limits) -> Result<Repo> {
         if !root.is_dir() {
             return Err(Error::NotARepo(format!("{} is not a folder", root.display())));
         }
@@ -505,18 +560,66 @@ impl Repo {
         let mut lines = text.lines();
         match (lines.next(), lines.next()) {
             (Some(top), Some(git_dir)) => {
-                Ok(Repo { top: PathBuf::from(top), git_dir: PathBuf::from(git_dir), limits: limits.clone() })
+                Ok(Repo { top: PathBuf::from(top), git_dir: PathBuf::from(git_dir), limits: limits.clone(), shadow: false, recreated: false })
             }
             _ => Err(Error::Git("rev-parse said nothing".to_string())),
         }
     }
 
+    /// Opens the git repository that `root` is in, or, when `root` is an ordinary folder outside any git repository,
+    /// opens (and creates on first use) its bare shadow store under Cursio's data folder (`<data_dir>/shadows`).
+    pub fn open_or_shadow(root: &Path, limits: &Limits) -> Result<Repo> {
+        Self::open_or_shadow_in(root, &shadows_dir(), limits)
+    }
+
+    pub fn open_or_shadow_in(root: &Path, shadows: &Path, limits: &Limits) -> Result<Repo> {
+        match Self::open(root, limits) {
+            Ok(repo) => Ok(repo),
+            Err(Error::NotARepo(why)) if why.ends_with("is not in a git repository") => Self::open_shadow(root, shadows, limits),
+            Err(other) => Err(other),
+        }
+    }
+
+    fn open_shadow(root: &Path, shadows: &Path, limits: &Limits) -> Result<Repo> {
+        let top = root.canonicalize().map_err(|_| Error::NotARepo(format!("{} is not a folder", root.display())))?;
+        if !top.is_dir() {
+            return Err(Error::NotARepo(format!("{} is not a folder", root.display())));
+        }
+        let git_dir = shadow_git_dir_in(shadows, &top);
+        let fresh = !git_dir.join("HEAD").is_file() || !git_dir.join("objects").is_dir();
+        if fresh {
+            let _ = prune_shadows_in(shadows);
+            std::fs::create_dir_all(&git_dir).map_err(|error| Error::Git(format!("shadow store: {error}")))?;
+            Git::new(&git_dir, limits.timeout).ask(&["init", "--bare", "--quiet", "."])?;
+            let _ = Git::new(&git_dir, limits.timeout).say(&["config", "core.autocrlf", "false"], None);
+        }
+        let info = git_dir.join("info");
+        let _ = std::fs::create_dir_all(&info);
+        let exclude = info.join("exclude");
+        if std::fs::read_to_string(&exclude).ok().as_deref() != Some(SHADOW_EXCLUDE) {
+            let _ = std::fs::write(&exclude, SHADOW_EXCLUDE);
+        }
+        let root_marker = git_dir.join("cursio-root");
+        if std::fs::read(&root_marker).ok().as_deref() != Some(top.as_os_str().as_bytes()) {
+            let _ = std::fs::write(&root_marker, top.as_os_str().as_bytes());
+        }
+        let was_known = known_shadows().lock().map(|mut set| !set.insert(git_dir.clone())).unwrap_or(false);
+        Ok(Repo { top, git_dir, limits: limits.clone(), shadow: true, recreated: fresh && was_known })
+    }
+
     fn git(&self) -> Git {
-        Git::new(&self.top, self.limits.timeout)
+        if self.shadow {
+            Git::shadow(&self.top, &self.git_dir, self.limits.timeout)
+        } else {
+            Git::new(&self.top, self.limits.timeout)
+        }
     }
 
     /// The commit that HEAD is at; none in a repository that has no commit yet.
     fn head(&self) -> Option<String> {
+        if self.shadow {
+            return None;
+        }
         let said = self.git().say(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], None).ok()?;
         (said.code == 0).then(|| String::from_utf8_lossy(&said.out).trim().to_string()).filter(|id| is_id(id))
     }
@@ -581,6 +684,10 @@ impl TempIndex {
         }
         Ok(index)
     }
+
+    fn keep_warm(&self, git_dir: &Path) {
+        let _ = std::fs::rename(&self.path, git_dir.join("index"));
+    }
 }
 
 impl Drop for TempIndex {
@@ -599,6 +706,15 @@ struct Survey {
 }
 
 fn survey(repo: &Repo) -> Result<Survey> {
+    if repo.shadow
+        && let (Ok(ig), Ok(ix)) = (
+            std::fs::metadata(repo.top.join(".gitignore")).and_then(|m| m.modified()),
+            std::fs::metadata(repo.git_dir.join("index")).and_then(|m| m.modified()),
+        )
+        && ig > ix
+    {
+        let _ = std::fs::remove_file(repo.git_dir.join("index"));
+    }
     let listed = repo.git().ask(&["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?;
     let mut paths: Vec<&[u8]> = listed.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
     paths.sort_unstable();
@@ -675,6 +791,9 @@ fn write_tree(repo: &Repo) -> Result<Tree> {
         }
     }
     let id = git.text(&["write-tree"])?;
+    if repo.shadow {
+        index.keep_warm(&repo.git_dir);
+    }
     Ok(Tree { id, left_out, notes })
 }
 
@@ -765,7 +884,7 @@ pub fn snapshot(root: &Path, scope: &str, label: &str) -> Result<Checkpoint> {
 pub fn snapshot_with(root: &Path, scope: &str, label: &str, limits: &Limits) -> Result<Checkpoint> {
     word(scope)?;
     word(label)?;
-    snapshot_in(&Repo::open(root, limits)?, scope, label)
+    snapshot_in(&Repo::open_or_shadow(root, limits)?, scope, label)
 }
 
 // ---- listing ----------------------------------------------------------------------------------------------------
@@ -826,12 +945,12 @@ fn parse_list(text: &str) -> Vec<Checkpoint> {
 
 /// The checkpoints of a scope, in the order they were made.
 pub fn list(root: &Path, scope: &str) -> Result<Vec<Checkpoint>> {
-    list_in(&Repo::open(root, &Limits::default())?, scope)
+    list_in(&Repo::open_or_shadow(root, &Limits::default())?, scope)
 }
 
 /// The scopes that have checkpoints in this project.
 pub fn scopes(root: &Path) -> Result<Vec<String>> {
-    scopes_in(&Repo::open(root, &Limits::default())?)
+    scopes_in(&Repo::open_or_shadow(root, &Limits::default())?)
 }
 
 fn scopes_in(repo: &Repo) -> Result<Vec<String>> {
@@ -931,7 +1050,7 @@ fn raw_diff(git: &Git, a: &str, b: &str, renames: bool) -> Result<Vec<FileChange
 /// What differs between two checkpoints (by their commit or tree names): the files that the agent changed in a
 /// turn, when they are its start and its end. Renames are told as renames.
 pub fn turn_diff(root: &Path, a: &str, b: &str) -> Result<Vec<FileChange>> {
-    raw_diff(&Repo::open(root, &Limits::default())?.git(), a, b, true)
+    raw_diff(&Repo::open_or_shadow(root, &Limits::default())?.git(), a, b, true)
 }
 
 /// The text of one file's change between two checkpoints, as `git diff` writes it: asked for when a person opens the
@@ -947,7 +1066,7 @@ pub fn patch(root: &Path, a: &str, b: &str, change: &FileChange) -> Result<Strin
         args.push(from);
     }
     args.push(&change.path);
-    let out = Repo::open(root, &Limits::default())?.git().ask(&args)?;
+    let out = Repo::open_or_shadow(root, &Limits::default())?.git().ask(&args)?;
     const MOST: usize = 4 << 20;
     let mut text = String::from_utf8_lossy(&out[..out.len().min(MOST)]).into_owned();
     if out.len() > MOST {
@@ -956,9 +1075,21 @@ pub fn patch(root: &Path, a: &str, b: &str, change: &FileChange) -> Result<Strin
     Ok(text)
 }
 
+/// The `--numstat -z` diff between two trees or commits in the project's or shadow store.
+pub fn numstat(root: &Path, a: &str, b: &str) -> Result<Vec<u8>> {
+    for id in [a, b] {
+        if !is_id(id) {
+            return Err(Error::Missing(format!("`{id}` is not an object name")));
+        }
+    }
+    Repo::open_or_shadow(root, &Limits::default())?
+        .git()
+        .ask(&["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", a, b, "--"])
+}
+
 /// The tree that the working tree is now, for comparing with, without a checkpoint of it.
 pub fn tree_now(root: &Path) -> Result<String> {
-    write_tree(&Repo::open(root, &Limits::default())?).map(|tree| tree.id)
+    write_tree(&Repo::open_or_shadow(root, &Limits::default())?).map(|tree| tree.id)
 }
 
 // ---- undo -------------------------------------------------------------------------------------------------------
@@ -1189,7 +1320,7 @@ pub fn undo_plan(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
 }
 
 pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[String], apply: bool, limits: &Limits) -> Result<Report> {
-    let repo = Repo::open(root, limits)?;
+    let repo = Repo::open_or_shadow(root, limits)?;
     let git = repo.git();
     let agent = raw_diff(&git, &start.tree, &end.tree, true)?;
     let current = write_tree(&repo)?;
@@ -1319,14 +1450,62 @@ pub fn prune(root: &Path, policy: &Policy) -> Result<Pruned> {
     prune_at(root, policy, now(), &Limits::default())
 }
 
+/// When a folder's store has more than `cap` turns across its sessions, drops the oldest sessions' turns first
+/// (and within a session that straddles the cap, its oldest turns first), returning the dropped turns.
+/// Each session is `(scope, last_at, turns_newest_first)`.
+pub fn drop_oldest_sessions<T: Clone>(sessions: &[(String, i64, Vec<T>)], cap: usize) -> Vec<T> {
+    let total: usize = sessions.iter().map(|(_, _, turns)| turns.len()).sum();
+    if total <= cap {
+        return Vec::new();
+    }
+    let mut order: Vec<&(String, i64, Vec<T>)> = sessions.iter().collect();
+    order.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.0.cmp(&a.0)));
+    let mut kept = 0usize;
+    let mut dropped = Vec::new();
+    for (_, _, turns) in order {
+        for turn in turns {
+            if kept < cap {
+                kept += 1;
+            } else {
+                dropped.push(turn.clone());
+            }
+        }
+    }
+    dropped
+}
+
+/// Removes every shadow store in `shadows` whose project folder (`cursio-root`) is no longer on disk.
+pub fn prune_shadows() -> usize {
+    prune_shadows_in(&shadows_dir())
+}
+
+pub fn prune_shadows_in(shadows: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(shadows) else { return 0 };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|ext| ext != "git") || !path.is_dir() {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(path.join("cursio-root")) else { continue };
+        let root = Path::new(OsStr::from_bytes(&bytes));
+        if !root.exists() && std::fs::remove_dir_all(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 /// What `prune` would do, as the refs it would remove and what it says of them.
 fn prune_plan(repo: &Repo, policy: &Policy, now: i64) -> Result<(Pruned, Vec<String>)> {
     let mut pruned = Pruned::default();
     let cutoff = now - i64::from(policy.keep_days) * 86_400;
     let mut doomed: Vec<String> = Vec::new();
+    let mut surviving_sessions: Vec<(String, i64, Vec<Vec<String>>)> = Vec::new();
     for scope in scopes_in(repo)? {
         let all = list_in(repo, &scope)?;
         pruned.scopes += 1;
+        let last_at = all.iter().map(|one| one.at).max().unwrap_or(0);
         // A group is a turn (all that has its number) or a checkpoint that has no turn; the newest groups are kept.
         let mut groups: BTreeMap<(u32, u32), Vec<&Checkpoint>> = BTreeMap::new();
         for one in &all {
@@ -1335,28 +1514,40 @@ fn prune_plan(repo: &Repo, policy: &Policy, now: i64) -> Result<(Pruned, Vec<Str
         let mut order: Vec<(u32, &Vec<&Checkpoint>)> =
             groups.values().map(|group| (group.iter().map(|one| one.n).max().unwrap_or(0), group)).collect();
         order.sort_by_key(|(newest, _)| std::cmp::Reverse(*newest));
+        let mut kept_groups: Vec<Vec<String>> = Vec::new();
         for (rank, (_, group)) in order.into_iter().enumerate() {
+            let refs: Vec<String> = group.iter().map(|one| format!("{NAMESPACE}{}/{}", one.scope, one.n)).collect();
             if rank < policy.keep_turns || group.iter().any(|one| one.at >= cutoff) {
-                pruned.kept += group.len();
+                pruned.kept += refs.len();
+                kept_groups.push(refs);
             } else {
-                pruned.removed += group.len();
-                doomed.extend(group.iter().map(|one| format!("{NAMESPACE}{}/{}", one.scope, one.n)));
+                pruned.removed += refs.len();
+                doomed.extend(refs);
             }
         }
+        if !kept_groups.is_empty() {
+            surviving_sessions.push((scope, last_at, kept_groups));
+        }
+    }
+    for group_refs in drop_oldest_sessions(&surviving_sessions, MAX_STORE_TURNS) {
+        pruned.kept = pruned.kept.saturating_sub(group_refs.len());
+        pruned.removed += group_refs.len();
+        doomed.extend(group_refs);
     }
     Ok((pruned, doomed))
 }
 
 /// What `prune` would remove, and removes nothing.
 pub fn prune_plan_of(root: &Path, policy: &Policy) -> Result<Pruned> {
-    prune_plan(&Repo::open(root, &Limits::default())?, policy, now()).map(|(pruned, _)| pruned)
+    prune_plan(&Repo::open_or_shadow(root, &Limits::default())?, policy, now()).map(|(pruned, _)| pruned)
 }
 
 fn prune_at(root: &Path, policy: &Policy, now: i64, limits: &Limits) -> Result<Pruned> {
-    prune_in(&Repo::open(root, limits)?, policy, now)
+    prune_in(&Repo::open_or_shadow(root, limits)?, policy, now)
 }
 
 fn prune_in(repo: &Repo, policy: &Policy, now: i64) -> Result<Pruned> {
+    let _ = prune_shadows();
     let git = repo.git();
     let (pruned, doomed) = prune_plan(repo, policy, now)?;
     if !doomed.is_empty() {
@@ -1384,7 +1575,11 @@ fn prune_in(repo: &Repo, policy: &Policy, now: i64) -> Result<Pruned> {
 /// has more than twice the turns that are kept, what `prune` would remove is removed (so once in `keep_turns` turns, and
 /// the turns between cost nothing). A failure is nobody's concern: the next turn that ends tries again.
 fn tidy(repo: &Repo, policy: &Policy, turns: usize, now: i64) {
-    if turns > policy.keep_turns.saturating_mul(2) {
+    let many_scopes = turns == 1
+        && std::fs::read_dir(repo.git_dir.join("refs/cursio/checkpoints"))
+            .map(|entries| entries.count() > 8)
+            .unwrap_or(false);
+    if turns > policy.keep_turns.saturating_mul(2) || many_scopes {
         let _ = prune_in(repo, policy, now);
     }
 }
@@ -1406,7 +1601,7 @@ fn refused(repo: &Repo) -> PathBuf {
 
 /// Why checkpoints are not being made in this project, when they are not: it is too big, and was said so.
 pub fn why_off(root: &Path) -> Option<String> {
-    let repo = Repo::open(root, &Limits::default()).ok()?;
+    let repo = Repo::open_or_shadow(root, &Limits::default()).ok()?;
     let text = std::fs::read_to_string(refused(&repo)).ok()?;
     text.split_once('\n').map(|(_, why)| why.trim().to_string()).filter(|why| !why.is_empty())
 }
@@ -1414,7 +1609,7 @@ pub fn why_off(root: &Path) -> Option<String> {
 /// Runs a turn's checkpoint, for a caller that wants the refusal said once and the rest quiet: a project that is too
 /// big says so the first time, and answers `Ok(None)` for the hour after, without looking at it.
 fn automatically(root: &Path, limits: &Limits, make: impl FnOnce(&Repo) -> Result<Option<Checkpoint>>) -> Result<Option<Checkpoint>> {
-    let repo = Repo::open(root, limits)?;
+    let repo = Repo::open_or_shadow(root, limits)?;
     let note = refused(&repo);
     let said = std::fs::read_to_string(&note).ok().and_then(|text| {
         let (when, why) = text.split_once('\n')?;
@@ -1459,7 +1654,7 @@ pub fn on_turn_start_with(scope: &str, root: &Path, limits: &Limits) -> Result<O
 
 /// Removes the ref of a checkpoint that was not kept (for instance, one that finished after its caller stopped waiting).
 pub fn discard(root: &Path, checkpoint: &Checkpoint) {
-    if let Ok(repo) = Repo::open(root, &Limits::default()) {
+    if let Ok(repo) = Repo::open_or_shadow(root, &Limits::default()) {
         let name = format!("{NAMESPACE}{}/{}", checkpoint.scope, checkpoint.n);
         let _ = repo.git().say(&["update-ref", "-d", &name, &checkpoint.commit], None);
     }
@@ -1476,6 +1671,9 @@ pub fn on_turn_end(scope: &str, root: &Path) -> Result<Option<Checkpoint>> {
 pub fn on_turn_end_with(scope: &str, root: &Path, limits: &Limits) -> Result<Option<Checkpoint>> {
     word(scope)?;
     automatically(root, limits, |repo| {
+        if repo.recreated {
+            return Err(Error::Missing("the checkpoint store was removed during the turn".to_string()));
+        }
         let turns = turns_of(&list_in(repo, scope)?);
         let open = turns.iter().rev().find(|turn| turn.start.is_some() && turn.end.is_none());
         match open {
@@ -1524,17 +1722,17 @@ fn hook_with(config: &Config, pane: u32, cwd: Option<&str>, edge: Edge, wait: Du
 // ---- the command line -------------------------------------------------------------------------------------------
 
 const USAGE: &str = "\
-usage: cursio checkpoint save    [--label WORD] [--scope S]
-       cursio checkpoint list    [--scope S] [--json]
-       cursio checkpoint diff    [TURN | A B] [--patch] [--scope S] [--json]
-       cursio checkpoint undo    [TURN] [--force PATH]... [--force-all] [--dry-run] [--scope S] [--json]
-       cursio checkpoint prune   [--keep TURNS] [--days DAYS] [--dry-run] [--json]
+usage: cursio checkpoint save    [--label WORD] [--scope S] [--root DIR] [--machine NAME] [--json]
+       cursio checkpoint list    [--scope S] [--root DIR] [--machine NAME] [--json]
+       cursio checkpoint diff    [TURN | A B] [--patch] [--scope S] [--root DIR] [--machine NAME] [--json]
+       cursio checkpoint undo    [TURN] [--force PATH]... [--force-all] [--dry-run] [--scope S] [--root DIR] [--machine NAME] [--json]
+       cursio checkpoint prune   [--keep TURNS] [--days DAYS] [--dry-run] [--root DIR] [--machine NAME] [--json]
 
 A checkpoint is a snapshot of the project's files (what git would add: tracked files, and files that are not
-ignored), kept as a git commit that no branch has, under refs/cursio/checkpoints/SCOPE/N. Making one changes
-nothing in the working tree, the index or the branches. An agent's turn has two, `N-start` and `N-end` (in a
-pane they are made by its hooks, when `checkpoints = true` is in the config), and the turn's own change is the
-difference between them.
+ignored), kept as a git commit that no branch has, under refs/cursio/checkpoints/SCOPE/N in the project's .git
+(or in Cursio's own shadow store when the folder is not in git). Making one changes nothing in the working tree,
+the index or the branches. An agent's turn has two, `N-start` and `N-end` (in a pane they are made by its hooks,
+when `checkpoints = true` is in the config), and the turn's own change is the difference between them.
 
   save     make one now (the label is `manual` unless given)
   list     the checkpoints of a scope, or of every scope there is when none is named
@@ -1547,10 +1745,11 @@ difference between them.
   prune    remove all but the last 50 turns of each scope and what is under 7 days old (--keep, --days); a turn
            that ends does it too, when its scope has more than 100 turns
 
-  --scope S    what the turns are counted in. By default the pane this runs in (`pane-N`), or the one scope the
-               project has
-  --root DIR   a folder in the project (by default this one)
-  --json       say it as JSON
+  --scope S      what the turns are counted in. By default the pane this runs in (`pane-N`), or the one scope the
+                 project has
+  --root DIR     a folder in the project (by default this one)
+  --machine NAME run on another computer where the folder and its store live
+  --json         say it as JSON
 
 A project with more than 50,000 files or 2 GiB makes none (a note says so once); a file over 50 MiB is left out.
 This is not a checkpoint of the agent's conversation: that is the agent's own. Exit: 0 done, 1 failed, 2 not
