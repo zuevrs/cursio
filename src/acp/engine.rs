@@ -273,11 +273,16 @@ struct Page {
 struct Saying {
     text: String,
     files: Vec<String>,
+    wake: bool,
 }
 
 impl Saying {
     fn words(text: String) -> Saying {
-        Saying { text, files: Vec::new() }
+        Saying { text, files: Vec::new(), wake: false }
+    }
+
+    fn wake(text: String) -> Saying {
+        Saying { text, files: Vec::new(), wake: true }
     }
 }
 
@@ -1224,8 +1229,10 @@ impl Engine {
             if self.opts.omp_rpc && !removed.text.trim().is_empty() {
                 out.push(Out::Agent(notice("omp/remove_queued_message", json!({"message": removed.text}))));
             }
-            self.window(out, chat::Event::Unqueued { at: 0 });
-            dropped += 1;
+            if !removed.wake {
+                self.window(out, chat::Event::Unqueued { at: 0 });
+                dropped += 1;
+            }
         }
         self.hurry.emptied();
         self.queue_paused = false;
@@ -1252,6 +1259,7 @@ impl Engine {
         let items: Vec<crate::scrollsave::QueuedLine> = self
             .queue
             .iter()
+            .filter(|item| !item.wake)
             .map(|item| crate::scrollsave::QueuedLine {
                 text: item.text.clone(),
                 files: item.files.clone(),
@@ -1282,6 +1290,7 @@ impl Engine {
             self.queue.push_back(Saying {
                 text: item.text,
                 files: item.files,
+                wake: false,
             });
         }
     }

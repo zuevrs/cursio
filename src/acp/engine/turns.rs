@@ -12,8 +12,9 @@ impl Engine {
         if !self.queue_paused
             && let Some(prompt) = self.queue.pop_front()
         {
+            let echo = !prompt.wake;
             self.save_queue();
-            return self.begin_turn(prompt, true, false, out);
+            return self.begin_turn(prompt, echo, false, out);
         }
         if self.input_ended && !self.opts.interactive {
             self.leave(0, out);
@@ -323,7 +324,12 @@ impl Engine {
 
     /// Drops the waiting queue on Stop and tells the window the texts that waited so it can return them to the composer.
     fn drop_queue_to_composer(&mut self, out: &mut Vec<Out>) -> usize {
-        let texts: Vec<String> = self.queue.iter().map(|queued| queued.text.clone()).collect();
+        let texts: Vec<String> = self
+            .queue
+            .iter()
+            .filter(|queued| !queued.wake)
+            .map(|queued| queued.text.clone())
+            .collect();
         let dropped = self.drop_queue(out);
         if !texts.is_empty() {
             self.window(out, chat::Event::QueueDropped { texts });
@@ -408,15 +414,20 @@ impl Engine {
         let (note, bad) = match wake.state {
             AgentState::Waiting => {
                 let ask = wake.ask.as_deref().or(wake.message.as_deref()).unwrap_or("Needs input");
-                (format!("Subagent pane {} ({who}) needs input: {ask}", wake.child_pane), false)
+                (format!("{who} needs input: {ask}"), false)
             }
             AgentState::Done => {
-                let msg = wake.message.as_deref().unwrap_or("Done");
-                (format!("Subagent pane {} ({who}) finished: {msg}", wake.child_pane), false)
+                let msg = wake.message.as_deref().unwrap_or("").trim();
+                let line = if msg.is_empty() || msg == "Done" {
+                    format!("{who} finished")
+                } else {
+                    format!("{who} finished: \u{201c}{msg}\u{201d}")
+                };
+                (line, false)
             }
             AgentState::Error => {
                 let msg = wake.message.as_deref().unwrap_or("Failed");
-                (format!("Subagent pane {} ({who}) failed: {msg}", wake.child_pane), true)
+                (format!("{who} failed: {msg}"), true)
             }
             _ => return,
         };
@@ -455,12 +466,11 @@ impl Engine {
             return;
         }
         if self.phase == Phase::Idle && self.queue.is_empty() && !self.queue_paused {
-            self.begin_turn(Saying::words(report), true, true, out);
+            self.begin_turn(Saying::wake(report), false, false, out);
         } else {
-            // Queue behind the current turn without steering (`omp/follow_up` or `session/cancel`):
-            // a child report must never interrupt a parent turn mid-tool-call.
-            self.window(out, chat::Event::User { text: report.clone(), queued: true, files: Vec::new() });
-            self.queue.push_back(Saying::words(report));
+            // Queue behind the current turn without steering (`omp/follow_up` or `session/cancel`) and without
+            // announcing a user bubble (`announce = false`): only the one-line Note appears in the transcript.
+            self.queue.push_back(Saying::wake(report));
             self.save_queue();
         }
     }
@@ -561,7 +571,7 @@ impl Engine {
         // A window is told of it as it is said: what has to wait is shown waiting.
         let waits = self.phase != Phase::Idle || !self.queue.is_empty();
         self.window(out, chat::Event::User { text: line.clone(), queued: waits, files: files.clone() });
-        let message = Saying { text: line, files };
+        let message = Saying { text: line, files, wake: false };
         if !waits {
             self.begin_turn(message, true, false, out);
         } else {
@@ -890,9 +900,9 @@ mod tests {
         let mut engine = Engine::new(opts);
         engine.session = Some("s-steer".into());
         engine.enter(Phase::Turn(1));
-        engine.queue.push_back(Saying { text: "first".into(), files: Vec::new() });
-        engine.queue.push_back(Saying { text: "second".into(), files: Vec::new() });
-        engine.queue.push_back(Saying { text: "third".into(), files: Vec::new() });
+        engine.queue.push_back(Saying::words("first".into()));
+        engine.queue.push_back(Saying::words("second".into()));
+        engine.queue.push_back(Saying::words("third".into()));
 
         let mut out = Vec::new();
         engine.send_now(1, "second", &mut out);
@@ -986,7 +996,7 @@ mod tests {
         assert!(out.iter().any(|o| matches!(
             o,
             Out::Chat(chat::Event::Note { text, bad: false })
-                if text == "Subagent pane 902 (worker-a) needs input: Allow bash tool?"
+                if text == "worker-a needs input: Allow bash tool?"
         )));
         assert!(out.iter().any(|o| matches!(
             o,
@@ -1060,7 +1070,8 @@ mod tests {
         engine.session = Some("s-chat-parent".into());
         engine.enter(Phase::Idle);
 
-        // 1. Idle -> begins a turn with the `[cursio]` report and announces `Event::User { queued: false }`.
+        // 1. Idle -> begins a turn with the `[cursio]` report over ACP, emits the plain-words Note,
+        // and does NOT emit `chat::Event::User` to the window (`announce = false`).
         let mut out = Vec::new();
         let report1 = "[cursio] pane 7 (codex) finished in 12s. Its last answer: \"Done 1\" (read all of it: cursio read 7)";
         engine.on_subagent_wake(
@@ -1079,23 +1090,28 @@ mod tests {
         assert!(matches!(engine.phase, Phase::Turn(_)), "should start a turn when idle");
         assert!(out.iter().any(|o| matches!(
             o,
-            Out::Chat(chat::Event::User { text, queued: false, .. }) if text == report1
+            Out::Chat(chat::Event::Note { text, bad: false }) if text == "codex finished: \u{201c}Done 1\u{201d}"
         )));
+        assert!(
+            !out.iter().any(|o| matches!(o, Out::Chat(chat::Event::User { .. }))),
+            "wake report must not emit a User bubble when starting a turn from idle: {out:?}"
+        );
         assert!(out.iter().any(|o| matches!(
             o,
             Out::Agent(line) if line.contains("session/prompt") && line.contains("pane 7 (codex) finished in 12s")
         )));
 
-        // 2. Turn running (even with omp_rpc = true) -> queues behind the current turn WITHOUT steering.
+        // 2. Turn running (even with omp_rpc = true) -> queues behind the current turn WITHOUT steering
+        // and WITHOUT emitting `chat::Event::User { queued: true }` (`announce = false`).
         out.clear();
-        let report2 = "[cursio] pane 8 (claude) finished in 20s. Its last answer: \"Done 2\" (read all of it: cursio read 8)";
+        let report2 = "[cursio] pane 8 (claude) finished in 20s. Its last answer: \"Done\" (read all of it: cursio read 8)";
         engine.on_subagent_wake(
             crate::wire::SubagentWake {
                 parent_pane: 1,
                 child_pane: 8,
                 child_name: Some("claude".into()),
                 state: AgentState::Done,
-                message: Some("Done 2".into()),
+                message: Some("Done".into()),
                 ask: None,
                 report: Some(report2.into()),
                 waited: false,
@@ -1104,10 +1120,15 @@ mod tests {
         );
         assert_eq!(engine.queue.len(), 1);
         assert_eq!(engine.queue[0].text, report2);
+        assert!(engine.queue[0].wake);
         assert!(out.iter().any(|o| matches!(
             o,
-            Out::Chat(chat::Event::User { text, queued: true, .. }) if text == report2
+            Out::Chat(chat::Event::Note { text, bad: false }) if text == "claude finished"
         )));
+        assert!(
+            !out.iter().any(|o| matches!(o, Out::Chat(chat::Event::User { .. }))),
+            "wake report must not emit a queued User bubble: {out:?}"
+        );
         assert!(
             !out.iter().any(|o| matches!(
                 o,
@@ -1149,21 +1170,25 @@ mod tests {
             &mut out,
         );
         // Note is still emitted immediately, but the user-role message is held in `held_wakes`.
-        assert!(out.iter().any(|o| matches!(o, Out::Chat(chat::Event::Note { bad: true, .. }))));
+        assert!(out.iter().any(|o| matches!(
+            o,
+            Out::Chat(chat::Event::Note { text, bad: true }) if text == "pi failed: exit 1"
+        )));
         assert_eq!(engine.held_wakes.len(), 1);
         assert_eq!(engine.queue.len(), 1, "report3 must not enter queue while Ask is open");
 
-        // Answering the Ask flushes `held_wakes` into the queue behind the running turn.
+        // Answering the Ask flushes `held_wakes` into the queue behind the running turn without emitting `Event::User`.
         out.clear();
         engine.key(Key::Enter, &mut out);
         assert!(engine.asks.is_empty());
         assert!(engine.held_wakes.is_empty());
         assert_eq!(engine.queue.len(), 2);
         assert_eq!(engine.queue[1].text, report3);
-        assert!(out.iter().any(|o| matches!(
-            o,
-            Out::Chat(chat::Event::User { text, queued: true, .. }) if text == report3
-        )));
+        assert!(engine.queue[1].wake);
+        assert!(
+            !out.iter().any(|o| matches!(o, Out::Chat(chat::Event::User { .. }))),
+            "flushing held_wakes must not emit Event::User: {out:?}"
+        );
     }
 
     #[test]
@@ -1208,6 +1233,8 @@ mod tests {
 
         // 1. Pasted prompt while session is still opening queues and starts once ready.
         let mut out = Vec::new();
+        engine.start(&mut out);
+        out.clear();
         engine.key(Key::Paste("Inspect Cargo.toml".into()), &mut out);
         engine.key(Key::Enter, &mut out);
         assert_eq!(engine.queue.len(), 1);

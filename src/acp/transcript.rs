@@ -884,7 +884,11 @@ impl Transcript {
                 // does not hit the per-turn MOST_TOOLS cap across the whole conversation.
                 self.tools.retain(|_, tool| !tool.ended);
                 self.left_out_tools = 0;
-                vec![Draw::Asked(cut(&said, MOST_ASKED))]
+                if is_subagent_wake_prompt(&said) {
+                    Vec::new()
+                } else {
+                    vec![Draw::Asked(cut(&said, MOST_ASKED))]
+                }
             }
             _ => Vec::new(),
         }
@@ -1271,5 +1275,98 @@ impl Transcript {
             }
         }
         ended
+    }
+}
+
+/// Whether `text` has the shape of a `[cursio]` child wake report (`format_single_child_report`
+/// or `format_merged_child_reports`), so replaying a saved session does not draw a duplicate user bubble for it.
+fn is_subagent_wake_prompt(text: &str) -> bool {
+    let text = text.trim();
+    let Some(rest) = text.strip_prefix("[cursio] ") else {
+        return false;
+    };
+    let starts_as_wake = rest.starts_with("pane ")
+        || rest
+            .split_once(" agents finished: pane ")
+            .is_some_and(|(count, _)| !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit()));
+    if !starts_as_wake {
+        return false;
+    }
+    let body = strip_dropped_suffix(rest);
+    body.ends_with("Do not answer it yourself; tell the user.")
+        || body
+            .rsplit_once("(read all of it: cursio read ")
+            .is_some_and(|(_, tail)| {
+                tail.strip_suffix(')')
+                    .is_some_and(|pane| !pane.is_empty() && pane.bytes().all(|b| b.is_ascii_digit()))
+            })
+}
+
+fn strip_dropped_suffix(text: &str) -> &str {
+    if let Some(before) = text.strip_suffix(" (+1 earlier report dropped)") {
+        return before;
+    }
+    if let Some(before) = text.strip_suffix(" earlier reports dropped)")
+        && let Some((head, num)) = before.rsplit_once(" (+")
+        && !num.is_empty()
+        && num.bytes().all(|b| b.is_ascii_digit())
+    {
+        return head;
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn replaying_saved_session_suppresses_subagent_wake_reports_and_keeps_user_messages() {
+        let mut transcript = Transcript::default();
+
+        // 1. Single Done wake report -> suppressed on replay.
+        let single_done = "[cursio] pane 7 (codex) finished in 12s. Its last answer: \"Done 1\" (read all of it: cursio read 7)";
+        let mut draws = transcript.update(&json!({
+            "sessionUpdate": "user_message_chunk",
+            "messageId": "m-1",
+            "content": { "type": "text", "text": single_done }
+        }));
+        draws.extend(transcript.whole_asked());
+        assert!(draws.is_empty(), "single Done wake report must not emit Draw::Asked: {draws:?}");
+
+        // 2. Single Waiting wake report -> suppressed on replay.
+        let single_waiting = "[cursio] pane 8 (claude) is waiting for the person: \"Allow bash?\". Do not answer it yourself; tell the user.";
+        let mut draws = transcript.update(&json!({
+            "sessionUpdate": "user_message_chunk",
+            "messageId": "m-2",
+            "content": { "type": "text", "text": single_waiting }
+        }));
+        draws.extend(transcript.whole_asked());
+        assert!(draws.is_empty(), "single Waiting wake report must not emit Draw::Asked: {draws:?}");
+
+        // 3. Merged wake report with dropped notice -> suppressed on replay.
+        let merged = "[cursio] 2 agents finished: pane 7 (codex) finished in 12s. Its last answer: \"Done 1\" (read all of it: cursio read 7); pane 9 (pi) failed in 5s: \"exit 1\" (read all of it: cursio read 9) (+2 earlier reports dropped)";
+        let mut draws = transcript.update(&json!({
+            "sessionUpdate": "user_message_chunk",
+            "messageId": "m-3",
+            "content": { "type": "text", "text": merged }
+        }));
+        draws.extend(transcript.whole_asked());
+        assert!(draws.is_empty(), "merged wake report must not emit Draw::Asked: {draws:?}");
+
+        // 4. A person's own message that starts with `[cursio]` (or even `[cursio] pane 7`) is still drawn.
+        for user_text in [
+            "[cursio] why did pane 7 fail?",
+            "[cursio] pane 7 (codex) took too long — please inspect its diff",
+        ] {
+            let mut draws = transcript.update(&json!({
+                "sessionUpdate": "user_message_chunk",
+                "messageId": "m-user",
+                "content": { "type": "text", "text": user_text }
+            }));
+            draws.extend(transcript.whole_asked());
+            assert_eq!(draws, vec![Draw::Asked(user_text.to_string())]);
+        }
     }
 }
