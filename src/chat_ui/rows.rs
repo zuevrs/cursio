@@ -416,6 +416,10 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     // end-of-agent note belongs to the bottom band.
     let ended_note = matches!(item, Item::Note { text, bad: true } if crate::chat_states::is_ended_note(text));
     if hidden || is_parked(item) || ended_note {
+        if matches!(item, Item::Said(_)) {
+            forget_named(&format!("chat-said-{ix}"));
+            forget_named(&format!("msg-row-{ix}"));
+        }
         return div().into_any_element();
     }
     let open_run = matches!(slot.shown, Shown::Run(_)) && run_is_open;
@@ -459,8 +463,15 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
         Shown::Run(count) if turn::is_bare(count, open_run, slot.shut, slot.worked) => own(cx),
         Shown::Run(count) => {
             let line = fold_row(ix, count, open_run, moving, slot.worked, theme, view, cx);
-            let inner = (open_run || moving.is_some())
-                .then(|| reveal_whole(div().relative().w_full().pl(px(S4)).child(own(cx)), ("chat-open", ix), moving, widgets::Tempo::OPEN));
+            let inner = if open_run || moving.is_some() {
+                Some(reveal_whole(div().relative().w_full().pl(px(S4)).child(own(cx)), ("chat-open", ix), moving, widgets::Tempo::OPEN))
+            } else {
+                if matches!(item, Item::Said(_)) {
+                    forget_named(&format!("chat-said-{ix}"));
+                    forget_named(&format!("msg-row-{ix}"));
+                }
+                None
+            };
             div().w_full().flex().flex_col().gap(px(S1)).child(line).children(inner).into_any_element()
         }
         _ => own(cx),

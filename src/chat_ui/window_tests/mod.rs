@@ -134,6 +134,7 @@ mod undo_turns;
 mod perf_thread;
 mod dead_ends;
 mod history_rail;
+mod strip_reach;
 mod thread_calm;
 mod new_page;
 mod omp_settings;

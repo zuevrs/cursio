@@ -93,6 +93,11 @@ impl Disclosures {
         }
     }
 
+    /// Any move of the disclosure `key` is ended at once: the disclosure is drawn whole in its present state, without animating from where it was.
+    pub(super) fn settle_now(&mut self, key: &str) {
+        self.seen.remove(key);
+    }
+
     /// All of it is let go of: the conversation began again.
     pub(super) fn clear(&mut self) {
         self.seen.clear();
