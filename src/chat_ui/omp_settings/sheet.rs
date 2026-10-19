@@ -226,7 +226,16 @@ impl Sheet {
         let runner = self.runner.clone();
         let id = job.setting.id.clone();
         self.calling = Some(cx.spawn(async move |this, cx| {
-            let outcome = cx.background_executor().spawn(async move { omp_config::set(runner.as_ref(), &job.setting, &job.text) }).await;
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    if job.reset {
+                        omp_config::reset(runner.as_ref(), &job.setting.id)
+                    } else {
+                        omp_config::set(runner.as_ref(), &job.setting, &job.text)
+                    }
+                })
+                .await;
             this.update(cx, |this, cx| this.called(&id, outcome, cx)).ok();
         }));
     }
@@ -1219,6 +1228,17 @@ impl ChatView {
             return;
         }
         let (runner, profile, machine) = self.omp_runner();
+        self.open_omp_settings_with_runner(runner, profile, machine, window, cx);
+    }
+
+    pub(in crate::chat_ui) fn open_omp_settings_with_runner(
+        &mut self,
+        runner: Arc<dyn Runner + Send + Sync>,
+        profile: Option<PathBuf>,
+        machine: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let line = foot(profile.as_deref(), crate::procinfo::home().as_deref(), machine.as_deref(), picks_up());
         let (theme, mono, computer) = (self.theme, self.mono.clone(), machine.clone());
         let sheet = cx.new(|cx| Sheet::new(theme, mono, runner, computer, line, window, cx));

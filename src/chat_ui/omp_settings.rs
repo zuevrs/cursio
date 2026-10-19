@@ -73,11 +73,12 @@ pub enum Winner {
     Env(String),
 }
 
-/// A call that is to be made: the setting as it was read, and the text that is to be written.
+/// A call that is to be made: the setting as it was read, the text that is to be written, and whether it resets the setting to omp's default.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Job {
     pub setting: Setting,
     pub text: String,
+    pub reset: bool,
 }
 
 /// What asking for a change came to.
@@ -255,6 +256,18 @@ impl Model {
         let Some(setting) = self.setting(id).cloned() else {
             return Request::Refused(format!("Unknown setting: {id}"));
         };
+        if setting.kind == Kind::Text && !setting.redacted && text.is_empty() && !self.text(id).is_empty() {
+            let job = Job { setting, text: String::new(), reset: true };
+            self.stand(id).change = Change::Saving(String::new());
+            return if self.running.is_some() {
+                self.waiting.retain(|queued| queued.setting.id != id);
+                self.waiting.push_back(job);
+                Request::Queued
+            } else {
+                self.running = Some(job.clone());
+                Request::Start(job)
+            };
+        }
         let checked = match omp_config::check_value(&setting, text) {
             Ok(checked) => normalised(&setting.kind, &checked),
             Err(error) => {
@@ -266,7 +279,7 @@ impl Model {
         if same(&setting.kind, &self.text(id), &checked) {
             return Request::Same;
         }
-        let job = Job { setting, text: checked.clone() };
+        let job = Job { setting, text: checked.clone(), reset: false };
         self.stand(id).change = Change::Saving(checked);
         if self.running.is_some() {
             // Two changes of one setting that wait are one: the last is what is wanted.
@@ -288,9 +301,13 @@ impl Model {
         let newer = self.waiting.iter().any(|queued| queued.setting.id == id);
         match outcome {
             Ok(saved) => {
-                let value = saved.value.clone().unwrap_or_else(|| value_from(&job.setting.kind, &job.text));
+                let value = if job.reset {
+                    saved.value.clone()
+                } else {
+                    Some(saved.value.clone().unwrap_or_else(|| value_from(&job.setting.kind, &job.text)))
+                };
                 if let Some(setting) = self.settings.iter_mut().find(|setting| setting.id == id) {
-                    setting.value = Some(value);
+                    setting.value = value;
                 }
                 let standing = self.stand(&id);
                 standing.winner = saved.overridden_by.as_deref().map(Winner::named);
@@ -860,5 +877,35 @@ mod tests {
         assert!(matches!(model.request("contextFiles", "x"), Request::Refused(_)));
         assert!(matches!(model.request("apiKey", "x"), Request::Refused(_)));
         assert!(!model.busy());
+    }
+
+    #[test]
+    fn clearing_a_non_empty_text_setting_requests_a_reset_and_puts_back_its_default() {
+        let mut settings = sample();
+        settings.push(setting("theme.dark", "appearance", Kind::Text, Some(json!("gruvbox")), "Theme file for dark mode"));
+        let mut model = Model::new(settings);
+        let start = model.request("theme.dark", "");
+        assert_eq!(
+            start,
+            Request::Start(Job {
+                setting: Setting {
+                    id: "theme.dark".into(),
+                    tab: "appearance".into(),
+                    kind: Kind::Text,
+                    value: Some(json!("gruvbox")),
+                    redacted: false,
+                    description: "Theme file for dark mode".into(),
+                },
+                text: String::new(),
+                reset: true,
+            })
+        );
+        assert_eq!(model.change("theme.dark"), &Change::Saving(String::new()));
+        assert_eq!(model.text("theme.dark"), "");
+
+        let next = model.finished(Ok(Saved { value: Some(json!("dark")), overridden_by: None }));
+        assert_eq!(next, None);
+        assert_eq!(model.change("theme.dark"), &Change::Saved);
+        assert_eq!(model.text("theme.dark"), "dark");
     }
 }
