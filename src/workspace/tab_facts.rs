@@ -13,6 +13,7 @@
 
 use super::*;
 use super::overview::Act;
+use super::proc_rows::{ProcRow, RowState};
 use crate::facts::{self, Facts, Last};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -480,6 +481,9 @@ struct FactsCard {
     programs: Vec<Listed>,
     /// How many programs there are besides those shown.
     more: usize,
+    /// What runs in the panes of the tab, a row each (`proc_rows`), each with its pane: the same rows as the card of the pane has,
+    /// with no Stop. A press on one opens the pane's card.
+    procs: Vec<(PaneId, ProcRow)>,
     /// The pane that Answer goes to when it is not one of the tab's own: a pane that one of them began, which asks.
     answer: Option<PaneId>,
 }
@@ -490,6 +494,8 @@ struct Listed {
     link: bool,
 }
 
+/// How many rows of what runs the card lists before it counts the rest.
+const PROCS_SHOWN: usize = 4;
 /// How tall a row of the list of programs is, and how large its mark.
 const PROGRAM_ROW: f32 = 28.0;
 const PROGRAM_MARK: f32 = 16.0;
@@ -640,6 +646,40 @@ impl Render for FactsCard {
             });
             probe::named(div().flex().flex_col().gap(px(2.0)), move || format!("tab-card-programs-{tab}")).children(rows).children(more)
         });
+        // What runs in the tab's panes: the same rows as the card of a pane has (the mark, the name with the folder under it), with what it
+        // holds in memory at the end, or how it stands when it is not running, and no Stop. A press opens the card of its pane.
+        let procs = (!self.procs.is_empty()).then(|| {
+            let rows = self.procs.iter().take(PROCS_SHOWN).enumerate().map(|(at, (pane, row))| {
+                let pane = *pane;
+                let end = if row.runs() && row.state == RowState::Running { proc_card::memory_text(row, theme) } else { proc_card::state_word(row, theme) };
+                let workspace = self.workspace.clone();
+                let line = proc_card::row_element(row, theme, ("tab-card-proc", at), end)
+                    .cursor_pointer()
+                    .hover(|style| style.bg(controls::hover_fill(&theme)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.gone = true;
+                        cx.notify();
+                        let _ = workspace.update(cx, |workspace, cx| {
+                            if workspace.reveal(pane, window, cx) {
+                                workspace.open_pane_proc_popover(pane, cx);
+                            }
+                        });
+                    }));
+                probe::named(line, move || format!("tab-card-proc-{tab}-{at}"))
+            });
+            let more = self.procs.len().checked_sub(PROCS_SHOWN).filter(|more| *more > 0).map(|more| {
+                div()
+                    .h(px(20.0))
+                    .flex()
+                    .items_center()
+                    .pl(px(crate::design::SM))
+                    .text_size(px(11.0))
+                    .text_color(theme.text_faint)
+                    .child(SharedString::from(format!("+ {more} more")))
+            });
+            probe::named(div().flex().flex_col().gap(px(2.0)), move || format!("tab-card-procs-{tab}")).children(rows).children(more)
+        });
         // The picture has no caption over it: what the tab says of itself is in the rows below, once.
         let thumb = (!arts.is_empty()).then(|| {
             probe::named(
@@ -708,6 +748,7 @@ impl Render for FactsCard {
             }))
             .children(buttons)
             .when_some(programs, |this, block| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).child(block))
+            .when_some(procs, |this, block| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).child(block))
             .when(has_rows, |this| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).children(rows))
             .into_any_element()
     }
@@ -746,6 +787,8 @@ struct CardState {
     answer: Option<PaneId>,
     /// How many programs the card does not show: it counts them in a line (`+ 3 more`).
     more: usize,
+    /// What runs in the tab's panes (see `Workspace::tab_proc_rows`).
+    procs: Vec<(PaneId, ProcRow)>,
 }
 
 impl Workspace {
@@ -787,11 +830,13 @@ impl Workspace {
         });
         let rows = facts::programs(&lines);
         let (shown, more) = facts::cut_programs(&rows);
-        let programs = shown
+        let programs: Vec<Listed> = shown
             .iter()
             .map(|row| Listed { row: row.clone(), link: self.tab_of_pane(row.pane).is_some_and(|at| at != ix) })
             .collect();
-        Some(CardState { line, asks: look == rail::Look::Waiting, programs, answer: asking.map(|(line, _)| line.pane), more })
+        let listed: Vec<PaneId> = programs.iter().map(|listed| listed.row.pane).collect();
+        let procs = self.tab_proc_rows(ix, &listed, cx);
+        Some(CardState { line, asks: look == rail::Look::Waiting, programs, answer: asking.map(|(line, _)| line.pane), more, procs })
     }
 
     /// The card of the tab at `ix`, for what shows when it is rested on, or none when the tab has nothing to say of itself.
@@ -802,11 +847,15 @@ impl Workspace {
         label: String,
         hint: Option<String>,
         cx: &Context<Self>,
-    ) -> Option<impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static> {
+    ) -> Option<impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static + use<>> {
         let found = self.tab_facts(ix, cx);
         let inactive = ix != self.active && !self.tabs.get(ix).is_some_and(|tab| tab.pinned);
-        // The tab in front says nothing of itself when it has no facts, unless it has programs to list.
-        if found.is_empty() && !inactive && facts::programs(&self.program_lines(ix, &self.agents(cx), cx)).is_empty() {
+        // The tab in front says nothing of itself when it has no facts, unless it has programs to list, or something runs in it.
+        if found.is_empty()
+            && !inactive
+            && facts::programs(&self.program_lines(ix, &self.agents(cx), cx)).is_empty()
+            && self.tab_proc_rows(ix, &[], cx).is_empty()
+        {
             return None;
         }
         // How the tab stands is asked of the window when the card opens and not at every frame: it is what the sidebar's row says of
@@ -833,9 +882,9 @@ impl Workspace {
             let mut found = found.clone();
             let state = workspace.read_with(&*cx, |this, cx| this.card_state(id, cx)).ok().flatten();
             let (asks, answer, more) = state.as_ref().map_or((false, None, 0), |state| (state.asks, state.answer, state.more));
-            let (line, programs) = match state {
-                Some(state) => (state.line, state.programs),
-                None => (None, Vec::new()),
+            let (line, programs, procs) = match state {
+                Some(state) => (state.line, state.programs, state.procs),
+                None => (None, Vec::new(), Vec::new()),
             };
             found.state = line;
             // What the agent said last has a row of its own, and the line a tab gives when its agent is done is those same words:
@@ -857,7 +906,7 @@ impl Workspace {
                         }
                     })
                 });
-                FactsCard { label, hint, rows, panes, local, tab: ix, theme, workspace, asks, gone: false, _tick: tick, programs, more, answer }
+                FactsCard { label, hint, rows, panes, local, tab: ix, theme, workspace, asks, gone: false, _tick: tick, programs, more, procs, answer }
             })
             .into()
         })

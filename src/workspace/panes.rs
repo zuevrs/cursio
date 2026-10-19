@@ -767,21 +767,17 @@ impl Workspace {
 
     // ---- what runs in a pane (the services and the programs), and the selection HUD -
 
-    /// What runs in a pane besides its shell (a dev server, a build: the child processes of the shell), when the pane is on this
-    /// computer and wide enough to show it. The state chip of the pane's header has it as a small dot, and the pane's menu lists it.
-    pub(super) fn pane_running(&self, id: PaneId, pane_width: f32, shows_chat: bool, dead: bool, cx: &gpui_kit::App) -> Option<Running> {
+    /// What runs in a pane (an agent, a dev server, a build: the rows of `proc_rows`, which Cursio's own helpers are not among), when the
+    /// pane is on this computer and wide enough to say it. The head of the pane has it as a word (`2 running`) and its menu as a line.
+    pub(super) fn pane_running(&self, id: PaneId, pane_width: f32, dead: bool, cx: &gpui_kit::App) -> Option<Running> {
         if dead || pane_width < 240.0 || self.machine.is_some() {
             return None;
         }
-        let (label, rss, _) = summarize_pane_procs(&self.cached_pane_procs(id, false))?;
-        // The header's dot is for what is heavy (`show_proc_chip`) or what is being looked at; the menu lists the programs all the same.
-        let looked_at = matches!(pane_hud_popover(), Some(PaneHudPopover::Processes(open) | PaneHudPopover::Services(open)) if open == id);
-        Some(Running {
-            label,
-            hot: rss >= 1024 * 1024 * 1024,
-            services: self.pane_has_services(id, shows_chat, dead, cx),
-            loud: looked_at || show_proc_chip(&pane_proc_sample(id)),
-        })
+        let rows: Vec<proc_rows::ProcRow> = self.settled_rows(id, false, cx).into_iter().filter(|row| row.runs()).collect();
+        if rows.is_empty() {
+            return None;
+        }
+        Some(Running { count: rows.len(), memory: rows.iter().map(|row| row.memory).sum(), heavy: show_proc_chip(&pane_proc_sample(id)) })
     }
 
     /// Whether the project of a pane has services to start from it (`Services` in the pane's menu): a shell or a screen on this
@@ -1084,14 +1080,23 @@ impl Workspace {
     }
 
     pub(super) fn toggle_pane_proc_popover(&mut self, id: PaneId, cx: &mut Context<Self>) {
-        proc_card::clear_asking();
-        let next = if pane_hud_popover() == Some(PaneHudPopover::Processes(id)) {
-            None
+        if pane_hud_popover() == Some(PaneHudPopover::Processes(id)) {
+            proc_card::clear_asking();
+            set_pane_hud_popover(None);
+            cx.notify();
         } else {
+            self.open_pane_proc_popover(id, cx);
+        }
+    }
+
+    /// Opens the card of the pane's programs, looking at what runs afresh; it stays open when it was. The word in the head, the line of the
+    /// menu and a press on a row of the tab's card all come here.
+    pub(super) fn open_pane_proc_popover(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        proc_card::clear_asking();
+        if pane_hud_popover() != Some(PaneHudPopover::Processes(id)) {
             let _ = self.cached_pane_procs(id, true);
-            Some(PaneHudPopover::Processes(id))
-        };
-        set_pane_hud_popover(next);
+            set_pane_hud_popover(Some(PaneHudPopover::Processes(id)));
+        }
         cx.notify();
     }
 
@@ -1258,17 +1263,22 @@ pub(crate) const PROC_SAMPLE_EVERY: Duration = Duration::from_secs(10);
 /// Minimum interval between automatic project service discoveries for the same directory.
 const SERVICES_CACHE_TTL: Duration = Duration::from_secs(10);
 
-/// What runs in a pane besides its shell, as the header and the menu of the pane say it.
+/// What runs in a pane, as the head and the menu of the pane say it.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Running {
-    /// The programs and what they hold, in a line (`node + 2 \u{b7} 340 MB`).
-    pub label: String,
-    /// They hold a gigabyte or more.
-    pub hot: bool,
-    /// The project of the pane has services to start: the dot opens them, and else the programs.
-    pub services: bool,
-    /// The header says it with a dot: what runs is heavy, or its list is open. Else the pane's menu is the only place that lists it.
-    pub loud: bool,
+    /// How many rows the pane runs (`proc_rows`): an agent is one, a program is one, and Cursio's helpers are none.
+    pub count: usize,
+    /// What they hold in memory, in bytes.
+    pub memory: u64,
+    /// They keep a processor busy or hold a gigabyte (`show_proc_chip`): the word is in the colour of a warning.
+    pub heavy: bool,
+}
+
+impl Running {
+    /// The word of the head and the line of the menu (`2 running`).
+    pub(super) fn words(&self) -> String {
+        format!("{} running", self.count)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1520,21 +1530,6 @@ fn hud_card(kind: &'static str, pane: PaneId, width: f32, theme: &Theme) -> Stat
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
-/// Summarises active child processes for the pane header chip: returns
-/// `(chip_label, total_rss_bytes, lead_process_name)`.
-pub(crate) fn summarize_pane_procs(procs: &[crate::project::ProcStat]) -> Option<(String, u64, String)> {
-    let lead = procs.last()?;
-    let total_rss: u64 = procs.iter().map(|p| p.rss_bytes).sum();
-    let extra = procs.len().saturating_sub(1);
-    let name_part = if extra > 0 {
-        format!("{}+{}", lead.name, extra)
-    } else {
-        lead.name.clone()
-    };
-    let label = format!("{name_part} \u{b7} {}", crate::project::format_rss(total_rss));
-    Some((label, total_rss, lead.name.clone()))
-}
-
 /// What launching a service from the pill of a pane does there (`service_launch`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ServiceLaunch {
@@ -1641,45 +1636,7 @@ mod tests {
     }
 
     #[test]
-    fn panes_summarize_procs_and_rate_limit_guard_respect_ten_second_floor() {
-        assert_eq!(summarize_pane_procs(&[]), None);
-
-        let single = vec![ProcStat {
-            pid: 4100,
-            ppid: 4000,
-            name: "node".to_string(),
-            rss_bytes: 120 * 1024 * 1024,
-            cpu_ms: 15,
-            ..ProcStat::default()
-        }];
-        let (label, total, lead) = summarize_pane_procs(&single).expect("summary");
-        assert_eq!(label, "node \u{b7} 120 MB");
-        assert_eq!(total, 120 * 1024 * 1024);
-        assert_eq!(lead, "node");
-
-        let multi = vec![
-            ProcStat {
-                pid: 4100,
-                ppid: 4000,
-                name: "npm".to_string(),
-                rss_bytes: 40 * 1024 * 1024,
-                cpu_ms: 10,
-                ..ProcStat::default()
-            },
-            ProcStat {
-                pid: 4101,
-                ppid: 4100,
-                name: "vite".to_string(),
-                rss_bytes: 160 * 1024 * 1024,
-                cpu_ms: 85,
-                ..ProcStat::default()
-            },
-        ];
-        let (label2, total2, lead2) = summarize_pane_procs(&multi).expect("multi summary");
-        assert_eq!(label2, "vite+1 \u{b7} 200 MB");
-        assert_eq!(total2, 200 * 1024 * 1024);
-        assert_eq!(lead2, "vite");
-
+    fn the_processes_of_a_pane_are_looked_at_again_after_ten_seconds_or_when_asked() {
         let t0 = Instant::now();
         assert!(should_sample_procs(None, t0, false));
         assert!(!should_sample_procs(Some(t0), t0 + Duration::from_secs(3), false));

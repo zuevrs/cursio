@@ -14,10 +14,10 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 /// The shell of the stand-in pane: the parent of what `thread_with_a_server` has.
-const SHELL: u32 = 100;
+pub(super) const SHELL: u32 = 100;
 /// The agent's row, and a program's: the pids of `thread_with_a_server`.
-const AGENT: u32 = 300;
-const SERVER: u32 = 201;
+pub(super) const AGENT: u32 = 300;
+pub(super) const SERVER: u32 = 201;
 
 thread_local! {
     /// What the window told programs to do, as (the pane's shell, the programs, whether it was a Force quit).
@@ -42,7 +42,7 @@ fn reach_the_stand_in(procs: &[ProcStat]) {
     set_reach_for_test(Reach { stop: tell, alive: is_there });
 }
 
-fn told() -> Vec<(u32, Vec<u32>, bool)> {
+pub(super) fn told() -> Vec<(u32, Vec<u32>, bool)> {
     TOLD.with(|told| told.borrow().clone())
 }
 
@@ -50,8 +50,8 @@ fn goes(pids: &[u32]) {
     THERE.with(|there| there.borrow_mut().retain(|pid| !pids.contains(pid)));
 }
 
-/// A window with one tab of one pane that runs `procs`, and the card of the pane's programs open.
-fn a_pane_that_runs(cx: &mut TestAppContext, procs: Vec<ProcStat>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, PaneId) {
+/// A window with one tab of one pane that runs `procs`, the card of the pane's programs shut.
+pub(super) fn a_pane_with(cx: &mut TestAppContext, procs: Vec<ProcStat>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, PaneId) {
     const PANE: PaneId = 61;
     reach_the_stand_in(&procs);
     let (guard, handle, workspace) = window(cx, |window, cx| {
@@ -60,8 +60,14 @@ fn a_pane_that_runs(cx: &mut TestAppContext, procs: Vec<ProcStat>) -> (crate::pr
         ws
     });
     super::panes::set_pane_procs_for_test(PANE, SHELL, procs);
-    cx.update(|cx| workspace.update(cx, |ws, cx| ws.toggle_pane_proc_popover(PANE, cx)));
     (guard, handle, workspace, PANE)
+}
+
+/// The same, with the card of the pane's programs open.
+fn a_pane_that_runs(cx: &mut TestAppContext, procs: Vec<ProcStat>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, PaneId) {
+    let (guard, handle, workspace, pane) = a_pane_with(cx, procs);
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.toggle_pane_proc_popover(pane, cx)));
+    (guard, handle, workspace, pane)
 }
 
 /// Time passes for the window: the clock that rows are timed by, and the timers that look at a program that was told to stop.
