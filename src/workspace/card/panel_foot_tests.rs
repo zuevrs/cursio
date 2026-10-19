@@ -97,6 +97,14 @@ impl Render for PanelHost {
 
 #[gpui_kit::test]
 fn the_sessions_list_ends_where_the_usage_block_starts_at_every_height_and_scale(cx: &mut TestAppContext) {
+    // The scale of this test's thread goes back to 100 whatever happens in the test (`scale.rs` keeps it for each thread in a test).
+    struct Whole;
+    impl Drop for Whole {
+        fn drop(&mut self) {
+            crate::scale::set(UiScale(100), crate::config::Density::Comfortable);
+        }
+    }
+    let _whole = Whole;
     for &scale in &[100u32, 140] {
         for &win_h in &[836.0_f32, 640.0, 520.0] {
             for &count in &[30usize, 3] {
@@ -194,7 +202,6 @@ fn the_sessions_list_ends_where_the_usage_block_starts_at_every_height_and_scale
             }
         }
     }
-    crate::scale::set(UiScale(100), crate::config::Density::Comfortable);
 }
 
 #[gpui_kit::test]

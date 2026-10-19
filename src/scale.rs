@@ -22,20 +22,48 @@
 
 use crate::config::{Density, UiScale};
 use gpui_kit::{Pixels, Size, Window, size};
+#[cfg(not(test))]
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+#[cfg(not(test))]
 static PERCENT: AtomicU32 = AtomicU32::new(UiScale::WHOLE);
+#[cfg(not(test))]
 static COMPACT: AtomicBool = AtomicBool::new(false);
+
+// In the test binary the scale is the test's own, as its window is (the same reason as `SESSION_DRAFT_CLAIMS`: the tests are threads of
+// one process). A test that asks for 140 per cent (`panel_foot_tests`) changed what the window tests beside it measured: `usage_tests`
+// failed in a gate with a left edge of 8 (6 times 1.4) and a switch of 31 (22 times 1.4).
+#[cfg(test)]
+thread_local! {
+    static PERCENT: std::cell::Cell<u32> = const { std::cell::Cell::new(UiScale::WHOLE) };
+    static COMPACT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 /// What the interface is drawn at from now on, in every window. The caller asks for a new frame.
 pub fn set(scale: UiScale, density: Density) {
-    PERCENT.store(UiScale::snapped(i64::from(scale.0)).0, Ordering::Relaxed);
-    COMPACT.store(density == Density::Compact, Ordering::Relaxed);
+    let (percent, compact) = (UiScale::snapped(i64::from(scale.0)).0, density == Density::Compact);
+    #[cfg(not(test))]
+    {
+        PERCENT.store(percent, Ordering::Relaxed);
+        COMPACT.store(compact, Ordering::Relaxed);
+    }
+    #[cfg(test)]
+    {
+        PERCENT.set(percent);
+        COMPACT.set(compact);
+    }
 }
 
 /// The scale in per cent.
 pub fn percent() -> u32 {
-    PERCENT.load(Ordering::Relaxed)
+    #[cfg(not(test))]
+    {
+        PERCENT.load(Ordering::Relaxed)
+    }
+    #[cfg(test)]
+    {
+        PERCENT.get()
+    }
 }
 
 /// What every length is multiplied by.
@@ -45,7 +73,11 @@ pub fn factor() -> f32 {
 
 /// How roomy the lists are now.
 pub fn density() -> Density {
-    if COMPACT.load(Ordering::Relaxed) { Density::Compact } else { Density::Comfortable }
+    #[cfg(not(test))]
+    let compact = COMPACT.load(Ordering::Relaxed);
+    #[cfg(test)]
+    let compact = COMPACT.get();
+    if compact { Density::Compact } else { Density::Comfortable }
 }
 
 /// A line of this many points or fewer is a hair (a rule, a ring): it is not made thicker, which would only blur it.
