@@ -14,15 +14,20 @@ use std::time::Duration;
 /// Key in `meters` for this computer's own readings.
 pub(super) const THIS_MAC_KEY: &str = "__this_mac__";
 
-/// How tall the room for a computer's answer is, once the computer has been asked: a line or two of what is wrong and the two chips
-/// under it (`Show how`), or the meters of one that answers. It is kept from the press that asks (`reach` marks the computer in the
-/// same call), and not before: a computer that was never asked has none, and its row is one line high (`P2-11`).
-pub(super) const ANSWER_ROOM: f32 = 45.0;
+/// How tall the room for what a computer says about itself is once it has been asked: the one sentence, of up to two lines of 17
+/// points (a narrow card, or a long host, takes the second), with the one button beside it, which is 28 high. It is kept from the
+/// press that asks (`reach` marks the computer in the same call) and not before: a computer that was never asked has none and is one
+/// line (`P2-11`), and a computer that answers that it is ready has no more to say and gives the room back.
+pub(super) const ANSWER_ROOM: f32 = 34.0;
 
-/// How wide the box for the name of a new computer is: a name is a word or two ("devbox", "mac-mini"), and the address beside it, which is
-/// `me@host.example` or the name of an ssh config, is what the room of the row is for (`FORM_NAME` is the width of the forms where the
-/// name is the longer one).
-const MACHINE_NAME_BOX: f32 = 120.0;
+/// What the button that puts Cursio on a computer says when it is rested on: what it does, since the strip has room for one sentence.
+const INSTALL_TOOLTIP: &str = "Copies this Cursio to ~/.local/bin/cursio there, if it is the same kind of computer";
+
+/// Where the words under the line of a computer start: under its name, past the dot and the gap after it.
+const UNDER_NAME: f32 = controls::MD + 8.0 + controls::MD;
+
+/// How wide the box for the name of a new computer is, behind `Name it`: a name is a word or two ("devbox", "mac-mini").
+const MACHINE_NAME_BOX: f32 = 200.0;
 
 /// How often reached computers and this Mac are asked for load readings while the Computers page is open.
 const METERS_INTERVAL: Duration = Duration::from_secs(5);
@@ -53,6 +58,95 @@ fn suggestion_row(label: &'static str, color: Hsla, chips: Vec<AnyElement>) -> D
                 .child(label),
         )
         .child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap(px(6.0)).children(chips))
+}
+
+/// What the line of a computer says (`computer_line`).
+struct Line {
+    /// What the probe names of the line end in: the index of the computer in the config, or `this-mac`.
+    probe: String,
+    /// What the open state of the line is kept under: the name of the computer, or `THIS_MAC_KEY`.
+    key: String,
+    name: String,
+    /// Where ssh goes, when that is not the name already.
+    host: Option<String>,
+    /// The one word of how it stands and the colour of the word; none for a computer that was never asked.
+    state: Option<(String, Hsla)>,
+    dot: Hsla,
+}
+
+/// What the strip of a computer offers to do about what it says.
+pub(super) enum Mend {
+    /// Ask it again.
+    TryAgain,
+    /// Copy Cursio to it.
+    Install,
+    /// Send it its magic packet, and ask it again.
+    Wake(crate::wake::WakeInfo),
+    /// Put this build of Cursio on it.
+    Update,
+}
+
+/// What a computer says under its line when it has something to say: one sentence and the one thing to do about it, and, for the open
+/// part under the line, the longer advice and what ssh said as it came.
+pub(super) struct Told {
+    pub(super) sentence: String,
+    /// Red for what a person has to mend, amber for what can wait, quiet for what is under way.
+    pub(super) color: Hsla,
+    pub(super) mend: Option<Mend>,
+    /// What to do, when that is longer than the sentence (`remote::row_state` has it).
+    pub(super) how: Option<String>,
+    /// What ssh said, as it came.
+    pub(super) details: Option<String>,
+}
+
+/// What a failure says is wrong, when it is one of the things that a person has to see to. That Cursio is not there counts by the
+/// words that say so as well as by the ones of the shell.
+fn failed_needs(why: &str) -> Option<remote::Needs> {
+    remote::needs_of(why).or_else(|| remote::is_missing(why).then_some(remote::Needs::Cursio))
+}
+
+/// The words of a chip as the first words of a sentence.
+fn capital(words: &str) -> String {
+    let mut letters = words.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
+    }
+}
+
+/// Why a press on Connect adds nothing: the one sentence that says it, and whether the name it stopped on was made from the address
+/// (then `Name it` is opened, since the name is what is to be changed).
+pub(super) struct Refused {
+    pub(super) note: String,
+    pub(super) name_made: bool,
+}
+
+/// What a press on Connect makes of what is in the fields: the name and the place to add, or why it adds nothing. A name that was
+/// left empty is made from the place (`name_from_host`).
+pub(super) fn machine_to_add(name: &str, host: &str, existing: &[MachineConfig]) -> Result<(String, String), Refused> {
+    let (name, host) = (name.trim(), host.trim());
+    if host.is_empty() {
+        return Err(Refused { note: "Say where ssh goes: user@host, or a name from your ssh config".to_string(), name_made: false });
+    }
+    let name_made = name.is_empty();
+    let name = if name_made { name_from_host(host) } else { name.to_string() };
+    if !name.is_empty() && existing.iter().any(|one| one.name.trim().eq_ignore_ascii_case(&name)) {
+        return Err(Refused { note: "There is one with that name already".to_string(), name_made });
+    }
+    if name.is_empty() || !remote::is_place(host) {
+        return Err(Refused { note: "That address is not valid: write me@host, with no spaces.".to_string(), name_made: false });
+    }
+    Ok((name, host.to_string()))
+}
+
+/// What a computer is called when its name was left empty: where ssh goes, without the user and the domain (`me@devbox.example.com`
+/// is `devbox`). An address of numbers is kept whole.
+pub(super) fn name_from_host(host: &str) -> String {
+    let bare = host.trim().rsplit('@').next().unwrap_or("").trim();
+    if bare.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ':') {
+        return bare.to_string();
+    }
+    bare.split('.').next().unwrap_or(bare).to_string()
 }
 
 /// What is to be done to a computer when something outside the settings asks for it (the palette, a banner).
@@ -155,10 +249,12 @@ pub(super) struct Extras {
     pub(super) meters_polling: Option<Task<()>>,
     /// Optional clock override (Unix seconds) for window tests.
     pub(super) meters_clock: Option<i64>,
-    /// Computers whose `Show how` advice is expanded under a failed row.
-    how_open: HashSet<String>,
-    /// Computers whose `Show details` ssh text is expanded under a changed-host-key row.
-    details_open: HashSet<String>,
+    /// Computers whose line is pressed open: what there is to say of each is under its line (`THIS_MAC_KEY` is this Mac).
+    pub(super) unfolded: HashSet<String>,
+    /// Computers whose `Details` (what ssh said, as it came) are shown in the open part.
+    pub(super) details_open: HashSet<String>,
+    /// Whether the name of a computer to add is asked for (`Name it`): left alone it is made from where ssh goes.
+    pub(super) name_open: bool,
     /// The row menu open for a reached computer, and the window position it was opened at.
     menu: Option<(String, gpui_kit::Point<gpui_kit::Pixels>)>,
     _changes: Vec<Subscription>,
@@ -208,8 +304,9 @@ impl Extras {
             local_sampler: Arc::new(Mutex::new(local_sampler)),
             meters_polling: None,
             meters_clock: None,
-            how_open: HashSet::new(),
+            unfolded: HashSet::new(),
             details_open: HashSet::new(),
+            name_open: false,
             menu: None,
             _changes: changes,
         }
@@ -254,7 +351,7 @@ impl Extras {
         self.meters.remove(name);
         self.meters_in_flight.remove(name);
         self.meter_fars.remove(name);
-        self.how_open.remove(name);
+        self.unfolded.remove(name);
         self.details_open.remove(name);
         if self.menu.as_ref().is_some_and(|(open, _)| open == name) {
             self.menu = None;
@@ -1545,7 +1642,6 @@ impl SettingsView {
 
         named(
             div()
-                .pl(px(18.0))
                 .flex()
                 .flex_wrap()
                 .items_center()
@@ -1572,41 +1668,85 @@ impl SettingsView {
         )
     }
 
-    /// The row for this Mac in "Your computers".
-    fn this_mac_row(&self) -> Div {
+    /// The line of a computer in "Your computers", the same for this Mac and for the ones that were added: a dot that says how it
+    /// stands, its name and where ssh goes, and at the right the one word of its state and a chevron. A press on the line
+    /// (`machine-row-…`) opens what there is to say of the computer under it, and puts it away again; what stands beside the
+    /// press (the `Check` of a computer that was never asked) is not part of it. The line is as high as every line of a list.
+    fn computer_line(&self, line: Line, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        div()
-            .flex_none()
-            .px(px(controls::MD))
-            .py(px(controls::MD))
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .min_h(px(28.0))
-                    .child(widgets::dot(theme.ok, 8.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .items_baseline()
-                            .gap(px(8.0))
-                            .child(
+        let open = self.computers.unfolded.contains(&line.key);
+        let key = line.key;
+        let row_probe = format!("machine-row-{}", line.probe);
+        let state_probe = format!("machine-state-{}", line.probe);
+        let id = SharedString::from(format!("machine-line-{}", line.probe));
+        let press = named(
+            self.press_area()
+                .id(id)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_computer(&key, cx)))
+                .child(widgets::dot(line.dot, 8.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .text_size(px(13.5))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(theme.text)
+                                .child(SharedString::from(line.name)),
+                        )
+                        .when_some(line.host, |row, host| {
+                            row.child(
                                 div()
-                                    .text_size(px(13.5))
-                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .text_color(theme.text)
-                                    .child(SharedString::from(controls::Host::ThisMac.in_a_list())),
-                            ),
-                    )
-                    .child(Self::status_badge("Ready", theme.ok)),
-            )
-            .child(self.meter_line(THIS_MAC_KEY, &controls::Host::ThisMac.in_a_list()))
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .font_family(SharedString::from(self.config.font.family.clone()))
+                                    .text_size(px(11.5))
+                                    .text_color(theme.text_dim)
+                                    .child(SharedString::from(host)),
+                            )
+                        }),
+                )
+                .when_some(line.state, |row, (word, color)| {
+                    row.child(named(
+                        div().flex_none().text_size(px(12.0)).text_color(color).child(SharedString::from(word)),
+                        move || state_probe.clone(),
+                    ))
+                })
+                .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint)),
+            move || row_probe.clone(),
+        );
+        self.list_row_to_press().child(press)
+    }
+
+    /// The row for this Mac in "Your computers": it is always ready, and what there is to say of it (the meters) is under the line.
+    fn this_mac_row(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let name = controls::Host::ThisMac.in_a_list().to_string();
+        let open = self.computers.unfolded.contains(THIS_MAC_KEY);
+        let line = self.computer_line(
+            Line {
+                probe: "this-mac".to_string(),
+                key: THIS_MAC_KEY.to_string(),
+                name: name.clone(),
+                host: None,
+                state: Some(("Ready".to_string(), theme.ok)),
+                dot: theme.ok,
+            },
+            cx,
+        );
+        div().flex_none().flex().flex_col().child(line).when(open, |row| {
+            row.child(div().flex_none().pl(px(UNDER_NAME)).pr(px(controls::MD)).pb(px(controls::MD)).child(self.meter_line(THIS_MAC_KEY, &name)))
+        })
     }
 
     pub(super) fn computers_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
@@ -1617,373 +1757,385 @@ impl SettingsView {
         ]
     }
 
-    /// How a computer of the list stands, in a word, and in what colour; and
-    /// the dot that says it before the word is read.
-    fn standing_of(&self, name: &str) -> (&'static str, Hsla, Option<Hsla>) {
+    /// How a computer of the list stands, in a word, in what colour of the word and of the dot that says it before the word is read.
+    /// A computer that was never asked has neither: it has a `Check` where the word would be.
+    pub(super) fn standing_of(&self, name: &str) -> Option<(String, Hsla, Hsla)> {
         let theme = self.theme;
-        match self.standing.get(name) {
-            None => ("Not asked yet", theme.text_dim, None),
-            Some(Standing::Trying) => ("Asking\u{2026}", theme.text_dim, None),
-            Some(Standing::Installing) => ("Putting Cursio there\u{2026}", theme.text_dim, None),
-            Some(Standing::Reached(_)) => ("Ready", theme.ok, Some(theme.ok)),
-            Some(Standing::Failed(why)) if remote::is_missing(why) => {
-                ("Cursio is not there yet", theme.warn, Some(theme.waiting))
+        Some(match self.standing.get(name)? {
+            Standing::Trying => ("Checking\u{2026}".to_string(), theme.text_dim, theme.text_faint),
+            Standing::Installing => ("Installing\u{2026}".to_string(), theme.text_dim, theme.text_faint),
+            Standing::Reached(_) => ("Ready".to_string(), theme.ok, theme.ok),
+            Standing::Failed(why) => match failed_needs(why) {
+                Some(needs @ remote::Needs::Cursio) => (capital(needs.short()), theme.warn, theme.waiting),
+                Some(needs) => (capital(needs.short()), theme.danger, theme.danger),
+                None => ("Offline".to_string(), theme.danger, theme.danger),
+            },
+        })
+    }
+
+    /// What a computer says under its line, from how it stands: one sentence, and the one thing to do about it. A computer that
+    /// is ready and as new as this Mac says nothing; one that was never asked has nothing to say yet. The words are those of
+    /// `remote::row_state` (what is wrong) and of the wake and tailscale notes, moved here from the line they stood on.
+    pub(super) fn computer_told(&self, machine: &MachineConfig) -> Option<Told> {
+        let theme = self.theme;
+        let (name, host) = (machine.name.trim(), machine.host.as_str());
+        let said = |sentence: String, color: Hsla| Told { sentence, color, mend: None, how: None, details: None };
+        Some(match self.standing.get(name)? {
+            Standing::Trying => said(format!("Asking {host}\u{2026}"), theme.text_dim),
+            Standing::Installing => said(format!("Putting Cursio on {host}\u{2026}"), theme.text_dim),
+            Standing::Reached(put) => match (self.builds.get(name).filter(|build| build.is_behind()), put) {
+                (Some(build), _) => {
+                    let sentence = match build {
+                        remote::Build::Other(id) => format!("Another build of Cursio is there ({id}; this is {}).", crate::BUILD),
+                        _ => "An older Cursio is there.".to_string(),
+                    };
+                    Told { mend: Some(Mend::Update), ..said(sentence, theme.warn) }
+                }
+                (None, Some(put)) => said(format!("Cursio is installed at {put} and answers"), theme.text_dim),
+                (None, None) => return None,
+            },
+            Standing::Failed(why) => {
+                let needs = failed_needs(why);
+                let missing = needs == Some(remote::Needs::Cursio);
+                let (_, line, how) = remote::row_state(needs, false, true, host);
+                let wake = crate::config::State::wake_for(name);
+                let wake_sent = crate::wake::wake_sent(name);
+                // What was just done comes first, then what is known of why a computer that does not answer does not (tailscale),
+                // then what the refusal says.
+                let sentence = if wake_sent {
+                    crate::wake::WAKE_SENT_MESSAGE.to_string()
+                } else if let Some(note) = crate::tailscale::note_for(name).filter(|_| needs.is_none()) {
+                    note
+                } else {
+                    line.unwrap_or_default()
+                };
+                let mend = match wake {
+                    _ if missing => Mend::Install,
+                    Some(info) if needs.is_none() && !wake_sent => Mend::Wake(info),
+                    _ => Mend::TryAgain,
+                };
+                // What ssh said, as it came: the part before the explanation that `remote::explain` adds to it.
+                let raw = why.split_once("\n\n").map_or(why.as_str(), |(ssh, _)| ssh).trim().to_string();
+                Told {
+                    sentence,
+                    color: if missing { theme.warn } else { theme.danger },
+                    mend: Some(mend),
+                    how,
+                    details: Some(raw).filter(|raw| !raw.is_empty()),
+                }
             }
-            Some(Standing::Failed(why)) => {
-                let (chip, _, _) = remote::row_state(remote::needs_of(why), false, true, name);
-                (chip, theme.danger, Some(theme.danger))
-            }
+        })
+    }
+
+    /// What the lines of the computers say, for tests and scripts (`controls` has the boxes, not the words): the word of each, the sentence
+    /// under it and the button beside the sentence, and whether the line is pressed open.
+    pub(super) fn describe_computer_lines(&self) -> Option<String> {
+        if self.config.machines.is_empty() {
+            return None;
         }
-    }
-
-    /// How a computer stands, as a word in its colour: the dot before the name says it first, and this says it in words.
-    fn status_badge(word: &'static str, color: Hsla) -> Div {
-        div().flex_none().text_size(px(12.0)).text_color(color).child(word)
-    }
-
-    /// The other computers, which Cursio reaches over ssh: the ones that are added, plus this Mac.
-    fn machine_list(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let mono = SharedString::from(self.config.font.family.clone());
-        let mut rows: Vec<Div> = vec![self.this_mac_row()];
-        rows.extend(self
+        let lines: Vec<String> = self
             .config
             .machines
             .iter()
-            .enumerate()
-            .map(|(ix, machine)| {
-                let name = machine.name.trim().to_string();
-                let standing = self.standing.get(&name);
-                let (word, color, dot) = self.standing_of(&name);
-                let missing = matches!(standing, Some(Standing::Failed(why)) if remote::is_missing(why));
-                let reached = matches!(standing, Some(Standing::Reached(_)));
-                let asking = self.asking(&name);
-                let asked = standing.is_some();
-                // What went wrong is told under the computer, unless the
-                // steps of reaching it, which say it, are on the page.
-                let connecting = self.connecting.as_deref() == Some(name.as_str());
-                let (told, how_text, details_text): (Vec<String>, Option<String>, Option<String>) = match standing {
-                    _ if connecting => (Vec::new(), None, None),
-                    Some(Standing::Failed(why)) => {
-                        let needs = remote::needs_of(why);
-                        let (_, line, how) = remote::row_state(needs, false, true, &machine.host);
-                        let details = matches!(needs, Some(remote::Needs::HostKey { changed: true }))
-                            .then(|| why.split_once("\n\n").map_or(why.as_str(), |(ssh, _)| ssh).to_string());
-                        (line.into_iter().collect(), how, details)
-                    }
-                    Some(Standing::Reached(Some(put))) => {
-                        (vec![format!("Cursio is installed at {put} and answers")], None, None)
-                    }
-                    _ => (Vec::new(), None, None),
-                };
-                let how_open = self.computers.how_open.contains(&name);
-                let details_open = self.computers.details_open.contains(&name);
-                let (how_name, details_name) = (name.clone(), name.clone());
-                let failed = matches!(standing, Some(Standing::Failed(_)));
-                if reached {
-                    crate::wake::clear_sent(&name);
-                    crate::tailscale::clear_episode(&name);
-                } else if failed && !missing && !cfg!(test) {
-                    let (tx, rx) = futures::channel::oneshot::channel();
-                    crate::tailscale::ask_once(&name, &machine.host, move |note| {
-                        let _ = tx.send(note);
-                    });
-                    cx.spawn(async move |this, cx| {
-                        if let Ok(Some(_)) = rx.await {
-                            let _ = this.update(cx, |_, cx| cx.notify());
-                        }
+            .map(|machine| {
+                let name = machine.name.trim();
+                let word = self.standing_of(name).map_or_else(|| "not asked".to_string(), |(word, _, _)| word);
+                let told = self
+                    .computer_told(machine)
+                    .map(|told| {
+                        let mend = match told.mend {
+                            Some(Mend::TryAgain) => " | Try again",
+                            Some(Mend::Install) => " | Install there",
+                            Some(Mend::Wake(_)) => " | Wake",
+                            Some(Mend::Update) => " | Update there",
+                            None => "",
+                        };
+                        format!(" | {}{mend}", told.sentence)
                     })
-                    .detach();
-                }
-                let ts_note = (!reached).then(|| crate::tailscale::note_for(&name)).flatten();
-                let wake_info = (!reached).then(|| crate::config::State::wake_for(&name)).flatten();
-                let wake_sent = !reached && crate::wake::wake_sent(&name);
-                // Whether the Cursio there is this build, once the computer has answered.
-                let build = self.builds.get(&name).filter(|_| reached);
-                let behind = build.is_some_and(remote::Build::is_behind);
-                let (try_name, install_name, forget_name, open_name, wake_name, more_name) = (
-                    name.clone(),
-                    name.clone(),
-                    machine.name.clone(),
-                    machine.name.clone(),
-                    name.clone(),
-                    name.clone(),
-                );
-                let agents_open = reached && self.agents_there.as_deref() == Some(name.as_str());
-                let open_block = self.computers.open.as_ref().is_some_and(|(open, _)| open == &name);
-                let has_update = self.computers.updates.contains_key(&name);
-                let menu_at = self.computers.menu.as_ref().filter(|(open, _)| open == &name).map(|(_, at)| *at);
-                let menu_open = menu_at.is_some();
-                div()
-                    .flex_none()
-                    .px(px(controls::MD))
-                    .py(px(controls::MD))
-                    .flex()
-                    .flex_col()
-                    .gap(px(controls::SM))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.0))
-                            .min_h(px(32.0))
-                            .child(match dot {
-                                Some(color) => widgets::dot(color, 8.0),
-                                None => widgets::dot(theme.text_faint, 8.0),
-                            })
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .text_size(px(13.5))
-                                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                            .text_color(theme.text)
-                                            .child(SharedString::from(name.clone())),
-                                    )
-                                    .child(
-                                        div()
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .font_family(mono.clone())
-                                            .text_size(px(11.5))
-                                            .text_color(theme.text_dim)
-                                            .child(SharedString::from(machine.host.clone())),
-                                    ),
-                            )
-                            .child(Self::status_badge(word, color))
-                            .when_some(wake_info, |row, info| {
-                                row.child(named(
-                                    widgets::button(("wake-machine", ix), "Wake", Kind::Secondary, theme)
-                                        .tooltip(crate::wake::WAKE_TOOLTIP)
-                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                            let _ = crate::wake::wake(&info.mac, &info.broadcast);
-                                            crate::wake::mark_sent(&wake_name);
-                                            this.try_machine(&wake_name, cx);
-                                            cx.emit(SettingsEvent::ReconnectMachine(wake_name.clone()));
-                                            cx.notify();
-                                        })),
-                                    || "machine-wake".to_string(),
-                                ))
-                            })
-                            .when(reached, |row| {
-                                row.child(named(
-                                    widgets::button(("open-machine", ix), "Open", Kind::Secondary, theme).on_click(
-                                        cx.listener(move |_, _: &ClickEvent, _, cx| {
-                                            cx.emit(SettingsEvent::OpenMachine(open_name.clone()))
-                                        }),
-                                    ),
-                                    move || format!("open-machine-{ix}"),
-                                ))
-                                .child(named(
-                                    named(
-                                        controls::icon_button(("more-machine", ix), assets::MORE, theme)
-                                            .selected(menu_open)
-                                            .opens_list(menu_open)
-                                            .tooltip(widgets::tip("More", None, None, theme))
-                                            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                                                if this.computers.menu.as_ref().is_some_and(|(open, _)| open == &more_name) {
-                                                    this.computers.menu = None;
-                                                } else {
-                                                    this.computers.menu = Some((more_name.clone(), event.position()));
-                                                }
-                                                cx.notify();
-                                            })),
-                                        move || format!("more-machine-{ix}"),
-                                    ),
-                                    move || format!("menu-machine-{ix}"),
-                                ))
-                            })
-                            .when(missing, |row| {
-                                row.child(named(
-                                    widgets::button(("install-machine", ix), "Install there", Kind::Secondary, theme)
-                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                            this.install_machine(&install_name, cx)
-                                        })),
-                                    move || format!("install-machine-{ix}"),
-                                ))
-                            })
-                            .when(!reached, |row| {
-                                row.child(named(
-                                    widgets::button(
-                                        ("try-machine", ix),
-                                        if failed && !missing { "Try again" } else { "Check" },
-                                        Kind::Secondary,
-                                        theme,
-                                    )
-                                    .disabled(asking)
-                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.try_machine(&try_name, cx))),
-                                    move || format!("try-machine-{ix}"),
-                                ))
-                            })
-                            .child(named(
-                                controls::icon_button(("forget-machine", ix), assets::CLOSE, theme).on(Tone::Card)
-                                    .tooltip(widgets::tip("Remove this computer", Some("Nothing on that computer is touched"), None, theme))
-                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.forget_machine(forget_name.clone(), cx))),
-                                move || format!("forget-machine-{ix}"),
-                            )),
-                    )
-                    // The room for what the computer answers is kept from the press that asks it (`reach` marks the computer at once), so that
-                    // the answer lands in room that is there and moves nothing; a computer that was never asked has no such room.
-                    .when(asked, |row| row.child(
-                        div()
-                            .min_h(px(ANSWER_ROOM))
-                            .flex()
-                            .flex_col()
-                            .gap(px(controls::XS))
-                            .when(!told.is_empty(), |column| {
-                                // A line that is too long for the card goes on under itself: it is the sentence that carries the way on,
-                                // and a cut one (`... or giv`) says nothing (`P2-12`).
-                                column.child(named(
-                                    div()
-                                        .pl(px(18.0))
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(1.0))
-                                        .text_size(px(12.0))
-                                        .line_height(px(17.0))
-                                        .text_color(if failed && !missing { theme.danger } else { theme.text_dim })
-                                        .children(told.into_iter().map(|line| div().child(SharedString::from(line)))),
-                                    move || format!("machine-told-{ix}"),
-                                ))
-                            })
-                            .when(how_text.is_some() || details_text.is_some(), |column| {
-                                let has_how = how_text.is_some();
-                                let has_details = details_text.is_some();
-                                column.child(
-                                    div()
-                                        .pl(px(18.0))
-                                        .flex()
-                                        .flex_wrap()
-                                        .items_center()
-                                        .gap(px(controls::XS))
-                                        .when(has_how, |row| {
-                                            row.child(named(
-                                                widgets::chip(("how-machine", ix), if how_open { "Hide how" } else { "Show how" }, how_open, theme)
-                                                    .h(px(22.0))
-                                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                                        if !this.computers.how_open.remove(&how_name) {
-                                                            this.computers.how_open.insert(how_name.clone());
-                                                        }
-                                                        cx.notify();
-                                                    })),
-                                                move || format!("how-machine-{ix}"),
-                                            ))
-                                        })
-                                        .when(has_details, |row| {
-                                            row.child(named(
-                                                widgets::chip(
-                                                    ("details-machine", ix),
-                                                    if details_open { "Hide details" } else { "Show details" },
-                                                    details_open,
-                                                    theme,
-                                                )
-                                                .h(px(22.0))
-                                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                                    if !this.computers.details_open.remove(&details_name) {
-                                                        this.computers.details_open.insert(details_name.clone());
-                                                    }
-                                                    cx.notify();
-                                                })),
-                                                move || format!("details-machine-{ix}"),
-                                            ))
-                                        }),
-                                )
-                            })
-                            .when_some(how_text.filter(|_| how_open), |column, how| {
-                                column.child(
-                                    div()
-                                        .pl(px(18.0))
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(1.0))
-                                        .text_size(px(12.0))
-                                        .line_height(px(17.0))
-                                        .text_color(theme.text_dim)
-                                        .children(how.lines().map(|line| div().child(SharedString::from(line.to_string())))),
-                                )
-                            })
-                            .when_some(details_text.filter(|_| details_open), |column, details| {
-                                column.child(
-                                    div()
-                                        .pl(px(18.0))
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(1.0))
-                                        .font_family(mono.clone())
-                                        .text_size(px(11.5))
-                                        .line_height(px(16.0))
-                                        .text_color(theme.text_dim)
-                                        .children(details.lines().map(|line| div().child(SharedString::from(line.to_string())))),
-                                )
-                            })
-                            .when_some(ts_note, |column, ts| {
-                                column.child(
-                                    div()
-                                        .pl(px(18.0))
-                                        .text_size(px(12.0))
-                                        .line_height(px(17.0))
-                                        .text_color(theme.text_dim)
-                                        .child(SharedString::from(ts)),
-                                )
-                            })
-                            .when(wake_sent, |column| {
-                                column.child(
-                                    div()
-                                        .pl(px(18.0))
-                                        .text_size(px(12.0))
-                                        .line_height(px(17.0))
-                                        .text_color(theme.text_dim)
-                                        .child(crate::wake::WAKE_SENT_MESSAGE),
-                                )
-                            })
-                            .when_some(build, |column, build| {
-                                column.child(
-                                    div()
-                                        .pl(px(18.0))
-                                        .text_size(px(12.0))
-                                        .line_height(px(17.0))
-                                        .text_color(if behind { theme.warn } else { theme.text_dim })
-                                        .child(SharedString::from(match build {
-                                            remote::Build::Same => "Same version as this Mac".to_string(),
-                                            remote::Build::Other(id) => {
-                                                format!("A different build is there ({id}; this is {}). Update there installs this one", crate::BUILD)
-                                            }
-                                            remote::Build::Older => "An older Cursio is there. Update there installs this one".to_string(),
-                                        })),
-                                )
-                            })
-                            .when(reached, |column| column.child(self.meter_line(&name, &name)))
-                            .when_some(menu_at, |column, at| column.child(self.computer_menu_layer(&name, ix, at, cx))),
-                    ))
-                    .when(open_block || has_update, |column| {
-                        column.child(self.computers_under(&name, ix, window, cx))
-                    })
-                    .when(agents_open, |column| column.child(self.agents_block(&name, cx)))
-            }));
+                    .unwrap_or_default();
+                format!("{name}: {word}{told}{}", if self.computers.unfolded.contains(name) { " | open" } else { "" })
+            })
+            .collect();
+        Some(lines.join("; "))
+    }
+
+    /// A press on the line of a computer: what there is to say of it opens under the line, or is put away again.
+    pub(super) fn toggle_computer(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self.computers.unfolded.remove(key) {
+            if self.computers.menu.as_ref().is_some_and(|(open, _)| open == key) {
+                self.computers.menu = None;
+            }
+        } else {
+            self.computers.unfolded.insert(key.to_string());
+        }
+        cx.notify();
+    }
+
+    /// The one button of a strip: what to do about the sentence that stands beside it.
+    fn mend_button(&self, mend: Mend, ix: usize, name: &str, asking: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let name = name.to_string();
+        match mend {
+            Mend::TryAgain => named(
+                widgets::button(("try-machine", ix), "Try again", Kind::Secondary, theme)
+                    .disabled(asking)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.try_machine(&name, cx))),
+                move || format!("try-machine-{ix}"),
+            )
+            .into_any_element(),
+            Mend::Install => named(
+                widgets::button(("install-machine", ix), "Install there", Kind::Secondary, theme)
+                    .tooltip(INSTALL_TOOLTIP)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.install_machine(&name, cx))),
+                move || format!("install-machine-{ix}"),
+            )
+            .into_any_element(),
+            Mend::Wake(info) => named(
+                widgets::button(("wake-machine", ix), "Wake", Kind::Secondary, theme).tooltip(crate::wake::WAKE_TOOLTIP).on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        let _ = crate::wake::wake(&info.mac, &info.broadcast);
+                        crate::wake::mark_sent(&name);
+                        this.try_machine(&name, cx);
+                        cx.emit(SettingsEvent::ReconnectMachine(name.clone()));
+                        cx.notify();
+                    }),
+                ),
+                || "machine-wake".to_string(),
+            )
+            .into_any_element(),
+            Mend::Update => named(
+                widgets::button(("behind-machine", ix), "Update there", Kind::Secondary, theme)
+                    .disabled(asking)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.update_machine(&name, false, cx))),
+                move || format!("behind-machine-{ix}"),
+            )
+            .into_any_element(),
+        }
+    }
+
+    /// The strip under the line of a computer that has something to say: the one sentence and the one button that goes with it. The
+    /// room for it is kept from the press that asks (`reach` marks the computer in the same call), so that the answer lands in room
+    /// that is there and moves nothing; a computer that answers that it is ready has no more to say and gives the room back.
+    fn computer_strip(&self, ix: usize, name: &str, told: Told, asking: bool, cx: &mut Context<Self>) -> Div {
+        // A sentence that is too long for the card goes on under itself: it carries the way on, and a cut one says nothing.
+        div()
+            .flex_none()
+            .min_h(px(ANSWER_ROOM))
+            .pl(px(UNDER_NAME))
+            .pr(px(controls::MD))
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
+            .child(named(
+                div().flex_1().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(told.color).child(SharedString::from(told.sentence)),
+                move || format!("machine-told-{ix}"),
+            ))
+            .when_some(told.mend, |strip, mend| strip.child(self.mend_button(mend, ix, name, asking, cx)))
+    }
+
+    /// What a computer of the list says when its line is pressed open: what it is doing (the meters), or what to do about what is
+    /// wrong (the advice, and what ssh said as it came, behind `Details`), then what can be done with it.
+    fn computer_unfolded(&self, ix: usize, name: &str, told: Option<&Told>, strip_tries: bool, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let standing = self.standing.get(name);
+        let reached = matches!(standing, Some(Standing::Reached(_)));
+        let failed = matches!(standing, Some(Standing::Failed(_)));
+        let asking = self.asking(name);
+        let same_build = reached && matches!(self.builds.get(name), Some(remote::Build::Same));
+        let details = told.and_then(|told| told.details.clone());
+        let details_open = self.computers.details_open.contains(name);
+        let menu_at = self.computers.menu.as_ref().filter(|(open, _)| open == name).map(|(_, at)| *at);
+        let menu_open = menu_at.is_some();
+        let (try_name, open_name, forget_name, more_name, details_name) =
+            (name.to_string(), name.to_string(), name.to_string(), name.to_string(), name.to_string());
+        let line_of = |text: SharedString, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(text);
         div()
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(8.0))
-            .child(self.caption("Your computers"))
-            .child(self.list_card(rows))
+            .gap(px(controls::SM))
+            .pl(px(UNDER_NAME))
+            .pr(px(controls::MD))
+            .pb(px(controls::MD))
+            .when(reached, |column| column.child(self.meter_line(name, name)))
+            .when(same_build, |column| column.child(line_of("Same version as this Mac".into(), theme.text_dim)))
+            .when_some(told.and_then(|told| told.how.clone()), |column, how| {
+                column.child(named(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(1.0))
+                        .text_size(px(12.0))
+                        .line_height(px(17.0))
+                        .text_color(theme.text_dim)
+                        .children(how.lines().map(|line| div().child(SharedString::from(line.to_string())))),
+                    move || format!("machine-how-{ix}"),
+                ))
+            })
+            .when_some(details.clone().filter(|_| details_open), |column, raw| {
+                column.child(named(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(1.0))
+                        .font_family(SharedString::from(self.config.font.family.clone()))
+                        .text_size(px(11.5))
+                        .line_height(px(16.0))
+                        .text_color(theme.text_dim)
+                        .children(raw.lines().map(|line| div().child(SharedString::from(line.to_string())))),
+                    move || format!("machine-raw-{ix}"),
+                ))
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::SM))
+                    .when(reached, |row| {
+                        row.child(named(
+                            widgets::button(("open-machine", ix), "Open", Kind::Secondary, theme)
+                                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenMachine(open_name.clone())))),
+                            move || format!("open-machine-{ix}"),
+                        ))
+                        .child(named(
+                            named(
+                                controls::icon_button(("more-machine", ix), assets::MORE, theme)
+                                    .selected(menu_open)
+                                    .opens_list(menu_open)
+                                    .tooltip(widgets::tip("More", None, None, theme))
+                                    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                                        if this.computers.menu.as_ref().is_some_and(|(open, _)| open == &more_name) {
+                                            this.computers.menu = None;
+                                        } else {
+                                            this.computers.menu = Some((more_name.clone(), event.position()));
+                                        }
+                                        cx.notify();
+                                    })),
+                                move || format!("more-machine-{ix}"),
+                            ),
+                            move || format!("menu-machine-{ix}"),
+                        ))
+                    })
+                    .when(failed && !strip_tries, |row| {
+                        row.child(named(
+                            widgets::button(("try-machine", ix), "Try again", Kind::Secondary, theme)
+                                .disabled(asking)
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.try_machine(&try_name, cx))),
+                            move || format!("try-machine-{ix}"),
+                        ))
+                    })
+                    .when(details.is_some(), |row| {
+                        row.child(named(
+                            widgets::chip(("details-machine", ix), "Details", details_open, theme).h(px(22.0)).on_click(cx.listener(
+                                move |this, _: &ClickEvent, _, cx| {
+                                    if !this.computers.details_open.remove(&details_name) {
+                                        this.computers.details_open.insert(details_name.clone());
+                                    }
+                                    cx.notify();
+                                },
+                            )),
+                            move || format!("details-machine-{ix}"),
+                        ))
+                    })
+                    .child(div().flex_1())
+                    .child(named(
+                        controls::icon_button(("forget-machine", ix), assets::CLOSE, theme)
+                            .on(Tone::Card)
+                            .tooltip(widgets::tip("Remove this computer", Some("Nothing on that computer is touched"), None, theme))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.forget_machine(forget_name.clone(), cx))),
+                        move || format!("forget-machine-{ix}"),
+                    )),
+            )
+            .when_some(menu_at, |column, at| column.child(self.computer_menu_layer(name, ix, at, cx)))
     }
 
-    /// A way to add a computer: what it is called, where ssh goes, and the names that the ssh config gives.
+    /// One computer of the list: its line, under it the strip when it has something to say, and under that, when the line is pressed
+    /// open, what there is to say of it and what can be done with it.
+    fn computer_row(&self, ix: usize, machine: &MachineConfig, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let name = machine.name.trim().to_string();
+        let standing = self.standing.get(&name);
+        let reached = matches!(standing, Some(Standing::Reached(_)));
+        let failed = matches!(standing, Some(Standing::Failed(_)));
+        let missing = matches!(standing, Some(Standing::Failed(why)) if remote::is_missing(why));
+        let asking = self.asking(&name);
+        if reached {
+            crate::wake::clear_sent(&name);
+            crate::tailscale::clear_episode(&name);
+        } else if failed && !missing && !cfg!(test) {
+            let (tx, rx) = futures::channel::oneshot::channel();
+            crate::tailscale::ask_once(&name, &machine.host, move |note| {
+                let _ = tx.send(note);
+            });
+            cx.spawn(async move |this, cx| {
+                if let Ok(Some(_)) = rx.await {
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                }
+            })
+            .detach();
+        }
+        let open = self.computers.unfolded.contains(&name);
+        let told = self.computer_told(machine);
+        let strip_tries = told.as_ref().is_some_and(|told| matches!(told.mend, Some(Mend::TryAgain)));
+        let state = self.standing_of(&name);
+        let dot = state.as_ref().map_or(theme.text_faint, |(_, _, dot)| *dot);
+        let try_name = name.clone();
+        let line = self
+            .computer_line(
+                Line {
+                    probe: ix.to_string(),
+                    key: name.clone(),
+                    name: name.clone(),
+                    host: (!machine.host.trim().eq_ignore_ascii_case(&name)).then(|| machine.host.clone()),
+                    state: state.map(|(word, color, _)| (word, color)),
+                    dot,
+                },
+                cx,
+            )
+            .when(standing.is_none(), |line| {
+                line.child(div().flex_none().flex().items_center().child(named(
+                    widgets::button(("try-machine", ix), "Check", Kind::Secondary, theme)
+                        .disabled(asking)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.try_machine(&try_name, cx))),
+                    move || format!("try-machine-{ix}"),
+                )))
+            });
+        let unfolded = open.then(|| self.computer_unfolded(ix, &name, told.as_ref(), strip_tries, cx));
+        let strip = told.map(|told| self.computer_strip(ix, &name, told, asking, cx));
+        let open_block = self.computers.open.as_ref().is_some_and(|(open, _)| open == &name);
+        let has_update = self.computers.updates.contains_key(&name);
+        let agents_open = reached && self.agents_there.as_deref() == Some(name.as_str());
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .child(line)
+            .when_some(strip, |row, strip| row.child(strip))
+            .when_some(unfolded, |row, unfolded| row.child(unfolded))
+            .when(open && (open_block || has_update), |row| {
+                row.child(div().flex_none().px(px(controls::MD)).pb(px(controls::MD)).child(self.computers_under(&name, ix, window, cx)))
+            })
+            .when(open && agents_open, |row| row.child(div().flex_none().px(px(controls::MD)).pb(px(controls::MD)).child(self.agents_block(&name, cx))))
+    }
+
+    /// The other computers, which Cursio reaches over ssh: the ones that are added, plus this Mac. A computer is one line; what there
+    /// is to say of it is under the line when it is pressed.
+    fn machine_list(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let mut rows: Vec<Div> = vec![self.this_mac_row(cx)];
+        for (ix, machine) in self.config.machines.iter().enumerate() {
+            rows.push(self.computer_row(ix, machine, window, cx));
+        }
+        div().flex_none().flex().flex_col().gap(px(8.0)).child(self.caption("Your computers")).child(named(self.list_card(rows), || "machine-list".to_string()))
+    }
+
+    /// A way to add a computer: where ssh goes, in one field, and the names that the ssh config gives. What it is called is asked for
+    /// behind `Name it`; left alone it is made from where ssh goes (`machine_to_add`).
     fn machine_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         // The computers that the person's ssh knows: the names its config gives, and under them, quieter, the ones that
         // ssh has been to (known_hosts). One that Cursio has on its list already is marked, and is not offered again.
         let used: Vec<(String, String)> = self.config.machines.iter().map(|one| (one.name.clone(), one.host.clone())).collect();
-        let typed = self.machine_name.read(cx).text().trim().to_string();
+        let typed = self.machine_host.read(cx).text().trim().to_string();
         let chips = |found: crate::machines::Found, most: usize, cx: &mut Context<Self>| -> Vec<AnyElement> {
             self.ssh_hosts
                 .iter()
@@ -2014,7 +2166,7 @@ impl SettingsView {
         };
         let suggestions = chips(crate::machines::Found::Config, 10, cx);
         let seen_before = chips(crate::machines::Found::KnownHosts, 8, cx);
-        // Where the one that is named in the first field goes, when its config says.
+        // Where the one that is named in the field goes, when its config says.
         let goes_to = self
             .ssh_hosts
             .iter()
@@ -2022,19 +2174,17 @@ impl SettingsView {
             .and_then(|host| host.detail())
             .map(|detail| format!("ssh goes to {detail}"));
 
-        let name = self.text_box("machine-name", &self.machine_name, false, window, cx).flex_none().w(px(MACHINE_NAME_BOX));
         let host = self.text_box("machine-host", &self.machine_host, false, window, cx).flex_1();
         let steps = self.connecting.as_deref().and_then(|name| self.steps(name));
-        let ready = !typed.is_empty() && !self.machine_host.read(cx).text().trim().is_empty();
+        let ready = !typed.is_empty();
+        let name_open = self.computers.name_open;
+        let name_field = name_open.then(|| self.text_box("machine-name", &self.machine_name, false, window, cx).flex_none().w(px(MACHINE_NAME_BOX)));
         div()
             .flex_none()
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(self.block_title(
-                "Add a computer",
-                "Over ssh, with your own keys",
-            ))
+            .child(self.block_title("Add a computer", ""))
             .when(!suggestions.is_empty(), |column| {
                 column.child(suggestion_row("From your ssh config", theme.text_dim, suggestions))
             })
@@ -2044,11 +2194,32 @@ impl SettingsView {
             .when_some(goes_to, |column, goes_to| {
                 column.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(goes_to)))
             })
-            .child(div().flex().items_center().gap(px(8.0)).child(name).child(host).child(named(
+            .child(div().flex().items_center().gap(px(8.0)).child(host).child(named(
                 widgets::button("add-machine", "Connect", if ready { Kind::Primary } else { Kind::Secondary }, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_machine(window, cx))),
                 || "add-machine".to_string(),
             )))
+            .child(named(
+                div()
+                    .id("machine-name-open")
+                    .flex_none()
+                    .h(px(24.0))
+                    .px(px(controls::MD))
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::XS))
+                    .cursor_pointer()
+                    .text_size(px(12.0))
+                    .text_color(theme.text_dim)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.computers.name_open = !this.computers.name_open;
+                        cx.notify();
+                    }))
+                    .child("Name it")
+                    .child(glyph(if name_open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint)),
+                || "machine-name-open".to_string(),
+            ))
+            .when_some(name_field, |column, field| column.child(field))
             .child(self.note_under_field(self.machine_note.clone().map(SharedString::from)))
             .when_some(steps, |column, steps| column.child(steps))
     }
@@ -2210,44 +2381,19 @@ impl SettingsView {
             .when_some(button, |row, button| row.child(button))
     }
 
-    /// How far the steps of reaching a computer have come, in words, and what
-    /// is said under them (and whether it is bad news).
+    /// How far the steps of reaching a computer have come, in words.
     pub(super) fn progress(&self, name: &str) -> Option<Steps> {
-        let machine = self.machine_named(name)?;
-        let steps = |marks: [Mark; 3], words: [&'static str; 3], note: Option<(String, bool)>| Steps { marks, words, note };
+        self.machine_named(name)?;
+        let steps = |marks: [Mark; 3], words: [&'static str; 3]| Steps { marks, words };
         Some(match self.standing.get(name) {
-            None => steps([Mark::Todo; 3], ["Reach it over ssh", "Look for Cursio there", "Open it as a tab"], None),
-            Some(Standing::Trying) => steps(
-                [Mark::Now, Mark::Todo, Mark::Todo],
-                ["Reaching it over ssh", "Look for Cursio there", "Open it as a tab"],
-                None,
-            ),
-            Some(Standing::Installing) => steps(
-                [Mark::Done, Mark::Now, Mark::Todo],
-                ["Reached over ssh", "Putting Cursio there", "Open it as a tab"],
-                None,
-            ),
-            Some(Standing::Reached(put)) => steps(
-                [Mark::Done, Mark::Done, Mark::Now],
-                ["Reached over ssh", "Cursio answers there", "Open it as a tab"],
-                put.as_ref().map(|put| (format!("Cursio was put at {put}."), false)),
-            ),
-            Some(Standing::Failed(why)) if remote::is_missing(why) => steps(
-                [Mark::Done, Mark::Missing, Mark::Todo],
-                ["Reached over ssh", "Cursio is not there yet", "Open it as a tab"],
-                Some((
-                    format!(
-                        "Install there copies Cursio to {} (~/.local/bin/cursio) if it is the same kind of computer.",
-                        machine.name.trim()
-                    ),
-                    false,
-                )),
-            ),
-            Some(Standing::Failed(why)) => steps(
-                [Mark::Failed, Mark::Todo, Mark::Todo],
-                ["It did not answer over ssh", "Look for Cursio there", "Open it as a tab"],
-                Some((why.clone(), true)),
-            ),
+            None => steps([Mark::Todo; 3], ["Reach it over ssh", "Look for Cursio there", "Open it as a tab"]),
+            Some(Standing::Trying) => steps([Mark::Now, Mark::Todo, Mark::Todo], ["Reaching it over ssh", "Look for Cursio there", "Open it as a tab"]),
+            Some(Standing::Installing) => steps([Mark::Done, Mark::Now, Mark::Todo], ["Reached over ssh", "Putting Cursio there", "Open it as a tab"]),
+            Some(Standing::Reached(_)) => steps([Mark::Done, Mark::Done, Mark::Now], ["Reached over ssh", "Cursio answers there", "Open it as a tab"]),
+            Some(Standing::Failed(why)) if remote::is_missing(why) => {
+                steps([Mark::Done, Mark::Missing, Mark::Todo], ["Reached over ssh", "Cursio is not there yet", "Open it as a tab"])
+            }
+            Some(Standing::Failed(_)) => steps([Mark::Failed, Mark::Todo, Mark::Todo], ["It did not answer over ssh", "Look for Cursio there", "Open it as a tab"]),
         })
     }
 
@@ -2256,8 +2402,7 @@ impl SettingsView {
     /// can be opened.
     fn steps(&self, name: &str) -> Option<Div> {
         let theme = self.theme;
-        let Steps { marks, words, note } = self.progress(name)?;
-        let note = note.map(|(text, bad)| (text, if bad { theme.danger } else { theme.text_dim }));
+        let Steps { marks, words } = self.progress(name)?;
         let steps: Vec<AnyElement> = marks
             .iter()
             .zip(words)
@@ -2304,28 +2449,16 @@ impl SettingsView {
                     .into_any_element()
             })
             .collect();
-        Some(
+        Some(named(
             div()
                 .flex_none()
                 .px(px(controls::MD))
                 .flex()
                 .flex_col()
                 .gap(px(controls::SM))
-                .child(div().flex().flex_wrap().items_center().gap(px(controls::LG)).children(steps))
-                .when_some(note, |column, (text, color)| {
-                    column.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(1.0))
-                            .text_size(px(12.0))
-                            .line_height(px(17.0))
-                            .text_color(color)
-                            .children(text.lines().map(|line| div().child(SharedString::from(line.to_string())))
-                                .collect::<Vec<_>>()),
-                    )
-                }),
-        )
+                .child(div().flex().flex_wrap().items_center().gap(px(controls::LG)).children(steps)),
+            || "machine-steps".to_string(),
+        ))
     }
 }
 

@@ -1,0 +1,231 @@
+//! The Computers page reads at a glance (the owner's point 10). A computer is one row of one line, its state is one word, a computer
+//! that is not ready says why in one sentence under its line with one action, and what else there is to say (the meters, the menu,
+//! what ssh said) sits behind a press on the line. These tests keep that promise: each names it. The Automations page is
+//! `automations_calm.rs`, and that an answer moves nothing under it is in `computers.rs`.
+
+use super::*;
+use crate::settings_ui::computers::Mend;
+
+/// A line of a list: the 44 points of a row (37 when the density is compact), and room for the rounding of a half point.
+const LINE: f32 = 48.0;
+
+fn machine(name: &str, host: &str) -> config::MachineConfig {
+    config::MachineConfig { name: name.into(), host: host.into(), command: None, ssh_args: Vec::new(), watch: false }
+}
+
+/// What a computer that is refused says, as the window gets it (`remote::explain`: what the far end said, and what to do about it).
+fn refused(said: &str, host: &str) -> Standing {
+    Standing::Failed(remote::explain(said, host))
+}
+
+/// The three computers of the owner's scene: one that is ready, one that is refused (no key), one that does not answer.
+fn three_computers() -> Config {
+    Config { machines: vec![machine("studio", "me@studio"), machine("denied", "me@denied"), machine("away", "me@away")], ..Config::default() }
+}
+
+fn stand(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, standings: Vec<(&str, Standing)>) {
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            for (name, standing) in standings {
+                if matches!(standing, Standing::Reached(_)) {
+                    view.builds.insert(name.to_string(), remote::Build::Same);
+                }
+                view.standing.insert(name.to_string(), standing);
+            }
+            cx.notify();
+        });
+    })
+    .expect("the window is open");
+}
+
+/// The page, drawn after the card has risen (it rises for 120 ms when a page opens: a row measured in the middle of it is off by a point).
+fn settled(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
+    drawn(cx, handle);
+    crate::widgets::advance_clock(std::time::Duration::from_millis(500));
+    drawn(cx, handle)
+}
+
+/// "A computer is one row of one line": a dot, its name, and one state word at the right. What a ready computer says of itself (the
+/// meters, its build) is behind a press on the line, and a ready one has no sentence under its line.
+#[gpui_kit::test]
+fn a_computer_is_one_row_of_one_line_with_one_word_for_its_state(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Computers, &three_computers());
+    stand(
+        cx,
+        handle,
+        &view,
+        vec![
+            ("studio", Standing::Reached(None)),
+            ("denied", refused("me@denied: Permission denied (publickey).", "me@denied")),
+            ("away", refused("ssh: connect to host away port 22: Operation timed out", "me@away")),
+        ],
+    );
+    let boxes = settled(cx, handle);
+    let words: Vec<String> = cx.update(|cx| {
+        ["studio", "denied", "away"].map(|name| view.read(cx).standing_of(name).map(|(word, _, _)| word).unwrap_or_default()).to_vec()
+    });
+    assert_eq!(words, ["Ready", "Needs a login", "Offline"], "one state word for each");
+    for (ix, word) in words.iter().enumerate() {
+        let (row, state) = (boxes.at(&format!("machine-row-{ix}")), boxes.at(&format!("machine-state-{ix}")));
+        assert!(row.h <= LINE, "computer {ix} is one line, and its row is {} points high", row.h);
+        assert!(state.y >= row.y - 1.0 && state.bottom() <= row.bottom() + 1.0, "the word {word:?} is on the line {row:?}: {state:?}");
+        assert!(state.h <= 20.0, "the word {word:?} is one line of words, not {} points high", state.h);
+        assert!(word.split_whitespace().count() <= 3, "{word:?} is a word or two, not a sentence");
+        assert!(state.x > row.x + row.w / 2.0, "the word stands at the right of the line, after the name: {state:?} {row:?}");
+    }
+    // A ready computer has nothing under its line: no strip, no meters, no buttons; the next row follows at once.
+    for under in ["machine-told-0", "computer-meters-studio", "open-machine-0", "more-machine-0", "forget-machine-0"] {
+        assert!(!boxes.has(under), "{under} is not under the line of a computer that is ready and shut");
+    }
+    let step = boxes.at("machine-row-1").y - boxes.at("machine-row-0").y;
+    assert!(step <= LINE + 2.0, "the next computer is under the ready one with no more than its own line between: {step}");
+    // The words that said all this (the sentences, the notes, the build line) were moved, not dropped: the same ones are in `describe`.
+    let told = said(cx, &view);
+    assert!(told.contains("computer lines: studio: Ready;"), "{told}");
+}
+
+/// "A computer that is not ready says why in one sentence with one action": under its line, in the words of `remote::row_state`, with the
+/// one button that mends it beside the sentence; what ssh said as it came is behind Details, and the advice is under the press on the line.
+#[gpui_kit::test]
+fn a_computer_that_is_not_ready_says_why_in_one_sentence_with_one_action(cx: &mut TestAppContext) {
+    let cases: [(&str, &str, &str); 6] = [
+        // (what ssh said, the host, the probe of the one action)
+        ("me@h0: Permission denied (publickey).", "me@h0", "try-machine"),
+        ("@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.", "me@h1", "try-machine"),
+        ("Host key verification failed.", "me@h2", "try-machine"),
+        ("sh: 1: exec: cursio: not found", "me@h3", "install-machine"),
+        ("ssh: connect to host h4 port 22: Operation timed out", "me@h4", "try-machine"),
+        ("handshake: the session server speaks version 9", "me@h5", "try-machine"),
+    ];
+    let config = Config { machines: cases.iter().enumerate().map(|(ix, (_, host, ..))| machine(&format!("h{ix}"), host)).collect(), ..Config::default() };
+    let (_guard, handle, view) = settings_window(cx, Page::Computers, &config);
+    stand(cx, handle, &view, cases.iter().enumerate().map(|(ix, (said, host, ..))| (["h0", "h1", "h2", "h3", "h4", "h5"][ix], refused(said, host))).collect());
+    let boxes = settled(cx, handle);
+    for (ix, (said, host, action)) in cases.iter().enumerate() {
+        let told = boxes.at(&format!("machine-told-{ix}"));
+        assert!(told.h <= 34.5, "computer {ix}: the sentence is a line or two, and is {} points high", told.h);
+        // The words are those of `row_state`: moved from the line they stood on, not written again.
+        let (_, line, how) = remote::row_state(remote::needs_of(said), false, true, host);
+        let machine = &config.machines[ix];
+        let (sentence, mend, details, how_text) = cx.update(|cx| {
+            let told = view.read(cx).computer_told(machine).expect("a computer that was refused says why");
+            (told.sentence, told.mend, told.details, told.how)
+        });
+        assert_eq!(Some(sentence), line, "computer {ix}: the sentence is the one `row_state` gives");
+        assert_eq!(how_text, how, "computer {ix}: the advice is the one `row_state` gives");
+        assert!(details.is_some_and(|raw| raw.contains(said.lines().next().unwrap())), "computer {ix}: what ssh said, as it came, is kept for Details");
+        // One action, the one that mends it, beside the sentence and not on the line.
+        let actions: Vec<&str> = ["try-machine", "install-machine", "behind-machine", "machine-wake"]
+            .into_iter()
+            .filter(|probe| boxes.has(&format!("{probe}-{ix}")) || (*probe == "machine-wake" && boxes.has("machine-wake")))
+            .collect();
+        assert_eq!(actions, [*action], "computer {ix}: one action, {action}");
+        assert!(matches!((action, &mend), (&"install-machine", Some(Mend::Install)) | (&"try-machine", Some(Mend::TryAgain))), "computer {ix}");
+        let button = boxes.at(&format!("{action}-{ix}"));
+        assert!(button.x >= told.right() - 0.5 && button.y >= boxes.at(&format!("machine-row-{ix}")).bottom() - 1.0, "computer {ix}: the button is beside the sentence, under the line");
+        // The raw text and the advice are behind the press on the line, and the raw text behind a second one, Details.
+        assert!(!boxes.has(&format!("machine-how-{ix}")) && !boxes.has(&format!("details-machine-{ix}")) && !boxes.has(&format!("machine-raw-{ix}")), "computer {ix}: shut");
+    }
+    click(cx, handle, "machine-row-0");
+    let open = drawn(cx, handle);
+    assert!(open.has("machine-how-0") && open.has("details-machine-0") && !open.has("machine-raw-0"), "the advice and Details are under the line: {:?}", open.0.keys().collect::<Vec<_>>());
+    assert!(open.at("try-machine-0").bottom() <= open.at("machine-how-0").y + 1.0, "Try again is the one in the strip, over the advice, and not a second one under it");
+    click(cx, handle, "details-machine-0");
+    let raw = drawn(cx, handle);
+    assert!(raw.has("machine-raw-0"), "what ssh said is under Details");
+    // A computer that has no Cursio is the one whose advice is the sentence itself: it has Install there, and under its line, Try again too.
+    click(cx, handle, "machine-row-3");
+    let bare = drawn(cx, handle);
+    assert!(bare.has("install-machine-3") && bare.has("try-machine-3") && !bare.has("machine-how-3"), "{:?}", bare.0.keys().collect::<Vec<_>>());
+    assert!(bare.at("try-machine-3").y > bare.at("machine-told-3").bottom() - 1.0, "Try again is under the sentence, with Remove, as the second thing to do");
+}
+
+/// "The line of a computer opens what there is to say of it": the meters, the build and what can be done are behind a press on the line,
+/// the same press puts them away, and what is beside the press (Check) is not a press on the line.
+#[gpui_kit::test]
+fn a_press_on_the_line_of_a_computer_opens_what_there_is_to_say_and_a_second_press_puts_it_away(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Computers, &three_computers());
+    stand(cx, handle, &view, vec![("studio", Standing::Reached(None))]);
+    let shut = settled(cx, handle);
+    for under in ["computer-meters-studio", "open-machine-0", "more-machine-0", "forget-machine-0"] {
+        assert!(!shut.has(under), "{under} is behind the press on the line");
+    }
+    // This Mac's meters are behind its line as well.
+    assert!(!shut.has("computer-meters-this-mac"), "this Mac says only Ready until it is pressed");
+    click(cx, handle, "machine-row-this-mac");
+    assert!(drawn(cx, handle).has("computer-meters-this-mac"), "and are under it once it is pressed");
+    click(cx, handle, "machine-row-this-mac");
+    assert!(!drawn(cx, handle).has("computer-meters-this-mac"), "and gone when it is pressed again");
+    click(cx, handle, "machine-row-0");
+    let open = drawn(cx, handle);
+    for under in ["computer-meters-studio", "open-machine-0", "more-machine-0", "forget-machine-0"] {
+        assert!(open.has(under), "{under} is under the line once it is pressed; what is drawn: {:?}", open.0.keys().collect::<Vec<_>>());
+    }
+    let (line, meters) = (open.at("machine-row-0"), open.at("computer-meters-studio"));
+    assert!(meters.y >= line.bottom() - 1.0, "the meters are under the line: {meters:?} {line:?}");
+    assert!(meters.x >= line.x + 20.0 - 1.0, "and under the name, past the dot");
+    for what in ["row", "state"] {
+        let name = format!("machine-{what}-0");
+        let (before, after) = (shut.at(&name), open.at(&name));
+        assert!(same(before.x, after.x) && same(before.y, after.y) && same(before.w, after.w) && same(before.h, after.h), "{name} was {before:?} and is {after:?} with the line open: the line does not move");
+    }
+    assert!(said(cx, &view).contains("studio: Ready | open"), "{}", said(cx, &view));
+    click(cx, handle, "machine-row-0");
+    assert!(!drawn(cx, handle).has("open-machine-0"), "the same press puts them away");
+    // Check is beside the press: a computer that was never asked has it, and it asks, and does not open the line.
+    assert!(shut.has("try-machine-1") && shut.has("try-machine-2"), "a computer that was never asked has Check");
+}
+
+/// "A new computer is one field": where ssh goes, and Connect; the name is behind a press, `Name it`, and is made from the address when
+/// it is left alone.
+#[gpui_kit::test]
+fn adding_a_computer_asks_for_one_field_and_the_name_is_behind_a_press(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
+    let page = settled(cx, handle);
+    assert!(page.has("machine-host") && page.has("add-machine") && page.has("machine-name-open"), "{:?}", page.0.keys().collect::<Vec<_>>());
+    assert!(!page.has("machine-name"), "the field for a name is shut until it is asked for");
+    let (host, connect) = (page.at("machine-host"), page.at("add-machine"));
+    assert!(host.right() <= connect.x && (host.middle() - connect.middle()).abs() <= 2.0, "the field and Connect are on one line: {host:?} {connect:?}");
+    assert!(host.w >= 300.0, "the one field has the room: {host:?}");
+    click(cx, handle, "machine-name-open");
+    let named_too = drawn(cx, handle);
+    assert!(named_too.has("machine-name") && named_too.at("machine-name").y >= named_too.at("machine-name-open").bottom() - 1.0, "the name field is under the press that opened it");
+    click(cx, handle, "machine-name-open");
+    assert!(!drawn(cx, handle).has("machine-name"), "and the same press puts it away");
+    // What is said of it while it is empty is the one sentence of the page, and it is the hint of the field.
+    assert_eq!(page_words::MACHINE_HOST_HINT, "user@host, or a name from your ssh config");
+    // Connect with nothing typed in the field adds nothing, and says what is missing.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.type_machine(false, "my box", window, cx);
+            view.add_machine(window, cx);
+        });
+    })
+    .expect("the window is open");
+    assert!(said(cx, &view).contains("machine note: Say where ssh goes"), "{}", said(cx, &view));
+    assert!(drawn(cx, handle).has("machine-name"), "a name that was typed is shown");
+}
+
+/// "A computer that was just added tells what went wrong once": its sentence and its one action stay in its strip while the steps of
+/// reaching it are under the form, and the steps are a line of marks, with no second telling of what ssh said.
+#[gpui_kit::test]
+fn a_computer_that_was_just_added_keeps_its_strip_and_the_steps_under_the_form_say_no_sentence(cx: &mut TestAppContext) {
+    let config = Config { machines: vec![machine("bare", "me@bare")], ..Config::default() };
+    let (_guard, handle, view) = settings_window(cx, Page::Computers, &config);
+    stand(cx, handle, &view, vec![("bare", refused("sh: 1: exec: cursio: not found", "me@bare"))]);
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.connecting = Some("bare".into());
+            cx.notify();
+        });
+    })
+    .expect("the window is open");
+    let page = settled(cx, handle);
+    assert!(page.has("machine-told-0") && page.has("install-machine-0"), "its sentence and Install there stay: {:?}", page.0.keys().collect::<Vec<_>>());
+    assert!(page.has("machine-steps") && page.at("machine-steps").h <= 26.0, "the steps are one line of marks: {:?}", page.0.get("machine-steps"));
+    assert!(said(cx, &view).contains("connecting: bare, steps done missing todo"), "{}", said(cx, &view));
+    // The one button that mends it is the one of the strip, beside the sentence: there is no second Install there under the form.
+    let (told, install) = (page.at("machine-told-0"), page.at("install-machine-0"));
+    assert!(install.x >= told.right() - 0.5 && install.y >= page.at("machine-row-0").bottom() - 1.0, "{told:?} {install:?}");
+    assert!(page.at("machine-steps").y > install.bottom(), "the steps are under the list, with the form: {:?}", page.0.get("machine-steps"));
+}
