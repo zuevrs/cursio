@@ -142,10 +142,7 @@ impl Element for Forms {
         // All the room that is left in the row, and as high as a line of its size: how much of it is words is for `prepaint`, which is told
         // how wide it is.
         let height = line_height(window, self.size);
-        let mut style = Style::default();
-        style.flex_grow = 1.0;
-        style.flex_shrink = 1.0;
-        style.flex_basis = relative(0.0).into();
+        let mut style = Style { flex_grow: 1.0, flex_shrink: 1.0, flex_basis: relative(0.0).into(), ..Style::default() };
         style.min_size.width = relative(0.0).into();
         let layout = window.request_measured_layout(style, move |known, _, _, _| size(known.width.unwrap_or_default(), known.height.unwrap_or(height)));
         (layout, ())

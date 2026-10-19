@@ -238,7 +238,7 @@ impl Page {
             Some((top, _)) => {
                 (held.landed, held.blind) = (true, 0);
                 let at = top - frame.top;
-                if at < S4 - TOLERANCE || at > S4 + TODOS_ROOM + ARRIVING + TOLERANCE {
+                if !(S4 - TOLERANCE..=S4 + TODOS_ROOM + ARRIVING + TOLERANCE).contains(&at) {
                     self.let_go(Why::Scrolled);
                     return None;
                 }

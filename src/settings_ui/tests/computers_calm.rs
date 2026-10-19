@@ -32,16 +32,16 @@ fn a_name_that_is_given_is_the_name_and_spaces_round_either_field_do_not_count()
 fn what_connect_refuses_it_says_in_one_sentence_and_says_whether_the_name_was_made() {
     let have = [machine("devbox", "me@devbox")];
     // No place to go to: the one thing that is needed.
-    let refused = machine_to_add("", "", &have).err().expect("no host");
+    let refused = machine_to_add("", "", &have).expect_err("no host");
     assert!(refused.note.starts_with("Say where ssh goes") && !refused.name_made, "{}", refused.note);
-    let refused = machine_to_add("my box", "  ", &have).err().expect("a name alone is not enough");
+    let refused = machine_to_add("my box", "  ", &have).expect_err("a name alone is not enough");
     assert!(refused.note.starts_with("Say where ssh goes"), "{}", refused.note);
     // A name that is made and is taken: the person is shown the name to change.
-    let refused = machine_to_add("", "me@devbox.other.example", &have).err().expect("the name devbox is taken");
+    let refused = machine_to_add("", "me@devbox.other.example", &have).expect_err("the name devbox is taken");
     assert_eq!(refused.note, "There is one with that name already");
     assert!(refused.name_made, "the made name is what has to change, so the field for it opens");
     // A name that was given and is taken: it is the person's own, and it is not opened for them.
-    let refused = machine_to_add("DevBox", "me@other", &have).err().expect("names are not told apart by case");
+    let refused = machine_to_add("DevBox", "me@other", &have).expect_err("names are not told apart by case");
     assert!(refused.note.contains("with that name already") && !refused.name_made);
     // A place that ssh would read as an option, or that has a space in it.
     for bad in ["-oProxyCommand=x", "me@a b", "bad host"] {
