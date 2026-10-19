@@ -1224,7 +1224,7 @@ mod tests {
     #[test]
     fn the_board_button_says_what_waits_for_the_person_or_else_what_the_board_is() {
         assert_eq!(board_hint(Alerts::default()), "Agents by state");
-        assert_eq!(board_hint(Alerts { asking: 2, review: 0 }), "2 tabs ask for you");
+        assert_eq!(board_hint(Alerts { asking: 2, review: 0 }), "2 tabs need you");
         assert_eq!(board_hint(Alerts { asking: 0, review: 3 }), "3 to review");
     }
 
