@@ -18,7 +18,7 @@
 
 use crate::scale::px;
 use crate::theme::{
-    Appearance, Chrome, HOVER_STEP, PRESSED_STEP, SELECTED_STEP, Theme, contrast, luminance, mix, over, schemes,
+    Appearance, Chrome, HOVER_STEP, PRESSED_STEP, SELECTED_STEP, Theme, contrast, luminance, mix, over, schemes, wash_of,
 };
 use gpui_kit::{
     BoxShadow, Div, Hsla, InteractiveElement, StatefulInteractiveElement, Styled, black, div, hsla, linear_color_stop, linear_gradient,
@@ -102,7 +102,8 @@ fn lit(theme: &Theme, tone: Tone, step: f32) -> Hsla {
     mix(Hsla { a: 1.0, ..fill(theme, tone) }, theme.text, step)
 }
 
-/// What a thing on this tone is filled with while the pointer is on it.
+/// What a thing on this tone is filled with while the pointer is on it: the tone with `wash` over it, as one solid colour
+/// (`hover_over(theme, fill(theme, tone))` is the same colour, and a test holds the two to it).
 pub fn hover(theme: &Theme, tone: Tone) -> Hsla {
     lit(theme, tone, HOVER_STEP)
 }
@@ -112,9 +113,39 @@ pub fn selected(theme: &Theme, tone: Tone) -> Hsla {
     lit(theme, tone, SELECTED_STEP)
 }
 
-/// What a thing on this tone is filled with while the button is down on it.
+/// What a thing on this tone is filled with while the button is down on it: the tone with `press` over it, as one solid colour.
 pub fn pressed(theme: &Theme, tone: Tone) -> Hsla {
     lit(theme, tone, PRESSED_STEP)
+}
+
+/// The wash of what is pointed at, for every thing that is bare at rest: the text's ink at `HOVER_STEP` (6 per cent) of an alpha, laid
+/// over whatever it stands on. It is the ONE hover of the window: `controls::hover_fill` and `controls::fill_on` (the icon buttons, the
+/// chips, the tabs), `Theme::pill_hover` (the buttons of the library and the many that read the field) and the library's menu and list are
+/// this colour, and the fill of a thing that has a fill of its own (`hover`, `Surface::hover_tone`) is this laid over it. Over a tone it is
+/// exactly `hover` of that tone; over a surface that is not the tone a place had guessed it was on, it is still the same step (a pane
+/// head on a paper scheme had no wash at all, because its icons were given the tone of a pane). Cursor's is 6.7 per cent on a dark theme
+/// and 7.8 on a light one (measured in Cursor 2.6.13) and Cursio's was 3 to 8 depending on the place: 6 is the step that `hover` of a
+/// tone already was and is under Cursor's, so the one number is the smaller of the two.
+pub fn wash(theme: &Theme) -> Hsla {
+    wash_of(theme.text, HOVER_STEP)
+}
+
+/// The wash of what the button is down on: the text's ink at `PRESSED_STEP` (15 per cent) of an alpha. A press replaces the hover
+/// (the fill of the thing while it is pressed is this and not the two laid together), a step further on, and well apart from what
+/// is picked (`SELECTED_STEP`, 10). Cursor's is 22 per cent; the smaller is Cursio's own, and 10 would be the colour of a row that is picked.
+pub fn press(theme: &Theme) -> Hsla {
+    wash_of(theme.text, PRESSED_STEP)
+}
+
+/// What a thing that is filled with `fill`, which is no tone of the ladder (a chip of a status, the bars of a skeleton), shows
+/// while it is pointed at: `wash` laid on it, as one solid colour, for the place that has to paint one.
+pub fn hover_over(theme: &Theme, fill: Hsla) -> Hsla {
+    over(wash(theme), fill)
+}
+
+/// The same while the button is down on it (`press`).
+pub fn pressed_over(theme: &Theme, fill: Hsla) -> Hsla {
+    over(press(theme), fill)
 }
 
 /// A shadow of black: the one colour that is see-through, being a shadow. `down` points below the thing, `blur` is how soft.
@@ -173,7 +204,9 @@ pub trait Surface: Styled + Sized {
         self.shadow(shadows)
     }
 
-    /// Filled with the tone it takes when the pointer is on it (a thing that stands on `tone`).
+    /// Filled with the tone it takes when the pointer is on it: `wash` laid over `tone`, which is the tone the thing is filled with or
+    /// stands on (`hover`, one solid colour). A thing with a fill of its own needs the solid one, because the fill of a hover replaces
+    /// its fill; a thing that is bare at rest takes the see-through wash itself (`controls::hover_fill`).
     fn hover_tone(self, theme: &Theme, tone: Tone) -> Self
     where
         Self: InteractiveElement,
@@ -182,7 +215,7 @@ pub trait Surface: Styled + Sized {
         self.hover(move |style| style.bg(on))
     }
 
-    /// Filled with the tone it takes while the button is down on it.
+    /// Filled with the tone it takes while the button is down on it: `press` laid over `tone` (`pressed`).
     fn pressed_tone(self, theme: &Theme, tone: Tone) -> Self
     where
         Self: StatefulInteractiveElement,
@@ -903,3 +936,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod wash_tests;

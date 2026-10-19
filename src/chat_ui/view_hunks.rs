@@ -127,7 +127,7 @@ impl ChatView {
         menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
     ) -> Div {
         let theme = self.theme;
-        let look = ButtonCustomVariant::new(cx).color(fill).foreground(dim(theme)).hover(hover).active(theme.pill_active);
+        let look = ButtonCustomVariant::new(cx).color(fill).foreground(dim(theme)).hover(hover).active(crate::design::press(&theme));
         let button = Button::new(("setting", at))
             .custom(look)
             .compact()

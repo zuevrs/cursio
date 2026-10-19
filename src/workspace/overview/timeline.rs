@@ -1331,7 +1331,7 @@ impl Workspace {
         let width = place.x1 - place.x0;
         let body_w = if asks { (width - ANSWER_W - PILL_GAP).max(data::MIN_PILL_PT) } else { width };
         let shown = parts_of(body_w, place.text_fits, run.state == Pill::Running, verbs.len());
-        let hover = mix(fill, theme.text, crate::theme::HOVER_STEP);
+        let hover = design::hover_over(&theme, fill);
         let (lane_at, run_at) = (i, place.run);
         let glyph_of = |path: &'static str, size: f32, colour: Hsla| glyph(path, size, colour);
         let lead = match run.state {

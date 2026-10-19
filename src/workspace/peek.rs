@@ -1075,7 +1075,7 @@ impl Workspace {
     fn send_pill(&self, id: impl Into<ElementId>, words: &str, target: Target, help: (&'static str, &'static str)) -> widgets::Pill {
         let theme = self.theme;
         let colours = if target == Target::Nowhere {
-            widgets::Colours { fill: theme.chip, text: theme.text_faint, hover: theme.pill_hover, press: theme.pill_active }
+            widgets::Colours { fill: theme.chip, text: theme.text_faint, hover: theme.pill_hover, press: crate::design::press(&theme) }
         } else {
             widgets::Colours {
                 fill: theme.accent.opacity(0.14),

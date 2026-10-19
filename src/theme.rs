@@ -119,6 +119,8 @@ pub struct Theme {
     pub text_faint: Hsla,
     pub pill_active: Hsla,
     pub pill_active_border: Hsla,
+    /// What is pointed at: the text's own ink at `HOVER_STEP` of an alpha, laid over whatever the thing stands on. It is `design::wash`
+    /// said once for the places that read the theme's fields (a test holds the two to be one colour on every scheme).
     pub pill_hover: Hsla,
     pub chip: Hsla,
     pub accent: Hsla,
@@ -198,7 +200,8 @@ impl Theme {
             text_faint: text,
             pill_active: white().opacity(0.92),
             pill_active_border: black().opacity(0.06),
-            pill_hover: black().opacity(0.055),
+            // What is pointed at is the text's own ink at `HOVER_STEP`, as everywhere (`design::wash`).
+            pill_hover: wash_of(text, HOVER_STEP),
             chip,
             // Deep enough for white to be read on it (5 to 1): the system blue, 0a84ff, is 3.7.
             accent: rgb(0x0a6bdc).into(),
@@ -272,7 +275,8 @@ impl Theme {
             text_faint: text,
             pill_active: white().opacity(0.15),
             pill_active_border: white().opacity(0.10),
-            pill_hover: white().opacity(0.08),
+            // What is pointed at is the text's own ink at `HOVER_STEP`, as everywhere (`design::wash`).
+            pill_hover: wash_of(text, HOVER_STEP),
             chip,
             accent: rgb(0x7aa2f7).into(),
             on_fill: rgb(0x0e1220).into(),
@@ -343,7 +347,9 @@ impl Theme {
         let overlay = if dark { mix(bg, fg, 0.05) } else { mix(bg, white(), 0.5) };
         let sidebar = mix(bg, black(), if dark { 0.06 } else { 0.04 });
         let pill_active = if dark { fg.opacity(0.15) } else { white().opacity(0.92) };
-        let pill_hover = fg.opacity(if dark { 0.08 } else { 0.055 });
+        // The text is worked out from the surfaces below, and one of them is what is pointed at, which is made of the text: the scheme's own
+        // ink stands in for it here (a hair darker than the text on a paper scheme, a hair lighter on a dark one), and the wash itself is the text's.
+        let hover_stand_in = wash_of(fg, HOVER_STEP);
         let (ground, raised, sunken) = tones(bg, dark);
         let chip = fg.opacity(if dark { 0.08 } else { 0.05 });
         // The pressed fill of a tone is the tone taken towards the text; the words are held to it as if the text were pure.
@@ -356,7 +362,7 @@ impl Theme {
             overlay,
             sidebar,
             over(pill_active, bg),
-            over(pill_hover, bg),
+            over(hover_stand_in, bg),
             ground,
             sunken,
             mix(sunken, extreme, PRESSED_STEP),
@@ -406,7 +412,7 @@ impl Theme {
             text_faint: text,
             pill_active,
             pill_active_border: fg.opacity(if dark { 0.10 } else { 0.06 }),
-            pill_hover,
+            pill_hover: wash_of(text, HOVER_STEP),
             chip,
             accent,
             on_fill,
@@ -506,6 +512,14 @@ impl Theme {
 pub const HOVER_STEP: f32 = 0.06;
 pub const SELECTED_STEP: f32 = 0.10;
 pub const PRESSED_STEP: f32 = 0.15;
+
+/// A wash: `ink` at `step` of an alpha, to be laid over whatever a thing stands on (`design::wash`, `design::press`). It is the
+/// recipe of what is pointed at and what is pressed, made once: a tone worked out for the surface a thing was thought to stand on is the
+/// wrong grey where it stands on another (the icons of a pane head on a paper scheme were washed with white over a grey: no wash at
+/// all), and a wash that is a share of the ink is the same step over every surface there is.
+pub fn wash_of(ink: Hsla, step: f32) -> Hsla {
+    Hsla { a: step, ..ink }
+}
 
 /// The three solid tones of a scheme, from the colour of its panes (`bg`, the terminal's): the ground the panes lie on, the
 /// pane itself, and a well sunk into either. A dark pane is lit, so the ground it lies on and the wells in it are darker
@@ -845,11 +859,11 @@ fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
     colors.overlay = ours.scrim;
     colors.popover = ours.overlay;
     colors.popover_foreground = ours.text;
-    // What is pointed at in a menu (it floats), and in a list (it is on a pane).
-    colors.accent = design::hover(ours, Tone::Floating);
+    // What is pointed at in a menu (it floats), and in a list (it is on a pane): the one wash, which is the same step over either.
+    colors.accent = design::wash(ours);
     colors.accent_foreground = ours.text;
     colors.list = transparent_black();
-    colors.list_hover = design::hover(ours, Tone::Raised);
+    colors.list_hover = design::wash(ours);
     colors.list_active = design::selected(ours, Tone::Raised);
     colors.list_active_border = transparent_black();
     colors.list_even = transparent_black();
@@ -1189,19 +1203,34 @@ mod tests {
     fn chrome_pairs(theme: &Theme) -> Vec<(String, Hsla, Hsla, f32)> {
         let ground = to_hsla(theme.term.bg);
         let mut pairs = Vec::new();
-        let surfaces = [
+        let stands_on = [
             ("the terminal", ground),
             ("a card", over(theme.card, ground)),
             ("the sheet", theme.overlay),
             ("the sidebar", theme.sidebar),
             ("a chip", over(theme.chip, ground)),
+        ];
+        let surfaces = stands_on.into_iter().chain([
             ("what is pointed at", over(theme.pill_hover, ground)),
             ("a picked row", crate::design::selected(theme, crate::design::Tone::Floating)),
-        ];
+        ]);
         for (name, surface) in surfaces {
             pairs.push((format!("text on {name}"), theme.text, surface, 4.5));
             pairs.push((format!("text_dim on {name}"), theme.text_dim, surface, 4.5));
             pairs.push((format!("text_faint on {name}"), theme.text_faint, surface, FAINT_LEAST));
+        }
+        // What is pointed at is the one wash and what is pressed the one press (`design::wash`, `design::press`), over every surface a
+        // thing stands on and not only over the pane: the words on a thing are read when it is lit. A press is held to less for the
+        // faintest (`FAINT_PRESSED_LEAST`: nobody reads a caption through a press).
+        for (name, surface) in stands_on {
+            for (what, lit, faintest) in [
+                ("pointed at", crate::design::hover_over(theme, surface), FAINT_LEAST),
+                ("pressed", crate::design::pressed_over(theme, surface), FAINT_PRESSED_LEAST),
+            ] {
+                pairs.push((format!("text on {name} {what}"), theme.text, lit, 4.5));
+                pairs.push((format!("text_dim on {name} {what}"), theme.text_dim, lit, 4.5));
+                pairs.push((format!("text_faint on {name} {what}"), theme.text_faint, lit, faintest));
+            }
         }
         pairs.extend(picked_pairs(theme));
         // What an agent's state is written in, on the three surfaces it stands on.

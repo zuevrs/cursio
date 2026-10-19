@@ -93,10 +93,6 @@ pub(super) fn begins_last_turn(items: &[Item], ix: usize) -> bool {
 #[cfg(test)]
 const TOLD: f32 = 1.10;
 
-/// How much more than at rest the box is lit while the pointer is on one that can be edited, and the buttons of its corner when they are
-/// pointed at: the step that `design` puts between one state and the next (`PRESSED_STEP` less `SELECTED_STEP`).
-const POINTED: f32 = 0.05;
-
 /// The scheme's paper, solid (the card lets the desktop through the pane, and the box lets none through).
 fn base_of(theme: &Theme) -> Hsla {
     Hsla { a: 1.0, ..design::fill(theme, Tone::Raised) }
@@ -118,9 +114,10 @@ pub(super) fn ground(theme: &Theme) -> Hsla {
     mix(base_of(theme), theme.text, step(theme))
 }
 
-/// What the box is filled with while the pointer is on one that can be edited, and what a button in its corner is lit with.
+/// What the box is filled with while the pointer is on one that can be edited, and what a button in its corner is lit with: the one wash of
+/// the window over the box's own fill (`design::hover_over`), as every thing that is pointed at is.
 pub(super) fn pointed(theme: &Theme) -> Hsla {
-    mix(base_of(theme), theme.text, step(theme) + POINTED)
+    design::hover_over(theme, ground(theme))
 }
 
 /// The edge of the box: the outline of the Thread (`Theme::outline_of`) of the box's own fill, in one solid colour (the design's 7 per cent of
