@@ -200,6 +200,7 @@ impl ChatView {
         });
         self.empty = draft.trim().is_empty();
         self.sync(cx);
+        self.address(window, cx);
         window.focus(&self.focus, cx);
         cx.notify();
     }

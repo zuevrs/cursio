@@ -34,8 +34,9 @@ impl ChatView {
             self.draft_edited = true;
             self.draft_save_now(cx);
         }
-        // What can be asked for while writing is said where it is written, as long as the field is empty.
-        let placeholder = hint_words(has_commands, self.local);
+        // While the thread is not open, the field says so: no prompt goes anywhere until it is.
+        let open = self.restarting || self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over);
+        let placeholder = if open { hint_words(has_commands, self.local) } else { "Open the thread first".to_string() };
         if placeholder != self.says {
             self.composer.update(cx, |input, cx| input.set_placeholder(placeholder.clone(), window, cx));
             self.says = placeholder;
@@ -627,15 +628,15 @@ impl ChatView {
     /// Sends what is written to the agent. A question that waits is let go of first (`Skipped`) and the words go on as a steer: the card
     /// has its own field for an answer in words (see `ask_dock`).
     pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (ready, over) = self.terminal.read(cx).chat().map_or((false, true), |log| (log.ready, log.over));
+        if (!ready && !self.restarting) || over {
+            return;
+        }
         let text = self.composer.read(cx).value().trim().to_string();
         // `/settings` in a thread of omp is omp's settings, in this window: it is not said to the agent.
         if text == "/settings" && self.files.is_empty() && self.is_omp_thread(cx) {
             self.leave_the_command(window, cx);
             self.toggle_omp_settings(window, cx);
-            return;
-        }
-        let (ready, over) = self.terminal.read(cx).chat().map_or((false, true), |log| (log.ready, log.over));
-        if (!ready && !self.restarting) || over {
             return;
         }
         // What a mention names is still being read: the message waits for it, as it is not to go without what it names.

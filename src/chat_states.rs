@@ -773,7 +773,7 @@ impl States {
                     .font_family(self.mono.clone())
                     .text_size(px(META - 0.5))
                     .text_color(dim)
-                    .children(lines.iter().map(|line| div().w_full().truncate().child(SharedString::from(line.clone())))),
+                    .children(lines.iter().map(|line| div().w_full().min_w_0().child(SharedString::from(line.clone())))),
                 || "chat-state-detail-lines".to_string(),
             )
         });
