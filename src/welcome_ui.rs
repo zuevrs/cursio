@@ -1936,7 +1936,7 @@ impl WelcomeView {
                 capable.iter().map(|agent| agent.title()).collect::<Vec<_>>().join(", ")
             ),
             Some(_) => format!(
-                "For {}. An agent that comes later starts in its own screen until Settings, Agents says otherwise.",
+                "For {}. An agent that comes later starts in Terminal until Settings, Agents says otherwise.",
                 capable.iter().map(|agent| agent.title()).collect::<Vec<_>>().join(", ")
             ),
         };
@@ -1968,7 +1968,7 @@ impl WelcomeView {
                         (
                             "welcome-mode-tui",
                             "Terminal",
-                            "The agent\u{2019}s own screen, as in any terminal",
+                            "The agent runs as a program, as in any terminal",
                         ),
                         now == Some(Experience::Terminal),
                         enabled,

@@ -1151,7 +1151,7 @@ mod tests {
                         LevelRow { value: "off".into(), label: "Off".into(), tip: None, current: true },
                         LevelRow { value: "auto".into(), label: "Auto".into(), tip: Some("Auto-detect per prompt".into()), current: false },
                     ],
-                    levels_note: Some("This model is marked non-reasoning in omp's catalogue".into()),
+                    levels_note: Some("This model has no thinking levels".into()),
                 }),
                 mode: Some(ModeControl {
                     id: "mode".into(),

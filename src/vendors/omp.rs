@@ -23,7 +23,7 @@ pub static QUIRKS: OmpQuirks = OmpQuirks;
 pub const OMP_DEFAULT_MODE_NOTE: &str = "Full tool access to edit files and run commands";
 
 /// Explanatory note shown in the effort menu when `omp acp` reports only 2 thinking levels (`Off` and `Auto`).
-pub const OMP_NON_REASONING_NOTE: &str = "This model is marked non-reasoning in omp's catalogue";
+pub const OMP_NON_REASONING_NOTE: &str = "This model has no thinking levels";
 
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Omp,

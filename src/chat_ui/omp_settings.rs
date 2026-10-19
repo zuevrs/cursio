@@ -33,7 +33,7 @@ pub const TABS: [(&str, &str); 10] = [
 
 /// What the Appearance tab says of itself: these settings are for omp's own screen, and a thread that Cursio draws does not look
 /// like them.
-pub const APPEARANCE_NOTE: &str = "These change omp's own terminal screen, not this thread.";
+pub const APPEARANCE_NOTE: &str = "These change omp in Terminal, not this Thread.";
 
 /// One tab of the list at the left of the sheet.
 #[derive(Clone, Debug, PartialEq, Eq)]

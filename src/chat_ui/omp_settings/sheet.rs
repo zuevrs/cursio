@@ -875,7 +875,7 @@ impl Sheet {
                             controls::Way::retry("omp-retry", cx.listener(|this, _: &ClickEvent, _, cx| this.read(cx))),
                             &theme,
                         )
-                        .also("omp-open-terminal", "Open omp's own screen", cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::OpenTerminal)))
+                        .also("omp-open-terminal", "Open omp in Terminal", cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::OpenTerminal)))
                         .named("omp-failed"),
                     )
                     .into_any_element();
@@ -1080,7 +1080,7 @@ impl Sheet {
             Kind::List | Kind::Record => {
                 let tip = widgets::tip_with(
                     "Not editable here".to_string(),
-                    "omp's own screen edits this one: type /settings in omp in the terminal.".to_string(),
+                    "Edit this one in omp, in Terminal: type /settings there.".to_string(),
                     theme,
                 );
                 named(

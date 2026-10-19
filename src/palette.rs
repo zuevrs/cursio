@@ -1000,9 +1000,9 @@ impl Entry {
             title: format!("Switch {agent} to {}", if chat { "Thread" } else { "Terminal" }),
             detail: Some(
                 if chat {
-                    "a thread that Cursio draws; it goes on from the session"
+                    "a Thread that Cursio draws; it goes on from the session"
                 } else {
-                    "its own screen, as in any terminal; it goes on from the session"
+                    "as in any terminal; it goes on from the session"
                 }
                 .to_string(),
             ),

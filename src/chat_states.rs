@@ -72,7 +72,6 @@ pub(crate) mod words {
 
     // What can be done.
     pub const TRY_AGAIN: &str = "Try again";
-    pub const TRY_AGAIN_TIP: &str = "Say it to the agent again";
     pub const SWITCH_MODEL: &str = "Switch model";
     pub const SWITCH_ACCOUNT: &str = "Switch account";
     pub const SIGN_IN: &str = "Sign in";
