@@ -186,8 +186,11 @@ fn escape(words: &str, out: &mut String) {
 /// red for a failure), set by the library as the answer is, so that a drag selects them and they are copied with the rest; and, when it
 /// said more than the line, `Details` at the end of the line, which opens the rest under it. The line is as long as the list is wide, and
 /// no longer: a note that said a sentence of a child agent stands whole in a wide pane and is cut in a narrow one.
-pub(super) fn row(ix: usize, text: &str, bad: bool, expanded: bool, theme: Theme, view: &WeakEntity<ChatView>, window: &Window, cx: &App) -> AnyElement {
-    let (room, seen) = view.read_with(cx, |this, _| (this.note_room.get(), this.note_room.clone())).unwrap_or_default();
+pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEntity<ChatView>, window: &Window, cx: &App) -> AnyElement {
+    // What the note said besides its line is shut, until `Details` is pressed.
+    let (expanded, room, seen) = view
+        .read_with(cx, |this, _| (this.is_open(&format!("note-{ix}"), false), this.note_room.get(), this.note_room.clone()))
+        .unwrap_or_default();
     // Until the list has said how wide it is, a line is as long as one of a pane of 360 points. `Details` is as wide as its word (and the
     // room at its two sides), and the gap before it.
     let look = if room > 0.0 {

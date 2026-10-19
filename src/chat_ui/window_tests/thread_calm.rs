@@ -23,9 +23,15 @@ fn a_turn() -> Vec<Event> {
     ]
 }
 
-/// What a window shows of a Thread whose Undo is off (`off`) or works: how many things its conversation holds, which rows of notes are
-/// drawn, the box of the footer's word, the lines that a script reads of it, and the height of the strip under the field.
-fn what_the_window_shows(cx: &mut TestAppContext, off: bool) -> (usize, Vec<String>, Option<(f32, f32, f32, f32)>, Vec<String>) {
+/// The boxes of a window by name, as `frames_of` has them: x, y, width, height.
+type Drawn = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
+
+/// What a window shows of a Thread: how many things its conversation holds, which rows of notes are drawn, the box of the footer's word,
+/// and the lines that a script reads of it.
+type Shown = (usize, Vec<String>, Option<(f32, f32, f32, f32)>, Vec<String>);
+
+/// What a window shows of a Thread whose Undo is off (`off`) or works.
+fn what_the_window_shows(cx: &mut TestAppContext, off: bool) -> Shown {
     let mut said = a_turn();
     if off {
         said.insert(0, Event::Quiet { key: QuietKey::Undo, quiet: Some(undo_off()) });
@@ -155,7 +161,7 @@ fn the_kinds_of_notes() -> Vec<(&'static str, Event, Place)> {
 }
 
 /// A conversation of one turn with the event of a kind of note in it, in a pane that is 360 points wide (the narrowest that a Thread has).
-fn one_kind_in_a_narrow_pane(cx: &mut TestAppContext, event: Event) -> (std::collections::BTreeMap<String, (f32, f32, f32, f32)>, Vec<String>) {
+fn one_kind_in_a_narrow_pane(cx: &mut TestAppContext, event: Event) -> (Drawn, Vec<String>) {
     let said = vec![
         Event::User { text: "go".into(), queued: false, files: Vec::new() },
         event,

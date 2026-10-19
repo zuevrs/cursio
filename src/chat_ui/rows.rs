@@ -435,11 +435,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             Item::Plan(steps) => plan_row(steps, ix, theme, view, cx),
             Item::Ask(ask) => ask_dock::row(ask, ix, theme, view, cx),
             Item::Footer { how, words, secs } => footer_row(ix, *how, words, *secs, slot.fold, theme, mono, view, cx),
-            Item::Note { text, bad } => {
-                // What the note said besides its line is shut, until it is pressed.
-                let expanded = view.read_with(cx, |this, _| this.is_open(&format!("note-{ix}"), false)).unwrap_or(false);
-                notes::row(ix, text, *bad, expanded, theme, view, window, cx)
-            }
+            Item::Note { text, bad } => notes::row(ix, text, *bad, theme, view, window, cx),
             Item::Checkpoint { turn, scope, root, files } => {
                 // The line at the end of a turn that changed files has the way back (`Undo All`, through this very checkpoint): a second
                 // line with another one would say it twice, so this one has no height (the item is still there for the line to use).
