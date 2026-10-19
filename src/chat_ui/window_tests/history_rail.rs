@@ -421,6 +421,51 @@ fn a_message_older_than_the_built_part_is_shown_after_a_press_on_its_row(cx: &mu
 }
 
 #[gpui_kit::test]
+fn the_way_to_the_earlier_rows_pressed_while_the_panel_is_up_leaves_the_panel_up_and_the_dash_that_is_read_follows_the_list(cx: &mut TestAppContext) {
+    // Each turn is three items, so his message n is the item 3n.
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, turns(500, 1));
+    size_to(cx, handle, 1280.0, 900.0);
+    let from = view.read_with(cx, |view, _| view.from);
+    assert!(from > 0, "a Thread of 1,500 items is built from its last rows on");
+    // He has read up to the row that was the first of the built ones (the list builds earlier rows by itself as it nears them), and the keyboard
+    // is on the strip, so that the panel is up without the pointer.
+    for _ in 0..60 {
+        if cx.update_window(handle, |_, _, cx| row_under_top(&view, from, cx)).unwrap().is_some_and(|top| top <= 100.0) {
+            break;
+        }
+        cx.update_window(handle, |_, window, cx| wheel_at(window, cx, 400.0, 400.0, 5_000.0)).unwrap();
+        settle(cx, handle);
+    }
+    assert!(cx.update_window(handle, |_, _, cx| row_under_top(&view, from, cx)).unwrap().is_some_and(|top| top <= 100.0), "the first of the built rows is in sight, under the pill");
+    keyboard_in_the_field(cx, handle, &view);
+    key(cx, handle, "shift-tab");
+    let marked_row = |found: &Boxes| {
+        let marked = *found.get("history-rail-marked")?;
+        found.iter().find_map(|(name, at)| (*at == marked).then(|| name.strip_prefix("history-rail-row-")?.parse::<usize>().ok()).flatten())
+    };
+    // The first item that has a row in sight: the message that is read is that one, or the one of the turn that it is a part of.
+    let first_in_sight = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, _, cx| view.read(cx).spans.borrow().rows().first().map(|(item, ..)| *item)).unwrap().expect("rows are in sight")
+    };
+    let before = boxes(cx, handle);
+    assert!(before.contains_key("history-rail-panel"), "the panel is up for the keyboard: {:?}", panel_names(&before));
+    let read = marked_row(&before).unwrap_or_else(|| panic!("a row is marked: {:?}", panel_names(&before)));
+    assert!((3 * read).abs_diff(first_in_sight(cx)) <= 3, "the message that is read is the one at the top of the list: {read} for the item {}", first_in_sight(cx));
+    // The pill "Show earlier" is pressed by hand here, with the reader below the top of the list: the rows above the built ones are built and the
+    // list is put on the row that was the first of them (what the pill does for a reader at the top). The panel is a list of the messages of the
+    // log, which the rows that are built do not change; what the strip must do is read the list as it is after that.
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show_earlier(false, cx))).unwrap();
+    settle(cx, handle);
+    settle(cx, handle);
+    assert!(view.read_with(cx, |view, _| view.from) < from, "more of the earlier rows were built");
+    let after = boxes(cx, handle);
+    assert!(after.contains_key("history-rail-panel"), "the panel is still up: {:?}", panel_names(&after));
+    let now = marked_row(&after).unwrap_or_else(|| panic!("a row is marked: {:?}", panel_names(&after)));
+    assert!((3 * now).abs_diff(first_in_sight(cx)) <= 3, "and the row that is marked is the message at the top of the list as it is now: {now} for the item {}", first_in_sight(cx));
+    assert_eq!(dashes_in(&after), dashes_in(&before), "the stack of dashes is as it was");
+}
+
+#[gpui_kit::test]
 fn a_panel_that_is_up_keeps_its_row_marked_while_an_answer_grows_and_shows_the_row_of_a_new_message_when_one_comes(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, turns(12, 6));
     size_to(cx, handle, 1280.0, 700.0);
