@@ -639,7 +639,7 @@ pub(super) struct Overview {
     _tick: Task<()>,
     /// When it was opened, and when it began to go (it stays, fading, for the moment that takes).
     opened: Instant,
-    closing: Option<Instant>,
+    pub(super) closing: Option<Instant>,
     /// What the Board has going while it is open: what it reads for its cards, and what their buttons are doing.
     board: board::Board,
     /// How the trays of the Board and the rows of the List stand: which card the pointer is on, how far each is open, where each lay.
@@ -721,7 +721,7 @@ impl Workspace {
     }
 
     /// The overview, open in `mode`.
-    fn open_overview_in(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_overview_in(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.is_empty() {
             return;
         }

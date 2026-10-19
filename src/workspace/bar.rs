@@ -5,6 +5,28 @@ use crate::design::{self, Surface, Tone};
 /// A name for each tab of the strip, and what follows it when something does (the folder of the tab, or where it is).
 type Names = Vec<(String, Option<String>)>;
 
+#[cfg(test)]
+std::thread_local! {
+    static STRIP_CHIPS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn strip_chips_built() -> usize {
+    STRIP_CHIPS_BUILT.with(std::cell::Cell::get)
+}
+
+/// Whether the horizontal tab strip is built and drawn: not when the tabs are in the vertical sidebar, and not when a
+/// full-screen sheet covers the bar.
+pub(super) fn strip_is_drawn(vertical: bool, covered: bool) -> bool {
+    !vertical && !covered
+}
+
+/// Whether the rows of the vertical sidebar are built and drawn: only when the sidebar is on screen and no full-screen
+/// overview or sheet covers the area under the bar.
+pub(super) fn sidebar_rows_drawn(vertical: bool, overview_open: bool, covered: bool) -> bool {
+    vertical && !overview_open && !covered
+}
+
 impl Workspace {
     /// The picture of a tab that was closed a moment ago, narrowing to nothing where its chip was; the tabs after it come to
     /// the gap as it goes. It is a picture and nothing else: it takes no click.
@@ -143,392 +165,402 @@ impl Workspace {
 
     /// The bar over the panes, from `left` (where the sidebar ends: nothing without one) to the right edge of the window.
     pub(super) fn render_bar(&self, left: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        STRIP_CHIPS_BUILT.with(|count| count.set(0));
         let theme = self.theme;
         // With the tabs in the sidebar the strip is not drawn. A sidebar that is on screen has the button of the sessions in
         // its first row, and the bar names the tab in front only when its list does not (the eye lists what is going on,
         // and a shell is not that): what the bar keeps is the project, the files, the search and the settings.
         let vertical = self.vertical();
+        let draw_strip = strip_is_drawn(vertical, self.gallery);
         let top = crate::sidebar::top(vertical, left > 0.0, self.front_is_listed(cx));
         let front = top.front_in_bar.then(|| self.render_front_tab(left == 0.0, cx));
 
-        // The machines are told apart only when there is more than one: with this Mac alone a chip would say its name to nobody.
-        let host = (self.machines.read(cx).chips.len() > 1).then(|| machines::chips(&self.machines, theme, cx));
         let sessions_toggle = self.sessions_toggle(cx);
         let agents = self.agents(cx);
-        // When there are more tabs than the strip shows, they are of one width, so that it shows whole tabs, and not a piece of
-        // one at its edge.
-        let room = self.strip_room();
-        // What the strip has: the tabs, and a chip for each project whose tabs are folded.
-        let items = self.strip_items();
-        // The pinned tabs are small and stand before the strip that moves: its room is for the others.
-        let pinned_items = items.iter().filter(|item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].pinned)).count();
-        // A tab that was just closed still has its room while it narrows: the others keep their width until it is gone, and
-        // the row does not run over for that moment.
-        let going = self.leaving.iter().filter(|ghost| !ghost.row.pinned && tabs::is_closing(ghost.since.elapsed())).count();
-        let cell = tabs::cell_width(room, items.len() - pinned_items + going);
-        let (labels, words) = self.strip_tab_words(&agents, cx);
+        let (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after) = if draw_strip {
+            // The machines are told apart only when there is more than one: with this Mac alone a chip would say its name to nobody.
+            let host = (self.machines.read(cx).chips.len() > 1).then(|| machines::chips(&self.machines, theme, cx));
+            // When there are more tabs than the strip shows, they are of one width, so that it shows whole tabs, and not a piece of
+            // one at its edge.
+            let room = self.strip_room();
+            // What the strip has: the tabs, and a chip for each project whose tabs are folded.
+            let items = self.strip_items();
+            // The pinned tabs are small and stand before the strip that moves: its room is for the others.
+            let pinned_items = items.iter().filter(|item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].pinned)).count();
+            // A tab that was just closed still has its room while it narrows: the others keep their width until it is gone, and
+            // the row does not run over for that moment.
+            let going = self.leaving.iter().filter(|ghost| !ghost.row.pinned && tabs::is_closing(ghost.since.elapsed())).count();
+            let cell = tabs::cell_width(room, items.len() - pinned_items + going);
+            let (labels, words) = self.strip_tab_words(&agents, cx);
 
-        let built: Vec<gpui_kit::AnyElement> = items.iter().map(|item| {
-            let ix = match item {
-                tabs::Item::Tab(ix) => *ix,
-                tabs::Item::Folded { root, tabs: members } => {
-                    return self.folded_chip(root, members, cell, cx);
-                }
-            };
-            let tab = &self.tabs[ix];
-            let active = ix == self.active;
-            // The card and the tooltip tell the whole name and the folder; the chip says what `strip_words` chose, which may be less.
-            let (label, folder) = labels[ix].clone();
-            let (name, suffix) = words[ix].clone();
-            let field = self
-                .renaming
-                .as_ref()
-                .filter(|renaming| renaming.tab == tab.id)
-                .map(|renaming| renaming.field.clone());
-            let renaming = field.is_some();
-            // A pinned tab is small: its tile and a pin, with its name in the tooltip. Renamed, it is as wide as a name needs.
-            let compact = tab.pinned && !renaming;
-            let carried = DraggedTab {
-                id: tab.id,
-                from: ix,
-                label: SharedString::from(name.clone()),
-            };
-            let leaves = tab.root.leaves();
-            let started_by = self.tab_started_by(ix, cx);
-            // Each pane has a tile, which says what it is. The pane that is in front of the tab has the one in front, and the
-            // others lie behind it, a little of each showing, as cards in a hand do.
-            let mut badges = self.badges(&leaves, &agents);
-            badges.sort_by_key(|badge| badge.pane != tab.focused);
-            // The tab has one mark for how it stands, the pane's that most wants a look, and it is on the tile in front.
-            let status = mark::Status::most_pressing(badges.iter().map(|badge| mark::Status::of(badge.look, badge.unseen)));
-            let group = SharedString::from(format!("tab-{}", tab.id));
-            let discs = !badges.is_empty();
-            // The tiles of the panes, the first in front of the rest; with more than three, how many more there are.
-            let stack = discs.then(|| {
-                const DISC: f32 = tabs::DISC;
-                // How much of a tile shows from behind the one in front of it.
-                const PEEK: f32 = tabs::PEEK;
-                let shown = badges.len().min(3);
-                let more = badges.len() - shown;
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::XS))
-                    .child(
-                        div()
-                            .relative()
-                            .flex_none()
-                            .w(px(DISC + PEEK * (shown - 1) as f32))
-                            .h(px(DISC))
-                            // The one at the back is painted first.
-                            .children(badges.into_iter().take(3).enumerate().rev().map(|(n, badge)| {
-                                let pane = badge.pane;
-                                let said = badge.said.clone();
-                                let tile = mark::tile(DISC, badge.tint, badge.face, status.filter(|_| n == 0), theme, ("tab-mark", tab.id))
-                                    .when(n + 1 < shown, |tile| tile.shadow(deck_shadow(theme)));
-                                probe::named(
-                                    div()
-                                        .id(("tab-disc", tab.id * 4 + n as u64))
-                                        .absolute()
-                                        .top_0()
-                                        .left(px(PEEK * n as f32))
-                                        .flex()
-                                        .cursor_pointer()
-                                        .tooltip(widgets::tip_of(said, Some("Right click marks it"), theme))
-                                        // A click on a tile is a click on that pane: it comes to the front.
-                                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                            cx.stop_propagation();
-                                            this.select_tab_at(ix, window, cx);
-                                            this.focus_pane(pane, window, cx);
-                                        }))
-                                        .on_mouse_down(
-                                            MouseButton::Right,
-                                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                                                cx.stop_propagation();
-                                                this.open_mark_menu(pane, crate::scale::design(f32::from(event.position.x)), window, cx);
-                                            }),
-                                        )
-                                        .child(tile),
-                                    move || format!("tab-disc-{ix}-{n}"),
-                                )
-                            })),
-                    )
-                    .when(more > 0, |this| {
-                        this.child(
-                            div()
-                                .flex_none()
-                                .text_size(px(10.5))
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                .text_color(theme.text_faint)
-                                .child(SharedString::from(format!("+{more}"))),
-                        )
-                    })
-            });
-            // Flat on the bar at rest, a tone when pointed at, and the pane's own tone, raised, when it is the one in front: no line
-            // goes round it and nothing marks its edge.
-            let chip = div()
-                .id(("tab", tab.id))
-                .group(group.clone())
-                .relative()
-                .h(px(tabs::HEIGHT))
-                .pl(px(if discs { 10.0 } else { controls::MD }))
-                // The room the close comes into when the tab is pointed at: the tab does not grow for it.
-                .pr(px(20.0))
-                // When there are more tabs than fit, they all give way a little, down
-                // to a width at which a name can still be read; past that the strip scrolls,
-                // by whole tabs (`cell`).
-                .min_w(px(if renaming { 200.0 } else { tabs::MIN_WIDTH }))
-                .max_w(px(if renaming { 260.0 } else if discs && leaves.len() > 2 { 224.0 } else { 200.0 }))
-                .flex_shrink(1.0)
-                .when_some(cell.filter(|_| !renaming && !tab.pinned), |this, cell| {
-                    this.w(px(cell)).min_w(px(cell)).max_w(px(cell)).flex_none()
-                })
-                .when(compact, |this| {
-                    this.w(px(tabs::PINNED_WIDTH)).min_w(px(tabs::PINNED_WIDTH)).max_w(px(tabs::PINNED_WIDTH)).flex_none().justify_center().px(px(0.0))
-                })
-                .flex()
-                .items_center()
-                .gap(px(controls::SM))
-                .rounded(px(design::R_FULL))
-                .cursor_pointer()
-                .when(active, |this| this.picked_pill(&theme));
-            // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame.
-            let chip = controls::lit_on(chip, ElementId::from(("tab", tab.id)), active, design::R_FULL, Tone::Ground, &theme, window, cx);
-            // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked.
-            let card = (!renaming).then(|| self.facts_card(ix, label.clone(), folder.clone(), cx)).flatten();
-            // A compact chip has no name to read: it says it when it is rested on, unless it has a card that says more.
-            let says = compact.then(|| widgets::tip_with(label.clone(), folder.clone().unwrap_or_else(|| "Pinned tab".to_string()), theme));
-            let chip = chip
-                .when_some(says.filter(|_| card.is_none()), |this, tip| this.tooltip(tip))
-                .when_some(card, |this, card| this.hoverable_tooltip(card))
-                .when(!renaming, |this| {
-                    this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        if event.click_count() >= 2 {
-                            this.start_rename(ix, window, cx);
-                        } else {
-                            this.select_tab_at(ix, window, cx);
-                        }
-                    }))
-                    .on_drag(carried, move |carried, _, _, cx| {
-                        cx.new(|_| TabGhost::new(carried.label.clone(), theme))
-                    })
-                })
-                // Where a carried tab would land: the tone of what is picked, and no line.
-                .drag_over::<DraggedTab>(move |style, carried, _, _| {
-                    if carried.from == ix {
-                        style
-                    } else {
-                        style.bg(design::selected(&theme, Tone::Ground))
+            let built: Vec<gpui_kit::AnyElement> = items.iter().map(|item| {
+                #[cfg(test)]
+                STRIP_CHIPS_BUILT.with(|count| count.set(count.get() + 1));
+                let ix = match item {
+                    tabs::Item::Tab(ix) => *ix,
+                    tabs::Item::Folded { root, tabs: members } => {
+                        return self.folded_chip(root, members, cell, cx);
                     }
-                })
-                .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
-                    cx.stop_propagation();
-                    this.drop_tab_on(carried.id, ix, cx);
-                }))
-                // A pane carried here goes into this tab, beside the one that has the keyboard there.
-                .drag_over::<DraggedPane>(move |style, _, _, _| {
-                    style.bg(design::selected(&theme, Tone::Ground)).border_1().border_color(theme.accent)
-                })
-                .on_drop(cx.listener(move |this, carried: &DraggedPane, window, cx| {
-                    cx.stop_propagation();
-                    this.drop_pane_on_tab(carried.id, ix, window, cx);
-                }))
-                .when(layout::keep_zoom(tab.zoomed, &tab.root).is_some(), |this| this.child(self.zoom_dot(ix)))
-                // A right click opens the menu of the tab (the tile in it still marks its pane at once).
-                .when(!renaming, |this| {
-                    let id = tab.id;
-                    this.on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.open_tab_menu(id, event.position, window, cx);
-                        }),
-                    )
-                })
-                .when_some(stack, |this, stack| this.child(stack))
-                // A pinned tab says so after its tile.
-                .when(tab.pinned, |this| {
-                    this.child(probe::named(
-                        div().flex_none().flex().items_center().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint)),
-                        move || format!("tab-pin-{ix}"),
-                    ))
-                })
-                // A tab that another pane began (an agent started it) says so with a branch before its name, and whose it is when it is rested on.
-                .when_some(started_by.filter(|_| !compact), |this, who| {
-                    this.child(probe::named(
-                        div()
-                            .id(("tab-kid", tab.id))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .tooltip(widgets::tip_of(format!("Started by {who}"), None, theme))
-                            .child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint)),
-                        move || format!("tab-kid-{ix}"),
-                    ))
-                })
-                .when(!compact, |this| this.child(match field {
-                    Some(field) => div()
-                        .flex_1()
-                        .min_w_0()
-                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                            match event.keystroke.key.as_str() {
-                                "enter" => {
-                                    cx.stop_propagation();
-                                    this.finish_rename(true, true, window, cx);
-                                }
-                                "escape" => {
-                                    cx.stop_propagation();
-                                    this.finish_rename(false, true, window, cx);
-                                }
-                                _ => {}
-                            }
-                        }))
-                        .child(field)
-                        .into_any_element(),
-                    None => div()
-                        .flex_1()
-                        .min_w_0()
+                };
+                let tab = &self.tabs[ix];
+                let active = ix == self.active;
+                // The card and the tooltip tell the whole name and the folder; the chip says what `strip_words` chose, which may be less.
+                let (label, folder) = labels[ix].clone();
+                let (name, suffix) = words[ix].clone();
+                let field = self
+                    .renaming
+                    .as_ref()
+                    .filter(|renaming| renaming.tab == tab.id)
+                    .map(|renaming| renaming.field.clone());
+                let renaming = field.is_some();
+                // A pinned tab is small: its tile and a pin, with its name in the tooltip. Renamed, it is as wide as a name needs.
+                let compact = tab.pinned && !renaming;
+                let carried = DraggedTab {
+                    id: tab.id,
+                    from: ix,
+                    label: SharedString::from(name.clone()),
+                };
+                let leaves = tab.root.leaves();
+                let started_by = self.tab_started_by(ix, cx);
+                // Each pane has a tile, which says what it is. The pane that is in front of the tab has the one in front, and the
+                // others lie behind it, a little of each showing, as cards in a hand do.
+                let mut badges = self.badges(&leaves, &agents);
+                badges.sort_by_key(|badge| badge.pane != tab.focused);
+                // The tab has one mark for how it stands, the pane's that most wants a look, and it is on the tile in front.
+                let status = mark::Status::most_pressing(badges.iter().map(|badge| mark::Status::of(badge.look, badge.unseen)));
+                let group = SharedString::from(format!("tab-{}", tab.id));
+                let discs = !badges.is_empty();
+                // The tiles of the panes, the first in front of the rest; with more than three, how many more there are.
+                let stack = discs.then(|| {
+                    const DISC: f32 = tabs::DISC;
+                    // How much of a tile shows from behind the one in front of it.
+                    const PEEK: f32 = tabs::PEEK;
+                    let shown = badges.len().min(3);
+                    let more = badges.len() - shown;
+                    div()
+                        .flex_none()
                         .flex()
-                        .items_baseline()
-                        .gap(px(6.0))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_size(px(13.0))
+                        .items_center()
+                        .gap(px(controls::XS))
                         .child(
                             div()
-                                .min_w_0()
-                                .flex_shrink(1.0)
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                .text_color(if active { theme.text } else { theme.text_dim })
-                                .child(SharedString::from(name)),
+                                .relative()
+                                .flex_none()
+                                .w(px(DISC + PEEK * (shown - 1) as f32))
+                                .h(px(DISC))
+                                // The one at the back is painted first.
+                                .children(badges.into_iter().take(3).enumerate().rev().map(|(n, badge)| {
+                                    let pane = badge.pane;
+                                    let said = badge.said.clone();
+                                    let tile = mark::tile(DISC, badge.tint, badge.face, status.filter(|_| n == 0), theme, ("tab-mark", tab.id))
+                                        .when(n + 1 < shown, |tile| tile.shadow(deck_shadow(theme)));
+                                    probe::named(
+                                        div()
+                                            .id(("tab-disc", tab.id * 4 + n as u64))
+                                            .absolute()
+                                            .top_0()
+                                            .left(px(PEEK * n as f32))
+                                            .flex()
+                                            .cursor_pointer()
+                                            .tooltip(widgets::tip_of(said, Some("Right click marks it"), theme))
+                                            // A click on a tile is a click on that pane: it comes to the front.
+                                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                                cx.stop_propagation();
+                                                this.select_tab_at(ix, window, cx);
+                                                this.focus_pane(pane, window, cx);
+                                            }))
+                                            .on_mouse_down(
+                                                MouseButton::Right,
+                                                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                                    cx.stop_propagation();
+                                                    this.open_mark_menu(pane, crate::scale::design(f32::from(event.position.x)), window, cx);
+                                                }),
+                                            )
+                                            .child(tile),
+                                        move || format!("tab-disc-{ix}-{n}"),
+                                    )
+                                })),
                         )
-                        .when_some(suffix, |this, folder| {
+                        .when(more > 0, |this| {
                             this.child(
                                 div()
-                                    .min_w_0()
-                                    .flex_shrink(2.0)
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .text_size(px(11.5))
+                                    .flex_none()
+                                    .text_size(px(10.5))
+                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                     .text_color(theme.text_faint)
-                                    .child(SharedString::from(folder)),
+                                    .child(SharedString::from(format!("+{more}"))),
                             )
                         })
-                        .into_any_element(),
-                }))
-                // The close shows on the tab that is pointed at, in the room the padding leaves it; a pinned tab has none.
-                .when(!renaming && !tab.pinned, |this| {
-                    // The picked pill is lit one step above the pane's and the one under the pointer is lit already: the close's own
-                    // states are a step further than either.
-                    let on = if active { Tone::Floating } else { Tone::Ground };
-                    let close = controls::small_button(("tab-close", tab.id), assets::CLOSE, theme).on(on).lifted();
-                    this.child(
-                        div().absolute().top(px(8.0)).right(px(4.0)).child(
-                            close
-                                .shown_with(group)
-                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                    cx.stop_propagation();
-                                    this.request_close_tab(ix, window, cx);
-                                })),
-                        ),
-                    )
                 });
-            let chip = probe::named(chip, move || format!("tab-{ix}"));
-            let chip = probe::named(chip, move || format!("drop-tab-{ix}"));
-            // A tab that came from somewhere (a pane moved out, a new one) comes into view: the one motion that says where it is.
-            if widgets::moves() && self.arrived == Some(tab.id) {
-                chip.with_animation(("tab-arrives", tab.id), Animation::new(widgets::FADE), |chip, done| {
-                    chip.opacity(widgets::settle(done))
-                })
-                .into_any_element()
-            } else {
-                chip.into_any_element()
-            }
-        }).collect();
+                // Flat on the bar at rest, a tone when pointed at, and the pane's own tone, raised, when it is the one in front: no line
+                // goes round it and nothing marks its edge.
+                let chip = div()
+                    .id(("tab", tab.id))
+                    .group(group.clone())
+                    .relative()
+                    .h(px(tabs::HEIGHT))
+                    .pl(px(if discs { 10.0 } else { controls::MD }))
+                    // The room the close comes into when the tab is pointed at: the tab does not grow for it.
+                    .pr(px(20.0))
+                    // When there are more tabs than fit, they all give way a little, down
+                    // to a width at which a name can still be read; past that the strip scrolls,
+                    // by whole tabs (`cell`).
+                    .min_w(px(if renaming { 200.0 } else { tabs::MIN_WIDTH }))
+                    .max_w(px(if renaming { 260.0 } else if discs && leaves.len() > 2 { 224.0 } else { 200.0 }))
+                    .flex_shrink(1.0)
+                    .when_some(cell.filter(|_| !renaming && !tab.pinned), |this, cell| {
+                        this.w(px(cell)).min_w(px(cell)).max_w(px(cell)).flex_none()
+                    })
+                    .when(compact, |this| {
+                        this.w(px(tabs::PINNED_WIDTH)).min_w(px(tabs::PINNED_WIDTH)).max_w(px(tabs::PINNED_WIDTH)).flex_none().justify_center().px(px(0.0))
+                    })
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::SM))
+                    .rounded(px(design::R_FULL))
+                    .cursor_pointer()
+                    .when(active, |this| this.picked_pill(&theme));
+                // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame.
+                let chip = controls::lit_on(chip, ElementId::from(("tab", tab.id)), active, design::R_FULL, Tone::Ground, &theme, window, cx);
+                // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked.
+                let card = (!renaming).then(|| self.facts_card(ix, label.clone(), folder.clone(), cx)).flatten();
+                // A compact chip has no name to read: it says it when it is rested on, unless it has a card that says more.
+                let says = compact.then(|| widgets::tip_with(label.clone(), folder.clone().unwrap_or_else(|| "Pinned tab".to_string()), theme));
+                let chip = chip
+                    .when_some(says.filter(|_| card.is_none()), |this, tip| this.tooltip(tip))
+                    .when_some(card, |this, card| this.hoverable_tooltip(card))
+                    .when(!renaming, |this| {
+                        this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                            if event.click_count() >= 2 {
+                                this.start_rename(ix, window, cx);
+                            } else {
+                                this.select_tab_at(ix, window, cx);
+                            }
+                        }))
+                        .on_drag(carried, move |carried, _, _, cx| {
+                            cx.new(|_| TabGhost::new(carried.label.clone(), theme))
+                        })
+                    })
+                    // Where a carried tab would land: the tone of what is picked, and no line.
+                    .drag_over::<DraggedTab>(move |style, carried, _, _| {
+                        if carried.from == ix {
+                            style
+                        } else {
+                            style.bg(design::selected(&theme, Tone::Ground))
+                        }
+                    })
+                    .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
+                        cx.stop_propagation();
+                        this.drop_tab_on(carried.id, ix, cx);
+                    }))
+                    // A pane carried here goes into this tab, beside the one that has the keyboard there.
+                    .drag_over::<DraggedPane>(move |style, _, _, _| {
+                        style.bg(design::selected(&theme, Tone::Ground)).border_1().border_color(theme.accent)
+                    })
+                    .on_drop(cx.listener(move |this, carried: &DraggedPane, window, cx| {
+                        cx.stop_propagation();
+                        this.drop_pane_on_tab(carried.id, ix, window, cx);
+                    }))
+                    .when(layout::keep_zoom(tab.zoomed, &tab.root).is_some(), |this| this.child(self.zoom_dot(ix)))
+                    // A right click opens the menu of the tab (the tile in it still marks its pane at once).
+                    .when(!renaming, |this| {
+                        let id = tab.id;
+                        this.on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.open_tab_menu(id, event.position, window, cx);
+                            }),
+                        )
+                    })
+                    .when_some(stack, |this, stack| this.child(stack))
+                    // A pinned tab says so after its tile.
+                    .when(tab.pinned, |this| {
+                        this.child(probe::named(
+                            div().flex_none().flex().items_center().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint)),
+                            move || format!("tab-pin-{ix}"),
+                        ))
+                    })
+                    // A tab that another pane began (an agent started it) says so with a branch before its name, and whose it is when it is rested on.
+                    .when_some(started_by.filter(|_| !compact), |this, who| {
+                        this.child(probe::named(
+                            div()
+                                .id(("tab-kid", tab.id))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .tooltip(widgets::tip_of(format!("Started by {who}"), None, theme))
+                                .child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_faint)),
+                            move || format!("tab-kid-{ix}"),
+                        ))
+                    })
+                    .when(!compact, |this| this.child(match field {
+                        Some(field) => div()
+                            .flex_1()
+                            .min_w_0()
+                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                                match event.keystroke.key.as_str() {
+                                    "enter" => {
+                                        cx.stop_propagation();
+                                        this.finish_rename(true, true, window, cx);
+                                    }
+                                    "escape" => {
+                                        cx.stop_propagation();
+                                        this.finish_rename(false, true, window, cx);
+                                    }
+                                    _ => {}
+                                }
+                            }))
+                            .child(field)
+                            .into_any_element(),
+                        None => div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(6.0))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_size(px(13.0))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_shrink(1.0)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                    .text_color(if active { theme.text } else { theme.text_dim })
+                                    .child(SharedString::from(name)),
+                            )
+                            .when_some(suffix, |this, folder| {
+                                this.child(
+                                    div()
+                                        .min_w_0()
+                                        .flex_shrink(2.0)
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .text_size(px(11.5))
+                                        .text_color(theme.text_faint)
+                                        .child(SharedString::from(folder)),
+                                )
+                            })
+                            .into_any_element(),
+                    }))
+                    // The close shows on the tab that is pointed at, in the room the padding leaves it; a pinned tab has none.
+                    .when(!renaming && !tab.pinned, |this| {
+                        // The picked pill is lit one step above the pane's and the one under the pointer is lit already: the close's own
+                        // states are a step further than either.
+                        let on = if active { Tone::Floating } else { Tone::Ground };
+                        let close = controls::small_button(("tab-close", tab.id), assets::CLOSE, theme).on(on).lifted();
+                        this.child(
+                            div().absolute().top(px(8.0)).right(px(4.0)).child(
+                                close
+                                    .shown_with(group)
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                        cx.stop_propagation();
+                                        this.request_close_tab(ix, window, cx);
+                                    })),
+                            ),
+                        )
+                    });
+                let chip = probe::named(chip, move || format!("tab-{ix}"));
+                let chip = probe::named(chip, move || format!("drop-tab-{ix}"));
+                // A tab that came from somewhere (a pane moved out, a new one) comes into view: the one motion that says where it is.
+                if widgets::moves() && self.arrived == Some(tab.id) {
+                    chip.with_animation(("tab-arrives", tab.id), Animation::new(widgets::FADE), |chip, done| {
+                        chip.opacity(widgets::settle(done))
+                    })
+                    .into_any_element()
+                } else {
+                    chip.into_any_element()
+                }
+            }).collect();
 
-        // The pinned tabs stand in a row of their own before the strip, which is the one that moves. A picture of a tab that
-        // was just closed goes where its chip was: before the chip of the tab that came after it, or at the end of the row it
-        // was in; one whose place is gone from the strip (folded away) is not drawn.
-        let first_of = |item: &tabs::Item| -> (u64, bool) {
-            match item {
-                tabs::Item::Tab(ix) => (self.tabs[*ix].id, self.tabs[*ix].pinned),
-                tabs::Item::Folded { tabs: members, .. } => (self.tabs[members[0]].id, false),
+            // The pinned tabs stand in a row of their own before the strip, which is the one that moves. A picture of a tab that
+            // was just closed goes where its chip was: before the chip of the tab that came after it, or at the end of the row it
+            // was in; one whose place is gone from the strip (folded away) is not drawn.
+            let first_of = |item: &tabs::Item| -> (u64, bool) {
+                match item {
+                    tabs::Item::Tab(ix) => (self.tabs[*ix].id, self.tabs[*ix].pinned),
+                    tabs::Item::Folded { tabs: members, .. } => (self.tabs[members[0]].id, false),
+                }
+            };
+            let mut pinned_row: Vec<gpui_kit::AnyElement> = Vec::new();
+            let mut strip_row: Vec<gpui_kit::AnyElement> = Vec::new();
+            let mut strip_items_vec: Vec<tabs::Item> = Vec::new();
+            let mut placed = vec![false; self.leaving.len()];
+            for (item, chip) in items.iter().zip(built) {
+                let (first, pinned) = first_of(item);
+                let row = if pinned { &mut pinned_row } else { &mut strip_row };
+                for (at, ghost) in self.leaving.iter().enumerate() {
+                    if !placed[at] && ghost.next == Some(first) && ghost.row.pinned == pinned {
+                        placed[at] = true;
+                        row.push(self.chip_leaving(ghost));
+                    }
+                }
+                if !pinned {
+                    strip_items_vec.push(item.clone());
+                }
+                row.push(chip);
             }
-        };
-        let mut pinned_row: Vec<gpui_kit::AnyElement> = Vec::new();
-        let mut strip_row: Vec<gpui_kit::AnyElement> = Vec::new();
-        let mut strip_items_vec: Vec<tabs::Item> = Vec::new();
-        let mut placed = vec![false; self.leaving.len()];
-        for (item, chip) in items.iter().zip(built) {
-            let (first, pinned) = first_of(item);
-            let row = if pinned { &mut pinned_row } else { &mut strip_row };
+            // When a tab in the strip is kept with a project and the strip is too narrow to show them all, the unpinned tabs
+            // fold away into the overflow chip first (last first) so the kept tab stays in view.
+            let mut folded_out = false;
+            if self.leaving.is_empty()
+                && strip_items_vec
+                    .iter()
+                    .any(|item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].kept_with.is_some()))
+            {
+                let pins: Vec<bool> = strip_items_vec
+                    .iter()
+                    .map(|item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].kept_with.is_some()))
+                    .collect();
+                let front = strip_items_vec
+                    .iter()
+                    .position(|item| match item {
+                        tabs::Item::Tab(ix) => *ix == self.active,
+                        tabs::Item::Folded { tabs: members, .. } => members.contains(&self.active),
+                    })
+                    .unwrap_or(0);
+                let shown = tabs::shown_in_strip(&pins, front, room, 1.0);
+                if shown.len() < strip_row.len() {
+                    folded_out = true;
+                    strip_row = strip_row
+                        .into_iter()
+                        .enumerate()
+                        .filter_map(|(at, chip)| shown.contains(&at).then_some(chip))
+                        .collect();
+                }
+            }
             for (at, ghost) in self.leaving.iter().enumerate() {
-                if !placed[at] && ghost.next == Some(first) && ghost.row.pinned == pinned {
-                    placed[at] = true;
+                if !placed[at] && (ghost.next.is_none() || ghost.row.pinned) {
+                    let row = if ghost.row.pinned { &mut pinned_row } else { &mut strip_row };
                     row.push(self.chip_leaving(ghost));
                 }
             }
-            if !pinned {
-                strip_items_vec.push(item.clone());
-            }
-            row.push(chip);
-        }
-        // When a tab in the strip is kept with a project and the strip is too narrow to show them all, the unpinned tabs
-        // fold away into the overflow chip first (last first) so the kept tab stays in view.
-        let mut folded_out = false;
-        if self.leaving.is_empty()
-            && strip_items_vec
-                .iter()
-                .any(|item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].kept_with.is_some()))
-        {
-            let pins: Vec<bool> = strip_items_vec
-                .iter()
-                .map(|item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].kept_with.is_some()))
-                .collect();
-            let front = strip_items_vec
-                .iter()
-                .position(|item| match item {
-                    tabs::Item::Tab(ix) => *ix == self.active,
-                    tabs::Item::Folded { tabs: members, .. } => members.contains(&self.active),
-                })
-                .unwrap_or(0);
-            let shown = tabs::shown_in_strip(&pins, front, room, 1.0);
-            if shown.len() < strip_row.len() {
-                folded_out = true;
-                strip_row = strip_row
-                    .into_iter()
-                    .enumerate()
-                    .filter_map(|(at, chip)| shown.contains(&at).then_some(chip))
-                    .collect();
-            }
-        }
-        for (at, ghost) in self.leaving.iter().enumerate() {
-            if !placed[at] && (ghost.next.is_none() || ghost.row.pinned) {
-                let row = if ghost.row.pinned { &mut pinned_row } else { &mut strip_row };
-                row.push(self.chip_leaving(ghost));
-            }
-        }
-        let has_pins = !pinned_row.is_empty();
+            let has_pins = !pinned_row.is_empty();
 
-        // A strip with no room for even one whole tab draws none: what it could show is a piece of the picked tab's pill, cut off at its
-        // edge (a half disc and a seam of tone, at 560 points beside a plugin chip). It is laid out as it always was and only not
-        // drawn, so that what it draws or not never changes the room it is measured by; the list of all tabs, below, is the way to them.
-        let no_room = !tabs::strip_fits_a_tab(room);
-        // More tabs than the strip shows: a way to all of them, by name.
-        let hidden = folded_out || self.tab_scroll.max_offset().x > px(2.0);
+            // A strip with no room for even one whole tab draws none: what it could show is a piece of the picked tab's pill, cut off at its
+            // edge (a half disc and a seam of tone, at 560 points beside a plugin chip). It is laid out as it always was and only not
+            // drawn, so that what it draws or not never changes the room it is measured by; the list of all tabs, below, is the way to them.
+            let no_room = !tabs::strip_fits_a_tab(room);
+            // More tabs than the strip shows: a way to all of them, by name.
+            let hidden = folded_out || self.tab_scroll.max_offset().x > px(2.0);
+            // Where the strip goes on past its edge there is a fade into the bar on that side: more tabs, and no button to say so.
+            let (more_before, more_after) = {
+                let seen = -f32::from(self.tab_scroll.offset().x);
+                (seen > 2.0, seen < f32::from(self.tab_scroll.max_offset().x) - 2.0)
+            };
+            (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after)
+        } else {
+            (None, Vec::new(), Vec::new(), false, false, false, false, false)
+        };
         let count = self.tabs.len();
         // The strip is always the compact row. A gallery of live thumbnails used to open here behind an eye button, and nobody could
         // tell what the eye was for; the thumbnail of every tab is "Show All Tabs" (⇧⌘\), which makes them only while it is open.
         let bar_height = strip_bar_height(false);
         let alerts = self.board_alerts(&agents, cx);
-        // Where the strip goes on past its edge there is a fade into the bar on that side: more tabs, and no button to say so.
-        let (more_before, more_after) = {
-            let seen = -f32::from(self.tab_scroll.offset().x);
-            (seen > 2.0, seen < f32::from(self.tab_scroll.max_offset().x) - 2.0)
-        };
         let ground = design::fill(&theme, Tone::Ground);
         let news = self.run_news();
         let menu_open = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == "bar-menu");
@@ -563,7 +595,7 @@ impl Workspace {
             })
             .when(!top.sessions_in_sidebar, |this| this.child(sessions_toggle))
             // The machines, only when there is more than one to tell apart.
-            .when(!vertical, |this| {
+            .when(draw_strip, |this| {
                 this.children(host)
                     .children(has_pins.then(|| div().flex_none().flex().items_center().gap(px(tabs::GAP)).children(pinned_row)))
                     // The strip, over the whole height of the bar so that what a raised tab casts is not cut, with a fade at each end that
@@ -596,7 +628,7 @@ impl Workspace {
             .when(vertical && !top.front_in_bar, |this| {
                 this.child(div().flex_1().h_full().on_mouse_down(MouseButton::Left, drag_window))
             })
-            .when(hidden && !vertical, |this| {
+            .when(hidden && draw_strip, |this| {
                 this.child(probe::named(
                     controls::chip("tabs-all", count.to_string(), theme)
                         .on(Tone::Ground)
@@ -606,7 +638,7 @@ impl Workspace {
                     || "tabs-all".to_string(),
                 ))
             })
-            .when(!vertical, |this| {
+            .when(draw_strip, |this| {
                 this.child(probe::named(
                     controls::icon_button("new-tab", assets::PLUS, theme)
                         .on(Tone::Ground)
@@ -1350,3 +1382,8 @@ mod tests {
         assert_eq!(computed, 0);
     }
 }
+
+#[cfg(test)]
+#[path = "bar_perf_tests.rs"]
+mod perf_tests;
+
