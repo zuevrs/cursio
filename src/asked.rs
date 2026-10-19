@@ -1666,6 +1666,7 @@ mod tests {
             message: Some("Permission: Run npm test".into()),
             ask: Some("Allow `npm test`?".into()),
             report: None,
+            waited: false,
         };
         store.record(&wake_ask, 100);
         let surfaced = store.ask_for_parent(10).expect("child ask surfaced on parent");
@@ -1681,6 +1682,7 @@ mod tests {
             message: Some("All tests passed".into()),
             ask: None,
             report: None,
+            waited: false,
         };
         store.record(&wake_done, 110);
         assert!(store.ask_for_parent(10).is_none());
@@ -1703,6 +1705,7 @@ mod tests {
             message: None,
             ask: ask.map(str::to_string),
             report: None,
+            waited: false,
         };
         let mut store = SubagentAskStore::new();
         // Pane 12 was begun by pane 11, which pane 10 began: it asks, and the chat of pane 10 lists it.

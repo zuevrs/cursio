@@ -441,7 +441,9 @@ impl Engine {
                 out,
             );
         }
-        self.deliver_wake_report(report, out);
+        if !wake.waited {
+            self.deliver_wake_report(report, out);
+        }
     }
 
     pub(super) fn deliver_wake_report(&mut self, report: String, out: &mut Vec<Out>) {
@@ -977,6 +979,7 @@ mod tests {
                 message: Some("Needs approval".into()),
                 ask: Some("Allow bash tool?".into()),
                 report: None,
+                waited: false,
             },
             &mut out,
         );
@@ -1069,6 +1072,7 @@ mod tests {
                 message: Some("Done 1".into()),
                 ask: None,
                 report: Some(report1.into()),
+                waited: false,
             },
             &mut out,
         );
@@ -1094,6 +1098,7 @@ mod tests {
                 message: Some("Done 2".into()),
                 ask: None,
                 report: Some(report2.into()),
+                waited: false,
             },
             &mut out,
         );
@@ -1139,6 +1144,7 @@ mod tests {
                 message: Some("exit 1".into()),
                 ask: None,
                 report: Some(report3.into()),
+                waited: false,
             },
             &mut out,
         );
@@ -1245,6 +1251,74 @@ mod tests {
         out.clear();
         engine.key(Key::Esc, &mut out);
         assert!(engine.cancelling.is_some());
+        crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine.queue_keys());
+    }
+
+    #[test]
+    fn waited_subagent_wake_emits_note_and_status_without_delivering_wake_prompt() {
+        let mut opts = parse_args(&["claude".to_string()], false, false, 80).unwrap();
+        opts.chat = true;
+        let mut engine = Engine::new(opts);
+        engine.session = Some("s-waited".into());
+        engine.enter(Phase::Idle);
+
+        // 1. `waited: true` on `Waiting` emits the Note and updates `Waiting` status, but does NOT start a turn or queue a report.
+        let mut out = Vec::new();
+        engine.on_subagent_wake(
+            crate::wire::SubagentWake {
+                parent_pane: 50,
+                child_pane: 51,
+                child_name: Some("worker-w".into()),
+                state: AgentState::Waiting,
+                message: Some("Needs approval".into()),
+                ask: Some("Allow bash?".into()),
+                report: Some("[cursio] pane 51 (worker-w) needs input".into()),
+                waited: true,
+            },
+            &mut out,
+        );
+        assert_eq!(engine.phase, Phase::Idle, "waited wake must not start a turn");
+        assert!(engine.queue.is_empty(), "waited wake must not queue a prompt");
+        assert!(out.iter().any(|o| matches!(o, Out::Chat(chat::Event::Note { bad: false, .. }))));
+        assert!(out.iter().any(|o| matches!(o, Out::Told(Told { state: Some(AgentState::Waiting), .. }))));
+        assert!(!out.iter().any(|o| matches!(o, Out::Agent(line) if line.contains("session/prompt"))));
+
+        // 2. `waited: true` on `Done` while parent is in a turn emits the Note and does NOT queue a wake report.
+        engine.enter(Phase::Turn(1));
+        out.clear();
+        engine.on_subagent_wake(
+            crate::wire::SubagentWake {
+                parent_pane: 50,
+                child_pane: 51,
+                child_name: Some("worker-w".into()),
+                state: AgentState::Done,
+                message: Some("All done".into()),
+                ask: None,
+                report: Some("[cursio] pane 51 (worker-w) finished in 4s".into()),
+                waited: true,
+            },
+            &mut out,
+        );
+        assert!(engine.queue.is_empty(), "waited Done wake must not queue behind active turn");
+        assert!(out.iter().any(|o| matches!(o, Out::Chat(chat::Event::Note { bad: false, .. }))));
+
+        // 3. `waited: false` on `Done` queues the wake report as before.
+        out.clear();
+        engine.on_subagent_wake(
+            crate::wire::SubagentWake {
+                parent_pane: 50,
+                child_pane: 52,
+                child_name: Some("worker-u".into()),
+                state: AgentState::Done,
+                message: Some("Unwaited done".into()),
+                ask: None,
+                report: Some("[cursio] pane 52 (worker-u) finished in 5s".into()),
+                waited: false,
+            },
+            &mut out,
+        );
+        assert_eq!(engine.queue.len(), 1, "unwaited Done wake should queue wake report");
+        crate::asked::clear_subagent_asks_for(50);
         crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine.queue_keys());
     }
 }

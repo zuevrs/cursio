@@ -2971,6 +2971,7 @@ sleep 30
             message: Some("Needs approval".into()),
             ask: Some("Allow file write?".into()),
             report: None,
+            waited: false,
         };
         server.say(&Reply::SubagentWake(wake.clone()));
 

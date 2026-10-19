@@ -725,6 +725,8 @@ pub struct SubagentWake {
     pub ask: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waited: bool,
 }
 
 /// What became of a pane that another pane started, as a line of the manager's feed says it.
