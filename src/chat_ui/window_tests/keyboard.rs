@@ -176,10 +176,16 @@ fn a_failed_turn_has_try_again_in_the_walk_of_tab_and_enter_on_it_says_the_quest
 }
 
 #[gpui_kit::test]
-fn the_buttons_of_an_ended_thread_are_in_the_walk_of_tab_in_the_order_they_are_read(cx: &mut TestAppContext) {
+fn the_buttons_of_an_ended_thread_are_in_the_walk_of_tab_in_the_order_they_are_read_with_the_keyboard_taken_from_the_field_that_went(cx: &mut TestAppContext) {
     let mut said = vec![claude_settings("default")];
     said.extend(one_turn());
     let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    // The field has the keyboard when the program ends, as it has all the time: the band takes the place of the field.
+    cx.update_window(handle, |_, window, cx| {
+        drawn_wide(window, cx);
+        to_the_field(window, cx, &view);
+    })
+    .unwrap();
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| {
             terminal.hears(&[Event::Note { text: "the agent ended (exit code 3)".into(), bad: true }, Event::Over], cx)
@@ -188,9 +194,8 @@ fn the_buttons_of_an_ended_thread_are_in_the_walk_of_tab_in_the_order_they_are_r
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_wide(window, cx);
         assert!(boxes.contains_key("chat-ended-resume") && boxes.contains_key("chat-ended-terminal"), "{:?}", names_with(&boxes, "chat-"));
-        // There is no field to write in: the keyboard is where the window left it, nowhere, and Tab finds the buttons from there.
-        window.blur(cx);
-        window.render_frame(cx);
+        // The window does not have nothing focused: a Tab would be heard by nobody, since the root hears it from a focus that is inside.
+        assert!(window.focused(cx).is_some(), "the keyboard is somewhere in the window");
         let seen = tabbed(window, cx, &view);
         assert!(in_order(&seen, &["chat-ended-resume", "chat-ended-terminal"]), "Tab reaches Resume and then Terminal: {seen:?}");
         let (resume, shell) = (boxes["chat-ended-resume"], boxes["chat-ended-terminal"]);

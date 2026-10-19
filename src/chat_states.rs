@@ -22,7 +22,7 @@ use gpui_kit::component::{Disableable as _, Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, Div, Entity, EventEmitter, FontWeight, InteractiveElement,
+    AnyElement, App, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight, InteractiveElement,
     IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div,
 };
 
@@ -389,6 +389,9 @@ pub struct States {
     _subscriptions: Vec<Subscription>,
     /// Whether the line that installs a program that was not found is shown under the band (see `ended`).
     how: bool,
+    /// What the band is tracked by: the keyboard is put on it while the field is gone, so that the Tab key (the window root's, which is
+    /// only heard from a focus that is in the window) goes on to the band's buttons. Not a stop of Tab itself.
+    focus: FocusHandle,
 }
 
 /// The room of a wait, in the middle of whatever it is laid over: the tile of the agent, and under it a turning spinner and what is
@@ -530,9 +533,15 @@ impl States {
             trouble: None,
             _subscriptions: subscriptions,
             how: false,
+            focus: cx.focus_handle(),
         };
         states.find_out(cx);
         states
+    }
+
+    /// The handle that the band of an ended Thread is tracked by (see `focus`).
+    pub fn band_focus(&self) -> FocusHandle {
+        self.focus.clone()
     }
 
     pub fn set_look(&mut self, look: Look, cx: &mut Context<Self>) {
