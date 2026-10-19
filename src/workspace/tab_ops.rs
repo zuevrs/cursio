@@ -53,7 +53,38 @@ fn bulk_confirm_key(keep: u64, after_only: bool) -> u64 {
     keep | (1_u64 << 61) | ((after_only as u64) << 60)
 }
 
+const QUIT_CONFIRM_KEY: u64 = 1_u64 << 63;
+
+/// What `Opt-Cmd-Q` (`QuitAndEndSessions`) asks first when `busy` panes have an agent working or waiting.
+pub(crate) fn quit_and_end_asks(busy: usize) -> Option<String> {
+    match busy {
+        0 => None,
+        1 => Some("End 1 session and quit? Do it again to confirm".to_string()),
+        n => Some(format!("End {n} sessions and quit? Do it again to confirm")),
+    }
+}
+
 impl Workspace {
+    /// Whether `Opt-Cmd-Q` may end the sessions now. When any pane has a working or waiting agent, the first press
+    /// asks for confirmation and says no; the second press after the reading pause says yes.
+    pub fn confirm_quit_and_end(&mut self, cx: &mut Context<Self>) -> bool {
+        let panes: Vec<PaneId> = self.tabs.iter().flat_map(|tab| tab.root.leaves()).collect();
+        let busy = self.busy_in(&panes, cx).len();
+        if let Some(words) = quit_and_end_asks(busy) {
+            if !self.closing_pinned.press(QUIT_CONFIRM_KEY, Instant::now(), false) {
+                self.say_here(words, false, cx);
+                return false;
+            }
+            self.closing_pinned.forget();
+        }
+        true
+    }
+
+    #[cfg(test)]
+    pub(crate) fn age_quit_confirm_for_test(&mut self, by: Duration) {
+        self.closing_pinned.age_for_test(by);
+    }
+
     /// The panes among `panes` where an agent is working or waiting for an answer, with what each agent is called.
     fn busy_in(&self, panes: &[PaneId], cx: &gpui_kit::App) -> Vec<(Busy, String)> {
         let agents = self.agents(cx);
@@ -997,6 +1028,43 @@ mod tests {
                 assert_eq!(ws.tabs.len(), 1);
                 assert_eq!(ws.tabs[0].root.leaves(), vec![5]);
                 assert_eq!(ws.tabs[0].focused, 5);
+
+                // With only an idle shell left, Opt-Cmd-Q needs no confirmation.
+                assert!(ws.confirm_quit_and_end(cx));
+
+                // With a working Thread and a waiting Thread, Opt-Cmd-Q asks first with the count, then confirms after the pause.
+                attach_tab(
+                    ws,
+                    6,
+                    false,
+                    &[
+                        crate::chat::Event::Reset,
+                        crate::chat::Event::Hello { who: "Claude Code".into(), cwd: "/tmp".into(), ready: true, session: None },
+                        crate::chat::Event::Started,
+                    ],
+                    window,
+                    cx,
+                );
+                attach_tab(
+                    ws,
+                    7,
+                    false,
+                    &[
+                        crate::chat::Event::Reset,
+                        crate::chat::Event::Hello { who: "Codex".into(), cwd: "/tmp".into(), ready: true, session: None },
+                        crate::chat::Event::Started,
+                    ],
+                    window,
+                    cx,
+                );
+                ws.active = 1;
+                assert!(!ws.confirm_quit_and_end(cx));
+                assert_eq!(
+                    ws.panes[&6].note.as_ref().map(|note| note.text.as_str()),
+                    Some("End 2 sessions and quit? Do it again to confirm")
+                );
+                ws.age_quit_confirm_for_test(Duration::from_secs(1));
+                assert!(ws.confirm_quit_and_end(cx));
             });
         });
     }

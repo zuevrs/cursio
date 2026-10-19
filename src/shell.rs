@@ -1455,6 +1455,12 @@ impl Shell {
     }
 
     fn quit_and_end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let confirmed = self
+            .local()
+            .update(cx, |workspace, cx| workspace.confirm_quit_and_end(cx));
+        if !confirmed {
+            return;
+        }
         self.note_window(window, cx);
         self.notifier.retract(cx);
         crate::forward::stop_all();
