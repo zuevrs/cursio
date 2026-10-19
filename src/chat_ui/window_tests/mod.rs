@@ -121,6 +121,7 @@ pub(super) fn forget_told() {
 
 mod composer_and_bar;
 mod permit_card;
+mod pinned_bar;
 mod timeline_and_rows;
 mod mentions_and_drafts;
 mod edit_and_revert;
