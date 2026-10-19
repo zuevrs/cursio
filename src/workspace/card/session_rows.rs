@@ -67,7 +67,7 @@ pub(super) fn agent_key(agent: &str) -> String {
 }
 
 /// What the head of the list asks to be shown.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Filter {
     /// Words that all have to be in the name, the title, the folder or the agent of a session (in any case).
     pub text: String,
@@ -85,12 +85,30 @@ impl Filter {
 }
 
 /// The rows of the list, by their place in the items: the pinned ones, the others, and how many were hidden.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Arranged {
     pub pinned: Vec<usize>,
     pub rest: Vec<usize>,
     /// How many of the sessions that the filter lets through are hidden.
     pub hidden: usize,
+}
+
+/// Cached merged, sorted, and filtered sessions list on `Card`.
+#[derive(Clone)]
+pub(super) struct SessionsCache {
+    pub(super) root: PathBuf,
+    pub(super) all_folders: bool,
+    pub(super) earlier_id: u64,
+    pub(super) heard_id: Option<u64>,
+    pub(super) askers: Vec<String>,
+    pub(super) at_work: Vec<String>,
+    pub(super) marks_version: u64,
+    pub(super) filter: Filter,
+    pub(super) rows: std::rc::Rc<Vec<Seen>>,
+    pub(super) items: std::rc::Rc<Vec<Item>>,
+    pub(super) arranged: std::rc::Rc<Arranged>,
+    pub(super) chips: Vec<Chip>,
+    pub(super) shown_chips: Vec<Chip>,
 }
 
 /// Which of the items are listed and in which order: the pinned ones first, then the others, each group the newest first (the
@@ -349,8 +367,12 @@ impl Workspace {
         let changed = card.marks != marks;
         card.marks = marks;
         card.marks_at = Some(Instant::now());
+        if changed {
+            card.marks_version = card.marks_version.wrapping_add(1);
+        }
         if safe && !card.names.is_empty() {
             card.names.clear();
+            card.marks_version = card.marks_version.wrapping_add(1);
             self.touch(cx);
         }
         if changed {
@@ -365,6 +387,7 @@ impl Workspace {
         if let Some(marks) = marks {
             card.marks = marks;
             card.marks_at = Some(Instant::now());
+            card.marks_version = card.marks_version.wrapping_add(1);
             // A name an older layout kept is not the name any more, whatever the file says.
             if matches!(edit, Edit::Name(_)) {
                 card.names.remove(key);
@@ -626,13 +649,100 @@ impl Workspace {
         head.into_any_element()
     }
 
+    /// Returns the cached merged, sorted, and arranged sessions list for `root`, rebuilding it only when its inputs change.
+    pub(super) fn cached_sessions(&self, root: &Path, cx: &gpui_kit::App) -> Option<SessionsCache> {
+        let card = &self.files.card;
+        let all_folders = self.session_all();
+        let earlier = card.earlier.as_ref().filter(|earlier| earlier.root == root && earlier.all == all_folders)?;
+        let askers: Vec<String> = self.card_askers().into_iter().map(|asker| asker.name).collect();
+        let heard_id = if askers.is_empty() {
+            None
+        } else {
+            Some(card.heard.as_ref().filter(|heard| heard.root == root)?.id)
+        };
+        let mut at_work: Vec<String> = self.resumed_at_work(cx).into_iter().map(str::to_string).collect();
+        at_work.sort();
+        let filter = self.session_filter(cx);
+        let marks_version = card.marks_version;
+
+        {
+            let guard = card.sessions_cache.borrow();
+            if let Some(cached) = guard.as_ref()
+                && cached.root == root
+                && cached.all_folders == all_folders
+                && cached.earlier_id == earlier.id
+                && cached.heard_id == heard_id
+                && cached.askers == askers
+                && cached.at_work == at_work
+                && cached.marks_version == marks_version
+            {
+                if cached.filter == filter {
+                    return Some(cached.clone());
+                }
+                // Only the filter (query text, chosen agent chips, or show_hidden) changed: reuse `rows` and `items`.
+                let rows = cached.rows.clone();
+                let items = cached.items.clone();
+                drop(guard);
+                card.sessions_rebuilds.set(card.sessions_rebuilds.get() + 1);
+                let home = crate::procinfo::home();
+                let arranged = std::rc::Rc::new(arrange(&items, &card.marks, &filter, home.as_deref()));
+                let chips = chips_of(&items, &filter.agents);
+                let shown_chips = shown_chips(&items, &filter.agents);
+                let next = SessionsCache {
+                    root: root.to_path_buf(),
+                    all_folders,
+                    earlier_id: earlier.id,
+                    heard_id,
+                    askers,
+                    at_work,
+                    marks_version,
+                    filter,
+                    rows,
+                    items,
+                    arranged,
+                    chips,
+                    shown_chips,
+                };
+                *card.sessions_cache.borrow_mut() = Some(next.clone());
+                return Some(next);
+            }
+        }
+
+        let rows = std::rc::Rc::new(self.earlier_all(root, cx)?);
+        let items: std::rc::Rc<Vec<Item>> = std::rc::Rc::new(rows.iter().map(Item::of).collect());
+        card.sessions_rebuilds.set(card.sessions_rebuilds.get() + 1);
+        let home = crate::procinfo::home();
+        let arranged = std::rc::Rc::new(arrange(&items, &card.marks, &filter, home.as_deref()));
+        let chips = chips_of(&items, &filter.agents);
+        let shown_chips = shown_chips(&items, &filter.agents);
+        let next = SessionsCache {
+            root: root.to_path_buf(),
+            all_folders,
+            earlier_id: earlier.id,
+            heard_id,
+            askers,
+            at_work,
+            marks_version,
+            filter,
+            rows,
+            items,
+            arranged,
+            chips,
+            shown_chips,
+        };
+        *card.sessions_cache.borrow_mut() = Some(next.clone());
+        Some(next)
+    }
+
     /// Opens the menu of the agents where it was asked for: "All", and each agent that has a row or is chosen (`shown_chips`), with a
     /// tick before those that are chosen and how many rows each has. A line chooses the agent, or lets go of it, and closes the menu.
     fn open_filter_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
-        let items: Vec<Item> = self.earlier_all(&root, cx).map(|rows| rows.iter().map(Item::of).collect()).unwrap_or_default();
-        let chips = shown_chips(&items, &self.files.card.chips);
+        let chips = self
+            .cached_sessions(&root, cx)
+            .map(|cached| cached.shown_chips)
+            .unwrap_or_else(|| shown_chips(&[], &self.files.card.chips));
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(176.0));
             for chip in chips {
@@ -681,17 +791,18 @@ impl Workspace {
         rect: Rect,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> (Stateful<gpui_kit::Div>, Vec<Item>) {
+    ) -> (Stateful<gpui_kit::Div>, std::rc::Rc<Vec<Item>>) {
         let theme = self.theme;
         let card = &self.files.card;
-        let Some(rows) = self.earlier_all(root, cx) else {
+        let Some(cached) = self.cached_sessions(root, cx) else {
+            card.sessions_rows_drawn.set(0);
             let looking = state_block(Phase::Loading, Room::Panel, "Looking\u{2026}", &theme).named("state-sessions-loading");
-            return (list.child(heading("Earlier", theme)).child(looking), Vec::new());
+            return (list.child(heading("Earlier", theme)).child(looking), std::rc::Rc::new(Vec::new()));
         };
-        let items: Vec<Item> = rows.iter().map(Item::of).collect();
-        let filter = self.session_filter(cx);
-        let home = crate::procinfo::home();
-        let arranged = arrange(&items, &card.marks, &filter, home.as_deref());
+        let rows = &cached.rows;
+        let items = &cached.items;
+        let filter = &cached.filter;
+        let arranged = &cached.arranged;
         if let Some(trouble) = self.earlier_trouble(root) {
             // What the reading said is the line under the sentence, and the button asks again.
             let why = Why::said(&trouble, SharedString::from(self.config.font.family.clone()));
@@ -724,27 +835,77 @@ impl Workspace {
         }
         let now = sessions::wall_now();
         let offset = sessions::utc_offset(now);
-        let mut ix = 0;
+        let row_h = calm::session_row_height();
+        let scroll_top = (-f32::from(card.scroll_sessions.offset().y)).max(0.0);
+        let bound_h = f32::from(card.scroll_sessions.bounds().size.height);
+        let viewport_h = if bound_h > 0.0 {
+            bound_h
+        } else {
+            rect.h.max(f32::from(window.viewport_size().height)).max(400.0)
+        };
+        let overscan = 2.0 * row_h;
+        // Because `Running` rows above `Earlier` can push `Earlier` down by up to `scroll_top`, any item in `[scroll_top - running_pad, scroll_top + viewport_h]`
+        // is safely covered by expanding the top window by a conservative margin while still slicing large groups.
+        let vis_top = (scroll_top - overscan - 120.0).max(0.0);
+        let vis_bottom = scroll_top + viewport_h + overscan;
+        let mut cursor_y = 0.0f32;
+        let mut built_rows = 0usize;
+        let mut ix = 0usize;
         if !arranged.pinned.is_empty() {
             list = list.child(heading_with(Some(div().flex_none().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint))), "Pinned", theme));
-            for &at in &arranged.pinned {
-                list = list.child(self.session_row(ix, &items[at], &rows[at], now, rect, window, cx));
-                ix += 1;
+            cursor_y += GROUP;
+            let count = arranged.pinned.len();
+            let (first, last) = ship_view::visible_group_rows(vis_top - cursor_y, vis_bottom - cursor_y, row_h, count);
+            if first > 0 {
+                list = list.child(div().h(px(first as f32 * row_h)).flex_none());
             }
+            for (local, &at) in arranged.pinned[first..last].iter().enumerate() {
+                built_rows += 1;
+                list = list.child(self.session_row(ix + first + local, &items[at], &rows[at], now, rect, window, cx));
+            }
+            if last < count {
+                list = list.child(div().h(px((count - last) as f32 * row_h)).flex_none());
+            }
+            ix += count;
+            cursor_y += count as f32 * row_h;
         }
         // What was before is under the day it was last at work (the rows are the newest first, so a day is a run). Only the
         // first rows show until more are asked for, unless the filter is at work: it looks through all.
         let most = if card.more || filter.narrows() { arranged.rest.len() } else { SHOWN };
-        let mut under = None;
-        for &at in arranged.rest.iter().take(most) {
-            let day = items[at].at.map_or(Day::Older, |at| Day::of(now, at, offset));
-            if under != Some(day) {
-                list = list.child(heading(day.label(), theme));
-                under = Some(day);
+        let shown_rest = &arranged.rest[..arranged.rest.len().min(most)];
+        let mut run_start = 0usize;
+        while run_start < shown_rest.len() {
+            let first_at = shown_rest[run_start];
+            let day = items[first_at].at.map_or(Day::Older, |at| Day::of(now, at, offset));
+            let mut run_end = run_start + 1;
+            while run_end < shown_rest.len() {
+                let next_at = shown_rest[run_end];
+                let next_day = items[next_at].at.map_or(Day::Older, |at| Day::of(now, at, offset));
+                if next_day != day {
+                    break;
+                }
+                run_end += 1;
             }
-            list = list.child(self.session_row(ix, &items[at], &rows[at], now, rect, window, cx));
-            ix += 1;
+            list = list.child(heading(day.label(), theme));
+            cursor_y += GROUP;
+            let group_slice = &shown_rest[run_start..run_end];
+            let count = group_slice.len();
+            let (first, last) = ship_view::visible_group_rows(vis_top - cursor_y, vis_bottom - cursor_y, row_h, count);
+            if first > 0 {
+                list = list.child(div().h(px(first as f32 * row_h)).flex_none());
+            }
+            for (local, &at) in group_slice[first..last].iter().enumerate() {
+                built_rows += 1;
+                list = list.child(self.session_row(ix + first + local, &items[at], &rows[at], now, rect, window, cx));
+            }
+            if last < count {
+                list = list.child(div().h(px((count - last) as f32 * row_h)).flex_none());
+            }
+            ix += count;
+            cursor_y += count as f32 * row_h;
+            run_start = run_end;
         }
+        card.sessions_rows_drawn.set(built_rows);
         if arranged.rest.len() > most {
             list = list.child(self.more_row(arranged.rest.len() - most, cx));
         }
@@ -752,7 +913,7 @@ impl Workspace {
         if arranged.hidden > 0 {
             list = list.child(self.hidden_row(arranged.hidden, filter.hidden, cx));
         }
-        (list, items)
+        (list, cached.items)
     }
 
     /// The row that stands for the sessions that are not listed until it is clicked.
@@ -1152,17 +1313,18 @@ impl Workspace {
             if filter.agents.is_empty() { "all".to_string() } else { filter.agents.iter().cloned().collect::<Vec<_>>().join(",") },
             if filter.hidden { "listed" } else { "not listed" },
         ));
-        let Some(rows) = self.earlier_all(&root, cx) else { return };
-        let items: Vec<Item> = rows.iter().map(Item::of).collect();
+        let Some(cached) = self.cached_sessions(&root, cx) else { return };
+        let items = &cached.items;
         // Every chip there is, also those the head leaves out while their agent has no session (`shown_chips`): a star after the
         // ones that are chosen, and how many sessions each has.
-        let chips = chips_of(&items, &card.chips)
+        let chips = cached
+            .chips
             .iter()
             .map(|chip| format!("{}{} {}", chip.word, if chip.on { "*" } else { "" }, chip.count))
             .collect::<Vec<_>>()
             .join(", ");
         out.push_str(&format!("sessions chips: {chips}\n"));
-        let arranged = arrange(&items, &card.marks, &filter, crate::procinfo::home().as_deref());
+        let arranged = &cached.arranged;
         out.push_str(&format!(
             "sessions listed: {} ({} pinned, {} more hidden)\n",
             arranged.pinned.len() + arranged.rest.len(),
@@ -1468,3 +1630,8 @@ mod tests {
         assert_eq!(keys, ["chat", "rename", "pin", "hide", "copy-id"]);
     }
 }
+
+#[cfg(test)]
+#[path = "session_perf_tests.rs"]
+mod session_perf_tests;
+

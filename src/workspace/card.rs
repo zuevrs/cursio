@@ -202,6 +202,14 @@ pub(super) struct Card {
     pub(super) changes_count_lookups: std::cell::Cell<usize>,
     /// How many file rows `#card-changes-list` built in its most recent frame.
     pub(super) changes_rows_drawn: std::cell::Cell<usize>,
+    /// Revision counter of `marks`, bumped whenever `marks` changes.
+    pub(super) marks_version: u64,
+    /// Cached merged, sorted, and filtered sessions list (`earlier_all`, `Item`s, `Arranged`).
+    sessions_cache: std::cell::RefCell<Option<session_rows::SessionsCache>>,
+    /// How many times the merged and arranged sessions list was rebuilt.
+    pub(super) sessions_rebuilds: std::cell::Cell<usize>,
+    /// How many session rows `#card-sessions-list` built in its most recent frame.
+    pub(super) sessions_rows_drawn: std::cell::Cell<usize>,
 }
 
 /// Which scope of changes the Changes panel displays.
@@ -329,28 +337,33 @@ impl Card {
     }
 }
 
-struct Earlier {
-    root: PathBuf,
+static NEXT_EARLIER_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static NEXT_HEARD_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+pub(super) struct Earlier {
+    pub(super) id: u64,
+    pub(super) root: PathBuf,
     /// Read for all folders, and not for the project.
-    all: bool,
-    list: Vec<sessions::Past>,
+    pub(super) all: bool,
+    pub(super) list: Vec<sessions::Past>,
     /// Why they could not be read, when they could not.
-    trouble: Option<String>,
-    at: Instant,
+    pub(super) trouble: Option<String>,
+    pub(super) at: Instant,
     /// What each of them used and how it ended (by the id of the session), as far as the files
     /// have been read: they come a little after the list, which does not wait for them.
-    digests: HashMap<String, sessions::Digest>,
+    pub(super) digests: HashMap<String, sessions::Digest>,
 }
 
 /// What the agents said they had in a project, as far as it is known.
-struct Heard {
-    root: PathBuf,
+pub(super) struct Heard {
+    pub(super) id: u64,
+    pub(super) root: PathBuf,
     /// The project as an agent may say where it was: as it is written, and as the system tells it.
-    roots: Vec<PathBuf>,
+    pub(super) roots: Vec<PathBuf>,
     /// The agents it was read for.
-    of: Vec<String>,
-    caches: Vec<asked::Cache>,
-    at: Instant,
+    pub(super) of: Vec<String>,
+    pub(super) caches: Vec<asked::Cache>,
+    pub(super) at: Instant,
 }
 
 /// What another computer said of the agents that it can be asked about, and when.
@@ -400,7 +413,7 @@ struct Asking {
 
 /// A row of the Earlier list: a session that a file tells of, or one that its agent said it had.
 #[derive(Clone)]
-enum Seen {
+pub(super) enum Seen {
     File(sessions::Past),
     Said(asked::Said),
 }
@@ -1473,7 +1486,8 @@ impl Workspace {
                     .filter(|earlier| earlier.root == root)
                     .map(|earlier| earlier.digests.clone())
                     .unwrap_or_default();
-                this.files.card.earlier = Some(Earlier { root, all, list, trouble, at: Instant::now(), digests });
+                let id = NEXT_EARLIER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                this.files.card.earlier = Some(Earlier { id, root, all, list, trouble, at: Instant::now(), digests });
                 if !same {
                     cx.notify();
                 }
@@ -1588,7 +1602,8 @@ impl Workspace {
                     .heard
                     .as_ref()
                     .is_some_and(|heard| heard.root == root && heard.of == of && heard.caches == caches);
-                this.files.card.heard = Some(Heard { root: root.clone(), roots, of, caches, at: Instant::now() });
+                let id = NEXT_HEARD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                this.files.card.heard = Some(Heard { id, root: root.clone(), roots, of, caches, at: Instant::now() });
                 if !same {
                     cx.notify();
                 }
@@ -1670,6 +1685,7 @@ impl Workspace {
                         if let Some(heard) = this.files.card.heard.as_mut().filter(|heard| heard.root == done_root) {
                             heard.caches.retain(|kept| kept.agent != cache.agent);
                             heard.caches.push(cache);
+                            heard.id = NEXT_HEARD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         }
                     }
                     Err(why) => {
@@ -2003,7 +2019,7 @@ impl Workspace {
             }
         }
         // What was before is under the day it was last at work (the rows are the newest first, so a day is a run).
-        let mut items = Vec::new();
+        let mut items = std::rc::Rc::new(Vec::new());
         if self.machine.is_some() && self.far.is_none() {
             list = list.child(heading("Earlier", theme));
             let machine = self.machine.clone().unwrap_or_default();
@@ -2736,7 +2752,7 @@ impl Workspace {
                     out.push_str("sessions earlier: not read over there\n");
                 } else {
                     self.sessions_describe(out, cx);
-                    let earlier = sessions_root.as_deref().and_then(|root| self.earlier_all(root, cx));
+                    let earlier = sessions_root.as_deref().and_then(|root| self.cached_sessions(root, cx).map(|cached| cached.rows));
                     let trouble = sessions_root.as_deref().and_then(|root| self.earlier_trouble(root));
                     match (earlier, trouble) {
                         (Some(_), Some(why)) => out.push_str(&format!("sessions earlier: trouble: {why}\n")),
