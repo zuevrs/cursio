@@ -267,6 +267,19 @@ impl Faces {
     }
 }
 
+/// Builds the character cluster to draw on a focused block cursor, including any zero-width combining marks on the cell.
+fn cursor_cluster_text(c: char, zerowidth: Option<&[char]>) -> Option<String> {
+    let ch = drawn(c);
+    if ch.is_whitespace() || ch == '\0' {
+        return None;
+    }
+    let mut text = String::from(ch);
+    if let Some(extra) = zerowidth {
+        text.extend(extra.iter().copied());
+    }
+    Some(text)
+}
+
 struct RowBuild {
     text: String,
     runs: Vec<TextRun>,
@@ -281,6 +294,10 @@ struct RowBuild {
     /// The cells that were put in the text, and the character of each (a blank for a glyph drawn on its own).
     chars: Vec<char>,
     fits: Vec<Fit>,
+    /// Whether the previous non-spacer cell on this row ended with `U+200D` (ZWJ), joining the next character onto it.
+    zwj_joining: bool,
+    /// Spaces deferred from wide spacers and joined base cells inside an active ZWJ sequence, emitted once the cluster ends.
+    zwj_deferred_spaces: usize,
 }
 
 impl RowBuild {
@@ -295,7 +312,67 @@ impl RowBuild {
             parity: false,
             chars: Vec::with_capacity(cols),
             fits: Vec::new(),
+            zwj_joining: false,
+            zwj_deferred_spaces: 0,
         }
+    }
+
+    /// Appends one cell's character and zero-width sequence to the row's text, keeping `U+200D` (ZWJ) clusters
+    /// contiguous without an intervening wide-spacer blank and emitting the deferred column-padding spaces at the end
+    /// of the joined cluster. Returns `(bytes_added, was_joining)`.
+    fn push_cell_text(
+        &mut self,
+        ch: char,
+        flags: Flags,
+        zerowidth: Option<&[char]>,
+        fit_alone: bool,
+    ) -> (usize, bool) {
+        if flags.contains(Flags::WIDE_CHAR_SPACER) {
+            self.chars.push(' ');
+            if self.zwj_joining {
+                self.zwj_deferred_spaces += 1;
+                return (0, true);
+            }
+            self.text.push(' ');
+            return (1, false);
+        }
+        self.chars.push(ch);
+        let start = self.text.len();
+        let was_joining = self.zwj_joining;
+        let has_zwj = !fit_alone && zerowidth.is_some_and(|extra| extra.contains(&'\u{200d}'));
+        if was_joining {
+            if ch != ' ' && !fit_alone {
+                self.zwj_deferred_spaces += 1;
+            } else {
+                for _ in 0..std::mem::take(&mut self.zwj_deferred_spaces) {
+                    self.text.push(' ');
+                }
+            }
+        }
+        self.text.push(ch);
+        if !fit_alone && let Some(extra) = zerowidth {
+            self.text.extend(extra.iter());
+        }
+        self.zwj_joining = has_zwj;
+        if !self.zwj_joining && self.zwj_deferred_spaces > 0 {
+            for _ in 0..std::mem::take(&mut self.zwj_deferred_spaces) {
+                self.text.push(' ');
+            }
+        }
+        (self.text.len() - start, was_joining)
+    }
+
+    fn finish_row_text(&mut self) {
+        if self.zwj_deferred_spaces > 0 {
+            let extra = std::mem::take(&mut self.zwj_deferred_spaces);
+            for _ in 0..extra {
+                self.text.push(' ');
+            }
+            if let Some(run) = self.runs.last_mut() {
+                run.len += extra;
+            }
+        }
+        self.zwj_joining = false;
     }
 }
 
@@ -492,8 +569,12 @@ impl Element for TerminalElement {
                 }
 
                 // A symbol of a symbol font, or an emoji that took one cell, is drawn on its own to fit what it has.
+                // Cells that start or continue a `U+200D` (ZWJ) sequence stay in the row's text so the shaper joins them.
                 let regional = termfont::is_regional(ch);
+                let has_zwj = cell.zerowidth().is_some_and(|extra| extra.contains(&'\u{200d}'));
                 let fit_alone = !flags.contains(Flags::WIDE_CHAR)
+                    && !has_zwj
+                    && !build.zwj_joining
                     && ch != ' '
                     && (termfont::is_private_use(ch) || regional || cell.zerowidth().is_some_and(|extra| extra.contains(&'\u{fe0f}')));
                 if fit_alone {
@@ -510,13 +591,7 @@ impl Element for TerminalElement {
                     ch = ' ';
                 }
 
-                let start = build.text.len();
-                build.text.push(ch);
-                build.chars.push(ch);
-                if !fit_alone && let Some(extra) = cell.zerowidth() {
-                    build.text.extend(extra.iter());
-                }
-                let added = build.text.len() - start;
+                let (added, was_joining) = build.push_cell_text(ch, flags, cell.zerowidth(), fit_alone);
 
                 let ul_color = flags.intersects(Flags::ALL_UNDERLINES).then(|| cell.underline_color()).flatten();
                 let key = style_key_for_cell(fg, flags, ul_color, &palette, colors);
@@ -547,12 +622,14 @@ impl Element for TerminalElement {
                 }
 
                 let split_here = cursor_cell.is_some_and(|(at_row, at_col)| at_row == row_signed && (col == at_col || col == at_col + 1));
-                if build.key == Some(key)
-                    && !split_here
+                if (added == 0 || was_joining || (build.key == Some(key) && !split_here))
                     && let Some(run) = build.runs.last_mut() {
                         run.len += added;
                         continue;
                     }
+                if added == 0 {
+                    continue;
+                }
                 build.key = Some(key);
                 let kind = Faces::kind(key.bold, key.italic);
                 build.parity = !build.parity;
@@ -573,6 +650,9 @@ impl Element for TerminalElement {
                     }),
                 });
             }
+            for build in &mut builds {
+                build.finish_row_text();
+            }
             if let Some((r, start_col, end_col, kind, color)) = last_custom_ul.take() {
                 let span_bounds = Bounds::new(
                     cell_at(r, start_col),
@@ -590,7 +670,7 @@ impl Element for TerminalElement {
                         row as usize,
                         cursor.point.column.0,
                         cursor.shape,
-                        drawn(cell.c),
+                        cursor_cluster_text(cell.c, cell.zerowidth()),
                         wide,
                         cell.flags.contains(Flags::BOLD),
                     ));
@@ -735,7 +815,7 @@ impl Element for TerminalElement {
         }
 
         // Cursor.
-        let cursor = cursor_info.map(|(row, col, shape, ch, wide, is_bold)| {
+        let cursor = cursor_info.map(|(row, col, shape, cluster, wide, is_bold)| {
             let width = if wide { 2.0 * cell_w } else { cell_w };
             let cursor_bounds = Bounds::new(cell_at(row, col), size(px(width), px(cell_h)));
             let shape = if !focused && shape == CursorShape::Block {
@@ -745,9 +825,9 @@ impl Element for TerminalElement {
             };
             // The block of the pane that has the keyboard is the accent; the outline of one that has lost it is the text's own colour, quiet.
             let color = if shape == CursorShape::HollowBlock { palette.hollow_cursor() } else { to_hsla(palette.cursor) };
-            let glyph = (shape == CursorShape::Block && !ch.is_whitespace() && ch != '\0').then(|| {
+            let glyph = (shape == CursorShape::Block).then_some(cluster).flatten().map(|text| {
                 let run = TextRun {
-                    len: ch.len_utf8(),
+                    len: text.len(),
                     font: if is_bold { bold.clone() } else { regular.clone() },
                     color: to_hsla(palette.cursor_text),
                     background_color: None,
@@ -755,7 +835,7 @@ impl Element for TerminalElement {
                     strikethrough: None,
                 };
                 let line = text_system.shape_line(
-                    SharedString::from(ch.to_string()),
+                    SharedString::from(text),
                     font_size,
                     &[run],
                     Some(px(cell_w)),
@@ -1111,5 +1191,58 @@ mod tests {
         assert_ne!(double_segs[0].0.origin.y, double_segs[1].0.origin.y);
         assert!(dotted_segs.len() > dashed_segs.len(), "dotted has more segments than dashed over the same span");
         assert!(dashed_segs.len() > 2, "dashed breaks the span into multiple dashes");
+    }
+
+    #[test]
+    fn zwj_emoji_sequences_stay_joined_in_row_text_and_combining_marks_stay_on_cursor() {
+        use super::{RowBuild, cursor_cluster_text};
+
+        // Woman technologist (U+1F469 U+200D U+1F4BB) across 4 grid cells + '!' in col 4:
+        // no space is inserted between U+200D and U+1F4BB, and 3 trailing spaces pad the 4-cell span.
+        let mut row = RowBuild::new(5);
+        row.push_cell_text('\u{1f469}', Flags::WIDE_CHAR, Some(&['\u{200d}']), false);
+        row.push_cell_text(' ', Flags::WIDE_CHAR_SPACER, None, false);
+        row.push_cell_text('\u{1f4bb}', Flags::WIDE_CHAR, None, false);
+        row.push_cell_text(' ', Flags::WIDE_CHAR_SPACER, None, false);
+        row.push_cell_text('!', Flags::empty(), None, false);
+        row.finish_row_text();
+        assert_eq!(row.text, "\u{1f469}\u{200d}\u{1f4bb}   !");
+        assert_eq!(row.chars.len(), 5);
+
+        // Family of four (U+1F468 U+200D U+1F469 U+200D U+1F467 U+200D U+1F466) across 8 grid cells:
+        let mut family = RowBuild::new(8);
+        for (ch, zwj) in [
+            ('\u{1f468}', Some(&['\u{200d}'][..])),
+            ('\u{1f469}', Some(&['\u{200d}'][..])),
+            ('\u{1f467}', Some(&['\u{200d}'][..])),
+            ('\u{1f466}', None),
+        ] {
+            family.push_cell_text(ch, Flags::WIDE_CHAR, zwj, false);
+            family.push_cell_text(' ', Flags::WIDE_CHAR_SPACER, None, false);
+        }
+        family.finish_row_text();
+        assert_eq!(
+            family.text,
+            "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}       "
+        );
+        assert_eq!(family.chars.len(), 8);
+
+        // Rainbow flag (U+1F3F3 U+FE0F U+200D U+1F308) across 3 grid cells (1 narrow + 1 wide):
+        let mut flag = RowBuild::new(3);
+        flag.push_cell_text('\u{1f3f3}', Flags::empty(), Some(&['\u{fe0f}', '\u{200d}']), false);
+        flag.push_cell_text('\u{1f308}', Flags::WIDE_CHAR, None, false);
+        flag.push_cell_text(' ', Flags::WIDE_CHAR_SPACER, None, false);
+        flag.finish_row_text();
+        assert_eq!(flag.text, "\u{1f3f3}\u{fe0f}\u{200d}\u{1f308}  ");
+        assert_eq!(flag.chars.len(), 3);
+
+        // Combining acute accent (U+0301) on 'e' is preserved in the block cursor's glyph string.
+        assert_eq!(
+            cursor_cluster_text('e', Some(&['\u{0301}'])),
+            Some("e\u{0301}".to_string())
+        );
+        assert_eq!(cursor_cluster_text('a', None), Some("a".to_string()));
+        assert_eq!(cursor_cluster_text(' ', Some(&['\u{0301}'])), None);
+        assert_eq!(cursor_cluster_text('\0', None), None);
     }
 }
