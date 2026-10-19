@@ -162,12 +162,17 @@ impl Workspace {
         };
         let name_ink = if line.there { theme.text } else { theme.text_faint };
         let key = ix * 100 + at;
+        let asks = line.kind == crate::wire::FeedKind::Waiting;
         let open = line.there.then(|| {
             probe::named(
                 controls::small_button(("session-feed-open", key), assets::OPEN, theme).tip("Open", None).on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.reveal(pane, window, cx);
+                        if asks {
+                            this.reveal_to_answer(pane, window, cx);
+                        } else {
+                            this.reveal(pane, window, cx);
+                        }
                     },
                 )),
                 move || format!("session-feed-open-{ix}-{at}"),
@@ -183,7 +188,11 @@ impl Workspace {
             .text_size(px(10.5))
             .when(line.there, |row| {
                 row.cursor_pointer().on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.reveal(pane, window, cx);
+                    if asks {
+                        this.reveal_to_answer(pane, window, cx);
+                    } else {
+                        this.reveal(pane, window, cx);
+                    }
                 }))
             })
             .when_some(line.said.clone(), |row, said| row.tooltip(widgets::tip_with(line.words.clone(), said, theme)))
