@@ -284,15 +284,32 @@ impl Workspace {
             .unwrap_or_default()
     }
 
-    /// Who began the tab at `ix`, when a pane of it was begun by another pane (`cursio agent start` from an agent): what that pane is
-    /// called. The tab says it with a branch before its name, as the rail does for a pane that stands under another; the pane in front
-    /// is asked first, and then the others.
+    /// Who began the tab at `ix`, when a pane of it was begun by a pane that is not in it (`cursio agent start` from an agent): what that
+    /// pane is called. The tab says it with a branch before its name, as the rail does for a pane that stands under another; the pane in
+    /// front is asked first, and then the others. A pane that stands beside the pane that began it, in the tab of that pane (`kids_beside`),
+    /// is not what the tab was begun by: the tab is the parent's own.
     pub(super) fn tab_started_by(&self, ix: usize, cx: &gpui_kit::App) -> Option<String> {
         let tab = self.tabs.get(ix)?;
         let mut ids = vec![tab.focused];
         ids.extend(tab.root.leaves().into_iter().filter(|id| *id != tab.focused));
-        let parent = ids.into_iter().find_map(|id| self.session.parent_pane(id).filter(|parent| *parent != id))?;
+        let parent = ids.into_iter().find_map(|id| self.session.parent_pane(id).filter(|parent| *parent != id && !tab.root.contains(*parent)))?;
         self.panes.contains_key(&parent).then(|| self.pane_name(parent, cx))
+    }
+
+    /// How many programs run inside the tab at `ix`: the rows that `facts::programs` makes of its OWN panes, which is what the pile mark of
+    /// its row counts (`sidebar::is_stacked`: from two). A pane that one of them began and that stands in a tab of its own is not counted: it
+    /// has a row of its own, with the branch before it (`tab_started_by`). The card of the tab lists those too, under their parent
+    /// (`program_lines`).
+    pub(super) fn tab_programs_inside(&self, ix: usize, agents: &[rail::Agent], cx: &gpui_kit::App) -> usize {
+        let Some(tab) = self.tabs.get(ix) else {
+            return 0;
+        };
+        let own = tab.root.leaves();
+        if own.len() < 2 {
+            return 0;
+        }
+        let lines: Vec<facts::PaneLine<Mark>> = own.iter().filter_map(|id| self.program_line(*id, true, agents, cx)).collect();
+        facts::programs(&lines).len()
     }
 
     /// The panes that the card of the tab at `ix` lists, as `facts::programs` takes them: the panes of the tab in the order they lie,
