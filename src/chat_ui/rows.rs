@@ -1065,6 +1065,7 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
     // Hangs out to the left by the room that it has round its words, as the line of a run and a tool do (see `fold_row`). No fill at rest:
     // the tone of the pane taken a step towards the text when it is pointed at.
     // The line is as wide as the rows of the tools, with its chevron at the end of it as theirs are, and the picture is as quiet as theirs.
+    let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("thought-open-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
     let header = div()
         .id(("thought", ix))
         .flex_1()
@@ -1081,7 +1082,8 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
         .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::THINK, crate::controls::ICON_SMALL, theme.text_faint)))
         .child(div().flex_1().min_w_0().truncate().child(label))
         .when(more, |this| {
-            this.cursor_pointer()
+            let line = this
+                .cursor_pointer()
                 .hover_tone(&theme, Tone::Raised)
                 .child(named(
                     div().flex_none().child(rich::chevron(open, moving, ("thought-chevron", ix), theme)),
@@ -1090,7 +1092,8 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
                 .on_click(move |_: &ClickEvent, _, cx| {
                     let key = key.clone();
                     toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
-                })
+                });
+            crate::controls::key_stop(line, &stop, format!("thought-open-{ix}"), &theme)
         })
         .when(!more, |this| this.child(div().w(px(12.0)).flex_none()));
     let header = named(header, move || format!("chat-thought-{ix}"));
@@ -1240,6 +1243,7 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
     let words = StyledText::new(SharedString::from(words))
         .with_highlights(failed.map(|bytes| (bytes, HighlightStyle { color: Some(red(theme)), ..Default::default() })));
     let toggle = view.clone();
+    let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("chat-fold-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
     // The line has room round its words for the fill that comes when it is pointed at, and hangs out to the left by as much, so that
     // its words start where the words of the answer and the face over them start.
     // It may be narrower than its words (they are cut short with an ellipsis): a flex item is never narrower than what it holds unless it says so (`min_w_0`).
@@ -1262,6 +1266,8 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_fold(ix, count, cx)).ok();
         });
+    // A line that a press opens is a stop of the Tab key, Enter and Space open it, and the ring is drawn for the keyboard only.
+    let line = crate::controls::key_stop(line, &stop, format!("chat-fold-{ix}"), &theme);
     div().w_full().min_w_0().flex().child(named(line, move || format!("chat-fold-{ix}"))).into_any_element()
 }
 

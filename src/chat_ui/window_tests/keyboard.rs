@@ -257,6 +257,56 @@ fn the_rows_of_the_queue_are_in_the_walk_of_tab_each_with_its_send_now_and_its_m
 }
 
 #[gpui_kit::test]
+fn the_line_of_the_work_of_a_turn_and_the_rows_in_it_open_on_enter_from_the_walk_of_tab_and_a_press_of_the_pointer_leaves_the_keyboard_in_the_field(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::User { text: "fix it".into(), queued: false, files: Vec::new() },
+        Event::ToolBegan { id: "e1".into(), title: "Edit /w/src/a.rs".into(), kind: "edit".into(), parent: None, agent: None, args: None },
+        Event::ToolEnded { id: "e1".into(), title: "Edit /w/src/a.rs".into(), ok: true, details: vec![Detail::File("/w/src/a.rs".into()), Detail::Added("x".into())], stopped: false },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 2 },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    let first = cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_wide(window, cx);
+        let folds = names_with(&boxes, "chat-fold-");
+        assert_eq!(folds.len(), 1, "one line for the work of the turn: {:?}", names_with(&boxes, "chat-"));
+        let fold = folds[0].clone();
+        let first: usize = fold.trim_start_matches("chat-fold-").parse().expect("the number of the row");
+        to_the_field(window, cx, &view);
+        let seen = tabbed(window, cx, &view);
+        assert!(seen.contains(&fold), "Tab stops at the line of the work of the turn: {seen:?}");
+        // Enter on the line opens what is in it, as a press does.
+        tab_to(window, cx, &view, &fold);
+        let before = view.read(cx).folds.get(&first).copied();
+        press(window, cx, "enter");
+        let after = view.read(cx).folds.get(&first).copied();
+        assert!(after.is_some() && after != before, "Enter turned the line over: {before:?} then {after:?}");
+        first
+    })
+    .unwrap();
+    // The row of the tool that is in the line, once the line is open, is a stop as well.
+    let moment = std::time::Duration::from_millis(600);
+    cx.executor().advance_clock(moment);
+    crate::widgets::advance_clock(moment);
+    cx.update_window(handle, |_, window, cx| {
+        if view.read(cx).folds.get(&first).copied() != Some(true) {
+            press(window, cx, "enter");
+        }
+        window.render_frame(cx);
+        let boxes = drawn_again(window, cx);
+        to_the_field(window, cx, &view);
+        let seen = tabbed(window, cx, &view);
+        assert!(seen.iter().any(|name| name.starts_with("tool-open-")), "the row of a tool that opens is a stop: {seen:?} {:?}", names_with(&boxes, "chat-"));
+        // A press of the pointer on the line: it opens or shuts, and the keyboard stays where it was, in the field.
+        to_the_field(window, cx, &view);
+        let before = view.read(cx).folds.get(&first).copied();
+        window.click(("fold", first), cx);
+        assert_ne!(view.read(cx).folds.get(&first).copied(), before, "the pointer turned the line over");
+        assert_eq!(at(window, &view, cx), "field", "and what is typed next is still the message");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn the_copy_and_the_revert_of_a_sent_message_are_in_the_walk_of_tab_in_the_order_they_are_drawn(cx: &mut TestAppContext) {
     let mut said = vec![claude_settings("default")];
     said.extend(one_turn());

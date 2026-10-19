@@ -290,6 +290,7 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
         forget_named(&format!("chat-tool-fail-{ix}"));
     }
     // A row has no fill at rest and no frame: the tone of the pane a step towards the text when it is pointed at, and corners of 6.
+    let stop = look.view.read_with(cx, |this, cx| this.stop_handle(&format!("tool-open-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
     let header = div()
         .id(("tool", ix))
         .w_full()
@@ -300,13 +301,15 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
         .py(px(S1))
         .rounded(px(design::R_SMALL))
         .when(more, |this| {
-            this.cursor_pointer().hover_tone(&theme, Tone::Raised).on_click({
+            let line = this.cursor_pointer().hover_tone(&theme, Tone::Raised).on_click({
                 let key = key.clone();
                 move |_: &ClickEvent, _, cx| {
                     let key = key.clone();
                     toggle.update(cx, |this, cx| this.toggle(&key, root, cx)).ok();
                 }
-            })
+            });
+            // The row that opens is a stop of the Tab key like the buttons of the bar: Enter and Space open it.
+            crate::controls::key_stop(line, &stop, format!("tool-open-{ix}"), &theme)
         })
         .child(
             div()
