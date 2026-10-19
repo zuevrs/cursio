@@ -70,7 +70,7 @@ fn the_line_counts_of_500_changed_files_are_looked_up_once(cx: &mut TestAppConte
     // Draw 5 consecutive frames of the Changes panel with 500 changed files.
     cx.update_window(handle, |_, window, cx| {
         for _ in 0..5 {
-            let _ = view.update(cx, |ws, cx| {
+            view.update(cx, |ws, cx| {
                 let _ = ws.card_changes(280.0, window, cx);
             });
         }

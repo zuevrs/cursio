@@ -554,6 +554,14 @@ struct FilesPanel {
     /// How wide the panel at the left and the one at the right were drawn in the last frame (0: not drawn, closed or with no
     /// room). A scripted run reads it, and the bar tells from it where the project is named.
     drawn: std::cell::Cell<(f32, f32)>,
+    /// Key `(root, tree.revision(), here, changed_only)` of the last `sync_files_list` run.
+    list_revision: Option<(PathBuf, u64, Option<PathBuf>, bool)>,
+    /// How many times `sync_files_list` rebuilt the tree items from `tree.rows()`.
+    pub(super) list_rebuilds: std::cell::Cell<usize>,
+    /// Background task refreshing the open local folders of the tree.
+    refreshing_local: Option<Task<()>>,
+    /// Background tasks listing individual newly opened local folders.
+    listing_tasks: Vec<Task<()>>,
 }
 
 /// The files of a project, by their paths from its root.

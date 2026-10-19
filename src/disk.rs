@@ -64,7 +64,7 @@ pub fn list(dir: &Path) -> Listing {
             Some(Entry { path: found.path(), name, dir: is_dir })
         })
         .collect();
-    entries.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    entries.sort_by_cached_key(|a| (!a.dir, a.name.to_lowercase()));
     let more = entries.len().saturating_sub(MOST);
     entries.truncate(MOST);
     Listing { entries, more }
