@@ -29,6 +29,9 @@ const FILES_EVERY: i64 = 5;
 /// A run that was due this long ago, or less, is still made up; a later one is only told as skipped. Someone who opens the
 /// laptop at nine at night does not want the morning's run then.
 const CATCH_UP: i64 = 12 * 3600;
+/// An `every` automation has a short catch-up window: if the computer or server was off past this, it is skipped and
+/// armed from now instead of running hours or days late.
+const LATE_WINDOW: i64 = 15 * 60;
 /// Later than this, a run is a catch-up and not the run of its time.
 const LATE: i64 = 90;
 /// A clock that is found this far before where it was has been set back.
@@ -225,7 +228,46 @@ struct Slot {
 }
 
 fn same(a: &ScheduleConfig, b: &ScheduleConfig) -> bool {
-    a.name == b.name && a.when == b.when && a.tz == b.tz
+    a.name == b.name && a.when == b.when && a.tz == b.tz && a.enabled == b.enabled
+}
+
+static ARMED_AT: OnceLock<Mutex<BTreeMap<String, Unix>>> = OnceLock::new();
+
+fn armed_map() -> &'static Mutex<BTreeMap<String, Unix>> {
+    ARMED_AT.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+#[cfg(not(test))]
+fn armed_path() -> PathBuf {
+    crate::config::data_dir().join("schedule-armed.json")
+}
+
+/// Records in memory that `name` was armed from `at` so `schedule_cmd::next_due` agrees with `Engine`.
+pub fn note_armed(name: &str, at: Unix) {
+    lock(armed_map()).insert(name.to_string(), at);
+}
+
+/// Records that `name` was armed from `at` both in memory and on disk for CLI and window readers.
+pub fn save_armed(name: &str, at: Unix) {
+    note_armed(name, at);
+    #[cfg(not(test))]
+    if let Ok(text) = serde_json::to_string(&*lock(armed_map())) {
+        let _ = std::fs::write(armed_path(), text);
+    }
+}
+
+/// When `name` was last armed from `now` (for instance when re-enabled after being off).
+pub fn armed_at(name: &str) -> Option<Unix> {
+    if let Some(at) = lock(armed_map()).get(name).copied() {
+        return Some(at);
+    }
+    #[cfg(not(test))]
+    if let Ok(text) = std::fs::read_to_string(armed_path())
+        && let Ok(map) = serde_json::from_str::<BTreeMap<String, Unix>>(&text)
+    {
+        return map.get(name).copied();
+    }
+    None
 }
 
 /// When a schedule is next due, from when it last ran and not from now on a restart, so that what was due while the
@@ -295,6 +337,12 @@ impl Engine {
     }
 
     fn arm(&mut self, config: Config, now: Unix, remember: bool) {
+        if remember {
+            let mut map = lock(armed_map());
+            for schedule in &config.schedules.list {
+                map.remove(&schedule.name);
+            }
+        }
         let mut slots = Vec::new();
         for schedule in &config.schedules.list {
             let (Ok(spec), Ok(zone)) = (schedule.spec(), schedule.zone()) else {
@@ -307,7 +355,12 @@ impl Engine {
                 .map(|slot| (slot.due, slot.queued.take(), slot.changed.take()));
             let (due, queued, changed) = match carried {
                 Some(carried) => carried,
-                None => (first_due(&self.runs, &spec, &zone, &schedule.name, now, remember), None, None),
+                None => {
+                    if !remember && schedule.enabled {
+                        save_armed(&schedule.name, now);
+                    }
+                    (first_due(&self.runs, &spec, &zone, &schedule.name, now, remember), None, None)
+                }
             };
             slots.push(Slot { schedule: schedule.clone(), spec, zone, due, queued, changed });
         }
@@ -525,9 +578,10 @@ impl Engine {
             if !slot.schedule.enabled {
                 continue;
             }
-            let late = if matches!(slot.spec, Spec::Every(_)) { 0 } else { now - latest };
+            let late = now - latest;
+            let limit = if matches!(slot.spec, Spec::Every(_)) { LATE_WINDOW } else { CATCH_UP };
             let name = slot.schedule.name.clone();
-            if late > CATCH_UP {
+            if late > limit {
                 let note = format!("it was due {} ago, while the computer or Cursio's background server was off", span(late));
                 self.skip(&name, "catch-up", now, note);
                 continue;
@@ -1432,6 +1486,41 @@ host = "me@box"
         assert_eq!(look_of(Some(&pane("zsh", None, None)), SETTLE), Look::Done);
         assert_eq!(look_of(Some(&pane("-zsh", None, None)), SETTLE), Look::Done);
         assert_eq!(look_of(Some(&pane("claude", None, None)), 3600), Look::Working);
+    }
+
+    #[test]
+    fn an_automation_that_is_every_hour_is_not_run_two_days_late() {
+        let mut host = Fake::default();
+        let mut engine = engine(&entry("hourly_wake", "every 1h", ""), vec![old_run(1, "hourly_wake", T0)], T0);
+        assert_eq!(engine.slots[0].due, Some(T0 + 3600));
+
+        // Two days asleep: the missed hourly run is skipped, not started two days late, and the next is an hour from wake.
+        let wake = T0 + 2 * DAY;
+        engine.step(wake, &mut host);
+        assert!(host.started.is_empty(), "an hourly automation must not run two days late on wake");
+        let skipped = last(&engine);
+        assert_eq!((skipped.status, skipped.why.as_str()), (Status::Skipped, "catch-up"));
+        assert_eq!(engine.slots[0].due, Some(wake + 3600));
+        assert_eq!(
+            crate::schedule_cmd::next_due(&engine.config.schedules.list[0], engine.runs(), wake),
+            Some(wake + 3600),
+            "next_due agrees with the engine after a skipped wake"
+        );
+
+        // Turning a disabled hourly automation back on after two days re-arms it from now, and next_due agrees.
+        let off = config(&entry("hourly_reenable", "every 1h", "enabled = false"));
+        let (mut engine2, _) = Engine::new(off, vec![old_run(1, "hourly_reenable", T0)], T0);
+        let rearmed_at = T0 + 2 * DAY;
+        let on = config(&entry("hourly_reenable", "every 1h", "enabled = true"));
+        engine2.reload(on.clone(), rearmed_at);
+        assert_eq!(engine2.slots[0].due, Some(rearmed_at + 3600), "re-enabling re-arms from now, not from before it was off");
+        assert_eq!(
+            crate::schedule_cmd::next_due(&on.schedules.list[0], engine2.runs(), rearmed_at),
+            Some(rearmed_at + 3600),
+            "next_due agrees with the engine on a re-enabled automation instead of saying Due now"
+        );
+        engine2.step(rearmed_at, &mut host);
+        assert!(host.started.is_empty(), "re-enabling does not fire immediately for a run from two days ago");
     }
 
     #[test]
