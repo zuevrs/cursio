@@ -141,7 +141,7 @@ fn the_arrows_move_the_lit_choice_and_the_pick_of_a_row_together_and_go_round_at
             ],
         ),
         (
-            Page::Terminal,
+            Page::Appearance,
             "agent-icons",
             vec![
                 ("right", Pick::AgentIcons(AgentIcons::Brand), set(|config| config.agent_icons = AgentIcons::Brand)),
@@ -164,7 +164,7 @@ fn the_arrows_move_the_lit_choice_and_the_pick_of_a_row_together_and_go_round_at
         let (handle, view) = (*handle, view.clone());
         drawn(cx, handle);
         let (picked, _listening) = listen(cx, &view);
-        assert!(tab_to(cx, handle, &view, row, 60), "{row} is a stop");
+        assert!(tab_to(cx, handle, &view, row, 80), "{row} is a stop");
         for (key, pick, owner) in &steps {
             press(cx, handle, key);
             assert_eq!(picked.borrow().last(), Some(pick), "{row}: {key} picks {pick:?}");
