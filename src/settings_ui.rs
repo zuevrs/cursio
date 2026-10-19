@@ -525,6 +525,20 @@ const FLASH: std::time::Duration = std::time::Duration::from_millis(1800);
 /// The page that was open last, kept for the next time the settings are opened (and, in a file, the next time Cursio is).
 static LAST_PAGE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    /// What the controls built for a page would pick, as the window test of the rule "a setting has one control" reads them: a switch says
+    /// what it picks on and off, a row of choices one pick for each, a stepper its two. (A key or a field of text is not here: those the
+    /// test knows by their titles.)
+    static BUILT: std::cell::RefCell<Vec<Pick>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A control was built that picks this (`BUILT`).
+#[cfg(all(test, feature = "offscreen"))]
+fn built(pick: Pick) {
+    BUILT.with(|built| built.borrow_mut().push(pick));
+}
+
 pub struct SettingsView {
     focus: FocusHandle,
     /// What the file says now: what the controls show.
@@ -1893,6 +1907,11 @@ impl SettingsView {
         pick: impl Fn(bool) -> Pick + 'static,
         cx: &mut Context<Self>,
     ) -> Switched {
+        #[cfg(all(test, feature = "offscreen"))]
+        {
+            built(pick(true));
+            built(pick(false));
+        }
         self.switched(id.into(), name, on, move |this: &mut Self, now: bool, cx: &mut Context<Self>| this.pick(pick(now), cx), cx)
     }
 
@@ -1968,6 +1987,8 @@ impl SettingsView {
         // from one to the next.
         let chosen = options.iter().position(|(_, value)| *value == current);
         let values: Vec<T> = options.iter().map(|(_, value)| value.clone()).collect();
+        #[cfg(all(test, feature = "offscreen"))]
+        values.iter().for_each(|value| built(pick(value.clone())));
         let tabs = options.into_iter().enumerate().map(|(ix, (label, _))| {
             let slug = probe::slug(&label, || ix.to_string());
             named(Tab::new().label(label), move || format!("{id}-{slug}"))
@@ -2010,6 +2031,8 @@ impl SettingsView {
         up: Option<Pick>,
         cx: &mut Context<Self>,
     ) -> Div {
+        #[cfg(all(test, feature = "offscreen"))]
+        down.iter().chain(up.iter()).for_each(|pick| built(pick.clone()));
         let theme = self.theme;
         let button = |which: usize, icon: &'static str, pick: Option<Pick>, cx: &mut Context<Self>| {
             named(
