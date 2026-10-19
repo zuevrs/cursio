@@ -338,3 +338,25 @@ fn the_panel_is_made_tall_for_the_longer_of_its_two_lists_so_that_a_press_on_a_t
     assert_eq!(panel_rows(24, 12), 24);
     assert_eq!(panel_rows(5, 0), 5, "no answers: the person's own list alone");
 }
+
+#[test]
+fn the_dash_that_is_read_is_three_to_one_against_the_pane_in_every_scheme_and_the_others_stay_faint() {
+    for scheme in crate::theme::schemes::all() {
+        let theme = Theme::from_scheme(scheme);
+        let ground = pane(theme);
+        let read = contrast(ink(theme, level(false, true)), ground);
+        let rest = contrast(ink(theme, level(false, false)), ground);
+        assert!(read >= 3.0, "{}: the dash that is read is {read:.2} to 1 on the pane (least 3)", scheme.name);
+        assert!(rest <= 1.7, "{}: the others are {rest:.2} to 1 at rest: the strip is meant to be out of the way", scheme.name);
+        assert!(contrast(ink(theme, level(true, true)), ground) >= 7.0, "{}: and the one that is read, with the pointer on the strip, is plain", scheme.name);
+    }
+}
+
+#[test]
+fn a_row_of_an_answer_says_the_words_and_not_the_marks_of_a_list_or_a_quote() {
+    assert_eq!(answer_words("Here is what I found.\n\n- The build runs the tests twice.\n- The cache key ignores the lock file."), "Here is what I found. The build runs the tests twice.");
+    assert_eq!(answer_words("1. First, read it.\n2. Then run it."), "First, read it. Then run it.");
+    assert_eq!(answer_words("> A quoted line\n\nand the reply"), "A quoted line and the reply");
+    assert_eq!(answer_words("3.14 is pi, and -5 is cold."), "3.14 is pi, and -5 is cold.", "a number that is no mark stays");
+    assert_eq!(answer_words("-\n\nA line after a lone mark"), "A line after a lone mark");
+}

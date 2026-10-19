@@ -207,8 +207,30 @@ pub(super) fn your_words(text: &str, files: &[String]) -> String {
 /// link's brackets) and a block of code's fence and the word after it (`rust`) cut, so that a row never says "```rust pub fn".
 pub(super) fn answer_words(markdown: &str) -> String {
     let head: String = markdown.chars().take(READ).collect();
-    let words = two_lines(&chat_msgs::plain_of(&head));
+    let plain = chat_msgs::plain_of(&head);
+    let words = two_lines(&plain.lines().map(without_list_mark).collect::<Vec<_>>().join("\n"));
     if words.is_empty() { two_lines(&head) } else { words }
+}
+
+/// A line without the mark of a list or a quote that it begins with (`- `, `* `, `+ `, `1. `, `2) `, `> `): a row says the words and not how
+/// they were set out. A number that is not followed by the point and a blank (`3.14 is pi`) is not a mark.
+fn without_list_mark(line: &str) -> &str {
+    let line = line.trim();
+    if matches!(line, "-" | "*" | "+" | ">") {
+        return "";
+    }
+    for mark in ["- ", "* ", "+ ", "> "] {
+        if let Some(rest) = line.strip_prefix(mark) {
+            return rest.trim_start();
+        }
+    }
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    if (1..=3).contains(&digits)
+        && let Some(rest) = line[digits..].strip_prefix(". ").or_else(|| line[digits..].strip_prefix(") "))
+    {
+        return rest.trim_start();
+    }
+    line
 }
 
 // ---- the geometry ------------------------------------------------------------------------------------------------------------------
@@ -258,18 +280,19 @@ pub(super) fn body_height(rows: usize, height: f32) -> f32 {
 }
 
 /// How much of the text's colour a dash is: very little at rest, more for the one that the person is at, and more for all of them while
-/// the pointer is in the strip's column, so that the strip is there to be found and out of the way otherwise.
+/// the pointer is in the strip's column, so that the strip is there to be found and out of the way otherwise. The one that is read is 3 to 1
+/// against the pane in every scheme (0.42, the study's number, was 2.3 to 1 in the light schemes: the one mark that says where he is was lost).
 pub(super) fn level(pointed: bool, at: bool) -> f32 {
     match (pointed, at) {
         (false, false) => 0.14,
-        (false, true) => 0.42,
+        (false, true) => 0.54,
         (true, false) => 0.36,
         (true, true) => 0.90,
     }
 }
 
 /// The ink of a dash: the text of the theme over the pane at `level` (never the accent, never a box with some of it let through).
-fn ink(theme: Theme, level: f32) -> gpui_kit::Hsla {
+pub(super) fn ink(theme: Theme, level: f32) -> gpui_kit::Hsla {
     mix(pane(theme), theme.text, level)
 }
 
