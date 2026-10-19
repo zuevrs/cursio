@@ -88,6 +88,29 @@ pub(crate) fn drag_scroll_step(
     Some((position, autoscroll_lines(beyond, cell_height)))
 }
 
+/// Where the hovered-link hint card is anchored inside the pane so it never covers the hovered link or the
+/// bottom-left shell prompt.
+///
+/// Rule: the hint always sits at the right edge (`right = 6.0` pt) in the vertical corner opposite the hovered link's
+/// row — at the bottom-right (`top = None, bottom = Some(4.0)`) when the link is in the upper half of the screen
+/// (`link_row < screen_rows / 2`), and at the top-right (`top = Some(4.0), bottom = None`) when the link is in the
+/// lower half (`link_row >= screen_rows / 2`, including the middle and last rows).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LinkHintPlace {
+    pub right: f32,
+    pub top: Option<f32>,
+    pub bottom: Option<f32>,
+}
+
+pub(crate) fn link_hint_place(link_row: usize, screen_rows: usize) -> LinkHintPlace {
+    let upper_half = link_row < (screen_rows.max(1) / 2).max(1);
+    if upper_half {
+        LinkHintPlace { right: 6.0, top: None, bottom: Some(4.0) }
+    } else {
+        LinkHintPlace { right: 6.0, top: Some(4.0), bottom: None }
+    }
+}
+
 /// The most that one tick of an autoscroll covers: a whole screenful or two, not more.
 const MOST_LINES_A_TICK: i32 = 40;
 
@@ -2374,11 +2397,20 @@ impl Render for TerminalView {
             // Where a link leads is shown before it is followed, as a browser
             // does: what the text says and where it goes can differ.
             .when_some(self.hover_link.as_ref(), |this, link| {
+                let (link_row, screen_rows) = {
+                    let terminal = self.terminal.read(cx);
+                    let term = terminal.term.lock();
+                    let offset = term.grid().display_offset() as i32;
+                    let row = (link.span.end.line.0 + offset).max(0) as usize;
+                    (row, term.screen_lines().max(1))
+                };
+                let place = link_hint_place(link_row, screen_rows);
                 this.child(
                     div()
                         .absolute()
-                        .left(px(0.0))
-                        .bottom(px(-4.0))
+                        .right(px(place.right))
+                        .when_some(place.top, |d, top| d.top(px(top)))
+                        .when_some(place.bottom, |d, bottom| d.bottom(px(bottom)))
                         .max_w(gpui_kit::relative(0.8))
                         .px(px(9.0))
                         .py(px(4.0))
@@ -2535,9 +2567,32 @@ fn quoted_paths(paths: &[PathBuf]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Bounds, PathBuf, autoscroll_lines, drag_scroll_step, looked_back_for, point, px, quoted_paths,
-        rows_from_top, shell_quote, size,
+        Bounds, LinkHintPlace, PathBuf, autoscroll_lines, drag_scroll_step, link_hint_place,
+        looked_back_for, point, px, quoted_paths, rows_from_top, shell_quote, size,
     };
+
+    #[test]
+    fn link_hint_is_placed_away_from_first_middle_and_last_rows() {
+        // First row (row 0 of 24): hint anchors at bottom-right, away from row 0 and away from the bottom-left prompt.
+        assert_eq!(
+            link_hint_place(0, 24),
+            LinkHintPlace { right: 6.0, top: None, bottom: Some(4.0) }
+        );
+        // Middle row in upper half (row 10 of 24) vs lower half (row 12 of 24).
+        assert_eq!(
+            link_hint_place(10, 24),
+            LinkHintPlace { right: 6.0, top: None, bottom: Some(4.0) }
+        );
+        assert_eq!(
+            link_hint_place(12, 24),
+            LinkHintPlace { right: 6.0, top: Some(4.0), bottom: None }
+        );
+        // Last row (row 23 of 24): hint anchors at top-right, away from the bottom row.
+        assert_eq!(
+            link_hint_place(23, 24),
+            LinkHintPlace { right: 6.0, top: Some(4.0), bottom: None }
+        );
+    }
 
     #[test]
     fn a_drag_past_the_edge_scrolls_faster_the_further_it_is_from_it() {

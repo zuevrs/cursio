@@ -79,6 +79,7 @@ pub fn word_span(chars: &[char], at: usize) -> (usize, usize) {
 }
 
 /// Returns the double-click word slice inside `line` at the character covering `within`.
+#[cfg(test)]
 pub fn word_at<'a>(line: &'a str, within: &str) -> &'a str {
     let byte_pos = line.find(within).unwrap_or_else(|| panic!("{within:?} not found in {line:?}")) + within.len() / 2;
     let indexed: Vec<(usize, char)> = line.char_indices().collect();
