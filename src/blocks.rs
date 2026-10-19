@@ -72,6 +72,12 @@ pub fn paint(window: &mut Window, cell: Bounds<Pixels>, ch: char, color: Hsla) -
     if !handles(ch) {
         return false;
     }
+    if let Some(segments) = dashed_segments(cell, ch) {
+        for seg in segments {
+            window.paint_quad(fill(seg, color));
+        }
+        return true;
+    }
     let arms = LINES[(code - 0x2500) as usize];
     if matches!(code, 0x256d..=0x2570) {
         paint_rounded(window, cell, code, color);
@@ -79,6 +85,54 @@ pub fn paint(window: &mut Window, cell: Bounds<Pixels>, ch: char, color: Hsla) -
     }
     paint_lines(window, cell, arms, color);
     true
+}
+
+/// Returns the broken dash rectangles for the 2-, 3-, and 4-dash box-drawing characters
+/// (`U+2504..=U+250B` and `U+254C..=U+254F`), aligned on the same cell centreline as solid lines.
+fn dashed_segments(cell: Bounds<Pixels>, ch: char) -> Option<Vec<Bounds<Pixels>>> {
+    let (dashes, vertical, weight): (usize, bool, u8) = match ch as u32 {
+        0x2504 => (3, false, 1),
+        0x2505 => (3, false, 2),
+        0x2506 => (3, true, 1),
+        0x2507 => (3, true, 2),
+        0x2508 => (4, false, 1),
+        0x2509 => (4, false, 2),
+        0x250a => (4, true, 1),
+        0x250b => (4, true, 2),
+        0x254c => (2, false, 1),
+        0x254d => (2, false, 2),
+        0x254e => (2, true, 1),
+        0x254f => (2, true, 2),
+        _ => return None,
+    };
+    let x0 = f32::from(cell.origin.x);
+    let y0 = f32::from(cell.origin.y);
+    let w = f32::from(cell.size.width);
+    let h = f32::from(cell.size.height);
+    let (cx, cy) = (x0 + w / 2.0, y0 + h / 2.0);
+    let t = thickness(weight);
+
+    let mut out = Vec::with_capacity(dashes);
+    if vertical {
+        let slot = h / dashes as f32;
+        let len = (slot * 0.6).max(1.0);
+        let pad = (slot - len) * 0.5;
+        let x = cx - t / 2.0;
+        for i in 0..dashes {
+            let y = y0 + i as f32 * slot + pad;
+            out.push(Bounds::new(point(px(x), px(y)), size(px(t), px(len))));
+        }
+    } else {
+        let slot = w / dashes as f32;
+        let len = (slot * 0.6).max(1.0);
+        let pad = (slot - len) * 0.5;
+        let y = cy - t / 2.0;
+        for i in 0..dashes {
+            let x = x0 + i as f32 * slot + pad;
+            out.push(Bounds::new(point(px(x), px(y)), size(px(len), px(t))));
+        }
+    }
+    Some(out)
 }
 
 fn rect(window: &mut Window, x: f32, y: f32, w: f32, h: f32, color: Hsla) {
@@ -293,5 +347,41 @@ ZeroDivisionError: division by zero";
         assert!(folded_py.contains("File \"/app/main.py\", line 19, in index"));
         assert!(folded_py.contains("ZeroDivisionError: division by zero"));
         assert!(folded_py.contains("runtime/library frames folded"));
+    }
+
+    #[test]
+    fn dashed_box_drawing_characters_return_broken_segments_for_two_three_and_four_dash_families() {
+        let cell = Bounds::new(point(px(10.0), px(20.0)), size(px(12.0), px(24.0)));
+        // Solid horizontal and vertical remain None so `paint_lines` draws them unbroken.
+        assert!(dashed_segments(cell, '\u{2500}').is_none());
+        assert!(dashed_segments(cell, '\u{2502}').is_none());
+
+        // 2-dash horizontal light (U+254C) and heavy (U+254D).
+        let h2_light = dashed_segments(cell, '\u{254c}').expect("2-dash light horizontal");
+        let h2_heavy = dashed_segments(cell, '\u{254d}').expect("2-dash heavy horizontal");
+        assert_eq!(h2_light.len(), 2);
+        assert_eq!(h2_heavy.len(), 2);
+        assert_eq!(h2_light[0].size.height, px(1.0));
+        assert_eq!(h2_heavy[0].size.height, px(2.0));
+        assert!(h2_light[0].origin.x + h2_light[0].size.width < h2_light[1].origin.x, "gap between dashes");
+        assert_eq!(h2_light[0].origin.y, px(20.0 + 12.0 - 0.5), "aligned on horizontal centreline");
+        assert_eq!(h2_heavy[0].origin.y, px(20.0 + 12.0 - 1.0), "heavy aligned on horizontal centreline");
+
+        // 3-dash horizontal light (U+2504) and vertical heavy (U+2507).
+        let h3 = dashed_segments(cell, '\u{2504}').expect("3-dash light horizontal");
+        let v3_heavy = dashed_segments(cell, '\u{2507}').expect("3-dash heavy vertical");
+        assert_eq!(h3.len(), 3);
+        assert_eq!(v3_heavy.len(), 3);
+        assert_eq!(v3_heavy[0].size.width, px(2.0));
+        assert_eq!(v3_heavy[0].origin.x, px(10.0 + 6.0 - 1.0), "aligned on vertical centreline");
+        assert!(v3_heavy[0].origin.y + v3_heavy[0].size.height < v3_heavy[1].origin.y);
+
+        // 4-dash horizontal heavy (U+2509) and vertical light (U+250A).
+        let h4_heavy = dashed_segments(cell, '\u{2509}').expect("4-dash heavy horizontal");
+        let v4_light = dashed_segments(cell, '\u{250a}').expect("4-dash light vertical");
+        assert_eq!(h4_heavy.len(), 4);
+        assert_eq!(v4_light.len(), 4);
+        assert_eq!(v4_light[0].size.width, px(1.0));
+        assert!(v4_light[2].origin.y + v4_light[2].size.height < v4_light[3].origin.y);
     }
 }
