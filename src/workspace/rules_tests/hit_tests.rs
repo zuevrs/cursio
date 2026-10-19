@@ -31,6 +31,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("files-project", "the project's name at the end of the panel's head: words"),
     ("state-*", "the title of an empty or loading block of a panel: words"),
     ("pane-head-tile-*", "the picture of the program in a pane's head, 20 x 20: a tooltip and no press (the head takes the press and gives the pane the keyboard)"),
+    ("pane-head-door-*", "the chevron inside the agent's name in a pane's head (pane-head-name-*, 24 high), which takes the press"),
     // The boxes of a Thread, as the walk of `chat_ui::hit_tests` has them.
     ("chat-footer-*", "the mark of a row's foot: it has no height, only a place"),
     ("chat-input", "the line of text inside the field: the field (chat-field, 75 high) takes the press and gives the keyboard to it"),
