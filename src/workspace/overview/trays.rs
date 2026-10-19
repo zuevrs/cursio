@@ -475,6 +475,7 @@ impl Workspace {
 
     /// What the card of the tab at `ix` says, in the column and with the kin that the layout gave it. `titles` are what the tabs are called
     /// (`tab_titles`: the strip's words), the same for every card and row of a frame.
+    #[allow(clippy::too_many_arguments)]
     fn inbox_face(&self, ix: usize, laid: &Laid, agents: &[rail::Agent], titles: &[String], overview: &Overview, many: bool, cx: &mut Context<Self>) -> Face {
         let (column, kin) = (laid.own[ix], self.card_kin(ix, laid, agents));
         let tab = &self.tabs[ix];
