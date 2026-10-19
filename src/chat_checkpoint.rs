@@ -165,7 +165,7 @@ pub fn preview_revert(repo: &Path, oid: &str) -> Result<Vec<(String, usize, usiz
     }
     let now = checkpoint::tree_now(repo).map_err(|error| error.to_string())?;
     // From what the files are to what they would be: the lines that are "added" are those that the revert puts in.
-    let said = crate::disk::ask_git(repo, &["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", now.as_str(), oid, "--"])?;
+    let said = checkpoint::numstat(repo, now.as_str(), oid).map_err(|error| error.to_string())?;
     let mut files: Vec<(String, usize, usize)> =
         crate::diff::parse_numstat(&said).into_iter().map(|(path, count)| (path, count.added, count.removed)).collect();
     files.sort();

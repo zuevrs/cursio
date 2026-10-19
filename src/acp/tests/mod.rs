@@ -526,9 +526,9 @@ fn a_chat_that_is_not_asked_to_keeps_nothing_and_says_nothing_of_it() {
 fn a_chat_in_a_folder_that_cannot_keep_checkpoints_says_so_once_and_quietly_and_goes_on() {
     static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("cursio-acp-keep-nogit-{}-{n}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    // A folder that git knows nothing of, in a temp folder that is no repository either (unless the machine made it one).
+    let dir = std::env::temp_dir().join(format!("cursio-acp-keep-gone-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    // A folder that is not on disk cannot keep checkpoints: the engine says so once and lets the conversation go on.
     let mut talk = Talk::new(Options { cwd: dir.clone(), checkpoints: checkpoints_on(), ..chatty() });
     talk.up();
     talk.heard();
@@ -542,9 +542,5 @@ fn a_chat_in_a_folder_that_cannot_keep_checkpoints_says_so_once_and_quietly_and_
         notes += told.iter().filter(|event| matches!(event, chat::Event::Note { text, bad: false } if text.starts_with("Undo is not available here: "))).count();
         assert!(!told.iter().any(|event| matches!(event, chat::Event::Checkpoint { .. } | chat::Event::Note { bad: true, .. })), "{told:?}");
     }
-    // (Where the temp folder is inside a repository after all, the checkpoints were made and nothing was said.)
-    let in_a_repository = crate::disk::git()
-        .is_some_and(|git| std::process::Command::new(git).args(["rev-parse", "--is-inside-work-tree"]).current_dir(&dir).output().is_ok_and(|done| done.status.success()));
-    let _ = std::fs::remove_dir_all(&dir);
-    assert_eq!(notes, if in_a_repository { 0 } else { 1 }, "said {notes} times");
+    assert_eq!(notes, 1, "said {notes} times");
 }

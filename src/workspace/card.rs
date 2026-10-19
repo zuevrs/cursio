@@ -779,9 +779,13 @@ pub(super) fn computer_gone(machine: &str, what: &str, name: &'static str, theme
 }
 
 /// What the Changes list says when there is nothing in it, in one line: that nothing has changed, or, in a folder that is in no git
-/// repository, that there is no git to say what has changed.
+/// repository, that changes, commits and pull requests need git while Undo works without it.
 fn nothing_changed(in_repository: bool) -> &'static str {
-    if in_repository { "Nothing has changed since the last commit" } else { "This folder is not in a git repository" }
+    if in_repository {
+        "Nothing has changed since the last commit"
+    } else {
+        "Changes, commits and pull requests need git. Undo works without it."
+    }
 }
 
 /// The line under that: what the Changes list is for, and, in a folder that is in no git repository, the words that start one. They
@@ -3156,8 +3160,8 @@ mod tests {
     fn a_folder_with_no_git_says_so_and_one_with_nothing_changed_says_that_in_one_line_each() {
         assert_eq!(nothing_changed(true), "Nothing has changed since the last commit");
         let title = nothing_changed(false);
-        assert_eq!(title, "This folder is not in a git repository");
-        assert!(!title.ends_with('.') && !title.contains('!') && !title.contains('\n'));
+        assert_eq!(title, "Changes, commits and pull requests need git. Undo works without it.");
+        assert!(!title.contains('!') && !title.contains('\n'));
     }
 
     #[test]

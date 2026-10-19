@@ -328,7 +328,7 @@ usage: cursio                 open the window
                               in, and the text of one (cursio project --help)
        cursio --voice         whether dictation can work: the permissions it has,
                               and the language it would listen in
-       cursio checkpoint save|list|diff|undo|prune [--scope S] [--json]
+       cursio checkpoint save|list|diff|undo|prune [--scope S] [--root DIR] [--machine NAME] [--json]
                               the files of a project as they were at the start and the
                               end of each turn of an agent, what a turn changed, and
                               a turn's edits taken back (cursio checkpoint --help)
@@ -470,7 +470,7 @@ fn main() {
         Some("screen") => std::process::exit(screen::command(&rest())),
         #[cfg(feature = "gui")]
         Some("rail") => std::process::exit(railstatus::run(&rest())),
-        Some("checkpoint") => std::process::exit(checkpoint::command(&rest())),
+        Some("checkpoint") => std::process::exit(on_machine("checkpoint", &rest()).unwrap_or_else(|| checkpoint::command(&rest()))),
         Some("git") => std::process::exit(on_machine("git", &rest()).unwrap_or_else(|| gitops::command(&rest()))),
         Some("project") => std::process::exit(on_machine("project", &rest()).unwrap_or_else(|| project::command(&rest()))),
         Some("worktree") => {

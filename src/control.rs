@@ -115,7 +115,7 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 ## 6. Git, Worktrees & Checkpoints (`git`, `worktree`, `checkpoint`)
 - `cursio git [--root <dir> | --pane <pane>] [--json] [--machine <name>] status|stage|unstage|commit|push|pr|checks`: Structured git operations and GitHub PR/check inspection.
 - `cursio worktree new|list|archive [--agent <cmd>] [--branch <name>] [--base <ref>] [--json]`: Create, list, and archive isolated git worktree tasks.
-- `cursio checkpoint save|list|diff|undo|prune [--scope <scope>] [--json]`: Snapshot project files under `refs/cursio/checkpoints`, inspect turn diffs, and undo agent edits with conflict guards.
+- `cursio checkpoint save|list|diff|undo|prune [--scope <scope>] [--root <dir>] [--machine <name>] [--json]`: Snapshot project files under `refs/cursio/checkpoints` (in the project's `.git` or Cursio's shadow store when the folder has no git), inspect turn diffs, and undo agent edits with conflict guards.
 
 ## 7. Remote Machines (`--machine`, `machine update`)
 - Pass `--machine <name>` to any command above to target a remote SSH host configured in `~/.config/cursio/config.toml`.

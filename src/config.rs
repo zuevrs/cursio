@@ -2066,13 +2066,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # Whether the files of the project an agent works in are kept at the start and at the
 # end of each of its turns: a snapshot, as a git commit that no branch has, under
-# refs/cursio/checkpoints in the project's own .git (your files, your index and your
-# branches are not touched by it), so that what a turn changed can be seen apart from
-# what you did, and taken back with Undo. It costs a read of the project at the start
-# and the end of each turn (a few tenths of a second in a large one) and some space
-# in your .git. Threads keep them unless this is false; an agent in a terminal pane
-# only when it is true. A project with more files or megabytes than these two is
-# given none, and a file over 50 MB is left out.
+# refs/cursio/checkpoints in the project's own .git (or in Cursio's own store when
+# the folder is not in git; your files, your index and your branches are not touched
+# by it), so that what a turn changed can be seen apart from what you did, and taken
+# back with Undo. It costs a read of the project at the start and the end of each
+# turn (a few tenths of a second in a large one) and some space in the store. Threads
+# keep them unless this is false; an agent in a terminal pane only when it is true.
+# A project with more files or megabytes than these two is given none, and a file
+# over 50 MB is left out.
 # checkpoints = true
 # checkpoints_max_files = 50000
 # checkpoints_max_mib = 2048

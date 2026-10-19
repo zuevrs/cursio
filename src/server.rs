@@ -4318,6 +4318,9 @@ fn start_saving(server: &Arc<Server>) {
                 std::thread::sleep(Duration::from_secs(1));
                 // The setting is looked up every ten seconds.
                 if asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(10)) {
+                    if asked.is_none() {
+                        let _ = crate::checkpoint::prune_shadows();
+                    }
                     lines = config::Config::load().0.terminal.scrollback_saved;
                     asked = Some(Instant::now());
                 }
