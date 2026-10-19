@@ -196,7 +196,7 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, expanded: bool, theme: Theme
     } else {
         look_of(text)
     };
-    let ink = if bad { red(theme) } else { dim(theme) };
+    let ink = ink_of(bad, theme);
     let words = move |at: usize, said: &str| {
         div()
             .w_full()
@@ -204,7 +204,7 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, expanded: bool, theme: Theme
             .text_size(px(META))
             .text_color(ink)
             .line_height(relative(1.5))
-            .child(prose_view_shared(("chat-note", part_id(ix, at)), SharedString::from(markdown_of(said)), theme))
+            .child(prose_view_inked(("chat-note", part_id(ix, at)), SharedString::from(markdown_of(said)), theme, Some(ink)))
     };
     let toggle = look.more.is_some().then(|| details_toggle(ix, expanded, theme, view, cx));
     let line = div()
@@ -216,6 +216,11 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, expanded: bool, theme: Theme
         .children(toggle);
     let more = look.more.as_deref().filter(|_| expanded).map(|more| named(words(1, more), move || format!("chat-note-{ix}-more")));
     div().w_full().relative().flex().flex_col().child(width_mark(&seen, view)).child(line).children(more).into_any_element()
+}
+
+/// The colour of a note's words: the quiet ink of the theme, and red only for a failure.
+fn ink_of(bad: bool, theme: Theme) -> gpui_kit::Hsla {
+    if bad { red(theme) } else { dim(theme) }
 }
 
 /// How wide some words are in a line of a note: set in the window's own font, in `META` size.
@@ -362,6 +367,17 @@ mod tests {
     /// that `Details` takes when it is at the end of the line.
     fn six_a_letter(room: f32) -> impl Fn(&str, bool) -> bool {
         move |words, details| 6.0 * words.chars().count() as f32 <= room - if details { BUTTON } else { 0.0 }
+    }
+
+    #[test]
+    fn a_note_is_in_the_quiet_ink_of_the_theme_and_only_a_failure_is_red() {
+        for appearance in [crate::theme::Appearance::Dark, crate::theme::Appearance::Light] {
+            let theme = Theme::new(appearance);
+            assert_eq!(ink_of(false, theme), dim(theme), "a note that tells what happened is quiet");
+            assert_eq!(ink_of(true, theme), red(theme), "and one of a failure is red");
+            assert_ne!(ink_of(false, theme), theme.text, "and is not the ink of the answer");
+            assert_ne!(ink_of(false, theme), ink_of(true, theme));
+        }
     }
 
     #[test]
