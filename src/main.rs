@@ -624,6 +624,9 @@ mod words_test;
 mod accent_rules;
 
 #[cfg(test)]
+mod dead_rules;
+
+#[cfg(test)]
 mod look_rules;
 
 #[cfg(test)]
