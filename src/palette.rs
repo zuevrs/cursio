@@ -494,6 +494,7 @@ impl Command {
     pub fn detail(self) -> Option<&'static str> {
         match self {
             Command::RailOverFullScreen => Some("Takes away Cursio's Dock icon: it lives in the menu bar. Again to bring it back"),
+            Command::ArchiveTask => Some("Removes the task's Worktree"),
             _ => None,
         }
     }
@@ -3219,6 +3220,14 @@ mod tests {
         assert_eq!(scheme_titles(&entries, "new task").first().map(String::as_str), Some("New Task..."));
         assert_eq!(scheme_titles(&entries, "archive task").first().map(String::as_str), Some("Archive Task"));
         assert!(scheme_titles(&entries, "worktree").iter().any(|title| title == "Archive Task"));
+    }
+
+    #[test]
+    fn archive_task_says_on_its_row_that_it_removes_the_worktree_and_the_session_rows_say_nothing_of_it() {
+        // A task is archived by taking its Worktree away, which is not what archiving a session is (the agent keeps that), so the
+        // row says what it costs before it is chosen. The row of New Task has no price to say.
+        assert_eq!(Entry::command(Command::ArchiveTask).detail.as_deref(), Some("Removes the task's Worktree"));
+        assert_eq!(Entry::command(Command::NewTask).detail, None);
     }
 
     /// The window's words changed (Thread for Chat, Automation for Schedule, Worktree for copy, Panes for Sessions in "Quit and End");

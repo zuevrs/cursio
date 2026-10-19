@@ -96,6 +96,14 @@ pub(super) enum Standing {
     Back,
 }
 
+impl Standing {
+    /// Whether the session is in the fold at the foot of the list: what the menu of a row offers (Unarchive, where a row that is
+    /// back, and in the list, offers Archive again), what the foot counts and what the list leaves out.
+    pub fn in_the_fold(self) -> bool {
+        self == Standing::Archived
+    }
+}
+
 /// What the file says, by the key of each session.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Marks {
