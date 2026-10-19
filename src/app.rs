@@ -482,6 +482,10 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action("Pin Tab", PinTab),
         ]),
         Menu::new("Edit").items([
+            MenuItem::os_action("Undo", gpui_kit::component::input::Undo, OsAction::Undo),
+            MenuItem::os_action("Redo", gpui_kit::component::input::Redo, OsAction::Redo),
+            MenuItem::separator(),
+            MenuItem::os_action("Cut", gpui_kit::component::input::Cut, OsAction::Cut),
             MenuItem::os_action("Copy", gpui_kit::component::input::Copy, OsAction::Copy),
             MenuItem::os_action("Paste", gpui_kit::component::input::Paste, OsAction::Paste),
             MenuItem::os_action("Select All", gpui_kit::component::input::SelectAll, OsAction::SelectAll),
@@ -650,5 +654,97 @@ mod tests {
         .unwrap();
 
         assert_eq!(cx.read(|cx| view.read(cx).draft(cx)), "hello from composer");
+    }
+
+    #[gpui_kit::test]
+    fn edit_menu_undo_redo_and_cut_work_in_the_thread_composer(cx: &mut TestAppContext) {
+        let _guard = lock_window();
+        let session = Session::connect(false).expect("a server inside the test");
+        let info = PaneInfo {
+            id: 42,
+            pid: 1,
+            cols: 80,
+            rows: 24,
+            scrollback: 100,
+            process: "cursio".into(),
+            cwd: None,
+            title: None,
+            exited: None,
+            status: None,
+            name: None,
+            ports: Vec::new(),
+            parent: None,
+            children: Vec::new(),
+            manager: false,
+            tab: None,
+        };
+        let theme = Theme::new(Appearance::Dark);
+        let (handle, view) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            set_menus(cx);
+            let terminal = cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx));
+            session.unregister(info.id);
+            terminal.update(cx, |terminal, cx| {
+                terminal.hears(
+                    &[
+                        Event::Reset,
+                        Event::Hello {
+                            who: "Claude".into(),
+                            cwd: "/w".into(),
+                            ready: true,
+                            session: Some("s1".into()),
+                        },
+                    ],
+                    cx,
+                );
+            });
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| {
+                    let mut view = ChatView::new(terminal, theme, "Menlo".into(), true, window, cx);
+                    view.draft_task = None;
+                    view.composer.update(cx, |input, cx| {
+                        input.insert("draft to cut", window, cx);
+                        input.focus(window, cx);
+                    });
+                    view
+                })
+            })
+            .expect("a window")
+        });
+
+        let select_all = menu_action(cx, "Edit", "Select All");
+        let cut = menu_action(cx, "Edit", "Cut");
+        let undo = menu_action(cx, "Edit", "Undo");
+        let redo = menu_action(cx, "Edit", "Redo");
+
+        cx.update_window(handle, |_, window, cx| {
+            let _ = window.draw(cx);
+            assert!(window.is_action_available(cut.as_ref(), cx));
+            assert!(window.is_action_available(undo.as_ref(), cx));
+            assert!(window.is_action_available(redo.as_ref(), cx));
+
+            window.dispatch_action(select_all, cx);
+            window.dispatch_action(cut, cx);
+        })
+        .unwrap();
+
+        assert_eq!(cx.read(|cx| view.read(cx).draft(cx)), "");
+        assert_eq!(
+            cx.read(|cx| cx.read_from_clipboard().and_then(|item| item.text())),
+            Some("draft to cut".into())
+        );
+
+        cx.update_window(handle, |_, window, cx| {
+            window.dispatch_action(undo, cx);
+        })
+        .unwrap();
+        assert_eq!(cx.read(|cx| view.read(cx).draft(cx)), "draft to cut");
+
+        cx.update_window(handle, |_, window, cx| {
+            window.dispatch_action(redo, cx);
+        })
+        .unwrap();
+        assert_eq!(cx.read(|cx| view.read(cx).draft(cx)), "");
     }
 }
