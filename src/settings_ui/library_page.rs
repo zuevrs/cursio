@@ -32,6 +32,22 @@ struct ServerRow {
     chips: Vec<(Who, Has)>,
 }
 
+/// What a chip of a skill or a server says, as what a press does or that it was done, with the agent's name because the chips of
+/// a row are one for each agent. It used to say "Claude Code: not installed" of a skill that the agent had not been given, which
+/// reads as the program missing: the programs that are missing have no chip, and the note under the list says "Not found".
+fn chip_words(agent: Who, has: &Has) -> String {
+    match has {
+        Has::Not => format!("Give to {}", agent.title()),
+        Has::Installed => format!("Given to {}", agent.title()),
+        Has::Different(_) => format!("Changed in {}", agent.title()),
+    }
+}
+
+/// The words of all the chips of a row, in the order they are drawn: what the page says of them, for tests.
+fn chip_line(chips: &[(Who, Has)]) -> String {
+    chips.iter().map(|(agent, has)| chip_words(*agent, has)).collect::<Vec<_>>().join(" | ")
+}
+
 /// A change to the agents that was asked for, as its dry run said it, waiting for Apply.
 struct Preview {
     title: String,
@@ -551,9 +567,11 @@ impl SettingsView {
         }
         for row in &self.library.skills {
             out.push_str(&format!("  library skill {}: {}\n", row.name, chips(&row.chips)));
+            out.push_str(&format!("  library chips {}: {}\n", row.name, chip_line(&row.chips)));
         }
         for row in &self.library.servers {
             out.push_str(&format!("  library server {}: {}\n", row.name, chips(&row.chips)));
+            out.push_str(&format!("  library chips {}: {}\n", row.name, chip_line(&row.chips)));
         }
         if let Some(preview) = &self.library.preview {
             out.push_str(&format!("  library preview: {} ({})\n", preview.title, if preview.changes { "apply offered" } else { "nothing to apply" }));
@@ -677,7 +695,8 @@ impl SettingsView {
         .into_any_element()
     }
 
-    /// The agents of a row as chips: how each stands with it, and a press asks for what would change that.
+    /// The agents of a row as chips: how each stands with it, and a press asks for what would change that. (Only agents that are
+    /// here have one: an agent whose program is missing is named once by the note under the list, `library_servers_note`.)
     fn library_chips(&self, kind: store::Kind, name: &str, chips: &[(Who, Has)], cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         chips
@@ -685,7 +704,7 @@ impl SettingsView {
             .map(|(agent, has)| {
                 let (agent, has) = (*agent, has.clone());
                 let id = format!("library-chip-{}-{name}-{}", kind.word(), agent.word());
-                let label = format!("{}: {}", agent.title(), has.word());
+                let label = chip_words(agent, &has);
                 let own = name.to_string();
                 let on = has == Has::Installed;
                 let different = matches!(has, Has::Different(_));
@@ -1112,3 +1131,7 @@ mod tests {
         assert!(apply_elapsed < std::time::Duration::from_secs(5), "apply took {apply_elapsed:?}");
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "library_page/chip_tests.rs"]
+mod chip_tests;
