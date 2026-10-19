@@ -4,4 +4,5 @@
 
 mod cuts_tests;
 mod hit_tests;
+mod marks_tests;
 mod rows_tests;

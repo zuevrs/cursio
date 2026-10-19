@@ -610,7 +610,7 @@ pub(super) fn chat_command_for_product(
 }
 
 /// The one button of the pane's head that switches between the thread and the screen. It shows the place it GOES TO, as a button does:
-/// the speech bubble in a terminal pane, the prompt in a thread pane.
+/// the speech bubble in a terminal pane, the prompt in its box in a thread pane (both on the same grid: `assets::TERMINAL`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SwitchButton {
     /// The form it goes to.
@@ -628,7 +628,7 @@ pub(super) struct SwitchButton {
 /// The button of a pane that shows the thread (`shows_chat`) or the screen.
 pub(super) fn switch_button(shows_chat: bool) -> SwitchButton {
     if shows_chat {
-        SwitchButton { to: Form::Terminal, picture: assets::PROMPT, tip: "Show Terminal", probe: "pane-term", other_probe: "pane-chat" }
+        SwitchButton { to: Form::Terminal, picture: assets::TERMINAL, tip: "Show Terminal", probe: "pane-term", other_probe: "pane-chat" }
     } else {
         SwitchButton { to: Form::Chat, picture: assets::CHAT, tip: "Show Thread", probe: "pane-chat", other_probe: "pane-term" }
     }
@@ -646,7 +646,7 @@ mod tests {
         assert_eq!((in_terminal.to, in_terminal.picture, in_terminal.tip), (Form::Chat, assets::CHAT, "Show Thread"));
         assert_eq!((in_terminal.probe, in_terminal.other_probe), ("pane-chat", "pane-term"));
         let in_thread = switch_button(true);
-        assert_eq!((in_thread.to, in_thread.picture, in_thread.tip), (Form::Terminal, assets::PROMPT, "Show Terminal"));
+        assert_eq!((in_thread.to, in_thread.picture, in_thread.tip), (Form::Terminal, assets::TERMINAL, "Show Terminal"));
         assert_eq!((in_thread.probe, in_thread.other_probe), ("pane-term", "pane-chat"));
         // Each is the other's other, and the form it goes to is the one the pane is not in.
         assert_eq!((in_terminal.probe, in_terminal.other_probe), (in_thread.other_probe, in_thread.probe));
