@@ -10,5 +10,6 @@ mod cards_and_modes;
 mod light_rows;
 mod fold_failures;
 mod perf_thread;
+mod history_rail;
 use rows_and_slots::*;
 use code_and_blocks::*;

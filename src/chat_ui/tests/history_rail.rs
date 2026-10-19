@@ -1,0 +1,255 @@
+//! The plain rules of the strip at the side of a Thread (`history_rail.rs`): which items are messages, where the person is, when the
+//! strip hides, and what a row says. No window is drawn here; the strip drawn is `window_tests/history_rail.rs`.
+
+use super::*;
+use crate::chat_ui::history_rail::*;
+
+fn user(text: &str) -> Item {
+    Item::User { text: text.into(), queued: false, files: Vec::new() }
+}
+
+fn waiting(text: &str) -> Item {
+    Item::User { text: text.into(), queued: true, files: Vec::new() }
+}
+
+fn said(text: &str) -> Item {
+    Item::Said(text.into())
+}
+
+fn footer() -> Item {
+    Item::Footer { how: How::Fine, words: "done".into(), secs: 1 }
+}
+
+/// Four turns of a Thread, each his message, the answer and the end of the turn: his messages are the items 0, 3, 6 and 9.
+fn four_turns() -> Vec<Item> {
+    (0..4).flat_map(|n| [user(&format!("message {n}")), said(&format!("answer {n}")), footer()]).collect()
+}
+
+// ---- what counts -----------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn his_messages_are_the_items_he_wrote_that_are_not_waiting_in_the_queue() {
+    let items = vec![user("first"), said("answer"), Item::Thought("hm".into()), waiting("later"), footer(), user("second")];
+    assert_eq!(marks_of(&items), vec![0, 5], "a queued message is not in the list yet: it is not a dash");
+    assert_eq!(marks_of(&four_turns()), vec![0, 3, 6, 9]);
+    assert!(marks_of(&[]).is_empty());
+}
+
+#[test]
+fn the_answers_of_the_agent_are_what_it_said_with_words_in_it() {
+    let items = vec![user("first"), said("an answer"), Item::Thought("thinking".into()), said("  \n "), said("another"), footer()];
+    assert_eq!(answers_of(&items), vec![1, 4], "a thought, an empty answer and the end of the turn are not messages of the agent");
+    assert_eq!(answers_of(&four_turns()), vec![1, 4, 7, 10]);
+}
+
+#[test]
+fn a_message_is_older_than_the_cut_when_it_is_before_the_first_item_that_was_built() {
+    assert!(older_than_cut(4, 5));
+    assert!(!older_than_cut(5, 5), "the first item that was built is not older than the cut");
+    assert!(!older_than_cut(0, 0), "nothing is left out of a Thread that was built whole");
+}
+
+#[test]
+fn thinning_keeps_the_first_the_last_and_the_active_one_and_never_more_than_asked() {
+    for n in [21, 40, 100, 500] {
+        for active in [0, 1, n / 3, n / 2, n - 2, n - 1] {
+            let keep = thinned(n, active, MOST);
+            assert!(keep.len() <= MOST, "{n} messages, at {active}: {} dashes", keep.len());
+            assert_eq!(keep.first(), Some(&0), "{n} {active}");
+            assert_eq!(keep.last(), Some(&(n - 1)), "{n} {active}");
+            assert!(keep.contains(&active), "{n} {active}: the dash that the person is at is always there");
+            assert!(keep.windows(2).all(|pair| pair[0] < pair[1]), "{n} {active}: in order, none twice");
+        }
+    }
+}
+
+#[test]
+fn a_stack_of_twenty_or_less_is_not_thinned() {
+    assert_eq!(thinned(12, 4, MOST), (0..12).collect::<Vec<_>>());
+    assert_eq!(thinned(MOST, 7, MOST), (0..MOST).collect::<Vec<_>>());
+    assert_eq!(thinned(3, 1, MOST), vec![0, 1, 2]);
+    assert!(thinned(0, 0, MOST).is_empty());
+}
+
+// ---- where the person is ---------------------------------------------------------------------------------------------------------
+
+/// The rows of the turns 1 and 2 of `four_turns` (the items 3 to 8) as a list drawn them, each 60 points tall, the first beginning at `top`.
+fn rows_from(first: usize, top: f32) -> Vec<(usize, f32, f32)> {
+    (0..6).map(|n| (first + n, top + 60.0 * n as f32, top + 60.0 * (n + 1) as f32)).collect()
+}
+
+#[test]
+fn at_the_end_of_the_list_the_person_is_at_the_last_message_wherever_the_rows_are() {
+    let marks = marks_of(&four_turns());
+    // The rows in view are those of the turns 1 and 2, and a message of the turn 1 begins right at the line: it is the end that counts.
+    assert_eq!(reading_at(&marks, 0, &rows_from(3, 20.0), 21.0, true), Some(3));
+    assert_eq!(reading_at(&marks, 0, &[], 21.0, true), Some(3));
+}
+
+#[test]
+fn the_person_is_at_the_end_of_the_list_when_it_is_not_scrolled_up_or_the_end_is_within_25_points() {
+    assert!(at_end(false, None), "a list that follows the end, or that fits, is at its end");
+    assert!(at_end(true, Some(0.0)));
+    assert!(at_end(true, Some(25.0)), "25 points under the bottom is still the end");
+    assert!(!at_end(true, Some(25.5)));
+    assert!(!at_end(true, None), "scrolled up, with the last row not drawn: further away than the rows that are built reach");
+}
+
+#[test]
+fn with_no_row_drawn_yet_the_person_is_at_the_last_message() {
+    assert_eq!(reading_at(&marks_of(&four_turns()), 0, &[], 21.0, false), Some(3));
+}
+
+#[test]
+fn in_the_middle_the_person_is_at_the_last_message_that_begins_at_or_above_the_line() {
+    let marks = marks_of(&four_turns());
+    // Items 3 to 8 are drawn from 20: the message of the turn 1 (item 3) begins at 20 and that of the turn 2 (item 6) at 200.
+    let rows = rows_from(3, 20.0);
+    assert_eq!(reading_at(&marks, 0, &rows, 21.0, false), Some(1), "the message of the turn 1 is at the line, the next is a turn away");
+    assert_eq!(reading_at(&marks, 0, &rows, 199.0, false), Some(1), "just above the next message the person is still in the turn 1");
+    assert_eq!(reading_at(&marks, 0, &rows, 200.0, false), Some(2), "a message that begins at the line is the one that is read");
+    assert_eq!(reading_at(&marks, 0, &rows, 330.0, false), Some(2), "past the last row there is no later message that was drawn");
+}
+
+#[test]
+fn a_message_that_has_just_landed_is_the_one_that_is_read_and_not_the_one_after_it() {
+    let marks = marks_of(&four_turns());
+    // `reveal` puts the row of a message at a height `landing`; the line is a `SLACK` under it. The message after it is two rows further.
+    let landing = 16.0;
+    let rows = vec![(2, landing - 30.0, landing), (3, landing, landing + 40.0), (4, landing + 40.0, landing + 70.0), (5, landing + 70.0, landing + 100.0), (6, landing + 100.0, landing + 140.0)];
+    assert_eq!(reading_at(&marks, 0, &rows, landing + SLACK, false), Some(1), "the message that landed, not the one that ended the turn before it");
+}
+
+#[test]
+fn at_the_top_the_person_is_at_the_first_message() {
+    let marks = marks_of(&four_turns());
+    assert_eq!(reading_at(&marks, 0, &rows_from(0, 16.0), 17.0, false), Some(0));
+    // A line above the first message (a note stands over it): the first one, and not nothing.
+    assert_eq!(reading_at(&marks, 0, &rows_from(0, 100.0), 17.0, false), Some(0));
+}
+
+#[test]
+fn a_message_older_than_the_cut_is_above_every_row_that_is_drawn() {
+    let marks = marks_of(&four_turns());
+    // The Thread was built from item 5, so the messages 0 and 3 have no row; the first row drawn is item 5 and the line is above the
+    // message of the turn 2 (item 6): the person is at the last of the messages that were left out.
+    assert_eq!(reading_at(&marks, 5, &rows_from(5, 20.0), 21.0, false), Some(1));
+    assert_eq!(reading_at(&marks, 5, &rows_from(5, 20.0), 100.0, false), Some(2), "and at the message that was built when the line reaches it");
+}
+
+#[test]
+fn a_message_before_the_first_row_that_is_drawn_is_above_it() {
+    let marks = vec![0, 5, 10, 15, 25];
+    // The list is far down: the first row that was drawn is item 14, and the message at item 15 begins at the line.
+    let rows: Vec<(usize, f32, f32)> = (14..24).map(|ix| (ix, 20.0 + 60.0 * (ix - 14) as f32, 80.0 + 60.0 * (ix - 14) as f32)).collect();
+    assert_eq!(reading_at(&marks, 0, &rows, 100.0, false), Some(3));
+}
+
+#[test]
+fn a_thread_with_no_messages_has_nobody_at_any_message() {
+    assert_eq!(reading_at(&[], 0, &rows_from(0, 16.0), 17.0, false), None);
+    assert_eq!(reading_at(&[], 0, &[], 17.0, true), None);
+}
+
+#[test]
+fn a_thread_fits_on_one_screen_when_it_is_at_its_end_with_all_its_rows_inside_the_list() {
+    let inside = vec![(0, 16.0, 80.0), (1, 80.0, 150.0), (2, 150.0, 190.0)];
+    assert!(fits_on_screen(false, 0, &inside, 0.0));
+    assert!(!fits_on_screen(true, 0, &inside, 0.0), "the list has been scrolled up: there is more than is in view");
+    assert!(!fits_on_screen(false, 8, &inside, 0.0), "the earlier items were left out: the Thread is longer than what is drawn");
+    assert!(!fits_on_screen(false, 0, &[], 0.0), "nothing drawn yet says nothing");
+    let cut = vec![(0, -40.0, 30.0), (1, 30.0, 150.0)];
+    assert!(!fits_on_screen(false, 0, &cut, 0.0), "a row that begins above the list is a Thread that is longer than the list");
+}
+
+// ---- when it hides ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_strip_is_not_drawn_in_a_pane_narrower_than_876() {
+    // 780 for the column, and on each side 16 for the scroll bar's track, 28 for the frame and 4 of air.
+    assert_eq!(hides_below(), 780.0 + 2.0 * (16.0 + 28.0 + 4.0));
+    assert_eq!(hides_below(), 876.0);
+    assert_eq!(hidden_for(12, Some(875.9), false), Some(Hidden::Narrow));
+    assert_eq!(hidden_for(12, Some(876.0), false), None, "a pane of exactly 876 has the room");
+    assert_eq!(hidden_for(12, Some(560.0), false), Some(Hidden::Narrow));
+    assert_eq!(hidden_for(12, Some(1280.0), false), None, "a wide pane shows it at the pane's edge");
+}
+
+#[test]
+fn a_thread_of_fewer_than_three_messages_has_no_strip() {
+    for messages in 0..3 {
+        assert_eq!(hidden_for(messages, Some(1280.0), false), Some(Hidden::Few), "{messages} messages");
+    }
+    assert_eq!(hidden_for(3, Some(1280.0), false), None, "three is the first that is drawn");
+}
+
+#[test]
+fn a_pane_with_no_thread_in_it_has_no_strip() {
+    // A Terminal pane has no conversation (`chat()` is none there): no items, so no messages, and `Few` says so.
+    let none: Vec<Item> = Vec::new();
+    assert_eq!(hidden_for(marks_of(&none).len(), Some(1280.0), false), Some(Hidden::Few));
+}
+
+#[test]
+fn a_thread_that_fits_on_one_screen_has_no_strip() {
+    assert_eq!(hidden_for(5, Some(1280.0), true), Some(Hidden::Fits));
+    assert_eq!(hidden_for(5, Some(1280.0), false), None);
+}
+
+#[test]
+fn a_pane_that_has_not_been_measured_yet_draws_nothing_so_that_a_narrow_one_never_flashes_it() {
+    assert_eq!(hidden_for(12, None, false), Some(Hidden::Unmeasured));
+    assert_eq!(hidden_for(2, None, false), Some(Hidden::Few), "too few messages is the first thing said");
+}
+
+// ---- what a row says ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_row_of_his_says_the_first_two_lines_of_his_message_run_together() {
+    assert_eq!(your_words("  fix the failing test\n\n  in src/lib.rs\nand then the third line", &[]), "fix the failing test in src/lib.rs");
+    assert_eq!(your_words("one\n two   three", &[]), "one two three");
+}
+
+#[test]
+fn a_row_keeps_at_most_160_characters_of_a_message() {
+    let long = "word ".repeat(200);
+    let words = your_words(&long, &[]);
+    assert_eq!(words.chars().count(), 160);
+    assert!(your_words(&"x".repeat(5_000), &[]).chars().count() <= 160, "one long word is cut as well");
+}
+
+#[test]
+fn a_message_with_no_words_says_what_went_along_with_it() {
+    let picture = vec!["/tmp/shot.png".to_string()];
+    assert_eq!(your_words("", &picture), "Image");
+    assert_eq!(your_words("  \n ", &picture), "Image", "blanks are no words");
+    assert_eq!(your_words("", &["/tmp/a.PNG".to_string(), "/tmp/b.jpg".to_string()]), "2 images");
+    assert_eq!(your_words("", &["/tmp/notes.txt".to_string()]), "1 attached file");
+    assert_eq!(your_words("", &["/tmp/shot.png".to_string(), "/tmp/notes.txt".to_string()]), "2 attached files");
+    assert_eq!(your_words("", &[]), "Empty message");
+    assert_eq!(your_words("look at this", &picture), "look at this", "words are said first and a file's name never");
+}
+
+#[test]
+fn a_row_of_an_answer_has_the_marks_of_its_words_taken_off() {
+    assert_eq!(answer_words("## The plan\n\nRun **cargo test** first, then `cargo clippy`.\nLast line."), "The plan Run cargo test first, then cargo clippy.");
+    assert_eq!(answer_words("This is *very* __important__, see > quoted"), "This is very important, see > quoted");
+    assert_eq!(answer_words("> a quote\nand a line"), "a quote and a line");
+}
+
+#[test]
+fn a_row_of_an_answer_that_begins_with_code_has_no_fence_and_no_language_word() {
+    let words = answer_words("```rust\npub fn load() {}\n```\nThen call it.");
+    assert_eq!(words, "pub fn load() {} Then call it.");
+    assert!(!words.contains("```") && !words.contains("rust"), "{words}");
+    assert_eq!(answer_words("~~~python\nprint(1)\n~~~"), "print(1)");
+}
+
+#[test]
+fn a_row_of_a_very_long_answer_reads_only_as_far_as_it_needs() {
+    let long = format!("{}\n{}", "A first line. ".repeat(10_000), "x".repeat(100_000));
+    let began = std::time::Instant::now();
+    let words = answer_words(&long);
+    assert!(words.chars().count() <= 160 && words.starts_with("A first line."), "{words}");
+    assert!(began.elapsed() < std::time::Duration::from_millis(50), "a row of 140 KB took {:?}: the whole text was read", began.elapsed());
+}
