@@ -3,6 +3,7 @@ pub(super) use crate::menu;
 
 mod asks;
 mod auth;
+mod dead_ends;
 mod dialects;
 mod options;
 mod plans;
