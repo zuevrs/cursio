@@ -381,7 +381,7 @@ mod tests {
                 "Press again for the next",
                 "hotkey global rail jump next waiting agent asks finished failed longest cycle",
             ),
-            row("Shortcuts", "Show Cursio", "From anywhere; again, to send it away", "hotkey global summon window"),
+            row("Shortcuts", "Show Cursio", "Works from any app. Press it again to hide Cursio", "hotkey global summon window"),
             row(
                 "Agents",
                 "Agents on this computer",

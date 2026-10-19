@@ -787,13 +787,19 @@ impl SettingsView {
     fn library_skills_note(&self) -> Option<String> {
         let not_for: Vec<String> =
             Who::ALL.into_iter().filter_map(|agent| agent.no_skills_because().map(|_| agent.title().to_string())).collect();
-        (!not_for.is_empty()).then(|| format!("Not for {}", not_for.join(" or ")))
+        (!not_for.is_empty()).then(|| format!("Not used by {}", not_for.join(" or ")))
     }
 
     /// The agents that have no folder on this Mac, which a server cannot be given to.
     fn library_servers_note(&self) -> Option<String> {
         let absent: Vec<&str> = Who::ALL.into_iter().filter(|agent| !self.library.here.contains(agent)).map(Who::title).collect();
-        (!absent.is_empty()).then(|| format!("Not found on {}: {}", controls::Host::ThisMac.in_a_sentence(), absent.join(", ")))
+        // Three or more names are a list that the Agents page already has, row by row: the line says how many, and the page keeps its room.
+        let host = controls::Host::ThisMac.in_a_sentence();
+        match absent.len() {
+            0 => None,
+            1 | 2 => Some(format!("Not found on {host}: {}", absent.join(", "))),
+            count => Some(format!("{count} agents are not found on {host}")),
+        }
     }
 
     /// The card that says what a change would do, or what was done.

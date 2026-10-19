@@ -2104,7 +2104,7 @@ impl WelcomeView {
             .child(self.note("Click a key, then press the keys you want. The cross turns it off."))
             .child(self.key_row(
                 Key { which: Shortcut::Window, name: "window", ix: 0, title: "Show Cursio", on: config.hotkey.enabled, spec: &config.hotkey.key },
-                "From anywhere; again, to send it away",
+                "Works from any app. Press it again to hide Cursio",
                 theme.text_dim,
                 None,
                 cx,

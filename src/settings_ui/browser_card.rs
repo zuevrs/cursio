@@ -221,7 +221,7 @@ impl SettingsView {
         let found_detail = if chips.is_empty() {
             "No Chromium browser was found: install Chrome, Brave, Edge or Chromium, or name one in CURSIO_BROWSER"
         } else {
-            "Agents run the one that is lit"
+            "Agents use the highlighted browser"
         };
 
         let reset_detail = match (&browser.said, browser.sure) {

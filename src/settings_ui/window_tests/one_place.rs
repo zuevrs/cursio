@@ -182,7 +182,7 @@ const POINTERS: &[(Page, &str, &str, Page, &str)] = &[
         "Point at the screen",
         "link-point-at-the-screen",
         Page::Shortcuts,
-        "a key like the others, and the frame's Talk after the frame sits with it: the page of keys",
+        "a key like the others, and the frame's Talk after the picture sits with it: the page of keys",
     ),
 ];
 
