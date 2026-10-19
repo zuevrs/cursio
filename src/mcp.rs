@@ -945,7 +945,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "pane_spawn",
             "Start a pane",
-            "Start a new pane: a shell, in a folder if one is named, running a command if one is given. Says its number.",
+            "Opens a new terminal pane. Give `run` to run a shell command in it (a plain shell opens when `run` is omitted). To start a coding agent as a Thread, use `agent_start` instead.",
             Group::Panes,
             Effect::Acts,
             vec![
