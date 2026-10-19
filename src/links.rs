@@ -257,7 +257,9 @@ mod tests {
         assert_eq!(first, second);
         assert_eq!(first.uri, "https://example.com/a/long/path/indeed");
         assert_eq!(first.span.start, at(0, 0));
-        assert_eq!(first.span.end.line, Line(1));
+        assert_eq!(first.span.end, at(1, 17));
+        assert_eq!(first.span.columns_on(Line(0), 20), Some(0..20));
+        assert_eq!(first.span.columns_on(Line(1), 20), Some(0..18));
     }
 
     #[test]
