@@ -162,6 +162,42 @@ pub(crate) fn left_room(fullscreen: bool, scale: f32) -> f32 {
         BAR_LEFT.max(TRAFFIC_LIGHT_ROOM / scale)
     }
 }
+
+/// The most characters kept of a project or tab name in `window_title` before it ends with `…`.
+const TITLE_PART_MAX: usize = 36;
+
+/// Truncates `text` (trimmed) to at most `max_chars` characters, ending with `…` when cut.
+fn truncate_title_part(text: &str, max_chars: usize) -> Option<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let count = trimmed.chars().count();
+    if count <= max_chars {
+        return Some(trimmed.to_string());
+    }
+    let keep = max_chars.saturating_sub(1);
+    let mut out: String = trimmed.chars().take(keep).collect();
+    out.push('…');
+    Some(out)
+}
+
+/// The window's title for Mission Control, the Dock menu, and the `Window` menu:
+/// `Cursio · <project> · <tab>` (or `Cursio · <tab>` when no project is known, or `Cursio` when
+/// nothing is open). Each part (`<project>` and `<tab>`) is trimmed and capped at `TITLE_PART_MAX`
+/// (36 characters, with `…` as the 36th character when longer); if `<project>` and `<tab>` match
+/// after trimming, the name is shown once (`Cursio · <project>`).
+pub(crate) fn window_title(project: Option<&str>, tab: Option<&str>) -> String {
+    let project = project.and_then(|p| truncate_title_part(p, TITLE_PART_MAX));
+    let tab = tab.and_then(|t| truncate_title_part(t, TITLE_PART_MAX));
+    match (project, tab) {
+        (Some(p), Some(t)) if p == t => format!("Cursio \u{b7} {p}"),
+        (Some(p), Some(t)) => format!("Cursio \u{b7} {p} \u{b7} {t}"),
+        (Some(p), None) => format!("Cursio \u{b7} {p}"),
+        (None, Some(t)) => format!("Cursio \u{b7} {t}"),
+        (None, None) => "Cursio".to_string(),
+    }
+}
 const FONT_STEP: f32 = 1.0;
 const FONT_MIN: f32 = 9.0;
 const FONT_MAX: f32 = 32.0;
@@ -903,6 +939,8 @@ pub struct Workspace {
     notices: notice::Notices,
     /// The first tab that Start opened with no agent found, while it says so (`firstrun.rs`).
     bare_tab: Option<firstrun::BareTab>,
+    /// The window title last sent to the platform (`window.set_window_title`), so it is updated only when it changes.
+    last_window_title: String,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
@@ -968,6 +1006,26 @@ pub(crate) fn soft_shadow(color: Hsla, blur: f32) -> Vec<BoxShadow> {
 pub(crate) use crate::widgets::round_button;
 
 impl Workspace {
+    /// Updates the platform window title (`Cursio · <project> · <tab>`) when the project or active tab changes.
+    fn sync_window_title(&mut self, window: &mut Window, cx: &gpui_kit::App) {
+        if !self.in_front {
+            return;
+        }
+        let project = self
+            .tab_root_at(self.active)
+            .map(|root| projects::name_of(&root))
+            .or_else(|| {
+                let name = self.sessions_project_name("");
+                (!name.is_empty() && name != projects::NO_PROJECT).then_some(name)
+            });
+        let tab = (!self.tabs.is_empty()).then(|| self.tab_label(self.active, cx).0);
+        let title = window_title(project.as_deref(), tab.as_deref());
+        if title != self.last_window_title {
+            window.set_window_title(&title);
+            self.last_window_title = title;
+        }
+    }
+
     /// The menu of a pane: what the right button brings up in it.
     fn render_pane_menu(&self, menu: &PaneMenu, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let this = cx.entity();
@@ -1231,6 +1289,7 @@ impl Render for Workspace {
         self.keep_ages(window, cx);
         self.follow_files(cx);
         self.follow_projects(cx);
+        self.sync_window_title(window, cx);
         // The sidebar, when the tabs are in it, takes the left of the window from top to bottom.
         let left = self.side_width(f32::from(viewport.width));
         // The sessions take the left of what is left (unless they are a section of the sidebar), the files and the changes

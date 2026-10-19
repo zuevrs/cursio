@@ -18,7 +18,8 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationOptions, NSAutoresizingMaskOptions, NSColor, NSEvent,
     NSGlassEffectView, NSGlassEffectViewStyle, NSPanel, NSRunningApplication, NSScreen, NSView,
     NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
-    NSWindow, NSWindowCollectionBehavior, NSWindowOrderingMode, NSWindowStyleMask, NSWorkspace,
+    NSWindow, NSWindowCollectionBehavior, NSWindowOrderingMode, NSWindowStyleMask,
+    NSWindowTitleVisibility, NSWorkspace,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -164,6 +165,7 @@ pub fn prepare_window(window: &Window, appearance: Appearance, tint: [f32; 4]) {
     let gpui_view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
 
     apply_appearance(&ns_window, appearance);
+    ns_window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
     allow_sliding(&ns_window);
     if std::env::var_os("CURSIO_TOPMOST").is_some() {
         // For screenshots: stay above the backdrop window they are taken against.
