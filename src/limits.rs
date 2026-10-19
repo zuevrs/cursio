@@ -192,9 +192,28 @@ fn unix(at: SystemTime) -> i64 {
     at.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64)
 }
 
+/// The time now in Unix seconds and how many seconds the local clock is ahead of UTC: fixed to `12:58:47` UTC on the first day of
+/// the epoch when `deterministic` is on (as `loadmeter::now_unix` is), so that a picture of the limits says the same time on every
+/// machine.
+fn clock_for(deterministic: bool) -> (i64, i64) {
+    if deterministic {
+        return (12 * 3600 + 58 * 60 + 47, 0);
+    }
+    let now = SystemTime::now();
+    (unix(now), crate::sessions::utc_offset(now))
+}
+
+fn clock() -> (i64, i64) {
+    #[cfg(feature = "offscreen")]
+    let deterministic = crate::widgets::deterministic_clock();
+    #[cfg(not(feature = "offscreen"))]
+    let deterministic = false;
+    clock_for(deterministic)
+}
+
 /// The time now, in Unix seconds.
 pub fn now() -> i64 {
-    unix(SystemTime::now())
+    clock().0
 }
 
 /// The rollouts of Codex under its `sessions` folder, as many as are needed to find the newest by when they were
@@ -508,7 +527,8 @@ pub fn said_for(name: &str) -> Option<Said> {
     }
     let shown = shown();
     let told = shown.of(name)?;
-    said(told, now(), crate::sessions::utc_offset(SystemTime::now()))
+    let (now, offset) = clock();
+    said(told, now, offset)
 }
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -1352,6 +1372,49 @@ mod tests {
         assert_eq!(
             left_tip(&old).as_deref(),
             Some("5-hour: 92% left, resets in 31m (10:31). Weekly: 55% left, resets Thu 10:00. As of 12 min ago")
+        );
+    }
+
+    #[test]
+    fn the_deterministic_clock_fixes_now_and_the_zone_while_the_real_clock_reads_the_machine() {
+        let (steady_now, steady_offset) = clock_for(true);
+        assert_eq!((steady_now, steady_offset), (46_727, 0));
+        let scene = Limits {
+            five_hour: Some(Window { used: 81.0, resets_at: steady_now + 3600 }),
+            week: Some(Window { used: 40.0, resets_at: steady_now + 259_200 }),
+            seen_at: steady_now,
+            plan: None,
+        };
+        let steady_said = said(&scene, steady_now, steady_offset).unwrap();
+        assert_eq!(left_words(&steady_said).as_deref(), Some("19% left"));
+        assert_eq!(
+            left_tip(&steady_said).as_deref(),
+            Some("5-hour: 19% left, resets in 1h 0m (13:58). Weekly: 60% left, resets Sun 12:58")
+        );
+
+        let before = unix(SystemTime::now());
+        let (real_now, real_offset) = clock_for(false);
+        let (default_now, default_offset) = clock();
+        let called_now = now();
+        let after = unix(SystemTime::now());
+        assert!((before..=after).contains(&real_now));
+        assert!((before..=after).contains(&default_now));
+        assert!((before..=after).contains(&called_now));
+        let expected_offset = crate::sessions::utc_offset(UNIX_EPOCH + Duration::from_secs(real_now as u64));
+        assert_eq!(real_offset, expected_offset);
+        assert_eq!(default_offset, expected_offset);
+
+        // With the deterministic hook off, a reading at `TEN` in +03:00 keeps the words it always had.
+        let at_ten = Limits {
+            five_hour: Some(Window { used: 81.0, resets_at: TEN + 3600 }),
+            week: Some(Window { used: 40.0, resets_at: TEN + 259_200 }),
+            seen_at: TEN,
+            plan: None,
+        };
+        let said_at_ten = said(&at_ten, TEN, 3 * 3600).unwrap();
+        assert_eq!(
+            left_tip(&said_at_ten).as_deref(),
+            Some("5-hour: 19% left, resets in 1h 0m (14:00). Weekly: 60% left, resets Thu 13:00")
         );
     }
 }
