@@ -24,7 +24,6 @@
 //! that each line has in the diff.
 //!
 //! The colours themselves (which kind is which colour, in a theme) are `colors`, the one part that has a window behind it.
-#![allow(dead_code)]
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
@@ -311,14 +310,17 @@ impl SpanCache {
         }
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.map.len()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
 
+    #[cfg(test)]
     pub fn stats(&self) -> (usize, usize) {
         (self.hits, self.misses)
     }
@@ -418,10 +420,6 @@ pub struct Highlighter {
 impl Highlighter {
     pub fn new(lang: Lang) -> Highlighter {
         Highlighter { lang, state: State::Code }
-    }
-
-    pub fn lang(&self) -> Lang {
-        self.lang
     }
 
     /// The spans of the next line, which is given without its newline: they tile it, and their ranges are in the line. A line
@@ -554,12 +552,9 @@ impl Growing {
     }
 
     /// How many lines the lexer has read for this text, the unfinished one each time it was read again included.
+    #[cfg(test)]
     pub fn lexed(&self) -> usize {
         self.lexed
-    }
-
-    pub fn lang(&self) -> Lang {
-        self.lang
     }
 
     /// The text that is coloured now.
@@ -568,6 +563,7 @@ impl Growing {
     }
 
     /// Whether the text is left plain, as too big (`too_big`).
+    #[cfg(test)]
     pub fn is_plain(&self) -> bool {
         self.plain
     }
@@ -636,6 +632,7 @@ impl Growing {
         self.rows.len()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }

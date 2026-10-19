@@ -5,10 +5,10 @@
 //! `cursio mcp` is such a program already, for the agents that are given it in a file of their own; here it is given through
 //! the session itself, for this chat alone, so that nothing is written in any agent's files.
 
-#![allow(dead_code)]
-
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+#[cfg(test)]
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use super::*;
 use crate::config::ChatTools;
@@ -248,6 +248,7 @@ impl McpServerSpec {
         })
     }
     /// Converts an enabled stdio `library::Server` into an `McpServerSpec`.
+    #[cfg(test)]
     pub fn from_library_server(server: &crate::library::Server) -> Option<McpServerSpec> {
         if !server.enabled || server.command.trim().is_empty() || !server.url.trim().is_empty() {
             return None;
@@ -293,6 +294,7 @@ pub fn server_for_scope(scope: &ToolScope, exe: &Path, env: impl Fn(&str) -> Opt
 
 /// The server that gives a level of tools, for the program at `exe` (which is the Cursio that runs the chat, so that the tools
 /// are of the same build), with what `env` has of `SERVER_ENV`. None for the level that gives none.
+#[cfg(test)]
 pub fn server(level: ChatTools, exe: &Path, env: impl Fn(&str) -> Option<String>) -> Option<McpServerSpec> {
     server_for_scope(&ToolScope::from_chat_tools(level), exe, env)
 }
@@ -313,8 +315,10 @@ pub(super) fn servers_here(level: ChatTools) -> Vec<McpServerSpec> {
     }
 }
 
+#[cfg(test)]
 const MAX_MCP_CONFIG_BYTES: u64 = 16 * 1024 * 1024;
 
+#[cfg(test)]
 fn read_bounded_mcp(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > MAX_MCP_CONFIG_BYTES {
@@ -323,6 +327,7 @@ fn read_bounded_mcp(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+#[cfg(test)]
 fn strings_from_json(value: Option<&Value>) -> Vec<String> {
     value
         .and_then(Value::as_array)
@@ -330,6 +335,7 @@ fn strings_from_json(value: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+#[cfg(test)]
 fn env_from_json(value: Option<&Value>) -> Vec<(String, String)> {
     let Some(val) = value else {
         return Vec::new();
@@ -364,6 +370,7 @@ fn env_from_json(value: Option<&Value>) -> Vec<(String, String)> {
     Vec::new()
 }
 
+#[cfg(test)]
 fn spec_from_json_entry(name: &str, entry: &Value, opencode: bool) -> Option<McpServerSpec> {
     let trimmed_name = name.trim();
     if trimmed_name.is_empty() {
@@ -401,6 +408,7 @@ fn spec_from_json_entry(name: &str, entry: &Value, opencode: bool) -> Option<Mcp
 
 /// Parses MCP stdio servers and all configured server names from a JSON MCP configuration text
 /// (`.mcp.json`, `.cursor/mcp.json`, `.claude.json`, `opencode.json`, etc.).
+#[cfg(test)]
 pub fn parse_mcp_json_entries(
     text: &str,
     opencode: bool,
@@ -451,6 +459,7 @@ pub fn parse_mcp_json_entries(
     (specs, names)
 }
 
+#[cfg(test)]
 fn parse_codex_toml_entries(text: &str) -> (Vec<McpServerSpec>, BTreeSet<String>) {
     let mut specs = Vec::new();
     let mut names = BTreeSet::new();
@@ -485,6 +494,7 @@ fn parse_codex_toml_entries(text: &str) -> (Vec<McpServerSpec>, BTreeSet<String>
 ///
 /// Strictly read-only: never modifies any project files. If both `.mcp.json` and `.cursor/mcp.json` define a server
 /// with the same name, `.mcp.json` takes precedence.
+#[cfg(test)]
 pub fn discover_project_mcp(project_root: &Path) -> Vec<McpServerSpec> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
@@ -504,6 +514,7 @@ pub fn discover_project_mcp(project_root: &Path) -> Vec<McpServerSpec> {
 }
 
 /// Discovers enabled stdio MCP servers from Cursio's `Library` (`mcp.toml`).
+#[cfg(test)]
 pub fn discover_library_mcp(library: &crate::library::Library) -> Vec<McpServerSpec> {
     let Ok(servers) = library.servers() else {
         return Vec::new();
@@ -513,6 +524,7 @@ pub fn discover_library_mcp(library: &crate::library::Library) -> Vec<McpServerS
 
 /// Discovers an agent's own natively configured MCP servers and all configured server names (including remote HTTP
 /// servers) from its native configuration files so that Cursio's additive MCP gateway never clobbers or shadows them.
+#[cfg(test)]
 pub fn discover_native_agent_mcp(
     product: Option<crate::sessions::Product>,
     project_root: Option<&Path>,
@@ -566,6 +578,7 @@ pub fn discover_native_agent_mcp(
 ///
 /// If a server with the same `name` already exists in the agent's native config (`native_servers` or `native_names`),
 /// the agent's own entry wins.
+#[cfg(test)]
 pub fn merge_mcp_servers(
     native_servers: &[McpServerSpec],
     native_names: &BTreeSet<String>,
@@ -604,6 +617,7 @@ pub fn merge_mcp_servers(
 /// - Injects `cursio mcp` when `scope` is not `none`.
 /// - Additively merges `.mcp.json` and `.cursor/mcp.json` from `project_root`.
 /// - Additively merges enabled stdio servers from `library` (`config.library.mcp`).
+#[cfg(test)]
 pub fn resolve_session_mcp_servers(
     scope: &ToolScope,
     command: &[String],

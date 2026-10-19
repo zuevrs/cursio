@@ -1162,7 +1162,7 @@ pub(super) fn subagents_of(update: &Value) -> Option<Vec<plan::Subagent>> {
 }
 
 /// Parses a `usage_update`, `task_done`, or `_meta.usage` payload into `chat::Event::Usage`.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(super) fn usage_of(update: &Value) -> Option<chat::Event> {
     super::wire::usage_of(update)
 }
@@ -1375,7 +1375,6 @@ pub(super) fn task_agents_of(update: &Value, default_call: Option<&str>) -> Opti
 }
 
 /// Identifies which `sessions::Product` an ACP adapter command or native TUI command belongs to.
-#[allow(dead_code)]
 pub fn product_of(command: &[String]) -> Option<crate::sessions::Product> {
     for word in command {
         let base = word.rsplit('/').next().unwrap_or(word.as_str()).to_ascii_lowercase();

@@ -9,6 +9,7 @@
 //! back into the pty; `Stop` / cancel writes `Command::Cancel` before falling
 //! back to `SIGINT`. Active `Node` items anchored to terminal rows project
 //! into collapsible native header cards in the terminal view.
+// Kept: TSP is in progress, its pieces are wired as it grows.
 #![allow(dead_code)]
 
 use crate::acp::plan::{Phase, Todo, TodoStatus};

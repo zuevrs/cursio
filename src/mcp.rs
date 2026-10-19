@@ -201,7 +201,6 @@ impl Options {
     /// Parses a granular tool scope specification (`none`, `read`, `panes`, `browser`, `git`, `all`, or
     /// comma-separated combinations like `read,browser,git`) into `Options` for `cursio mcp`, or `Ok(None)` when
     /// the scope is `none`.
-    #[allow(dead_code)]
     pub fn from_scope(spec: &str) -> Result<Option<Options>, String> {
         let trimmed = spec.trim();
         if trimmed.is_empty() {

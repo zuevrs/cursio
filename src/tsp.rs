@@ -363,7 +363,6 @@ impl Filter {
 
 // ---- the document ----------------------------------------------------------------------------
 
-#[allow(unused_imports)]
 pub use crate::tsp_cards::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,15 +1,10 @@
 //! What the chat composer footer shows of an agent's session settings, and the pure
 //! rules that reconcile ACP `configOptions` with legacy `modes` and `models`.
 
-#![allow(dead_code)]
-
 use crate::chat;
 
 /// Maximum character count on a footer setting chip before truncation with an ellipsis.
 pub const CHIP_WORDS: usize = 22;
-
-#[allow(unused_imports)]
-pub use crate::vendors::omp::OMP_DEFAULT_MODE_NOTE;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Footer {
@@ -1028,6 +1023,7 @@ pub(crate) mod fixtures {
 #[cfg(test)]
 mod tests {
     use super::fixtures;
+    use crate::vendors::omp::OMP_DEFAULT_MODE_NOTE;
 
     #[test]
     fn shared_agent_fixtures_parse_through_learn_settings() {

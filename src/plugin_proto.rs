@@ -3,9 +3,8 @@
 //! Shared between the session-server plugin supervisor (`plugin_host`), the daemon wire protocol (`wire`),
 //! and the `cursio plugin` CLI (`plugin_cmd`).
 
-#![allow(dead_code)]
-
-use crate::wire::{PaneExplain, PaneInfo};
+#[cfg(test)]
+use crate::wire::PaneInfo;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -302,6 +301,7 @@ pub enum PaneWhen {
 }
 
 impl PaneWhen {
+    #[cfg(test)]
     pub fn word(self) -> &'static str {
         match self {
             PaneWhen::Any => "any",
@@ -454,17 +454,6 @@ pub enum SettingKind {
     Choice,
 }
 
-impl SettingKind {
-    pub fn word(self) -> &'static str {
-        match self {
-            SettingKind::Switch => "switch",
-            SettingKind::Number => "number",
-            SettingKind::Text => "text",
-            SettingKind::Choice => "choice",
-        }
-    }
-}
-
 /// One setting declared in `[[settings]]` of `plugin.toml`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PluginSettingSpec {
@@ -562,8 +551,6 @@ pub struct PluginToolSpec {
     pub timeout_ms: u64,
 }
 
-pub type ManifestTool = PluginToolSpec;
-
 /// One CLI command declared in `[[cli]]` of `plugin.toml`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginCliSpec {
@@ -573,8 +560,6 @@ pub struct PluginCliSpec {
     #[serde(default, deserialize_with = "deserialize_opt_string", skip_serializing_if = "String::is_empty")]
     pub usage: String,
 }
-
-pub type ManifestCli = PluginCliSpec;
 
 /// Parsed and validated `plugin.toml` manifest.
 ///
@@ -710,6 +695,7 @@ fn default_true() -> bool {
 }
 
 /// Simple `{ ok: bool }` acknowledgement.
+#[cfg(test)]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OkReply {
     pub ok: bool,
@@ -781,6 +767,7 @@ pub struct ToolCallResult {
 }
 
 impl ToolCallResult {
+    #[cfg(test)]
     pub fn text(text: impl Into<String>, is_error: bool) -> Self {
         ToolCallResult {
             content: vec![ToolContentBlock::text(text)],
@@ -950,30 +937,35 @@ pub struct HostInfoResult {
 }
 
 /// Response to `panes.list`.
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PanesListResult {
     pub panes: Vec<PaneInfo>,
 }
 
 /// Response to `panes.focused`.
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaneFocusedResult {
     pub pane: Option<u32>,
 }
 
 /// Response to `panes.read`.
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaneReadResult {
     pub text: String,
 }
 
 /// Response to `panes.spawn` and `agents.start`.
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaneSpawnResult {
     pub pane: u32,
 }
 
 /// Response to `agents.answer`.
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentAnswerResult {
     pub ok: bool,
@@ -1307,13 +1299,6 @@ impl PluginStatus {
             PluginStatus::SafeMode => "safe-mode",
         }
     }
-
-    pub fn detail(&self) -> Option<&str> {
-        match self {
-            PluginStatus::Failed(reason) | PluginStatus::Invalid(reason) => Some(reason.as_str()),
-            _ => None,
-        }
-    }
 }
 
 /// Last build result recorded for a plugin (used by `plugins_2_rust_sdk`).
@@ -1497,9 +1482,6 @@ pub struct PluginListedTool {
     #[serde(default = "default_tool_timeout_ms")]
     pub timeout_ms: u64,
 }
-
-/// What `agents.explain` answers with (`agents.roster` answers with a JSON list of agent panes that the server builds as it is asked).
-pub type ExplainReply = PaneExplain;
 
 #[cfg(test)]
 mod tests {
