@@ -48,7 +48,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How often the history scrolls while a selection is dragged past the edge of the pane.
-const DRAG_SCROLL: Duration = Duration::from_millis(40);
+const DRAG_SCROLL: Duration = Duration::from_millis(16);
 
 /// How many lines the history scrolls at a time for a drag that has gone `beyond` the pane's top edge (positive) or
 /// its bottom edge (negative), in points, with rows of `row` points: one for a pointer just past the edge, and one more
@@ -61,6 +61,31 @@ pub(crate) fn autoscroll_lines(beyond: f32, row: f32) -> i32 {
     let away = (beyond.abs() / row.max(1.0)).floor() as i32;
     let lines = (1 + away).min(MOST_LINES_A_TICK);
     if beyond > 0.0 { lines } else { -lines }
+}
+
+/// Computes one tick of stationary drag-scrolling when `selecting` is active and `drag_to` lies outside `bounds`.
+/// Returns `None` as soon as the button is released (`!selecting`) or the pointer returns inside `bounds`.
+pub(crate) fn drag_scroll_step(
+    bounds: Bounds<Pixels>,
+    cell_height: f32,
+    selecting: bool,
+    drag_to: Option<Point<Pixels>>,
+) -> Option<(Point<Pixels>, i32)> {
+    if !selecting {
+        return None;
+    }
+    let position = drag_to?;
+    if bounds.contains(&position) {
+        return None;
+    }
+    let beyond = if position.y < bounds.origin.y {
+        f32::from(bounds.origin.y - position.y)
+    } else if position.y > bounds.origin.y + bounds.size.height {
+        -f32::from(position.y - (bounds.origin.y + bounds.size.height))
+    } else {
+        0.0
+    };
+    Some((position, autoscroll_lines(beyond, cell_height)))
 }
 
 /// The most that one tick of an autoscroll covers: a whole screenful or two, not more.
@@ -602,23 +627,38 @@ impl TerminalView {
         cx.notify();
     }
 
+    /// Runs one step of stationary drag-scrolling while the button is held and the pointer rests outside the pane.
+    pub(crate) fn step_drag_scroll(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((position, lines)) = drag_scroll_step(
+            self.geometry.bounds,
+            f32::from(self.geometry.cell.height),
+            self.selecting,
+            self.drag_to,
+        ) else {
+            self.autoscroll = None;
+            return false;
+        };
+        if lines != 0 {
+            self.terminal.read(cx).scroll(Scroll::Delta(lines));
+            self.scrolled_for_drag = Some(Instant::now());
+        }
+        let (point, side) = self.grid_point(position, cx);
+        self.terminal.read(cx).update_selection(point, side);
+        cx.notify();
+        true
+    }
+
     /// Keeps the history scrolling while the pointer rests past the edge with the button down: the mouse does not
-    /// move then, and says nothing.
+    /// move then, and says nothing. Disabled when `widgets::moves()` is false so scripted runs have no background timer.
     fn keep_scrolling(&mut self, cx: &mut Context<Self>) {
-        if self.autoscroll.is_some() {
+        if !widgets::moves() || self.autoscroll.is_some() {
             return;
         }
         self.autoscroll = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(DRAG_SCROLL).await;
                 let more = this
-                    .update(cx, |this, cx| match this.drag_to {
-                        Some(position) if this.selecting && !this.geometry.bounds.contains(&position) => {
-                            this.drag_selection(position, cx);
-                            true
-                        }
-                        _ => false,
-                    })
+                    .update(cx, |this, cx| this.step_drag_scroll(cx))
                     .unwrap_or(false);
                 if !more {
                     break;
@@ -1404,13 +1444,27 @@ impl TerminalView {
                 && event.click_count <= 1
                 && self.terminal.read(cx).extend_selection(point, side);
             if !extended {
-                let kind = match event.click_count {
-                    0 | 1 if event.modifiers.alt => SelectionType::Block,
-                    0 | 1 => SelectionType::Simple,
-                    2 => SelectionType::Semantic,
-                    _ => SelectionType::Lines,
-                };
-                self.terminal.read(cx).begin_selection(kind, point, side);
+                if event.click_count == 2 {
+                    let word_range = {
+                        let terminal = self.terminal.read(cx);
+                        let term = terminal.term.lock();
+                        crate::osc::word_in_term(&term, point)
+                    };
+                    let terminal = self.terminal.read(cx);
+                    if let Some((start, end)) = word_range {
+                        terminal.begin_selection(SelectionType::Simple, start, Side::Left);
+                        terminal.update_selection(end, Side::Right);
+                    } else {
+                        terminal.begin_selection(SelectionType::Semantic, point, side);
+                    }
+                } else {
+                    let kind = match event.click_count {
+                        0 | 1 if event.modifiers.alt => SelectionType::Block,
+                        0 | 1 => SelectionType::Simple,
+                        _ => SelectionType::Lines,
+                    };
+                    self.terminal.read(cx).begin_selection(kind, point, side);
+                }
             }
             self.selecting = true;
             self.drag_to = None;
@@ -1432,6 +1486,8 @@ impl TerminalView {
             self.drag_selection(event.position, cx);
             if !self.geometry.bounds.contains(&event.position) {
                 self.keep_scrolling(cx);
+            } else {
+                self.autoscroll = None;
             }
             return;
         }
@@ -2478,7 +2534,10 @@ fn quoted_paths(paths: &[PathBuf]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PathBuf, autoscroll_lines, looked_back_for, quoted_paths, rows_from_top, shell_quote};
+    use super::{
+        Bounds, PathBuf, autoscroll_lines, drag_scroll_step, looked_back_for, point, px, quoted_paths,
+        rows_from_top, shell_quote, size,
+    };
 
     #[test]
     fn a_drag_past_the_edge_scrolls_faster_the_further_it_is_from_it() {
@@ -2495,6 +2554,24 @@ mod tests {
         assert!(speeds.windows(2).all(|pair| pair[0] <= pair[1]), "{speeds:?}");
         assert_eq!(autoscroll_lines(1.0e6, 17.0), 40);
         assert_eq!(autoscroll_lines(-1.0e6, 17.0), -40);
+    }
+
+    #[test]
+    fn drag_scroll_step_keeps_scrolling_while_held_outside_and_stops_when_inside_or_released() {
+        let bounds = Bounds::new(point(px(20.0), px(40.0)), size(px(800.0), px(340.0)));
+        let above = point(px(100.0), px(20.0));
+        let below = point(px(100.0), px(400.0));
+        let inside = point(px(100.0), px(120.0));
+
+        // While button is down and pointer is held stationary above or below the pane, each step scrolls.
+        assert_eq!(drag_scroll_step(bounds, 17.0, true, Some(above)), Some((above, 2)));
+        assert_eq!(drag_scroll_step(bounds, 17.0, true, Some(above)), Some((above, 2)));
+        assert_eq!(drag_scroll_step(bounds, 17.0, true, Some(below)), Some((below, -2)));
+
+        // Returning inside the pane or releasing the button stops the step loop immediately.
+        assert_eq!(drag_scroll_step(bounds, 17.0, true, Some(inside)), None);
+        assert_eq!(drag_scroll_step(bounds, 17.0, false, Some(above)), None);
+        assert_eq!(drag_scroll_step(bounds, 17.0, true, None), None);
     }
 
     #[test]
