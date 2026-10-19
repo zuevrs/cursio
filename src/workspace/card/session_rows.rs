@@ -380,8 +380,8 @@ pub(super) struct SessionMenu {
 /// Where a click on a row goes.
 #[derive(Clone)]
 enum Go {
-    /// A session that has a command of the agent's own: in a terminal, or as a chat.
-    Past(sessions::Past, bool),
+    /// A session that has a command of the agent's own: in its terminal.
+    Past(sessions::Past),
     /// A session an agent said it had, which goes back as a chat only.
     Asked(asked::Said),
 }
@@ -464,7 +464,7 @@ impl Workspace {
     }
 
     /// A session that was gone back to is taken up again: it is no longer put away, and has no "Back" mark to say that it came back.
-    /// Whatever opens a session (a click, a key, the menu, the thread button) comes here by `resume_session` and `resume_asked`.
+    /// Whatever opens a session (a click, a key, a line of the menu, "Open as thread" too) comes here by `resume_session` and `resume_asked`.
     pub(super) fn session_taken_up(&mut self, key: &str, cx: &mut Context<Self>) {
         if self.files.card.marks.archived(key) {
             self.mark_session(key, Edit::Archive(false), cx);
@@ -1085,8 +1085,8 @@ impl Workspace {
     /// A session of an agent that is over: its tile, its title in one line (or the name it was given), and, at the end, one meta: how
     /// long ago it was, or, in the list of all folders, which folder it was in; or, for a session that its agent worked on again after
     /// it was archived, a quiet "Back". The whole row goes back to it. While it is pointed at, the slot of the meta is as wide as its
-    /// buttons and has them: Archive, Pin, the thread (when it can go back as one) and the menu (the three dots, which the right button
-    /// opens too), as many as the panel has room for (`session_buttons`); the rest, and the name, are in that menu. No tooltip lies on
+    /// buttons and has them: Archive, Pin and the menu (the three dots, which the right button opens too), as many as the panel has room
+    /// for (`session_buttons`); the rest, "Open as thread" and the name among them, are in that menu. No tooltip lies on
     /// the row unless its title was cut short, or the session is back and says why: then it says the title whole, beside the panel,
     /// with what else there is to tell of the session.
     #[allow(clippy::too_many_arguments)]
@@ -1125,18 +1125,9 @@ impl Workspace {
                 None => when,
             }
         };
-        // What a click does, and what the chat button does: from the file, a terminal or a chat; from an agent's answer, a chat
-        // (or the agent's own screen, where it has one).
-        let (go, chat) = match seen {
-            Seen::File(past) => {
-                let chat = past.product.resume_as_chat(&past.id).is_some().then(|| Go::Past(past.clone(), true));
-                (Go::Past(past.clone(), false), chat)
-            }
-            Seen::Said(told) => match sessions::Product::named(&told.agent).filter(|product| product.resume(&told.id).is_some()) {
-                Some(product) => (Go::Past(told.past(product), false), Some(Go::Asked(told.clone()))),
-                None => (Go::Asked(told.clone()), None),
-            },
-        };
+        // What a click does: from the file, the agent's own screen; from an agent's answer, a chat (or the agent's own screen, where it
+        // has one). Going back as a thread is the line "Open as thread" of the menu (`menu_lines`), and the only way to it from the row.
+        let go = Self::session_default_go(seen);
         // What the tooltip of a cut title says, and under it what there is more to tell.
         let (tip, hint) = match seen {
             Seen::File(past) => {
@@ -1157,7 +1148,7 @@ impl Workspace {
         // then, and the title is cut where that leaves it: that is the room it has to fit in, and a title that is cut has its tooltip.
         let lead = if pinned { controls::ICON_SMALL + design::XS } else { 0.0 };
         let rest = if back { calm::SLOT } else { calm::slot_width(window, &meta) };
-        let buttons = session_buttons::row_buttons(rect.w, rest, lead, chat.is_some());
+        let buttons = session_buttons::row_buttons(rect.w, rest, lead);
         let slot_pointed = session_buttons::pointed_slot(rest, buttons.len());
         let room = calm::title_room(rect.w, slot_pointed, lead);
         let cut = calm::text_width(window, &title, 13.0, gpui_kit::FontWeight::MEDIUM) > room;
@@ -1187,9 +1178,8 @@ impl Workspace {
         let key = item.key.clone();
         let (menu_item, menu_seen) = (item.clone(), seen.clone());
         // In the slot of the meta, while the row is pointed at: the buttons that the panel has room for. Pin and Archive do what the lines of
-        // the menu do (`toggle_session_pin`, `toggle_session_archive`); the thread button is the menu's "Open as thread".
+        // the menu do (`toggle_session_pin`, `toggle_session_archive`).
         let mut actions: Vec<gpui_kit::AnyElement> = Vec::new();
-        let mut chat = chat;
         // The tips of the buttons stand beside the panel, as the tip of the row does: down and to the right of the pointer they would lie
         // over the next button, which is where the hand goes next.
         let edge = rect.x + rect.w;
@@ -1224,22 +1214,6 @@ impl Workspace {
                     move || format!("session-pin-{ix}"),
                 )
                 .into_any_element(),
-                Button::Thread => {
-                    let chat = chat.take();
-                    probe::named(
-                        controls::icon_button(("session-chat", ix), assets::CHAT, theme)
-                            .lifted()
-                            .tooltip(calm::beside(edge, widgets::tip_for_icon("Open as thread", None, theme)))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                if let Some(chat) = &chat {
-                                    this.session_go(chat, window, cx);
-                                }
-                            })),
-                        move || format!("session-chat-{ix}"),
-                    )
-                    .into_any_element()
-                }
                 Button::More => probe::named(
                     controls::icon_button(("session-menu", ix), assets::MORE, theme)
                         .lifted()
@@ -1316,7 +1290,7 @@ impl Workspace {
     /// Goes back to the session.
     fn session_go(&mut self, go: &Go, window: &mut Window, cx: &mut Context<Self>) {
         match go {
-            Go::Past(past, as_chat) => self.resume_session(past, *as_chat, window, cx),
+            Go::Past(past) => self.resume_session(past, false, window, cx),
             Go::Asked(said) => self.resume_asked(said, window, cx),
         }
     }
@@ -1324,9 +1298,9 @@ impl Workspace {
     /// What a single click on an earlier session row does.
     fn session_default_go(seen: &Seen) -> Go {
         match seen {
-            Seen::File(past) => Go::Past(past.clone(), false),
+            Seen::File(past) => Go::Past(past.clone()),
             Seen::Said(told) => match sessions::Product::named(&told.agent).filter(|product| product.resume(&told.id).is_some()) {
-                Some(product) => Go::Past(told.past(product), false),
+                Some(product) => Go::Past(told.past(product)),
                 None => Go::Asked(told.clone()),
             },
         }
@@ -2029,6 +2003,10 @@ mod tests {
         let all = menu_lines(true, true, true, true, false, false);
         let keys: Vec<&str> = all.iter().map(|line| line.1).collect();
         assert_eq!(keys, ["resume", "chat", "rename", "pin", "hide", "copy-id", "copy-command", "reveal"]);
+        // Going back as a thread is no button of the row any more: this line is the one way to it from there, in the words the button's
+        // tip had.
+        assert_eq!(all.iter().find(|line| line.1 == "chat").map(|line| line.0), Some("Open as thread"));
+        assert!(matches!(all.iter().find(|line| line.1 == "chat").map(|line| &line.2), Some(SessionDo::Chat)));
         let marked = menu_lines(true, true, true, true, true, true);
         assert_eq!(marked.iter().find(|line| line.1 == "pin").map(|line| line.0), Some("Unpin"));
         assert_eq!(marked.iter().find(|line| line.1 == "hide").map(|line| line.0), Some("Unarchive"));
