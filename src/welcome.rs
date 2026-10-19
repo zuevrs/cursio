@@ -237,7 +237,7 @@ pub fn look_with(running: &[&str]) -> Vec<Entry> {
             let (hooked, place) = hooked_of(agent);
             let standing = if agent == Agent::Omp {
                 // It has a folder of its own where it has been used.
-                let used = crate::procinfo::home().is_some_and(|home| home.join(".omp").exists());
+                let used = crate::vendors::omp::omp_folder().exists();
                 if here || used { Standing::Itself } else { Standing::Absent }
             } else if agent.needs_its_program() && !here {
                 Standing::Absent

@@ -3782,13 +3782,8 @@ pub(crate) fn omp_agent_dir() -> Option<std::path::PathBuf> {
     }
     #[cfg(not(test))]
     {
-        if let Some(dir) = std::env::var_os("OMP_CODING_AGENT_DIR").filter(|s| !s.is_empty()) {
-            return Some(std::path::PathBuf::from(dir));
-        }
-        if let Some(dir) = std::env::var_os("PI_CODING_AGENT_DIR").filter(|s| !s.is_empty()) {
-            return Some(std::path::PathBuf::from(dir));
-        }
-        Some(crate::procinfo::home()?.join(".omp").join("agent"))
+        let dir = crate::vendors::omp::omp_folder();
+        (!dir.as_os_str().is_empty()).then_some(dir)
     }
 }
 
@@ -4085,6 +4080,15 @@ impl OmpModelConfig {
         }
         cfg.presets.retain(|p| !p.roles.is_empty());
         cfg
+    }
+
+    #[cfg(test)]
+    pub fn config_path() -> std::path::PathBuf {
+        #[cfg(test)]
+        if let Some(dir) = TEST_OMP_AGENT_DIR.with(|cell| cell.borrow().clone()) {
+            return dir.join("config.yml");
+        }
+        crate::vendors::omp::omp_folder().join("config.yml")
     }
 
     pub fn load() -> Self {

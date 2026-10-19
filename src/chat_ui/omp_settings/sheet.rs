@@ -1289,17 +1289,18 @@ impl ChatView {
     /// environment already names one), or on the thread's computer over ssh. The profile and the computer are for the foot line.
     fn omp_runner(&self) -> (Arc<dyn Runner + Send + Sync>, Option<PathBuf>, Option<String>) {
         if self.local {
-            let given = std::env::var_os(PROFILE_VARIABLE).filter(|value| !value.is_empty()).map(PathBuf::from);
+            let given = std::env::var_os("OMP_CODING_AGENT_DIR")
+                .filter(|value| !value.is_empty())
+                .or_else(|| std::env::var_os(PROFILE_VARIABLE).filter(|value| !value.is_empty()))
+                .or_else(|| std::env::var_os("PI_CONFIG_DIR").filter(|value| !value.is_empty()));
             let account = if given.is_none() { crate::accounts::active_env(Product::Omp) } else { None };
             let mut env = Vec::new();
-            let profile = match (given, account) {
-                (Some(dir), _) => Some(dir),
-                (None, Some((variable, dir))) => {
-                    env.push((variable.to_string(), dir.to_string_lossy().into_owned()));
-                    Some(dir)
-                }
-                (None, None) => None,
-            };
+            if let Some((variable, dir)) = &account {
+                env.push((variable.to_string(), dir.to_string_lossy().into_owned()));
+            }
+            let default = crate::procinfo::home().unwrap_or_default().join(".omp").join("agent");
+            let folder = crate::vendors::omp::omp_folder();
+            let profile = (folder != default).then_some(folder);
             return (Arc::new(omp_config::Local::new(env)), profile, None);
         }
         let name = self.machine.clone().unwrap_or_default();

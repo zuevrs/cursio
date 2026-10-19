@@ -91,18 +91,95 @@ impl VendorSessionStore for OmpSessions {
     }
 }
 
-/// Where omp keeps its things: in the folder `PI_CODING_AGENT_DIR` names, or
-/// `agent` in the one `PI_CONFIG_DIR` names (`.omp`) in the home folder.
-pub fn omp_folder() -> PathBuf {
-    let given = |variable: &str| std::env::var_os(variable).filter(|path| !path.is_empty());
-    omp_folder_in(&crate::procinfo::home().unwrap_or_default(), given("PI_CODING_AGENT_DIR"), given("PI_CONFIG_DIR"))
+#[cfg(test)]
+type TestOmpEnv = (PathBuf, Vec<(String, String)>, Option<PathBuf>);
+
+#[cfg(test)]
+thread_local! {
+    static TEST_OMP_ENV: std::cell::RefCell<Option<TestOmpEnv>> = const { std::cell::RefCell::new(None) };
 }
 
-pub fn omp_folder_in(home: &Path, agent_dir: Option<std::ffi::OsString>, config_dir: Option<std::ffi::OsString>) -> PathBuf {
-    match agent_dir {
-        Some(dir) => PathBuf::from(dir),
-        None => home.join(config_dir.map_or_else(|| PathBuf::from(".omp"), PathBuf::from)).join("agent"),
+#[cfg(test)]
+pub(crate) fn with_test_omp_env<T>(
+    home: &Path,
+    vars: &[(&str, &Path)],
+    accounts_base: Option<&Path>,
+    f: impl FnOnce() -> T,
+) -> T {
+    struct Reset(Option<TestOmpEnv>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            TEST_OMP_ENV.with(|cell| *cell.borrow_mut() = self.0.take());
+        }
     }
+    let state = (
+        home.to_path_buf(),
+        vars.iter().map(|(k, v)| ((*k).to_string(), v.to_string_lossy().into_owned())).collect(),
+        accounts_base.map(Path::to_path_buf),
+    );
+    let prev = TEST_OMP_ENV.with(|cell| cell.borrow_mut().replace(state));
+    let _reset = Reset(prev);
+    f()
+}
+
+/// Where omp keeps its things: in the folder `OMP_CODING_AGENT_DIR` or `PI_CODING_AGENT_DIR` names, or
+/// `agent` in the one `PI_CONFIG_DIR` names, or the active account profile (`accounts::active_env(Product::Omp)`),
+/// or `.omp/agent` in the home folder.
+pub fn omp_folder() -> PathBuf {
+    #[cfg(test)]
+    if let Some((home, vars, accounts_base)) = TEST_OMP_ENV.with(|cell| cell.borrow().clone()) {
+        let account = accounts_base
+            .as_deref()
+            .and_then(|base| crate::accounts::active_env_in(base, Product::Omp, 0))
+            .map(|(_, dir)| dir);
+        return omp_folder_from(
+            &home,
+            |variable| vars.iter().find(|(k, _)| k == variable).map(|(_, v)| std::ffi::OsString::from(v)),
+            account,
+        );
+    }
+    omp_folder_from(
+        &crate::procinfo::home().unwrap_or_default(),
+        |variable| std::env::var_os(variable),
+        crate::accounts::active_env(Product::Omp).map(|(_, dir)| dir),
+    )
+}
+
+pub fn omp_folder_from(
+    home: &Path,
+    env: impl Fn(&str) -> Option<std::ffi::OsString>,
+    account_dir: Option<PathBuf>,
+) -> PathBuf {
+    let given = |variable: &str| env(variable).filter(|path| !path.is_empty());
+    omp_folder_with(
+        home,
+        given("OMP_CODING_AGENT_DIR").or_else(|| given("PI_CODING_AGENT_DIR")),
+        given("PI_CONFIG_DIR"),
+        account_dir,
+    )
+}
+
+pub fn omp_folder_with(
+    home: &Path,
+    agent_dir: Option<std::ffi::OsString>,
+    config_dir: Option<std::ffi::OsString>,
+    account_dir: Option<PathBuf>,
+) -> PathBuf {
+    if let Some(dir) = agent_dir.filter(|path| !path.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    if let Some(dir) = config_dir.filter(|path| !path.is_empty()) {
+        return home.join(PathBuf::from(dir)).join("agent");
+    }
+    if let Some(dir) = account_dir.filter(|path| !path.as_os_str().is_empty()) {
+        return dir;
+    }
+    home.join(".omp").join("agent")
+}
+
+#[cfg(test)]
+pub fn omp_folder_in(home: &Path, agent_dir: Option<std::ffi::OsString>, config_dir: Option<std::ffi::OsString>) -> PathBuf {
+    omp_folder_with(home, agent_dir, config_dir, None)
 }
 
 /// Whether `session_id` exists under `home/sessions/*/*<session_id>*.jsonl` (returns `true` if `sessions/` is absent or empty).
@@ -713,5 +790,74 @@ mod tests {
         let (kept, exit) = QUIRKS.normalize_shell_output(&content, &raw, None, "failed").unwrap();
         assert_eq!(exit, Some(2));
         assert_eq!(kept, vec![text_block("ok")]);
+    }
+
+    #[test]
+    fn omp_folder_and_config_path_and_welcome_share_one_resolution_rule() {
+        let tmp = std::env::temp_dir().join(format!("cursio-omp-folder-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let home = tmp.join("home");
+        let omp_env_dir = tmp.join("from-omp-env");
+        let pi_env_dir = tmp.join("from-pi-env");
+        let pi_cfg_rel = Path::new(".omp-custom");
+        let accounts_base = tmp.join("accounts");
+        std::fs::create_dir_all(&home).unwrap();
+
+        // 1. Default in empty throwaway HOME: `<home>/.omp/agent`
+        with_test_omp_env(&home, &[], None, || {
+            let expected = home.join(".omp").join("agent");
+            assert_eq!(omp_folder(), expected);
+            assert_eq!(crate::acp::omp_rpc::OmpModelConfig::config_path(), expected.join("config.yml"));
+        });
+
+        // 2. Active account profile when no env var is set
+        let prof = crate::accounts::add_in(&accounts_base, Product::Omp, "work", 0).unwrap();
+        crate::accounts::use_profile_in(&accounts_base, Product::Omp, "work", 0).unwrap();
+        with_test_omp_env(&home, &[], Some(&accounts_base), || {
+            assert_eq!(omp_folder(), prof.dir);
+            assert_eq!(crate::acp::omp_rpc::OmpModelConfig::config_path(), prof.dir.join("config.yml"));
+        });
+
+        // 3. `PI_CONFIG_DIR` overrides active account profile and appends `/agent` under `home`
+        with_test_omp_env(&home, &[("PI_CONFIG_DIR", pi_cfg_rel)], Some(&accounts_base), || {
+            let expected = home.join(".omp-custom").join("agent");
+            assert_eq!(omp_folder(), expected);
+            assert_eq!(crate::acp::omp_rpc::OmpModelConfig::config_path(), expected.join("config.yml"));
+        });
+
+        // 4. `PI_CODING_AGENT_DIR` overrides `PI_CONFIG_DIR` and active account profile
+        with_test_omp_env(
+            &home,
+            &[("PI_CODING_AGENT_DIR", &pi_env_dir), ("PI_CONFIG_DIR", pi_cfg_rel)],
+            Some(&accounts_base),
+            || {
+                assert_eq!(omp_folder(), pi_env_dir);
+                assert_eq!(crate::acp::omp_rpc::OmpModelConfig::config_path(), pi_env_dir.join("config.yml"));
+            },
+        );
+
+        // 5. `OMP_CODING_AGENT_DIR` overrides `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR`, and active account profile,
+        // and `welcome::look_with` sees omp as used (`Standing::Itself`) when that folder exists on disk even if `<home>/.omp` does not.
+        std::fs::create_dir_all(&omp_env_dir).unwrap();
+        with_test_omp_env(
+            &home,
+            &[
+                ("OMP_CODING_AGENT_DIR", &omp_env_dir),
+                ("PI_CODING_AGENT_DIR", &pi_env_dir),
+                ("PI_CONFIG_DIR", pi_cfg_rel),
+            ],
+            Some(&accounts_base),
+            || {
+                assert_eq!(omp_folder(), omp_env_dir);
+                assert_eq!(crate::acp::omp_rpc::OmpModelConfig::config_path(), omp_env_dir.join("config.yml"));
+                let omp_entry = crate::welcome::look_with(&[])
+                    .into_iter()
+                    .find(|e| e.agent == crate::welcome::Agent::Omp)
+                    .expect("omp entry");
+                assert_eq!(omp_entry.standing, crate::welcome::Standing::Itself);
+            },
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
