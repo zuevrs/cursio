@@ -1195,9 +1195,9 @@ mod tests {
 
         let _ = handle.update(cx, |_, window, cx| {
             workspace.update(cx, |ws, cx| {
-                ws.switch_form_with(30, false, window, cx);
-                ws.switch_form_with(31, false, window, cx);
-                ws.switch_form_with(32, false, window, cx);
+                ws.switch_form_with(30, None, false, window, cx);
+                ws.switch_form_with(31, None, false, window, cx);
+                ws.switch_form_with(32, None, false, window, cx);
             });
         });
         cx.run_until_parked();
