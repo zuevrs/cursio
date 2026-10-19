@@ -1300,7 +1300,7 @@ impl Workspace {
             .relative()
             .h(px(BAR_HEIGHT))
             .flex_none()
-            .pl(px(BAR_LEFT))
+            .pl(px(left_room(window.is_fullscreen(), crate::scale::factor())))
             .pr(px(12.0))
             .flex()
             .items_center()

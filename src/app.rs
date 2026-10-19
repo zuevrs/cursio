@@ -898,4 +898,15 @@ mod tests {
 
         assert!(closed_quick.get(), "ClosePane dismisses QuickEntry");
     }
+
+    #[test]
+    fn left_room_gives_the_left_edge_back_in_full_screen_and_keeps_78pt_for_traffic_lights_at_80_percent() {
+        use crate::workspace::{BAR_LEFT, left_room};
+        assert_eq!(left_room(true, 1.0), crate::controls::LG);
+        assert_eq!(left_room(true, 0.8), crate::controls::LG);
+        assert_eq!(left_room(false, 1.0), BAR_LEFT);
+        assert!((left_room(false, 0.8) * 0.8) >= 78.0, "at 80% scale real left padding must be >= 78pt");
+        assert!((left_room(false, 0.9) * 0.9) >= 78.0, "at 90% scale real left padding must be >= 78pt");
+        assert_eq!(left_room(false, 1.2), BAR_LEFT);
+    }
 }

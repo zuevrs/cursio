@@ -148,6 +148,20 @@ const INDEX_FRESH: Duration = Duration::from_secs(10);
 pub(crate) const CARD_RADIUS: f32 = controls::RADIUS_CARD;
 /// Where the bar's content starts, clear of the traffic lights.
 pub(crate) const BAR_LEFT: f32 = 88.0;
+/// The least room (in unscaled window points) that the traffic lights need on the left.
+const TRAFFIC_LIGHT_ROOM: f32 = 78.0;
+
+/// The left padding (in design points) before the first control in the top bar or sidebar.
+/// In Full Screen macOS hides the traffic lights so `controls::LG` (`12 pt`) is used; when windowed,
+/// the real pixel reserve (`left_room * scale`) is never less than `TRAFFIC_LIGHT_ROOM` (`78 pt`).
+pub(crate) fn left_room(fullscreen: bool, scale: f32) -> f32 {
+    if fullscreen {
+        controls::LG
+    } else {
+        let scale = scale.max(0.5);
+        BAR_LEFT.max(TRAFFIC_LIGHT_ROOM / scale)
+    }
+}
 const FONT_STEP: f32 = 1.0;
 const FONT_MIN: f32 = 9.0;
 const FONT_MAX: f32 = 32.0;
