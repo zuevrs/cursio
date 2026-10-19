@@ -104,6 +104,8 @@ mod view_find;
 mod view_offers;
 mod view_hunks;
 mod view_strips;
+#[cfg(test)]
+mod history_rail;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
