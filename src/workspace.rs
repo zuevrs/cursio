@@ -1316,6 +1316,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_open_sessions))
             .on_action(cx.listener(Self::on_pin_tab))
             .on_action(cx.listener(Self::on_reopen_closed_tab))
+            .on_action(cx.listener(Self::on_new_thread))
+            .on_action(cx.listener(Self::on_toggle_sessions))
+            .on_action(cx.listener(Self::on_toggle_tab_layout))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 this.drag_divider(event, cx);
                 this.drag_docks(event, f32::from(crate::scale::viewport(window).width), cx);

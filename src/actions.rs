@@ -73,6 +73,10 @@ actions!(
         ReopenClosedTab,
         // The pane that has the keyboard fills the tab, or goes back among the others.
         ZoomPane,
+        // Shell and View menus.
+        NewThread,
+        ToggleSessions,
+        ToggleTabLayout,
     ]
 );
 

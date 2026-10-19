@@ -325,6 +325,7 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         ),
         // Tabs and panes.
         KeyBinding::new("cmd-t", NewTab, Some("Workspace")),
+        KeyBinding::new("cmd-alt-n", NewThread, Some("Workspace")),
         KeyBinding::new("cmd-w", ClosePane, Some("Workspace")),
         KeyBinding::new("cmd-w", ClosePane, Some("Settings")),
         KeyBinding::new("cmd-w", ClosePane, Some("Welcome")),
@@ -479,6 +480,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
         ]),
         Menu::new("Shell").items([
             MenuItem::action("New Tab", NewTab),
+            MenuItem::action("New Thread", NewThread),
             MenuItem::action("Split Right", SplitRight),
             MenuItem::action("Split Down", SplitDown),
             MenuItem::action("Zoom Pane", ZoomPane),
@@ -510,7 +512,10 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
         ]),
         Menu::new("View").items([
             MenuItem::action("Command Palette", TogglePalette),
+            MenuItem::action("Show All Tabs", ShowAllTabs),
+            MenuItem::action("Show or Hide Sessions", ToggleSessions),
             MenuItem::action("Show or Hide Files", ToggleFiles),
+            MenuItem::action("Vertical or Horizontal Tabs", ToggleTabLayout),
             MenuItem::action("Find a File…", FindFile),
             MenuItem::action("Go to a Project…", OpenProjects),
             MenuItem::action("Go to a Tab…", OpenTabs),
@@ -971,5 +976,21 @@ mod tests {
             );
         })
         .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn shell_and_view_menus_offer_new_thread_all_tabs_sessions_and_tab_layout(cx: &mut TestAppContext) {
+        let _guard = lock_window();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            set_menus(cx);
+        });
+
+        let new_thread = menu_action(cx, "Shell", "New Thread");
+        assert!(new_thread.partial_eq(&NewThread));
+        assert!(menu_action(cx, "View", "Show All Tabs").partial_eq(&ShowAllTabs));
+        assert!(menu_action(cx, "View", "Show or Hide Sessions").partial_eq(&ToggleSessions));
+        assert!(menu_action(cx, "View", "Vertical or Horizontal Tabs").partial_eq(&ToggleTabLayout));
     }
 }
