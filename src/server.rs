@@ -34,7 +34,7 @@ use std::path::PathBuf;
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// A panic in one thread must not take the sessions of every other pane with
@@ -213,6 +213,9 @@ struct PaneInner {
     last_human_key_at: Option<Instant>,
     /// When the pane or its latest turn started, for reporting elapsed duration to its parent.
     turn_started_at: Instant,
+    /// Armed for a few seconds after a key is typed while the agent is working or waiting, so that
+    /// a stop line or a cleared menu is noticed from the pane's output (`read_pane`).
+    stop_watch: crate::stop_watch::StopWatch,
 }
 
 /// How many steps of an agent's turn are kept to be shown.
@@ -243,12 +246,12 @@ struct Pane {
     input: Mutex<mpsc::Sender<Vec<u8>>>,
     /// Set once the last of the program's output has been read.
     drained: AtomicBool,
-    /// Set while the screen is being watched for the program having been
-    /// stopped (see `Server::after_input`).
-    watching: AtomicBool,
     /// The key of the pane, when it was started to run a chat: made here, put in the environment of its program, and told to
     /// the windows that look at it, over their connections to this server (`Reply::Info`) and nowhere else (see `chat::Token`).
     chat: Option<crate::chat::Token>,
+    /// How many times the screen of this pane has been inspected for a stop line or cleared menu after a key.
+    #[cfg(test)]
+    stop_looks: AtomicU64,
 }
 
 /// Whether `process` (a pane's foreground program) is a known coding agent binary, and not a shell or wrapper.
@@ -976,6 +979,15 @@ pub struct Server {
     tabs: Mutex<Vec<TabGroup>>,
     /// State carried over by `ReplacePane` for a replacement pane whose `Spawn` has not arrived yet.
     pending_replacements: Mutex<HashMap<u32, PendingReplacement>>,
+    /// Shared timer for trailing stop-watch checks across all panes (`stop_watch::Look::Later`).
+    stop_timer: Mutex<StopTimer>,
+    stop_wake: Condvar,
+}
+
+#[derive(Default)]
+struct StopTimer {
+    due: HashMap<u32, Instant>,
+    running: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1182,6 +1194,8 @@ impl Server {
             next_tab: AtomicU32::new(1),
             tabs: Mutex::new(Vec::new()),
             pending_replacements: Mutex::new(HashMap::new()),
+            stop_timer: Mutex::new(StopTimer::default()),
+            stop_wake: Condvar::new(),
         })
     }
 
@@ -1802,12 +1816,14 @@ impl Server {
                 own_state: None,
                 last_human_key_at: None,
                 turn_started_at: Instant::now(),
+                stop_watch: crate::stop_watch::StopWatch::new(),
             }),
             master: spawned.master,
             input: Mutex::new(input_tx),
             drained: AtomicBool::new(false),
-            watching: AtomicBool::new(false),
             chat,
+            #[cfg(test)]
+            stop_looks: AtomicU64::new(0),
         });
         lock(&self.panes).insert(spec.pane, pane.clone());
         if let Some(parent) = pane.parent() {
@@ -2478,55 +2494,71 @@ impl Server {
     /// waiting for an answer to a menu goes on, with no word of it until its
     /// next step is done, once the menu is gone from its screen.
     fn after_input(self: &Arc<Self>, pane: &Arc<Pane>) {
-        let (serial, before, asked) = {
-            let inner = lock(&pane.inner);
-            match &inner.status {
-                Some(status)
-                    if inner.exited.is_none()
-                        && matches!(status.state, AgentState::Working | AgentState::Waiting) =>
-                {
-                    let screen = snapshot::text(&inner.term, 0);
-                    let asked = status.state == AgentState::Waiting
-                        && menu::find(&snapshot::text_marked(&inner.term, 0)).is_some();
-                    (status.serial, stops_on(&screen), asked)
-                }
-                _ => return,
-            }
+        let mut inner = lock(&pane.inner);
+        let Some(status) = &inner.status else {
+            return;
         };
-        if pane.watching.swap(true, Ordering::AcqRel) {
+        if inner.exited.is_some()
+            || !matches!(status.state, AgentState::Working | AgentState::Waiting)
+        {
             return;
         }
-        let (server, pane) = (self.clone(), pane.clone());
-        let spawned = std::thread::Builder::new().name(format!("pane {} stops", pane.id)).spawn({
-            let pane = pane.clone();
-            move || {
-                for _ in 0..STOP_LOOKS {
-                    std::thread::sleep(STOP_EVERY);
-                    let mut inner = lock(&pane.inner);
-                    // The agent said something since: it knows better.
-                    if inner.exited.is_some() || inner.status.as_ref().is_none_or(|status| status.serial != serial) {
-                        break;
-                    }
-                    let screen = snapshot::text(&inner.term, 0);
-                    if stops_on(&screen) > before {
-                        let said = Said::of(AgentState::Done, Some("Interrupted"));
-                        inner.last_status_source = Some("screen");
-                        server.apply_said(&pane, &mut inner, said);
-                        break;
-                    }
-                    if asked && menu::find(&snapshot::text_marked(&inner.term, 0)).is_none() {
-                        let said = Said::of(AgentState::Working, None);
-                        inner.last_status_source = Some("screen");
-                        server.apply_said(&pane, &mut inner, said);
-                        break;
-                    }
-                }
-                pane.watching.store(false, Ordering::Release);
-            }
-        });
-        if spawned.is_err() {
-            pane.watching.store(false, Ordering::Release);
+        let serial = status.serial;
+        let state = status.state;
+        let before = if inner.stop_watch.armed().is_some_and(|(s, _, _)| s == serial) {
+            0
+        } else {
+            stops_on(&snapshot::text(&inner.term, 0))
+        };
+        let asked = if inner.stop_watch.armed().is_some_and(|(s, _, _)| s == serial) {
+            false
+        } else {
+            state == AgentState::Waiting && menu::find(&snapshot::text_marked(&inner.term, 0)).is_some()
+        };
+        inner.stop_watch.key(Instant::now(), serial, before, asked);
+    }
+
+    /// Checks a pane's screen after output arrived (`read_pane`) or after a burst quieted down (`stop_timer`).
+    fn check_stop_watch(&self, pane: &Arc<Pane>, inner: &mut PaneInner) {
+        let Some((serial, before, asked)) = inner.stop_watch.armed() else {
+            return;
+        };
+        if inner.exited.is_some()
+            || inner.status.as_ref().is_none_or(|status| status.serial != serial)
+        {
+            inner.stop_watch.done();
+            return;
         }
+        #[cfg(test)]
+        pane.stop_looks.fetch_add(1, Ordering::Relaxed);
+        let screen = snapshot::text(&inner.term, 0);
+        if stops_on(&screen) > before {
+            inner.stop_watch.done();
+            let said = Said::of(AgentState::Done, Some("Interrupted"));
+            inner.last_status_source = Some("screen");
+            self.apply_said(pane, inner, said);
+            return;
+        }
+        if asked && menu::find(&snapshot::text_marked(&inner.term, 0)).is_none() {
+            inner.stop_watch.done();
+            let said = Said::of(AgentState::Working, None);
+            inner.last_status_source = Some("screen");
+            self.apply_said(pane, inner, said);
+        }
+    }
+
+    /// Schedules a trailing stop-watch check on the server's single timer thread.
+    fn schedule_stop_watch(self: &Arc<Self>, pane_id: u32, at: Instant) {
+        let mut timer = lock(&self.stop_timer);
+        timer.due.insert(pane_id, at);
+        if !timer.running {
+            timer.running = true;
+            let weak = Arc::downgrade(self);
+            let _ = std::thread::Builder::new()
+                .name("pane stop watches".into())
+                .spawn(move || run_stop_timer(weak));
+        }
+        self.stop_wake.notify_one();
     }
 
     /// Returns the pane IDs in `root`'s subtree (`[root, ...descendants]`).
@@ -2547,6 +2579,7 @@ impl Server {
         lock(&self.parent_reports).remove(&id);
         lock(&self.held_inputs).remove(&id);
         lock(&self.feeds).remove(&id);
+        lock(&self.stop_timer).due.remove(&id);
         crate::asked::clear_subagent_asks_for(id);
         // The feed of its parent hears that it is gone (once: a pane whose program ended said so then).
         if let Some(parent_id) = pane.parent() {
@@ -4158,13 +4191,34 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
         // them the change.
         let cwd_event = plugins_told_of_cwd(&mut inner.plugin_cwd, inner.taps.cwd.as_deref());
         // The scrollback on disk is out of date now; it is written when the program is quiet (see `save_panes`).
-        inner.printed = Instant::now();
+        let now = Instant::now();
+        inner.printed = now;
         inner.unsaved = true;
         server.hear_output(&pane, inner, bytes);
+        let later = if inner
+            .stop_watch
+            .armed()
+            .is_some_and(|(serial, _, _)| inner.exited.is_some() || inner.status.as_ref().is_none_or(|s| s.serial != serial))
+        {
+            inner.stop_watch.done();
+            None
+        } else {
+            match inner.stop_watch.heard(now) {
+                crate::stop_watch::Look::Now => {
+                    server.check_stop_watch(&pane, inner);
+                    None
+                }
+                crate::stop_watch::Look::Later(at) => Some(at),
+                crate::stop_watch::Look::None => None,
+            }
+        };
         if !inner.subscribers.is_empty() {
             inner.broadcast(Arc::new(wire::output(pane.id, bytes)));
         }
         drop(guard);
+        if let Some(at) = later {
+            server.schedule_stop_watch(pane.id, at);
+        }
         let ts = crate::plugin_host::now_ms();
         for _ in 0..started_cmds {
             server.notify_plugin_event(crate::plugin_proto::PluginEvent::CommandStarted { pane: pane.id, ts });
@@ -4244,6 +4298,7 @@ fn wait_pane(server: Arc<Server>, pane: Arc<Pane>, mut child: Child) {
         let mut inner = lock(&pane.inner);
         inner.exited = Some(code);
         inner.status = None;
+        inner.stop_watch.done();
         inner.trail.clear();
         inner.tracker = Tracker::default();
         inner.broadcast_reply(&Reply::Exited { pane: pane.id, code });
@@ -4918,10 +4973,61 @@ pub fn tell_within(socket: &std::path::Path, request: &Request, within: Duration
     }
 }
 
-/// How often, and how many times, the screen is looked at after something was
-/// typed (see `Server::after_input`).
-const STOP_EVERY: Duration = Duration::from_millis(250);
-const STOP_LOOKS: u32 = 16;
+/// Waits on `Server::stop_wake` for the earliest trailing stop-watch deadline across all panes,
+/// sleeping with no timeout whenever no pane has a pending trailing look.
+fn run_stop_timer(server: std::sync::Weak<Server>) {
+    loop {
+        let Some(server) = server.upgrade() else {
+            return;
+        };
+        let ready: Vec<u32> = {
+            let mut timer = lock(&server.stop_timer);
+            let now = Instant::now();
+            let earliest = timer.due.values().copied().min();
+            match earliest {
+                None => {
+                    drop(server.stop_wake.wait(timer));
+                    continue;
+                }
+                Some(at) if at > now => {
+                    drop(server.stop_wake.wait_timeout(timer, at - now));
+                    continue;
+                }
+                Some(_) => {
+                    let due: Vec<u32> = timer
+                        .due
+                        .iter()
+                        .filter_map(|(&id, &at)| (at <= now).then_some(id))
+                        .collect();
+                    for id in &due {
+                        timer.due.remove(id);
+                    }
+                    due
+                }
+            }
+        };
+        let now = Instant::now();
+        for id in ready {
+            let Some(pane) = server.pane(id) else {
+                continue;
+            };
+            let next = {
+                let mut inner = lock(&pane.inner);
+                match inner.stop_watch.quiet(now) {
+                    crate::stop_watch::Look::Now => {
+                        server.check_stop_watch(&pane, &mut inner);
+                        None
+                    }
+                    crate::stop_watch::Look::Later(at) => Some(at),
+                    crate::stop_watch::Look::None => None,
+                }
+            };
+            if let Some(at) = next {
+                server.schedule_stop_watch(id, at);
+            }
+        }
+    }
+}
 
 /// How many lines of a screen say that the user stopped the agent: what Claude
 /// Code writes when Escape (or a "no") ended its turn, and Codex.
@@ -6291,12 +6397,14 @@ sleep 6
                 own_state: None,
                 last_human_key_at: None,
                 turn_started_at: Instant::now(),
+                stop_watch: crate::stop_watch::StopWatch::new(),
             }),
             master: File::open("/dev/null").unwrap(),
             input: Mutex::new(input_tx),
             drained: AtomicBool::new(false),
-            watching: AtomicBool::new(false),
             chat,
+            #[cfg(test)]
+            stop_looks: AtomicU64::new(0),
         });
         lock(&server.panes).insert(spec.pane, pane.clone());
         (pane, extra)
@@ -6333,6 +6441,52 @@ sleep 6
         assert_eq!(inner.cwd.as_deref(), Some("/work/old"), "the windows were told the old folder: the watcher tells them the new one");
         assert_eq!(inner.plugin_cwd.as_deref(), Some("/work/new"), "the plugins are told what the shell said");
         drop(inner);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn after_input_checks_the_screen_on_output_and_trailing_timer_not_while_silent() {
+        let dir = folder("stop-watch-read-pane");
+        let Some((_path, server)) = serve_with(&dir, None) else { return };
+
+        // 1. Silent Working pane after a key: 0 screen checks in `read_pane` / `stop_timer`, and no timer entry queued.
+        let Request::Spawn(spec1) = spawn(1, None) else { unreachable!() };
+        let (pane1, _) = seated_without_pty(&server, &spec1);
+        server.apply_said(&pane1, &mut lock(&pane1.inner), Said::of(AgentState::Working, None));
+        server.after_input(&pane1);
+        assert!(lock(&server.stop_timer).due.is_empty(), "a key alone schedules no timer wake");
+        assert_eq!(pane1.stop_looks.load(Ordering::Relaxed), 0);
+
+        // 2. Output split across two chunks 20 ms apart: first chunk checks at once (`Look::Now`),
+        // second chunk schedules a trailing look (`Look::Later`), and the shared timer thread finds the stop line.
+        let (reading, mut writing) = UnixStream::pair().unwrap();
+        let reader_server = server.clone();
+        let reader_pane = pane1.clone();
+        let handle = std::thread::spawn(move || {
+            read_pane(reader_server, reader_pane, File::from(std::os::fd::OwnedFd::from(reading)));
+        });
+        writing.write_all(b"  \xe2\x8e\xbf  Interrupted \xc2\xb7 ").unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        writing.write_all(b"What should Claude do instead?\r\n").unwrap();
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(2) {
+            if lock(&pane1.inner).status.as_ref().is_some_and(|s| s.state == AgentState::Done) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        drop(writing);
+        let _ = handle.join();
+        let inner1 = lock(&pane1.inner);
+        assert_eq!(
+            inner1.status.as_ref().map(|s| (s.state, s.message.as_deref())),
+            Some((AgentState::Done, Some("Interrupted")))
+        );
+        assert_eq!(inner1.last_status_source, Some("screen"));
+        assert!(inner1.stop_watch.armed().is_none());
+        drop(inner1);
+        let looks = pane1.stop_looks.load(Ordering::Relaxed);
+        assert!((1..=2).contains(&looks), "expected 1 or 2 looks for a two-chunk stop burst, got {looks}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
