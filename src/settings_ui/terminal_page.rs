@@ -47,7 +47,7 @@ impl SettingsView {
             cx,
         );
         let menu_bar = self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx);
-        let fonts = fonts_to_choose(&config.font.family, &cx.text_system().all_font_names());
+        let fonts = fonts_to_choose(&config.font.family, self.mono.as_deref().unwrap_or(&[]));
         let font = self.choices("font", fonts, config.font.family.clone(), Pick::FontFamily, cx);
         // What a tab says of itself: one switch for each fact, saved as the list `tab_facts`.
         let shown = config.tab_facts;
@@ -282,9 +282,8 @@ impl SettingsView {
             return;
         }
         let text_system = cx.text_system().clone();
-        let names = crate::termfont::installed(cx).to_vec();
         self.mono_looking = Some(cx.spawn(async move |this, cx| {
-            let found = cx.background_executor().spawn(async move { crate::termfont::monospace_families(&text_system, &names) }).await;
+            let found = cx.background_executor().spawn(async move { crate::termfont::discover_monospace(&text_system) }).await;
             this.update(cx, |this, cx| {
                 this.mono = Some(found);
                 this.mono_looking = None;
@@ -300,7 +299,7 @@ impl SettingsView {
         let set = self.config.font.family.trim();
         let mut names: Vec<String> = match &self.mono {
             Some(found) => found.clone(),
-            None => fonts_to_choose(set, &self.installed_names()).into_iter().map(|(_, name)| name).collect(),
+            None => fonts_to_choose(set, &[]).into_iter().map(|(_, name)| name).collect(),
         };
         if !set.is_empty() && !names.iter().any(|name| name.eq_ignore_ascii_case(set)) {
             names.insert(0, set.to_string());

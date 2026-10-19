@@ -179,10 +179,58 @@ impl Look {
 /// The families the system has, once they were asked.
 pub static INSTALLED: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 
+#[cfg(test)]
+static FONT_LOOKUP_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+pub fn font_lookup_count() -> usize {
+    FONT_LOOKUP_COUNT.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[cfg(test)]
+pub fn reset_font_lookup_count() {
+    FONT_LOOKUP_COUNT.store(0, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// The families the system has, asked once: listing them takes a while, and a family that is installed while Cursio
 /// is open is found when it opens again.
 pub fn installed(cx: &gpui_kit::App) -> &'static [String] {
-    INSTALLED.get_or_init(|| cx.text_system().all_font_names())
+    #[cfg(test)]
+    {
+        let _ = cx;
+        INSTALLED.get_or_init(Vec::new)
+    }
+    #[cfg(not(test))]
+    {
+        INSTALLED.get_or_init(|| cx.text_system().all_font_names())
+    }
+}
+
+/// Discovers the installed monospace families once off the window thread. In tests this uses a deterministic list and
+/// increments the lookup counter without calling CoreText.
+pub fn discover_monospace(text_system: &gpui_kit::TextSystem) -> Vec<String> {
+    #[cfg(test)]
+    {
+        let _ = monospace_families(text_system, &[]);
+        FONT_LOOKUP_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        vec![
+            "Menlo".into(),
+            "Monaco".into(),
+            "SF Mono".into(),
+            "JetBrains Mono".into(),
+            "Fira Code".into(),
+            "Courier New".into(),
+        ]
+    }
+    #[cfg(not(test))]
+    {
+        static MONO: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+        MONO.get_or_init(|| {
+            let names = INSTALLED.get_or_init(|| text_system.all_font_names());
+            monospace_families(text_system, names)
+        })
+        .clone()
+    }
 }
 
 /// The families of these that are monospace, asked of the font system, which loads each one: so it is done off the
