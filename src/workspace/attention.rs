@@ -548,6 +548,25 @@ impl Workspace {
         true
     }
 
+    /// Brings a pane in front to be answered: what the Answer of a card of the Board and of a lane of the Timeline do. It is `reveal`, and
+    /// the keyboard goes to the card that asks in the thread, so that Enter or Tab works at once (`hand_keyboard_to_card`). A thread that
+    /// is opened any other way keeps the keyboard in its field.
+    pub(super) fn reveal_to_answer(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.reveal(id, window, cx) {
+            return false;
+        }
+        self.hand_keyboard_to_card(id, window, cx);
+        true
+    }
+
+    /// The keyboard goes to the card that asks in the thread of pane `id`, when that is what the pane shows and something asks in it.
+    pub(super) fn hand_keyboard_to_card(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(chat) = self.panes.get(&id).filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()) else {
+            return false;
+        };
+        chat.update(cx, |chat, cx| chat.ask_answer_here(window, cx))
+    }
+
     /// Lights the pane up for a moment, so that a bell is not missed by
     /// someone with the sound off. A pane that is still flashing from the
     /// last bell is left to finish: a program ringing in a loop must not

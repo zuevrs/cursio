@@ -840,13 +840,19 @@ impl Workspace {
             return;
         }
         match act {
-            Act::Resume => self.pick_card(ix, window, cx),
+            Act::Resume => {
+                self.pick_card(ix, window, cx);
+                // The Open of a card that asks: its thread comes up with the keyboard on the card, as the Answer's does.
+                if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.hand_keyboard_to_card(pane, window, cx);
+                }
+            }
             Act::Answer => {
                 let agents = self.agents(cx);
                 match self.board_asking_pane(ix, &agents) {
                     Some(pane) => {
                         self.end_overview(cx);
-                        self.reveal(pane, window, cx);
+                        self.reveal_to_answer(pane, window, cx);
                     }
                     None => self.pick_card(ix, window, cx),
                 }

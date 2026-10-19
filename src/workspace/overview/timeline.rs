@@ -1491,11 +1491,11 @@ impl Workspace {
         (title, hover_lines(&told, foot, run.said.as_deref()))
     }
 
-    /// Goes to the pane of a lane that asks: ends the overview and reveals the pane, as the Board's `Act::Answer` does,
-    /// without answering the question.
+    /// Goes to the pane of a lane that asks: ends the overview and reveals the pane, as the Board's `Act::Answer` does, with the
+    /// keyboard on the card that asks (`reveal_to_answer`), without answering the question.
     pub(super) fn timeline_answer(&mut self, pane_id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         self.end_overview(cx);
-        self.reveal(pane_id, window, cx);
+        self.reveal_to_answer(pane_id, window, cx);
     }
 
     /// Goes from the header's "N need you" count to the next pane that wants attention, in the window's own order
@@ -1513,6 +1513,8 @@ impl Workspace {
         };
         self.tabs[ix].focused = pane;
         self.pick_card(ix, window, cx);
+        // A pill that asks has its card in the pane: the keyboard is on it, as the Answer's is.
+        self.hand_keyboard_to_card(pane, window, cx);
     }
 
     /// Return on the Timeline: a focused asking pill does what a press on `timeline_answer` does; any other pill is opened with

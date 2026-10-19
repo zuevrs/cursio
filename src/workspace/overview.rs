@@ -26,6 +26,9 @@ mod timeline;
 /// A form that comes up over the overview and goes, in a window of GPUI's test platform.
 #[cfg(all(test, feature = "offscreen"))]
 mod form_over;
+/// The Answer and the Open of the Board and the Timeline, and where the keyboard is in the thread they bring up.
+#[cfg(all(test, feature = "offscreen"))]
+mod answer_tests;
 
 /// How wide a card is let be: the grid has as many columns as fit at the least, and the cards fill the width up to the
 /// most.
