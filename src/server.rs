@@ -6491,6 +6491,114 @@ sleep 6
     }
 
     #[test]
+    fn read_pane_disarms_the_stop_watch_when_an_osc_report_in_the_same_stream_updates_the_status() {
+        let dir = folder("stop-watch-osc-disarm");
+        let Some((_path, server)) = serve_with(&dir, None) else { return };
+
+        // Case (e): an OSC status report from the agent in `read_pane` advances `status.serial` and disarms the watch,
+        // so a stop line in the stream does not overwrite the agent's own word with "Interrupted".
+        let Request::Spawn(spec1) = spawn(1, None) else { unreachable!() };
+        let (pane1, _) = seated_without_pty(&server, &spec1);
+        server.apply_said(&pane1, &mut lock(&pane1.inner), Said::of(AgentState::Working, None));
+        server.after_input(&pane1);
+        let (reading, mut writing) = UnixStream::pair().unwrap();
+        writing
+            .write_all(b"\x1b]777;notify;warp://cli-agent;{\"event\":\"stop\",\"response\":\"Done cleanly\"}\x07  \xe2\x8e\xbf  Interrupted \xc2\xb7 What should Claude do instead?\r\n")
+            .unwrap();
+        drop(writing);
+        read_pane(server.clone(), pane1.clone(), File::from(std::os::fd::OwnedFd::from(reading)));
+        let inner1 = lock(&pane1.inner);
+        assert_eq!(inner1.status.as_ref().map(|s| s.state), Some(AgentState::Done));
+        assert_ne!(inner1.status.as_ref().and_then(|s| s.message.as_deref()), Some("Interrupted"));
+        assert_eq!(inner1.last_status_source, Some("osc"));
+        assert!(inner1.stop_watch.armed().is_none());
+        drop(inner1);
+        assert_eq!(pane1.stop_looks.load(Ordering::Relaxed), 0);
+
+        // Case (f): a Waiting pane with a menu on its screen goes back to Working when `read_pane` receives the clear.
+        let Request::Spawn(spec2) = spawn(2, None) else { unreachable!() };
+        let (pane2, _) = seated_without_pty(&server, &spec2);
+        {
+            let mut guard2 = lock(&pane2.inner);
+            let inner2 = &mut *guard2;
+            let menu_bytes = b"Do you want to proceed?\r\n \xe2\x9d\xaf 1. Yes\r\n   2. No\r\n\r\n Esc to cancel\r\n";
+            osc::advance(&mut inner2.parser, &mut inner2.term, &mut inner2.taps, None, menu_bytes);
+            server.apply_said(&pane2, inner2, Said::of(AgentState::Waiting, Some("needs your permission")));
+        }
+        server.after_input(&pane2);
+        assert_eq!(lock(&pane2.inner).stop_watch.armed().map(|(_, _, asked)| asked), Some(true));
+        let (reading2, mut writing2) = UnixStream::pair().unwrap();
+        writing2.write_all(b"\x1b[2J\x1b[Hrunning...\r\n").unwrap();
+        drop(writing2);
+        read_pane(server.clone(), pane2.clone(), File::from(std::os::fd::OwnedFd::from(reading2)));
+        let inner2 = lock(&pane2.inner);
+        assert_eq!(
+            inner2.status.as_ref().map(|s| (s.state, s.message.as_deref())),
+            Some((AgentState::Working, None))
+        );
+        assert_eq!(inner2.last_status_source, Some("screen"));
+        assert!(inner2.stop_watch.armed().is_none());
+        drop(inner2);
+        assert_eq!(pane2.stop_looks.load(Ordering::Relaxed), 1);
+
+        // Case (g): a stop line already on the screen before `after_input` is counted in `before`, so non-stop output
+        // in `read_pane` leaves the pane Working until a second stop line arrives.
+        let Request::Spawn(spec3) = spawn(3, None) else { unreachable!() };
+        let (pane3, _) = seated_without_pty(&server, &spec3);
+        {
+            let mut guard3 = lock(&pane3.inner);
+            let inner3 = &mut *guard3;
+            let stop_bytes = b"  \xe2\x8e\xbf  Interrupted \xc2\xb7 What should Claude do instead?\r\n";
+            osc::advance(&mut inner3.parser, &mut inner3.term, &mut inner3.taps, None, stop_bytes);
+            server.apply_said(&pane3, inner3, Said::of(AgentState::Working, None));
+        }
+        server.after_input(&pane3);
+        assert_eq!(lock(&pane3.inner).stop_watch.armed().map(|(_, before, _)| before), Some(1));
+        let (reading3, mut writing3) = UnixStream::pair().unwrap();
+        writing3.write_all(b"still working...\r\n").unwrap();
+        drop(writing3);
+        read_pane(server.clone(), pane3.clone(), File::from(std::os::fd::OwnedFd::from(reading3)));
+        assert_eq!(lock(&pane3.inner).status.as_ref().map(|s| s.state), Some(AgentState::Working));
+        assert_eq!(pane3.stop_looks.load(Ordering::Relaxed), 1);
+
+        // Savings check: a Working pane that prints 400 lines (one every 10 ms for 4 s) after a key makes at most
+        // 41 screen checks (`LOOK_MIN` = 100 ms), while a Working pane that prints nothing for 4 s makes 0 checks.
+        let Request::Spawn(spec4) = spawn(4, None) else { unreachable!() };
+        let (pane4, _) = seated_without_pty(&server, &spec4);
+        server.apply_said(&pane4, &mut lock(&pane4.inner), Said::of(AgentState::Working, None));
+        server.after_input(&pane4);
+        assert_eq!(pane4.stop_looks.load(Ordering::Relaxed), 0);
+
+        let Request::Spawn(spec5) = spawn(5, None) else { unreachable!() };
+        let (pane5, _) = seated_without_pty(&server, &spec5);
+        server.apply_said(&pane5, &mut lock(&pane5.inner), Said::of(AgentState::Working, None));
+        server.after_input(&pane5);
+        let (reading5, mut writing5) = UnixStream::pair().unwrap();
+        let reader_server5 = server.clone();
+        let reader_pane5 = pane5.clone();
+        let handle5 = std::thread::spawn(move || {
+            read_pane(reader_server5, reader_pane5, File::from(std::os::fd::OwnedFd::from(reading5)));
+        });
+        for i in 0..50 {
+            writing5.write_all(format!("line {i}\r\n").as_bytes()).unwrap();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(writing5);
+        let _ = handle5.join();
+        let flood_looks = pane5.stop_looks.load(Ordering::Relaxed);
+        assert!(
+            (1..=8).contains(&flood_looks),
+            "50 chunks over 500 ms (one every 10 ms) should make at most 8 looks, got {flood_looks}"
+        );
+        assert_eq!(
+            pane4.stop_looks.load(Ordering::Relaxed),
+            0,
+            "silent pane made zero looks while the other pane printed"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_pane_that_was_started_to_run_a_chat_has_a_key_of_its_own_and_no_other_pane_has_one() {
         let dir = folder("chat-key");
         let Some((path, server)) = serve_with(&dir, None) else { return };
