@@ -653,16 +653,14 @@ impl Render for ChatView {
                                     .child(rest::card_mark(&marks, &view))
                                     .child(rows)
                                     .child(cursor::end_of_list(&self.spans, &view))
-                                    // The message that is being answered sticks to the top, with the drawer of to-dos docked under it.
+                                    // The message that is being answered sticks to the top, with the drawer of to-dos docked under it. What
+                                    // they stand on is the pane's own ground from the top of the list to their foot, with the eight points of
+                                    // air over them and the four between them in it: the list scrolls under all of that, and a half line of
+                                    // the answer must not show in the air over the card (T2-8).
                                     .when(sticky.is_some() || todos.is_some(), |this| {
+                                        let stand = div().flex().flex_col().gap(px(S1)).pt(px(S2)).bg(pane(theme)).children(sticky).children(todos);
                                         this.child(
-                                            in_column(div().flex().flex_col().gap(px(S1)).children(sticky).children(todos))
-                                                .absolute()
-                                                .top_0()
-                                                .left_0()
-                                                .right_0()
-                                                .px(px(S4))
-                                                .pt(px(S2)),
+                                            in_column(named(stand, || "chat-sticky-ground".to_string())).absolute().top_0().left_0().right_0().px(px(S4)),
                                         )
                                     }),
                             )
