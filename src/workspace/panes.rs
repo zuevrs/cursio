@@ -825,6 +825,7 @@ impl Workspace {
         if !procs_open {
             probe::forget_exact(&format!("pane-proc-popover-{id}"));
             probe::forget_named(&format!("pane-proc-stop-{id}-"));
+            proc_card::forget_names(id);
         }
         if dead {
             return overlays;
@@ -837,7 +838,9 @@ impl Workspace {
             if let Some(pop) = self.render_services_popover(id, pane, cx) {
                 overlays.push(pop);
             }
-        } else if procs_open && let Some(pop) = self.render_processes_popover(id, cx) {
+        } else if procs_open
+            && let Some(pop) = self.render_processes_popover(id, proc_card::CARD_WIDTH.min(rect.w - 2.0 * design::MD).max(240.0), cx)
+        {
             overlays.push(pop);
         }
 
@@ -977,59 +980,17 @@ impl Workspace {
         .into_any_element())
     }
 
-    /// What runs under the pane's shell, as a list (`pane-proc-popover-{id}`): a floating card of rows of one menu pitch (32 points), each with the
-    /// memory it holds and one ghost button that stops it.
-    fn render_processes_popover(&self, id: PaneId, cx: &Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let rows = self.pane_rows(id, false, cx);
+    /// What runs in the pane, as a list (`pane-proc-popover-{id}`): a floating card with a row for each program (`proc_rows`), the memory it
+    /// holds and a Stop that is a word on the row (`proc_card`).
+    fn render_processes_popover(&self, id: PaneId, width: f32, cx: &Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let rows = self.settled_rows(id, false, cx);
         if rows.is_empty() {
             return None;
         }
+        self.wake_rows(id, cx);
         let theme = self.theme;
-        let rows: Vec<gpui_kit::AnyElement> = rows
-            .into_iter()
-            .map(|row| {
-                let target_pid = row.pid;
-                let proc_name = row.name.clone();
-                let rss = crate::project::format_rss(row.memory);
-                let key = id * 10_000 + (target_pid % 10_000);
-                div()
-                    .id(("pane-proc-row", key))
-                    .w_full()
-                    .h(px(controls::MENU_PITCH))
-                    .px(px(design::SM))
-                    .rounded(px(controls::RADIUS))
-                    .flex()
-                    .items_center()
-                    .gap(px(design::SM))
-                    .hover_tone(&theme, Tone::Floating)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(12.5))
-                            .text_color(theme.text)
-                            .child(SharedString::from(row.name)),
-                    )
-                    .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(rss)))
-                    .child(probe::named(
-                        controls::stop_button(("pane-proc-stop", key), theme)
-                            .on(Tone::Floating)
-                            .lifted()
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                    cx.stop_propagation();
-                                    this.stop_pane_child_process(id, target_pid, &proc_name, cx);
-                                }),
-                            ),
-                        move || format!("pane-proc-stop-{id}-{target_pid}"),
-                    ))
-                    .into_any_element()
-            })
-            .collect();
-
-        Some(probe::named(hud_card("pane-proc-popover", id, 264.0, &theme).children(rows), move || {
+        let list = self.proc_card_rows(id, rows, cx);
+        Some(probe::named(hud_card("pane-proc-popover", id, width, &theme).children(list), move || {
             format!("pane-proc-popover-{id}")
         })
         .into_any_element())
@@ -1123,6 +1084,7 @@ impl Workspace {
     }
 
     pub(super) fn toggle_pane_proc_popover(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        proc_card::clear_asking();
         let next = if pane_hud_popover() == Some(PaneHudPopover::Processes(id)) {
             None
         } else {
@@ -1289,35 +1251,6 @@ impl Workspace {
         self.touch(cx);
         cx.notify();
     }
-
-    pub(super) fn stop_pane_child_process(
-        &mut self,
-        id: PaneId,
-        target_pid: u32,
-        proc_name: &str,
-        cx: &mut Context<Self>,
-    ) {
-        let shell_pid = PANE_HUD.with(|hud| hud.borrow().shell_pids.get(&id).copied().unwrap_or(0));
-        let outcome = if shell_pid > 0 {
-            crate::project::stop_child_process(shell_pid, target_pid)
-        } else {
-            Err("Pane shell PID is unknown".to_string())
-        };
-        PANE_HUD.with(|hud| {
-            let mut hud = hud.borrow_mut();
-            if let Some(cached) = hud.procs.get_mut(&id) {
-                cached.list.retain(|p| p.pid != target_pid);
-                if cached.list.is_empty() && hud.open_popover == Some(PaneHudPopover::Processes(id)) {
-                    hud.open_popover = None;
-                }
-            }
-        });
-        match outcome {
-            Ok(()) => self.say_for(id, format!("Stopped {proc_name} (PID {target_pid})"), false, SETTLED, cx),
-            Err(err) => self.say_for(id, err, true, SETTLED, cx),
-        }
-        cx.notify();
-    }
 }
 
 /// Minimum interval between automatic in-process child-process samples for a pane.
@@ -1386,6 +1319,7 @@ pub(super) fn forget_pane_hud(id: PaneId) {
         hud.services.remove(&id);
         hud.procs.remove(&id);
         hud.shell_pids.remove(&id);
+        proc_card::forget(id);
         if matches!(
             hud.open_popover,
             Some(PaneHudPopover::Services(open_id) | PaneHudPopover::Processes(open_id)) if open_id == id
@@ -1395,6 +1329,25 @@ pub(super) fn forget_pane_hud(id: PaneId) {
     });
     probe::forget_named(&format!("pane-services-{id}"));
     probe::forget_named(&format!("pane-proc-{id}"));
+}
+
+/// The process of the pane's own program (its shell), which what runs in the pane is looked for under; 0 when it is not known.
+pub(super) fn pane_shell_pid(id: PaneId) -> u32 {
+    PANE_HUD.with(|hud| hud.borrow().shell_pids.get(&id).copied().unwrap_or(0))
+}
+
+/// Takes programs that are gone out of what the window has of a pane's processes, so that the row of a program that was stopped goes at
+/// once and not when the processes are looked at again. The card of the pane closes when nothing is left in it.
+pub(super) fn drop_cached_procs(id: PaneId, pids: &[u32]) {
+    PANE_HUD.with(|hud| {
+        let mut hud = hud.borrow_mut();
+        let Some(cached) = hud.procs.get_mut(&id) else { return };
+        cached.list.retain(|proc| !pids.contains(&proc.pid));
+        cached.sample = sample_of(None, &cached.list, cached.at);
+        if cached.list.is_empty() && hud.open_popover == Some(PaneHudPopover::Processes(id)) {
+            hud.open_popover = None;
+        }
+    });
 }
 
 pub(crate) fn pane_hud_popover() -> Option<PaneHudPopover> {

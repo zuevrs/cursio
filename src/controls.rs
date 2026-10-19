@@ -72,16 +72,11 @@ pub const ICON_BUTTON_SMALL: f32 = 16.0;
 pub const ICON_SMALL: f32 = 12.0;
 
 /// The stop square, in this ink: a filled square of 10 points. ONE shape stops anything, wherever it is: the Send button that becomes
-/// Stop, the Stop of a process and of a reply on the rail, the mark of a tool that was stopped and the line of a turn that was. It is the
+/// Stop, the Stop of a reply on the rail, the mark of a tool that was stopped and the line of a turn that was. It is the
 /// filled `assets::SQUARE` (12 on the grid of 24) drawn at `ICON_LARGE`, which comes to 10, so a button of 24 has 7 round it. The outline
 /// `assets::STOP` is only what a plugin that names that picture still draws.
 pub fn stop_mark(ink: Hsla) -> gpui_kit::Svg {
     glyph(crate::assets::SQUARE, ICON_LARGE, ink)
-}
-
-/// The Stop button: an icon button of 24 with the stop square on it and "Stop" for its tip. What it stops is for the caller to add.
-pub fn stop_button(id: impl Into<ElementId>, theme: Theme) -> IconButton {
-    icon_button(id, crate::assets::SQUARE, theme).icon_size(ICON_LARGE).tip("Stop", None)
 }
 
 /// How big the picture is that is drawn on a coloured tile `tile` points across (the glyph of an agent on its tile): a little over half

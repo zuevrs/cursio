@@ -1,14 +1,15 @@
 //! What a pane says it runs: the rows of `rows_of` for the trees of processes that panes really have. A table of trees, no window.
 
-use super::proc_rows::{PaneFacts, ProcRow, RowKind, RowState, rows_of};
+use super::proc_rows::{DONE_FOR, PaneFacts, ProcRow, Roster, RowKind, RowState, STOP_WAIT, rows_of};
 use crate::project::{ProcStat, command_words, is_cursio_helper};
 use crate::vendors::VendorId;
+use std::time::{Duration, Instant};
 
 const MB: u64 = 1024 * 1024;
 
 /// A process as `project::proc_stat_of` makes it from its arguments: the name the system gives, the words that started it, and whether
 /// it is one of Cursio's own.
-fn proc(pid: u32, ppid: u32, mb: u64, line: &[&str]) -> ProcStat {
+pub(super) fn proc(pid: u32, ppid: u32, mb: u64, line: &[&str]) -> ProcStat {
     let args: Vec<String> = line.iter().map(|word| (*word).to_string()).collect();
     let fallback = line[0].rsplit('/').next().unwrap_or(line[0]).to_string();
     ProcStat {
@@ -23,7 +24,7 @@ fn proc(pid: u32, ppid: u32, mb: u64, line: &[&str]) -> ProcStat {
     }
 }
 
-fn facts() -> PaneFacts {
+pub(super) fn facts() -> PaneFacts {
     PaneFacts { cwd: Some("/Users/me/app".to_string()), home: Some("/Users/me".to_string()) }
 }
 
@@ -33,7 +34,7 @@ fn names(rows: &[ProcRow]) -> Vec<&str> {
 
 /// The shell of a Thread's pane runs `cursio acp`, which runs the agent, which runs `cursio mcp` for its tools; the shell itself is the pane's
 /// own program and is not in a sample. Beside them a server that the person started.
-fn thread_with_a_server() -> Vec<ProcStat> {
+pub(super) fn thread_with_a_server() -> Vec<ProcStat> {
     vec![
         proc(200, 100, 18, &["cursio", "acp", "--name", "omp", "--", "omp"]),
         proc(201, 100, 40, &["node", "server.js"]),
@@ -167,4 +168,105 @@ fn a_ring_of_parents_does_not_hang_the_list() {
     let ring = [proc(10, 11, 5, &["omp"]), proc(11, 10, 5, &["sleep", "9"])];
     let rows = rows_of(&ring, &facts());
     assert_eq!(names(&rows).first(), Some(&"omp"));
+}
+
+// ---- what a person sees happen: `Roster` ----
+
+/// A server and a build under the shell of a pane.
+fn server_and_build() -> Vec<ProcRow> {
+    rows_of(&[proc(201, 100, 40, &["node", "server.js"]), proc(202, 100, 120, &["cargo", "build", "--release"])], &facts())
+}
+
+fn server_only() -> Vec<ProcRow> {
+    rows_of(&[proc(201, 100, 40, &["node", "server.js"])], &facts())
+}
+
+fn states(rows: &[ProcRow]) -> Vec<(u32, RowState)> {
+    rows.iter().map(|row| (row.pid, row.state)).collect()
+}
+
+#[test]
+fn a_program_that_ends_by_itself_says_done_for_a_few_seconds_and_then_goes() {
+    let t0 = Instant::now();
+    let mut roster = Roster::default();
+    assert_eq!(states(&roster.settle(server_and_build(), t0)), [(201, RowState::Running), (202, RowState::Running)]);
+    // The build ends. It is still in the list, saying so.
+    let shown = roster.settle(server_only(), t0 + Duration::from_secs(1));
+    assert_eq!(states(&shown), [(201, RowState::Running), (202, RowState::Done)]);
+    assert_eq!(names(&shown), ["node server.js", "cargo build"]);
+    assert!(shown[0].runs() && !shown[1].runs(), "a row that says Done is not running");
+    // A moment before the time is up it is there, and at it, it is gone.
+    let just_before = t0 + Duration::from_secs(1) + DONE_FOR - Duration::from_millis(1);
+    assert_eq!(roster.settle(server_only(), just_before).len(), 2);
+    assert_eq!(states(&roster.settle(server_only(), t0 + Duration::from_secs(1) + DONE_FOR)), [(201, RowState::Running)]);
+}
+
+#[test]
+fn a_row_that_says_done_asks_the_window_to_draw_again_when_it_is_to_go() {
+    let t0 = Instant::now();
+    let mut roster = Roster::default();
+    roster.settle(server_and_build(), t0);
+    assert_eq!(roster.wake_in(t0), None, "nothing is about to change while all of it runs");
+    roster.settle(server_only(), t0);
+    let after = roster.wake_in(t0).expect("the Done row is to go");
+    assert!(after >= DONE_FOR && after < DONE_FOR + Duration::from_secs(1), "{after:?}");
+    assert_eq!(roster.wake_in(t0 + Duration::from_secs(1)), None, "it was asked already");
+}
+
+#[test]
+fn a_program_that_was_told_to_stop_says_stopping_and_is_not_said_done_when_it_goes() {
+    let t0 = Instant::now();
+    let mut roster = Roster::default();
+    roster.settle(server_and_build(), t0);
+    roster.told_to_stop(202, t0);
+    let shown = roster.settle(server_and_build(), t0 + Duration::from_secs(1));
+    assert_eq!(states(&shown), [(201, RowState::Running), (202, RowState::Stopping)]);
+    // It goes as it was asked: nothing is said of it, and nothing of it is kept.
+    assert_eq!(states(&roster.settle(server_only(), t0 + Duration::from_secs(2))), [(201, RowState::Running)]);
+    assert_eq!(roster.told_at(202), None);
+    assert_eq!(states(&roster.settle(server_and_build(), t0 + Duration::from_secs(3))), [(201, RowState::Running), (202, RowState::Running)]);
+}
+
+#[test]
+fn a_program_that_is_still_there_three_seconds_after_it_was_told_to_stop_says_so() {
+    let t0 = Instant::now();
+    let mut roster = Roster::default();
+    roster.settle(server_and_build(), t0);
+    roster.told_to_stop(202, t0);
+    let almost = roster.settle(server_and_build(), t0 + STOP_WAIT - Duration::from_millis(1));
+    assert_eq!(almost[1].state, RowState::Stopping);
+    let late = roster.settle(server_and_build(), t0 + STOP_WAIT);
+    assert_eq!(states(&late), [(201, RowState::Running), (202, RowState::DidNotStop)]);
+    // Force quit tells it again, and the wait begins anew.
+    roster.told_to_stop(202, t0 + STOP_WAIT);
+    assert_eq!(roster.settle(server_and_build(), t0 + STOP_WAIT + Duration::from_secs(1))[1].state, RowState::Stopping);
+    assert_eq!(roster.settle(server_and_build(), t0 + STOP_WAIT + STOP_WAIT)[1].state, RowState::DidNotStop);
+}
+
+#[test]
+fn the_roster_remembers_what_a_row_stood_for_so_that_stop_reaches_all_of_it() {
+    let mut roster = Roster::default();
+    roster.settle(rows_of(&thread_with_a_server(), &facts()), Instant::now());
+    assert_eq!(roster.members_of(300), Some(vec![300, 200, 400]));
+    assert_eq!(roster.members_of(201), Some(vec![201]));
+    assert_eq!(roster.members_of(999), None);
+}
+
+#[test]
+fn not_more_than_a_few_ended_programs_are_kept_in_the_list() {
+    let t0 = Instant::now();
+    let mut roster = Roster::default();
+    let many: Vec<ProcStat> = (0..8).map(|n| proc(500 + n, 100, 10, &["sleep", "600"])).collect();
+    roster.settle(rows_of(&many, &facts()), t0);
+    let shown = roster.settle(Vec::new(), t0 + Duration::from_secs(1));
+    assert_eq!(shown.len(), 4, "{shown:?}");
+    assert!(shown.iter().all(|row| row.state == RowState::Done));
+}
+
+#[test]
+fn a_row_says_how_it_stands_in_the_same_words_everywhere() {
+    assert_eq!(
+        [RowState::Running, RowState::Done, RowState::Stopping, RowState::DidNotStop].map(RowState::words),
+        ["Running", "Done", "Stopping", "Did not stop"]
+    );
 }

@@ -30,11 +30,11 @@ const ICON_EXCEPTIONS: &[(&str, &str, &str)] = &[
 /// The three sizes of a picture as they may be written: the names, and the numbers they stand for.
 const SIZES: &[&str] = &["ICON_SMALL", "ICON", "ICON_LARGE", "12.0", "16.0", "20.0"];
 
-/// (file, the picture, how many lines of the program name it, why). The stop is ONE filled square (`controls::stop_mark` and
-/// `controls::stop_button`, in `controls.rs`) wherever something is stopped; the outline `assets::STOP` is only the picture a plugin
+/// (file, the picture, how many lines of the program name it, why). The stop is ONE filled square (`controls::stop_mark`, in `controls.rs`)
+/// wherever a reply or a turn is stopped (a program in a pane is stopped by the word Stop, `workspace/proc_card.rs`); the outline `assets::STOP` is only the picture a plugin
 /// gets when it names `stop`, and no place of the window draws it.
 const STOP_PLACES: &[(&str, &str, usize, &str)] = &[
-    ("src/controls.rs", "assets::SQUARE", 2, "the two functions that make the stop square: the mark and the button"),
+    ("src/controls.rs", "assets::SQUARE", 1, "the function that makes the stop square: the mark"),
     ("src/chat_ui/rows.rs", "assets::SQUARE", 1, "the footer of a turn that was stopped says which mark it is for, and `stop_mark` draws it"),
     ("src/tsp_view.rs", "assets::STOP", 1, "the picture a plugin gets when its surface names the icon `stop`"),
     ("src/workspace/plugins.rs", "assets::STOP", 1, "the picture a plugin gets when its manifest names the icon `stop`"),
@@ -266,7 +266,7 @@ fn the_stop_is_drawn_by_the_one_square_and_no_place_draws_an_outline_or_a_square
     }
     assert!(
         wrong.is_empty(),
-        "something is stopped by the one square of 10 points in a button of 24 (`controls::stop_button`, or `controls::stop_mark` where there is no button); do not draw another. If this is a plugin's picture, put the \
+        "something is stopped by the one square of 10 points in a button of 24 (`controls::stop_mark`); do not draw another. If this is a plugin's picture, put the \
          place in STOP_PLACES in src/look_rules.rs:\n{}",
         wrong.join("\n")
     );
