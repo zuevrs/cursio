@@ -484,6 +484,33 @@ impl Workspace {
         let tsp_active = terminal.is_tsp_active();
         let process_is_agent = process.is_some_and(|p| self.is_agent(p) || Product::named(p).is_some());
         if status_agent.is_none() && !process_is_agent && !tsp_active {
+            if let Some(held) = pane.switching.as_ref() {
+                let who = tabs::non_empty(Some(held.agent.as_str()))
+                    .or_else(|| terminal.agent_name())
+                    .unwrap_or("Agent");
+                let product = Product::named(who);
+                let agent = product
+                    .map(|p| p.name().to_string())
+                    .unwrap_or_else(|| who.to_string());
+                let session = held
+                    .back
+                    .as_ref()
+                    .and_then(|back| back.session.clone())
+                    .or_else(|| terminal.session().map(str::to_string))
+                    .filter(|s| crate::sessions::valid_session_id(s));
+                let command = terminal
+                    .initial_command()
+                    .map(|cmd| cmd.trim_end_matches(['\r', '\n']).to_string())
+                    .or_else(|| held.back.as_ref().map(|back| back.command.clone()));
+                return Some(SavedAgent {
+                    product,
+                    agent,
+                    command,
+                    session,
+                    chat: held.to == Form::Chat,
+                    seen_at: now,
+                });
+            }
             if let Some(kept) = self.pending_carry_on.get(&id) {
                 return Some(kept.clone());
             }
@@ -986,6 +1013,95 @@ mod tests {
             ws.apply_carry_on_after_restore(cx);
             assert_eq!(same_state.server_id, ws.session.server_id());
             assert!(ws.pending_carry_on.is_empty());
+        });
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn a_pane_that_is_switching_is_saved_with_its_agent(cx: &mut gpui_kit::TestAppContext) {
+        use crate::chat;
+        use crate::workspace::door_tests::{quiet_workspace, tab_of};
+        use crate::workspace::popover_kit;
+
+        let (_guard, handle, workspace) = popover_kit::window(cx, move |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            ws.config.agents.push(crate::config::AgentConfig {
+                name: "Claude Code".to_string(),
+                command: "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- /tmp/standin-claude-acp".to_string(),
+            });
+            tab_of(&mut ws, &[10], "work", window, cx);
+            ws.active = 0;
+            ws.panes[&10].terminal.update(cx, |terminal, cx| {
+                terminal.hears(
+                    &[
+                        chat::Event::Reset,
+                        chat::Event::Hello {
+                            who: "Claude Code".into(),
+                            cwd: "/tmp/project".into(),
+                            ready: true,
+                            session: Some("sess-switch-42".into()),
+                        },
+                    ],
+                    cx,
+                );
+            });
+            ws
+        });
+
+        // Switch from Thread to Terminal: the new pane is in flight (`pane.switching.is_some()`) and has no live
+        // chat or screen process yet. Saving state right now must record the agent and its session for the target form.
+        handle
+            .update(cx, |_, window, cx| {
+                workspace.update(cx, |ws, cx| {
+                    ws.switch_form_with(10, Some(Form::Terminal), false, window, cx);
+                });
+            })
+            .expect("window open");
+
+        cx.update(|cx| {
+            let ws = workspace.read(cx);
+            let new_pane = ws.tabs[0].focused;
+            assert!(ws.panes[&new_pane].switching.is_some(), "pane is in flight");
+            let saved = ws.tab_saved_agents(&ws.tabs[0], cx);
+            let entry = saved.get(&new_pane).expect("switching pane is saved in agents");
+            assert_eq!(entry.product, Some(Product::Claude));
+            assert_eq!(entry.agent, "Claude Code");
+            assert_eq!(entry.session.as_deref(), Some("sess-switch-42"));
+            assert!(!entry.chat, "switching to Terminal records chat = false");
+            assert_eq!(entry.command.as_deref(), Some("claude --resume sess-switch-42"));
+        });
+
+        // Press the switch again to go back to the Thread while the cover is still up (`switch_back` sets `back = None`):
+        // saving state in the middle of the way back still records the Thread agent, session, and command.
+        handle
+            .update(cx, |_, window, cx| {
+                workspace.update(cx, |ws, cx| {
+                    let current = ws.tabs[0].focused;
+                    let held = ws.panes.get_mut(&current).and_then(|p| p.switching.as_mut()).expect("switching");
+                    held.since = Instant::now() - Duration::from_secs(1);
+                    ws.switch_form_with(current, Some(Form::Chat), false, window, cx);
+                });
+            })
+            .expect("window open");
+
+        cx.update(|cx| {
+            let ws = workspace.read(cx);
+            let back_pane = ws.tabs[0].focused;
+            assert!(ws.panes[&back_pane].switching.is_some(), "pane is switching back");
+            let saved = ws.tab_saved_agents(&ws.tabs[0], cx);
+            let entry = saved.get(&back_pane).expect("switching-back pane is saved in agents");
+            assert_eq!(entry.product, Some(Product::Claude));
+            assert_eq!(entry.agent, "Claude Code");
+            assert_eq!(entry.session.as_deref(), Some("sess-switch-42"));
+            assert!(entry.chat, "switching back to Thread records chat = true");
+            assert!(
+                entry
+                    .command
+                    .as_deref()
+                    .is_some_and(|cmd| cmd.contains("--resume sess-switch-42") && cmd.contains("/tmp/standin-claude-acp")),
+                "command: {:?}",
+                entry.command
+            );
         });
     }
 
