@@ -171,8 +171,10 @@ fn a_bare_word_that_was_found_through_its_card_says_the_card(cx: &mut TestAppCon
     for named in ["Fallback fonts", "Font preview"] {
         assert_eq!(card(named), Some(None), "{named} says what it is");
     }
-    // The other "size" is not told by a card: it is a row of another page that says what it is.
-    assert_eq!(found.iter().find(|hit| hit.page == Page::Appearance && hit.title == "Pane text size").map(|hit| hit.card), Some(None));
+    // There is no other "size" to tell apart: the pane's text size is a row of the Terminal page alone since the one place for fonts
+    // (`fix2_terminal_policy`), and the Appearance page has no row of its own for it.
+    let titles: Vec<_> = found.iter().map(|hit| (hit.page, hit.title)).collect();
+    assert!(!titles.iter().any(|&(page, title)| page == Page::Appearance && title == "Pane text size"), "{titles:?}");
 
     // The word on the screen is the card's name, beside the bare word and not in a line of its own.
     let listed = search_titles(cx, handle, &view, "font");
