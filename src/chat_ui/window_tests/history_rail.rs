@@ -2,10 +2,11 @@
 //! that a move of the pointer over it asks for no frame. The input is the window's own (`dispatch_event`), never a call of the view.
 
 use super::*;
-use crate::chat_ui::history_rail::{FRAME, TRACK, hides_below};
+use crate::chat_ui::history_rail::{FRAME, GAP, HEAD, PANEL, ROW_H, TRACK, hides_below};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 type Boxes = BTreeMap<String, (f32, f32, f32, f32)>;
 
@@ -246,4 +247,257 @@ fn a_move_of_the_pointer_over_the_strip_does_not_draw_the_thread(cx: &mut TestAp
     cx.run_until_parked();
     assert_eq!(rail.get(), 1, "the pointer leaving it asks for one frame");
     drop(subscriptions);
+}
+
+// ---- the panel ---------------------------------------------------------------------------------------------------------------------
+
+/// The pointer comes onto the middle of the frame, and the window settles.
+fn point_on_the_strip(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    let frame = boxes(cx, handle)["history-rail"];
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, frame.0 + frame.2 / 2.0, frame.1 + frame.3 / 2.0)).unwrap();
+    settle(cx, handle);
+}
+
+/// The names that the panel draws.
+fn panel_names(boxes: &Boxes) -> Vec<String> {
+    boxes.keys().filter(|name| name.starts_with("history-rail-panel") || name.starts_with("history-rail-row-") || name.starts_with("history-rail-tab-")).cloned().collect()
+}
+
+/// A turn of the wheel over a point of the window: `up` points towards the start of what is under it (a trackpad's finger going down).
+fn wheel_at(window: &mut Window, cx: &mut App, x: f32, y: f32, up: f32) {
+    let wheel = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+        position: gpui_kit::point(px(x), px(y)),
+        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(up))),
+        modifiers: gpui_kit::Modifiers::none(),
+        touch_phase: gpui_kit::TouchPhase::Moved,
+    });
+    window.dispatch_event(wheel, cx);
+}
+
+#[gpui_kit::test]
+fn a_pointer_on_the_strip_opens_a_panel_of_292_points_with_a_row_for_each_message_and_it_goes_after_the_pointer_has_left(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(8, 6));
+    size_to(cx, handle, 1280.0, 800.0);
+    let rest = boxes(cx, handle);
+    assert!(panel_names(&rest).is_empty(), "nothing is open at rest: {:?}", panel_names(&rest));
+    let (frame, room) = (rest["history-rail"], rest["chat-transcript"]);
+    point_on_the_strip(cx, handle);
+    let open = boxes(cx, handle);
+    let panel = open["history-rail-panel"];
+    assert_eq!(panel.2, PANEL, "the panel is {PANEL} points wide: {panel:?}");
+    assert!((panel.0 + panel.2 + GAP - frame.0).abs() <= 0.5, "it is {GAP} points to the left of the frame, the way the pointer crosses: {panel:?} {frame:?}");
+    assert!((panel.1 + panel.3 / 2.0 - (room.1 + room.3 / 2.0)).abs() <= 1.0, "it is centred in the room that the transcript has: {panel:?} in {room:?}");
+    assert_eq!(panel.3, HEAD + 8.0 * ROW_H + 2.0 * S1, "the head, a row for each of the eight messages and the air under them: {panel:?}");
+    for n in 0..8 {
+        let row = open.get(&format!("history-rail-row-{n}")).unwrap_or_else(|| panic!("row {n} is drawn: {:?}", panel_names(&open)));
+        assert_eq!((row.2, row.3), (PANEL - 2.0 * S1, ROW_H), "a row is as wide as the panel less its air, and {ROW_H} high: {row:?}");
+        assert!(row.1 >= panel.1 + HEAD - 0.5 && row.1 + row.3 <= panel.1 + panel.3, "row {n} is under the head and inside the panel");
+    }
+    assert!(open.contains_key("history-rail-tab-you") && open.contains_key("history-rail-tab-agent"), "the two tabs: {:?}", panel_names(&open));
+    assert_eq!(open["history-rail-marked"], open["history-rail-row-7"], "at the end of the Thread the row of the last message is the one that is marked");
+    // The pointer crosses to the panel: it stays.
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, panel.0 + panel.2 / 2.0, panel.1 + panel.3 / 2.0)).unwrap();
+    settle(cx, handle);
+    assert!(boxes(cx, handle).contains_key("history-rail-panel"), "the pointer is on the panel: it stays");
+    // It leaves: the panel stays a moment (a hand slips), and goes.
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, 200.0, 300.0)).unwrap();
+    settle(cx, handle);
+    assert!(boxes(cx, handle).contains_key("history-rail-panel"), "it does not go in the very frame that the pointer left");
+    cx.executor().advance_clock(Duration::from_millis(400));
+    settle(cx, handle);
+    assert!(panel_names(&boxes(cx, handle)).is_empty(), "and then it is gone: {:?}", panel_names(&boxes(cx, handle)));
+}
+
+#[gpui_kit::test]
+fn where_no_motion_is_wanted_the_panel_goes_in_the_frame_that_the_pointer_leaves(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(8, 6));
+    size_to(cx, handle, 1280.0, 800.0);
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        crate::widgets::follow_the_system(cx);
+    });
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        point_on_the_strip(cx, handle);
+        assert!(boxes(cx, handle).contains_key("history-rail-panel"));
+        cx.update_window(handle, |_, window, cx| move_to(window, cx, 200.0, 300.0)).unwrap();
+        settle(cx, handle);
+        assert!(panel_names(&boxes(cx, handle)).is_empty(), "with no motion it is gone at once: {:?}", panel_names(&boxes(cx, handle)));
+    }));
+    cx.update(|cx| {
+        cx.set_reduce_motion(false);
+        crate::widgets::follow_the_system(cx);
+    });
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+#[gpui_kit::test]
+fn the_row_that_is_marked_follows_the_message_that_is_read_and_a_press_on_a_row_goes_there(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, turns(12, 6));
+    size_to(cx, handle, 1280.0, 700.0);
+    // He reads the fifth message: a press on its dash takes the Thread there.
+    let dash = boxes(cx, handle)["history-rail-dash-4"];
+    cx.update_window(handle, |_, window, cx| press_at(window, cx, dash.0 + dash.2 / 2.0, dash.1 + dash.3 / 2.0)).unwrap();
+    settle(cx, handle);
+    let open = boxes(cx, handle);
+    assert!(open.contains_key("history-rail-panel"), "the pointer is still on the strip: the panel is up");
+    assert_eq!(open["history-rail-marked"], open["history-rail-row-4"], "the row of the message that is read is marked: {:?}", panel_names(&open));
+    // A press on the row of the tenth message goes there, and the panel stays for the next one.
+    let row = open.get("history-rail-row-9").copied().unwrap_or_else(|| panic!("row 9 is drawn: {:?}", panel_names(&open)));
+    cx.update_window(handle, |_, window, cx| press_at(window, cx, row.0 + row.2 / 2.0, row.1 + row.3 / 2.0)).unwrap();
+    settle(cx, handle);
+    let at = cx.update_window(handle, |_, _, cx| row_under_top(&view, 27, cx)).unwrap();
+    assert!(at.is_some_and(|top| (top - S4).abs() <= 2.0), "the Thread went to the tenth message (the item 27): {at:?}");
+    let after = boxes(cx, handle);
+    assert!(after.contains_key("history-rail-panel"), "the panel is still up");
+    assert_eq!(after["history-rail-marked"], after["history-rail-row-9"], "and its row is marked now");
+    assert_eq!(after["history-rail-active"], after["history-rail-dash-9"], "as is its dash");
+}
+
+#[gpui_kit::test]
+fn the_dash_that_is_read_follows_the_wheel(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(12, 6));
+    size_to(cx, handle, 1280.0, 700.0);
+    assert_eq!(boxes(cx, handle)["history-rail-active"], boxes(cx, handle)["history-rail-dash-11"], "at the end it is the last");
+    cx.update_window(handle, |_, window, cx| wheel_at(window, cx, 600.0, 300.0, 1400.0)).unwrap();
+    settle(cx, handle);
+    let after = boxes(cx, handle);
+    assert!(after.contains_key("history-rail-active"), "the strip is still there");
+    let read = (0..12).find(|k| after[&format!("history-rail-dash-{k}")] == after["history-rail-active"]).expect("one of them is the one that is read");
+    assert!(read < 11, "about a turn and a half up the one that is read is an earlier one: {read}");
+}
+
+#[gpui_kit::test]
+fn the_panel_lists_every_message_of_a_thread_of_500_and_builds_only_the_rows_in_sight(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(500, 1));
+    size_to(cx, handle, 1280.0, 900.0);
+    point_on_the_strip(cx, handle);
+    let open = boxes(cx, handle);
+    let rows: Vec<usize> = open.keys().filter_map(|name| name.strip_prefix("history-rail-row-")?.parse().ok()).collect();
+    assert!(!rows.is_empty() && rows.len() <= 24, "only what is in sight is built: {} rows", rows.len());
+    assert_eq!(rows.iter().max(), Some(&499), "the last message is one of them, since the Thread is at its end: {rows:?}");
+    // The list is as long as the Thread: the wheel over it takes it up through the messages (500 rows of 40 points).
+    let panel = open["history-rail-panel"];
+    cx.update_window(handle, |_, window, cx| wheel_at(window, cx, panel.0 + panel.2 / 2.0, panel.1 + panel.3 / 2.0, 12_000.0)).unwrap();
+    settle(cx, handle);
+    let up: Vec<usize> = boxes(cx, handle).keys().filter_map(|name| name.strip_prefix("history-rail-row-")?.parse().ok()).collect();
+    assert!(up.iter().all(|n| *n < 499 - 200) && !up.is_empty() && up.len() <= 24, "300 points of the wheel's 12,000 are 300 rows up: {up:?}");
+}
+
+#[gpui_kit::test]
+fn a_message_older_than_the_built_part_is_shown_after_a_press_on_its_row(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, turns(500, 1));
+    size_to(cx, handle, 1280.0, 900.0);
+    assert!(view.read_with(cx, |view, _| view.from) > 0, "a Thread of 1,500 items is built from its last rows on");
+    point_on_the_strip(cx, handle);
+    let panel = boxes(cx, handle)["history-rail-panel"];
+    // The wheel takes the list to its top, where the first message is.
+    cx.update_window(handle, |_, window, cx| wheel_at(window, cx, panel.0 + panel.2 / 2.0, panel.1 + panel.3 / 2.0, 400_000.0)).unwrap();
+    settle(cx, handle);
+    let open = boxes(cx, handle);
+    let row = open.get("history-rail-row-0").copied().unwrap_or_else(|| panic!("the first message is in sight: {:?}", panel_names(&open)));
+    cx.update_window(handle, |_, window, cx| press_at(window, cx, row.0 + row.2 / 2.0, row.1 + row.3 / 2.0)).unwrap();
+    settle(cx, handle);
+    settle(cx, handle);
+    assert_eq!(view.read_with(cx, |view, _| view.from), 0, "the earlier rows were built first");
+    let at = cx.update_window(handle, |_, _, cx| row_under_top(&view, 0, cx)).unwrap();
+    assert!(at.is_some_and(|top| (top - S4).abs() <= 2.0), "and the first message landed under the top of the list: {at:?}");
+}
+
+#[gpui_kit::test]
+fn a_panel_that_is_up_keeps_its_row_marked_while_an_answer_grows_and_shows_the_row_of_a_new_message_when_one_comes(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, turns(12, 6));
+    size_to(cx, handle, 1280.0, 700.0);
+    let dash = boxes(cx, handle)["history-rail-dash-3"];
+    cx.update_window(handle, |_, window, cx| press_at(window, cx, dash.0 + dash.2 / 2.0, dash.1 + dash.3 / 2.0)).unwrap();
+    settle(cx, handle);
+    let up = boxes(cx, handle);
+    assert_eq!(up["history-rail-marked"], up["history-rail-row-3"], "the press marked the row of his fourth message: {:?}", panel_names(&up));
+    // An answer grows at the end of the Thread, far under where he reads: the panel is as it was.
+    let more = vec![
+        Event::Said { text: "Another paragraph, long after the fourth message.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&more, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+    });
+    settle(cx, handle);
+    let grown = boxes(cx, handle);
+    assert_eq!(dashes_in(&grown), 12, "an answer is no dash");
+    assert_eq!(grown["history-rail-marked"], grown["history-rail-row-3"], "and the row that was marked is marked still");
+    // A new message of his takes the Thread to its end: it has a dash and a row, the row is marked, and the panel's list shows it.
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&turns(1, 6), cx));
+        view.update(cx, |view, cx| view.sync(cx));
+    });
+    settle(cx, handle);
+    let after = boxes(cx, handle);
+    assert!(after.contains_key("history-rail-panel") && after.contains_key("history-rail-dash-12"), "the new message has a dash and the panel is still up: {:?}", panel_names(&after));
+    assert_eq!(after["history-rail-marked"], after["history-rail-row-12"], "its row is the one that is marked now, and it is in sight: {:?}", panel_names(&after));
+}
+
+#[gpui_kit::test]
+fn a_thread_that_is_cleared_while_the_panel_is_up_takes_the_strip_and_the_panel_with_it_and_a_new_one_starts_closed(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, turns(8, 6));
+    size_to(cx, handle, 1280.0, 700.0);
+    point_on_the_strip(cx, handle);
+    assert!(boxes(cx, handle).contains_key("history-rail-panel"));
+    let mut again = vec![Event::Reset, Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s2".into()) }];
+    again.extend(turns(2, 6));
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&again, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+    });
+    settle(cx, handle);
+    let cleared = boxes(cx, handle);
+    assert!(!cleared.contains_key("history-rail") && panel_names(&cleared).is_empty(), "two messages are no strip, and no panel: {:?}", panel_names(&cleared));
+    // Three come again, the pointer having gone to the text: the strip is back and the panel is not up.
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, 200.0, 300.0)).unwrap();
+    settle(cx, handle);
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&turns(1, 6), cx));
+        view.update(cx, |view, cx| view.sync(cx));
+    });
+    settle(cx, handle);
+    let back = boxes(cx, handle);
+    assert!(back.contains_key("history-rail") && panel_names(&back).is_empty(), "the strip is back and shut: {:?}", panel_names(&back));
+}
+
+#[gpui_kit::test]
+fn a_pane_that_is_made_narrower_than_876_while_the_panel_is_up_closes_it_and_it_stays_shut_when_the_pane_is_wide_again(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(8, 6));
+    size_to(cx, handle, 1280.0, 800.0);
+    point_on_the_strip(cx, handle);
+    assert!(boxes(cx, handle).contains_key("history-rail-panel"));
+    size_to(cx, handle, 800.0, 800.0);
+    let narrow = boxes(cx, handle);
+    assert!(!narrow.contains_key("history-rail") && panel_names(&narrow).is_empty(), "nothing at 800: {:?}", panel_names(&narrow));
+    size_to(cx, handle, 1280.0, 800.0);
+    let wide = boxes(cx, handle);
+    assert!(wide.contains_key("history-rail") && panel_names(&wide).is_empty(), "wide again, the strip is there and the panel is not (the pointer is not on it): {:?}", panel_names(&wide));
+}
+
+#[gpui_kit::test]
+fn escape_shuts_a_panel_that_the_pointer_opened_and_it_comes_again_when_the_pointer_has_been_away(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, turns(8, 6));
+    size_to(cx, handle, 1280.0, 800.0);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.focus.focus(window, cx))).unwrap();
+    point_on_the_strip(cx, handle);
+    assert!(boxes(cx, handle).contains_key("history-rail-panel"));
+    cx.update_window(handle, |_, window, cx| window.press("escape", cx)).unwrap();
+    settle(cx, handle);
+    assert!(panel_names(&boxes(cx, handle)).is_empty(), "Escape shuts it");
+    // The pointer moves about on the strip: it stays shut.
+    let frame = boxes(cx, handle)["history-rail"];
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, frame.0 + 6.0, frame.1 + 12.0)).unwrap();
+    settle(cx, handle);
+    assert!(panel_names(&boxes(cx, handle)).is_empty(), "and it stays shut while the pointer is on the strip");
+    // It leaves and comes back: the panel is up again.
+    cx.update_window(handle, |_, window, cx| move_to(window, cx, 200.0, 300.0)).unwrap();
+    settle(cx, handle);
+    cx.executor().advance_clock(Duration::from_millis(400));
+    point_on_the_strip(cx, handle);
+    assert!(boxes(cx, handle).contains_key("history-rail-panel"), "the pointer came back: the panel is up again");
 }
