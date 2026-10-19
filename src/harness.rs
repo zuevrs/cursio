@@ -566,7 +566,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
             // is locked) is not asked for frames, and without one nothing is
             // laid out: no pane learns its size, no key finds its target.
             // So every step starts from a frame that is drawn on demand.
-            if command != "bench" {
+            if command != "bench" && !bench_active() {
                 flush_terminals(&shell, cx);
                 draw_now(&window, cx);
             }
@@ -830,7 +830,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     match names.iter().find_map(|name| crate::probe::centre(name)) {
                         Some((x, y)) => {
                             let at = point(px(x), px(y));
-                            if command == "ctl" && plain_click() && !first {
+                            if command == "ctl" && (plain_click() || bench_active()) && !first {
                                 mouse_press_release(&window, cx, at, 1, held).await;
                             } else {
                                 mouse_tap(&window, &shell, cx, at, held, first).await;
@@ -1658,6 +1658,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         }
                     });
                 }
+                "chatfind" => {
+                    let text = unescape(rest);
+                    let _ = window.update(cx, |_, window, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, cx| workspace.chat_find_type(&text, window, cx));
+                        }
+                    });
+                }
                 "sever" => {
                     let _ = shell.read_with(cx, |shell, cx| {
                         if let Some(workspace) = shell.workspace() {
@@ -2105,11 +2113,11 @@ impl Spread {
 fn draw_now(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
     let _ = window.update(cx, |_, window, cx| {
         #[cfg(feature = "offscreen")]
-        let began = std::time::Instant::now();
+        let (began, cpu_began) = (std::time::Instant::now(), thread_cpu_ms());
         let needed = window.draw(cx);
         needed.clear(cx);
         #[cfg(feature = "offscreen")]
-        record_bench_frame(began.elapsed());
+        record_bench_frame(began.elapsed(), thread_cpu_ms() - cpu_began);
     });
 }
 
@@ -2117,12 +2125,24 @@ fn draw_now(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
 struct BenchState {
     active: bool,
     began: std::time::Instant,
+    cpu_began: f64,
     rss_before: u64,
     frames_ms: Vec<f64>,
+    cpu_frames_ms: Vec<f64>,
 }
 
 #[cfg(feature = "offscreen")]
 static BENCH: std::sync::Mutex<Option<BenchState>> = std::sync::Mutex::new(None);
+
+#[cfg(feature = "offscreen")]
+fn bench_active() -> bool {
+    BENCH.lock().ok().and_then(|guard| guard.as_ref().map(|state| state.active)).unwrap_or(false)
+}
+
+#[cfg(not(feature = "offscreen"))]
+fn bench_active() -> bool {
+    false
+}
 
 #[cfg(feature = "offscreen")]
 fn current_rss_bytes() -> u64 {
@@ -2132,12 +2152,13 @@ fn current_rss_bytes() -> u64 {
 }
 
 #[cfg(feature = "offscreen")]
-fn record_bench_frame(elapsed: Duration) {
+fn record_bench_frame(elapsed: Duration, cpu_ms: f64) {
     if let Ok(mut guard) = BENCH.lock()
         && let Some(state) = guard.as_mut()
         && state.active
     {
         state.frames_ms.push(elapsed.as_secs_f64() * 1000.0);
+        state.cpu_frames_ms.push(cpu_ms);
     }
 }
 
@@ -2162,11 +2183,18 @@ async fn run_bench(
     match sub {
         "start" => {
             if let Ok(mut guard) = BENCH.lock() {
+                *guard = None;
+            }
+            flush_terminals(shell, cx);
+            draw_now(window, cx);
+            if let Ok(mut guard) = BENCH.lock() {
                 *guard = Some(BenchState {
                     active: true,
                     began: std::time::Instant::now(),
+                    cpu_began: thread_cpu_ms(),
                     rss_before: current_rss_bytes(),
                     frames_ms: Vec::with_capacity(256),
+                    cpu_frames_ms: Vec::with_capacity(256),
                 });
             }
         }
@@ -2174,6 +2202,69 @@ async fn run_bench(
             let count: usize = args.parse().unwrap_or(1).max(1);
             for _ in 0..count {
                 draw_now(window, cx);
+            }
+        }
+        "wait_probe" => {
+            let mut parts = args.split_whitespace();
+            let target = parts.next().unwrap_or("");
+            let limit_ms: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(10_000);
+            let began = std::time::Instant::now();
+            loop {
+                flush_terminals(shell, cx);
+                draw_now(window, cx);
+                if !target.is_empty()
+                    && (crate::probe::centre(target).is_some()
+                        || crate::probe::lowest_with_prefix(target, 0.0, 10_000.0).is_some())
+                {
+                    break;
+                }
+                if began.elapsed() >= Duration::from_millis(limit_ms) {
+                    eprintln!("cursio: bench wait_probe {target:?} timed out after {limit_ms}ms");
+                    break;
+                }
+                cx.background_executor().timer(Duration::from_millis(16)).await;
+            }
+        }
+        "wait_describe" => {
+            let (target, limit_ms) = match args.rsplit_once(' ') {
+                Some((head, tail)) if tail.parse::<u64>().is_ok() => (head.trim(), tail.parse::<u64>().unwrap_or(10_000)),
+                _ => (args, 10_000),
+            };
+            let began = std::time::Instant::now();
+            loop {
+                flush_terminals(shell, cx);
+                draw_now(window, cx);
+                if !target.is_empty()
+                    && shell.read_with(cx, |shell, cx| shell.describe(cx)).is_ok_and(|text| text.contains(target))
+                {
+                    break;
+                }
+                if began.elapsed() >= Duration::from_millis(limit_ms) {
+                    eprintln!("cursio: bench wait_describe {target:?} timed out after {limit_ms}ms");
+                    break;
+                }
+                cx.background_executor().timer(Duration::from_millis(16)).await;
+            }
+        }
+        "wait_not_describe" => {
+            let (target, limit_ms) = match args.rsplit_once(' ') {
+                Some((head, tail)) if tail.parse::<u64>().is_ok() => (head.trim(), tail.parse::<u64>().unwrap_or(10_000)),
+                _ => (args, 10_000),
+            };
+            let began = std::time::Instant::now();
+            loop {
+                flush_terminals(shell, cx);
+                draw_now(window, cx);
+                if !target.is_empty()
+                    && shell.read_with(cx, |shell, cx| shell.describe(cx)).is_ok_and(|text| !text.contains(target))
+                {
+                    break;
+                }
+                if began.elapsed() >= Duration::from_millis(limit_ms) {
+                    eprintln!("cursio: bench wait_not_describe {target:?} timed out after {limit_ms}ms");
+                    break;
+                }
+                cx.background_executor().timer(Duration::from_millis(16)).await;
             }
         }
         "wait_ready" => {
@@ -2410,17 +2501,22 @@ async fn run_bench(
             {
                 state.active = false;
                 let wall_ms = state.began.elapsed().as_secs_f64() * 1000.0;
+                let busy_ms = (thread_cpu_ms() - state.cpu_began).max(0.0);
                 let rss_after = current_rss_bytes();
                 state.frames_ms.sort_by(|a, b| a.total_cmp(b));
+                state.cpu_frames_ms.sort_by(|a, b| a.total_cmp(b));
                 let frames = state.frames_ms.len();
                 let p50 = percentile_ms(&state.frames_ms, 0.50);
                 let p95 = percentile_ms(&state.frames_ms, 0.95);
                 let p99 = percentile_ms(&state.frames_ms, 0.99);
                 let max = state.frames_ms.last().copied().unwrap_or(0.0);
+                let cpu_p50 = percentile_ms(&state.cpu_frames_ms, 0.50);
+                let cpu_p95 = percentile_ms(&state.cpu_frames_ms, 0.95);
+                let cpu_max = state.cpu_frames_ms.last().copied().unwrap_or(0.0);
                 let rss_mb = rss_after as f64 / (1024.0 * 1024.0);
                 let rss_delta_mb = (rss_after as f64 - state.rss_before as f64) / (1024.0 * 1024.0);
                 let line = format!(
-                    "{label}\titems={items}\tframes={frames}\twall_ms={wall_ms:.2}\tp50_ms={p50:.2}\tp95_ms={p95:.2}\tp99_ms={p99:.2}\tmax_ms={max:.2}\trss_mb={rss_mb:.2}\trss_delta_mb={rss_delta_mb:.2}\n"
+                    "{label}\titems={items}\tframes={frames}\twall_ms={wall_ms:.2}\tp50_ms={p50:.2}\tp95_ms={p95:.2}\tp99_ms={p99:.2}\tmax_ms={max:.2}\tcpu_p50_ms={cpu_p50:.2}\tcpu_p95_ms={cpu_p95:.2}\tcpu_max_ms={cpu_max:.2}\tbusy_ms={busy_ms:.2}\trss_mb={rss_mb:.2}\trss_delta_mb={rss_delta_mb:.2}\n"
                 );
                 if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
                     use std::io::Write;
@@ -2596,7 +2692,9 @@ async fn mouse_click(
             cx,
         );
     });
-    cx.background_executor().timer(Duration::from_millis(30)).await;
+    if !bench_active() {
+        cx.background_executor().timer(Duration::from_millis(30)).await;
+    }
     let _ = window.update(cx, |_, window, cx| {
         window.dispatch_event(
             PlatformInput::MouseUp(MouseUpEvent {
@@ -2608,6 +2706,9 @@ async fn mouse_click(
             cx,
         );
     });
+    if bench_active() {
+        draw_now(window, cx);
+    }
 }
 
 /// The modifier keys named among the words of a step.

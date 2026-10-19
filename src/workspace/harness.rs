@@ -119,6 +119,13 @@ impl Workspace {
         }
     }
 
+    /// Types into the Find bar of the conversation in front, as the input method would.
+    pub fn chat_find_type(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(chat) = self.focused_pane().and_then(|pane| pane.chat.clone()) {
+            chat.update(cx, |chat, cx| chat.find_type(text, window, cx));
+        }
+    }
+
     /// What the conversation of the pane in front is, for tests: which view is shown, what is written, and a
     /// line for each thing said.
     pub fn chat_report(&self, cx: &gpui_kit::App) -> String {
