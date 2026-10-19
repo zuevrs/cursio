@@ -612,8 +612,8 @@ pub struct ComposerAction {
     pub probe: String,
 }
 
-/// How the button that sends or stops got to be as it is: whether it is lit and whether it stops now, whether it was lit before the last
-/// change, and how many changes there were. Each change begins its own animation (see `widgets::eased`), which has to know where the
+/// How the button that sends or stops got to be as it is: whether it is lit and whether it stops now, whether the fill it came from was
+/// the lit one, and how many changes there were. Each change begins its own animation (see `widgets::eased`), which has to know where the
 /// fill came from while it lasts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Morph {
@@ -623,12 +623,14 @@ struct Morph {
 }
 
 impl Morph {
-    /// The button as it is drawn now: it is a change from the last look when `lit` or `stopping` is not what it was.
+    /// The button as it is drawn now: it is a change from the last look when `lit` or `stopping` is not what it was. Stop rests on the
+    /// surface that Send has at rest (it is `lit` only to say that it is not the quiet Send), so a button that was Stop did not come from
+    /// the lit fill, and Send that follows it does not fade out of the ink.
     fn look(self, lit: bool, stopping: bool) -> Morph {
         if (lit, stopping) == self.now {
             return self;
         }
-        Morph { now: (lit, stopping), from_lit: self.now.0, epoch: self.epoch + 1 }
+        Morph { now: (lit, stopping), from_lit: self.now.0 && !self.now.1, epoch: self.epoch + 1 }
     }
 }
 

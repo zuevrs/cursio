@@ -255,10 +255,11 @@ impl Render for ChatView {
             forget_named(if as_stop { "chat-send" } else { "chat-stop" });
             forget_named("chat-stop-spinner");
             if as_stop {
-                // Stop is a pill with the stop square before its word, as high as the other controls of the bar (the working indicator is the
-                // edge of the transcript's: no second spinner here), and `Stopping` in it from a press until the turn is over.
-                let pill = self.stop_pill(colours, cx);
-                named(div().flex_none().h(px(slots::HEIGHT)).flex().items_center().child(pill), || "chat-stop".to_string())
+                // Stop is the round button that Send is, with the stop square in it and no word, in the same place and of the same size: one
+                // button that changes into the other (the working indicator is the edge of the transcript's: no second spinner here).
+                let from = colours_of(self.morph.from_lit, false);
+                let button = self.stop_button(colours, from, epoch, cx);
+                named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), || "chat-stop".to_string())
             } else {
                 // Send is the arrow at the size of a button's picture.
                 let id = "chat-send";

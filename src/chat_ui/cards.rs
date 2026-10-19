@@ -1097,11 +1097,10 @@ pub(super) fn turn_error_line(
 pub(super) const COPIED: Duration = widgets::Dur::CONFIRM;
 /// How big the buttons under a message are.
 pub(super) const STRIP: f32 = 24.0;
-/// How big the button that sends or stops is, and how much of that it is at the moment that it becomes the other.
+/// How big the button that sends or stops is: the one round button, which Send and Stop both are, so that it does not move or change its
+/// size when one becomes the other.
 pub(super) const SEND: f32 = 28.0;
-/// How wide the Stop pill is at the least: the square and the word `Stop`, and `Stopping` in its place with room round it, so that the
-/// bar does not move when a press changes the word.
-pub(super) const STOP_WIDTH: f32 = 72.0;
+/// How much of that size it is at the moment that it becomes the other.
 pub(super) const SEND_FROM: f32 = 0.92;
 
 /// The place of the footer that ends the turn which the message at `ix` is the last answer of: the first footer after it, with no
