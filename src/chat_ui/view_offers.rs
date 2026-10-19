@@ -557,17 +557,10 @@ impl ChatView {
     }
 
     /// Sets explicit context file paths to suggest as dashed pills above the composer.
-    #[allow(dead_code)]
+    #[cfg(all(test, feature = "offscreen"))]
     pub fn set_suggested_files(&mut self, files: Vec<String>, cx: &mut Context<Self>) {
         self.suggested_files = files;
         self.dismissed_suggestions.clear();
-        cx.notify();
-    }
-
-    /// Sets an explicit failed command `(command, exit_code)` to suggest as a dashed pill above the composer.
-    #[allow(dead_code)]
-    pub fn set_suggested_error(&mut self, error: Option<FailedRun>, cx: &mut Context<Self>) {
-        self.suggested_error = error;
         cx.notify();
     }
 

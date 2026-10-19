@@ -76,7 +76,7 @@ impl<K: PartialEq> Confirm<K> {
         self.asked = None;
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn age_for_test(&mut self, by: Duration) {
         if let Some((_, at)) = &mut self.asked {
             *at -= by;

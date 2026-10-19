@@ -169,7 +169,7 @@ impl SettingsView {
 
     /// A test's list: these agents, each in the state given, whatever this computer has. The person's shell is not asked for more (what it
     /// found would replace the list), and no Check is under way.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn catalogue_stand_in(&mut self, agents: Vec<(Entry, State)>) {
         let page = &mut self.catalogue;
         page.shell_asked = true;

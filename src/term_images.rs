@@ -196,7 +196,7 @@ impl ImageStore {
         self.images.len()
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.images.is_empty()
     }

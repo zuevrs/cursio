@@ -200,64 +200,6 @@ impl Workspace {
         cx.emit(WorkspaceEvent::Tell(format!("Forked {} into a new tab from turn {}{carried}", source.product.name(), ix + 1)));
     }
 
-    /// Switches the agent product in `id` in-place (mid-session agent switch from the composer chip), preserving the pane and handing
-    /// off the conversation in-place when turns already exist.
-    #[allow(dead_code)]
-    pub(super) fn switch_agent_in_pane(&mut self, id: PaneId, to: Product, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(source) = self.source_of_pane(id, cx) else { return };
-        if source.product == to {
-            return;
-        }
-        if self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(chat_is_working) {
-            self.say(id, working_notice(source.product), true, cx);
-            return;
-        }
-        let command = to.chat(None).or_else(|| {
-            self.hand_off_targets(Some(source.product))
-                .into_iter()
-                .find(|t| t.product == to)
-                .map(|t| t.command)
-        });
-        let Some(command) = command else {
-            self.say(id, format!("{} cannot be started here", to.name()), true, cx);
-            return;
-        };
-        let folder = source.cwd.clone().unwrap_or_default();
-        let folder_str = folder.to_string_lossy().into_owned();
-        let (mode, extras) = self.handoff_choice(id, cx);
-        let Some((seed, first_prompt)) = self.panes.get(&id).and_then(|pane| {
-            let log = pane.terminal.read(cx).chat()?;
-            let mut seed = crate::chat_restart::seed(&log.items, log.items.len());
-            seed.brief.origin = Origin {
-                product: source.product.name().to_string(),
-                session: log.session.clone(),
-                folder: folder_str.clone(),
-                branch: None,
-            };
-            let first_prompt = (seed.brief.asks > 0 || !seed.brief.last.is_empty()).then(|| {
-                let markdown = seed.brief.to_markdown_for(mode, &extras, handoff::DEFAULT_LIMIT);
-                let prompt = handoff::first_prompt(source.product.name(), &folder_str, Where::Inline(&markdown));
-                (prompt, Vec::new(), unsent_brief_words(None))
-            });
-            Some((seed, first_prompt))
-        }) else {
-            let _ = self.replace_pane(id, format!("{command}\r"), source.cwd.clone(), None, window, cx);
-            return;
-        };
-        self.replace_chat_in_pane(
-            id,
-            &command,
-            source.cwd.clone(),
-            to.name().to_string(),
-            &seed.items,
-            format!("Switched agent from {} to {}", source.product.name(), to.name()),
-            None,
-            first_prompt,
-            window,
-            cx,
-        );
-    }
-
     /// Starts the agent of `id` again in-place as a new session, seeded with the turns before `keep` and told what was said before
     /// the cut (`say` is `None` for the arrow, where the prelude waits for the next message, and `Some((words, files))` for an inline
     /// edit's Send, where the brief and the new words go together in the first prompt).

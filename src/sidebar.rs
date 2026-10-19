@@ -36,7 +36,7 @@ pub fn width(window_width: f32, vertical: bool, chosen: Option<f32>) -> f32 {
 /// the one under the mouse, the one a tab is carried over): 8 points and `design::R_CONTROL`. A tab, a machine and the
 /// picture of a tab that was just closed are all made of the two, so that they stay one shape.
 pub const INSET: f32 = 8.0;
-#[allow(dead_code)]
+#[cfg(test)]
 pub const ROW_RADIUS: f32 = crate::design::R_CONTROL;
 
 /// Where two things stand while the tabs are in the sidebar. With the tabs along the top neither is asked: the strip

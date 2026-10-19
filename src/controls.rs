@@ -222,13 +222,6 @@ pub fn fade_opacity(on: bool, done: f32) -> f32 {
     if on { done } else { 1.0 - done }
 }
 
-/// `el` with the fill of what is pointed at, and the fill of what is pressed. Where motion is wanted the first fades; an element
-/// that is `still` (picked, or not to be used) takes neither. `key` is what tells its fade from every other.
-#[allow(dead_code)]
-pub fn lit(el: Stateful<Div>, key: ElementId, still: bool, radius: f32, theme: &Theme, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-    lit_on(el, key, still, radius, Tone::Raised, theme, window, cx)
-}
-
 /// The same for an element that stands on another tone than a pane (a tab on the ground, a row of a menu).
 /// Call this before adding the element's children: when motion is on, the hover is an opaque child that lies under what is added after it.
 #[allow(clippy::too_many_arguments)]
@@ -713,7 +706,6 @@ impl Chip {
     }
 
     /// A colour for the picture and the words (a project's).
-    #[allow(dead_code)]
     pub fn tint(mut self, colour: Hsla) -> Self {
         self.tint = Some(colour);
         self
@@ -1636,7 +1628,6 @@ impl StateBlock {
     }
 
     /// A second button of a failure, under the first, for one that has two ways out.
-    #[allow(dead_code)]
     pub fn also(
         mut self,
         name: impl Into<SharedString>,

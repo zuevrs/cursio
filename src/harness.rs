@@ -2885,7 +2885,7 @@ fn parse_moments<'a>(words: impl Iterator<Item = &'a str>, step: &str) -> Result
     Ok(moments)
 }
 
-#[cfg_attr(not(feature = "offscreen"), allow(dead_code))]
+#[cfg(any(feature = "offscreen", test))]
 fn parse_motionstrip(rest: &str) -> Result<(String, Vec<u64>), String> {
     let mut words = rest.split_whitespace();
     let prefix = words

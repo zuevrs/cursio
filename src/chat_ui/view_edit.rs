@@ -509,7 +509,7 @@ impl ChatView {
     }
 
     /// What a script can see of the question under a message: nothing, `reading`, or what git said (the words that the bar says).
-    #[allow(dead_code)]
+    #[cfg(all(test, feature = "offscreen"))]
     pub fn revert_line(&self) -> String {
         match self.revert_ask.as_ref() {
             None => "revert not asked".to_string(),

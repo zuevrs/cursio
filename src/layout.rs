@@ -539,13 +539,11 @@ pub fn edge_zones(width: f32, height: f32) -> [(Side, Rect); 4] {
 }
 
 /// Whether `kind` names one of the tab layout presets (`top`, `row`, `col`, `grid`).
-#[allow(dead_code)]
 pub fn valid_preset(kind: &str) -> bool {
     matches!(kind, "top" | "row" | "col" | "grid")
 }
 
 /// Default root split ratio for `kind` with `count` panes when the caller does not give one.
-#[allow(dead_code)]
 pub fn default_ratio(kind: &str, count: usize) -> f32 {
     if count <= 1 {
         0.5
@@ -619,14 +617,13 @@ fn preset_ids(kind: &str, ids: &[PaneId], ratio: f32) -> Node {
 
 /// Builds a preset split tree (`top`, `row`, `col`, `grid`) for `count` panes numbered `0..count` in order,
 /// clamping `ratio` to `0.1..=0.9`.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn preset(kind: &str, count: usize, ratio: f32) -> Node {
     let ids: Vec<PaneId> = (0..count.max(1) as PaneId).collect();
     preset_ids(kind, &ids, ratio)
 }
 
 /// Builds a preset split tree (`top`, `row`, `col`, `grid`) whose leaves are `panes` in order.
-#[allow(dead_code)]
 pub fn preset_panes(kind: &str, panes: &[PaneId], ratio: Option<f32>) -> Option<Node> {
     if panes.is_empty() {
         return None;

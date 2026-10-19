@@ -216,17 +216,7 @@ impl ChatView {
         self.find.item().is_some_and(|ix| ix == first || matches!(self.slots.get(ix).map(|slot| slot.shown), Some(Shown::Inside(at)) if at == first))
     }
 
-    /// What the find says, in a line (for the scripts): whether the bar is open, what is looked for and where it is among the matches.
-    #[allow(dead_code)]
-    pub fn find_line(&self) -> String {
-        if !self.find.is_open() {
-            return "find shut".to_string();
-        }
-        format!("find {:?} {} at item {:?}", self.find.query(), self.find.label(), self.find.item())
-    }
-
     /// Types in the bar of the find, as the input method would.
-    #[allow(dead_code)]
     pub fn find_type(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.find_field.update(cx, |field, cx| field.type_text(text, window, cx));
     }

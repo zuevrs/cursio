@@ -49,7 +49,6 @@ pub const CHEVRON_DOWN: &str = "icons/chevron-down.svg";
 pub const SERVER: &str = "cursio/server.svg";
 pub const ALERT: &str = "icons/triangle-alert.svg";
 pub const ARC: &str = "cursio/arc.svg";
-#[allow(dead_code)]
 pub const SWAP: &str = "cursio/swap.svg";
 pub const CHECK: &str = "icons/check.svg";
 pub const SEND: &str = "icons/arrow-up.svg";
