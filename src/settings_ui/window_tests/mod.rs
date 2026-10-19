@@ -29,6 +29,7 @@ mod plugins;
 mod projects_page;
 mod welcome_settings;
 mod shortcut_keys;
+mod thinking_switch;
 /// Where a control was drawn, in points: its left and top edge, and its width and height.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Spot {

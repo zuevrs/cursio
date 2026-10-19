@@ -3418,6 +3418,16 @@ impl SettingsView {
         // What agents are told at the start of a session, and how far they may go in starting agents of their own.
         items.extend(self.teach_items(cx));
         items.extend(self.checkpoint_items(cx));
+        // What a Thread shows of the agent: its own choice, beside the one for Undo above it. (Whether an agent thinks, and how deeply,
+        // is the agent's own: this is only whether the Thread has a row for what it thought.)
+        let show_thoughts = self.switch("settings-show-thoughts", config.show_thoughts(), Pick::ShowThoughts, cx);
+        items.push(Item::Heading("In a Thread"));
+        items.push(self.row(
+            "Show thinking",
+            "The agent's thoughts, folded in a line. Off: they are not shown.",
+            "thinking thoughts thought reasoning think fold folded hide hidden show shown",
+            show_thoughts,
+        ));
         let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
         items.push(Item::Heading("After a restart"));
         items.push(self.row(
@@ -3814,6 +3824,12 @@ impl SettingsView {
                             "Over these, a project gets no checkpoints; a file over {one} is left out. Set in the config file: checkpoints_max_files and checkpoints_max_mib"
                         ),
                         "checkpoint limits files megabytes mib size too big large",
+                        None,
+                    ),
+                    (
+                        "Show thinking",
+                        "The agent's thoughts, folded in a line. Off: they are not shown.".to_string(),
+                        "thinking thoughts thought reasoning think fold folded hide hidden show shown",
                         None,
                     ),
                     (
