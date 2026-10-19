@@ -1749,8 +1749,6 @@ impl RenderOnce for StateBlock {
 pub enum AgentKind {
     /// An agent that a thread can be had with.
     Thread,
-    /// An agent that reads skills.
-    ReadsSkills,
 }
 
 /// Where they were looked for: the Mac that the window is on, or a computer by the name that the person gave it.
@@ -1783,7 +1781,6 @@ impl Host<'_> {
 pub fn no_agent_found(kind: AgentKind, on: Host) -> String {
     let which = match kind {
         AgentKind::Thread => "thread agent",
-        AgentKind::ReadsSkills => "agent that reads skills",
     };
     format!("No {which} found on {}", on.in_a_sentence())
 }
@@ -1900,7 +1897,6 @@ mod state_block_tests {
     fn no_agent_found_is_one_sentence_for_every_kind_of_agent_and_every_place_and_this_mac_is_written_one_way_in_it() {
         let table = [
             (AgentKind::Thread, Host::ThisMac, "No thread agent found on this Mac"),
-            (AgentKind::ReadsSkills, Host::ThisMac, "No agent that reads skills found on this Mac"),
             (AgentKind::Thread, Host::Computer("devbox"), "No thread agent found on devbox"),
         ];
         for (kind, on, said) in table {

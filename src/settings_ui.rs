@@ -47,7 +47,9 @@ pub(crate) mod plugins_page;
 mod schedules;
 mod schedule_form;
 mod browser_card;
+mod agents_page;
 mod catalogue_page;
+mod rail_page;
 pub(crate) mod teach_page;
 pub(crate) mod presets;
 mod terminal_page;
@@ -72,8 +74,6 @@ pub enum SettingsEvent {
     /// work from anywhere are to be let go of meanwhile, so that pressing one
     /// of them says which key it is rather than doing what it does.
     Recording(bool),
-    /// The welcome is asked for: it sets agents up.
-    Welcome,
     /// The rail is to go back to the middle of its edge.
     RailMiddle,
     /// macOS is to be asked now for the microphone and speech recognition.
@@ -228,11 +228,13 @@ pub enum Page {
     Library,
     Schedules,
     Plugins,
+    /// The rail that shows the agents at an edge of the window: it had a section of the Agents page, and has a page of its own.
+    Rail,
 }
 
 impl Page {
     /// All of them, in the order the list shows them: the pages of a group are side by side (see `group`).
-    const ALL: [Page; 12] = [
+    const ALL: [Page; 13] = [
         Page::Appearance,
         Page::Notifications,
         Page::Shortcuts,
@@ -240,6 +242,7 @@ impl Page {
         Page::Projects,
         Page::Terminal,
         Page::Agents,
+        Page::Rail,
         Page::Library,
         Page::Tools,
         Page::Computers,
@@ -253,7 +256,7 @@ impl Page {
         match self {
             Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => "Personal",
             Page::Projects | Page::Terminal => "Work",
-            Page::Agents | Page::Library => "Agents",
+            Page::Agents | Page::Rail | Page::Library => "Agents",
             Page::Tools | Page::Computers => "Integrations",
             Page::Schedules | Page::Plugins => "Automation",
         }
@@ -273,6 +276,7 @@ impl Page {
             Page::Library => "Library",
             Page::Schedules => "Automations",
             Page::Plugins => "Plugins",
+            Page::Rail => "Rail",
         }
     }
 
@@ -418,11 +422,6 @@ fn room_over(before: Laid, next: Laid) -> f32 {
         (Laid::Card, Laid::Heading) => controls::XL,
         (Laid::Card, _) => controls::LG,
     }
-}
-
-/// The programs that the agents that can be run over ACP are run by.
-fn acp_programs() -> Vec<&'static str> {
-    agents::both_ways().into_iter().filter_map(agents::needs_over_acp).collect()
 }
 
 /// What one agent has of Cursio's tools: whether it is on this Mac, and what
@@ -629,11 +628,6 @@ pub struct SettingsView {
     claude_limits: bool,
     limits_busy: bool,
     limits_said: Option<String>,
-    /// Which of the programs that agents are run over ACP by are on this computer.
-    acp_found: HashSet<String>,
-    /// Whether the user's shell was asked for them, which it is once.
-    acp_asked: bool,
-    _acp_look: Option<Task<()>>,
     /// The rows that the search showed in the last frame, in the order they were shown, and the one the keyboard is on.
     results_shown: Vec<(Page, &'static str, Option<&'static str>)>,
     cursor: usize,
@@ -653,8 +647,8 @@ pub struct SettingsView {
     plugins: plugins_page::PluginsPage,
     /// The Chat agents list of the Agents page: how each agent stands, and the form of one of your own.
     catalogue: catalogue_page::CataloguePage,
-    /// Teach my agents about Cursio, on the Agents page: which agents are ticked, and what the last run said.
-    teach: teach_page::TeachPage,
+    /// The Set up switches of the list of agents: where a change goes, what is being changed, and what the last one said.
+    setup: agents_page::SetUp,
     /// The stops of the Tab key that Cursio draws itself, and where the keyboard is (`keys.rs`).
     stops: keys::Stops,
 }
@@ -735,9 +729,6 @@ impl SettingsView {
             claude_limits: crate::install::usage_on(),
             limits_busy: false,
             limits_said: None,
-            acp_found: agents::installed(&acp_programs(), &agents::search_dirs()),
-            acp_asked: false,
-            _acp_look: None,
             results_shown: Vec::new(),
             cursor: 0,
             counts: [0; Page::ALL.len()],
@@ -748,7 +739,7 @@ impl SettingsView {
             expanded_advanced: HashSet::new(),
             library,
             catalogue,
-            teach: Default::default(),
+            setup: Default::default(),
             plugins: Default::default(),
             stops: Default::default(),
         };
@@ -846,7 +837,6 @@ impl SettingsView {
             self.look_in_roots(cx);
         }
         if page == Page::Agents {
-            self.look_for_acp_agents(cx);
             self.catalogue_open(cx);
         }
         if page == Page::Schedules {
@@ -1102,6 +1092,7 @@ impl SettingsView {
             + &self.describe_browser()
             + &self.catalogue_describe(cx)
             + &self.teach_describe()
+            + &self.agents_describe()
             + &self.editor_describe()
             + &self.describe_keyboard()
     }
@@ -2547,86 +2538,6 @@ impl SettingsView {
             })))
     }
 
-    /// The agents that can be run in their own screen or over ACP, each with
-    /// a switch: the ones that are on this computer, and the ones that were
-    /// switched on.
-    fn over_acp(&self, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let shown: Vec<&'static str> = agents::both_ways()
-            .into_iter()
-            .filter(|name| {
-                agents::starts_as_chat(&self.config, name)
-                    || agents::needs_over_acp(name).is_some_and(|program| self.acp_found.contains(program))
-            })
-            .collect();
-        let none = shown.is_empty();
-        let rows: Vec<Div> = shown
-            .into_iter()
-            .enumerate()
-            .map(|(ix, name)| {
-                let on = agents::starts_as_chat(&self.config, name);
-                let here = agents::needs_over_acp(name).is_some_and(|program| self.acp_found.contains(program));
-                let slug = probe::slug(name, || ix.to_string());
-                let face = match crate::mark::auto_logo(name) {
-                    Some(path) => widgets::Face::Logo(path),
-                    None => widgets::Face::Initials(crate::rail::monogram(name)),
-                };
-                let (said, color) = match (on, here) {
-                    (true, false) => (format!("Opens as a thread, but it is not found on {}", controls::Host::ThisMac.in_a_sentence()), theme.warn),
-                    (true, true) => ("Opens as a thread, drawn by Cursio".to_string(), theme.text_dim),
-                    (false, _) => ("Opens in the terminal".to_string(), theme.text_dim),
-                };
-                self.list_row()
-                    .child(widgets::disc(28.0, crate::mark::auto_rgb(name), face, None, theme))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(1.0))
-                            .child(
-                                div()
-                                    .text_size(px(13.5))
-                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .text_color(theme.text)
-                                    .child(name),
-                            )
-                            .child(div().text_size(px(12.0)).text_color(color).child(SharedString::from(said))),
-                    )
-                    .child(self.switch_for(
-                        ("acp-agent", ix),
-                        format!("acp-{slug}"),
-                        on,
-                        move |on| Pick::AcpAgent(name.to_string(), on),
-                        cx,
-                    ))
-            })
-            .collect();
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(self.block_title(
-                "How they start",
-                "On: Enter starts a thread, Alt-Enter the terminal. Off: the other way round",
-            ))
-            .when(none, |column| {
-                column.child(self.list_card(vec![div().child(
-                    controls::state_block(
-                        controls::Phase::Empty,
-                        controls::Room::Panel,
-                        controls::no_agent_found(controls::AgentKind::Thread, controls::Host::ThisMac),
-                        &theme,
-                    )
-                    .icon(assets::BOT)
-                    .named("state-acp-none"),
-                )]))
-            })
-            .when(!none, |column| column.child(self.list_card(rows)))
-    }
-
     /// The programs that the palette starts, which the user named.
     fn palette_agents(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
@@ -2829,6 +2740,7 @@ impl SettingsView {
             Page::Library => self.library_items(window, cx),
             Page::Schedules => self.schedule_items(window, cx),
             Page::Plugins => self.plugins_items(window, cx),
+            Page::Rail => self.rail_items(cx),
         }
     }
 
@@ -2836,27 +2748,6 @@ impl SettingsView {
 
     /// Looks for the projects that are in the folders the config names, out of
     /// the way of the window, to say how many there are, and which.
-    /// Asks the user's shell which of the programs agents are run over ACP by
-    /// are installed, once: the files in the usual places were looked at when
-    /// the window opened, and this catches what only a login shell knows about.
-    fn look_for_acp_agents(&mut self, cx: &mut Context<Self>) {
-        if self.acp_asked {
-            return;
-        }
-        self.acp_asked = true;
-        let programs: Vec<String> = acp_programs().into_iter().map(str::to_string).collect();
-        self._acp_look = Some(cx.spawn(async move |this, cx| {
-            let found = cx.background_executor().spawn(async move { agents::ask_login_shell(&programs) }).await;
-            let _ = this.update(cx, |this, cx| {
-                let before = this.acp_found.len();
-                this.acp_found.extend(found);
-                if this.acp_found.len() != before {
-                    cx.notify();
-                }
-            });
-        }));
-    }
-
     fn look_in_roots(&mut self, cx: &mut Context<Self>) {
         let home = crate::procinfo::home();
         let roots: Vec<std::path::PathBuf> =
@@ -3362,83 +3253,10 @@ impl SettingsView {
 
     fn agent_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
-        let undo = config.rail.undo;
-        let show = self.segments(
-            "rail-show",
-            &[("Smart", RailShow::Auto), ("Always", RailShow::Always), ("Off", RailShow::Never)],
-            config.rail.show,
-            Pick::RailShow,
-            cx,
-        );
-        let side = self.segments(
-            "rail-side",
-            &[("Left", RailSide::Left), ("Right", RailSide::Right)],
-            config.rail.side,
-            Pick::RailSide,
-            cx,
-        );
-        let undo_stepper = self.stepper(
-            "undo",
-            if undo <= 0.0 { "Off".to_string() } else { format!("{undo:.1} s") },
-            (undo - UNDO_STEP >= UNDO_SECONDS.0).then_some(Pick::RailUndo(undo - UNDO_STEP)),
-            (undo + UNDO_STEP <= UNDO_SECONDS.1).then_some(Pick::RailUndo(undo + UNDO_STEP)),
-            cx,
-        );
-        let outside = self.switch("rail-outside", config.rail.outside, Pick::RailOutside, cx);
-        let middle = named(
-            widgets::button("rail-position-middle", "Middle", Kind::Secondary, self.theme)
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::RailMiddle))),
-            || "rail-position-middle".to_string(),
-        );
-        let welcome = named(
-            widgets::button("open-welcome", "Open", Kind::Secondary, self.theme)
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Welcome))),
-            || "open-welcome".to_string(),
-        );
-        let mut items = vec![
-            Item::Heading("The rail"),
-            self.row(
-                "Rail",
-                "Smart shows it only while Cursio is behind",
-                "edge pill strip notch smart auto always never off point at it to open it in front too",
-                show,
-            ),
-            self.row("Rail side", "", "left right edge drag move across", side),
-            self.row(
-                "Rail position",
-                "",
-                "middle center drag move reset along the edge to the other one",
-                middle,
-            ),
-            self.row(
-                "Take an answer back for",
-                "Esc takes a picked answer back",
-                "undo esc",
-                undo_stepper,
-            ),
-            self.row(
-                "Show agents started outside Cursio",
-                "In iTerm or an editor’s terminal, once set up",
-                "outside elsewhere iterm cursor vscode terminal ssh under the others with the app they run in",
-                outside,
-            ),
-            Item::Heading("Setting up"),
-            self.row(
-                "Set up your agents",
-                "Tells Cursio what your agents are doing",
-                "welcome hooks claude codex pi opencode",
-                welcome,
-            ),
-        ];
-        // What the agents are taught about Cursio, and how far they may go in starting agents of their own.
+        // The one list of agents, and the form of one of your own.
+        let mut items = self.catalogue_items(window, cx);
+        // What agents are told at the start of a session, and how far they may go in starting agents of their own.
         items.extend(self.teach_items(cx));
-        items.push(Item::Block {
-            label: "Thread agents",
-            words: "thread threads chat chats acp protocol agent client own screen switch cursor gemini copilot goose over",
-            body: self.over_acp(cx).into_any_element(),
-        });
-        // The agents that can be chatted with, one by one, go with how the ones above start.
-        items.extend(self.catalogue_items(window, cx));
         items.extend(self.checkpoint_items(cx));
         let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
         items.push(Item::Heading("After a restart"));

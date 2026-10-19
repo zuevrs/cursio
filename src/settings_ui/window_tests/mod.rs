@@ -15,6 +15,7 @@ pub(super) use std::rc::Rc;
 pub(super) use crate::probe::{WindowGuard, lock_window};
 
 
+mod agent_list;
 mod agents;
 mod automations;
 mod computers;

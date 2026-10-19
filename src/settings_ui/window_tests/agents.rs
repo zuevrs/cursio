@@ -1,87 +1,6 @@
 use super::*;
 
 #[gpui_kit::test]
-fn teaching_agents_writes_the_skill_and_hook_turns_tell_agents_on_and_remove_preserves_other_hooks(cx: &mut TestAppContext) {
-    let temp = std::env::temp_dir().join(format!("cursio-settings-teach-window-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&temp);
-    let library = crate::library::Library::at(temp.join("library"));
-    library.ensure_builtin_skill("cursio").expect("builtin skill");
-    let folders = crate::library::Folders::under(&temp);
-    std::fs::create_dir_all(temp.join(".claude")).unwrap();
-    std::fs::create_dir_all(temp.join(".omp/agent")).unwrap();
-    std::fs::write(
-        temp.join(".claude/settings.json"),
-        r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"my-own-hook"}]}]}}"#,
-    )
-    .unwrap();
-
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
-    let (picked, _listening) = listen(cx, &view);
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, cx| {
-            view.teach.places = Some((library.clone(), folders.clone()));
-            view.show_teach(window, cx);
-        });
-    })
-    .unwrap();
-    let boxes = drawn(cx, handle);
-    for name in ["tell-agents", "teach-run", "teach-remove"] {
-        assert!(boxes.has(name), "{name} should be drawn on the Teach block");
-    }
-    let before = said(cx, &view);
-    assert!(
-        before.contains("tell agents: off")
-            && before.contains("Claude Code (ticked): Not taught yet")
-            && before.contains("omp (ticked): Not taught yet"),
-        "{before}"
-    );
-
-    // Pressing Teach writes the skill and hook and emits Pick::TellAgents(true).
-    click(cx, handle, "teach-run");
-    cx.run_until_parked();
-    assert_eq!(*picked.borrow(), [Pick::TellAgents(true)]);
-    let on_cfg = Config { tell_agents: true, ..Config::default() };
-    cx.update_window(handle, |_, _, cx| {
-        view.update(cx, |view, cx| view.show(&on_cfg, ThemeChoice::Auto, cx));
-    })
-    .unwrap();
-    drawn(cx, handle);
-    let taught = said(cx, &view);
-    assert!(
-        taught.contains("tell agents: on")
-            && taught.contains("Claude Code (ticked): Taught: skill and start-of-session hint")
-            && taught.contains("omp (ticked): Taught: skill only (this agent cannot take a hint)"),
-        "{taught}"
-    );
-    assert!(temp.join(".claude/skills/cursio/SKILL.md").exists());
-    assert!(temp.join(".omp/agent/skills/cursio/SKILL.md").exists());
-    let claude_json = std::fs::read_to_string(temp.join(".claude/settings.json")).unwrap();
-    assert!(claude_json.contains("SessionStart") && claude_json.contains("my-own-hook"), "{claude_json}");
-
-    // Turning the switch off emits Pick::TellAgents(false) and leaves the skill and status hooks in place.
-    click(cx, handle, "tell-agents");
-    assert_eq!(*picked.borrow(), [Pick::TellAgents(true), Pick::TellAgents(false)]);
-    assert!(temp.join(".claude/skills/cursio/SKILL.md").exists());
-    assert!(std::fs::read_to_string(temp.join(".claude/settings.json")).unwrap().contains("SessionStart"));
-
-    // Pressing Remove removes both Cursio's skill and Cursio's hooks while leaving non-Cursio hooks untouched.
-    drawn(cx, handle);
-    click(cx, handle, "teach-remove");
-    cx.run_until_parked();
-    drawn(cx, handle);
-    let after = said(cx, &view);
-    assert!(
-        after.contains("Claude Code (ticked): Not taught yet") && after.contains("omp (ticked): Not taught yet"),
-        "{after}"
-    );
-    assert!(!temp.join(".claude/skills/cursio").exists());
-    assert!(!temp.join(".omp/agent/skills/cursio").exists());
-    let cleaned = std::fs::read_to_string(temp.join(".claude/settings.json")).unwrap();
-    assert!(!cleaned.contains("hook claude") && cleaned.contains("my-own-hook"), "{cleaned}");
-
-    let _ = std::fs::remove_dir_all(&temp);
-}
-#[gpui_kit::test]
 fn the_switch_for_tabs_that_agents_bring_forward_is_under_the_caps_and_picks_its_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
@@ -127,6 +46,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("voice-language-*", "a segment: the pill of a tab whose root is 24 high"),
     ("voice-mode-*", "a segment: the pill of a tab whose root is 24 high"),
     ("editor-*", "a segment: the pill of a tab whose root is 24 high"),
+    ("opens-*", "a segment: the pill of a tab whose root is 24 high"),
     ("rail-show-*", "a segment: the pill of a tab whose root is 24 high"),
     ("rail-side-*", "a segment: the pill of a tab whose root is 24 high"),
     ("settings-browser-panel-*", "a segment: the pill of a tab whose root is 24 high"),
@@ -139,13 +59,10 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("settings-row-*", "the title of a row, named for the scripts that read a page's type: words, and the row's own control or the row takes the press"),
     ("settings-header-*", "the name of a section, named for the scripts: words, not a control"),
     ("state-roots-empty-*", "the title and the hint of the empty block of the folders to look in: words, not a control"),
-    // Pressed, under 24, and not one of the rows that this round was asked for (T12, S17, P15): left, and said in the report.
-    ("account-switch-*", "a control, 20 high, left: the chip that switches the account is not in the rows of the audit this round mends"),
-    ("catalogue-row-*", "a control, 22 high, left: the line of an agent that opens it is not in the rows of the audit this round mends"),
 ];
 
 /// The pages that a person changes things on, as they are drawn with nothing set, by the name that the scripts give them.
-const PAGES_TO_HIT: [(&str, Page); 8] = [
+const PAGES_TO_HIT: [(&str, Page); 9] = [
     ("appearance", Page::Appearance),
     ("notifications", Page::Notifications),
     ("shortcuts", Page::Shortcuts),
@@ -153,6 +70,7 @@ const PAGES_TO_HIT: [(&str, Page); 8] = [
     ("projects", Page::Projects),
     ("terminal", Page::Terminal),
     ("agents", Page::Agents),
+    ("rail", Page::Rail),
     ("tools", Page::Tools),
 ];
 

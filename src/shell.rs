@@ -1126,7 +1126,6 @@ impl Shell {
             }
             SettingsEvent::Pick(pick) => self.pick(pick, window, cx),
             SettingsEvent::Recording(on) => self.pause_shortcuts(*on, cx),
-            SettingsEvent::Welcome => self.open_welcome(window, cx),
             SettingsEvent::RailMiddle => self.move_rail(rail::MIDDLE, None, window, cx),
             SettingsEvent::PointAtScreen => {
                 self.close_settings(window, cx);
