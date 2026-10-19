@@ -189,6 +189,9 @@ impl Workspace {
             return;
         }
         self.session.set_manager(id, on);
+        if self.session.is_manager(id) != on {
+            return;
+        }
         self.touch(cx);
         let said = if on { "Marked as a manager" } else { "Manager mark taken away" };
         self.say(id, said.to_string(), false, cx);
@@ -280,6 +283,9 @@ impl Workspace {
         // No manager can be there on a server that does not read the requests, but the request is never made on a hope.
         if !self.session.serves_managers() {
             self.say_here(OLDER_SERVER_SHORT.to_string(), true, cx);
+            return;
+        }
+        if !matches!(self.session.condition(), crate::session::Condition::Up) {
             return;
         }
         let (child, lead) = (self.pane_name(pane, cx), self.pane_name(manager, cx));
