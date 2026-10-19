@@ -93,6 +93,8 @@ pub(super) struct Standing {
     /// The folder of the tab is in no git repository (a folder that was opened, or one with nothing known of it): there is nothing to
     /// look over and nothing to ship, and no pull request to fix. What is false is the usual card, which is what `Default` is.
     pub(super) no_repo: bool,
+    /// The card really asks a question (`input.look == Some(rail::Look::Waiting)`), as opposed to a failed or finished-unseen card.
+    pub(super) asking: bool,
 }
 
 /// What a card that is pointed at offers: one quiet button and one that is the thing to do, and nothing else. Only the next step is
@@ -121,7 +123,8 @@ pub(super) fn offer(column: Column, standing: Standing) -> Offer {
         None
     };
     match column {
-        Column::NeedsInput => Offer { quiet: Some(Act::Resume), main: Some(Act::Answer) },
+        Column::NeedsInput if standing.asking => Offer { quiet: Some(Act::Resume), main: Some(Act::Answer) },
+        Column::NeedsInput => Offer { quiet: Some(Act::Resume), main: None },
         Column::Working => Offer { quiet: Some(Act::Resume), main: None },
         // Review opens the changes and Ship commits them: a folder with no repository has neither, and the buttons would lead nowhere.
         Column::ReviewReady if standing.no_repo => Offer { quiet: Some(Act::Resume), main: None },
@@ -390,6 +393,7 @@ impl Glance {
             sent_back: pr.is_some_and(|pr| pr.sent_back),
             task: input.cached.task,
             no_repo: !repo,
+            asking: input.look == Some(rail::Look::Waiting),
         };
         let words = Words {
             note: input.note,
@@ -1064,11 +1068,13 @@ mod tests {
     #[test]
     fn a_card_offers_one_quiet_button_and_one_to_do_and_only_the_next_step() {
         let plain = Standing::default();
+        let asking = Standing { asking: true, ..plain };
         let offered = |column, standing| {
             let offer = offer(column, standing);
             (offer.quiet, offer.main)
         };
-        assert_eq!(offered(Column::NeedsInput, plain), (Some(Act::Resume), Some(Act::Answer)));
+        assert_eq!(offered(Column::NeedsInput, asking), (Some(Act::Resume), Some(Act::Answer)));
+        assert_eq!(offered(Column::NeedsInput, plain), (Some(Act::Resume), None));
         assert_eq!(offered(Column::Working, plain), (Some(Act::Resume), None), "an agent at work is not waited for");
         assert_eq!(offered(Column::ReviewReady, plain), (Some(Act::Diff), Some(Act::Ship)));
         assert_eq!(offered(Column::IdleDone, plain), (Some(Act::Resume), None), "a tab that is in no task has none to archive");
@@ -1078,7 +1084,8 @@ mod tests {
         let failing = Standing { ci_failed: true, ..plain };
         assert_eq!(offered(Column::ReviewReady, failing), (Some(Act::Diff), Some(Act::FixCi)));
         assert_eq!(offered(Column::IdleDone, Standing { task: true, ..failing }), (Some(Act::Resume), Some(Act::FixCi)));
-        assert_eq!(offered(Column::NeedsInput, failing), (Some(Act::Resume), Some(Act::Answer)), "what asks is answered first");
+        assert_eq!(offered(Column::NeedsInput, Standing { asking: true, ..failing }), (Some(Act::Resume), Some(Act::Answer)), "what asks is answered first");
+        assert_eq!(offered(Column::NeedsInput, failing), (Some(Act::Resume), None));
         assert_eq!(offered(Column::Working, failing), (Some(Act::Resume), None));
         // A review that asks for changes has its own button, and a failed check comes before it.
         let sent_back = Standing { sent_back: true, ..plain };
@@ -1086,8 +1093,14 @@ mod tests {
         assert_eq!(offered(Column::ReviewReady, Standing { ci_failed: true, sent_back: true, ..plain }), (Some(Act::Diff), Some(Act::FixCi)));
         // Never more than two, and a card that is not at work always has its tab one click away.
         for column in Column::ALL {
-            for bits in 0..16u8 {
-                let standing = Standing { ci_failed: bits & 1 != 0, sent_back: bits & 2 != 0, task: bits & 4 != 0, no_repo: bits & 8 != 0 };
+            for bits in 0..32u8 {
+                let standing = Standing {
+                    ci_failed: bits & 1 != 0,
+                    sent_back: bits & 2 != 0,
+                    task: bits & 4 != 0,
+                    no_repo: bits & 8 != 0,
+                    asking: bits & 16 != 0,
+                };
                 let given = offer(column, standing);
                 assert!(given.acts().count() <= 2, "{column:?} {standing:?}");
                 assert!(given.quiet.is_some(), "{column:?} {standing:?}");
@@ -1344,7 +1357,8 @@ mod tests {
         assert_eq!(offered(Column::ReviewReady, plain), (Some(Act::Diff), Some(Act::Ship)));
         assert_eq!(offered(Column::ReviewReady, folder), (Some(Act::Resume), None));
         // What is about the tab and not about git stays: Answer, Open, Archive Task.
-        assert_eq!(offered(Column::NeedsInput, folder), (Some(Act::Resume), Some(Act::Answer)));
+        assert_eq!(offered(Column::NeedsInput, Standing { asking: true, ..folder }), (Some(Act::Resume), Some(Act::Answer)));
+        assert_eq!(offered(Column::NeedsInput, folder), (Some(Act::Resume), None));
         assert_eq!(offered(Column::Working, folder), (Some(Act::Resume), None));
         assert_eq!(offered(Column::IdleDone, Standing { task: true, ..folder }), (Some(Act::Resume), Some(Act::Archive)));
 
@@ -1551,5 +1565,43 @@ mod tests {
         assert_eq!(board.note(7, t0 + Duration::from_secs(3)), Some("Again"));
         assert_eq!(board.notes.iter().filter(|note| note.tab == 7).count(), 1);
         assert_eq!(board.reading(7), None);
+    }
+
+    #[test]
+    fn needs_input_offers_answer_only_when_the_card_really_asks_and_open_for_failed_or_finished_unseen() {
+        let cached = Cached::default();
+        let glance_for = |look| {
+            let input = Inputs {
+                repo: true,
+                branch: None,
+                cached: &cached,
+                asked: None,
+                doing: None,
+                last: None,
+                look,
+                note: None,
+            };
+            Glance::of(Column::NeedsInput, &input)
+        };
+        assert_eq!(
+            glance_for(Some(rail::Look::Waiting)).offer,
+            Offer { quiet: Some(Act::Resume), main: Some(Act::Answer) },
+            "a card that asks in Needs you offers Open and Answer"
+        );
+        assert_eq!(
+            glance_for(Some(rail::Look::Error)).offer,
+            Offer { quiet: Some(Act::Resume), main: None },
+            "a failed card in Needs you offers only Open"
+        );
+        assert_eq!(
+            glance_for(Some(rail::Look::Done)).offer,
+            Offer { quiet: Some(Act::Resume), main: None },
+            "a finished-unseen card in Needs you offers only Open"
+        );
+        assert_eq!(
+            glance_for(None).offer,
+            Offer { quiet: Some(Act::Resume), main: None },
+            "an unseen card with no waiting look in Needs you offers only Open"
+        );
     }
 }
