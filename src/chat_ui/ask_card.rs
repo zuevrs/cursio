@@ -62,11 +62,12 @@ pub(super) fn lit(theme: Theme, step: f32) -> gpui_kit::Hsla {
     mix(ground(theme), theme.text, step)
 }
 
-/// The line round the card: the edge of the design (`design::edge_on`), 7 per cent of the text mixed into the card's own fill, one solid
-/// colour. It is the one line that tells the card from the pane under it where the card's own fill is hardly a step from the pane's, and it is
-/// seen on both sides of it in every scheme (a test holds it to that).
+/// The line round the card: the outline of the Thread (`Theme::outline_of`), one solid colour: the edge of the design (7 per cent of the text
+/// mixed into the card's own fill) in a Dark look, and in a Light one a line darker than the pane that reads 1.3 : 1 against it. It is the one
+/// line that tells the card from the pane under it where the card's own fill is hardly a step from the pane's, and a test holds it to that in
+/// every scheme.
 pub(super) fn edge(theme: Theme) -> gpui_kit::Hsla {
-    design::edge_on(&theme, ground(theme))
+    theme.outline_of(ground(theme))
 }
 
 // ---- what the card is told ------------------------------------------------------------------
@@ -1819,20 +1820,32 @@ mod tests {
     }
 
     #[test]
-    fn the_edge_of_the_card_is_the_edge_of_the_design_on_its_own_ground_and_is_seen_against_the_pane_as_well_in_every_scheme() {
+    fn the_edge_of_the_card_is_the_outline_of_the_thread_and_is_seen_against_the_pane_in_every_scheme() {
         let mut wrong: Vec<String> = Vec::new();
         for scheme in crate::theme::schemes::all() {
             let theme = Theme::from_scheme(scheme);
             let (card, pane, edge) = (ground(theme), pane(theme), edge(theme));
-            assert_eq!(edge, design::edge_on(&theme, card), "{}: the card has the one edge that every card has", scheme.id);
+            assert_eq!(edge, theme.outline_of(card), "{}: the card has the one outline that the field and every card of the Thread has", scheme.id);
             let (on_card, on_pane) = (crate::theme::contrast(edge, card), crate::theme::contrast(edge, pane));
-            // It is a line that the eye finds on the card and no frame (the band of the edge in `design`), and it is told from the pane too:
-            // the card is one step from its sheet, so the line reads there as much as that step does, a little less on a paper scheme.
-            if !(1.10..=1.30).contains(&on_card) {
-                wrong.push(format!("{}: edge on card {on_card:.2}", scheme.id));
-            }
-            if on_pane < 1.04 {
-                wrong.push(format!("{}: edge on pane {on_pane:.2}", scheme.id));
+            if theme.appearance == crate::theme::Appearance::Dark {
+                // A Dark look keeps the edge of the design as it was: a line that the eye finds on the card and no frame (the band of the edge in
+                // `design`), and it is told from the pane too: the card is one step from its sheet, so the line reads there as much as that step does.
+                assert_eq!(edge, design::edge_on(&theme, card), "{}: and in a Dark look it is the edge of the design", scheme.id);
+                if !(1.10..=1.30).contains(&on_card) {
+                    wrong.push(format!("{}: edge on card {on_card:.2}", scheme.id));
+                }
+                if on_pane < 1.04 {
+                    wrong.push(format!("{}: edge on pane {on_pane:.2}", scheme.id));
+                }
+            } else {
+                // A Light look has a line DARKER than the pane, 1.3 to 1 of it: the design's own line, 7 per cent of the text, reads only about
+                // 1.15 to 1 of the paper there and the card was told from the pane by its tone alone (T2-10).
+                if on_pane < crate::theme::OUTLINE_LEAST {
+                    wrong.push(format!("{}: outline on pane {on_pane:.2}", scheme.id));
+                }
+                if crate::theme::luminance(edge) >= crate::theme::luminance(pane) {
+                    wrong.push(format!("{}: the outline is not darker than the pane", scheme.id));
+                }
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");

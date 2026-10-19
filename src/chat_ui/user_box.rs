@@ -123,13 +123,14 @@ pub(super) fn pointed(theme: &Theme) -> Hsla {
     mix(base_of(theme), theme.text, step(theme) + POINTED)
 }
 
-/// The edge of the box: the design's edge (`design::edge_on`) of the box's own fill, 7 per cent of the text in one solid colour, drawn as a
-/// point just inside the box that takes no room (`Surface::edged`). The card of a pane lets the desktop through, so that the pane is lighter over a light
+/// The edge of the box: the outline of the Thread (`Theme::outline_of`) of the box's own fill, in one solid colour (the design's 7 per cent of
+/// the text in a Dark look, a line darker than the pane in a Light one), drawn as a point just inside the box that takes no room
+/// (`Surface::edged`). The card of a pane lets the desktop through, so that the pane is lighter over a light
 /// desktop and darker over a dark one, and a box that is a step of tone from it over one desktop is none over another (a dark box on a
 /// middle grey desktop): the edge is the same over every desktop. The box, the box that is edited, the card of the pinned prompt and the card
 /// of the files changed all have it, as one card.
 pub(super) fn edge(theme: &Theme) -> Hsla {
-    design::edge_on(theme, ground(theme))
+    theme.outline_of(ground(theme))
 }
 
 /// The colours that the fade of a cut box runs between: the box's own tone, clear and whole, so that it ends where the box goes on.
@@ -361,13 +362,22 @@ mod tests {
     const TOLD_EVERYWHERE: f32 = 1.10;
 
     #[test]
-    fn the_edge_is_the_design_edge_of_the_boxs_own_fill_in_every_look() {
+    fn the_edge_is_the_outline_of_the_thread_of_the_boxs_own_fill_in_every_look() {
         for (name, theme) in looks() {
             let edge = edge(&theme);
             assert_eq!(edge.a, 1.0, "{name}: one solid colour, so that nothing of the pane shines through the line");
-            assert_eq!(edge, design::edge_on(&theme, ground(&theme)), "{name}: the line that every card, field and menu has");
-            let seen = contrast(edge, ground(&theme));
-            assert!((1.10..=1.30).contains(&seen), "{name}: the edge is {seen:.3} to 1 of the box: a line the eye finds, and no frame");
+            assert_eq!(edge, theme.outline_of(ground(&theme)), "{name}: the line that the field and every card of the Thread has");
+            if theme.appearance == crate::theme::Appearance::Dark {
+                assert_eq!(edge, design::edge_on(&theme, ground(&theme)), "{name}: in a Dark look it is the edge of the design");
+                let seen = contrast(edge, ground(&theme));
+                assert!((1.10..=1.30).contains(&seen), "{name}: the edge is {seen:.3} to 1 of the box: a line the eye finds, and no frame");
+            } else {
+                // A Light look: a line darker than the pane, 1.3 to 1 of it (T2-10).
+                let pane = crate::theme::to_hsla(theme.term.bg);
+                let seen = contrast(edge, pane);
+                assert!(seen >= crate::theme::OUTLINE_LEAST, "{name}: the outline is {seen:.3} to 1 of the pane");
+                assert!(crate::theme::luminance(edge) < crate::theme::luminance(pane), "{name}: and darker than it");
+            }
         }
     }
 

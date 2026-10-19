@@ -474,6 +474,22 @@ impl Theme {
         field_ground_of(to_hsla(self.term.bg), self.chip, self.appearance == Appearance::Dark)
     }
 
+    /// The outline of a box filled with `fill` that stands on the pane: the field of a Thread and its cards. In a Dark look it is the edge of the
+    /// design, 7 per cent of the text mixed into the fill (`design::edge_on`), as it always was. In a Light look that line is hardly a step from
+    /// the paper (the 7 per cent of the text reads 1.15 : 1 of the pane on Cursio Light and 1.13 to 1.14 on the others), so the box has only its
+    /// tone to tell it from the pane. There it is the text's colour mixed into the pane itself, in the least step (never under the 7 per cent)
+    /// that reads `OUTLINE_LEAST` to 1 against it, solid, with no shadow to help it: one line for the field and every card, worked out for
+    /// each scheme from its own paper (`#dfdfe0` on Cursio Light's `#ffffff`, 14 per cent of the text; 15 on the other Light schemes).
+    pub fn outline_of(&self, fill: Hsla) -> Hsla {
+        let edge = crate::design::edge_on(self, fill);
+        if self.appearance == Appearance::Dark {
+            return edge;
+        }
+        let pane = Hsla { a: 1.0, ..to_hsla(self.term.bg) };
+        let text = Hsla { a: 1.0, ..self.text };
+        (7..=60).map(|percent| mix(pane, text, percent as f32 / 100.0)).find(|line| contrast(*line, pane) >= OUTLINE_LEAST).unwrap_or(edge)
+    }
+
     /// How work is told, once for the whole window (`rail_ui::tone` and `mark::Status::colour` are this): the ring that turns is in the
     /// quiet words' colour, and the dot that stands still where there is no motion (reduced motion, a scripted run) is in the text's own
     /// colour, so that it is not taken for the faint dot of an idle agent. The accent is for what you can press; work is told by motion.
@@ -501,6 +517,11 @@ fn tones(bg: Hsla, dark: bool) -> (Hsla, Hsla, Hsla) {
         (mix(solid, black(), 0.05), solid, mix(solid, black(), 0.09))
     }
 }
+
+/// The least that the outline of the field and of a card reads from the pane it stands on in a Light look, as the web counts contrast: the pill
+/// of the open tab is asked the same of its bar (`design::OPEN_TAB_LEAST`), and it is what a line of a hairline can be and not be a frame. A
+/// Dark look keeps the design's edge as it was (`Theme::outline_of`).
+pub const OUTLINE_LEAST: f32 = 1.3;
 
 /// The least that the ring of the keyboard may read on any surface it lies on, as the web counts contrast: WCAG 1.4.11 asks 3 : 1 of
 /// "visual information required to identify user interface components and states".
@@ -967,6 +988,9 @@ fn dim(color: Rgb) -> Rgb {
         b: f(color.b),
     }
 }
+
+#[cfg(test)]
+mod outline_tests;
 
 #[cfg(test)]
 mod tests {

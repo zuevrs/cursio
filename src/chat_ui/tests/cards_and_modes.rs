@@ -182,17 +182,25 @@ use super::*;
     }
 
     #[test]
-    fn the_ring_of_the_field_is_the_focus_colour_in_every_mode_and_in_every_scheme_and_the_edge_of_the_design_stands_where_it_comes_from() {
+    fn the_ring_of_the_field_is_the_focus_colour_in_every_mode_and_in_every_scheme_and_the_outline_of_the_thread_stands_where_it_comes_from() {
         for scheme in crate::theme::schemes::all() {
             let theme = Theme::from_scheme(scheme);
             for tone in ModeTone::ALL {
                 let (rest, ring) = composer_border_colors(tone, theme);
                 assert_eq!(ring, theme.focus, "{tone:?} rings in the text's own colour when the keyboard has the field ({})", scheme.id);
                 assert_ne!(ring, theme.accent, "the accent is for what you can press, not for where the keyboard is ({})", scheme.id);
-                assert_eq!(rest, design::edge_on(&theme, field_ground(theme)), "{tone:?} has the edge of the design before the ring comes ({})", scheme.id);
+                assert_eq!(rest, theme.outline_of(field_ground(theme)), "{tone:?} has the outline of the Thread before the ring comes ({})", scheme.id);
                 assert_eq!(rest.a, 1.0, "the edge is one solid colour ({})", scheme.id);
-                let seen = contrast(rest, field_ground(theme));
-                assert!((1.10..=1.30).contains(&seen), "the edge of the card is {seen:.3} to 1 of the field: a line the eye finds, and no frame ({})", scheme.id);
+                if theme.appearance == crate::theme::Appearance::Dark {
+                    assert_eq!(rest, design::edge_on(&theme, field_ground(theme)), "a Dark look has the edge of the design ({})", scheme.id);
+                    let seen = contrast(rest, field_ground(theme));
+                    assert!((1.10..=1.30).contains(&seen), "the edge of the card is {seen:.3} to 1 of the field: a line the eye finds, and no frame ({})", scheme.id);
+                } else {
+                    // A Light look: a line darker than the pane the field stands on, 1.3 to 1 of it (T2-10).
+                    let pane = crate::theme::to_hsla(theme.term.bg);
+                    assert!(contrast(rest, pane) >= crate::theme::OUTLINE_LEAST, "the outline of the field is {:.3} to 1 of the pane ({})", contrast(rest, pane), scheme.id);
+                    assert!(crate::theme::luminance(rest) < crate::theme::luminance(pane), "and darker than it ({})", scheme.id);
+                }
             }
         }
     }
