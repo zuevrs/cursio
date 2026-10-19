@@ -4611,16 +4611,37 @@ pub fn connect() -> std::io::Result<UnixStream> {
         return Ok(stream);
     }
     start_daemon()?;
+    wait_for_socket(&path)
+}
+
+const CONNECT_LOOKS: usize = 167;
+
+fn connect_pause(attempt: usize) -> Duration {
+    match attempt {
+        0 => Duration::ZERO,
+        1..=50 => Duration::from_millis(2),
+        _ => Duration::from_millis(25),
+    }
+}
+
+fn wait_for_socket(path: &std::path::Path) -> std::io::Result<UnixStream> {
     let mut last = None;
-    for _ in 0..120 {
-        std::thread::sleep(Duration::from_millis(25));
-        match UnixStream::connect(&path) {
+    for attempt in 0..CONNECT_LOOKS {
+        let pause = connect_pause(attempt);
+        if !pause.is_zero() {
+            std::thread::sleep(pause);
+        }
+        match UnixStream::connect(path) {
             Ok(stream) => return Ok(stream),
             Err(error) => last = Some(error),
         }
     }
     Err(last.unwrap_or_else(|| std::io::Error::other("the session server did not start")))
 }
+
+#[cfg(test)]
+#[path = "server_connect_tests.rs"]
+mod connect_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
