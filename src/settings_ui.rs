@@ -3147,32 +3147,63 @@ impl SettingsView {
             "hotkey global rail jump next waiting agent asks finished failed longest cycle",
             self.shortcut(Shortcut::NextWaiting, cx),
         ));
-        items.push(Item::Heading("In the window"));
-        let key_badge = |text: &'static str| {
-            div()
-                .flex_none()
-                .h(px(22.0))
-                .px(px(controls::SM))
-                .flex()
-                .items_center()
-                .rounded_full()
-                .tone(&self.theme, Tone::Sunken)
-                .text_size(px(11.5))
-                .text_color(self.theme.text)
-                .child(text)
+        let theme = self.theme;
+        let key_badge = |name: &'static str, keys: &'static str| {
+            named(
+                div()
+                    .flex_none()
+                    .h(px(22.0))
+                    .px(px(controls::SM))
+                    .flex()
+                    .items_center()
+                    .rounded_full()
+                    .tone(&theme, Tone::Sunken)
+                    .text_size(px(11.5))
+                    .text_color(theme.text)
+                    .child(keys),
+                move || name.to_string(),
+            )
         };
+        items.push(Item::Heading("In the window"));
         items.push(self.row(
             "Command palette",
             "Commands, tabs, files and projects",
             "command palette search goto cmd p cmd k thread",
-            key_badge("\u{2318}P / \u{21e7}\u{2318}P"),
+            key_badge("shortcut-panel-command-palette", "\u{2318}P / \u{21e7}\u{2318}P"),
         ));
         items.push(self.row(
             "Clear terminal screen",
             "Clears the screen and scrollback in a Terminal pane (\u{2318}K opens the palette in a Thread)",
             "clear screen terminal scrollback cmd k",
-            key_badge("\u{2318}K"),
+            key_badge("shortcut-panel-clear-screen", "\u{2318}K"),
         ));
+        items.extend([
+            Item::Heading("Panels and menus"),
+            self.row(
+                "Sessions panel",
+                "Opens Sessions and focuses its list; Esc returns to the pane",
+                "panel sessions focus list keyboard shortcut cmd alt option s",
+                key_badge("shortcut-panel-sessions", "\u{2325}\u{2318}S"),
+            ),
+            self.row(
+                "Files tree",
+                "Opens Files and focuses its tree; \u{2318}B shows or hides the panel",
+                "panel files tree explorer focus keyboard shortcut cmd alt option f",
+                key_badge("shortcut-panel-files", "\u{2325}\u{2318}F"),
+            ),
+            self.row(
+                "Changes list",
+                "Opens Changes and focuses its list; Esc returns to the pane",
+                "panel changes diff git modified focus keyboard shortcut cmd alt option c",
+                key_badge("shortcut-panel-changes", "\u{2325}\u{2318}C"),
+            ),
+            self.row(
+                "Context menu",
+                "Opens the right-click menu of the focused tab, pane, row or message",
+                "context menu right click keyboard shortcut shift f10 menu key",
+                key_badge("shortcut-panel-context-menu", "\u{21e7}F10"),
+            ),
+        ]);
         items.extend(self.trouble.iter().map(|line| Item::Trouble(SharedString::from(line.clone()))));
         items
     }
@@ -3468,6 +3499,32 @@ impl SettingsView {
                     "clear screen terminal scrollback cmd k",
                     None,
                 ));
+                entries.extend([
+                    (
+                        "Sessions panel",
+                        "Opens Sessions and focuses its list; Esc returns to the pane".to_string(),
+                        "panel sessions focus list keyboard shortcut cmd alt option s",
+                        None,
+                    ),
+                    (
+                        "Files tree",
+                        "Opens Files and focuses its tree; \u{2318}B shows or hides the panel".to_string(),
+                        "panel files tree explorer focus keyboard shortcut cmd alt option f",
+                        None,
+                    ),
+                    (
+                        "Changes list",
+                        "Opens Changes and focuses its list; Esc returns to the pane".to_string(),
+                        "panel changes diff git modified focus keyboard shortcut cmd alt option c",
+                        None,
+                    ),
+                    (
+                        "Context menu",
+                        "Opens the right-click menu of the focused tab, pane, row or message".to_string(),
+                        "context menu right click keyboard shortcut shift f10 menu key",
+                        None,
+                    ),
+                ]);
                 entries
             }
             Page::Dictation => {

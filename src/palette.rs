@@ -529,9 +529,9 @@ impl Command {
             Command::SelectLastOutput => "⇧⌘↑",
             Command::CopyLastOutput => "⇧⌘C",
             Command::SelectBlockOutput => "⇧⌘↓",
-            Command::Sessions
-            | Command::Changes
-            | Command::RenameTab
+            Command::Sessions => "⌥⌘S",
+            Command::Changes => "⌥⌘C",
+            Command::RenameTab
             | Command::GroupTabs
             | Command::FoldProject
             | Command::UnfoldProjects
