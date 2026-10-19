@@ -360,13 +360,13 @@ pub(super) fn left_chip_look(danger: bool, theme: Theme) -> (gpui_kit::Hsla, gpu
 }
 
 /// Returns `(rest, shown)`: the colours of the line round the composer card, as it is before the keyboard has the field and while it has it.
-/// At rest it is the edge that every card, field and menu has (`design::edge_on` of the field's own fill; the owner amended law 1 for it on
-/// 2026-10-18), and it was nothing. The answer is the same for every tone of the mode, on purpose: the mode is said by its chip
+/// At rest it is the outline that the field and every card of the Thread has (`Theme::outline_of` the field's own fill: the edge of the design
+/// in a Dark look, a line darker than the pane in a Light one; the owner amended law 1 for it on 2026-10-18), and it was nothing. The answer is the same for every tone of the mode, on purpose: the mode is said by its chip
 /// (`mode_chip_look`), and a card that changed its edge with the mode too would say it twice. The ring is `Theme::focus`, the text's own
 /// colour at the alpha that reads 3 : 1 on the field (the accent is for what you can press); it takes the edge's place while the keyboard
 /// has the field.
 pub(crate) fn composer_border_colors(_tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
-    (crate::design::edge_on(&theme, field_ground(theme)), theme.focus)
+    (theme.outline_of(field_ground(theme)), theme.focus)
 }
 
 /// A command that failed, as the field offers to add it: the words of the command, and the code it ended with where the tool said one.

@@ -337,6 +337,8 @@ impl States {
             .when(docked, |this| this.rounded_b(px(design::R_PANEL)))
             .when(!docked, |this| this.rounded(px(design::R_PANEL)))
             .bg(theme.field_ground())
+            // The line that the field has, where the field was: the band is a card of the Thread like the others.
+            .edged(theme.outline_of(theme.field_ground()))
             .child(
                 named(
                     div()
