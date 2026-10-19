@@ -19,6 +19,7 @@ pub(super) mod calm;
 mod family_rows;
 mod feed_rows;
 mod preview;
+mod session_buttons;
 mod session_marks;
 mod session_rows;
 mod ship_view;
