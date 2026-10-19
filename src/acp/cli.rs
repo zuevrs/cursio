@@ -667,6 +667,32 @@ fn chat_on_screen(key: Option<&chat::Token>, event: &chat::Event) -> Option<Stri
     key.map(|key| chat::event_command(key, event))
 }
 
+/// What `cursio acp` tells the window when the agent's own program cannot be started (`NotFound` is exit code 127,
+/// anything else 126): the Thread comes up in its card instead of leaving the error on a bare shell screen, and the
+/// technical line goes into the log for `Details`.
+pub(crate) fn spawn_failure_events(options: &Options, program: &str, error: &std::io::Error) -> (i32, String, [chat::Event; 4]) {
+    let code = if error.kind() == std::io::ErrorKind::NotFound { 127 } else { 126 };
+    let technical = format!("cursio: acp: cannot run {program}: {error}");
+    let who = options
+        .name
+        .clone()
+        .or_else(|| options.command.first().map(|bin| bin.rsplit('/').next().unwrap_or(bin).to_string()))
+        .unwrap_or_default();
+    let cwd = match std::env::var_os("HOME").and_then(|home| options.cwd.strip_prefix(&home).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => format!("~/{}", rest.to_string_lossy()),
+        None => options.cwd.to_string_lossy().into_owned(),
+    };
+    let session = options.resume.clone().or_else(|| options.fork.clone());
+    let events = [
+        chat::Event::Hello { who, cwd, ready: false, session },
+        chat::Event::Note { text: format!("the agent ended (exit code {code})"), bad: true },
+        chat::Event::Note { text: technical.clone(), bad: false },
+        chat::Event::Over,
+    ];
+    (code, technical, events)
+}
+
 fn run(mut options: Options) -> i32 {
     let mut raw = if options.interactive { ttyio::Raw::on(0) } else { None };
     options.interactive = raw.is_some();
@@ -694,8 +720,19 @@ fn run(mut options: Options) -> i32 {
         Err(error) => {
             drop(raw);
             let program = &command[0];
-            eprintln!("cursio: acp: cannot run {program}: {error}");
-            return if error.kind() == std::io::ErrorKind::NotFound { 127 } else { 126 };
+            let (code, technical, events) = spawn_failure_events(&options, program, &error);
+            if key.is_some() {
+                let mut stdout = std::io::stdout();
+                for event in &events {
+                    if let Some(frame) = chat_on_screen(key.as_ref(), event) {
+                        let _ = stdout.write_all(frame.as_bytes());
+                    }
+                }
+                let _ = stdout.flush();
+            } else {
+                eprintln!("{technical}");
+            }
+            return code;
         }
     };
     AGENT.store(agent.pid, Ordering::Relaxed);

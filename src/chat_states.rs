@@ -27,7 +27,10 @@ use gpui_kit::{
 };
 
 mod ended;
-pub use ended::{Ended, ended_line, end_thread, exit_code_in, who_of_command, NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN};
+pub use ended::{
+    DeadEnd, DeadEndButton, Ended, Why, ended_from_log, ended_line, end_thread, install_line_of, program_missing, state_buttons,
+    who_of_command, NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
+};
 
 // The scale that chat_ui sets the conversation on, so that these stand in its rhythm.
 const S1: f32 = 4.0;
@@ -559,8 +562,9 @@ impl States {
         let terminal = self.terminal.read(cx);
         let state = terminal.chat().map_or(State::Plain, |log| state_of(log, self.content, terminal.began_anew()));
         // A conversation that is over and was up is plainly the conversation, with a band in the place of the field; one that could not
-        // come up has its own card, and the band under it.
+        // come up or whose program is not installed has its own card in the room.
         match (state, terminal.ended()) {
+            (_, Some(ended)) if ended.why == Why::NotInstalled => State::Ended(ended),
             (State::Plain, Some(ended)) => State::Ended(ended),
             (state, _) => state,
         }
@@ -568,7 +572,7 @@ impl States {
 
     /// Whether something is drawn here that is in the place of the greeting: a state, or the empty room that offers a start.
     pub fn covers(&self, cx: &App) -> bool {
-        !matches!(self.state(cx), State::Plain | State::Anew | State::Ended(_)) || self.fresh(cx)
+        !matches!(self.state(cx), State::Plain | State::Anew | State::Ended(Ended { why: Why::Stopped, .. })) || self.fresh(cx)
     }
 
     /// Whether the conversation is empty and nothing else is told of it (see `is_fresh`): the room that is drawn here then.
@@ -577,9 +581,12 @@ impl States {
     }
 
     /// Whether what is drawn here is all that is shown, the list of messages not being: while the session is asked for (what the
-    /// agent tells of it as it goes is not shown before it is all there), and when it could not be had.
+    /// agent tells of it as it goes is not shown before it is all there), when it could not be had, and when its program is not installed.
     pub fn hides_the_list(&self, cx: &App) -> bool {
-        matches!(self.state(cx), State::Loading { .. } | State::Failed { .. })
+        matches!(
+            self.state(cx),
+            State::Loading { .. } | State::Failed { .. } | State::Ended(Ended { why: Why::NotInstalled, .. })
+        )
     }
 
     /// The state, in a line, for a test to read.
@@ -710,17 +717,32 @@ impl States {
         room.child(skeleton(self.look.theme, skeleton_phase())).into_any_element()
     }
 
-    /// The card of a Thread that did not open: the one thing in the room. It says so, says why in plain words (`plain_error`: the program's
-    /// own are behind `Details`), and has the two ways on: the same session asked for again, or the agent's own screen (a program that
-    /// Cursio does not know has none, and is offered a new Thread instead). A press that could not be carried out says why under the
-    /// buttons (`refusal_of`), and the reason above them stays the one that was.
-    fn failed(&self, who: &str, words: &str, details: &[String], cx: &mut Context<Self>) -> AnyElement {
+    /// The card of a Thread that did not open, or whose program is not installed: the one thing in the room. It says so, says why in
+    /// plain words (`plain_error` or `<Agent> is not installed`: the program's own are behind `Details`), and has the ways on decided
+    /// by `state_buttons`. A press that could not be carried out says why under the buttons (`refusal_of`), and the reason above them
+    /// stays the one that was.
+    fn failed(&self, kind: DeadEnd, who: &str, words: &str, details: &[String], cx: &mut Context<Self>) -> AnyElement {
         let Look { theme, dim, red, .. } = self.look;
-        let reason = plain_error(words).line;
-        let lines = detail_lines(words, details);
-        let (session, refusal) = {
+        let reason = match kind {
+            DeadEnd::NotInstalled => words.to_string(),
+            _ => plain_error(words).line,
+        };
+        let lines = match kind {
+            DeadEnd::NotInstalled => detail_lines("", details),
+            _ => detail_lines(words, details),
+        };
+        let (session, refusal, command) = {
             let terminal = self.terminal.read(cx);
-            (terminal.session().map(str::to_string), terminal.chat().and_then(refusal_of))
+            (
+                terminal.session().map(str::to_string),
+                terminal.chat().and_then(refusal_of),
+                terminal.chat_command().map(str::to_string),
+            )
+        };
+        let install = (kind == DeadEnd::NotInstalled).then(|| install_line_of(who, command.as_deref())).flatten();
+        let missing = match kind {
+            DeadEnd::NotInstalled => command.as_deref().is_none_or(program_missing),
+            _ => command.as_deref().is_some_and(program_missing),
         };
         let toggle = named(
             div()
@@ -755,22 +777,39 @@ impl States {
                 || "chat-state-detail-lines".to_string(),
             )
         });
-        let ways = {
-            // The agent's own screen is where an agent that Cursio knows goes on from the same session; one that is only a Thread has none.
-            let away = if Product::named(who).is_some() {
-                self.button("chat-state-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx)
-            } else {
-                self.button("chat-state-new", words::START_NEW_THREAD, Way::NewChat, cx)
-            };
-            div()
-                .pt(px(S1))
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(S2))
-                .child(self.button("chat-state-retry", words::TRY_AGAIN, Way::Resume(session), cx))
-                .child(away)
-        };
+        let mut buttons: Vec<AnyElement> = Vec::new();
+        for button in state_buttons(kind, who, install.is_some(), missing) {
+            match button {
+                DeadEndButton::TryAgain => {
+                    buttons.push(self.button("chat-state-retry", words::TRY_AGAIN, Way::Resume(session.clone()), cx));
+                }
+                DeadEndButton::ResumeThread => {
+                    buttons.push(self.button("chat-ended-resume", "Resume thread", Way::Resume(session.clone()), cx));
+                }
+                DeadEndButton::ShowInstall => {
+                    buttons.push(
+                        named(
+                            self.look_button("chat-ended-install", "Show how to install", Tone::Raised, cx).on_click(cx.listener(
+                                |this, _: &ClickEvent, _, cx| {
+                                    this.how = !this.how;
+                                    cx.notify();
+                                },
+                            )),
+                            || "chat-ended-install".to_string(),
+                        )
+                        .into_any_element(),
+                    );
+                }
+                DeadEndButton::OpenInTerminal => {
+                    buttons.push(self.button("chat-state-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
+                }
+                DeadEndButton::StartNewThread => {
+                    buttons.push(self.button("chat-state-new", words::START_NEW_THREAD, Way::NewChat, cx));
+                }
+            }
+        }
+        let ways = div().pt(px(S1)).flex().flex_wrap().items_center().gap(px(S2)).children(buttons);
+        let how = install.filter(|_| self.how);
         let card = div()
             .w_full()
             .max_w(px(460.0))
@@ -803,6 +842,22 @@ impl States {
                 ),
             )
             .child(ways)
+            .children(how.map(|how| {
+                named(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .px(px(S2))
+                        .py(px(S1))
+                        .rounded(px(design::R_SMALL))
+                        .tone(&theme, Tone::Sunken)
+                        .font_family(self.mono.clone())
+                        .text_size(px(META))
+                        .text_color(dim)
+                        .child(SharedString::from(how)),
+                    || "chat-ended-install-line".to_string(),
+                )
+            }))
             .children(refusal.map(|said| named(div().text_size(px(META)).text_color(dim).child(SharedString::from(said)), || "chat-state-refusal".to_string())))
             .when(!lines.is_empty(), |card| card.child(toggle).children(shown));
         named(Self::centred().child(named(card, || "chat-state-card".to_string())), || "chat-state-failed".to_string()).into_any_element()
@@ -1234,21 +1289,29 @@ impl Render for States {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The controls of a state that was left are not there any more.
         forget_named("chat-state-");
+        forget_named("chat-ended-install");
         let state = self.state(cx);
         // The shimmer of the skeleton asks for the next frame as long as the state lasts. A run that steps the clock by hand draws
         // its own frames; where motion is not wanted nothing passes over the bars.
         if has_skeleton(&state) && widgets::moves() && !widgets::step_mode() {
             window.request_animation_frame();
         }
-        let (who, cwd, commands, loaded, total) = self
-            .terminal
-            .read(cx)
-            .chat()
-            .map(|log| {
-                let (loaded, total) = loading_counts(log);
-                (log.who.clone(), log.cwd.clone(), !log.commands.is_empty(), loaded, total)
-            })
-            .unwrap_or_default();
+        let (who, cwd, commands, loaded, total) = {
+            let terminal = self.terminal.read(cx);
+            let (who, cwd, commands, loaded, total) = terminal
+                .chat()
+                .map(|log| {
+                    let (loaded, total) = loading_counts(log);
+                    (log.who.trim().to_string(), log.cwd.clone(), !log.commands.is_empty(), loaded, total)
+                })
+                .unwrap_or_default();
+            let who = if who.is_empty() {
+                terminal.chat_command().and_then(who_of_command).unwrap_or_default()
+            } else {
+                who
+            };
+            (who, cwd, commands, loaded, total)
+        };
         let fresh = self.fresh(cx);
         match state {
             State::Plain if fresh => self.room(&who, &cwd, commands, cx),
@@ -1257,7 +1320,12 @@ impl Render for States {
             State::Anew if fresh => div().absolute().inset_0().child(self.room(&who, &cwd, commands, cx)).child(self.anew(&who)).into_any_element(),
             State::Anew => self.anew(&who),
             State::Loading { waiting } => self.loading(&who, &cwd, waiting, loaded, total),
-            State::Failed { words, details } => self.failed(&who, &words, &details, cx),
+            State::Failed { words, details } => self.failed(DeadEnd::DidNotOpen, &who, &words, &details, cx),
+            State::Ended(Ended { why: Why::NotInstalled, code }) => {
+                let reason = ended_line(&who, code, Why::NotInstalled);
+                let details = self.terminal.read(cx).chat().map(|log| failure_of(log).1).unwrap_or_default();
+                self.failed(DeadEnd::NotInstalled, &who, &reason, &details, cx)
+            }
             State::Silent { .. } => self.silent(&who, &cwd, cx),
             // The conversation is what is shown; the band is in the place of the field (`States::band`).
             State::Ended(_) => div().into_any_element(),
@@ -1730,3 +1798,5 @@ mod tests {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod dead_ends_tests;

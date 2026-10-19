@@ -39,15 +39,15 @@ fn model(name: &str) -> Event {
     }
 }
 
-fn said(text: &str) -> Event {
+pub(super) fn said(text: &str) -> Event {
     Event::User { text: text.into(), queued: false, files: Vec::new() }
 }
 
 /// A box of a size, at the top left of the window, that the room is in: as wide and as high as the pane that has it.
-struct Frame {
-    states: Entity<States>,
-    width: f32,
-    height: f32,
+pub(super) struct Frame {
+    pub(super) states: Entity<States>,
+    pub(super) width: f32,
+    pub(super) height: f32,
 }
 
 impl Render for Frame {
@@ -62,24 +62,24 @@ impl Render for Frame {
 }
 
 /// A window with the room in it, and what it is over.
-struct Room {
+pub(super) struct Room {
     _guard: WindowGuard,
-    handle: AnyWindowHandle,
-    terminal: Entity<Terminal>,
-    states: Entity<States>,
-    frame: Entity<Frame>,
+    pub(super) handle: AnyWindowHandle,
+    pub(super) terminal: Entity<Terminal>,
+    pub(super) states: Entity<States>,
+    pub(super) frame: Entity<Frame>,
 }
 
 /// The room of a conversation that is up in `cwd` and has told `told`. The session is one of this process; when `up` is false it is let
 /// go of at once, so that it is down as a far computer's is when its link drops.
-fn room(cx: &mut TestAppContext, up: bool, cwd: &str, told: Vec<Event>) -> Room {
+pub(super) fn room(cx: &mut TestAppContext, up: bool, cwd: &str, told: Vec<Event>) -> Room {
     let mut events = vec![Event::Reset, Event::Hello { who: "Claude Code".into(), cwd: cwd.into(), ready: true, session: Some("s1".into()) }];
     events.extend(told);
     room_of(cx, up, events)
 }
 
 /// The same for a pane that is told exactly `events`: none, for a pane whose program never said a word.
-fn room_of(cx: &mut TestAppContext, up: bool, events: Vec<Event>) -> Room {
+pub(super) fn room_of(cx: &mut TestAppContext, up: bool, events: Vec<Event>) -> Room {
     let guard = lock_window();
     let session = Session::connect(false).expect("a server inside the test");
     if !up {
@@ -123,7 +123,7 @@ fn room_of(cx: &mut TestAppContext, up: bool, events: Vec<Event>) -> Room {
 
 impl Room {
     /// What the program of the pane tells next, and that the pane changed (the pane says so when output has come in).
-    fn hears(&self, cx: &mut TestAppContext, events: Vec<Event>) {
+    pub(super) fn hears(&self, cx: &mut TestAppContext, events: Vec<Event>) {
         cx.update(|cx| {
             self.terminal.update(cx, |terminal, cx| {
                 terminal.hears(&events, cx);
@@ -133,7 +133,7 @@ impl Room {
     }
 
     /// The pane is made this wide and this high.
-    fn resize(&self, cx: &mut TestAppContext, width: f32, height: f32) {
+    pub(super) fn resize(&self, cx: &mut TestAppContext, width: f32, height: f32) {
         cx.update(|cx| {
             self.frame.update(cx, |frame, cx| {
                 (frame.width, frame.height) = (width, height);
@@ -144,7 +144,7 @@ impl Room {
 }
 
 /// A frame is drawn twice, and the controls it drew are read: where each is, as its left and top edge, its width and its height.
-fn spots(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
+pub(super) fn spots(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
     for _ in 0..4 {
         let all = cx
             .update_window(handle, |_, window, cx| {
@@ -169,7 +169,7 @@ fn spots(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [
     BTreeMap::new()
 }
 
-fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &'static str) {
+pub(super) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &'static str) {
     let (x, y) = (0..4)
         .find_map(|_| {
             spots(cx, handle);
@@ -628,10 +628,16 @@ fn a_program_that_was_never_there_leaves_a_thread_that_says_it_is_not_installed_
         assert_eq!(room.states.read(cx).line(cx), "ended: Claude Code is not installed");
     });
     let seen = spots(cx, room.handle);
-    for name in ["chat-ended", "chat-ended-line", "chat-ended-install", "chat-ended-terminal"] {
+    for name in ["chat-state-card", "chat-state-reason", "chat-state-retry", "chat-ended-install"] {
         assert!(seen.contains_key(name), "{name} is not drawn: {seen:?}");
     }
-    assert!(!seen.contains_key("chat-ended-resume") && !seen.contains_key("chat-ended-install-line"), "{seen:?}");
+    assert!(
+        !seen.contains_key("chat-ended")
+            && !seen.contains_key("chat-state-terminal")
+            && !seen.contains_key("chat-ended-terminal")
+            && !seen.contains_key("chat-ended-install-line"),
+        "{seen:?}"
+    );
     // The install line is shown by the button, and only shown: the window is asked for nothing, so nothing is run.
     let asked: Rc<RefCell<Vec<Way>>> = Rc::default();
     cx.update(|cx| {
