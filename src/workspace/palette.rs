@@ -428,7 +428,7 @@ impl Workspace {
 
     /// What the palette lists: the agents that can be started, then what the
     /// window can do, then the tabs, to go to one by name.
-    fn palette_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
+    pub(super) fn palette_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
         let mut entries: Vec<Entry> = agents::available(&self.candidates, &self.found)
             .iter()
             .map(Entry::agent)
@@ -485,8 +485,8 @@ impl Workspace {
                     Command::UnzoomPane => front.is_some_and(|tab| tab.zoomed.is_some()),
                     Command::BreakPaneOut => front.is_some_and(|tab| tab.root.leaves().len() > 1),
                     Command::UndoLastTurn => self.turn_to_undo(cx).is_some(),
-                    // Only where there is an agent's session to carry on.
-                    Command::HandOff => front.is_some_and(|tab| self.switch_of(tab.focused, cx).is_some()),
+                    // Only where the agent in the pane has a hand-off door (a session and another agent to take it).
+                    Command::HandOff => front.is_some_and(|tab| self.has_door(tab.focused, cx)),
                     Command::DesignGallery => crate::design::gallery::available(),
                     // The editors that are installed, for the file in the card or the folder of the project.
                     Command::OpenInCursor => self.editor_door_listed(crate::editor::Which::Is(crate::editor::Editor::Cursor), &editors),

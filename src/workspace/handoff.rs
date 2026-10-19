@@ -612,22 +612,6 @@ impl Workspace {
             _ => true,
         }
     }
-
-    /// The door of a hand-off for the pane in front, in the middle of the window: what the palette's "Hand Off This Session" opens. Where
-    /// there is no other agent to hand the session to, a fork may be all there is to offer: the lines of the pane's menu that carry its
-    /// session on are then what opens.
-    pub(super) fn open_carry_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
-        let size = crate::scale::viewport(window);
-        let at = gpui_kit::point(gpui_kit::px(f32::from(size.width) / 2.0 - 132.0), gpui_kit::px(f32::from(size.height) * 0.28));
-        if self.has_door(id, cx) {
-            self.open_hand_off_door(id, at, window, cx);
-        } else if self.carry_lines(id, cx).is_empty() {
-            self.say(id, "No agent session here to fork or hand off".to_string(), true, cx);
-        } else {
-            self.open_pane_menu_of(id, at, true, window, cx);
-        }
-    }
 }
 
 /// The agents of a list that a session can be handed to: the ones that can start and that a session is read from, but for the one it is

@@ -57,11 +57,11 @@ fn no_in_window_menu_mixes_title_case_with_sentences(cx: &mut TestAppContext) {
     // head, and the one that carries a session on.
     cx.update_window(handle, |_, _, cx| {
         let ws = view.read(cx);
-        for (kind, name) in [(PaneMenuKind::Screen, "the menu of a screen"), (PaneMenuKind::Head, "the menu of a head"), (PaneMenuKind::Carry, "the carry menu")] {
+        for (kind, name) in [(PaneMenuKind::Screen, "the menu of a screen"), (PaneMenuKind::Head, "the menu of a head")] {
             for taker in [Taker::Pick, Taker::NewThread, Taker::Nobody] {
                 let mut facts = ws.pane_facts(1, kind, cx);
-                facts.selected = kind != PaneMenuKind::Carry;
-                facts.taker = facts.selected.then_some(taker);
+                facts.selected = true;
+                facts.taker = Some(taker);
                 for line in pane_menu_lines(kind, facts).groups.into_iter().flatten() {
                     said.push((name.to_string(), line.label));
                 }

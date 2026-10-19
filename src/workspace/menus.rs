@@ -1,6 +1,5 @@
 use super::handoff::Carry;
 use super::managers::{ManagerDo, ManagerLine};
-use super::move_pane::Moves;
 use super::pane_view::HeaderMenuDo;
 use super::send::Taker;
 use super::*;
@@ -9,13 +8,11 @@ use gpui_kit::WeakEntity;
 // ---- the menu of a pane ------------------------------------------------------------------------------------------------------
 
 /// Which menu of a pane it is. The right button on the pane's screen brings up the short one: what is done with the text, and where the pane
-/// goes. The right button on its head, and the head's `...`, bring up all of it. The palette's "Hand Off This Session" opens only the lines
-/// that carry the session on.
+/// goes. The right button on its head, and the head's `...`, bring up all of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PaneMenuKind {
     Screen,
     Head,
-    Carry,
 }
 
 /// How far above the bottom of its box the words of the caption of a list stand.
@@ -147,7 +144,6 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
     let PaneFacts { shows_chat, selected, taker, zoom, tabs, break_out, head, carry, managers } = facts;
     let move_to = || (!tabs.is_empty()).then(|| MenuLine::new("Move to\u{2026}", "move", "", LineDo::Tabs));
     let groups: Vec<Vec<MenuLine>> = match kind {
-        PaneMenuKind::Carry => vec![carry],
         PaneMenuKind::Screen => {
             let mut groups = screen_groups(shows_chat, selected, taker);
             groups.push(move_to().into_iter().collect());
@@ -208,17 +204,11 @@ impl Workspace {
         self.open_menu_of_pane(id, at, PaneMenuKind::Head, window, cx);
     }
 
-    /// The same, with only the lines that carry the session in the pane on (fork, hand off): what the palette's "Hand Off This Session"
-    /// opens.
-    pub(super) fn open_pane_menu_of(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, carry_only: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_menu_of_pane(id, at, if carry_only { PaneMenuKind::Carry } else { PaneMenuKind::Head }, window, cx);
-    }
-
     /// What is known of a pane where its menu is opened, as much of it as the menu `kind` has lines for.
     pub(super) fn pane_facts(&self, id: PaneId, kind: PaneMenuKind, cx: &gpui_kit::App) -> PaneFacts {
         let shows_chat = self.panes.get(&id).is_some_and(Pane::shows_chat);
-        let selected = kind != PaneMenuKind::Carry && self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).selection_text().is_some());
-        let moves = if kind == PaneMenuKind::Carry { Moves::default() } else { self.move_lines(id, cx) };
+        let selected = self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).selection_text().is_some());
+        let moves = self.move_lines(id, cx);
         PaneFacts {
             shows_chat,
             selected,
@@ -921,15 +911,6 @@ mod tests {
                 assert_eq!(head.iter().filter(|key| **key == line.key).count(), 1, "{}", line.key);
             }
         }
-    }
-
-    #[test]
-    fn the_palettes_menu_for_a_hand_off_has_only_the_lines_that_carry_the_session_on() {
-        let menu = pane_menu_lines(PaneMenuKind::Carry, thread_pane());
-        assert_eq!(menu.keys(), [vec!["fork"]]);
-        // A pane with no session to carry on has no menu at all.
-        let menu = pane_menu_lines(PaneMenuKind::Carry, lone_pane());
-        assert!(menu.groups.is_empty());
     }
 
     #[test]

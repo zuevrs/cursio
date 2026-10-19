@@ -854,7 +854,7 @@ impl Workspace {
         // The door of a hand-off, which is the name of the agent in the head: where there is one, and where it opens (design points, as
         // the rest of the head is: under the tile, a hair below the head).
         let door = self.has_door(id, cx);
-        let door_at = gpui_kit::point(gpui_kit::px(rect.x + 14.0), gpui_kit::px(rect.y + HEADER_HEIGHT + 2.0));
+        let door_at = self.head_door_at(id);
         let name_group = SharedString::from(format!("pane-name-{id}"));
         let multiple = self.layout.panes.len() > 1;
         // Zoom: nothing for a pane that is alone in its tab, else whether this is the zoomed one.
