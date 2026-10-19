@@ -344,12 +344,20 @@ impl Workspace {
             cx.emit(WorkspaceEvent::Tell(format!("{} {trouble}.", projects::shown(&path, home.as_deref()))));
             return;
         }
-        if let Some(found) = projects::find_in(&path, Some(&path), home.as_deref())
+        self.remember_started_in(&path, cx);
+        self.open_tab(Some(path), None, window, cx);
+    }
+
+    /// A folder that a tab is started in on purpose (Open Folder..., a task) is a project from now on, kept with the ones that were
+    /// worked in, and so it stays one after a restart. A repository is one already, and the home folder and the root of the disk never
+    /// are. What a computer has is its own: nothing is remembered of it here.
+    pub(super) fn remember_started_in(&mut self, dir: &Path, cx: &mut Context<Self>) {
+        if self.machine.is_none()
+            && let Some(found) = projects::find_in(dir, Some(dir), crate::procinfo::home().as_deref())
             && self.projects.recents.touch(&found.root)
         {
             self.touch(cx);
         }
-        self.open_tab(Some(path), None, window, cx);
     }
 }
 
