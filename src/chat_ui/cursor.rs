@@ -75,16 +75,10 @@ pub(super) fn dirs_shown(paths: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// `+3 −2` with no chip round it, for a row of a list: the colours of the lines it counts, and nothing else.
-pub(super) fn plain_counts((added, removed): (usize, usize), theme: Theme, mono: &SharedString) -> Div {
-    div()
-        .flex_none()
-        .flex()
-        .gap(px(S2))
-        .text_size(px(META))
-        .font_family(mono.clone())
-        .child(div().text_color(green(theme)).child(SharedString::from(format!("+{added}"))))
-        .child(div().text_color(red(theme)).child(SharedString::from(format!("\u{2212}{removed}"))))
+/// `+3 −2` for a row of a list, with a little more between the two than the head of a card has: it is `rows::counts_line`, the one that
+/// draws every count of changed lines.
+pub(super) fn plain_counts(counts: (usize, usize), theme: Theme, mono: &SharedString) -> Div {
+    counts_line(counts, S2, theme, Some(mono))
 }
 
 // ---- what the child agents of a turn did -------------------------------------------------------------------------------------
