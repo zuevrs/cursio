@@ -3,6 +3,7 @@ use crate::assets::Assets;
 use gpui_kit::AssetSource as _;
 
 mod rows_and_slots;
+mod changed_counts;
 mod code_and_blocks;
 mod cards_and_modes;
 mod light_rows;

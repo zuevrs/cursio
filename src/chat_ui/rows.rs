@@ -1423,16 +1423,31 @@ pub(super) fn ended_chip(ended: turn::Ended, ix: usize, theme: Theme, mono: &Sha
     }
 }
 
-/// `+3 −2`, in the colours of the lines it counts.
-pub(super) fn counts_chip((added, removed): (usize, usize), theme: Theme, mono: &SharedString) -> Div {
+/// What a count of changed lines is drawn as, piece by piece: `+4` in the green of the lines added and `−3` in the red of the lines taken
+/// away, each only when it counts any. A file that only gained lines has no red `−0` after it, one that only lost lines has no green `+0`
+/// before it, and a count of nothing (a file that was only renamed or had its mode changed) is no piece at all.
+pub(super) fn count_pieces((added, removed): (usize, usize), theme: Theme) -> Vec<(String, gpui_kit::Hsla)> {
+    let plus = (added > 0).then(|| (format!("+{added}"), green(theme)));
+    let minus = (removed > 0).then(|| (format!("\u{2212}{removed}"), red(theme)));
+    plus.into_iter().chain(minus).collect()
+}
+
+/// `+3 −2`, in the colours of the lines it counts: the one place that draws a count of changed lines, for the row of a tool, the head of
+/// a card and the rows of its list alike. `gap` is what stands between the two pieces, and `mono` the font of the numbers where they are
+/// not the font of the line they stand in. A count of nothing is an empty box that takes no room.
+pub(super) fn counts_line(counts: (usize, usize), gap: f32, theme: Theme, mono: Option<&SharedString>) -> Div {
     div()
         .flex_none()
         .flex()
-        .gap(px(S1))
+        .gap(px(gap))
         .text_size(px(META))
-        .font_family(mono.clone())
-        .child(div().text_color(green(theme)).child(SharedString::from(format!("+{added}"))))
-        .child(div().text_color(red(theme)).child(SharedString::from(format!("\u{2212}{removed}"))))
+        .when_some(mono, |this, mono| this.font_family(mono.clone()))
+        .children(count_pieces(counts, theme).into_iter().map(|(words, ink)| div().text_color(ink).child(SharedString::from(words))))
+}
+
+/// `+3 −2` at the end of a row of a tool, or in the head of a card.
+pub(super) fn counts_chip(counts: (usize, usize), theme: Theme, mono: &SharedString) -> Div {
+    counts_line(counts, S1, theme, Some(mono))
 }
 
 /// The lines of what a step printed or changed, as a code view shows them. A change is a diff block: the file is its head, the lines it

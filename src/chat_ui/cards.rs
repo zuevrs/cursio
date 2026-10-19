@@ -1457,8 +1457,7 @@ pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme,
                     .items_center()
                     .gap(px(S2))
                     .child(div().min_w_0().flex_1().truncate().child(SharedString::from(path.clone())))
-                    .child(div().flex_none().text_color(green(theme)).child(SharedString::from(format!("+{added}"))))
-                    .child(div().flex_none().text_color(red(theme)).child(SharedString::from(format!("\u{2212}{removed}"))))
+                    .child(counts_line((*added, *removed), S2, theme, None))
             }))
             .when(more > 0, |this| this.child(div().child(SharedString::from(format!("and {more} more")))))
     });
