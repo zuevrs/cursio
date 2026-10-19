@@ -230,7 +230,7 @@ fn a_picture_is_one_of_three_sizes_and_the_table_of_exceptions_only_gets_shorter
             }
         }
     }
-    assert!(seen > 200, "the grep reads about 280 pictures and found {seen}: it has stopped finding them");
+    assert!(seen > 190, "the grep reads about 200 pictures and found {seen}: it has stopped finding them");
     assert!(
         off.is_empty(),
         "a picture is 12 (ICON_SMALL, beside words), 16 (ICON, a row, a field, a button) or 20 (ICON_LARGE, alone over its words, the rail); write one of those names, or `controls::in_tile(tile)` for a \

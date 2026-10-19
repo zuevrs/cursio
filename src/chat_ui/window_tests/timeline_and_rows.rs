@@ -1260,3 +1260,119 @@ fn escape_takes_the_bar_away_and_is_not_the_stop_of_the_agent_until_it_is_gone(c
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn undo_all_on_an_ended_turn_restores_the_project_from_its_checkpoint_with_no_config_key_and_touches_no_branch_index_or_stash(cx: &mut TestAppContext) {
+    let Some(git) = crate::disk::git() else {
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!(
+        "cursio-undo-all-no-config-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let cfg_path = dir.join("empty-cursio.toml");
+    std::fs::write(&cfg_path, "").unwrap();
+    let cfg = crate::config::Config::parse(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
+    assert!(cfg.checkpoints_in_chats(), "with no checkpoints key in config, a Thread keeps checkpoints by default");
+
+    let run = |args: &[&str]| -> String {
+        let mut cmd = std::process::Command::new(&git);
+        cmd.args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(&dir);
+        let out = crate::testkit::git::hermetic(&mut cmd).output().unwrap();
+        assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+
+    run(&["init", "-q", "-b", "main"]);
+    let tracked = dir.join("src/app.rs");
+    let staged = dir.join("src/staged.rs");
+    std::fs::write(&tracked, "pub fn answer() -> u32 {\n    41\n}\n").unwrap();
+    std::fs::write(&staged, "pub const STAGE: u32 = 1;\n").unwrap();
+    run(&["add", "."]);
+    run(&["commit", "-q", "-m", "initial"]);
+
+    // Create a git stash entry and a staged index change before the turn begins.
+    std::fs::write(&tracked, "pub fn answer() -> u32 {\n    99\n}\n").unwrap();
+    run(&["stash", "push", "-q", "-m", "user-wip"]);
+    std::fs::write(&staged, "pub const STAGE: u32 = 2;\n").unwrap();
+    run(&["add", "src/staged.rs"]);
+    let _ = run(&["status", "--porcelain"]);
+
+    let git_state = || {
+        (
+            run(&["rev-parse", "HEAD"]),
+            run(&["symbolic-ref", "HEAD"]),
+            run(&["for-each-ref", "refs/heads", "refs/tags", "refs/stash"]),
+            run(&["stash", "list"]),
+            std::fs::read(dir.join(".git/index")).unwrap(),
+        )
+    };
+    let before = git_state();
+
+    // A turn in a Thread takes a start checkpoint, edits src/app.rs and creates src/added.rs, and takes an end checkpoint.
+    let scope = "chat-no-config";
+    let limits = crate::checkpoint::Limits::from_config(&cfg);
+    let start = crate::checkpoint::on_turn_start_with(scope, &dir, &limits).unwrap().unwrap();
+    std::fs::write(&tracked, "pub fn answer() -> u32 {\n    42\n}\n").unwrap();
+    let added = dir.join("src/added.rs");
+    std::fs::write(&added, "pub const EXTRA: bool = true;\n").unwrap();
+    let end = crate::checkpoint::on_turn_end_with(scope, &dir, &limits).unwrap().unwrap();
+    let changed = crate::checkpoint::turn_diff(&dir, &start.tree, &end.tree).unwrap().len();
+    assert_eq!(changed, 2);
+    assert_eq!(before, git_state(), "taking the turn's checkpoints did not touch HEAD, branches, stash, or the index");
+
+    let said = vec![
+        Event::Hello { who: "Claude".into(), cwd: dir.to_string_lossy().into_owned(), ready: true, session: Some("no-config".into()) },
+        Event::User { text: "update answer".into(), queued: false, files: Vec::new() },
+        Event::ToolBegan { id: "t1".into(), title: "Edit src/app.rs".into(), kind: "edit".into(), parent: None, agent: None, args: None },
+        Event::ToolEnded {
+            id: "t1".into(),
+            title: "Edited src/app.rs".into(),
+            ok: true,
+            details: vec![
+                Detail::File(tracked.to_string_lossy().into_owned()),
+                Detail::Same("pub fn answer() -> u32 {".into()),
+                Detail::Removed("    41".into()),
+                Detail::Added("    42".into()),
+                Detail::Same("}".into()),
+            ],
+            stopped: false,
+        },
+        Event::Said { text: "Updated.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+        Event::Checkpoint {
+            turn: end.turn.unwrap(),
+            scope: scope.into(),
+            root: dir.to_string_lossy().into_owned(),
+            files: changed,
+        },
+    ];
+
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let boxes = frames_of(window, cx);
+        let at = boxes.keys().find_map(|name| name.strip_prefix("turn-revert-")).expect("Undo All button is drawn on the ended turn card").to_string();
+        let ix: usize = at.parse().unwrap();
+        edit_and_revert::click_named(window, cx, &format!("turn-revert-{ix}"));
+        assert_eq!(view.read(cx).turn_change_state(ix), chat_tools::HunkState::Rejected, "the turn's changes are marked undone");
+        assert!(
+            terminal.read(cx).chat().unwrap().items.iter().any(|item| matches!(item, Item::Undone { turn: 1, words, .. } if words == "2 files restored")),
+            "the checkpoint undo recorded the restored files in the transcript"
+        );
+    })
+    .unwrap();
+
+    assert_eq!(std::fs::read_to_string(&tracked).unwrap(), "pub fn answer() -> u32 {\n    41\n}\n", "the edited file is back on disk");
+    assert!(!added.exists(), "the file created during the turn was removed by Undo All");
+    assert_eq!(std::fs::read_to_string(&staged).unwrap(), "pub const STAGE: u32 = 2;\n", "the user's staged file is untouched");
+    assert_eq!(before, git_state(), "Undo All did not touch HEAD, the branch, the staged index, or the git stash");
+    assert_eq!(run(&["--no-optional-locks", "status", "--porcelain", "--ignored"]), "M  src/staged.rs");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -1068,7 +1068,6 @@ pub(super) fn watch_events(view: &Entity<ChatView>, cx: &mut TestAppContext) -> 
                 ChatEvent::NewChat => "new".to_string(),
                 ChatEvent::OpenTerminal => "terminal".to_string(),
                 ChatEvent::Review => "review".to_string(),
-                ChatEvent::Checkpoints => "checkpoints".to_string(),
                 ChatEvent::ForkFrom(ix) => format!("fork {ix}"),
                 ChatEvent::RestartFrom { keep, say } => format!("restart {keep} {}", say.is_some()),
                 _ => "other".to_string(),
@@ -1235,13 +1234,13 @@ fn diff_checkpoint_and_fork_are_asked_of_the_window_by_name_and_by_their_other_n
     let at = cx.update(|cx| terminal.read(cx).chat().unwrap().items.iter().rposition(|item| matches!(item, Item::User { .. })).unwrap());
     forget_told();
     cx.update_window(handle, |_, window, cx| {
-        for text in ["/diff", "/changes", "/checkpoint", "/fork"] {
+        for text in ["/diff", "/changes", "/fork"] {
             write_and_send(&view, text, window, cx);
         }
         assert!(said_so().is_empty(), "{:?}", said_so());
     })
     .unwrap();
-    assert_eq!(*seen.borrow(), ["review".to_string(), "review".to_string(), "checkpoints".to_string(), format!("fork {at}")], "a fork is of the last message");
+    assert_eq!(*seen.borrow(), ["review".to_string(), "review".to_string(), format!("fork {at}")], "a fork is of the last message");
 }
 
 #[gpui_kit::test]
@@ -1313,7 +1312,7 @@ fn a_bare_slash_lists_three_parts_with_a_quiet_head_over_each_and_the_rows_keep_
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         let rows = view.read(cx).offers().unwrap().0;
-        assert_eq!(rows, ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/checkpoint", "/review"]);
+        assert_eq!(rows, ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/review"]);
         let mut drawn = false;
         for _ in 0..4 {
             window.render_frame(cx);

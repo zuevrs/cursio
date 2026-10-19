@@ -733,12 +733,6 @@ pub(super) fn last_changes_card(items: &[Item]) -> Option<usize> {
     (0..items.len()).rev().find(|at| matches!(items[*at], Item::Footer { .. }) && !turn_counts(items, *at).is_empty())
 }
 
-/// Whether a turn of the conversation was kept (a checkpoint was made at its end) and changed files: what the Checkpoints chip under the
-/// field is for, since there is something that it can put back.
-pub(super) fn has_kept_changes(items: &[Item]) -> bool {
-    items.iter().any(|item| matches!(item, Item::Checkpoint { files, .. } if *files > 0))
-}
-
 /// What the pills over the field know: the changes of the conversation as they were when it had this many items (the changes of a turn
 /// are final once its footer is there, and a conversation that is cut back has fewer items, so the number of them says when to look
 /// again), and the changes that a commit was asked for, which the pills do not offer again.
@@ -749,24 +743,9 @@ pub(super) struct Pills {
     /// The item whose row has the card of the last changes, looked at when `changes` was.
     card: Option<usize>,
     asked: Option<(usize, usize, usize)>,
-    /// `has_kept_changes` as it was when the conversation had this many items.
-    kept: Option<(usize, bool)>,
 }
 
 impl Pills {
-    /// Whether a turn of the conversation was kept and changed files (`has_kept_changes`), looked at again only when the items are
-    /// not as many as they were.
-    pub(super) fn kept_changes(&mut self, items: &[Item]) -> bool {
-        match self.kept {
-            Some((len, kept)) if len == items.len() => kept,
-            _ => {
-                let kept = has_kept_changes(items);
-                self.kept = Some((items.len(), kept));
-                kept
-            }
-        }
-    }
-
     /// The changes to offer to commit: none where there are none, or where they are those that a commit was asked for.
     pub(super) fn due(&mut self, items: &[Item]) -> Option<(usize, usize, usize)> {
         if self.seen != Some(items.len()) {
@@ -845,8 +824,6 @@ pub(super) fn computer_words(local: bool, machine: Option<&str>) -> String {
 
 /// Where the session works and how it is doing: what the strip under the field says.
 pub(super) struct Surroundings {
-    /// What git says the folder is on. None for a folder with no branch and for a session on another computer (git is asked here only).
-    pub branch: Option<String>,
     /// The servers of tools that the session has used, `cursio mcp` first when the chat was started with tools.
     pub mcp_servers: Vec<String>,
     pub link: super::strip::LinkState,
@@ -1186,18 +1163,15 @@ impl ChatView {
             let link_state = super::strip::LinkState::from_flags(term.lost, term.reconnecting, log.over, log.working.is_some());
             (cwd, log.items.len(), link_state)
         };
-        let branch = if self.local && !cwd.is_empty() {
+        if self.local && !cwd.is_empty() {
             match &self.cached_branch {
-                Some((cached_cwd, cached)) if cached_cwd == &cwd => cached.clone(),
+                Some((cached_cwd, _)) if cached_cwd == &cwd => {}
                 _ => {
                     let resolved = crate::handoff::branch_of(Path::new(&cwd));
-                    self.cached_branch = Some((cwd.clone(), resolved.clone()));
-                    resolved
+                    self.cached_branch = Some((cwd.clone(), resolved));
                 }
             }
-        } else {
-            None
-        };
+        }
         let has_cursio = self
             .tools
             .as_deref()
@@ -1221,7 +1195,7 @@ impl ChatView {
             }
             self.cached_mcp_servers.0 = items_len;
         }
-        Some(Surroundings { branch, mcp_servers: self.cached_mcp_servers.1.clone(), link })
+        Some(Surroundings { mcp_servers: self.cached_mcp_servers.1.clone(), link })
     }
 
     /// The footer of the last turn when that turn was stopped and nothing has been said since: its line (`chat-stopped-line`) is the one
@@ -1335,16 +1309,12 @@ impl ChatView {
     }
 
     /// The strip under the field, with no card and no rule: where the session is when it is on another computer and what it is given
-    /// (the Cursio tools, allowed tools, checkpoints). How full the context is is not here: the ring is in the bar of the card (`slots`).
+    /// (the Cursio tools, allowed tools). How full the context is is not here: the ring is in the bar of the card (`slots`).
     /// Empty on this Mac when nothing optional is active.
     pub(super) fn footer_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
-        let Surroundings { branch, mcp_servers, link, .. } = self.surroundings(cx)?;
+        let Surroundings { mcp_servers, link } = self.surroundings(cx)?;
         let dim = dim(theme);
-        let view = cx.entity().downgrade();
-        // A folder on a branch is a repository this Mac can read, which is where the checkpoints of its turns are kept. They are a chip
-        // under the field when they were asked for or when a turn changed files that can be put back: not for a thread that has nothing yet.
-        let changed_files = self.terminal.read(cx).chat().is_some_and(|log| self.pills.kept_changes(&log.items));
         let other_servers = mcp_servers.iter().filter(|server| server.as_str() != "cursio mcp").count();
         let facts = super::strip::StripFacts {
             local: self.local,
@@ -1352,9 +1322,6 @@ impl ChatView {
             link,
             tools: self.tools.clone(),
             allowed: self.session_allowed_tools.len(),
-            on_branch: branch.is_some(),
-            checkpoints_on: self.checkpoints,
-            changed_files,
             plain_tools: self.plain_tools.clone(),
             other_servers,
         };
@@ -1364,9 +1331,6 @@ impl ChatView {
         }
         if !items.contains(&super::strip::StripItem::Tools) {
             forget_named("chat-footer-tools");
-        }
-        if !items.contains(&super::strip::StripItem::Checkpoints) {
-            forget_named("chat-footer-checkpoints");
         }
         let mut chips: Vec<AnyElement> = Vec::with_capacity(items.len() + 1);
         for item in items {
@@ -1430,32 +1394,6 @@ impl ChatView {
                     if let Some(chip) = self.allow_chip(cx) {
                         chips.push(chip);
                     }
-                }
-                super::strip::StripItem::Checkpoints => {
-                    let opens = view.clone();
-                    let chip = named(
-                        div()
-                            .id("chat-footer-checkpoints-pill")
-                            .flex_none()
-                            .h(px(CHIP))
-                            .px(px(S2))
-                            .flex()
-                            .items_center()
-                            .gap(px(S1))
-                            .rounded_full()
-                            .text_size(px(META))
-                            .text_color(dim)
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme.pill_hover))
-                            .tooltip(widgets::tip_with("Checkpoints".to_string(), "Put back the files of an earlier turn".to_string(), theme))
-                            .on_click(move |_: &ClickEvent, _, cx| {
-                                opens.update(cx, |_, cx| cx.emit(ChatEvent::Checkpoints)).ok();
-                            })
-                            .child(glyph(assets::HISTORY, 12.0, dim))
-                            .child("Checkpoints"),
-                        || "chat-footer-checkpoints".to_string(),
-                    );
-                    chips.push(chip.into_any_element());
                 }
             }
         }

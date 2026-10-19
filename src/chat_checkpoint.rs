@@ -202,23 +202,6 @@ pub fn undo(root: &std::path::Path, start: &Checkpoint, end: &Checkpoint, overwr
     checkpoint::undo(root, start, end, overwrite).map_err(|error| error.to_string())
 }
 
-/// What an undo did, in a line: "Put back 3 files, kept 1 you changed". `again`: the undo was the taking back of an undo, so what it did
-/// was to bring the changes of the turn back.
-pub fn done_words(report: &Report, again: bool) -> String {
-    let put = report.restored.len() + report.deleted.len();
-    let kept = report.conflicts().len();
-    let left = report.skipped.iter().filter(|one| !matches!(one.why, Why::Changed | Why::AlreadyBack)).count();
-    let verb = if again { "Brought back" } else { "Put back" };
-    let mut said = if put == 0 { format!("Nothing {}", if again { "brought back" } else { "put back" }) } else { format!("{verb} {put} {}", files(put)) };
-    if kept > 0 {
-        said.push_str(&format!(", kept {kept} you changed"));
-    }
-    if left > 0 {
-        said.push_str(&format!(", left {left} that could not be put back"));
-    }
-    said
-}
-
 /// What an undo of a turn did, as the line of the conversation says it: "3 files restored". The files that the turn made and that were
 /// taken away are restored to what they were (to not being there). What was changed since is kept, and said so, and so is what could not be
 /// put back. An undo is not taken back from the conversation: this is the end of it.
@@ -249,11 +232,6 @@ pub fn changed_since_words(changed: &[String], rest: usize) -> String {
         (_, 1) => format!("{who} since this turn, so it stays as it is"),
         _ => format!("{who} since this turn, so they stay as they are"),
     }
-}
-
-/// The way back from an undo: the checkpoints around it, when it wrote anything and both could be made.
-pub fn way_back(report: &Report) -> Option<Box<(Checkpoint, Checkpoint)>> {
-    Some(Box::new((report.before.clone()?, report.after.clone()?)))
 }
 
 /// "file" or "files", for `count` of them.
@@ -341,31 +319,6 @@ mod tests {
         let reading = Reading::of(checkpoint(1), checkpoint(2), &plan);
         assert_eq!((reading.would_write(false), reading.would_write(true)), (2, 3));
         assert_eq!(reading.conflicts, ["c"]);
-    }
-
-    #[test]
-    fn what_an_undo_did_is_said_in_a_line() {
-        let report = |restored: &[&str], deleted: &[&str], skipped: Vec<Skipped>| Report {
-            restored: restored.iter().map(|path| path.to_string()).collect(),
-            deleted: deleted.iter().map(|path| path.to_string()).collect(),
-            skipped,
-            ..Report::default()
-        };
-        let changed = |path: &str| Skipped { path: path.into(), why: Why::Changed };
-        assert_eq!(done_words(&report(&["a", "b"], &["c"], vec![changed("d")]), false), "Put back 3 files, kept 1 you changed");
-        assert_eq!(done_words(&report(&["a"], &[], vec![]), false), "Put back 1 file");
-        assert_eq!(done_words(&report(&[], &[], vec![changed("a"), changed("b")]), false), "Nothing put back, kept 2 you changed");
-        assert_eq!(done_words(&report(&["a", "b"], &[], vec![]), true), "Brought back 2 files");
-        let failed = Skipped { path: "x".into(), why: Why::Failed("no".into()) };
-        assert_eq!(done_words(&report(&["a"], &[], vec![failed, Skipped { path: "y".into(), why: Why::AlreadyBack }]), false), "Put back 1 file, left 1 that could not be put back");
-    }
-
-    #[test]
-    fn the_way_back_needs_both_checkpoints_that_an_undo_made() {
-        let both = Report { before: Some(checkpoint(1)), after: Some(checkpoint(2)), ..Report::default() };
-        assert_eq!(way_back(&both).map(|pair| (pair.0.n, pair.1.n)), Some((1, 2)));
-        assert!(way_back(&Report { before: Some(checkpoint(1)), ..Report::default() }).is_none());
-        assert!(way_back(&Report::default()).is_none());
     }
 
     #[test]

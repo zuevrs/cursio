@@ -572,8 +572,6 @@ pub enum ChatEvent {
     Review,
     /// A message's `Fork from here` button (`msg-fork-{ix}`): branch a new chat pane seeded up to turn `ix`.
     ForkFrom(usize),
-    /// The strip under the field asked for the checkpoints of the project the session works in (the window lists them).
-    Checkpoints,
     /// Open a localhost / preview URL in the built-in Browser dock.
     OpenBrowser(String),
     /// The path on a row of a tool (a file that was read or changed) was pressed: show that file in the window's Files.
@@ -827,9 +825,6 @@ pub struct ChatView {
     /// The room under the end of the list while a turn is at work (see `rest`).
     rest: rest::State,
     dropped_queue_seq: u64,
-    /// Whether the config said yes to checkpoints (`checkpoints = true`) when the thread was made. Not said is not yes here: a thread keeps
-    /// them unless the config says no, and the strip under the field has its Checkpoints chip, before any turn changed a file, only for a yes.
-    checkpoints: bool,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1027,7 +1022,7 @@ fn config_of_the_thread() -> crate::config::Config {
 fn initial_chat_tools() -> (Option<String>, Option<String>) {
     #[cfg(test)]
     let (level, plain) = TEST_CHAT_TOOLS.with(|slot| slot.get()).unwrap_or_else(|| {
-        let cfg = crate::config::Config::default();
+        let cfg = config_of_the_thread();
         (cfg.chat_tools(), crate::config::ChatTools::of(cfg.tools.set))
     });
     #[cfg(not(test))]
@@ -1139,7 +1134,6 @@ impl ChatView {
             }
         })
         .detach();
-        let config = config_of_the_thread();
         let mut view = ChatView {
             terminal,
             theme,
@@ -1236,7 +1230,6 @@ impl ChatView {
             glide: glide::State::default(),
             rest: rest::State::default(),
             dropped_queue_seq: 0,
-            checkpoints: config.checkpoints == Some(true),
         };
         if let Some(log) = view.terminal.read(cx).chat() {
             let texts: Vec<String> = log

@@ -1,8 +1,8 @@
-//! The bar's one menu: what the bar has no button of its own for. The browser, the checkpoints, the schedules, the frame for pointing
+//! The bar's one menu: what the bar has no button of its own for. The browser, the schedules, the frame for pointing
 //! at the screen, the computers and the settings are here and in the palette; the bar keeps what a person does all day (the tabs, the
 //! search, a new task, the board, the two panels).
 //!
-//! The lines keep the names their buttons had (`bar-browser`, `bar-checkpoints`, `bar-schedules`, `point-screen`, `settings`), so a
+//! The lines keep the names their buttons had (`bar-browser`, `bar-schedules`, `point-screen`, `settings`), so a
 //! script that clicked one opens the menu first (`ctl bar-more`) and then clicks it as before.
 
 use super::*;
@@ -11,7 +11,6 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MoreDo {
     Browser,
-    Checkpoints,
     Schedules,
     PointScreen,
     Computers,
@@ -20,10 +19,8 @@ pub(super) enum MoreDo {
 
 /// What the lines are made from: how things stand in the window.
 pub(super) struct MoreFacts {
-    /// The tab in front is on another computer: what reads the folders or the screen of this Mac cannot be done there.
+    /// The tab in front is on another computer: what reads the screen of this Mac cannot be done there.
     pub remote: bool,
-    /// Checkpoints are kept (the config's key).
-    pub keeps_checkpoints: bool,
     /// What the schedules have to say, in a line.
     pub schedules: String,
     /// The keys of the frame for pointing at the screen, when that is on.
@@ -45,15 +42,6 @@ pub(super) struct MoreLine {
     pub keys: Option<String>,
 }
 
-/// What the checkpoints line says of how they stand, when there is something to say.
-fn checkpoints_state(keeps: bool, remote: bool) -> Option<&'static str> {
-    match (remote, keeps) {
-        (true, _) => Some("this Mac only"),
-        (false, false) => Some("off"),
-        (false, true) => None,
-    }
-}
-
 /// The lines of the menu, in the order they are shown.
 pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
     let line = |label, key, what, icon, enabled: bool, detail: Option<String>, keys: Option<String>| MoreLine {
@@ -68,15 +56,6 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
     let mac_only = || facts.remote.then(|| "this Mac only".to_string());
     let mut lines = vec![
         line("Browser", "bar-browser", MoreDo::Browser, assets::GLOBE, true, None, None),
-        line(
-            "Checkpoints",
-            "bar-checkpoints",
-            MoreDo::Checkpoints,
-            assets::HISTORY,
-            !facts.remote,
-            checkpoints_state(facts.keeps_checkpoints, facts.remote).map(str::to_string),
-            None,
-        ),
         line("Automations", "bar-schedules", MoreDo::Schedules, assets::CALENDAR_CLOCK, true, Some(facts.schedules.clone()), None),
         line("Show the Agent the Screen", "point-screen", MoreDo::PointScreen, assets::SCAN, !facts.remote, mac_only(), facts.region_key.clone()),
     ];
@@ -92,7 +71,6 @@ impl Workspace {
     pub(super) fn open_more_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let facts = MoreFacts {
             remote: self.machine.is_some(),
-            keeps_checkpoints: self.config.checkpoints_in_chats(),
             schedules: schedules_view::bar_words(self.config.schedules.list.len(), self.run_news()),
             region_key: self.config.region.enabled.then(|| crate::settings_ui::describe_key(true, &self.config.region.key)),
             computers: self.machines.read(cx).unopened().next().is_some(),
@@ -131,7 +109,6 @@ impl Workspace {
         self.focus_current(window, cx);
         match what {
             MoreDo::Browser => self.toggle_browser_window(window, cx),
-            MoreDo::Checkpoints => self.toggle_checkpoints(window, cx),
             MoreDo::Schedules => self.toggle_schedules(window, cx),
             MoreDo::PointScreen => cx.emit(WorkspaceEvent::PointAtScreen),
             MoreDo::Computers => {
@@ -149,7 +126,7 @@ mod tests {
     use super::*;
 
     fn facts() -> MoreFacts {
-        MoreFacts { remote: false, keeps_checkpoints: true, schedules: "2 automations".to_string(), region_key: None, computers: false }
+        MoreFacts { remote: false, schedules: "2 automations".to_string(), region_key: None, computers: false }
     }
 
     fn keys(lines: &[MoreLine]) -> Vec<&'static str> {
@@ -158,11 +135,11 @@ mod tests {
 
     #[test]
     fn the_menu_has_what_the_bar_has_no_button_for_in_the_names_the_buttons_had() {
-        // The browser, the checkpoints, the schedules, the frame for the screen and the settings: one menu, in that order.
-        assert_eq!(keys(&more_lines(&facts())), ["bar-browser", "bar-checkpoints", "bar-schedules", "point-screen", "settings"]);
+        // The browser, the schedules, the frame for the screen and the settings: one menu, in that order.
+        assert_eq!(keys(&more_lines(&facts())), ["bar-browser", "bar-schedules", "point-screen", "settings"]);
         // The line to the computers is there only when there are computers to go to.
         let with = more_lines(&MoreFacts { computers: true, ..facts() });
-        assert_eq!(keys(&with), ["bar-browser", "bar-checkpoints", "bar-schedules", "point-screen", "bar-computers", "settings"]);
+        assert_eq!(keys(&with), ["bar-browser", "bar-schedules", "point-screen", "bar-computers", "settings"]);
         // Each has its own picture, and no name is given twice.
         let mut names = keys(&with);
         names.sort_unstable();
@@ -175,13 +152,11 @@ mod tests {
     }
 
     #[test]
-    fn what_reads_this_macs_folders_or_screen_cannot_be_done_from_another_computer_and_the_line_says_so() {
+    fn what_reads_this_macs_screen_cannot_be_done_from_another_computer_and_the_line_says_so() {
         let lines = more_lines(&MoreFacts { remote: true, ..facts() });
         let of = |key: &str| lines.iter().find(|line| line.key == key).unwrap().clone();
-        for key in ["bar-checkpoints", "point-screen"] {
-            assert!(!of(key).enabled, "{key}");
-            assert_eq!(of(key).detail.as_deref(), Some("this Mac only"), "{key}");
-        }
+        assert!(!of("point-screen").enabled, "point-screen");
+        assert_eq!(of("point-screen").detail.as_deref(), Some("this Mac only"), "point-screen");
         for key in ["bar-browser", "bar-schedules", "settings"] {
             assert!(of(key).enabled, "{key}");
         }
@@ -191,11 +166,8 @@ mod tests {
     }
 
     #[test]
-    fn the_checkpoints_line_says_when_they_are_off_and_the_settings_line_has_its_keys() {
-        let off = more_lines(&MoreFacts { keeps_checkpoints: false, ..facts() });
-        assert_eq!(off.iter().find(|line| line.key == "bar-checkpoints").unwrap().detail.as_deref(), Some("off"));
+    fn the_screen_and_settings_lines_have_their_keys() {
         let on = more_lines(&facts());
-        assert_eq!(on.iter().find(|line| line.key == "bar-checkpoints").unwrap().detail, None);
         assert_eq!(on.last().unwrap().keys.as_deref(), Some("\u{2318},"));
         // The frame's keys are shown when the frame is on, and nothing is said when it is off.
         let framed = more_lines(&MoreFacts { region_key: Some("\u{2325}\u{2318}P".to_string()), ..facts() });

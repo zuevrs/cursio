@@ -41,7 +41,6 @@ mod confirm;
 mod turn_undo;
 mod tmux;
 mod files_choice;
-mod checkpoints_view;
 mod schedules_view;
 mod popover_kit;
 pub mod prompt_bar;
@@ -428,8 +427,6 @@ pub enum WorkspaceEvent {
     /// The settings are to be opened at the schedules, with the form of the template that has this place in their list open (the
     /// bar's popover of the schedules).
     Schedules(Option<usize>),
-    /// The settings are to be opened where checkpoints are switched on (the bar's popover of the checkpoints).
-    CheckpointSettings,
     /// The quick-entry bar is to be opened, or put away when it is open (the palette's way to the menu bar's row).
     QuickEntry,
     /// The settings are to be opened where the agents are taught about Cursio and the caps on agents that start agents are (the
@@ -871,8 +868,7 @@ pub struct Workspace {
     runs: schedules::Runs,
     /// Asks another computer for the commands that were run in its shell.
     remote_history: Option<Task<()>>,
-    /// The checkpoints of the project in front and the schedules, as popovers that hang from the bar, while one of them is open.
-    checkpoints_open: Option<checkpoints_view::Open>,
+    /// The schedules, as a popover that hangs from the bar, while it is open.
     schedules_open: Option<schedules_view::Open>,
     /// The pane whose header is being carried: the other panes show where it can be dropped while it is (see `move_pane`).
     carrying: Option<PaneId>,
@@ -1208,9 +1204,7 @@ impl Render for Workspace {
         probe::forget_named("side-");
         probe::forget_named("sidebar");
         probe::forget_named("tab-menu-");
-        probe::forget_named("checkpoint");
         probe::forget_named("schedules-pop-");
-        self.keep_checkpoints(cx);
         if self.task.is_none() {
             probe::forget_named("task-");
         }
@@ -1392,10 +1386,7 @@ impl Render for Workspace {
         if let Some(menu) = &self.sidebar.menu {
             root = root.child(self.render_tab_menu(menu, cx));
         }
-        // What hangs from the bar (the checkpoints, the schedules) is over the panes and under the form of a task.
-        if let Some(open) = &self.checkpoints_open {
-            root = root.child(open.view().clone());
-        }
+        // What hangs from the bar (the schedules) is over the panes and under the form of a task.
         if let Some(open) = &self.schedules_open {
             root = root.child(open.view().clone());
         }
