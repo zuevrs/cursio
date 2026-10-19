@@ -8,7 +8,6 @@
 //! asked for.
 
 use crate::chat::{ChatLog, Item, grouped};
-use std::collections::HashMap;
 use std::ops::Range;
 
 // ---- what can be done with a message ------------------------------------------------------------
@@ -138,7 +137,8 @@ pub fn copy_text(item: &Item) -> Option<String> {
 /// block of code stay as they are (its fences go), the cells of a table are set apart by a tab and the rule under its head goes. A mark
 /// that has no partner is a character like another (`snake_case`, `2 * 3`), and a list keeps its markers.
 pub fn plain_of(markdown: &str) -> String {
-    let mut lines: Vec<String> = Vec::new();
+    let mut out = String::with_capacity(markdown.len());
+    let mut first_line = true;
     let mut fence: Option<(char, usize)> = None;
     for line in markdown.lines() {
         let body = line.trim_start();
@@ -148,7 +148,11 @@ pub fn plain_of(markdown: &str) -> String {
             if run >= size && body[run * mark.len_utf8()..].trim().is_empty() {
                 fence = None;
             } else {
-                lines.push(line.trim_end().to_string());
+                if !first_line {
+                    out.push('\n');
+                }
+                first_line = false;
+                out.push_str(line.trim_end());
             }
             continue;
         }
@@ -168,18 +172,47 @@ pub fn plain_of(markdown: &str) -> String {
         }
         let body = heading_text(body).unwrap_or(body);
         let body = unquote(body);
+        if !first_line {
+            out.push('\n');
+        }
+        first_line = false;
         match table_cells(body) {
-            Some(cells) => lines.push(cells.iter().map(|cell| inline(cell)).collect::<Vec<_>>().join("\t")),
-            None => lines.push(format!("{indent}{}", inline(body))),
+            Some(cells) => {
+                for (i, cell) in cells.iter().enumerate() {
+                    if i > 0 {
+                        out.push('\t');
+                    }
+                    inline_into(&mut out, cell);
+                }
+            }
+            None => {
+                out.push_str(indent);
+                inline_into(&mut out, body);
+            }
         }
     }
-    lines.join("\n").trim().to_string()
+    let trimmed = out.trim();
+    if trimmed.len() == out.len() {
+        out
+    } else {
+        trimmed.to_string()
+    }
 }
 
 /// `---`, `***` or `___` alone on a line, spaces allowed between.
 fn is_rule(line: &str) -> bool {
-    let marks: Vec<char> = line.chars().filter(|c| !c.is_whitespace()).collect();
-    marks.len() >= 3 && matches!(marks[0], '-' | '*' | '_') && marks.iter().all(|c| *c == marks[0])
+    let mut marks = line.chars().filter(|c| !c.is_whitespace());
+    let Some(first) = marks.next().filter(|c| matches!(c, '-' | '*' | '_')) else {
+        return false;
+    };
+    let mut count = 1usize;
+    for ch in marks {
+        if ch != first {
+            return false;
+        }
+        count += 1;
+    }
+    count >= 3
 }
 
 /// The line under the head of a table: `|---|:---:|`.
@@ -209,14 +242,23 @@ fn table_cells(line: &str) -> Option<Vec<&str>> {
 
 /// One line of Markdown as its words: see `plain_of`.
 fn inline(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
+    inline_into(&mut out, text);
+    out
+}
+
+fn inline_into(out: &mut String, text: &str) {
+    if !text.bytes().any(|b| matches!(b, b'\\' | b'`' | b'!' | b'[' | b'*' | b'_' | b'~')) {
+        out.push_str(text);
+        return;
+    }
+    let chars: Vec<char> = text.chars().collect();
     // The emphasis marks that were taken off and are waited for: the mark and how long its run is.
     let mut open: Vec<(char, usize)> = Vec::new();
     // What is looked for ahead is found once for as many marks as come before it, so that a long line is read in a time that grows
     // with it: the next `]` and `)` (`Ahead`), and where the last run that could shut an emphasis is (`last_closing`).
     let (mut brackets, mut parens) = (Ahead::new(']'), Ahead::new(')'));
-    let mut closings: HashMap<(char, usize), Option<usize>> = HashMap::new();
+    let mut closings: [Option<Option<usize>>; 7] = [None; 7];
     let mut at = 0;
     while at < chars.len() {
         let c = chars[at];
@@ -257,7 +299,10 @@ fn inline(text: &str) -> String {
                         if url.is_empty() || url == label {
                             out.push_str(&label);
                         } else {
-                            out.push_str(&format!("{label} ({url})"));
+                            out.push_str(&label);
+                            out.push_str(" (");
+                            out.push_str(&url);
+                            out.push(')');
                         }
                         at = end + 1;
                     }
@@ -280,7 +325,18 @@ fn inline(text: &str) -> String {
                     && after.is_some_and(|a| !a.is_whitespace())
                     // An underscore inside a word is part of the word.
                     && !(c == '_' && before.is_some_and(|b| b.is_alphanumeric()))
-                    && closings.entry((c, run)).or_insert_with(|| last_closing(&chars, c, run)).is_some_and(|last| last > at + run)
+                    && {
+                        let slot = match (c, run) {
+                            ('*', 1) => 0,
+                            ('*', 2) => 1,
+                            ('*', 3) => 2,
+                            ('_', 1) => 3,
+                            ('_', 2) => 4,
+                            ('_', 3) => 5,
+                            _ => 6,
+                        };
+                        closings[slot].get_or_insert_with(|| last_closing(&chars, c, run)).is_some_and(|last| last > at + run)
+                    }
                 {
                     open.push((c, run));
                     at += run;
@@ -295,7 +351,6 @@ fn inline(text: &str) -> String {
             }
         }
     }
-    out
 }
 
 /// How long the run of `chars[at]` is that begins at `at`.
