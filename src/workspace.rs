@@ -345,10 +345,10 @@ const TROUBLED: Duration = Duration::from_secs(7);
 
 /// How long the terminals of a tab are in the background before they let go
 /// of most of their history (the server has it, and gives it back).
-const LIGHT_AFTER: Duration = Duration::from_secs(45);
+pub(crate) const LIGHT_AFTER: Duration = Duration::from_secs(5);
 
 /// The same, for a test, which cannot wait that long.
-fn light_after() -> Duration {
+pub(crate) fn light_after() -> Duration {
     std::env::var("CURSIO_LIGHT_AFTER_MS")
         .ok()
         .and_then(|ms| ms.parse().ok())
