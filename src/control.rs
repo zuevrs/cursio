@@ -2330,9 +2330,18 @@ pub fn wait_until_up(line: &mut Line, pane: u32) -> Result<(), String> {
         }
         if !procinfo::is_shell(&info.process)
             && let Reply::Text { text, .. } = line.call(&Request::Read { pane, lines: 0, marked: false }).map_err(io)?
-                && watch.still(text, Instant::now(), SETTLE) {
-                    return Ok(());
-                }
+        {
+            if text.contains("Ctrl-C stops what it is doing") {
+                return Ok(());
+            }
+            let acp_starting = text.lines().any(|l| {
+                let trimmed = l.trim();
+                trimmed.starts_with("starting ") && trimmed.ends_with('\u{2026}')
+            });
+            if !acp_starting && watch.still(text, Instant::now(), SETTLE) {
+                return Ok(());
+            }
+        }
         if started.elapsed() >= COMING_UP {
             return Err("the program did not come up (is it installed?)".into());
         }

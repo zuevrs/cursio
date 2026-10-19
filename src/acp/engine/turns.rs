@@ -481,22 +481,44 @@ impl Engine {
             return self.window_says(json, out);
         }
         if !self.asks.is_empty() {
+            if let Key::Paste(text) = &key
+                && let Some(chosen) = self.asks.front().filter(|p| !p.choice.is_text()).and_then(|p| pasted_ask_choice(p, text))
+            {
+                self.no_return_until = Some(self.now + PASTE_THEN_RETURN);
+                return self.settle(Picked::Option(chosen), out);
+            }
             return self.key_in_ask(key, out);
         }
         match self.phase {
             Phase::Idle => self.key_in_idle(key, out),
-            Phase::Turn(_) => {
-                if key == Key::Ctrl('c') {
-                    self.cancel(out);
+            Phase::Turn(_) => match key {
+                Key::Ctrl('c') | Key::Esc => self.cancel(out),
+                Key::Paste(_) => {
+                    let _ = self.line.apply(&key);
                 }
-            }
-            Phase::Init(_) | Phase::Auth(_) | Phase::Session(_) | Phase::Login => {
-                if matches!(key, Key::Ctrl('c') | Key::Ctrl('d')) {
+                Key::Enter => {
+                    if let Edit::Submit(prompt) = self.line.apply(&Key::Enter) {
+                        self.said(prompt, Vec::new(), out);
+                    }
+                }
+                _ => {}
+            },
+            Phase::Init(_) | Phase::Auth(_) | Phase::Session(_) | Phase::Login => match key {
+                Key::Ctrl('c') | Key::Ctrl('d') => {
                     // The keys let go of a program that stays to show why a session could not be gone back to (see `fatal`).
                     self.stays = false;
                     self.leave(130, out);
                 }
-            }
+                Key::Paste(_) if self.phase != Phase::Login => {
+                    let _ = self.line.apply(&key);
+                }
+                Key::Enter if self.phase != Phase::Login => {
+                    if let Edit::Submit(prompt) = self.line.apply(&Key::Enter) {
+                        self.said(prompt, Vec::new(), out);
+                    }
+                }
+                _ => {}
+            },
         }
     }
 
@@ -680,6 +702,50 @@ impl Engine {
         let words = self.with_first_printed(words);
         self.fatal(words, out);
     }
+}
+
+/// Matches a pasted answer from the parent's subagent bar (`Answer…` + `Send`) to an option index of a non-text `Pending` ask:
+/// accepts a 1-based option number, an exact case-insensitive option label, or `yes`/`allow` vs `no`/`reject` for a permission ask.
+fn pasted_ask_choice(pending: &Pending, raw: &str) -> Option<usize> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(num) = trimmed.parse::<usize>()
+        && (1..=pending.choice.options.len()).contains(&num)
+    {
+        return Some(num - 1);
+    }
+    let lower = trimmed.to_lowercase();
+    if let Some(at) = pending
+        .choice
+        .options
+        .iter()
+        .position(|opt| opt.trim().to_lowercase() == lower)
+    {
+        return Some(at);
+    }
+    if matches!(pending.what, What::Permission) {
+        match lower.as_str() {
+            "y" | "yes" | "allow" | "ok" => {
+                if let Some(at) = pending
+                    .ask
+                    .offers
+                    .iter()
+                    .position(|offer| matches!(offer.way, Way::AllowOnce | Way::AllowAlways))
+                {
+                    return Some(at);
+                }
+            }
+            "n" | "no" | "reject" | "deny" => {
+                if let Some(at) = pending.ask.rejecting() {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// How long the agent has to stop for a message that was sent now, before the person is told that it has not and that the message
@@ -1125,6 +1191,60 @@ mod tests {
         let unqueued = out.iter().filter(|o| matches!(o, Out::Chat(chat::Event::Unqueued { at: 0 }))).count();
         assert_eq!(unqueued, 2);
         assert!(out.iter().any(|o| matches!(o, Out::Screen(s) if s.contains("2 messages that waited were dropped"))));
+        crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine.queue_keys());
+    }
+
+    #[test]
+    fn thread_child_takes_pasted_prompts_escape_cancel_and_pasted_permission_answers() {
+        let mut opts = parse_args(&["pi".to_string()], true, false, 80).unwrap();
+        opts.chat = true;
+        let mut engine = Engine::new(opts);
+
+        // 1. Pasted prompt while session is still opening queues and starts once ready.
+        let mut out = Vec::new();
+        engine.key(Key::Paste("Inspect Cargo.toml".into()), &mut out);
+        engine.key(Key::Enter, &mut out);
+        assert_eq!(engine.queue.len(), 1);
+        assert_eq!(engine.queue[0].text, "Inspect Cargo.toml");
+
+        out.clear();
+        engine.session_ready(json!({"sessionId": "s-child"}), &mut out);
+        assert!(matches!(engine.phase, Phase::Turn(_)));
+        assert!(out.iter().any(|o| matches!(o, Out::Agent(line) if line.contains("Inspect Cargo.toml"))));
+
+        // 2. Pasted follow-up while working queues behind the active turn.
+        out.clear();
+        engine.key(Key::Paste("Follow up".into()), &mut out);
+        engine.key(Key::Enter, &mut out);
+        assert_eq!(engine.queue.len(), 1);
+        assert_eq!(engine.queue[0].text, "Follow up");
+
+        // 3. Permission ask answered by pasted option number or label from family_bar (`reply_to`).
+        out.clear();
+        engine.permission(
+            json!(77),
+            &json!({
+                "toolCall": {"toolCallId": "tc-perm", "title": "Read Cargo.toml"},
+                "options": [
+                    {"optionId": "allow", "name": "Allow once", "kind": "allow_once"},
+                    {"optionId": "deny", "name": "Reject", "kind": "reject_once"}
+                ]
+            }),
+            &mut out,
+        );
+        assert_eq!(engine.asks.len(), 1);
+
+        out.clear();
+        engine.key(Key::Paste("1".into()), &mut out);
+        engine.key(Key::Enter, &mut out);
+        assert!(engine.asks.is_empty(), "pasted option number should settle the ask");
+        assert!(out.iter().any(|o| matches!(o, Out::Agent(line) if line.contains("\"optionId\":\"allow\""))));
+        assert!(out.iter().any(|o| matches!(o, Out::Chat(chat::Event::Answered { ok: true, .. }))));
+
+        // 4. Escape in Phase::Turn cancels the active turn (used by `FamilyStop` / `interrupt_pane`).
+        out.clear();
+        engine.key(Key::Esc, &mut out);
+        assert!(engine.cancelling.is_some());
         crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine.queue_keys());
     }
 }
