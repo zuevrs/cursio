@@ -294,6 +294,7 @@ impl Page {
 }
 
 /// One thing on a page, which a search looks through.
+// The `words` of a block or card are read only by `searchable` (a test): a search reads the table `searchable_of` and the test keeps the two equal.
 #[allow(dead_code)]
 enum Item {
     /// A word over what follows, inside a page.
@@ -321,6 +322,7 @@ enum Item {
 /// What a press does that is not the press on a control itself: the row of a switch hears the press on its words as a press on the switch.
 type Flip = Rc<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)>;
 
+// The `words` of a row are read only by `searchable` (a test): a search reads the table `searchable_of` and the test keeps the two equal.
 #[allow(dead_code)]
 struct Row {
     title: &'static str,
@@ -356,6 +358,7 @@ impl IntoElement for Switched {
 
 /// Settings that are seldom wanted: they sit behind one line of their own so that the page stays short, and the line opens
 /// them. A search looks through them as if nothing were hidden, and going to one of what it found opens the group it is in.
+// The `id` of a group is read only by `searchable` (a test): a search reads the table `searchable_of` and the test keeps the two equal.
 #[allow(dead_code)]
 struct Advanced {
     /// What the group is known by to the scripts (`settings-advanced-{id}`) and in `SettingsView::expanded_advanced`.
@@ -3382,7 +3385,7 @@ impl SettingsView {
                 let mut entries = vec![
                     (
                         shortcut_name(Shortcut::Window),
-                        shortcut_detail(Shortcut::Window, "From anywhere; again, to send it away"),
+                        shortcut_detail(Shortcut::Window, "Works from any app. Press it again to hide Cursio"),
                         "hotkey global summon window",
                         None,
                     ),
@@ -3412,7 +3415,7 @@ impl SettingsView {
                     ),
                 ];
                 if self.config.region.enabled {
-                    entries.push(("Talk after the frame", String::new(), "voice microphone region screenshot", None));
+                    entries.push(("Talk after the picture", String::new(), "voice microphone region screenshot", None));
                 }
                 entries.push((
                     shortcut_name(Shortcut::NextWaiting),
@@ -3450,14 +3453,14 @@ impl SettingsView {
                     }
                     entries.extend([
                         ("The key works as", String::new(), "hold toggle push to talk", None),
-                        ("Press Return after", String::new(), "enter send submit", None),
+                        ("Press Return after the words", String::new(), "enter send submit", None),
                         (
                             "Recognize on this Mac",
                             "Your voice stays here if the language is installed".to_string(),
                             "offline privacy on device",
                             None,
                         ),
-                        ("Language", "Any other is a code in config.toml, like de-DE".to_string(), "speech english russian", None),
+                        ("Language", "Another language is set in config.toml by its code, like de-DE".to_string(), "speech english russian", None),
                     ]);
                 }
                 entries
@@ -3487,7 +3490,7 @@ impl SettingsView {
                     "clipboard osc 52 paste copy program programs tmux vim ssh remote write off allow escape sequence",
                     None,
                 ),
-                ("Option as Meta", "Option sends Escape-prefixed keys".to_string(), "alt escape keyboard shells expect", None),
+                ("Option as Meta", "Option sends Escape before the key, as shells expect".to_string(), "alt escape keyboard shells expect", None),
                 ("Visual bell", String::new(), "flash beep sound the pane flashes when a program rings the bell", None),
                 (
                     "Scrollback lines",
@@ -3629,13 +3632,18 @@ impl SettingsView {
             }
             Page::Rail => vec![
                 (
-                    "Rail",
+                    "Show",
                     "Smart shows it only while Cursio is behind".to_string(),
-                    "edge pill strip notch smart auto always never off point at it to open it in front too",
+                    "rail edge pill strip notch smart auto always never off point at it to open it in front too",
                     None,
                 ),
-                ("Rail side", String::new(), "left right edge drag move across", None),
-                ("Rail position", String::new(), "middle center drag move reset along the edge to the other one", None),
+                ("Side", "Which edge of the window the rail sits on".to_string(), "rail left right edge drag move across", None),
+                (
+                    "Position",
+                    "Drag the rail along its edge, or put it back in the middle".to_string(),
+                    "rail middle center drag move reset along the edge to the other one",
+                    None,
+                ),
                 ("Take an answer back for", "Esc takes a picked answer back".to_string(), "undo esc", None),
                 (
                     "Show agents started outside Cursio",
@@ -3650,7 +3658,7 @@ impl SettingsView {
                 let found_detail = if bdesc.contains(" | found none | used none | ") {
                     "No Chromium browser was found: install Chrome, Brave, Edge or Chromium, or name one in CURSIO_BROWSER".to_string()
                 } else {
-                    "Agents run the one that is lit".to_string()
+                    "Agents use the highlighted browser".to_string()
                 };
                 let reset_detail = if let Some((_, rest)) = bdesc.split_once(" | said ") {
                     let raw = rest.trim_end().trim_end_matches(" (wrong)");
@@ -3662,7 +3670,7 @@ impl SettingsView {
                 };
                 let limits_detail = match &self.limits_said {
                     Some(problem) => problem.clone(),
-                    None => "Shows the 5-hour and weekly limits; off restores your status line".to_string(),
+                    None => "Shows the 5-hour and weekly limits. Off puts your own status line back".to_string(),
                 };
                 vec![
                     ("Try it now", String::new(), "point screen frame picture region screenshot show agent button", None),

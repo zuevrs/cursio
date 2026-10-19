@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 const ALLOWED: &[(&str, usize, &str)] = &[
     ("src/main.rs", 1, "headless build omits the window modules, so shared items look unused without gui"),
     ("src/tsp_cards.rs", 1, "TSP is in progress, its pieces are wired as it grows"),
+    ("src/settings_ui.rs", 3, "the words and ids of rows are read by the test that keeps the search table equal to the page"),
 ];
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
