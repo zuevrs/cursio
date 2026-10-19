@@ -581,3 +581,85 @@ modelPresets:
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn omp_role_slash_commands_are_advertised_on_session_new_even_when_config_yml_has_no_roles_or_presets_yet() {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+    let dir = std::env::temp_dir().join(format!(
+        "cursio-acp-omp-empty-cfg-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    super::omp_rpc::with_test_omp_agent_dir(&dir, || {
+        let mut talk = Talk::new(Options {
+            command: vec!["omp".into()],
+            omp_rpc: true,
+            ..chatty()
+        });
+        talk.ev(Ev::Start);
+        talk.hears(json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+                "protocolVersion": 1,
+                "agentInfo": {"name": "omp", "version": "13.17.0"},
+                "agentCapabilities": {"loadSession": true},
+                "authMethods": []
+            }
+        }));
+        talk.hears(json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "result": {
+                "sessionId": "omp-empty-1",
+                "configOptions": [
+                    {
+                        "id": "model",
+                        "name": "Model",
+                        "category": "model",
+                        "type": "select",
+                        "currentValue": "anthropic/claude-sonnet-4-5",
+                        "options": [
+                            {"value": "anthropic/claude-sonnet-4-5", "name": "Claude Sonnet 4.5"}
+                        ]
+                    }
+                ]
+            }
+        }));
+
+        let events = talk.heard();
+        let mut log = chat::ChatLog::default();
+        for ev in events {
+            log.apply(ev);
+        }
+        for expected in ["modelpreset", "smol", "slow", "role"] {
+            assert!(
+                log.commands.iter().any(|c| c.name == expected),
+                "missing /{expected} in log.commands when config.yml is empty: {:?}",
+                log.commands
+            );
+        }
+        #[cfg(feature = "gui")]
+        {
+            let offer_talk = crate::chat_offer::Talk {
+                who: "omp".into(),
+                ready: log.ready,
+                commands: log.commands.clone(),
+                settings: log.settings.clone(),
+                ..crate::chat_offer::Talk::default()
+            };
+            for slash in ["/role", "/role smol anthropic/claude-haiku-4-5", "/smol", "/slow", "/modelpreset"] {
+                assert_eq!(
+                    crate::chat_offer::said(&offer_talk, &[], slash),
+                    crate::chat_offer::Said::Agent,
+                    "{slash} should be routed to the omp engine, not blocked as TERMINAL_ONLY"
+                );
+            }
+        }
+    });
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

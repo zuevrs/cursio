@@ -754,12 +754,9 @@ impl VendorAcpQuirks for OmpQuirks {
                 note: String::new(),
             });
         }
-        if omp_cfg.presets.len() >= 2 || !omp_cfg.roles.is_empty() {
-            let before_len = commands.len();
-            ensure_omp_role_commands(commands);
-            return commands.len() != before_len;
-        }
-        false
+        let before_len = commands.len();
+        ensure_omp_role_commands(commands);
+        commands.len() != before_len
     }
 
     fn learn_vendor_commands(&self, items: &mut Vec<chat::Command>) {
