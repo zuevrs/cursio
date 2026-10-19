@@ -260,3 +260,142 @@ fn a_note_of_what_the_window_did_on_request_is_grey_and_one_of_what_it_could_not
         assert!(notes[1].starts_with("note (bad): not sent"), "red: {}", notes[1]);
     });
 }
+
+// ---- the one Stop
+
+use super::super::view_draft::stop_words;
+
+/// A turn that runs: his message, the start, and what the agent does.
+fn a_turn_that_runs() -> Vec<Event> {
+    vec![
+        Event::User { text: "tidy the notes".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Working { doing: Some("thinking".into()), secs: 3 },
+    ]
+}
+
+/// The window at `width`, drawn until it settles.
+fn drawn_at_width(window: &mut Window, cx: &mut App, width: f32) -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
+    window.resize(gpui_kit::size(px(width), px(760.0)));
+    window.bounds_changed(cx);
+    frames_of(window, cx)
+}
+
+/// The Stop of a turn that runs says its word, with the square of the stop before it, in a pill as high as the chips beside it; pressed it
+/// says `Stopping` in the same pill, which does not move, and what goes with it is not drawn.
+#[gpui_kit::test]
+fn stop_says_stop_and_then_stopping(cx: &mut TestAppContext) {
+    assert_eq!((stop_words(false), stop_words(true)), ("Stop", "Stopping"));
+    for width in [860.0f32, 360.0] {
+        let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn_that_runs());
+        cx.update_window(handle, |_, window, cx| {
+            let running = drawn_at_width(window, cx, width);
+            let names = || running.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>();
+            let (pill, mark, word) = (running["chat-stop"], running["chat-stop-mark"], running["chat-stop-word"]);
+            assert!(!running.contains_key("chat-send") && !running.contains_key("chat-stopping-word"), "at {width}: the button is Stop, not Send, and has not been pressed: {:?}", names());
+            assert!(mark.0 >= pill.0 && mark.0 + mark.2 <= word.0 + 0.5 && word.0 + word.2 <= pill.0 + pill.2 + 0.5, "at {width}: the square, then the word, inside the pill: {mark:?} {word:?} {pill:?}");
+            assert!((mark.2 - crate::controls::ICON_LARGE).abs() <= 0.5 && (mark.3 - crate::controls::ICON_LARGE).abs() <= 0.5, "at {width}: the square is the one of the stop (a slot of {} with 10 drawn in it): {mark:?}", crate::controls::ICON_LARGE);
+            assert!(pill.3 >= crate::controls::HIT && pill.2 >= crate::controls::HIT, "at {width}: a hand finds at least {} points each way: {pill:?}", crate::controls::HIT);
+            let (model, attach) = (running["chat-setting-model"], running.get("chat-attach").copied().unwrap_or(running["chat-setting-model"]));
+            assert!((pill.3 - model.3).abs() <= 0.5 && (pill.3 - attach.3).abs() <= 0.5, "at {width}: as high as the chips beside it: {pill:?} {model:?} {attach:?}");
+            assert!(pill.1 + pill.3 / 2.0 > 0.0 && (pill.1 + pill.3 / 2.0 - (model.1 + model.3 / 2.0)).abs() <= 0.5, "at {width}: in the middle of their row: {pill:?} {model:?}");
+
+            click_on(window, cx, "chat-stop");
+            let stopping = frames_of(window, cx);
+            assert!(stopping.contains_key("chat-stopping-word"), "at {width}: from a press the word is Stopping: {:?}", stopping.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
+            assert!(!stopping.contains_key("chat-stop-word") && !stopping.contains_key("chat-stop-mark"), "at {width}: and the Stop and its square are not drawn");
+            let after = stopping["chat-stop"];
+            assert!((after.0 - pill.0).abs() <= 0.5 && (after.2 - pill.2).abs() <= 0.5 && (after.3 - pill.3).abs() <= 0.5, "at {width}: the pill does not move or change its size: {pill:?} then {after:?}");
+        })
+        .unwrap();
+    }
+}
+
+/// A press on Stop is what Escape is: the program of the thread is told to cancel, and only that.
+#[gpui_kit::test]
+fn a_press_on_stop_cancels_as_escape_does(cx: &mut TestAppContext) {
+    let escape = {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_runs());
+        cx.update_window(handle, |_, window, cx| {
+            let _ = drawn_boxes(window, cx);
+            forget_told();
+            view.update(cx, |view, cx| window.focus(&view.focus, cx));
+            window.press("escape", cx);
+            said_so()
+        })
+        .unwrap()
+    };
+    let press = {
+        let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn_that_runs());
+        cx.update_window(handle, |_, window, cx| {
+            let _ = drawn_boxes(window, cx);
+            forget_told();
+            click_on(window, cx, "chat-stop");
+            said_so()
+        })
+        .unwrap()
+    };
+    assert_eq!(escape, vec![crate::chat::Input::Cancel], "Escape cancels the turn");
+    assert_eq!(press, escape, "and so does a press on Stop");
+}
+
+/// While the stop is on its way a second press sends nothing; the turn ends and the next one has its Stop again.
+#[gpui_kit::test]
+fn a_second_press_on_stopping_sends_nothing_and_the_next_turn_has_its_stop_again(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, _view) = chat_window(cx, true, a_turn_that_runs());
+    cx.update_window(handle, |_, window, cx| {
+        let _ = drawn_boxes(window, cx);
+        forget_told();
+        click_on(window, cx, "chat-stop");
+        click_on(window, cx, "chat-stop");
+        click_on(window, cx, "chat-stop");
+        assert_eq!(said_so(), vec![crate::chat::Input::Cancel], "three presses are one stop");
+        assert!(frames_of(window, cx).contains_key("chat-stopping-word"));
+        // The turn is over: Send is back (the field is empty, so it is the quiet one), and nothing says Stopping.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Done { how: How::Stopped, words: "stopped".into(), secs: 4 }], cx));
+        let over = frames_of(window, cx);
+        assert!(over.contains_key("chat-send") && !over.contains_key("chat-stop") && !over.contains_key("chat-stopping-word"), "{:?}", over.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
+        // The next turn is not one that is being stopped: its button says Stop.
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[Event::User { text: "again".into(), queued: false, files: Vec::new() }, Event::Started, Event::Working { doing: Some("thinking".into()), secs: 1 }], cx)
+        });
+        let next = frames_of(window, cx);
+        assert!(next.contains_key("chat-stop-word") && !next.contains_key("chat-stopping-word"), "{:?}", next.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
+        forget_told();
+        click_on(window, cx, "chat-stop");
+        assert_eq!(said_so(), vec![crate::chat::Input::Cancel], "and it can be pressed once more");
+    })
+    .unwrap();
+}
+
+/// A stop that the agent says it is doing (another window pressed, or the key did) reads Stopping here too, with no press of this window.
+#[gpui_kit::test]
+fn a_stop_that_the_agent_says_it_is_doing_reads_stopping_with_no_press_here(cx: &mut TestAppContext) {
+    let mut said = a_turn_that_runs();
+    said.push(Event::Working { doing: Some(crate::chat::CANCELLING.into()), secs: 4 });
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_boxes(window, cx);
+        assert!(boxes.contains_key("chat-stopping-word") && !boxes.contains_key("chat-stop-word"), "{:?}", boxes.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
+        forget_told();
+        click_on(window, cx, "chat-stop");
+        assert!(said_so().is_empty(), "a press says nothing: {:?}", said_so());
+    })
+    .unwrap();
+}
+
+/// What the pill on the edge of the field says is what goes on and for how long: the time is its last word, and the way to stop is not in it.
+#[gpui_kit::test]
+fn the_working_pill_does_not_say_esc_to_stop(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn_that_runs());
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_boxes(window, cx);
+        let (pill, time) = (boxes["chat-edge"], boxes["chat-edge-time"]);
+        assert!(pill.0 + pill.2 <= time.0 + time.2 + S3 + 1.0, "nothing is said after the time: the pill ends {} after it ({pill:?} {time:?})", pill.0 + pill.2 - (time.0 + time.2));
+        assert!(boxes.contains_key("chat-stop"), "the way to stop it is the button");
+    })
+    .unwrap();
+    for source in [include_str!("../view_strips.rs"), include_str!("../render.rs"), include_str!("../cursor.rs")] {
+        assert!(!source.to_lowercase().contains("esc to stop"), "no place of the window tells the keys of the stop in a line of words");
+    }
+}

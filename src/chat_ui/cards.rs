@@ -1099,7 +1099,9 @@ pub(super) const COPIED: Duration = widgets::Dur::CONFIRM;
 pub(super) const STRIP: f32 = 24.0;
 /// How big the button that sends or stops is, and how much of that it is at the moment that it becomes the other.
 pub(super) const SEND: f32 = 28.0;
-pub(super) const STOP_TARGET: f32 = 24.0;
+/// How wide the Stop pill is at the least: the square and the word `Stop`, and `Stopping` in its place with room round it, so that the
+/// bar does not move when a press changes the word.
+pub(super) const STOP_WIDTH: f32 = 72.0;
 pub(super) const SEND_FROM: f32 = 0.92;
 
 /// The place of the footer that ends the turn which the message at `ix` is the last answer of: the first footer after it, with no

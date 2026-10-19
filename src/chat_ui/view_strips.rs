@@ -285,13 +285,13 @@ impl ChatView {
         }))
     }
 
-    /// What is going on, as a pill on the top edge of the field: it is starting, it is at work (for how long, and how to stop it), it
-    /// waits to be answered, it is over. Nothing when nothing is.
+    /// What is going on, as a pill on the top edge of the field: it is starting, it is at work (and for how long), it waits to be
+    /// answered, it is over. Nothing when nothing is.
     pub(super) fn edge(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let log = self.terminal.read(cx).chat()?;
         // The pill shrinks, and what does not fit is cut, where the pane is narrow: what is at work gives way to how many agents run and to
-        // how to stop (a pill that cannot shrink ran out of the pane's edge). It is the card's own tone, with no stroke: over the pane it
+        // how long (a pill that cannot shrink ran out of the pane's edge). It is the card's own tone, with no stroke: over the pane it
         // stands off it as the card does, and on the card's top edge it is one with the card, a lip on it.
         let pill = named(div().id("chat-edge"), || "chat-edge".to_string())
             .min_w_0()
@@ -390,8 +390,11 @@ impl ChatView {
                 }).map(|words| {
                     named(div().flex_none().child(SharedString::from(format!("\u{b7} {words}"))), || "chat-subagents".to_string())
                 }))
-                .child(div().flex_none().child(SharedString::from(format!("\u{b7} {}", crate::elapsed::took_secs(secs.max(1))))))
-                .child(div().flex_none().child("\u{b7} esc to stop"))
+                // What is going on and for how long, and nothing else: how to stop it is said by the Stop at the right end of the bar (`stop_pill`).
+                .child(named(
+                    div().flex_none().child(SharedString::from(format!("\u{b7} {}", crate::elapsed::took_secs(secs.max(1))))),
+                    || "chat-edge-time".to_string(),
+                ))
                 .into_any_element(),
         )
     }

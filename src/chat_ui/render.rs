@@ -198,7 +198,11 @@ impl Render for ChatView {
         let sending = (!self.empty || !self.files.is_empty() || has_waiting_queue) && usable;
         // While the agent works or waits to be answered and there is nothing to send, the button is the way to stop it, as Escape is.
         let busy = working || terminal.read(cx).chat().is_some_and(|log| log.asked().is_some());
-        let stopping = busy && !sending;
+        let as_stop = busy && !sending;
+        // A stop that this window asked for is over with the turn it stopped.
+        if !busy {
+            self.stop_asked = false;
+        }
         let clip = (self.local && usable).then(|| {
             named(
                 round_button("chat-attach", assets::PLUS, theme, slots::HEIGHT)
@@ -221,16 +225,17 @@ impl Render for ChatView {
         });
         let files = self.files_row(cx);
         let action = {
-            let lit = sending || stopping;
+            let lit = sending || as_stop;
             // The button is muted when there is nothing to send and in the accent when there is: it changes from one to the other, not in a
-            // blink. Send and Stop are one button that is a little smaller at the moment it becomes the other, and grows to its size.
-            self.morph = self.morph.look(lit, stopping);
+            // blink. Send is a little smaller at the moment it becomes lit, and grows to its size.
+            self.morph = self.morph.look(lit, as_stop);
             let epoch = self.morph.epoch;
             // A lit button is the colour of the words with the ground of the pane for its arrow; pointed at and pressed it goes away from the
             // arrow, not towards it, so that the arrow is read on every fill it has.
             let (lit_hover, lit_press) = crate::controls::deep_states(theme.text, pane(theme));
-            let colours_of = |lit: bool, stopping: bool| {
-                if stopping {
+            let colours_of = |lit: bool, as_stop: bool| {
+                if as_stop {
+                    // Stop is the quiet raised surface and the ink of the theme: nothing in the window is heavier than the answer it stops.
                     widgets::Colours {
                         fill: crate::design::fill(&theme, crate::design::Tone::Raised),
                         text: theme.text,
@@ -246,53 +251,50 @@ impl Render for ChatView {
                     }
                 }
             };
-            let colours = colours_of(lit, stopping);
-            let (id, other, target) = if stopping { ("chat-stop", "chat-send", STOP_TARGET) } else { ("chat-send", "chat-stop", SEND) };
-            forget_named(other);
+            let colours = colours_of(lit, as_stop);
+            forget_named(if as_stop { "chat-send" } else { "chat-stop" });
             forget_named("chat-stop-spinner");
-            // Stop is a 24 pt target with a quiet filled square of 10 pt (no second spinner on the button: the transcript edge has the working
-            // indicator); Send is the arrow at the size of a button's picture.
-            let picture = if stopping { crate::controls::stop_mark(colours.text) } else { glyph(assets::SEND, crate::controls::ICON, colours.text) };
-            let button = div()
-                .id(id)
-                .relative()
-                .size(px(target))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(colours.fill)
-                .cursor_pointer()
-                .hover(move |style| style.bg(colours.hover))
-                .active(move |style| style.bg(colours.press))
-                .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                    window.prevent_default();
-                    gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
-                })
-                .child(picture);
-            // One stop for both: it is the same button that changes into the other, and the keyboard stays on it while it does.
-            let button = crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme);
-            let button = if stopping {
-                button
-                    .tooltip(widgets::tip("Stop", None, Some("Esc".to_string()), theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx)))
+            if as_stop {
+                // Stop is a pill with the stop square before its word, as high as the other controls of the bar (the working indicator is the
+                // edge of the transcript's: no second spinner here), and `Stopping` in it from a press until the turn is over.
+                let pill = self.stop_pill(colours, cx);
+                named(div().flex_none().h(px(slots::HEIGHT)).flex().items_center().child(pill), || "chat-stop".to_string())
             } else {
-                button
+                // Send is the arrow at the size of a button's picture.
+                let id = "chat-send";
+                let button = div()
+                    .id(id)
+                    .relative()
+                    .size(px(SEND))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(colours.fill)
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(colours.hover))
+                    .active(move |style| style.bg(colours.press))
+                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                        window.prevent_default();
+                        gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
+                    })
+                    .child(glyph(assets::SEND, crate::controls::ICON, colours.text));
+                // One stop for both: it is the same button that changes into the other, and the keyboard stays on it while it does.
+                let button = crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme)
                     .tooltip(widgets::tip("Send", Some("Enter sends, Shift and Enter begin a new line"), Some("\u{21a9}".to_string()), theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
-            };
-            // Only a button that changed fades; the first one is as it is.
-            let from = colours_of(self.morph.from_lit, stopping);
-            let faded = if epoch == 0 {
-                button.into_any_element()
-            } else {
-                widgets::eased(widgets::moves(), button, ("chat-send-fill", epoch as usize), widgets::Dur::FAST, move |button, time| {
-                    button.bg(mix(from.fill, colours.fill, widgets::settle(time))).size(px(widgets::scaled(target, SEND_FROM, time)))
-                })
-            };
-            // The button is as big as its target (24 pt for Stop, 28 pt for Send).
-            named(div().flex_none().size(px(target)).flex().items_center().justify_center().child(faded), move || id.to_string())
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)));
+                // Only a button that changed fades; the first one is as it is.
+                let from = colours_of(self.morph.from_lit, false);
+                let faded = if epoch == 0 {
+                    button.into_any_element()
+                } else {
+                    widgets::eased(widgets::moves(), button, ("chat-send-fill", epoch as usize), widgets::Dur::FAST, move |button, time| {
+                        button.bg(mix(from.fill, colours.fill, widgets::settle(time))).size(px(widgets::scaled(SEND, SEND_FROM, time)))
+                    })
+                };
+                named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(faded), move || id.to_string())
+            }
         };
         // What goes along the bottom control bar of the composer, with no rule above it (the field is one card): the `+` attachment
         // button, the model and the setting chips (mode, effort) on the left, and the ring of the context, the voice and the Send/Stop

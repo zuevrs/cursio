@@ -803,3 +803,78 @@ impl ChatView {
         false
     }
 }
+
+// ---- the Stop of a turn that runs
+
+/// The word of the Stop at the right end of the bar: `Stop`, and `Stopping` from a press until the turn is over.
+pub(super) fn stop_words(stopping: bool) -> &'static str {
+    if stopping { "Stopping" } else { "Stop" }
+}
+
+impl ChatView {
+    /// Whether a stop is on its way: this window asked for it (`stop`), or the agent says that it is stopping what it does (another window
+    /// asked, or the key did).
+    pub(super) fn stopping(&self, cx: &App) -> bool {
+        self.stop_asked
+            || self
+                .terminal
+                .read(cx)
+                .chat()
+                .and_then(|log| log.working.as_ref())
+                .is_some_and(|working| working.doing.as_deref() == Some(chat::CANCELLING))
+    }
+
+    /// A press on the Stop button: it asks the agent once, as Escape does (`stop`). While the stop is on its way a press sends nothing, so
+    /// that a hand that presses again does not do what a second Escape does, which is to leave a program that does not stop.
+    pub(super) fn press_stop(&mut self, cx: &mut Context<Self>) {
+        if !self.stopping(cx) {
+            self.stop(cx);
+        }
+        cx.notify();
+    }
+
+    /// The Stop of a turn that runs, where Send was: a pill as high as the other controls of the bar, in the quiet raised surface and the
+    /// ink of the theme, with the stop square before its word, and the keys only in its tip. From a press until the turn is over it is
+    /// the word `Stopping` in the same pill, and does nothing (a stop that takes seconds must look as if it had been heard).
+    pub(super) fn stop_pill(&mut self, colours: widgets::Colours, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let theme = self.theme;
+        let stopping = self.stopping(cx);
+        let id = "chat-stop";
+        let pill = div()
+            .id(id)
+            .relative()
+            .flex_none()
+            .h(px(slots::HEIGHT))
+            .min_w(px(STOP_WIDTH))
+            .px(px(S2))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(colours.fill)
+            .text_size(px(META))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(colours.text)
+            .whitespace_nowrap()
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
+            });
+        let pill = if stopping {
+            pill.cursor_default().child(named(div().child(stop_words(true)), || "chat-stopping-word".to_string()))
+        } else {
+            // The square is 10 in a slot of 20: the 5 of air before it is taken from the other side, so that the pill reads centred.
+            pill.cursor_pointer()
+                .gap(px(1.0))
+                .pr(px((crate::controls::ICON_LARGE - 10.0) / 2.0 + S2))
+                .hover(move |style| style.bg(colours.hover))
+                .active(move |style| style.bg(colours.press))
+                .child(named(div().flex_none().child(crate::controls::stop_mark(colours.text)), || "chat-stop-mark".to_string()))
+                .child(named(div().child(stop_words(false)), || "chat-stop-word".to_string()))
+                .tooltip(widgets::tip("Stop", None, Some("Esc".to_string()), theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_stop(cx)))
+        };
+        // The keyboard stays on it while it changes from Send to Stop and to Stopping.
+        crate::controls::key_stop(pill, &self.stop_handle("chat-send-stop", cx), id, &theme)
+    }
+}

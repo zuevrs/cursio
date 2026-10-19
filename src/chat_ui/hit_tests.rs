@@ -22,6 +22,10 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("msg-time-*", "the time of a message, as words"),
     ("history-rail-dash-*", "a mark of 12 x 3 inside the strip's frame (history-rail, 28 wide): the frame takes the press and goes to the nearest of them"),
     ("history-rail-active", "the dash that is read, the same box as one of the marks above"),
+    ("chat-stop-mark", "the square inside the Stop pill (chat-stop, 28 high), which takes the press"),
+    ("chat-stop-word", "the word inside the Stop pill (chat-stop, 28 high), which takes the press"),
+    ("chat-stopping-word", "the word inside the Stop pill while it says Stopping: the pill takes a press and ignores it"),
+    ("chat-edge-time", "the time inside the working pill (chat-edge): text to read"),
 ];
 
 /// A press and a let-go at a point of the window.

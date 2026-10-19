@@ -190,11 +190,12 @@ impl ChatView {
         named(div().flex_none().max_w_full().child(badge), move || format!("chat-setting-{id}"))
     }
 
-    /// Asks the agent to stop what it is doing, if it is doing something or waits to be answered.
+    /// Asks the agent to stop what it is doing, if it is doing something or waits to be answered. Escape and the Stop button do it the same
+    /// way; the button then says `Stopping` until the turn is over (`stopping`).
     pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
         let busy = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some());
-        if busy {
-            self.tell(&chat::Input::Cancel, cx);
+        if busy && self.tell(&chat::Input::Cancel, cx) {
+            self.stop_asked = true;
         }
     }
 

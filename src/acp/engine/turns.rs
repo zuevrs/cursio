@@ -316,7 +316,7 @@ impl Engine {
         if let Some(session) = &self.session {
             out.push(Out::Agent(notice("session/cancel", json!({"sessionId": session}))));
         }
-        self.window_works(out, Some("cancelling\u{2026}".to_string()));
+        self.window_works(out, Some(chat::CANCELLING.to_string()));
         let shown = self.look.dim("\u{25a0} cancelling\u{2026}");
         self.line(out, Block::Tool, &shown);
         self.dropped_note(dropped, out);
