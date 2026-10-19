@@ -35,10 +35,34 @@ impl ChatView {
         }
     }
 
-    /// The list goes to the item at `ix`. Rows that were left out are built first, with a step of what is before it for company.
+    /// The list goes to the item at `ix`. Rows that were left out are built first, with a step of what is before it for company; a shut run of
+    /// work that holds `ix` is opened first so that `ix` has a row of its own in sight.
     pub(super) fn reveal(&mut self, ix: usize, cx: &mut Context<Self>) {
         if ix < self.from {
             self.widen_to(ix.saturating_sub(chat_msgs::STEP), cx);
+        }
+        let run = match self.slots.get(ix).copied() {
+            Some(Slot { shown: Shown::Run(count), shut, .. }) => Some((ix, count, shut)),
+            Some(Slot { shown: Shown::Inside(first), .. }) => {
+                let first_slot = self.slots.get(first).copied();
+                let count = match first_slot.map(|slot| slot.shown) {
+                    Some(Shown::Run(count)) => count,
+                    _ => 1,
+                };
+                Some((first, count, first_slot.is_some_and(|slot| slot.shut)))
+            }
+            _ => None,
+        };
+        if let Some((first, count, shut)) = run
+            && !self.fold_open(first, shut)
+        {
+            self.folds.insert(first, true);
+            self.moves.get_mut().settle_now(&format!("fold-{first}"));
+            if let Some(rows) = self.list_rows_range(first, count) {
+                self.list.update(cx, |list, cx| {
+                    list.remeasure_items(rows, cx);
+                });
+            }
         }
         if let Some(row) = self.list_row_of(ix) {
             let part_offset = if self.find.is_open() && !self.find.query().trim().is_empty() {
@@ -207,6 +231,7 @@ impl ChatView {
         }
         for ix in [was, now].into_iter().flatten() {
             let (first, count) = match self.slots.get(ix).map(|slot| slot.shown) {
+                Some(Shown::Run(count)) => (ix, count),
                 Some(Shown::Inside(first)) => (first, if let Some(Shown::Run(count)) = self.slots.get(first).map(|slot| slot.shown) { count } else { 1 }),
                 _ => (ix, 1),
             };

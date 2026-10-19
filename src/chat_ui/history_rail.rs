@@ -368,10 +368,12 @@ pub(super) struct HistoryRail {
     /// Whether the panel was drawn at the last frame, to know when it opens.
     was_open: bool,
     /// The keyboard: the frame is a stop of the Tab key (`focus`), `focused` is whether it has the keyboard as of the last frame, `cursor` the row
-    /// that the arrow keys moved to (the marked row until the Thread moves on by itself), and `seen` the row that was read at the last frame.
+    /// that the arrow keys moved to or that was pressed (the marked row until the Thread moves on by itself), `pressed` whether `cursor` was set by a
+    /// press that has not yet been settled by `measure`, and `seen` the row that was read at the last frame.
     focus: FocusHandle,
     focused: bool,
     cursor: Option<usize>,
+    pressed: bool,
     seen: usize,
     /// The tab that was asked for (the panel opens on the person's own list), the panel's list, and whether it was brought to the message that
     /// is read since the panel opened or the tab changed.
@@ -422,6 +424,7 @@ impl HistoryRail {
             focus,
             focused: false,
             cursor: None,
+            pressed: false,
             seen: 0,
             tab: Tab::You,
             handle: UniformListScrollHandle::new(),
@@ -509,6 +512,11 @@ impl HistoryRail {
 
     /// The Thread goes to the item `item`: a message of the person or an answer of the agent.
     fn go(&mut self, item: usize, cx: &mut Context<Self>) {
+        let list = if self.tab_now() == Tab::You { &self.marks } else { &self.says };
+        if let Some(at) = list.iter().position(|&ix| ix == item) {
+            self.cursor = Some(at);
+            self.pressed = true;
+        }
         self.chat.update(cx, |chat, cx| chat.reveal(item, cx)).ok();
         cx.notify();
     }
@@ -520,6 +528,7 @@ impl HistoryRail {
             self.centred = false;
             self.shown_at = None;
             self.cursor = None;
+            self.pressed = false;
         }
         cx.notify();
     }
@@ -552,6 +561,7 @@ impl HistoryRail {
                 let (list, at) = self.shown_list();
                 if let Some(to) = crate::controls::walk(&keys.key, at, list.len(), event.is_held) {
                     self.cursor = Some(to);
+                    self.pressed = false;
                     cx.notify();
                 }
                 cx.stop_propagation();
@@ -571,7 +581,7 @@ impl HistoryRail {
     fn measure(&self, cx: &mut Context<Self>) -> AnyElement {
         let (rail, spans, list) = (cx.entity().downgrade(), self.spans.clone(), self.list.clone());
         let (marks, says, told) = (self.marks.clone(), self.says.clone(), self.told);
-        let (room_then, reading_then) = (self.room, self.reading);
+        let (room_then, reading_then, this_pressed) = (self.room, self.reading, self.pressed);
         canvas(
             move |bounds, _, cx| {
                 let room = (f32::from(bounds.size.width), f32::from(bounds.size.height));
@@ -588,11 +598,15 @@ impl HistoryRail {
                     }
                 };
                 let moved = room_then.is_none_or(|(width, height)| (width - room.0).abs() > 0.5 || (height - room.1).abs() > 0.5);
-                if moved || reading != reading_then {
+                if moved || reading != reading_then || this_pressed {
                     cx.defer(move |cx| {
                         rail.update(cx, |this, cx| {
                             this.room = Some(room);
                             this.reading = reading;
+                            if this.pressed {
+                                this.seen = if this.tab_now() == Tab::You { reading.you } else { reading.said };
+                                this.pressed = false;
+                            }
                             cx.notify();
                         })
                         .ok();
@@ -807,16 +821,17 @@ impl Render for HistoryRail {
             self.tab = Tab::You;
             self.shown_at = None;
             self.cursor = None;
+            self.pressed = false;
         }
         self.was_open = open;
         if !open {
             self.over_panel = false;
         }
-        // The Thread moved on by itself: the marked row is the one that is read again, wherever the arrow keys had left it.
+        // The Thread moved on by itself: the marked row is the one that is read again, wherever the arrow keys or a press had left it.
         let read = if self.tab_now() == Tab::You { self.reading.you } else { self.reading.said };
         if read != self.seen {
             self.seen = read;
-            if self.cursor != Some(read) {
+            if !self.pressed && self.cursor != Some(read) {
                 self.cursor = None;
             }
         }
