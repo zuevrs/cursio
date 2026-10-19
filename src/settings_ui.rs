@@ -1086,6 +1086,7 @@ impl SettingsView {
         ) + &self.machine_note.as_ref().map(|note| format!("  machine note: {note}\n")).unwrap_or_default()
             + &self.describe_form(cx)
             + &self.describe_font()
+            + &self.describe_terminal_marks()
             + &self.describe_quick_entry()
             + &self.describe_computers()
             + &self.library_describe(cx)
@@ -1112,6 +1113,23 @@ impl SettingsView {
             font.weight.word(),
             crate::termfont::fallbacks(font, &installed).join(", "),
             self.mono.as_ref().map_or("not measured".to_string(), |list| format!("{} families", list.len())),
+        )
+    }
+
+    /// What the rows of a pane's marks say, for tests: what its shell is made to say, what the pane makes of it, what a program may put
+    /// on the clipboard, whether a command that ends says how, and whether agents are carried on after a restart (one setting, and
+    /// the one control for it is on the Agents page).
+    fn describe_terminal_marks(&self) -> String {
+        let (config, terminal) = (&self.config, &self.config.terminal);
+        let word = |on: bool| if on { "on" } else { "off" };
+        format!(
+            "  pane marks: shell says where commands are {}, marks {}, folds prompts {}, programs copy {}; command end says how {}; carry on agents {}\n",
+            word(terminal.shell_integration),
+            word(terminal.command_blocks),
+            word(terminal.transient_prompts),
+            word(config.clipboard_osc52 == config::ClipboardOsc52::Write),
+            word(terminal.notify_commands),
+            word(config.resume_agents()),
         )
     }
 
@@ -3297,6 +3315,9 @@ impl SettingsView {
                 longer(told.agent_idle).map(Pick::NotifyQuiet),
                 cx,
             );
+            // How a command that ends is told is this page's: the time it has to run (above) and what the banner adds (here). The Terminal
+            // page points here, and has no control of its own for either.
+            let told_how = self.switch("notify-commands", self.config.terminal.notify_commands, Pick::NotifyCommands, cx);
             items.extend([
                 self.row("Bell", "A program’s bell, while you are elsewhere", "beep sound", told_bell),
                 self.row(
@@ -3306,6 +3327,12 @@ impl SettingsView {
                     told_programs,
                 ),
                 self.row("When a command ends", "Tells you if it ran this long", "finished long running command", told_finished),
+                self.row(
+                    "Say how it ended",
+                    "Adds the exit code, in shells that say where commands are",
+                    "notify notification tell exit status code failed failure worked command banner shell marks terminal background",
+                    told_how,
+                ),
                 self.row(
                     "An agent that goes quiet",
                     "Done or waiting, after this long",

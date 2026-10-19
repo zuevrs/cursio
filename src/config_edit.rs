@@ -276,6 +276,15 @@ pub enum Pick {
     Editor(String),
     /// Whether an agent may bring a tab to the front of the window (`agents_may_focus`).
     AgentsMayFocus(bool),
+    /// Whether a zsh, bash or fish that Cursio starts is made to say where its prompts and commands are (`terminal.shell_integration`):
+    /// it is read when a shell starts, so a shell that is running keeps what it began with.
+    ShellIntegration(bool),
+    /// Whether a pane marks each command in its margin, with how it ended and what can be done with it (`terminal.command_blocks`).
+    CommandBlocks(bool),
+    /// Whether the prompt of a command that has run is folded to one line (`terminal.transient_prompts`).
+    TransientPrompts(bool),
+    /// Whether a program in a pane may put text on the clipboard (`clipboard_osc52`: it may write, or it may not; reading is never allowed).
+    ClipboardOsc52(config::ClipboardOsc52),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -488,6 +497,20 @@ impl Pick {
             Pick::ResumeAgents(on) => one("", "resume_agents", Setting::Bool(*on)),
             Pick::TellAgents(on) => one("", "tell_agents", Setting::Bool(*on)),
             Pick::AgentsMayFocus(on) => one("", "agents_may_focus", Setting::Bool(*on)),
+            Pick::ShellIntegration(on) => one("terminal", "shell_integration", Setting::Bool(*on)),
+            Pick::CommandBlocks(on) => one("terminal", "command_blocks", Setting::Bool(*on)),
+            Pick::TransientPrompts(on) => one("terminal", "transient_prompts", Setting::Bool(*on)),
+            Pick::ClipboardOsc52(setting) => one(
+                "",
+                "clipboard_osc52",
+                Setting::Text(
+                    match setting {
+                        config::ClipboardOsc52::Write => "write",
+                        config::ClipboardOsc52::Off => "off",
+                    }
+                    .to_string(),
+                ),
+            ),
         }
     }
 }
