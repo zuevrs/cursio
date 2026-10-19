@@ -56,6 +56,39 @@ fn the_head_of_the_first_tray_says_the_number_that_the_bar_says_with_a_manager_s
 }
 
 #[test]
+fn the_line_over_the_trays_has_a_short_form_that_is_a_whole_sentence_too() {
+    let table = [
+        ((0, 0), vec!["Nothing waits for you", "Nothing needs you"]),
+        ((1, 0), vec!["1 tab needs you", "1 needs you"]),
+        ((3, 0), vec!["3 tabs need you", "3 need you"]),
+        // What is for review has no shorter way to be said: the one sentence is both.
+        ((0, 4), vec!["4 to review"]),
+        // What asks is the part that is kept: it is what the person is wanted for.
+        ((1, 2), vec!["1 tab needs you, 2 to review", "1 needs you"]),
+        ((5, 3), vec!["5 tabs need you, 3 to review", "5 need you"]),
+    ];
+    for ((asking, review), forms) in table {
+        assert_eq!(Alerts { asking, review }.forms(), forms, "{asking} asking, {review} to review");
+    }
+}
+
+#[test]
+fn a_form_of_the_line_over_the_trays_is_words_never_a_bare_number_and_each_is_shorter_than_the_one_before() {
+    for asking in 0..=12 {
+        for review in 0..=12 {
+            let alerts = Alerts { asking, review };
+            let forms = alerts.forms();
+            assert_eq!(forms[0], alerts.words(), "the first form is the whole sentence, as the Board's button says it");
+            for form in &forms {
+                assert!(form.chars().any(char::is_alphabetic), "{form:?} is a sentence: a number that is not followed by what it counts says nothing");
+                assert!(!form.contains("ask"), "{form:?} (it is the person who is asked, and the tab that needs him)");
+            }
+            assert!(forms.windows(2).all(|pair| pair[1].len() < pair[0].len()), "a form that is not shorter than the one before is no way to say less: {forms:?}");
+        }
+    }
+}
+
+#[test]
 fn a_head_never_adds_words_after_its_pill() {
     for slot in 0..4 {
         for count in [0, 1, 2, 14] {
