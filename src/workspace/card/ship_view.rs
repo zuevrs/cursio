@@ -102,6 +102,9 @@ pub(super) fn visible_group_rows(rel_top: f32, rel_bottom: f32, row_h: f32, coun
     if count == 0 || row_h <= 0.0 || rel_bottom <= 0.0 {
         return (0, 0);
     }
+    let factor = crate::scale::factor();
+    let rel_top = rel_top.min(rel_top / factor);
+    let rel_bottom = rel_bottom.max(rel_bottom / factor);
     let total_h = count as f32 * row_h;
     if rel_top >= total_h {
         return (count, count);

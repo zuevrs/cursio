@@ -210,6 +210,12 @@ pub(super) struct Card {
     pub(super) sessions_rebuilds: std::cell::Cell<usize>,
     /// How many session rows `#card-sessions-list` built in its most recent frame.
     pub(super) sessions_rows_drawn: std::cell::Cell<usize>,
+    /// Whether the Usage block was open on the previous frame of `card_sessions`.
+    spend_was_open: std::cell::Cell<bool>,
+    /// Whether `#card-sessions-list` was scrolled to its bottom on the previous frame.
+    sessions_at_end: std::cell::Cell<bool>,
+    /// The height of `#card-sessions-list` on the previous frame of `card_sessions`.
+    sessions_list_h: std::cell::Cell<f32>,
 }
 
 /// Which scope of changes the Changes panel displays.
@@ -1043,7 +1049,7 @@ fn usage_chart(spend: &sessions::Spend, spent_said: &dyn Fn(&sessions::Kinds) ->
             move || format!("card-usage-day-{ago}"),
         )
     });
-    div().w_full().h(px(USAGE_CHART)).px(px(design::XS)).flex().items_end().gap(px(if lettered { 4.0 } else { 2.0 })).children(bars).into_any_element()
+    div().flex_none().w_full().h(px(USAGE_CHART)).px(px(design::XS)).flex().items_end().gap(px(if lettered { 4.0 } else { 2.0 })).children(bars).into_any_element()
 }
 
 /// What the Usage block says the tokens would have cost, and what its tooltip says: what it would come to at the prices that the vendors
@@ -1061,6 +1067,7 @@ fn cost_line(said: String, tip: String, theme: Theme) -> gpui_kit::AnyElement {
     probe::named(
         div()
             .id("card-usage-cost")
+            .flex_none()
             .w_full()
             .px(px(design::XS))
             .truncate()
@@ -1076,6 +1083,7 @@ fn cost_line(said: String, tip: String, theme: Theme) -> gpui_kit::AnyElement {
 /// The word over a group of rows in the open fold, as the "Usage" in its head is said.
 fn group_head(word: &'static str, theme: Theme) -> gpui_kit::AnyElement {
     div()
+        .flex_none()
         .w_full()
         .px(px(design::XS))
         .pt(px(design::XS))
@@ -1146,6 +1154,7 @@ fn model_line(ix: usize, row: &ModelRow, theme: Theme) -> gpui_kit::AnyElement {
     probe::named(
         div()
             .id(("card-usage-model", ix))
+            .flex_none()
             .w_full()
             .flex()
             .items_center()
@@ -1986,6 +1995,15 @@ impl Workspace {
     /// The sessions panel's body: the head (the filter, the scope), the list under it, and the foot of what was used. `rect` is
     /// where the panel is, which says how much room a title has before it is cut short. `in_sidebar` is that it is a section of
     /// the sidebar: the tabs over it are the agents at work, so it has no Running block of its own.
+    ///
+    /// Layout rule: the panel is a column (`flex_col`, `flex_1`, `min_h_0`); the Sessions list is the flexible part (`flex_1`,
+    /// `min_h_0`, `overflow_y_scroll`, scrolling inside itself) and the Usage block is the fixed foot under it (`flex_none`),
+    /// never `absolute` and never drawn over the list. The list's last row can always be scrolled to a place where its whole box
+    /// is above the block, and when the block opens or the panel shrinks while the list is scrolled down, the scroll offset
+    /// advances with the reduced viewport so the bottom rows are never buried under the rising block. The block's open height is
+    /// limited by what the panel has left (`USAGE_ROOM` stays as the least list that must remain) and scrolls inside itself past
+    /// that. Between the list and the block there is one edge the person can see in dark and light (the sunken well's surface and
+    /// `design::edge` in the dock panel, and a hairline of `theme.line` in the flat sidebar section), so the two never blend.
     pub(super) fn card_sessions(&self, rect: Rect, in_sidebar: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(root) = self.sessions_root() else {
@@ -1995,6 +2013,31 @@ impl Workspace {
                 .named("state-sessions-nofolder")
                 .into_any_element();
         };
+        let scroll = &self.files.card.scroll_sessions;
+        let bound_h = f32::from(scroll.bounds().size.height);
+        let max_y = f32::from(scroll.max_offset().y);
+        let offset_y = f32::from(scroll.offset().y);
+        let prev_h = self.files.card.sessions_list_h.replace(bound_h);
+        let was_open = self.files.card.spend_was_open.replace(self.files.card.spend_open);
+        let was_at_end = self.files.card.sessions_at_end.get();
+        if bound_h > 0.0 && prev_h > 0.0 && bound_h < prev_h - 0.5 {
+            let next_y = if was_at_end {
+                -max_y
+            } else if offset_y < -0.5 {
+                (offset_y - (prev_h - bound_h)).clamp(-max_y, 0.0)
+            } else {
+                offset_y
+            };
+            if (next_y - offset_y).abs() > 0.5 {
+                scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(next_y)));
+            }
+        } else if self.files.card.spend_open && !was_open && offset_y < -0.5 {
+            let est_delta = crate::scale::lens((rect.h - USAGE_ROOM).max(USAGE_BODY_LEAST));
+            scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(offset_y - est_delta)));
+        }
+        let cur_y = f32::from(scroll.offset().y);
+        self.files.card.sessions_at_end.set(max_y <= 1.0 || -cur_y >= max_y - 2.0);
+
         // What is at work in the project: the panes that an agent began stand under it, and are left out while they are folded.
         let running = if in_sidebar { Vec::new() } else { self.running_lines(&root, cx) };
         let mut list = div()
@@ -2029,7 +2072,7 @@ impl Workspace {
         }
         // The way to a new session is the plus in the head of the panel (`render_sessions`): the list has nothing under it.
         let head = self.sessions_head(&items, in_sidebar, window, cx);
-        let list = widgets::scrolling(list, &self.files.card.scroll_sessions);
+        let list = probe::named(widgets::scrolling(list, &self.files.card.scroll_sessions), || "card-sessions-list".to_string());
         let mut column = div().flex_1().min_h_0().flex().flex_col().child(head).child(list);
         if let Some(foot) = self.usage_foot(rect, in_sidebar, cx) {
             column = column.child(foot);
@@ -2054,18 +2097,23 @@ impl Workspace {
     fn usage_foot(&self, rect: Rect, in_sidebar: bool, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let (limits, spend) = (self.limits_foot(), self.spend_foot(rect.h, cx));
         if in_sidebar {
-            return Self::usage_flat(limits, spend);
+            return Self::usage_flat(self.theme, limits, spend);
         }
         Self::usage_block(self.theme, limits, spend)
     }
 
     /// The same two parts in the section under the tabs: the column has one ground, so the block has none of its own and no corners,
-    /// and the words of the foot begin where the words over the groups of the list above it begin and end where its times end
-    /// (the plus of New Tab is under it, in the foot of the column). It keeps the probe name of the block.
-    fn usage_flat(limits: Option<gpui_kit::AnyElement>, spend: Option<gpui_kit::AnyElement>) -> Option<gpui_kit::AnyElement> {
+    /// and a hairline of `theme.line` separates the list above from the foot below. The words of the foot begin where the words over
+    /// the groups of the list above it begin and end where its times end (the plus of New Tab is under it, in the foot of the column).
+    /// It keeps the probe name of the block.
+    fn usage_flat(theme: Theme, limits: Option<gpui_kit::AnyElement>, spend: Option<gpui_kit::AnyElement>) -> Option<gpui_kit::AnyElement> {
         if limits.is_none() && spend.is_none() {
             return None;
         }
+        let edge = probe::named(
+            div().flex_none().w_full().h(px(1.0)).bg(theme.line),
+            || "card-usage-edge".to_string(),
+        );
         Some(
             probe::named(
                 div()
@@ -2078,6 +2126,7 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .gap(px(4.0))
+                    .child(edge)
                     .children(limits)
                     .children(spend),
                 || "card-usage-block".to_string(),
@@ -2093,20 +2142,24 @@ impl Workspace {
         }
         Some(
             probe::named(
-                div()
-                    .flex_none()
-                    .mx(px(USAGE_INSET))
-                    .mt(px(design::XS))
-                    .mb(px(USAGE_INSET))
-                    .px(px(design::XS))
-                    .py(px(design::SM))
-                    .rounded(px(design::R_CONTROL))
-                    .tone(&theme, Tone::Sunken)
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .children(limits)
-                    .children(spend),
+                probe::named(
+                    div()
+                        .flex_none()
+                        .mx(px(USAGE_INSET))
+                        .mt(px(design::XS))
+                        .mb(px(USAGE_INSET))
+                        .px(px(design::XS))
+                        .py(px(design::SM))
+                        .rounded(px(design::R_CONTROL))
+                        .tone(&theme, Tone::Sunken)
+                        .edge(&theme, Tone::Sunken)
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.0))
+                        .children(limits)
+                        .children(spend),
+                    || "card-usage-edge".to_string(),
+                ),
                 || "card-usage-block".to_string(),
             )
             .into_any_element(),
@@ -2255,6 +2308,7 @@ impl Workspace {
                 if rows.len() > MODELS_SHOWN {
                     body = body.child(probe::named(
                         div()
+                            .flex_none()
                             .w_full()
                             .px(px(design::XS))
                             .text_size(px(11.5))
@@ -2270,6 +2324,7 @@ impl Workspace {
             for (root, kinds) in spend.projects.iter().take(4) {
                 body = body.child(
                     div()
+                        .flex_none()
                         .w_full()
                         .flex()
                         .items_center()
@@ -2280,7 +2335,7 @@ impl Workspace {
                         .child(div().flex_none().text_color(theme.text_faint).child(SharedString::from(spent_said(kinds)))),
                 );
             }
-            foot = foot.child(body);
+            foot = foot.child(probe::named(body, || "card-usage-body".to_string()));
         }
         Some(foot.into_any_element())
     }
@@ -3452,3 +3507,8 @@ mod usage_tests {
         }
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/panel_foot_tests.rs"]
+mod panel_foot_tests;
+
