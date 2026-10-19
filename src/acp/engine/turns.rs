@@ -10,8 +10,16 @@ impl Engine {
         }
         // What waited was told of when it was said; a queue that came back on `session/load` waits for the person to press send.
         if !self.queue_paused
-            && let Some(prompt) = self.queue.pop_front()
+            && let Some(mut prompt) = self.queue.pop_front()
         {
+            if prompt.wake {
+                while self.queue.front().is_some_and(|next| next.wake) {
+                    if let Some(next) = self.queue.pop_front() {
+                        prompt.text.push_str("\n\n");
+                        prompt.text.push_str(&next.text);
+                    }
+                }
+            }
             let echo = !prompt.wake;
             self.save_queue();
             return self.begin_turn(prompt, echo, false, out);
