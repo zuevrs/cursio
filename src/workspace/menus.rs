@@ -810,7 +810,7 @@ mod tests {
         }
     }
 
-    /// An agent's thread with a session: its head has the switch to the terminal and the session's identifier, and it can be forked and handed off.
+    /// An agent's thread with a session: its head has the switch to the terminal and the session's identifier, and it can be forked.
     fn thread_pane() -> PaneFacts {
         PaneFacts {
             shows_chat: true,
@@ -824,7 +824,7 @@ mod tests {
                 MenuLine::new("copy-session-id", "copy-session-id", "", LineDo::Head(HeaderMenuDo::CopySessionId("s1".into()))),
                 line("processes"),
             ],
-            carry: lines(&["fork", "handoff"]),
+            carry: lines(&["fork"]),
             managers: lines(&["manager-make", "manager-adopt"]),
         }
     }
@@ -896,7 +896,7 @@ mod tests {
             [
                 vec!["paste"],
                 vec!["zoom", "move", "break-out", "form-screen", "processes"],
-                vec!["copy-session-id", "fork", "handoff", "manager-make", "manager-adopt"]
+                vec!["copy-session-id", "fork", "manager-make", "manager-adopt"]
             ]
         );
         // The only pane of a tab: no zoom and no break out, and the one line that moves it stands with the pane's other lines.
@@ -926,7 +926,7 @@ mod tests {
     #[test]
     fn the_palettes_menu_for_a_hand_off_has_only_the_lines_that_carry_the_session_on() {
         let menu = pane_menu_lines(PaneMenuKind::Carry, thread_pane());
-        assert_eq!(menu.keys(), [vec!["fork", "handoff"]]);
+        assert_eq!(menu.keys(), [vec!["fork"]]);
         // A pane with no session to carry on has no menu at all.
         let menu = pane_menu_lines(PaneMenuKind::Carry, lone_pane());
         assert!(menu.groups.is_empty());

@@ -32,7 +32,7 @@ fn the_menu_of_a_thread_has_no_select_all() {
             vec![
                 vec!["paste"],
                 vec!["zoom", "move", "break-out", "form-screen", "processes"],
-                vec!["copy-session-id", "fork", "handoff", "manager-make"],
+                vec!["copy-session-id", "fork", "manager-make"],
             ],
         ),
         (
@@ -65,7 +65,7 @@ fn the_menu_of_a_thread_has_no_select_all() {
             tabs: lines(&["move-1"]),
             break_out: Some(line("break-out")),
             head,
-            carry: if shows_chat { lines(&["fork", "handoff"]) } else { Vec::new() },
+            carry: if shows_chat { lines(&["fork"]) } else { Vec::new() },
             managers: lines(&["manager-make"]),
         };
         let menu = pane_menu_lines(kind, facts);
@@ -183,4 +183,72 @@ fn the_head_menu_of_a_thread_and_a_terminal_has_menu_pitch_within_each_group_and
             assert!(near(pitch, controls::MENU_PITCH), "pair {pair:?} pitch {pitch}");
         }
     }
+}
+
+#[gpui_kit::test]
+fn the_pane_menu_has_no_hand_off_line(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.candidates = vec![
+            Agent { name: "Claude Code".to_string(), command: "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- claude".to_string(), listed: true, twin: None },
+            Agent { name: "Codex".to_string(), command: "codex".to_string(), listed: true, twin: None },
+            Agent { name: "pi".to_string(), command: "\"$CURSIO_BIN\" acp --name \"pi\" -- pi".to_string(), listed: true, twin: None },
+        ];
+        tab_of(&mut ws, &[91, 92], "main", window, cx);
+        ws
+    });
+    cx.update(|cx| {
+        // Pane 91: Claude Code thread (has fork route and has hand-off door).
+        let t91 = workspace.read(cx).panes[&91].terminal.clone();
+        t91.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: "Claude Code".into(), cwd: "/w/91".into(), ready: true, session: Some("sess-91".into()) },
+                    crate::chat::Event::Forkable { can: true },
+                ],
+                cx,
+            );
+        });
+        // Pane 92: pi thread without fork capability (no fork route, but has hand-off door).
+        let t92 = workspace.read(cx).panes[&92].terminal.clone();
+        t92.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: "pi".into(), cwd: "/w/92".into(), ready: true, session: Some("sess-92".into()) },
+                ],
+                cx,
+            );
+        });
+    });
+    cx.run_until_parked();
+
+    cx.update_window(handle, |_, _, cx| {
+        let ws = workspace.read(cx);
+        assert!(ws.has_door(91, cx) && ws.has_door(92, cx), "both threads have a hand-off door");
+
+        let head_91: Vec<String> = pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(91, PaneMenuKind::Head, cx))
+            .keys()
+            .into_iter()
+            .flatten()
+            .map(str::to_string)
+            .collect();
+        assert!(!head_91.contains(&"handoff".to_string()), "the pane menu has no hand-off line: {head_91:?}");
+        assert!(head_91.contains(&"fork".to_string()), "the pane menu keeps Fork where the agent can fork: {head_91:?}");
+
+        let head_92: Vec<String> = pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(92, PaneMenuKind::Head, cx))
+            .keys()
+            .into_iter()
+            .flatten()
+            .map(str::to_string)
+            .collect();
+        assert!(!head_92.contains(&"handoff".to_string()), "the pane menu has no hand-off line: {head_92:?}");
+        assert!(!head_92.contains(&"fork".to_string()), "an agent that cannot fork has no fork line: {head_92:?}");
+
+        // The row of a session in the Sessions panel keeps both Fork and Hand off to.
+        let row_keys: Vec<String> = ws.row_carry_lines(crate::sessions::Product::Claude, "sess-91", true).into_iter().map(|(_, key, _)| key).collect();
+        assert_eq!(row_keys, ["fork", "handoff"], "the Sessions row keeps both Fork and Hand off to");
+    })
+    .unwrap();
 }
