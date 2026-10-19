@@ -139,6 +139,25 @@ impl Workspace {
         self.switch_of(id, cx).is_some_and(|switch| !self.hand_off_targets(Some(switch.product)).is_empty())
     }
 
+    /// Where the door of a hand-off for a pane opens under its head: under the tile, a hair below the head.
+    pub(super) fn head_door_at(&self, id: PaneId) -> gpui_kit::Point<gpui_kit::Pixels> {
+        let (x, y) = self
+            .layout
+            .panes
+            .iter()
+            .find(|(pane_id, _)| *pane_id == id)
+            .map_or((14.0, HEADER_HEIGHT + 2.0), |(_, rect)| (rect.x + 14.0, rect.y + HEADER_HEIGHT + 2.0));
+        gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y))
+    }
+
+    /// Opens the door of the agent in the focused pane of the active tab, under its head: what the palette's "Hand Off This Session..."
+    /// opens at once.
+    pub(super) fn open_front_hand_off_door(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        let at = self.head_door_at(id);
+        self.open_hand_off_door(id, at, window, cx);
+    }
+
     /// Opens the door of the agent in a pane, with its top left at `at`. The keyboard goes to it, to be given back when it is closed.
     pub(super) fn open_hand_off_door(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.has_door(id, cx) {

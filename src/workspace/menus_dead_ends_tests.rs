@@ -252,3 +252,76 @@ fn the_pane_menu_has_no_hand_off_line(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn the_palettes_hand_off_opens_the_hand_off_window_at_once(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.candidates = vec![
+            Agent { name: "Claude Code".to_string(), command: "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- claude".to_string(), listed: true, twin: None },
+            Agent { name: "Codex".to_string(), command: "codex".to_string(), listed: true, twin: None },
+        ];
+        tab_of(&mut ws, &[91], "main", window, cx);
+        ws
+    });
+
+    // A pane with no agent session is not offered Hand Off in the palette.
+    cx.update_window(handle, |_, _, cx| {
+        let ws = workspace.read(cx);
+        assert!(!ws.has_door(91, cx));
+        let offered = ws.palette_entries(cx).iter().any(|entry| matches!(entry.choice, Choice::Command(Command::HandOff)));
+        assert!(!offered, "a pane with no door is not offered Hand Off in the palette");
+    })
+    .unwrap();
+
+    // Give pane 91 an agent session, first with no other agent in candidates (so has_door is false even though switch_of is Some).
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.candidates = vec![Agent { name: "Claude Code".to_string(), command: "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- claude".to_string(), listed: true, twin: None }];
+            ws.panes[&91].terminal.update(cx, |terminal, cx| {
+                terminal.hears(
+                    &[
+                        crate::chat::Event::Reset,
+                        crate::chat::Event::Hello { who: "Claude Code".into(), cwd: "/w/91".into(), ready: true, session: Some("sess-91".into()) },
+                    ],
+                    cx,
+                );
+            });
+        });
+    });
+    cx.run_until_parked();
+
+    cx.update_window(handle, |_, _, cx| {
+        let ws = workspace.read(cx);
+        assert!(ws.switch_of(91, cx).is_some(), "pane has an agent session");
+        assert!(!ws.has_door(91, cx), "no other agent to hand off to");
+        let offered = ws.palette_entries(cx).iter().any(|entry| matches!(entry.choice, Choice::Command(Command::HandOff)));
+        assert!(!offered, "a pane with no other agent is not offered Hand Off in the palette");
+    })
+    .unwrap();
+
+    // Add a second agent so has_door becomes true, and run Command::HandOff.
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.candidates.push(Agent { name: "Codex".to_string(), command: "codex".to_string(), listed: true, twin: None });
+            assert!(ws.has_door(91, cx));
+            let offered = ws.palette_entries(cx).iter().any(|entry| matches!(entry.choice, Choice::Command(Command::HandOff)));
+            assert!(offered, "a pane with a hand-off door is offered Hand Off in the palette");
+            ws.run_command(Command::HandOff, window, cx);
+        });
+    })
+    .unwrap();
+
+    let spots = super::popover_kit::spots(cx, handle, "handoff-door");
+    assert!(spots.contains_key("handoff-door"), "handoff-door is drawn at once: {spots:?}");
+
+    cx.update_window(handle, |_, _, cx| {
+        let ws = workspace.read(cx);
+        let menu = ws.pane_menu.as_ref().expect("Command::HandOff opened the hand-off window at once");
+        assert_eq!(menu.pane, 91);
+        let expected_at = ws.head_door_at(91);
+        assert_eq!(menu.at, (f32::from(expected_at.x), f32::from(expected_at.y)), "opened under the focused pane's head, not a two-step carry menu");
+        assert!(matches!(menu.door, Some(super::handoff_door::Door::Pane(91))), "opened the hand-off door itself");
+    })
+    .unwrap();
+}
