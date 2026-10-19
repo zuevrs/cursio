@@ -1444,7 +1444,7 @@ fn automatically(root: &Path, limits: &Limits, make: impl FnOnce(&Repo) -> Resul
 /// (the hook of an agent in a pane; a chat's engine): call it off the window's thread, it reads the whole project.
 /// The hook of a pane gives its own limits (`on_turn_start_with`); a chat's engine is to call this one, which is not
 /// yet, so that until then only the tests do.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub fn on_turn_start(scope: &str, root: &Path) -> Result<Option<Checkpoint>> {
     on_turn_start_with(scope, root, &Limits::default())
 }
@@ -1468,7 +1468,7 @@ pub fn discard(root: &Path, checkpoint: &Checkpoint) {
 /// The agent stopped: the checkpoint `N-end` of the latest turn that began and did not end. None when there is no
 /// such turn (a stop that came after the checkpoints were switched on, or one that is said twice). A scope that has
 /// grown to more than twice the turns that are kept is pruned as its turn ends (`tidy`).
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub fn on_turn_end(scope: &str, root: &Path) -> Result<Option<Checkpoint>> {
     on_turn_end_with(scope, root, &Limits::default())
 }

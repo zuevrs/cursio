@@ -277,7 +277,7 @@ impl Waiting {
 pub enum Place {
     /// The chat of the pane. What is answered there does not pass through the queue (the chat tells its own engine); the queue learns of it
     /// from the sources, which stop saying the ask.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     Chat,
     Rail,
 }
@@ -285,6 +285,7 @@ pub enum Place {
 impl Place {
     pub fn words(self) -> &'static str {
         match self {
+            #[cfg(test)]
             Place::Chat => "the thread",
             Place::Rail => "the rail",
         }
@@ -319,10 +320,9 @@ pub enum Pick {
     /// One of the offers, by its place in the list.
     Option(usize),
     /// Words that the user wrote.
-    #[cfg_attr(not(test), allow(dead_code))]
     Text(String),
     /// Not an answer: the ask is given up (Escape).
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     Skip,
 }
 
@@ -528,6 +528,7 @@ impl Queue {
             Pick::Text(text) if text.trim().is_empty() => return Err(Refused::NoWords),
             Pick::Text(text) if waiting.free_text || waiting.options.is_empty() => text.trim().to_string(),
             Pick::Text(_) => return Err(Refused::NoSuchOffer),
+            #[cfg(test)]
             Pick::Skip => "Skipped".to_string(),
         };
         let carry = Carry { route: waiting.route.clone(), pick: pick.clone(), label: label.clone() };
@@ -612,7 +613,7 @@ impl Queue {
 
     /// The ask that comes after this one, going round: what the jump key goes to. The first, for none or for one that is gone. (The jump
     /// key still goes by `rail::Jumped`, which also takes in what finished and what failed; this is for what is only asks.)
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn next(&self, after: Option<&Id>) -> Option<&Waiting> {
         let all = self.ordered();
         match after.and_then(|id| all.iter().position(|waiting| waiting.id == *id)) {
@@ -627,7 +628,7 @@ impl Queue {
     }
 
     /// What each pane that waits asks.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn by_pane(&self) -> HashMap<&Key, &Waiting> {
         self.entries.iter().map(|(key, entry)| (key, &entry.waiting)).collect()
     }
@@ -641,7 +642,7 @@ impl Queue {
     }
 
     /// Where an ask stands among all, and how many there are: "2 of 3".
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn place_of(&self, id: &Id) -> Option<(usize, usize)> {
         let all = self.ordered();
         all.iter().position(|waiting| waiting.id == *id).map(|at| (at + 1, all.len()))

@@ -136,7 +136,6 @@
 //! - A plugin never keeps the session server alive when all windows and panes are gone (a plugin that must
 //!   run with no window is a schedule's job).
 
-#[allow(unused_imports)]
 pub use crate::plugin_proto::*;
 
 use serde::{Deserialize, Serialize};
@@ -751,12 +750,6 @@ pub fn plugins_dir_for(config_path: &Path) -> PathBuf {
         .join("plugins")
 }
 
-/// Default plugins folder (`~/.config/cursio/plugins`).
-#[allow(dead_code)]
-pub fn plugins_dir() -> PathBuf {
-    plugins_dir_for(&crate::config::config_path())
-}
-
 /// One plugin folder found in `~/.config/cursio/plugins/*`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DiscoveredPlugin {
@@ -852,7 +845,6 @@ pub fn discover_one(folder_name: &str, dir: &Path) -> DiscoveredPlugin {
 // ---- Scrubbed environment ---------------------------------------------------
 
 /// Returns true if an environment variable name matches a sensitive credential pattern.
-#[allow(dead_code)]
 pub fn is_secret_env_name(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     upper.ends_with("_API_KEY")
@@ -968,11 +960,6 @@ impl ApprovalStore {
                 via: via.to_string(),
             },
         );
-    }
-
-    #[allow(dead_code)]
-    pub fn revoke(&mut self, id: &str) {
-        self.plugins.remove(id);
     }
 }
 
@@ -3149,8 +3136,6 @@ enum ControlMsg {
         reply: Sender<Result<Vec<PluginSummary>, String>>,
     },
     NotifyEvent(PluginEvent),
-    #[allow(dead_code)]
-    Resync,
     StdoutLine {
         id: String,
         run_id: u64,
@@ -3323,12 +3308,6 @@ impl Handle {
     /// Sends a server event (`pane_started`, `pane_exited`, `agent_state`, etc.) to subscribed plugins.
     pub fn notify_event(&self, event: PluginEvent) {
         let _ = self.tx.send(ControlMsg::NotifyEvent(event));
-    }
-
-    /// Asks the host to re-scan `plugins_dir` and `config.toml`.
-    #[allow(dead_code)]
-    pub fn resync(&self) {
-        let _ = self.tx.send(ControlMsg::Resync);
     }
 
     /// Reloads a plugin after `cursio plugin update` and activates the 20-second health watch.
@@ -3733,18 +3712,6 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
             }
             Ok(ControlMsg::NotifyEvent(ev)) => {
                 let effects = engine.notify_event(&ev, now);
-                apply_effects(
-                    effects,
-                    &mut engine,
-                    &mut procs,
-                    &mut pending_cmd_replies,
-                    &setup,
-                    &self_tx,
-                    now,
-                );
-            }
-            Ok(ControlMsg::Resync) => {
-                let effects = resync_all(&mut engine, &approvals, &setup, now);
                 apply_effects(
                     effects,
                     &mut engine,

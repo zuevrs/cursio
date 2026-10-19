@@ -118,7 +118,7 @@ pub fn parse_claude_statusline(json: &str) -> Option<Limits> {
 /// from the time of the event), or `null` where the account has no limit of that kind. A window is told by its length
 /// (`window_minutes`) when that is given, and by its place when it is not. (For a line on its own: the files are read
 /// with `codex_event`, which is told when the file was written for a line that has no time of its own.)
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub fn parse_codex_token_count(line: &str) -> Option<Limits> {
     codex_event(line, 0)
 }

@@ -14,16 +14,16 @@ use crate::procinfo;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
-#[allow(unused_imports)]
-pub use crate::vendors::claude::{claude_add, claude_folder, claude_has, claude_path, claude_remove};
-#[allow(unused_imports)]
-pub use crate::vendors::codex::{codex_folder, codex_path, codex_remove};
-#[allow(unused_imports)]
-pub use crate::vendors::cursor::{cursor_add, cursor_folder, cursor_has, cursor_path, cursor_remove};
-#[allow(unused_imports)]
-pub use crate::vendors::gemini::{gemini_add, gemini_folder, gemini_has, gemini_path, gemini_remove};
-#[allow(unused_imports)]
-pub use crate::vendors::grok::{grok_add, grok_folder, grok_has, grok_path, grok_remove};
+pub use crate::vendors::claude::claude_path;
+
+#[cfg(test)]
+pub use crate::vendors::claude::claude_add;
+#[cfg(test)]
+pub use crate::vendors::cursor::cursor_add;
+#[cfg(test)]
+pub use crate::vendors::gemini::gemini_add;
+#[cfg(test)]
+pub use crate::vendors::grok::grok_add;
 
 #[cfg(test)]
 use crate::vendors::cursor::cursor_command_at;

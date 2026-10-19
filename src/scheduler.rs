@@ -926,13 +926,14 @@ impl Setup {
 enum Message {
     RunNow { name: String, reply: Sender<Result<String, String>> },
     /// Only the tests end the thread: the standing server ends with the process.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     Stop,
 }
 
 /// The way to a scheduler thread.
 pub struct Handle {
     sender: Sender<Message>,
+    #[cfg(test)]
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
@@ -946,7 +947,7 @@ impl Handle {
     }
 
     /// Ends the thread, and waits for it.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn stop(&self) {
         let _ = self.sender.send(Message::Stop);
         if let Some(thread) = lock(&self.thread).take() {
@@ -983,8 +984,12 @@ pub fn run_now(name: &str) -> Result<String, String> {
 /// Starts the thread.
 pub fn start(setup: Setup) -> Handle {
     let (sender, inbox) = mpsc::channel();
-    let thread = std::thread::Builder::new().name("schedules".into()).spawn(move || work(setup, inbox)).ok();
-    Handle { sender, thread: Mutex::new(thread) }
+    let _thread = std::thread::Builder::new().name("schedules".into()).spawn(move || work(setup, inbox)).ok();
+    Handle {
+        sender,
+        #[cfg(test)]
+        thread: Mutex::new(_thread),
+    }
 }
 
 fn stamp(path: Option<&Path>) -> Option<(Option<SystemTime>, u64)> {
@@ -1002,7 +1007,9 @@ fn work(setup: Setup, inbox: Receiver<Message>) {
     let mut seen = stamp(setup.watched.as_deref());
     loop {
         match inbox.recv_timeout(setup.tick) {
-            Err(RecvTimeoutError::Disconnected) | Ok(Message::Stop) => break,
+            Err(RecvTimeoutError::Disconnected) => break,
+            #[cfg(test)]
+            Ok(Message::Stop) => break,
             Err(RecvTimeoutError::Timeout) => {}
             Ok(Message::RunNow { name, reply }) => {
                 let result = engine.run_now(&name, unix_now(), &mut host).and_then(|run| match (run.status, &run.note) {

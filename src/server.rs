@@ -2672,12 +2672,6 @@ impl Server {
         closed
     }
 
-    /// Ends a pane (and any descendant subagent panes spawned under it). Says whether there was one.
-    #[allow(dead_code)]
-    fn close(&self, id: u32) -> bool {
-        !self.close_subtree(id).is_empty()
-    }
-
     /// Builds the diagnostic `PaneExplain` signals for one pane or all panes (`target == None`).
     fn explain(&self, target: Option<u32>) -> Result<Vec<wire::PaneExplain>, String> {
         let panes: Vec<Arc<Pane>> = {

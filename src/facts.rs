@@ -28,8 +28,8 @@ pub struct Branch {
 }
 
 /// How a pull request stands. Nothing builds one yet (see `Facts::pr`): the words are here for what will fill the slot.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum PrState {
     Open,
     Draft,
@@ -38,8 +38,8 @@ pub enum PrState {
 }
 
 /// What a pull request's checks add up to.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum Checks {
     Passing,
     Failing,
@@ -50,6 +50,7 @@ pub enum Checks {
 }
 
 /// The pull request of a branch. A slot: nothing fills it yet (see `Facts::pr`).
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PrFact {
     pub number: u32,
@@ -75,6 +76,7 @@ pub struct Facts {
     /// What the programs of its panes listen on, sorted, once each.
     pub ports: Vec<u16>,
     /// Not filled by this build: `gitops::gh::pr_for_branch(root)` is what would, with the poll policy of `gitops`.
+    #[cfg(test)]
     pub pr: Option<PrFact>,
     pub last: Option<Last>,
     /// What the tab does or waits for just now, in words and in the tone of how it stands (`state_line`). Only a card has it, and the
@@ -84,14 +86,20 @@ pub struct Facts {
 
 impl Facts {
     pub fn is_empty(&self) -> bool {
-        self.branch.is_none() && self.ports.is_empty() && self.pr.is_none() && self.last.is_none() && self.state.is_none()
+        #[cfg(test)]
+        if self.pr.is_some() {
+            return false;
+        }
+        self.branch.is_none() && self.ports.is_empty() && self.last.is_none() && self.state.is_none()
     }
 
     /// What is left of it when only the facts in `shown` are wanted.
     pub fn only(&self, shown: Shown) -> Facts {
+        let _ = shown.pr;
         Facts {
             branch: self.branch.clone().filter(|_| shown.branch),
             ports: if shown.ports { self.ports.clone() } else { Vec::new() },
+            #[cfg(test)]
             pr: self.pr.filter(|_| shown.pr),
             last: self.last.clone().filter(|_| shown.last),
             state: None,
@@ -315,6 +323,7 @@ fn distance(branch: &Branch) -> String {
 
 /// A pull request as a line says it: `#42`, `#42 draft`, `#42 merged`, and after it what its checks come to (`✓`,
 /// `✗`, `…`); the `✗` is the one colour a pull request gets.
+#[cfg(test)]
 fn pr_pieces(pr: &PrFact) -> Vec<Piece> {
     let state = match pr.state {
         PrState::Open => "",
@@ -353,7 +362,10 @@ pub fn line(facts: &Facts, shown: Shown, room: usize) -> Vec<Piece> {
         }
         Some(pieces)
     };
+    #[cfg(test)]
     let pr = facts.pr.as_ref().map(pr_pieces);
+    #[cfg(not(test))]
+    let pr: Option<Vec<Piece>> = None;
     let ports = (!facts.ports.is_empty()).then(|| vec![Piece::calm(ports_text(&facts.ports))]);
     let sep = SEP.chars().count();
     // What goes in, in the order it is said; each part with whether it is left out when the room runs short, last first.
@@ -511,6 +523,7 @@ pub fn card(facts: &Facts, now: u64) -> Vec<Row> {
         ports_row.links = ports;
         rows.push(ports_row);
     }
+    #[cfg(test)]
     if let Some(pr) = &facts.pr {
         let state = match pr.state {
             PrState::Open => "open",
@@ -1114,7 +1127,7 @@ pub fn tidy_ports(ports: impl IntoIterator<Item = u16>) -> Vec<u16> {
 
 /// The sockets that wait to be connected to, from `/proc/net/tcp` or `tcp6` (Linux): their port, and the inode that a
 /// process's `socket:[inode]` file names.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg(any(target_os = "linux", test))]
 pub fn parse_proc_net_tcp(text: &str) -> Vec<(u16, u64)> {
     text.lines()
         .skip(1)
@@ -1132,7 +1145,7 @@ pub fn parse_proc_net_tcp(text: &str) -> Vec<(u16, u64)> {
 }
 
 /// The inode in what a link of `/proc/PID/fd` points at: `socket:[12345]`.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg(any(target_os = "linux", test))]
 pub fn socket_inode(link: &str) -> Option<u64> {
     link.strip_prefix("socket:[")?.strip_suffix(']')?.parse().ok()
 }
