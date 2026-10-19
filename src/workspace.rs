@@ -55,6 +55,7 @@ mod notice;
 mod tab_drop;
 mod proc_rows;
 mod proc_card;
+mod kids_beside;
 #[cfg(test)]
 mod proc_rows_tests;
 #[cfg(all(test, feature = "offscreen"))]

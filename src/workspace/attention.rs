@@ -364,7 +364,9 @@ impl Workspace {
 
     /// A pane that was started from outside gets a tab of its own, behind
     /// the one in front: whoever started it did not ask for the window.
-    fn adopt(&mut self, info: &PaneInfo, window: &mut Window, cx: &mut Context<Self>) {
+    /// A pane that a pane of this window began is the exception while its tab has room (`kids_beside`): it joins that tab beside its
+    /// parent, takes no focus and is not announced, as there is no tab to tell of.
+    pub(super) fn adopt(&mut self, info: &PaneInfo, window: &mut Window, cx: &mut Context<Self>) {
         if self.panes.contains_key(&info.id) {
             return;
         }
@@ -372,7 +374,14 @@ impl Workspace {
             self.session.request(&Request::Close { pane: info.id });
             return;
         }
+        let beside = self.beside_its_parent(info, window);
         let pane = self.attach_pane(info, window, cx);
+        if let Some((ix, target, axis)) = beside {
+            self.tabs[ix].root.split(target, pane, axis);
+            self.touch(cx);
+            cx.notify();
+            return;
+        }
         let id = self.next_tab;
         self.next_tab += 1;
         self.tabs.push(Tab {
