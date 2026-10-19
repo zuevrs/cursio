@@ -21,8 +21,15 @@ impl ChatView {
     /// field is where it came from. False where the keyboard is not on a stop of ours (the field has it, a card that asks has it, a menu
     /// is open: those have an Escape of their own), so that the key goes on to whoever may use it.
     pub(super) fn step_back_to_field(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if crate::controls::stop_here(window).is_none() || self.focus.contains_focused(window, cx) || self.ask.focus.contains_focused(window, cx) {
+        let Some(here) = crate::controls::stop_here(window) else { return false };
+        if self.focus.contains_focused(window, cx) || self.ask.focus.contains_focused(window, cx) {
             return false;
+        }
+        // On an arrow or the close of the bar of the find, Escape shuts the bar, as it does from the bar's own field: it is what the
+        // keyboard opened, and `close_find` gives the keyboard back to the field.
+        if self.find.is_open() && here.starts_with("chat-find-") && here != "chat-find-open" {
+            self.close_find(window, cx);
+            return true;
         }
         window.focus(&self.focus, cx);
         cx.notify();

@@ -2727,13 +2727,6 @@ mod tests {
 // Added at the end of the file on purpose (other work adds to the middle of it, and an addition at the end does not meet it in a merge).
 #[allow(clippy::items_after_test_module)]
 impl RoundButton {
-    /// Whether the Tab key stops at the button. It does not unless this says so (Tab belongs to the terminal): the buttons under a
-    /// message in the chat do, so that the keyboard can reach them.
-    pub fn tab_stop(mut self, yes: bool) -> Self {
-        self.button = self.button.tab_stop(yes);
-        self
-    }
-
     /// The button is a stop of the Tab key, known as `name` to `controls::stop_here`: what a person of the keyboard can press has to be
     /// reachable by it, and Enter and Space press it as a click does, with the library's grey ring drawn only for a key.
     pub fn stop(mut self, name: impl Into<SharedString>) -> Self {
