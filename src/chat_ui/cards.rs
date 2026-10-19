@@ -1618,14 +1618,15 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
     // The rows of the card that a press opens are stops of the keyboard, each with a handle that is kept from frame to frame (`stops`).
     let stop_of = |name: &str| view.read_with(cx, |this, cx| this.stop_handle(name, cx)).unwrap_or_else(|_| cx.focus_handle());
     // What can be done is words that are buttons: a tone under `Review`, the other two with nothing round them until they are pointed at.
-    let word = |id: (&'static str, usize), label: &'static str, kind: widgets::Kind, ink: Option<gpui_kit::Hsla>| {
+    // The stop is known by the name that a script presses the word with (`turn-open-changes-N`, `turn-revert-N`, `turn-keep-all-N`).
+    let word = |id: (&'static str, usize), stop: String, label: &'static str, kind: widgets::Kind, ink: Option<gpui_kit::Hsla>| {
         let button = widgets::button(id, label, kind, theme)
             .h(px(24.0))
             .px(px(S3))
             .rounded(px(design::R_SMALL))
             .text_size(px(META))
             .tab_stop(true)
-            .key_context(crate::controls::stop_context(format!("{}-{}", id.0, id.1)));
+            .key_context(crate::controls::stop_context(stop));
         match ink {
             Some(ink) => button.text_color(ink),
             None => button,
@@ -1677,7 +1678,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
                 .child(named(
                     named(
                         named(
-                            word(("review", ix), "Review", widgets::Kind::Secondary, None).on_click(move |_: &ClickEvent, _, cx| {
+                            word(("review", ix), format!("turn-open-changes-{ix}"), "Review", widgets::Kind::Secondary, None).on_click(move |_: &ClickEvent, _, cx| {
                                 review.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
                             }),
                             move || format!("chat-review-{ix}"),
@@ -1688,7 +1689,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
                 ))
                 .child(named(
                     named(
-                        word(("turn-revert", ix), if reverted { "Undone" } else { "Undo All" }, widgets::Kind::Quiet, Some(if reverted { red(theme) } else { dim }))
+                        word(("turn-revert", ix), format!("turn-revert-{ix}"), if reverted { "Undone" } else { "Undo All" }, widgets::Kind::Quiet, Some(if reverted { red(theme) } else { dim }))
                             .on_click(move |_: &ClickEvent, window, cx| {
                                 revert_view.update(cx, |this, cx| this.revert_turn_changes(ix, window, cx)).ok();
                             }),
@@ -1698,7 +1699,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
                 ))
                 .child(named(
                     named(
-                        word(("turn-keep", ix), if kept { "Kept" } else { "Keep All" }, widgets::Kind::Quiet, Some(if kept { green(theme) } else { theme.text }))
+                        word(("turn-keep", ix), format!("turn-keep-all-{ix}"), if kept { "Kept" } else { "Keep All" }, widgets::Kind::Quiet, Some(if kept { green(theme) } else { theme.text }))
                             .on_click(move |_: &ClickEvent, _, cx| {
                                 keep_view.update(cx, |this, cx| this.keep_turn_changes(ix, cx)).ok();
                             }),

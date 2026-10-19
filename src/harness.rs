@@ -7,7 +7,8 @@
 //! ```text
 //! wait 800            sleep, in milliseconds
 //! type ls -la\n       text as typed, with \n \t \e \\ escapes
-//! key ctrl-c          a keystroke through the key handlers
+//! key ctrl-c          a keystroke through the key handlers (the key goes down and stays down)
+//! press enter         the same, and the key comes up: what Enter or Space does on a focused button, which is a click as the key comes up
 //! click 400 300       a left click at window coordinates (points); add
 //!                     `cmd` to hold ⌘
 //! tap 400 300 [first] a realistic left click (pointer move, frames, press,
@@ -28,7 +29,8 @@
 //! ctlm overview-card-2   and with the middle one
 //! ctldrag tab-0 tab-3   take one control to another by hand (from the middle of the first to the middle of the second)
 //! ctlscroll body -5   the wheel on a control, as `scroll` is at a point
-//! keyboard /tmp/k.txt    where the Tab key has the keyboard: the name of the control that holds it (the name `controls` lists), or `none`
+//! keyboard /tmp/k.txt    where the Tab key has the keyboard: the name of the control that holds it (the name `controls` lists), or `none`,
+//!                     and a line of the key contexts along the focused path
 //! opened /tmp/o.txt   what `open` was asked to do with a file (an offscreen build opens nothing)
 //! settingslibrary name fix   type into the form of Settings -> Library (`name`, `first` or `second` is the field)
 //! settingscatalogue line x   type into the form of an agent of your own, Settings -> Agents (`name`, `line` or `env`)
@@ -152,7 +154,7 @@ use crate::shell::Shell;
 use crate::summon::Command;
 use crate::workspace::Workspace;
 use gpui_kit::{
-    AnyWindowHandle, App, Capslock, Entity, KeyDownEvent, Keystroke, Modifiers,
+    AnyWindowHandle, App, Capslock, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
     Point, ScrollDelta, ScrollWheelEvent, TouchPhase, WeakEntity, point, px,
 };
@@ -695,6 +697,19 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     }
                     Err(_) => eprintln!("cursio: bad keystroke {rest:?}"),
                 },
+                // A key pressed and let go: Enter or Space on a focused button is a click when the key comes up, as it is for a hand.
+                "press" => match Keystroke::parse(rest.trim()) {
+                    Ok(keystroke) => {
+                        let _ = window.update(cx, |_, window, cx| {
+                            window.dispatch_event(
+                                PlatformInput::KeyDown(KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false }),
+                                cx,
+                            );
+                            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+                        });
+                    }
+                    Err(_) => eprintln!("cursio: bad keystroke {rest:?}"),
+                },
                 "click" => {
                     let at = numbers(rest);
                     if at.len() >= 2 {
@@ -935,9 +950,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let _ = std::fs::write(rest.trim(), crate::probe::all());
                 }
                 // Where the Tab key has the keyboard: the name of the stop that holds it, or `none` (a field, the terminal, a menu).
+                // The line after it names the key contexts along the focused path, from the window down, for reading what has the keys.
                 "keyboard" => {
-                    let here = window.update(cx, |_, window, _| crate::controls::stop_here(window)).ok().flatten();
-                    let _ = std::fs::write(rest.trim(), format!("{}\n", here.unwrap_or_else(|| "none".to_string())));
+                    let (here, contexts) = window
+                        .update(cx, |_, window, _| {
+                            (crate::controls::stop_here(window), window.context_stack().iter().map(|context| format!("{context:?}")).collect::<Vec<_>>().join(" "))
+                        })
+                        .unwrap_or_default();
+                    let _ = std::fs::write(rest.trim(), format!("{}\ncontexts: {contexts}\n", here.unwrap_or_else(|| "none".to_string())));
                 }
                 // What `open` was asked to do, a line each: a build that is looked at opens nothing.
                 #[cfg(feature = "offscreen")]
