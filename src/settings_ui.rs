@@ -4574,7 +4574,7 @@ fn roots_found_line(found: Option<&[std::path::PathBuf]>, any_named: bool) -> Op
     match (found, any_named) {
         (_, false) => None,
         (None, true) => Some("Looking\u{2026}".to_string()),
-        (Some(found), true) if found.is_empty() => Some("No git repository found in these folders".to_string()),
+        (Some([]), true) => Some("No git repository found in these folders".to_string()),
         (Some(found), true) => {
             let names: Vec<String> = found.iter().take(8).map(|project| projects::name_of(project)).collect();
             let more = found.len().saturating_sub(names.len());
