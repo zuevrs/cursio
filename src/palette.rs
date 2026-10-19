@@ -2650,6 +2650,10 @@ impl ListDelegate for Rows {
             .collect::<Vec<_>>();
         // Only a command line is written in the font of the terminal.
         let mono = if line.mono { self.mono.clone() } else { None };
+        // The row of an agent or a session says a name and, after it, how it stands (`Needs you`): a long name is what gives way, with an
+        // ellipsis, and the standing is never cut and keeps the right edge of the row. A row of anything else keeps the title whole, up
+        // to most of the row, and gives way in its second line.
+        let standing = line.agent;
         let trailing = match &line.trailing {
             Trailing::Command { show, keys, chevron } => Some(
                 div()
@@ -2738,8 +2742,8 @@ impl ListDelegate for Rows {
                     .overflow_hidden()
                     .child(
                         div()
-                            .flex_none()
-                            .max_w(px(title_most))
+                            .when(standing, |title| title.flex_1().min_w_0())
+                            .when(!standing, |title| title.flex_none().max_w(px(title_most)))
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_ellipsis()
@@ -2751,8 +2755,8 @@ impl ListDelegate for Rows {
                     .when_some(line.detail.clone(), |words, detail| {
                         words.child(
                             div()
-                                .flex_1()
-                                .min_w_0()
+                                .when(standing, |detail| detail.flex_none().max_w(px((self.width * 0.45).max(120.0))))
+                                .when(!standing, |detail| detail.flex_1().min_w_0())
                                 .whitespace_nowrap()
                                 .overflow_hidden()
                                 .text_ellipsis()
