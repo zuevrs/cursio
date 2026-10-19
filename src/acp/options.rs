@@ -67,32 +67,8 @@ pub struct Options {
     pub omp_rpc: bool,
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 impl Options {
-    /// Which `sessions::Product` this ACP session runs, if it is one of the known coding agents.
-    pub fn product(&self) -> Option<crate::sessions::Product> {
-        super::dialect::product_of(&self.command)
-    }
-
-    /// The native slash command or CLI invocation for `action` on this session's agent.
-    pub fn native_command(&self, action: crate::sessions::NativeAction) -> Option<&'static str> {
-        self.product()?.native_command(action)
-    }
-
-    /// Builds the argument list to hand off this ACP session (`Chat UI -> Native TUI`) to the agent's native TUI
-    /// with 100% of the user's native flags and plugins preserved.
-    pub fn tui_resume_args(&self, active_session: Option<&str>) -> Option<Vec<String>> {
-        let id = active_session.or(self.resume.as_deref())?;
-        self.product()?.resume_args(id, &self.command)
-    }
-
-    /// Formats the shell command to hand off this ACP session (`Chat UI -> Native TUI`) to the agent's native TUI
-    /// with 100% of the user's native flags and plugins preserved.
-    pub fn tui_resume_command(&self, active_session: Option<&str>) -> Option<String> {
-        let id = active_session.or(self.resume.as_deref())?;
-        self.product()?.resume_with_args(id, &self.command)
-    }
-
     /// Returns the granular `ToolScope` for this session (`none`, `read`, `panes`, `browser`, `git`, `all`, or
     /// comma-separated combinations like `read,browser,git`).
     pub fn tool_scope(&self) -> super::tools::ToolScope {
