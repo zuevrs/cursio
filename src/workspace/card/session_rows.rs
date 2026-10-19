@@ -322,6 +322,12 @@ pub(super) fn menu_lines(
 
 // ---- what is drawn -----------------------------------------------------------------------------------------------------
 
+/// The words over a group of the list (a day, or "Earlier" over what is said instead of rows), known to the scripts and the
+/// tests as `sessions-heading-NAME`: which words a panel puts over its groups is the thing to ask when a group is empty.
+fn group_heading(text: &'static str, theme: Theme) -> gpui_kit::Div {
+    probe::named(heading(text, theme), move || format!("sessions-heading-{}", probe::slug(text, || "group".to_string())))
+}
+
 /// The menu of a session, open where it was asked for.
 pub(super) struct SessionMenu {
     pub(super) at: (f32, f32),
@@ -832,7 +838,7 @@ impl Workspace {
         let Some(cached) = self.cached_sessions(root, cx) else {
             card.sessions_rows_drawn.set(0);
             let looking = state_block(Phase::Loading, Room::Panel, "Looking\u{2026}", &theme).named("state-sessions-loading");
-            return (list.child(heading("Earlier", theme)).child(looking), std::rc::Rc::new(Vec::new()));
+            return (list.child(group_heading("Earlier", theme)).child(looking), std::rc::Rc::new(Vec::new()));
         };
         let rows = &cached.rows;
         let items = &cached.items;
@@ -843,7 +849,7 @@ impl Workspace {
             let why = Why::said(&trouble, SharedString::from(self.config.font.family.clone()));
             let again = Way::retry("sessions-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.card_again(cx)));
             list = list
-                .child(heading("Earlier", theme))
+                .child(group_heading("Earlier", theme))
                 .child(StateBlock::failed(Room::Panel, "The earlier sessions did not load", why, again, &theme).named("state-sessions-failed"));
         } else if rows.is_empty() && !card.asking.iter().any(|asking| asking.root == root) {
             let others = !self.card_askers().is_empty();
@@ -856,13 +862,14 @@ impl Workspace {
                 },
                 theme,
             );
-            // What the list is for, and the one thing to do from an empty one: the plus of the head does the same.
+            // What the list is for, and the one thing to do from an empty one: the plus of the head does the same. No word is
+            // over it: "Earlier" names a group of sessions that are over, and there is none.
             let new_thread = |this: &mut Self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>| this.toggle_palette(window, cx);
-            list = list.child(heading("Earlier", theme)).child(
+            list = list.child(
                 empty.hint(SESSIONS_ARE_FOR).action("sessions-new-thread", "New thread", cx.listener(new_thread)).named("state-sessions-empty"),
             );
         } else if arranged.pinned.is_empty() && arranged.rest.is_empty() && !items.is_empty() {
-            list = list.child(heading("Earlier", theme)).child(quiet(
+            list = list.child(group_heading("Earlier", theme)).child(quiet(
                 assets::SEARCH,
                 if filter.narrows() { "No session goes with that" } else { "Every session here is hidden" },
                 theme,
@@ -923,7 +930,7 @@ impl Workspace {
                 }
                 run_end += 1;
             }
-            list = list.child(heading(day.label(), theme));
+            list = list.child(group_heading(day.label(), theme));
             cursor_y += GROUP;
             let group_slice = &shown_rest[run_start..run_end];
             let count = group_slice.len();
@@ -1845,4 +1852,8 @@ mod tests {
 #[cfg(test)]
 #[path = "session_perf_tests.rs"]
 mod session_perf_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "empty_sessions_tests.rs"]
+mod empty_sessions_tests;
 
