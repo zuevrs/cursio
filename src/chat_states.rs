@@ -28,10 +28,12 @@ use gpui_kit::{
 
 mod ended;
 pub use ended::{
-    DeadEnd, DeadEndButton, Ended, Why, ended_details_in, ended_from_log, ended_line, end_thread, install_line_of,
+    DeadEnd, DeadEndButton, Ended, Why, ended_from_log, ended_line, end_thread, install_line_of,
     is_ended_item, is_ended_note, program_missing, state_buttons, who_of_command, NOT_RESUMED_BUSY,
     NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
 };
+#[cfg(test)]
+pub use ended::ended_details_in;
 
 // The scale that chat_ui sets the conversation on, so that these stand in its rhythm.
 const S1: f32 = 4.0;
@@ -89,7 +91,6 @@ pub(crate) mod words {
     // A Thread that did not open: what the card says, and its buttons.
     pub const DID_NOT_OPEN: &str = "This thread did not open";
     pub const OPEN_IN_TERMINAL: &str = "Open in Terminal";
-    pub const START_NEW_THREAD: &str = "Start a new thread";
     pub const DETAILS: &str = "Details";
 
     /// The line of a limit: which one it is, and when it lifts where the program said (`wait` is how long: `2h`, `45m`). Where it did
@@ -371,8 +372,6 @@ pub struct Look {
 pub enum Way {
     /// The same session, in the agent's own screen.
     Terminal,
-    /// A conversation that is new, in the place of this one.
-    NewChat,
     /// The program that ended is started again in this one's place, going back to the session the conversation was in (`None`: it had
     /// none yet, and a new conversation begins in the same place). See `Workspace::resume_thread_here`.
     Resume(Option<String>),
@@ -803,9 +802,6 @@ impl States {
                 }
                 DeadEndButton::OpenInTerminal => {
                     buttons.push(self.button("chat-state-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
-                }
-                DeadEndButton::StartNewThread => {
-                    buttons.push(self.button("chat-state-new", words::START_NEW_THREAD, Way::NewChat, cx));
                 }
             }
         }

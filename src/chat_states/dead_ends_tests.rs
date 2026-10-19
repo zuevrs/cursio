@@ -190,11 +190,6 @@ fn a_thread_of_an_agent_with_no_screen_has_no_start_a_new_thread(cx: &mut TestAp
         let spec = vendor.spec();
         let has_screen = crate::sessions::Product::named(spec.display_name).is_some();
         let buttons = state_buttons(DeadEnd::DidNotOpen, spec.display_name, false, false);
-        assert!(
-            !buttons.contains(&DeadEndButton::StartNewThread),
-            "{} must never offer StartNewThread: {buttons:?}",
-            spec.display_name
-        );
         if has_screen {
             assert_eq!(buttons, vec![DeadEndButton::TryAgain, DeadEndButton::OpenInTerminal], "{}", spec.display_name);
         } else {

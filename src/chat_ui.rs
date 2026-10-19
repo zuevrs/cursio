@@ -1083,7 +1083,6 @@ impl ChatView {
             cx.subscribe(&states, |_, _, way: &Way, cx| {
                 cx.emit(match way {
                     Way::Terminal => ChatEvent::OpenTerminal,
-                    Way::NewChat => ChatEvent::NewChat,
                     Way::Resume(session) => ChatEvent::ResumeThread(session.clone()),
                 })
             }),

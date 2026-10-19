@@ -193,7 +193,6 @@ pub enum DeadEndButton {
     ResumeThread,
     ShowInstall,
     OpenInTerminal,
-    StartNewThread,
 }
 
 /// Which buttons a dead-end state offers: the one place that decides for a Thread that did not open, one whose program stopped,
@@ -279,7 +278,7 @@ impl States {
                 DeadEndButton::OpenInTerminal => {
                     buttons.push(self.button_of(Tone::Sunken, "chat-ended-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
                 }
-                DeadEndButton::TryAgain | DeadEndButton::ShowInstall | DeadEndButton::StartNewThread => {}
+                DeadEndButton::TryAgain | DeadEndButton::ShowInstall => {}
             }
         }
         let toggle = (!details.is_empty()).then(|| {
