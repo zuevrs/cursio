@@ -299,7 +299,11 @@ fn the_line_of_the_work_of_a_turn_and_the_rows_in_it_open_on_enter_from_the_walk
         // A press of the pointer on the line: it opens or shuts, and the keyboard stays where it was, in the field.
         to_the_field(window, cx, &view);
         let before = view.read(cx).folds.get(&first).copied();
-        window.click(("fold", first), cx);
+        let (x, y, width, height) = boxes[&format!("chat-fold-{first}")];
+        let position = gpui_kit::point(px(x + width / 2.0), px(y + height / 2.0));
+        let (button, modifiers) = (gpui_kit::MouseButton::Left, gpui_kit::Modifiers::none());
+        window.dispatch_event(gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button, position, modifiers, click_count: 1 }), cx);
         assert_ne!(view.read(cx).folds.get(&first).copied(), before, "the pointer turned the line over");
         assert_eq!(at(window, &view, cx), "field", "and what is typed next is still the message");
     })
