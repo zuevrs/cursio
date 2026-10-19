@@ -105,6 +105,54 @@ pub fn absolute(point: Point, history: usize) -> (i32, usize) {
     (point.line.0 + history as i32, point.column.0)
 }
 
+/// Formats the find bar's match counter (`"3/3"`, `"2/3"`, `"No results"`, or `""` for an empty query).
+pub fn count_text(query: &str, current: Option<usize>, total: usize, truncated: bool) -> String {
+    if query.is_empty() {
+        return String::new();
+    }
+    match current {
+        None => "No results".to_string(),
+        Some(index) => format!(
+            "{}/{}{}",
+            index + 1,
+            total,
+            if truncated { "+" } else { "" }
+        ),
+    }
+}
+
+/// Searches `term` for `query`, keeping the active match anchored to `anchor` (counted from the top of history) when
+/// present, or choosing the newest match otherwise. Scrolls the view only when `reveal_match` is true.
+pub fn research<T: EventListener>(
+    term: &mut Term<T>,
+    query: &str,
+    limit: usize,
+    anchor: Option<(i32, usize)>,
+    reveal_match: bool,
+    covered: i32,
+) -> (Found, Option<usize>, Option<(i32, usize)>) {
+    let history = term.grid().history_size();
+    let found = find_all(term, query, limit);
+    let current = if found.matches.is_empty() {
+        None
+    } else if let Some(anchor) = anchor {
+        let before = found
+            .matches
+            .partition_point(|m| absolute(m.start, history) <= anchor);
+        Some(before.saturating_sub(1))
+    } else {
+        Some(found.matches.len() - 1)
+    };
+    let next_anchor = current.map(|index| {
+        let m = found.matches[index];
+        if reveal_match {
+            reveal(term, m.start, covered);
+        }
+        absolute(m.start, history)
+    });
+    (found, current, next_anchor)
+}
+
 /// Brings `at` into view. A place that is already shown stays where it is;
 /// one that is not is brought to the middle. The first `covered` rows count
 /// as not shown, for there is a bar over them.
@@ -260,5 +308,45 @@ mod tests {
     fn rows_are_counted_from_the_top_of_the_history() {
         assert_eq!(absolute(at(-3, 7), 10), (7, 7));
         assert_eq!(absolute(at(2, 0), 10), (12, 0));
+    }
+
+    #[test]
+    fn find_sees_a_word_that_wraps_and_updates_matches_and_count_as_output_arrives() {
+        // 1. A word that wraps over the right edge of a 12-column grid is matched across both rows.
+        let mut wrapped = terminal(12, 4);
+        feed(&mut wrapped, "prefix_diagnostics_suffix\r\n");
+        let (found_wrap, current_wrap, _) = research(&mut wrapped, "diagnostics", LIMIT, None, true, 0);
+        assert_eq!(found_wrap.matches, vec![Match { start: at(0, 7), end: at(1, 5) }]);
+        assert_eq!(found_wrap.matches[0].columns_on(Line(0), 12), Some(7..12));
+        assert_eq!(found_wrap.matches[0].columns_on(Line(1), 12), Some(0..6));
+        assert_eq!(count_text("diagnostics", current_wrap, found_wrap.matches.len(), found_wrap.truncated), "1/1");
+
+        // 2. Re-search as new output arrives keeps the active match anchored, updates match rows and count ("3/3"),
+        // and does not jump the scrollback position when `reveal_match` is false.
+        let mut term = terminal(30, 4);
+        feed(&mut term, "first error here\r\nsecond line\r\nthird ERROR here\r\n");
+        let (found1, cur1, anchor1) = research(&mut term, "error", LIMIT, None, true, 0);
+        assert_eq!(found1.matches.len(), 2);
+        assert_eq!(cur1, Some(1));
+        assert_eq!(count_text("error", cur1, found1.matches.len(), found1.truncated), "2/2");
+
+        // Stream additional output lines (including a third match) so the previous lines scroll into history.
+        feed(&mut term, "fourth line\r\nfifth line\r\nsixth error here\r\n");
+        term.scroll_display(Scroll::Delta(2));
+        let scrolled_offset = term.grid().display_offset();
+        assert_eq!(scrolled_offset, 2);
+
+        // Re-search on output (`reveal_match = false`) keeps the anchor on the second match ("2/3") without jumping scroll.
+        let (found2, cur2, anchor2) = research(&mut term, "error", LIMIT, anchor1, false, 0);
+        assert_eq!(found2.matches.len(), 3);
+        assert_eq!(cur2, Some(1));
+        assert_eq!(anchor2, anchor1);
+        assert_eq!(term.grid().display_offset(), scrolled_offset, "re-search on new output does not jump scrollback");
+        assert_eq!(count_text("error", cur2, found2.matches.len(), found2.truncated), "2/3");
+
+        // Stepping or searching without a prior anchor lands on the newest match ("3/3").
+        let (found3, cur3, _) = research(&mut term, "error", LIMIT, None, false, 0);
+        assert_eq!(cur3, Some(2));
+        assert_eq!(count_text("error", cur3, found3.matches.len(), found3.truncated), "3/3");
     }
 }

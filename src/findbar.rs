@@ -144,6 +144,10 @@ impl FindBar {
         if self.query.is_empty() || self.refresh.is_some() {
             return;
         }
+        if !crate::widgets::moves() || self.cost < Duration::from_millis(2) {
+            self.search(false, cx);
+            return;
+        }
         // Searching takes at most a sixth of the time.
         let wait = SETTLE.max(self.cost * 6);
         self.refresh = Some(cx.spawn(async move |this, cx| {
@@ -161,22 +165,16 @@ impl FindBar {
         let started = std::time::Instant::now();
         let term = self.terminal.read(cx).term.clone();
         let mut term = term.lock();
-        let history = term.grid().history_size();
-        let search::Found { matches, truncated } = search::find_all(&term, &self.query, search::LIMIT);
-
-        let current = if matches.is_empty() {
-            None
-        } else if let Some(anchor) = self.anchor {
-            let before = matches.partition_point(|found| search::absolute(found.start, history) <= anchor);
-            Some(before.saturating_sub(1))
-        } else {
-            Some(matches.len() - 1)
-        };
-        if let Some(found) = current.map(|index| matches[index]) {
-            self.anchor = Some(search::absolute(found.start, history));
-            if reveal {
-                search::reveal(&mut term, found.start, COVERED);
-            }
+        let (search::Found { matches, truncated }, current, next_anchor) = search::research(
+            &mut term,
+            &self.query,
+            search::LIMIT,
+            self.anchor,
+            reveal,
+            COVERED,
+        );
+        if next_anchor.is_some() {
+            self.anchor = next_anchor;
         }
         drop(term);
         self.cost = started.elapsed();
@@ -227,19 +225,7 @@ impl FindBar {
     }
 
     fn label(&self) -> SharedString {
-        if self.query.is_empty() {
-            return SharedString::default();
-        }
-        match self.current {
-            None => "No results".into(),
-            Some(index) => format!(
-                "{}/{}{}",
-                index + 1,
-                self.matches.len(),
-                if self.truncated { "+" } else { "" }
-            )
-            .into(),
-        }
+        search::count_text(&self.query, self.current, self.matches.len(), self.truncated).into()
     }
 }
 
