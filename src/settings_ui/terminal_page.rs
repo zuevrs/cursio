@@ -182,7 +182,7 @@ impl SettingsView {
                 "clipboard osc 52 paste copy program programs tmux vim ssh remote write off allow escape sequence",
                 programs_copy,
             ),
-            self.row("Option as Meta", "Option sends Escape-prefixed keys", "alt escape keyboard shells expect", meta),
+            self.row("Option as Meta", "Option sends Escape before the key, as shells expect", "alt escape keyboard shells expect", meta),
             self.row("Visual bell", "", "flash beep sound the pane flashes when a program rings the bell", bell),
             self.row(
                 "Scrollback lines",

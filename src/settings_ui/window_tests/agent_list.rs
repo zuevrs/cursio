@@ -75,7 +75,7 @@ fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Setting
     results.split("; ").filter(|row| !row.is_empty()).map(str::to_string).collect()
 }
 
-const RAIL_ROWS: [&str; 5] = ["Rail", "Rail side", "Rail position", "Take an answer back for", "Show agents started outside Cursio"];
+const RAIL_ROWS: [&str; 5] = ["Show", "Side", "Position", "Take an answer back for", "Show agents started outside Cursio"];
 const RAIL_CONTROLS: [&str; 5] = ["rail-show-smart", "rail-side-left", "rail-position-middle", "undo-up", "rail-outside"];
 
 #[gpui_kit::test]
@@ -126,11 +126,11 @@ fn the_controls_of_the_rail_page_write_the_keys_that_they_wrote_on_the_agents_pa
 fn a_search_for_a_rail_word_opens_the_rail_page_and_one_for_an_agent_word_the_agents_page(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for (typed, row) in [
-        ("rail", "rail/Rail"),
-        ("notch", "rail/Rail"),
+        ("rail", "rail/Show"),
+        ("notch", "rail/Show"),
         ("undo", "rail/Take an answer back for"),
         ("iterm", "rail/Show agents started outside Cursio"),
-        ("middle", "rail/Rail position"),
+        ("middle", "rail/Position"),
     ] {
         let rows = found(cx, handle, &view, typed);
         assert!(rows.contains(&row.to_string()), "{typed:?} finds {row}: {rows:?}");
@@ -138,7 +138,7 @@ fn a_search_for_a_rail_word_opens_the_rail_page_and_one_for_an_agent_word_the_ag
     }
     // The first result of a rail word is on the Rail page, and a press on it opens that page.
     let rows = found(cx, handle, &view, "notch");
-    assert_eq!(rows.first().map(String::as_str), Some("rail/Rail"), "{rows:?}");
+    assert_eq!(rows.first().map(String::as_str), Some("rail/Show"), "{rows:?}");
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(0, window, cx))).unwrap();
     assert!(said(cx, &view).contains("page: rail\n"), "{}", said(cx, &view));
     // The words that the four places spoke with find the one list now.

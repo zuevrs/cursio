@@ -311,7 +311,7 @@ impl Imported {
             lines.push(("Scrollback", format!("{} lines", grouped(lines_kept))));
         }
         if let Some(on) = self.option_as_meta {
-            lines.push(("Option key", if on { "sends Escape-prefixed keys (meta)".into() } else { "types special characters".into() }));
+            lines.push(("Option key", if on { "sends Escape before the key (meta)".into() } else { "types special characters".into() }));
         }
         if let Some(on) = self.copy_on_select {
             lines.push(("Copy on select", if on { "on".into() } else { "off".into() }));

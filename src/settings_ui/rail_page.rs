@@ -39,13 +39,13 @@ impl SettingsView {
         );
         vec![
             self.row(
-                "Rail",
+                "Show",
                 "Smart shows it only while Cursio is behind",
-                "edge pill strip notch smart auto always never off point at it to open it in front too",
+                "rail edge pill strip notch smart auto always never off point at it to open it in front too",
                 show,
             ),
-            self.row("Rail side", "", "left right edge drag move across", side),
-            self.row("Rail position", "", "middle center drag move reset along the edge to the other one", middle),
+            self.row("Side", "", "rail left right edge drag move across", side),
+            self.row("Position", "", "rail middle center drag move reset along the edge to the other one", middle),
             self.row("Take an answer back for", "Esc takes a picked answer back", "undo esc", undo_stepper),
             self.row(
                 "Show agents started outside Cursio",

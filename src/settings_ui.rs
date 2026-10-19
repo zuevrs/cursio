@@ -2962,7 +2962,7 @@ impl SettingsView {
         )];
         if self.config.region.enabled {
             items.push(self.row(
-                "Talk after the frame",
+                "Talk after the picture",
                 "",
                 "voice microphone region screenshot",
                 self.switch("region-talk", self.config.region.talk, Pick::RegionTalk, cx),
@@ -3018,7 +3018,7 @@ impl SettingsView {
                     Some(problem) => (SharedString::from(problem.clone()), self.theme.danger),
                     None => (
                         SharedString::from(
-                            "Shows the 5-hour and weekly limits; off restores your status line",
+                            "Shows the 5-hour and weekly limits. Off puts your own status line back",
                         ),
                         self.theme.text_dim,
                     ),
@@ -3076,7 +3076,7 @@ impl SettingsView {
         let mut items = vec![
             self.row_told(
                 shortcut_name(Shortcut::Window),
-                self.shortcut_detail(Shortcut::Window, "From anywhere; again, to send it away"),
+                self.shortcut_detail(Shortcut::Window, "Works from any app. Press it again to hide Cursio"),
                 "hotkey global summon window",
                 self.shortcut(Shortcut::Window, cx),
             ),
@@ -3169,7 +3169,7 @@ impl SettingsView {
                     voice_mode,
                 ),
                 self.row(
-                    "Press Return after",
+                    "Press Return after the words",
                     "",
                     "enter send submit",
                     voice_send,
@@ -3182,7 +3182,7 @@ impl SettingsView {
                 ),
                 self.row(
                     "Language",
-                    "Any other is a code in config.toml, like de-DE",
+                    "Another language is set in config.toml by its code, like de-DE",
                     "speech english russian",
                     languages,
                 ),
