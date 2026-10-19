@@ -58,7 +58,7 @@ impl Setting {
     }
 }
 
-/// What the form of a schedule writes: the keys it knows. A key it does not know (`tz`, `rig`, `machine`, `max_minutes`,
+/// What the form of a schedule writes: the keys it knows. A key it does not know (`tz`, `machine`, `max_minutes`,
 /// `enabled`) is never written or changed by it, so a schedule that is changed in the window keeps whatever else its entry
 /// says. A key that is `None` (or only spaces) is not in the entry: it is left out of a new one and taken out of an old one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -68,7 +68,7 @@ pub struct ScheduleFields {
     /// Where a command or an agent starts.
     pub project: Option<String>,
     pub agent: Option<String>,
-    /// What the agent (or the first seat of a rig) is asked once it has come up.
+    /// What the agent is asked once it has come up.
     pub prompt: Option<String>,
     pub command: Option<String>,
     /// A run that is due while the one before it goes on waits for it (`on_overlap = "queue"`), and is skipped otherwise.
@@ -115,7 +115,7 @@ pub enum Change {
     /// a `when` that is not a schedule, nothing to start) is a refusal that says why, and the file is left as it is.
     AddSchedule(ScheduleFields),
     /// Changes the `[[schedule]]` that is called `name` to say these keys: its comments, and what it says besides (its time zone,
-    /// computer, limit, rig, and whether it is on) stay as they are. A refusal as for `AddSchedule`.
+    /// computer, limit, and whether it is on) stay as they are. A refusal as for `AddSchedule`.
     UpdateSchedule { name: String, fields: ScheduleFields },
     /// Takes the `[[schedule]]` that is called `name` out, with the comment that stands over it; the last one takes the list with it.
     RemoveSchedule(String),
@@ -813,6 +813,7 @@ fn schedule_word(name: &str) -> String {
 fn put_schedule(table: &mut Table, fields: &ScheduleFields) {
     put_value(table, "name", Value::from(config::rig_word(&fields.name)));
     put_value(table, "when", Value::from(fields.when.trim()));
+    table.remove("rig");
     put_text(table, "agent", fields.agent.as_deref());
     put_text(table, "command", fields.command.as_deref());
     put_text(table, "project", fields.project.as_deref());
@@ -2017,7 +2018,7 @@ mod tests {
         assert_eq!(Config::parse(&both).unwrap().schedules.list[1].on_overlap, config::Overlap::Queue);
         // A file that is made from the template keeps its words, and has the schedule after them.
         let template = apply(config::TEMPLATE, &[Change::AddSchedule(schedule("a", "every 5m", "true"))]).unwrap();
-        assert!(template.contains("# Automations: a rig that starts by itself"), "the template's words stay");
+        assert!(template.contains("# Automations: an agent or a command that starts by itself"), "the template's words stay");
         assert!(template.ends_with("name = \"a\"\nwhen = \"every 5m\"\ncommand = \"true\"\n"), "{template}");
         assert_eq!(kept(&template).len(), 1);
     }
@@ -2083,18 +2084,19 @@ mod tests {
     }
 
     #[test]
-    fn a_schedule_that_starts_another_thing_loses_the_keys_of_the_old_one_and_a_rig_stays() {
-        let text = "[[rig]]\nname = \"duo\"\n[[rig.seat]]\nname = \"a\"\nrun = \"x\"\n\n[[schedule]]\nname = \"review\"\nwhen = \"daily 09:00\"\nagent = \"claude\"\nprompt = \"Review it.\"\nproject = \"~/app\"\n\n[[schedule]]\nname = \"pair\"\nwhen = \"every 2h\"\nrig = \"duo\"\nprompt = \"Go.\"\nmachine = \"\"\n";
+    fn a_schedule_that_starts_another_thing_loses_the_keys_of_the_old_one_and_an_old_rig_key_is_cleared() {
+        let text = "[[schedule]]\nname = \"review\"\nwhen = \"daily 09:00\"\nagent = \"claude\"\nprompt = \"Review it.\"\nproject = \"~/app\"\n\n[[schedule]]\nname = \"pair\"\nwhen = \"every 2h\"\nrig = \"duo\"\nprompt = \"Go.\"\nmachine = \"\"\n";
         let command = ScheduleFields { name: "review".into(), when: "daily 09:00".into(), command: Some("make review".into()), ..Default::default() };
         let after = apply(text, &[Change::UpdateSchedule { name: "review".into(), fields: command }]).unwrap();
         let review = &Config::parse(&after).unwrap().schedules.list[0];
         assert_eq!((review.command_text(), review.agent_name(), review.prompt_text(), review.project_dir()), (Some("make review"), None, None, None), "{after}");
-        // The rig's schedule is changed in its time and its prompt only: the rig is not a key of the form.
-        let pair = ScheduleFields { name: "pair".into(), when: "every 3h".into(), prompt: Some("Go on.".into()), ..Default::default() };
-        let after = apply(text, &[Change::UpdateSchedule { name: "pair".into(), fields: pair }]).unwrap();
+        // Saving an old rig schedule with an agent removes the rig key and makes the schedule runnable again.
+        let pair = ScheduleFields { name: "pair".into(), when: "every 3h".into(), agent: Some("claude".into()), prompt: Some("Go on.".into()), ..Default::default() };
+        let after = apply(&after, &[Change::UpdateSchedule { name: "pair".into(), fields: pair }]).unwrap();
+        assert!(!after.contains("rig ="), "{after}");
         let read = Config::parse(&after).unwrap().schedules;
         assert!(read.problems.is_empty(), "{:?}", read.problems);
-        assert_eq!((read.list[1].rig_name(), read.list[1].when.as_str(), read.list[1].prompt_text()), (Some("duo"), "every 3h", Some("Go on.")));
+        assert_eq!((read.list[1].agent_name(), read.list[1].when.as_str(), read.list[1].prompt_text()), (Some("claude"), "every 3h", Some("Go on.")));
     }
 
     #[test]

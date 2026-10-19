@@ -4,7 +4,7 @@
 //! card in the Board that counts them. Any agent can be one: it is a Claude, a Codex or whatever else, with the `cursio` skill.
 //!
 //! Telling it what it is to do is a second, separate act, and the person's: "Brief This Manager" puts the words that say where to read how
-//! (`cursio --skill`) and which teams there are on its line, and never presses Enter (see `manager::brief_words`).
+//! (`cursio --skill`) on its line, and never presses Enter (see `manager::brief_words`).
 //!
 //! A pane that was not started by the manager can be put under it after the fact (`wire::Request::Adopt`): by carrying a row of the Sessions
 //! panel, a tab or the head of a pane onto the row of the manager, or by "Add to Manager" in the menu of the pane, which lists the managers.
@@ -153,8 +153,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Puts the words that tell a manager how to lead on its line, for the person to read and send: where to read how (`cursio --skill`)
-    /// and the names of the teams. Nothing is sent. A conversation takes them in its field; a program in a terminal is typed them by the
+    /// Puts the words that tell a manager how to lead on its line, for the person to read and send: where to read how (`cursio --skill`).
+    /// Nothing is sent. A conversation takes them in its field; a program in a terminal is typed them by the
     /// server, which does so through its typing guard: not over a question that waits for the person, and not while the agent is at work
     /// (it waits for it to be idle).
     pub(super) fn brief_manager(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {

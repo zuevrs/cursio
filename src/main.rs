@@ -78,7 +78,6 @@ mod remote;
 mod report;
 mod remote_update;
 mod transfer;
-mod rigs;
 mod runs;
 mod schedule;
 mod schedule_cmd;
@@ -364,9 +363,6 @@ usage: cursio                 open the window
        cursio account [list|add|use|status|rotate|auto-rotate] [AGENT] [PROFILE] [--json]
                               named account profiles and quota status for coding
                               agents (cursio account --help)
-       cursio manager [presets|plan] [--name NAME] [--agent AGENT] [--cwd DIR] [--json]
-                              the team presets, and the seats of one (nothing is
-                              started: cursio manager --help)
        cursio rail status [--json]
                               what the rail's windows are as the system has them
                               (Spaces, level, Dock icon), asked of the window that runs
@@ -502,7 +498,6 @@ fn main() {
         Some("account") => {
             std::process::exit(on_machine("account", &rest()).unwrap_or_else(|| accounts::command(&rest())))
         }
-        Some("manager") => std::process::exit(manager::command(&rest())),
         Some("completions") => std::process::exit(completions::command(&rest())),
         Some("report") => std::process::exit(report::command(&rest())),
         Some("import") => std::process::exit(import::command(&rest())),
@@ -718,5 +713,17 @@ mod tests {
                 assert!(verb.flags.contains(word), "{}: the usage text has {word}, the completions do not", verb.name);
             }
         }
+    }
+
+    #[test]
+    fn main_cursio_rig_is_an_unknown_command_with_the_usage_line() {
+        assert!(!control::run_known("rig"));
+        assert_eq!(control::run("rig", &[]), None);
+        let usage = help();
+        assert!(!blocks_of(&usage).contains_key("rig"), "{usage}");
+        assert!(!blocks_of(&usage).contains_key("manager"), "{usage}");
+        // The main dispatch prints `cursio: unknown option <word>\n\n<help>` and exits 2 for any unknown command.
+        let out = format!("cursio: unknown option rig\n\n{usage}");
+        assert!(out.starts_with("cursio: unknown option rig\n\ncursio: a terminal workspace\n\nusage: cursio"), "{out}");
     }
 }

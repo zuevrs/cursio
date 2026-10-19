@@ -119,7 +119,6 @@ completions of the whole command line where your shell looks.
 | `cursio library` | one library of prompts, skills and MCP servers for every agent |
 | `cursio sessions` | the sessions that agents had before, a project's or all of Codex's, newest first |
 | `cursio account` | named account profiles and quota status for Claude Code, Codex, Cursor Agent, OpenCode and omp |
-| `cursio manager` | the team presets (`presets`), and the seats of one (`plan NAME`; it starts nothing) |
 | `cursio rail` | what the rail's windows are as the system has them |
 | `cursio completions` | the completions of this whole command line for your shell, printed, or put where the shell looks |
 | `cursio report` | a file to read, and to send yourself if you want |
@@ -137,7 +136,6 @@ completions of the whole command line where your shell looks.
 | `cursio close` | end a pane |
 | `cursio tab` | open one tab with a pane for each command (`new`), list tab groups (`ls`), or end one (`close`) |
 | `cursio agent` | start an agent in a new pane and give it work (`start`), or give work to the agent in a pane (`prompt`) |
-| `cursio rig` | agents started together (the [[rig]] tables of the config file) |
 | `cursio plugin` | plugins kept by the session server: list, enable, disable, reload, logs and doctor |
 
 And the flags that are not verbs: `cursio --safe`, `--list`, `--kill-server`, `--daemon`, `--stdio`, `--far`, `--version`,
@@ -176,9 +174,7 @@ more than once (`[[machine]]`):
 | `[[agents]]` | `name`, `command` | Your own agents, or a known one started differently |
 | `[[machine]]` | `name`, `host`, `command`, `ssh_args`, `watch` | Other computers, over ssh |
 | `[[forward]]` | `machine`, `local`, `remote`, `label` | A port of that computer made a port of this one (over its own ssh, which is ended with the computer's tab), so that http://localhost:3000 here is what listens on 3000 there |
-| `[[rig]]` | `name`, `cwd` | Rigs: agents that are started together with `cursio rig up review`, and ended together with `cursio rig down review` |
-| `[[rig.seat]]` | `name`, `run`, `prompt`, `worktree` | One agent of a rig (a `[[rig]]` has as many as it needs) |
-| `[[schedule]]` | `name`, `when`, `rig`, `prompt`, `on_overlap`, `max_minutes`, `enabled` | Automations: a rig that starts by itself, on a time or on an event |
+| `[[schedule]]` | `name`, `when`, `agent`, `command`, `project`, `prompt`, `on_overlap`, `max_minutes`, `enabled` | Automations: an agent or a command that starts by itself, on a time or on an event |
 
 ## Shortcuts
 

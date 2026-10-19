@@ -199,10 +199,25 @@ pub fn tidy_name(name: &str) -> Result<String, String> {
     Ok(name)
 }
 
+/// A path with `~` expanded to the home folder.
+pub fn expand(path: &str, home: Option<&Path>) -> String {
+    let path = path.trim();
+    let Some(home) = home else {
+        return path.to_string();
+    };
+    if path == "~" {
+        return home.to_string_lossy().into_owned();
+    }
+    if let Some(rest) = path.strip_prefix("~/") {
+        return home.join(rest).to_string_lossy().into_owned();
+    }
+    path.to_string()
+}
+
 /// The folder that holds the tasks of every project, as the config says it: `~` is the home folder, and what is not a
 /// whole path is refused, since where it would be taken from is anyone's guess.
 pub fn resolve_dir(setting: &str, home: Option<&Path>) -> Result<PathBuf, String> {
-    let written = crate::rigs::expand(setting, home);
+    let written = expand(setting, home);
     let path = PathBuf::from(&written);
     if !path.is_absolute() {
         return Err(format!("worktree_dir is {setting:?}: it has to be a whole path, or begin with ~/"));
@@ -1072,8 +1087,6 @@ pub enum Origin {
     Main,
     /// A task, as `cursio worktree new` and the window make it.
     Task,
-    /// The worktree of a seat of a rig (`worktree = true`): on a branch of `cursio/`.
-    Rig,
     /// Somebody's own.
     Other,
 }
@@ -1081,7 +1094,7 @@ pub enum Origin {
 impl Origin {
     /// Whether Cursio made it, and so may take it away.
     pub fn made(self) -> bool {
-        matches!(self, Origin::Task | Origin::Rig)
+        matches!(self, Origin::Task)
     }
 }
 
@@ -1160,10 +1173,8 @@ pub fn list(dir: &Path) -> Result<Vec<Entry>, String> {
             let marker = git_dir_of(&raw.path).and_then(|admin| read_marker(&admin)).filter(|_| at > 0);
             let origin = if at == 0 {
                 Origin::Main
-            } else if marker.is_some() {
+            } else if marker.is_some() || raw.branch.as_deref().is_some_and(|branch| branch.starts_with(BRANCH_PREFIX)) {
                 Origin::Task
-            } else if raw.branch.as_deref().is_some_and(|branch| branch.starts_with(BRANCH_PREFIX)) {
-                Origin::Rig
             } else {
                 Origin::Other
             };
@@ -1438,7 +1449,7 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
     match entry.origin {
         Origin::Main => return Err("that is the project itself, and not a task".to_string()),
         Origin::Other => return Err("it was not made by Cursio, so Cursio does not take it away".to_string()),
-        Origin::Task | Origin::Rig => {}
+        Origin::Task => {}
     }
     let state = state_of(entry, main);
     let kept = |state: State, why: String| Ok(Archived { state, removed: false, branch_deleted: false, kept: Some(why) });
@@ -1549,7 +1560,7 @@ pub fn command(rest: &[String]) -> i32 {
 fn repo_of(args: &crate::control::Args) -> Result<PathBuf, String> {
     match (args.option(&["--repo"]), args.option(&["--pane"])) {
         (Some(_), Some(_)) => Err("say the project with --repo or with --pane, not both".to_string()),
-        (Some(dir), None) => Ok(PathBuf::from(crate::rigs::expand(dir, crate::procinfo::home().as_deref()))),
+        (Some(dir), None) => Ok(PathBuf::from(expand(dir, crate::procinfo::home().as_deref()))),
         (None, Some(pane)) => crate::project::root_for(Some(pane)),
         (None, None) => std::env::current_dir().map_err(|error| format!("where is this? ({error})")),
     }
@@ -1702,7 +1713,6 @@ fn list_tasks(rest: &[String]) -> Result<i32, String> {
         let kind = match entry.origin {
             Origin::Main => "project",
             Origin::Task => "task",
-            Origin::Rig => "rig",
             Origin::Other => "other",
         };
         let state = (entry.origin.made() && entry.path.exists()).then(|| state_of(entry, main));
@@ -2257,12 +2267,12 @@ mod tests {
         let entries = list(&top).unwrap();
         let origin = |name: &str| entries.iter().find(|entry| entry.name == name).map(|entry| entry.origin);
         assert_eq!(origin("theirs"), Some(Origin::Other));
-        // A worktree of a rig's seat is Cursio's, on a branch of its own namespace.
-        let seat = dir.join("app.cursio/review-builder");
-        git_ok(&top, &["worktree", "add", "-q", "-b", "cursio/review-builder", seat.to_str().unwrap()]);
-        assert_eq!(made_in(&seat).unwrap().name, "review-builder");
+        // A linked worktree on a `cursio/` branch is recognized as a Cursio task even without the marker file.
+        let legacy = dir.join("app.cursio/review-builder");
+        git_ok(&top, &["worktree", "add", "-q", "-b", "cursio/review-builder", legacy.to_str().unwrap()]);
+        assert_eq!(made_in(&legacy).unwrap().name, "review-builder");
         let entries = list(&top).unwrap();
-        assert_eq!(entries.iter().find(|entry| entry.name == "review-builder").map(|entry| entry.origin), Some(Origin::Rig));
+        assert_eq!(entries.iter().find(|entry| entry.name == "review-builder").map(|entry| entry.origin), Some(Origin::Task));
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -273,7 +273,7 @@ fn always() -> bool {
 pub const LAUNCHED_FROM: u32 = 1 << 20;
 
 /// Starting a pane for something that has no window to do it from (`cursio
-/// spawn`, a rig): the server picks the pane's number, and every window that
+/// spawn`, an automation): the server picks the pane's number, and every window that
 /// is open is told of the pane that has appeared.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Launch {
@@ -1905,7 +1905,7 @@ mod tests {
     fn a_name_is_one_short_word() {
         assert_eq!(tidy_name("  review  "), Some("review".into()));
         assert_eq!(tidy_name("two words\there"), Some("two-words-here".into()));
-        assert_eq!(tidy_name("rig/seat"), Some("rig/seat".into()));
+        assert_eq!(tidy_name("review/seat"), Some("review/seat".into()));
         assert_eq!(tidy_name(""), None);
         assert_eq!(tidy_name(" \n "), None);
         // A number asks for a pane by its number.

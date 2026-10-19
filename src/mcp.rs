@@ -3250,8 +3250,8 @@ mod tests {
             ("pane_read", json!({ "pane": "3" }), vec!["read", "--", "3"]),
             (
                 "pane_read",
-                json!({ "pane": "rig/lead", "lines": 20, "machine": "m" }),
-                vec!["read", "--machine", "m", "-n", "20", "--", "rig/lead"],
+                json!({ "pane": "review/lead", "lines": 20, "machine": "m" }),
+                vec!["read", "--machine", "m", "-n", "20", "--", "review/lead"],
             ),
             ("pane_read", json!({ "pane": 1, "lines": "20" }), vec!["read", "-n", "20", "--", "1"]),
             ("pane_read", json!({ "pane": 1, "lines": 0 }), vec!["read", "--", "1"]),

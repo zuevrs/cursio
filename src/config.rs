@@ -972,57 +972,8 @@ fn port_number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u16,
         .ok_or_else(|| serde::de::Error::custom("a port is a number from 1 to 65535"))
 }
 
-/// One agent of a rig: a named pane that starts a program in a folder.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub struct SeatConfig {
-    pub name: String,
-    /// Typed into the new pane's shell: usually an agent, `claude`.
-    #[serde(default)]
-    pub run: Option<String>,
-    /// What the agent is asked first, once it has come up.
-    #[serde(default)]
-    pub prompt: Option<String>,
-    /// Where it starts; `~` is the home folder. By default, the rig's.
-    #[serde(default)]
-    pub cwd: Option<String>,
-    /// Gives it a git worktree and a branch of its own, so that agents
-    /// working side by side do not step on each other's files.
-    #[serde(default)]
-    pub worktree: bool,
-    /// The computer it runs on: the name of a `[[machine]]`. By default, the
-    /// rig's, and then this one.
-    #[serde(default)]
-    pub machine: Option<String>,
-}
-
-/// A group of agents that are started together and ended together.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub struct RigConfig {
-    pub name: String,
-    /// Where the seats start, unless they say otherwise.
-    #[serde(default)]
-    pub cwd: Option<String>,
-    /// The computer the seats run on, unless they say otherwise.
-    #[serde(default)]
-    pub machine: Option<String>,
-    #[serde(default, rename = "seat")]
-    pub seats: Vec<SeatConfig>,
-}
-
-impl RigConfig {
-    /// The computer a seat runs on: the name of a `[[machine]]`, or none for
-    /// this one.
-    pub fn machine_of<'a>(&'a self, seat: &'a SeatConfig) -> Option<&'a str> {
-        seat.machine
-            .as_deref()
-            .or(self.machine.as_deref())
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-    }
-}
-
-/// What a rig or a seat is called in the name of a pane: one word, without
-/// the slash that separates the two.
+/// What a schedule is called in the name of a pane: one word, without
+/// the slash that separates a schedule from its run.
 pub(crate) fn rig_word(name: &str) -> String {
     name.trim()
         .chars()
@@ -1054,31 +1005,28 @@ fn an_hour() -> u32 {
 /// How long a schedule's name may be: it is the front of the name of every pane of its runs.
 pub(crate) const MOST_SCHEDULE_NAME: usize = 20;
 
-/// A run that starts by itself, on a time or an event: a rig, or one program in a folder.
+/// A run that starts by itself, on a time or an event: an agent or one program in a folder.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 // A word that is not known is a mistake that must not start an agent that was meant not to (`enable = false`).
 #[serde(deny_unknown_fields)]
 pub struct ScheduleConfig {
     /// What the history and the panes of its runs call it.
     pub name: String,
-    /// When: `every 30m`, `daily 09:00`, `weekly mon 10:00`, a cron line, `on file_changed "glob"`, `on agent_done "rig/seat"`.
+    /// When: `every 30m`, `daily 09:00`, `weekly mon 10:00`, a cron line, `on file_changed "glob"`, `on agent_done "pane"`.
     pub when: String,
     /// The time zone of `when`, by its name (`Europe/Moscow`); by default this computer's.
     #[serde(default)]
     pub tz: Option<String>,
-    /// The rig that is started, as `cursio rig up` starts it.
-    #[serde(default)]
-    pub rig: Option<String>,
-    /// What is typed in a pane, instead of a rig: it runs where `project` is, and the pane ends with it.
+    /// What is typed in a pane: it runs where `project` is, and the pane ends with it.
     #[serde(default)]
     pub command: Option<String>,
     /// Where a `command` or an `agent` starts; `~` is the home folder.
     #[serde(default)]
     pub project: Option<String>,
-    /// An agent that is started instead of a rig, and given `prompt`; it is done when it says so.
+    /// An agent that is started and given `prompt`; it is done when it says so.
     #[serde(default)]
     pub agent: Option<String>,
-    /// What the first seat of the rig, or the agent, is asked once it has come up.
+    /// What the agent is asked once it has come up.
     #[serde(default)]
     pub prompt: Option<String>,
     #[serde(default)]
@@ -1088,7 +1036,7 @@ pub struct ScheduleConfig {
     /// How long a run may take before it is called timed out; its panes are ended at twice that.
     #[serde(default = "an_hour")]
     pub max_minutes: u32,
-    /// The computer it runs on: the name of a `[[machine]]`. By default the rig's, and then this one.
+    /// The computer it runs on: the name of a `[[machine]]`.
     #[serde(default)]
     pub machine: Option<String>,
 }
@@ -1109,10 +1057,6 @@ impl ScheduleConfig {
             Some(name) => crate::zone::Zone::named(name),
             None => Ok(crate::zone::Zone::local()),
         }
-    }
-
-    pub fn rig_name(&self) -> Option<&str> {
-        said(&self.rig)
     }
 
     pub fn machine_name(&self) -> Option<&str> {
@@ -1138,8 +1082,8 @@ impl ScheduleConfig {
         said(&self.prompt)
     }
 
-    /// What is wrong with it, against the rigs and machines there are.
-    fn mistake(&self, rigs: &[RigConfig], machines: &[MachineConfig]) -> Option<String> {
+    /// What is wrong with it, against the machines there are.
+    fn mistake(&self, had_rig: bool, machines: &[MachineConfig]) -> Option<String> {
         if let Err(error) = self.spec() {
             return Some(format!("when = \"{}\": {error}", self.when));
         }
@@ -1149,19 +1093,11 @@ impl ScheduleConfig {
         if said(&self.command).is_some() && said(&self.agent).is_some() {
             return Some("says a command and an agent: it starts the one or the other".to_string());
         }
-        match (said(&self.rig), said(&self.command).or(said(&self.agent))) {
-            (Some(_), Some(_)) => return Some("says a rig and a program: it starts the one or the other".to_string()),
-            (None, None) => return Some("starts nothing: say `rig = \"NAME\"`, or `agent = \"claude\"`, or `command = \"...\"`".to_string()),
-            (Some(rig), None) => {
-                if !rigs.iter().any(|one| one.name.eq_ignore_ascii_case(rig)) {
-                    let names: Vec<&str> = rigs.iter().map(|rig| rig.name.as_str()).collect();
-                    return Some(format!("no rig is called {rig} (there are: {})", names.join(", ")));
-                }
-                if said(&self.project).is_some() {
-                    return Some("has a project and a rig: the rig says where its seats start".to_string());
-                }
+        if said(&self.command).is_none() && said(&self.agent).is_none() {
+            if had_rig {
+                return Some("this rule starts a rig, and rigs are gone: choose an agent or a command".to_string());
             }
-            (None, Some(_)) => {}
+            return Some("starts nothing: say `agent = \"claude\"`, or `command = \"...\"`".to_string());
         }
         if let Some(machine) = said(&self.machine)
             && !machines.iter().any(|one| one.name.trim().eq_ignore_ascii_case(machine))
@@ -1180,6 +1116,8 @@ pub struct Schedules {
     pub list: Vec<ScheduleConfig>,
     /// What is wrong with the ones that were left out, a line each.
     pub problems: Vec<String>,
+    /// Indices in `list` before `settle` whose TOML table still had a `rig` key.
+    legacy_rigs: Vec<usize>,
 }
 
 impl<'de> Deserialize<'de> for Schedules {
@@ -1189,10 +1127,20 @@ impl<'de> Deserialize<'de> for Schedules {
             schedules.problems.push("`schedule` is not a list of [[schedule]] tables".to_string());
             return Ok(schedules);
         };
-        for (n, entry) in entries.into_iter().enumerate() {
+        for (n, mut entry) in entries.into_iter().enumerate() {
             let name = entry.get("name").and_then(toml::Value::as_str).map(str::to_string);
+            let had_rig = entry
+                .as_table_mut()
+                .and_then(|table| table.remove("rig"))
+                .and_then(|rig| rig.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string))
+                .is_some();
             match entry.try_into::<ScheduleConfig>() {
-                Ok(schedule) => schedules.list.push(schedule),
+                Ok(schedule) => {
+                    if had_rig {
+                        schedules.legacy_rigs.push(schedules.list.len());
+                    }
+                    schedules.list.push(schedule);
+                }
                 Err(error) => schedules.problems.push(format!("{}: {}", Schedules::label(n, name.as_deref()), error.message())),
             }
         }
@@ -1208,9 +1156,10 @@ impl Schedules {
         }
     }
 
-    /// Keeps what can run, against the rigs and machines the file has: a name that is one word and not another's, a
-    /// `when` that is a schedule, a rig that is there.
-    fn settle(&mut self, rigs: &[RigConfig], machines: &[MachineConfig]) {
+    /// Keeps what can run, against the machines the file has: a name that is one word and not another's, a
+    /// `when` that is a schedule, and an agent or a command.
+    fn settle(&mut self, machines: &[MachineConfig]) {
+        let legacy_rigs: std::collections::HashSet<usize> = std::mem::take(&mut self.legacy_rigs).into_iter().collect();
         let mut names = std::collections::HashSet::new();
         let mut kept = Vec::new();
         for (n, mut entry) in std::mem::take(&mut self.list).into_iter().enumerate() {
@@ -1221,7 +1170,7 @@ impl Schedules {
             } else if entry.name.chars().count() > MOST_SCHEDULE_NAME {
                 Some(format!("has a name of more than {MOST_SCHEDULE_NAME} characters, which is the front of its panes' names"))
             } else {
-                entry.mistake(rigs, machines)
+                entry.mistake(legacy_rigs.contains(&n), machines)
             };
             let wrong = wrong.or_else(|| (!names.insert(entry.name.to_lowercase())).then(|| "is a second schedule of that name".to_string()));
             match wrong {
@@ -1467,9 +1416,6 @@ pub struct Config {
     /// Ports of those computers made ports of this one, one `[[forward]]` each (the settings add and take them out).
     #[serde(rename = "forward")]
     pub forwards: Vec<ForwardConfig>,
-    /// Groups of agents started together, one `[[rig]]` each.
-    #[serde(rename = "rig")]
-    pub rigs: Vec<RigConfig>,
     /// Whether a program in a pane may put text on the clipboard with OSC 52: `write` (the default) or `off`, and only
     /// while that pane is the one the person is in. Reading the clipboard that way is never allowed.
     pub clipboard_osc52: ClipboardOsc52,
@@ -1533,6 +1479,9 @@ pub struct Config {
     pub tell_agents: bool,
     /// The words of the asks of the Changes view (`[prompts]`).
     pub prompts: PromptsConfig,
+    /// Whether the file still has old `[[rig]]` tables that are now ignored.
+    #[serde(skip)]
+    pub legacy_rig_tables: usize,
     /// Whether an agent may bring a tab to the front of the window (`cursio tab go`, `cursio tab new --focus`, the tools `tab_go`
     /// and `tab_open` with `focus`). Off unless the person turns it on: a tab that an agent opens is then behind the one in front,
     /// and the window says so with a note that has a Go button. A flat key because `agents` is the list `[[agents]]` of the person's
@@ -1591,7 +1540,6 @@ impl Default for Config {
             project_roots: Vec::new(),
             machines: Vec::new(),
             forwards: Vec::new(),
-            rigs: Vec::new(),
             clipboard_osc52: ClipboardOsc52::default(),
             worktree_dir: None,
             worktree_cow: cfg!(target_os = "macos"),
@@ -1613,6 +1561,7 @@ impl Default for Config {
             resume_agents: true,
             tell_agents: false,
             prompts: PromptsConfig::default(),
+            legacy_rig_tables: 0,
             agents_may_focus: false,
         }
     }
@@ -1778,28 +1727,21 @@ impl Config {
             }
             !forward.machine.is_empty() && forward.local != 0 && forward.remote != 0 && ports.insert(forward.local)
         });
-        // A rig and a seat are told apart by their names, which end up in the
-        // name of a pane.
-        let mut rigs = std::collections::HashSet::new();
-        config.rigs.retain_mut(|rig| {
-            rig.name = rig_word(&rig.name);
-            let mut seats = std::collections::HashSet::new();
-            rig.seats.retain_mut(|seat| {
-                seat.name = rig_word(&seat.name);
-                !seat.name.is_empty() && seats.insert(seat.name.to_lowercase())
-            });
-            !rig.name.is_empty() && rigs.insert(rig.name.to_lowercase())
-        });
-        config.schedules.settle(&config.rigs, &config.machines);
+        config.schedules.settle(&config.machines);
         let mut enabled_plugins = std::collections::HashSet::new();
         config.plugins.enabled.retain_mut(|id| {
             *id = id.trim().to_string();
             crate::plugin_host::is_valid_plugin_id(id) && enabled_plugins.insert(id.clone())
         });
-        if let Ok(table) = toml::from_str::<toml::Value>(text)
-            && let Some(on) = table.get("orchestration").and_then(|o| o.get("tell_agents")).and_then(toml::Value::as_bool)
-        {
-            config.tell_agents |= on;
+        if let Ok(table) = toml::from_str::<toml::Value>(text) {
+            if let Some(on) = table.get("orchestration").and_then(|o| o.get("tell_agents")).and_then(toml::Value::as_bool) {
+                config.tell_agents |= on;
+            }
+            config.legacy_rig_tables = match table.get("rig") {
+                Some(toml::Value::Array(items)) => items.len().max(1),
+                Some(_) => 1,
+                None => 0,
+            };
         }
         Ok(config)
     }
@@ -2239,51 +2181,25 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # remote = 3000
 # label = "web"
 
-# Rigs: agents that are started together with `cursio rig up review`, and ended
-# together with `cursio rig down review`. Every seat is a pane called
-# review/builder, review/reviewer, and so on: `cursio send review/builder "..."`
-# talks to it. What `run` says is typed into the pane's shell, and `prompt` is
-# what the agent is asked once it has come up. A seat that has `worktree` set
-# to true works in a git worktree of its own (a folder next to the project,
-# on a branch called cursio/review-builder), so that agents side by side do not
-# step on each other's files; `rig down` leaves the folder for you to look at.
-# A seat, or the whole rig, runs on one of the computers above when it has
-# `machine` set to its name: its folders, its worktree and its agent are
-# there, and it is on the rail as long as the computer is open in a window.
-#
-# [[rig]]
-# name = "review"
-# cwd = "~/Projects/app"
-#
-# [[rig.seat]]
-# name = "builder"
-# run = "claude"
-# prompt = "Implement what PLAN.md says."
-# worktree = true
-#
-# [[rig.seat]]
-# name = "reviewer"
-# run = "codex"
-# prompt = "Review the changes the builder makes, and say what is wrong."
-
-# Automations: a rig that starts by itself, on a time or on an event. The session
-# server keeps them, so they go on when the window is shut (and run only while it
-# is running). `cursio schedule list` says when each is next, `cursio schedule
-# history` what they did, `cursio schedule check "daily 09:00"` what a time says.
-# The times: every 30m (also 2h, 1d), daily 09:00, weekdays 18:30, weekly mon
-# 10:00, a cron line of five fields, on file_changed "src/**/*.rs" debounce 30s,
-# on agent_done "review/builder". The time zone is this computer's unless tz
-# says one (Europe/Moscow). What an automation starts is a rig, or an agent in a
-# project. A run that is due while the one before it goes on is skipped, or
-# with on_overlap set to queue, waits for it. A run is called timed out after
-# max_minutes, and its panes, which stay open to be looked at, are ended at
-# twice that. An automation with a mistake is told by `cursio doctor` and does not
-# run; the others do.
+# Automations: an agent or a command that starts by itself, on a time or on an
+# event. The session server keeps them, so they go on when the window is shut
+# (and run only while it is running). `cursio schedule list` says when each is
+# next, `cursio schedule history` what they did, `cursio schedule check "daily
+# 09:00"` what a time says. The times: every 30m (also 2h, 1d), daily 09:00,
+# weekdays 18:30, weekly mon 10:00, a cron line of five fields, on file_changed
+# "src/**/*.rs" debounce 30s, on agent_done "pane". The time zone is this
+# computer's unless tz says one (Europe/Moscow). What an automation starts is an
+# agent or a command in a project. A run that is due while the one before it
+# goes on is skipped, or with on_overlap set to queue, waits for it. A run is
+# called timed out after max_minutes, and its panes, which stay open to be
+# looked at, are ended at twice that. An automation with a mistake is told by
+# `cursio doctor` and does not run; the others do.
 #
 # [[schedule]]
 # name = "nightly-review"
 # when = "weekdays 02:00"
-# rig = "review"
+# agent = "claude"
+# project = "~/Projects/app"
 # prompt = "Review what changed yesterday."
 # on_overlap = "skip"
 # max_minutes = 90
@@ -3446,15 +3362,11 @@ mod tests {
         assert_eq!(config.machines.len(), 1);
         assert_eq!(config.machines[0].name, "devbox");
         assert_eq!(config.machines[0].ssh_args, ["-p", "2222"]);
-        // The example rig has two seats, one of which has a worktree.
-        assert_eq!(config.rigs.len(), 1);
-        assert_eq!(config.rigs[0].name, "review");
-        assert_eq!(config.rigs[0].seats.len(), 2);
-        assert!(config.rigs[0].seats[0].worktree);
-        // And the example schedule starts that rig.
+        // And the example schedule starts an agent in a project.
         assert!(config.schedules.problems.is_empty(), "{:?}", config.schedules.problems);
         assert_eq!(config.schedules.list.len(), 1);
-        assert_eq!(config.schedules.list[0].rig_name(), Some("review"));
+        assert_eq!(config.schedules.list[0].agent_name(), Some("claude"));
+        assert_eq!(config.schedules.list[0].project_dir(), Some("~/Projects/app"));
         assert_eq!(config.schedules.list[0].max_minutes, 90);
     }
 
@@ -3524,7 +3436,7 @@ mod tests {
     }
 
     #[test]
-    fn rigs_have_seats_and_names_that_are_one_word() {
+    fn old_rig_tables_are_ignored_and_a_schedule_that_starts_a_rig_is_told_and_does_not_break_the_config() {
         let config = Config::parse(
             r#"
             [[rig]]
@@ -3535,33 +3447,24 @@ mod tests {
               run = "claude"
               prompt = "Do it."
               worktree = true
-              [[rig.seat]]
-              name = "the reviewer/bot"
-              run = "codex"
-              [[rig.seat]]
-              name = "Builder"
-              [[rig.seat]]
-              name = "  "
-            [[rig]]
-            name = "REVIEW"
-            [[rig]]
-            name = ""
-            [[rig]]
-            name = "solo"
+            [[schedule]]
+            name = "nightly"
+            when = "daily 09:00"
+            rig = "review"
+            [[schedule]]
+            name = "tests"
+            when = "every 30m"
+            command = "cargo test"
             "#,
         )
         .unwrap();
-        let names: Vec<&str> = config.rigs.iter().map(|rig| rig.name.as_str()).collect();
-        assert_eq!(names, ["review", "solo"]);
-        let rig = &config.rigs[0];
-        assert_eq!(rig.cwd.as_deref(), Some("~/app"));
-        // The second builder, the blank one: gone; the slash: a dash.
-        let seats: Vec<&str> = rig.seats.iter().map(|seat| seat.name.as_str()).collect();
-        assert_eq!(seats, ["builder", "the-reviewer-bot"]);
-        assert!(rig.seats[0].worktree && !rig.seats[1].worktree);
-        assert_eq!(rig.seats[0].prompt.as_deref(), Some("Do it."));
-        assert!(config.rigs[1].seats.is_empty());
-        assert!(Config::parse("").unwrap().rigs.is_empty());
+        assert_eq!(config.legacy_rig_tables, 1);
+        assert_eq!(config.schedules.list.len(), 1);
+        assert_eq!(config.schedules.list[0].name, "tests");
+        assert_eq!(
+            config.schedules.problems,
+            ["schedule \"nightly\": this rule starts a rig, and rigs are gone: choose an agent or a command"]
+        );
     }
 
     #[test]
@@ -3596,7 +3499,7 @@ mod tests {
             name = "nightly"
             when = "weekdays 02:00"
             tz = "Europe/Moscow"
-            rig = "review"
+            agent = "claude"
             prompt = "Look at yesterday."
             on_overlap = "queue"
             max_minutes = 90
@@ -3616,49 +3519,44 @@ mod tests {
             [[schedule]]
             name = "bad when"
             when = "sometimes"
-            rig = "review"
+            agent = "claude"
             [[schedule]]
-            name = "no rig"
+            name = "had rig"
             when = "daily 09:00"
-            rig = "nobody"
+            rig = "review"
             [[schedule]]
             name = "typo"
             when = "daily 09:00"
-            rig = "review"
+            agent = "claude"
             enable = false
             [[schedule]]
             name = "nightly"
             when = "daily 10:00"
-            rig = "review"
+            agent = "claude"
             [[schedule]]
             when = "daily 09:00"
             [[schedule]]
             name = "wrong type"
             when = "daily 09:00"
-            rig = "review"
+            agent = "claude"
             max_minutes = "ten"
             [[schedule]]
             name = "both"
             when = "daily 09:00"
-            rig = "review"
-            command = "claude"
+            agent = "claude"
+            command = "cargo test"
             [[schedule]]
             name = "nothing"
             when = "daily 09:00"
             [[schedule]]
             name = "far"
             when = "daily 09:00"
-            rig = "review"
+            agent = "claude"
             machine = "elsewhere"
             [[schedule]]
             name = "a-name-that-is-much-too-long-for-a-pane"
             when = "daily 09:00"
-            rig = "review"
-            [[schedule]]
-            name = "the rig's folder"
-            when = "daily 09:00"
-            rig = "review"
-            project = "~/app"
+            agent = "claude"
             "#,
         )
         .unwrap();
@@ -3666,29 +3564,26 @@ mod tests {
         assert_eq!(names, ["nightly", "tests", "agent"]);
         let nightly = &config.schedules.list[0];
         assert_eq!(nightly.on_overlap, Overlap::Queue);
-        assert_eq!((nightly.max_minutes, nightly.rig_name(), nightly.machine_name()), (90, Some("review"), Some("devbox")));
+        assert_eq!((nightly.max_minutes, nightly.agent_name(), nightly.machine_name()), (90, Some("claude"), Some("devbox")));
         assert_eq!(config.schedules.list[1].max_minutes, 10_080, "a week at most");
         assert_eq!(config.schedules.list[1].on_overlap, Overlap::Skip, "skipped unless it says queue");
         assert!(config.schedules.list[0].enabled && !config.schedules.list[2].enabled);
-        // The rest of the file is read as it was written.
-        assert_eq!(config.rigs.len(), 1);
         let problems = config.schedules.problems.join("\n");
         for says in [
             "\"bad when\": when = \"sometimes\": column 1",
-            "\"no rig\": no rig is called nobody (there are: review)",
+            "\"had rig\": this rule starts a rig, and rigs are gone: choose an agent or a command",
             "\"typo\": unknown field `enable`",
             "schedule \"nightly\": is a second schedule",
             "schedule number 8: missing field `name`",
             "\"wrong type\"",
-            "\"both\": says a rig and a program",
+            "\"both\": says a command and an agent",
             "\"nothing\": starts nothing",
             "\"far\": no machine is called elsewhere",
             "more than 20 characters",
-            "\"the rig's folder\": has a project and a rig",
         ] {
             assert!(problems.contains(says), "{says}\n{problems}");
         }
-        assert_eq!(config.schedules.problems.len(), 11, "{problems}");
+        assert_eq!(config.schedules.problems.len(), 10, "{problems}");
         // Not a list of tables: said, and the file is still read.
         let config = Config::parse("schedule = 5\n[font]\nsize = 20").unwrap();
         assert!(config.schedules.list.is_empty() && config.schedules.problems.len() == 1);

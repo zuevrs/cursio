@@ -28,7 +28,7 @@ impl Kind {
             Kind::Agent => "Agents",
             Kind::Command => "Commands",
             Kind::Computer => "Computers",
-            Kind::Setup => "Setup and rigs",
+            Kind::Setup => "Setup",
             Kind::Tab => "Tabs",
             Kind::Project => "Projects",
             Kind::Session => "Sessions",

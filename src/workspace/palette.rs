@@ -536,18 +536,6 @@ impl Workspace {
         cx.background_executor().spawn(async { crate::machines::read_ssh_hosts() }).detach();
         entries.extend(crate::palette::ssh_rows(&crate::machines::ssh_hosts_kept(), &used));
         entries.extend(Setup::ALL.iter().map(|setup| Entry::setup(*setup)));
-        for rig in self.config.rigs.iter().filter(|rig| !rig.seats.is_empty()) {
-            entries.push(Entry::rig(&rig.name, rig.seats.len(), false));
-            let prefix = format!("{}/", rig.name.to_lowercase());
-            let up = self.tabs.iter().any(|tab| {
-                tab.name
-                    .as_deref()
-                    .is_some_and(|name| name.to_lowercase().starts_with(&prefix))
-            });
-            if up {
-                entries.push(Entry::rig(&rig.name, rig.seats.len(), true));
-            }
-        }
         if self.tabs.len() > 1 {
             entries.extend(self.tabs_by_visit(self.tab_entries(cx)));
         }
@@ -627,7 +615,6 @@ impl Workspace {
                 cx.emit(WorkspaceEvent::Setting(Pick::AddMachine { name: name.clone(), host: name.clone() }));
                 cx.emit(WorkspaceEvent::OpenMachine(name));
             }
-            Choice::Rig { name, down } => self.run_rig(name, down, cx),
             Choice::Teach(program) => {
                 if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
                     self.teach(&program, id, cx);
@@ -680,41 +667,6 @@ impl Workspace {
         let pane = self.panes.get(&id)?;
         let chat = pane.chat.clone().filter(|_| pane.shows_chat())?;
         chat.read(cx).is_omp_thread(cx).then_some(chat)
-    }
-
-    /// Starts or ends a rig the way a person would from a terminal: by the
-    /// command line that does it. What it starts comes up as tabs, and in the
-    /// rail, through the session server; what goes wrong is told.
-    fn run_rig(&mut self, name: String, down: bool, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            let ran = cx
-                .background_executor()
-                .spawn(async move {
-                    let exe = std::env::current_exe()?;
-                    std::process::Command::new(exe)
-                        .args(["rig", if down { "down" } else { "up" }, &name])
-                        .stdin(std::process::Stdio::null())
-                        .output()
-                })
-                .await;
-            let problem = match ran {
-                Ok(output) if output.status.success() => {
-                    // Seats that did not start say so on the way, with a good
-                    // exit status only when every one did.
-                    None
-                }
-                Ok(output) => {
-                    let said = String::from_utf8_lossy(&output.stderr);
-                    let said: Vec<&str> = said.lines().filter(|line| !line.trim().is_empty()).take(3).collect();
-                    Some(if said.is_empty() { "the rig did not start".to_string() } else { said.join("\n") })
-                }
-                Err(error) => Some(error.to_string()),
-            };
-            if let Some(problem) = problem {
-                let _ = this.update(cx, |_, cx| cx.emit(WorkspaceEvent::Tell(problem)));
-            }
-        })
-        .detach();
     }
 
     /// Starts an agent where the user is: in a tab of its own, or beside the
@@ -860,5 +812,37 @@ mod tests {
         assert_eq!(thread_row_detail("ready", true, None, "dsh --acp"), "ready, the default \u{b7} dsh --acp");
         assert_eq!(thread_row_detail("found", false, Some("8% left"), "dsh --acp"), "found \u{b7} 8% left \u{b7} dsh --acp");
         assert_eq!(thread_row_detail("needs sign-in", true, Some("55% left"), "x"), "needs sign-in, the default \u{b7} 55% left \u{b7} x");
+    }
+
+    #[gpui_kit::test]
+    fn a_config_that_still_has_a_rig_table_puts_no_rig_row_in_the_palette(cx: &mut gpui_kit::TestAppContext) {
+        let (_guard, handle, workspace) = super::super::popover_kit::window(cx, |window, cx| {
+            let mut ws = super::super::door_tests::quiet_workspace(window, cx);
+            ws.config = crate::config::Config::parse(
+                r#"
+                [[rig]]
+                name = "review"
+                cwd = "~/app"
+                  [[rig.seat]]
+                  name = "builder"
+                  run = "claude"
+                "#,
+            )
+            .expect("the config loads");
+            ws
+        });
+        let entries = cx
+            .update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx))
+            .expect("the window is open");
+        assert!(
+            !entries.iter().any(|entry| {
+                let title = entry.title.to_lowercase();
+                let words = entry.keywords.to_lowercase();
+                title.contains("start rig")
+                    || title.contains("end rig")
+                    || words.split_whitespace().any(|w| w == "rig" || w == "rigs")
+            }),
+            "{entries:?}"
+        );
     }
 }

@@ -8,13 +8,12 @@
 //! A computer that sleeps, or a clock that is set, never makes a burst: a schedule that was due while nothing ran is
 //! made up once (when it was not too long ago), a clock that goes back arms every schedule again from where it is.
 
-use crate::config::{Config, Overlap, RigConfig, ScheduleConfig, SeatConfig};
+use crate::config::{self, Config, Overlap, ScheduleConfig};
 use crate::control;
-use crate::rigs::{self, Places};
 use crate::runs::{self, Run, Seat, Status};
 use crate::schedule::{self, Spec};
 use crate::server::Line;
-use crate::wire::{AgentState, PaneInfo, Request};
+use crate::wire::{AgentState, Launch, PaneInfo, Request};
 use crate::zone::{Unix, Zone};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -34,7 +33,7 @@ const CATCH_UP: i64 = 12 * 3600;
 const LATE: i64 = 90;
 /// A clock that is found this far before where it was has been set back.
 const JUMP_BACK: i64 = 60;
-/// What a seat is called in a schedule that runs one program and not a rig.
+/// What the seat is called in a schedule's run.
 const SEAT: &str = "run";
 
 fn unix_now() -> Unix {
@@ -57,57 +56,38 @@ pub fn span(seconds: i64) -> String {
 
 // ---- what a run starts ---------------------------------------------------------------------
 
-/// What one run starts: the rig, with its seats planned and named after the run.
+/// What one run starts: a pane named after the run (`nightly-7/run`).
 #[derive(Clone, Debug)]
 pub struct Job {
     pub run: u64,
-    pub rig: RigConfig,
-    pub plans: Vec<rigs::Plan>,
+    pub name: String,
+    pub cwd: Option<String>,
+    pub command: String,
+    pub prompt: Option<String>,
+    pub machine: Option<String>,
 }
 
-/// The rig that a schedule starts, and its seats planned as `cursio rig up` plans them, each pane named after the run
-/// (`nightly-7/review`) so that the panes of runs never meet, and a person sees whose they are.
-pub fn job_for(schedule: &ScheduleConfig, config: &Config, id: u64) -> Result<Job, String> {
-    let mut rig = match schedule.rig_name() {
-        Some(name) => config
-            .rigs
-            .iter()
-            .find(|rig| rig.name.eq_ignore_ascii_case(name))
-            .cloned()
-            .ok_or_else(|| format!("no rig is called {name}"))?,
-        None => {
-            // An agent is asked its prompt; a program is run and the pane ends with it, so that it is seen to be done.
-            let (run, prompt) = match (schedule.agent_name(), schedule.command_text()) {
-                (Some(agent), _) => (agent.to_string(), schedule.prompt_text().map(str::to_string)),
-                (None, Some(command)) => (format!("{command}; exit"), None),
-                (None, None) => return Err("it starts nothing".to_string()),
-            };
-            RigConfig {
-                name: schedule.name.clone(),
-                cwd: schedule.project_dir().map(str::to_string),
-                machine: None,
-                seats: vec![SeatConfig { name: SEAT.into(), run: Some(run), prompt, cwd: None, worktree: false, machine: None }],
-            }
-        }
+/// The pane that a schedule starts, named after the run (`nightly-7/run`) so that the panes of runs never meet, and a
+/// person sees whose they are.
+pub fn job_for(schedule: &ScheduleConfig, id: u64) -> Result<Job, String> {
+    // An agent is asked its prompt; a program is run and the pane ends with it, so that it is seen to be done.
+    let (command, prompt) = match (schedule.agent_name(), schedule.command_text()) {
+        (Some(agent), _) => (agent.to_string(), schedule.prompt_text().map(str::to_string)),
+        (None, Some(command)) => (format!("{command}; exit"), None),
+        (None, None) => return Err("it starts nothing".to_string()),
     };
-    if let Some(machine) = schedule.machine_name() {
-        rig.machine = Some(machine.to_string());
-    }
-    if schedule.rig_name().is_some()
-        && let Some(prompt) = schedule.prompt_text()
-    {
-        match rig.seats.iter_mut().find(|seat| seat.run.is_some()) {
-            Some(seat) => seat.prompt = Some(prompt.to_string()),
-            None => return Err("its rig has no seat that runs a program, to be asked the prompt".to_string()),
-        }
-    }
     let home = crate::procinfo::home();
-    let mut plans = rigs::plan(&rig, None, home.as_deref());
-    let front = format!("{}-{id}", schedule.name);
-    for plan in &mut plans {
-        plan.name = rigs::pane_name(&front, &plan.seat);
-    }
-    Ok(Job { run: id, rig, plans })
+    let cwd = schedule.project_dir().map(|dir| crate::worktree::expand(dir, home.as_deref()));
+    let front = config::rig_word(&format!("{}-{id}", schedule.name));
+    let name = format!("{front}/{SEAT}");
+    Ok(Job {
+        run: id,
+        name,
+        cwd,
+        command,
+        prompt,
+        machine: schedule.machine_name().map(str::to_string),
+    })
 }
 
 /// Whether `front` is the front of a pane of a run of the schedule `name`: `name-12`.
@@ -119,7 +99,7 @@ fn is_run_of(front: &str, name: &str) -> bool {
         && rest.strip_prefix('-').is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Whether a pane is the seat `rig/seat`: of the rig itself, or of a run of the schedule that is called that, so that
+/// Whether a pane is `schedule/seat`: of a named pane `schedule/seat`, or of a run of the schedule called `schedule`, so that
 /// one schedule can follow another.
 pub fn is_seat(pane: &str, rig: &str, seat: &str) -> bool {
     let Some((front, name)) = pane.rsplit_once('/') else {
@@ -129,7 +109,7 @@ pub fn is_seat(pane: &str, rig: &str, seat: &str) -> bool {
 }
 
 /// The glob that an event waits on, made absolute where the schedule says where its things are, and `~` written out.
-fn watch_glob(schedule: &ScheduleConfig, config: &Config, glob: &str) -> String {
+fn watch_glob(schedule: &ScheduleConfig, glob: &str) -> String {
     let home = crate::procinfo::home();
     let tilde = |path: &str| match (path.strip_prefix('~'), &home) {
         (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => format!("{}{rest}", home.display()),
@@ -139,12 +119,8 @@ fn watch_glob(schedule: &ScheduleConfig, config: &Config, glob: &str) -> String 
     if glob.starts_with('/') {
         return glob;
     }
-    let root = schedule.project_dir().map(str::to_string).or_else(|| {
-        let rig = config.rigs.iter().find(|rig| schedule.rig_name().is_some_and(|name| rig.name.eq_ignore_ascii_case(name)))?;
-        rig.cwd.clone()
-    });
-    match root {
-        Some(root) => format!("{}/{}", tilde(&root).trim_end_matches('/'), glob.trim_start_matches("./")),
+    match schedule.project_dir() {
+        Some(root) => format!("{}/{}", tilde(root).trim_end_matches('/'), glob.trim_start_matches("./")),
         None => glob,
     }
 }
@@ -226,7 +202,7 @@ pub trait Host {
     fn look(&mut self, run: u64, seats: &[Seat], age: i64) -> Vec<Look>;
     /// The names of the panes of this computer whose agent finished a turn since the last call.
     fn turns(&mut self) -> Vec<String>;
-    /// Starts the run's rig. The seats that are up; or why none is, with what was started ended again.
+    /// Starts the run. The seats that are up; or why none is, with what was started ended again.
     fn start(&mut self, job: &Job) -> Result<Vec<Seat>, String>;
     /// Ends panes.
     fn close(&mut self, seats: &[Seat]);
@@ -411,7 +387,7 @@ impl Engine {
             note: None,
             read: false,
         };
-        match job_for(&schedule, &self.config, id).and_then(|job| host.start(&job)) {
+        match job_for(&schedule, id).and_then(|job| host.start(&job)) {
             Ok(seats) => {
                 run.seats = seats;
                 self.deadlines.push((now + i64::from(schedule.max_minutes) * 120, id));
@@ -630,7 +606,7 @@ impl Engine {
                 if !self.slots[i].schedule.enabled {
                     continue;
                 }
-                let glob = watch_glob(&self.slots[i].schedule, &self.config, glob);
+                let glob = watch_glob(&self.slots[i].schedule, glob);
                 let changed = host.changed(&glob);
                 // What a run does to the files is not what starts the next one.
                 let going = self.active(&self.slots[i].schedule.name).is_some();
@@ -655,7 +631,7 @@ impl Engine {
 // ---- the host of the real server -------------------------------------------------------------
 
 /// The host of the session server: its panes are asked of the server itself over its socket, as a client does, and
-/// the panes of another computer over ssh, as `cursio rig up` does.
+/// the panes of another computer over ssh.
 pub struct Live {
     config: Config,
     socket: PathBuf,
@@ -773,40 +749,62 @@ impl Host for Live {
 
     fn start(&mut self, job: &Job) -> Result<Vec<Seat>, String> {
         let config = self.config.clone();
-        rigs::check_plans(&config, &job.rig, &job.plans)?;
-        let mut places = Places::at(&config, self.socket.clone());
-        let mut problems = Vec::new();
-        let (ups, asked, failed) =
-            rigs::bring_up(&mut places, &job.rig, &job.plans, &mut |_| {}, &mut |line| problems.push(line));
-        let seats: Vec<Seat> = ups
-            .iter()
-            .map(|up| Seat {
-                pane: up.pane,
-                name: up.name.clone(),
-                machine: up.machine.clone(),
-                watch: job.plans.iter().find(|plan| plan.name == up.name).is_some_and(|plan| plan.run.is_some()),
-            })
-            .collect();
-        if failed || seats.is_empty() {
-            // A rig that did not come up is not left half up.
-            let started: Vec<Seat> = ups.iter().filter(|up| up.started).map(|up| Seat { pane: up.pane, name: up.name.clone(), machine: up.machine.clone(), watch: true }).collect();
-            self.close(&started);
-            return Err(if problems.is_empty() { "no seat came up".to_string() } else { problems.join("; ") });
+        if let Some(name) = job.machine.as_deref() {
+            control::find_machine(&config, name)?;
         }
-        if !asked.is_empty() {
+        if job.machine.is_none()
+            && let Some(cwd) = job.cwd.as_deref()
+            && !Path::new(cwd).is_dir()
+        {
+            return Err(format!("{}: {cwd} is not a folder", job.name));
+        }
+        let line = self.line(job.machine.as_deref())?;
+        let pane = control::launch(
+            line,
+            Launch {
+                cwd: job.cwd.clone(),
+                name: Some(job.name.clone()),
+                input: Some(format!("{}\r", job.command)),
+                parent_pane: None,
+                idem: None,
+            },
+        )?;
+        let seat = Seat {
+            pane,
+            name: job.name.clone(),
+            machine: job.machine.clone(),
+            watch: true,
+        };
+        if let Some(prompt) = job.prompt.clone() {
             let (run, socket, pending, told) = (job.run, self.socket.clone(), self.pending.clone(), self.told.clone());
+            let (seat_name, machine) = (job.name.clone(), job.machine.clone());
             lock(&pending).insert(run);
             let spawned = std::thread::Builder::new().name("schedule prompts".into()).spawn(move || {
-                let mut places = Places::at(&config, socket);
-                let mut warn = |line: String| lock(&told).push((run, format!("the prompt was not said: {line}")));
-                rigs::say_prompts(&mut places, asked, &mut warn);
+                let connect = || -> Result<Line, String> {
+                    match machine.as_deref() {
+                        None => std::os::unix::net::UnixStream::connect(&socket)
+                            .and_then(Line::over)
+                            .map_err(|error| format!("the session server: {error}")),
+                        Some(name) => {
+                            let found = control::find_machine(&config, name)?;
+                            control::connect_to(Some(&found), false)
+                        }
+                    }
+                };
+                let outcome = connect().and_then(|mut line| {
+                    control::wait_until_up(&mut line, pane)?;
+                    control::say(&mut line, pane, &prompt, true)
+                });
+                if let Err(error) = outcome {
+                    lock(&told).push((run, format!("the prompt was not said: {seat_name}: {error}")));
+                }
                 lock(&pending).remove(&run);
             });
             if spawned.is_err() {
                 lock(&self.pending).remove(&job.run);
             }
         }
-        Ok(seats)
+        Ok(vec![seat])
     }
 
     fn close(&mut self, seats: &[Seat]) {
@@ -903,7 +901,7 @@ impl Handle {
     pub fn run_now(&self, name: &str) -> Result<String, String> {
         let (reply, answer) = mpsc::channel();
         self.sender.send(Message::RunNow { name: name.to_string(), reply }).map_err(|_| "the scheduler has stopped".to_string())?;
-        // A rig on another computer can take a while to come up.
+        // A run on another computer can take a while to come up.
         answer.recv_timeout(Duration::from_secs(120)).map_err(|_| "the scheduler did not answer".to_string())?
     }
 
@@ -1029,12 +1027,7 @@ mod tests {
                 return Err(error.clone());
             }
             self.started.push(job.clone());
-            Ok(job
-                .plans
-                .iter()
-                .enumerate()
-                .map(|(n, plan)| Seat { pane: 100 + n as u32 + 10 * job.run as u32, name: plan.name.clone(), machine: None, watch: true })
-                .collect())
+            Ok(vec![Seat { pane: 100 + 10 * job.run as u32, name: job.name.clone(), machine: job.machine.clone(), watch: true }])
         }
 
         fn close(&mut self, seats: &[Seat]) {
@@ -1094,7 +1087,7 @@ mod tests {
         assert_eq!(changed.len(), 1);
         assert_eq!((changed[0].status, changed[0].why.as_str()), (Status::Running, "schedule"));
         assert_eq!(changed[0].seats[0].name, "tests-1/run");
-        assert_eq!(host.started[0].plans[0].run.as_deref(), Some("cargo test; exit"), "a program ends with itself");
+        assert_eq!(host.started[0].command.as_str(), "cargo test; exit", "a program ends with itself");
         engine.step(T0 + 30 * 60 + 1, &mut host);
         assert!(engine.take_changed().is_empty(), "a look at the panes is not made every second");
         host.look = Some(Look::Done);
@@ -1363,38 +1356,6 @@ mod tests {
     }
 
     #[test]
-    fn the_runs_of_a_rig_are_named_after_the_run_and_its_prompt_is_the_first_agents() {
-        let text = r#"
-[[rig]]
-name = "squad"
-cwd = "/tmp"
-[[rig.seat]]
-name = "notes"
-[[rig.seat]]
-name = "lead"
-run = "claude"
-
-[[schedule]]
-name = "morning"
-when = "weekdays 09:00"
-rig = "squad"
-prompt = "go through the inbox"
-machine = "box"
-
-[[machine]]
-name = "box"
-host = "me@box"
-"#;
-        let config = config(text);
-        let job = job_for(&config.schedules.list[0], &config, 12).unwrap();
-        let names: Vec<_> = job.plans.iter().map(|plan| plan.name.as_str()).collect();
-        assert_eq!(names, ["morning-12/notes", "morning-12/lead"]);
-        assert_eq!(job.plans[1].prompt.as_deref(), Some("go through the inbox"));
-        assert_eq!(job.plans[0].prompt, None);
-        assert!(job.plans.iter().all(|plan| plan.machine.as_deref() == Some("box")));
-    }
-
-    #[test]
     fn a_program_and_an_agent_are_started_as_one_seat() {
         let config = config(
             r#"
@@ -1404,20 +1365,25 @@ when = "daily 03:00"
 agent = "claude"
 project = "~/work/app"
 prompt = "look for dead code"
+machine = "box"
 
 [[schedule]]
 name = "build"
 when = "every 2h"
 command = "make all"
+
+[[machine]]
+name = "box"
+host = "me@box"
 "#,
         );
-        let audit = job_for(&config.schedules.list[0], &config, 3).unwrap();
-        assert_eq!(audit.plans.len(), 1);
-        assert_eq!(audit.plans[0].name, "audit-3/run");
-        assert_eq!((audit.plans[0].run.as_deref(), audit.plans[0].prompt.as_deref()), (Some("claude"), Some("look for dead code")));
-        assert!(audit.plans[0].cwd.as_deref().is_some_and(|cwd| cwd.ends_with("work/app") && !cwd.starts_with('~')), "{:?}", audit.plans[0].cwd);
-        let build = job_for(&config.schedules.list[1], &config, 4).unwrap();
-        assert_eq!((build.plans[0].run.as_deref(), build.plans[0].prompt.as_deref()), (Some("make all; exit"), None));
+        let audit = job_for(&config.schedules.list[0], 3).unwrap();
+        assert_eq!(audit.name, "audit-3/run");
+        assert_eq!((audit.command.as_str(), audit.prompt.as_deref()), ("claude", Some("look for dead code")));
+        assert_eq!(audit.machine.as_deref(), Some("box"));
+        assert!(audit.cwd.as_deref().is_some_and(|cwd| cwd.ends_with("work/app") && !cwd.starts_with('~')), "{:?}", audit.cwd);
+        let build = job_for(&config.schedules.list[1], 4).unwrap();
+        assert_eq!((build.command.as_str(), build.prompt.as_deref()), ("make all; exit", None));
     }
 
     #[test]

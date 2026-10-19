@@ -927,12 +927,12 @@ mod tests {
             (
                 entry("idle", "every 1h", ""),
                 "idle",
-                "Not read: it starts nothing: say `rig = \"NAME\"`, or `agent = \"claude\"`, or `command = \"...\"`.",
+                "Not read: it starts nothing: say `agent = \"claude\"`, or `command = \"...\"`.",
             ),
             (
                 entry("far", "every 1h", "rig = \"duo\"\n"),
                 "far",
-                "Not read: no rig is called duo (there are: ).",
+                "Not read: this rule starts a rig, and rigs are gone: choose an agent or a command.",
             ),
             ("[[schedule]]\nwhen = \"every 1h\"\ncommand = \"true\"\n".to_string(), "Automation 1", "Not read: missing field `name`."),
             (

@@ -61,9 +61,6 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               give the agent in a pane work
        cursio agent explain [PANE] [--json]
                               the signals behind the agent's current state
-       cursio rig up|down|ps [NAME]
-                              agents started together (the [[rig]] tables of the
-                              config file)
        cursio plugin list|enable|disable|reload|logs|doctor [ID] [--json] [-n N] [--machine NAME] (cursio plugin --help)
        cursio ... --machine NAME
                               any of the above, about another computer's panes
@@ -141,7 +138,7 @@ pub fn skill_markdown() -> &'static str {
 /// What the commands that work panes say about themselves, in the end.
 pub const NOTES: &str = "\
 A PANE is the number `cursio ps` shows, or the name it was given (`cursio spawn
---name`, a rig's seats are rig/seat); in a pane, $CURSIO_PANE is its own number.
+--name` or `cursio agent start --name`); in a pane, $CURSIO_PANE is its own number.
 These work with no window open, and what they start appears as a tab in the
 window when there is one. Exit status: 0 done, 1 not in time, 2 not understood
 or no such pane, 3 the program in the pane ended first, 5 refused by the
@@ -1231,7 +1228,6 @@ pub fn run_known(command: &str) -> bool {
             | "kill"
             | "tab"
             | "agent"
-            | "rig"
             | "machine"
             | "skill"
     )
@@ -1251,16 +1247,11 @@ pub fn run(command: &str, rest: &[String]) -> Option<i32> {
         }
     };
     let rest = rest.as_slice();
-    if let Some(name) = machine {
-        let chosen = if command == "rig" {
-            Err("a rig's seats say where they run (`machine = \"NAME\"` in the config), not the command".to_string())
-        } else {
-            use_machine(&name)
-        };
-        if let Err(message) = chosen {
-            eprintln!("cursio: {message}");
-            return Some(2);
-        }
+    if let Some(name) = machine
+        && let Err(message) = use_machine(&name)
+    {
+        eprintln!("cursio: {message}");
+        return Some(2);
     }
     let result = match command {
         "ps" | "list" => ps(rest),
@@ -1275,7 +1266,6 @@ pub fn run(command: &str, rest: &[String]) -> Option<i32> {
         "close" | "kill" => close(rest),
         "tab" => tab(rest),
         "agent" => agent(rest),
-        "rig" => crate::rigs::rig(rest),
         "machine" => machine_cmd(rest),
         _ => return None,
     };
