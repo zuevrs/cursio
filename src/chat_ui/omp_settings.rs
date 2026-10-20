@@ -7,11 +7,12 @@
 //! answered, and goes back to what was there when omp refuses it. `Model` is all of that as plain data, so that it is tested without a
 //! window; `sheet` draws it and runs the calls.
 
+use crate::acp::omp_rpc::{CANONICAL_OMP_ROLES, OmpModelConfig};
 use crate::agents::Form;
 use crate::omp_config::{self, Error, Kind, Saved, Setting};
 use serde_json::Value;
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
 
 mod sheet;
@@ -95,6 +96,8 @@ pub struct Row<'a> {
     pub setting: &'a Setting,
     pub label: String,
     pub tab: Option<String>,
+    /// Whether it is one of the five roles of omp's models, which head the Model tab, and not a setting that omp lists.
+    pub role: bool,
 }
 
 /// How the last change of a setting stands.
@@ -152,6 +155,9 @@ pub enum PicksUp {
 #[derive(Debug)]
 pub struct Model {
     settings: Vec<Setting>,
+    /// The five roles of omp's models, when the sheet can write them: they head the Model tab. They are asked, queued, saved or refused as
+    /// any setting is, but they are not counted in the tab and a search does not look in them (omp does not list them as settings).
+    roles: Vec<Setting>,
     tab: String,
     query: String,
     changes: HashMap<String, Standing>,
@@ -171,12 +177,24 @@ impl Model {
     pub fn new(settings: Vec<Setting>) -> Model {
         Model {
             settings: settings.into_iter().filter(|setting| setting.tab != "internal").collect(),
+            roles: Vec::new(),
             tab: TABS[0].0.to_string(),
             query: String::new(),
             changes: HashMap::new(),
             running: None,
             waiting: VecDeque::new(),
         }
+    }
+
+    /// The same, with the five rows of omp's model roles at the head of the Model tab (`role_settings`).
+    pub fn with_roles(mut self, roles: Vec<Setting>) -> Model {
+        self.roles = roles;
+        self
+    }
+
+    /// How many role rows the page lists now: all of them on the Model tab when there is no search, and none otherwise.
+    pub fn role_rows(&self) -> usize {
+        if self.searching() || self.tab != "model" { 0 } else { self.roles.len() }
     }
 
     /// The tabs, in omp's order, with their counts. A tab that a later omp has and the list above does not comes after the ten, in
@@ -242,15 +260,17 @@ impl Model {
                 .map(|at| {
                     let setting = &self.settings[at];
                     let name = tabs.iter().find(|tab| tab.id == setting.tab).map(|tab| tab.name.clone());
-                    Row { setting, label: label(&setting.id), tab: name }
+                    Row { setting, label: label(&setting.id), tab: name, role: false }
                 })
                 .collect();
         }
-        self.settings
+        let roles = self.roles.iter().filter(|_| self.role_rows() > 0).map(|setting| Row { setting, label: role_label(&setting.id), tab: None, role: true });
+        let settings = self
+            .settings
             .iter()
             .filter(|setting| setting.tab == self.tab)
-            .map(|setting| Row { setting, label: label(&setting.id), tab: None })
-            .collect()
+            .map(|setting| Row { setting, label: label(&setting.id), tab: None, role: false });
+        roles.chain(settings).collect()
     }
 
     /// The settings that the words of the search ask for, best first: every word is in the id, the label or the description, and what has
@@ -272,7 +292,7 @@ impl Model {
     }
 
     pub fn setting(&self, id: &str) -> Option<&Setting> {
-        self.settings.iter().find(|setting| setting.id == id)
+        self.settings.iter().chain(&self.roles).find(|setting| setting.id == id)
     }
 
     /// What the control of a setting shows: what is being written, or else what was read.
@@ -311,6 +331,15 @@ impl Model {
         let Some(setting) = self.setting(id).cloned() else {
             return Request::Refused(format!("Unknown setting: {id}"));
         };
+        // A role is given a model. omp's file has no way of un-giving one that this sheet could call, so a role that is emptied is
+        // refused here, and what was there stays.
+        let role = role_of(id).is_some();
+        let text = if role { text.trim() } else { text };
+        if role && text.is_empty() {
+            let why = "A role keeps its model until another is picked".to_string();
+            self.stand(id).change = Change::Failed(why.clone());
+            return Request::Refused(why);
+        }
         if setting.kind == Kind::Text && !setting.redacted && text.is_empty() && !self.text(id).is_empty() {
             let job = Job { setting, text: String::new(), reset: true };
             self.stand(id).change = Change::Saving(String::new());
@@ -361,7 +390,7 @@ impl Model {
                 } else {
                     Some(saved.value.clone().unwrap_or_else(|| value_from(&job.setting.kind, &job.text)))
                 };
-                if let Some(setting) = self.settings.iter_mut().find(|setting| setting.id == id) {
+                if let Some(setting) = self.settings.iter_mut().chain(self.roles.iter_mut()).find(|setting| setting.id == id) {
                     setting.value = value;
                 }
                 let standing = self.stand(&id);
@@ -557,6 +586,70 @@ pub fn read_failed(error: &Error, machine: Option<&str>) -> (String, String) {
         _ => "omp's settings could not be read".to_string(),
     };
     (what, first_line(error.message()))
+}
+
+/// What the control of a value says when there is none.
+pub const NOT_SET: &str = "Not set";
+
+/// What a control says of a value: the value as it is (a model that the Thread did not offer is shown by its id), or the plain words.
+pub fn shown_of(text: &str) -> &str {
+    if text.is_empty() { NOT_SET } else { text }
+}
+
+/// What the Model tab calls its two parts: the five roles of omp's models, and under them the settings that omp lists.
+pub const ROLES_HEAD: &str = "Model roles";
+pub const SETTINGS_HEAD: &str = "Settings";
+
+/// The ids of the role rows begin with this: `modelRoles` is the record of the profile's `config.yml` that a role is written in.
+const ROLE_PREFIX: &str = "modelRoles.";
+
+/// The role that a row is, by the id of its setting (`modelRoles.smol` is `smol`).
+pub fn role_of(id: &str) -> Option<&str> {
+    id.strip_prefix(ROLE_PREFIX)
+}
+
+/// What a role is called in the sheet and what it is for. The names are omp's own; the words of what each is for are not omp's.
+fn role_words(role: &str) -> (&'static str, &'static str) {
+    match role {
+        "default" => ("Default", "The model omp starts with."),
+        "smol" => ("Smol", "A fast, cheap model for small jobs."),
+        "slow" => ("Slow", "A model that takes its time over hard problems."),
+        "plan" => ("Plan", "The model omp plans with."),
+        "commit" => ("Commit", "The model omp writes commit messages with."),
+        _ => ("", ""),
+    }
+}
+
+/// The words of a role's row, from the id of its setting.
+fn role_label(id: &str) -> String {
+    role_of(id).map(|role| role_words(role).0.to_string()).unwrap_or_default()
+}
+
+/// The five rows of omp's model roles (`default`, `smol`, `slow`, `plan`, `commit`, in that order) from what `modelRoles` of the profile
+/// names. A role that is not named is a row with no value, which is `Not set`. `models` are the models that can be offered: with some
+/// the row is a menu of them, and with none it is a field to type an id in. A model the file names that is not among them is the
+/// row's value all the same, and stays until another is picked. Another role in the record, one of omp's later, is not a row.
+pub fn role_settings(roles: &BTreeMap<String, String>, models: &[String]) -> Vec<Setting> {
+    CANONICAL_OMP_ROLES
+        .iter()
+        .map(|&role| Setting {
+            id: format!("{ROLE_PREFIX}{role}"),
+            tab: "model".to_string(),
+            kind: if models.is_empty() { Kind::Text } else { Kind::Choice(models.to_vec()) },
+            value: roles.get(role).map(|model| Value::String(model.clone())),
+            redacted: false,
+            description: role_words(role).1.to_string(),
+        })
+        .collect()
+}
+
+/// Writes one role into the `config.yml` of the profile in `dir`: the same call that `/role`, `/smol` and `/slow` make, so that what is
+/// written here is what they read (and what the Preset chip of a Thread is worked out from) the next time.
+pub fn write_role(dir: Option<&Path>, role: &str, model: &str) -> Result<Saved, Error> {
+    let dir = dir.ok_or_else(|| Error::Failed("omp's folder is not known here, so the role was not written".to_string()))?;
+    OmpModelConfig::set_role_in_dir(dir, role, model)
+        .map(|_| Saved { value: Some(Value::String(model.to_string())), overridden_by: None })
+        .map_err(|why| Error::Failed(format!("omp's config.yml was not updated: {why}")))
 }
 
 /// The line at the foot of the sheet: where the settings are written, on which computer, and when a thread has them. The folder is
@@ -1013,5 +1106,112 @@ mod tests {
         assert_eq!(next, None);
         assert_eq!(model.change("theme.dark"), &Change::Saved);
         assert_eq!(model.text("theme.dark"), "dark");
+    }
+
+    fn named_roles(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs.iter().map(|(role, model)| (role.to_string(), model.to_string())).collect()
+    }
+
+    fn shown(rows: &[Setting]) -> Vec<String> {
+        rows.iter().map(|row| shown_of(&text_of(row)).to_string()).collect()
+    }
+
+    #[test]
+    fn the_role_rows_are_omps_five_in_its_order_with_the_model_each_is_given_or_not_set() {
+        let record = named_roles(&[("smol", "openai/gpt-5-mini"), ("default", "anthropic/claude-opus-4-5"), ("reviewer", "x/y")]);
+        let rows = role_settings(&record, &[]);
+        let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, ["modelRoles.default", "modelRoles.smol", "modelRoles.slow", "modelRoles.plan", "modelRoles.commit"]);
+        assert_eq!(shown(&rows), ["anthropic/claude-opus-4-5", "openai/gpt-5-mini", "Not set", "Not set", "Not set"]);
+        assert!(rows.iter().all(|row| row.kind == Kind::Text && row.tab == "model" && !row.redacted && !row.description.is_empty()));
+        assert_eq!(rows.iter().map(|row| role_label(&row.id)).collect::<Vec<_>>(), ["Default", "Smol", "Slow", "Plan", "Commit"]);
+        assert_eq!(role_of("modelRoles.smol"), Some("smol"));
+        assert_eq!(role_of("shell.timeout"), None);
+        // The role that a later omp has, and the record names, is not a row; and nothing is named in an empty record.
+        assert!(!ids.iter().any(|id| id.contains("reviewer")));
+        assert_eq!(shown(&role_settings(&BTreeMap::new(), &[])), ["Not set"; 5]);
+    }
+
+    #[test]
+    fn a_role_is_a_menu_of_the_models_the_thread_offers_and_keeps_one_that_it_does_not() {
+        let offered = vec!["anthropic/claude-opus-4-5".to_string(), "openai/gpt-5-mini".to_string()];
+        let rows = role_settings(&named_roles(&[("commit", "local/home-grown")]), &offered);
+        assert!(rows.iter().all(|row| row.kind == Kind::Choice(offered.clone())));
+        // A model that is not among the offered ones is the value as it is, shown by its id, and nothing writes it again by itself.
+        assert_eq!(shown(&rows)[4], "local/home-grown");
+        let model = Model::new(sample()).with_roles(rows);
+        assert_eq!(model.text("modelRoles.commit"), "local/home-grown");
+        assert!(!model.busy());
+    }
+
+    #[test]
+    fn the_roles_head_the_model_tab_and_are_neither_counted_nor_searched() {
+        let mut settings = sample();
+        settings.push(switch("prewalk.enabled", "model", false, "Walk the project before the first message"));
+        let mut model = Model::new(settings).with_roles(role_settings(&BTreeMap::new(), &[]));
+        let count = |model: &Model, tab: &str| model.tabs().into_iter().find(|known| known.id == tab).map(|known| known.count);
+        assert_eq!(model.role_rows(), 0, "the Appearance tab is in front, and has no roles");
+        model.select("model");
+        let rows = model.rows();
+        assert_eq!(rows.iter().map(|row| row.role).collect::<Vec<_>>(), [true, true, true, true, true, false]);
+        assert_eq!(rows.iter().map(|row| row.label.as_str()).collect::<Vec<_>>(), ["Default", "Smol", "Slow", "Plan", "Commit", "Prewalk › Enabled"]);
+        assert_eq!(model.role_rows(), 5);
+        assert_eq!(count(&model, "model"), Some(1), "the tab holds the settings that omp lists, and the roles are not among them");
+        // A search looks in the settings only, and names no role.
+        model.search("model");
+        assert_eq!(model.role_rows(), 0);
+        assert!(model.rows().iter().all(|row| !row.role));
+        model.search("walk");
+        assert_eq!(ids(&model.rows()), ["prewalk.enabled"]);
+        model.search("");
+        // Another tab has none.
+        model.select("shell");
+        assert!(model.rows().iter().all(|row| !row.role));
+        assert_eq!(model.role_rows(), 0);
+    }
+
+    #[test]
+    fn a_role_is_asked_and_queued_like_a_setting_but_is_not_emptied() {
+        let mut model = Model::new(sample()).with_roles(role_settings(&named_roles(&[("smol", "a/b")]), &[]));
+        let Request::Start(job) = model.request("modelRoles.smol", "  c/d ") else { panic!("the first change starts at once") };
+        assert_eq!((job.setting.id.as_str(), job.text.as_str(), job.reset), ("modelRoles.smol", "c/d", false));
+        assert_eq!(model.text("modelRoles.smol"), "c/d", "the row shows what was asked at once");
+        assert_eq!(model.request("modelRoles.slow", "e/f"), Request::Queued, "a role waits behind a change that is under way, as any setting does");
+        assert_eq!(model.request("modelRoles.smol", "c/d"), Request::Same);
+        let next = model.finished(Ok(Saved { value: Some(json!("c/d")), overridden_by: None }));
+        assert_eq!(next.map(|job| job.setting.id), Some("modelRoles.slow".to_string()));
+        assert_eq!(model.change("modelRoles.smol"), &Change::Saved);
+        model.finished(write_role(None, "slow", "e/f"));
+        assert!(matches!(model.change("modelRoles.slow"), Change::Failed(_)), "a write that failed is said under the row");
+        assert_eq!(model.text("modelRoles.slow"), "", "and the row is back to what it was: not set");
+        // Emptied, a role is refused here and keeps its model.
+        assert!(matches!(model.request("modelRoles.smol", ""), Request::Refused(_)));
+        assert!(matches!(model.request("modelRoles.smol", "   "), Request::Refused(_)));
+        assert_eq!(model.text("modelRoles.smol"), "c/d");
+        assert!(!model.busy());
+    }
+
+    #[test]
+    fn a_role_is_written_by_the_call_that_role_makes_and_is_read_back_from_the_file() {
+        let dir = std::env::temp_dir().join(format!("cursio-omp-roles-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.yml"), "theme:\n  dark: gruvbox\nmodelRoles:\n  default: a/b\n").unwrap();
+        let saved = write_role(Some(&dir), "smol", "c/d").expect("the role is written");
+        assert_eq!(saved, Saved { value: Some(json!("c/d")), overridden_by: None });
+        let config = OmpModelConfig::load_from_dir(&dir);
+        assert_eq!(config.roles.get("smol").map(String::as_str), Some("c/d"));
+        assert_eq!(config.roles.get("default").map(String::as_str), Some("a/b"), "the other roles stay");
+        let text = std::fs::read_to_string(dir.join("config.yml")).unwrap();
+        assert!(text.contains("dark: gruvbox"), "and so does the rest of the file:\n{text}");
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(matches!(write_role(None, "smol", "c/d"), Err(Error::Failed(_))), "where no folder is known, nothing is written");
+    }
+
+    #[test]
+    fn the_five_roles_are_the_ones_that_role_names() {
+        for &role in CANONICAL_OMP_ROLES {
+            assert!(!role_words(role).0.is_empty() && !role_words(role).1.is_empty(), "{role} has words");
+        }
+        assert_eq!(CANONICAL_OMP_ROLES, ["default", "smol", "slow", "plan", "commit"]);
     }
 }
