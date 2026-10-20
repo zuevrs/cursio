@@ -58,6 +58,7 @@ fn a_section_whose_place_is_not_known_is_built_from_its_top_down_to_the_foot_of_
 fn panel_with_agents_at_work(cx: &mut TestAppContext, agents: PaneId, list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let (guard, handle, view) = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
+        ws.found.clear();
         for pane in 1..=agents {
             tab_of(&mut ws, &[pane], &format!("agent {pane}"), window, cx);
         }
