@@ -673,7 +673,7 @@ fn menus(theme: &Theme) -> Div {
         .p(px(6.0))
         .rounded(px(R_CONTROL))
         .tone(theme, Tone::Floating)
-        .child(menu_row(theme, "New thread", MenuLook { icon: Some(assets::CHAT), keys: Some("\u{2318}N".into()), ..Default::default() }, false))
+        .child(menu_row(theme, "New Thread", MenuLook { icon: Some(assets::CHAT), keys: Some("\u{2318}N".into()), ..Default::default() }, false))
         .child(menu_row(theme, "Split right", MenuLook { icon: Some(assets::SPLIT_RIGHT), keys: Some("\u{2318}D".into()), ..Default::default() }, true))
         .child(menu_row(theme, "Rename", MenuLook { icon: Some(assets::PENCIL), keys: None, ..Default::default() }, false))
         .child(menu_row(theme, "Close tab", MenuLook { icon: Some(assets::CLOSE), keys: Some("\u{2318}W".into()), destructive: true, ..Default::default() }, false));
@@ -731,7 +731,7 @@ fn states(theme: &Theme) -> Div {
             .flex()
             .flex_col()
             .gap(px(LG))
-            .child(controls::state_block(Phase::Empty, Room::Page, "No sessions yet", theme).icon(assets::CHAT).hint("Start one with a new thread."))
+            .child(controls::state_block(Phase::Empty, Room::Page, "No sessions yet", theme).icon(assets::CHAT).hint("Start one with a new Thread."))
             .child(
                 controls::StateBlock::failed(
                     Room::Page,

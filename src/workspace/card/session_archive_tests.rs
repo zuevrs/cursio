@@ -444,9 +444,10 @@ fn open_as_thread_is_a_line_of_the_menu_in_its_own_words_and_it_goes_to_the_sess
     click(cx, handle, "session-", "session-menu-0");
     cx.executor().run_until_parked();
     let lines = drawn(cx, handle, "session-menu-");
-    assert!(lines.iter().any(|name| name == "session-menu-chat"), "Open as thread is not in the menu of the row: {lines:?}");
+    // Thread has its capital (fix6_thread_capital).
+    assert!(lines.iter().any(|name| name == "session-menu-chat"), "Open as Thread is not in the menu of the row: {lines:?}");
     let words = menu_lines(true, true, true, false, false, false).into_iter().find(|line| line.1 == "chat").map(|line| line.0);
-    assert_eq!(words, Some("Open as thread"));
+    assert_eq!(words, Some("Open as Thread"));
 
     // The line goes to the session as a thread. The folder of this one is not there, so it is not opened and the window says so: the
     // line got to `resume_session`, where every way of opening a session ends.

@@ -96,7 +96,7 @@ impl Target {
     pub fn placeholder(&self) -> String {
         match self {
             Target::Waiting { name, .. } => format!("Reply to {name}\u{2026}"),
-            _ => "Ask an agent, reply to an ask, or start a new thread\u{2026}".to_string(),
+            _ => "Ask an agent, reply to an ask, or start a new Thread\u{2026}".to_string(),
         }
     }
 }
@@ -555,7 +555,7 @@ pub fn plan(target: &Target, text: &str, files: bool) -> Plan {
             if *words {
                 Plan::Reply { pane: pane.clone(), text }
             } else if choices.is_empty() {
-                Plan::Refuse(format!("{name} asks in its thread: open it with \u{2318}Return to answer"))
+                Plan::Refuse(format!("{name} asks in its Thread: open it with \u{2318}Return to answer"))
             } else {
                 let from_to = if choices.len() == 1 { "1".to_string() } else { format!("1-{}", choices.len()) };
                 Plan::Refuse(format!("{name} asks to choose: press {from_to}, or answer in Cursio"))
@@ -772,7 +772,8 @@ mod tests {
         assert_eq!(waiting.placeholder(), "Reply to Codex\u{2026}");
         let idle = plain(2, "Omp");
         assert_eq!((idle.waits(), idle.place()), (false, Some("tab2")));
-        assert_eq!(idle.placeholder(), "Ask an agent, reply to an ask, or start a new thread\u{2026}");
+        // Thread has its capital (fix6_thread_capital).
+        assert_eq!(idle.placeholder(), "Ask an agent, reply to an ask, or start a new Thread\u{2026}");
         let blank = Target::Agent { pane: key_of(3), name: "Pi".into(), place: Some(String::new()) };
         assert_eq!(blank.place(), None, "an empty place is no place");
         assert_eq!(Target::NewTask.pane(), None);
@@ -921,7 +922,8 @@ mod tests {
         let target =
             Target::Waiting { pane: key_of(1), name: "Claude".into(), place: None, ask: "Why?".into(), choices: vec![], words: false };
         match plan(&target, "because", false) {
-            Plan::Refuse(why) => assert!(why.contains("Claude") && why.contains("thread"), "{why}"),
+            // Thread has its capital (fix6_thread_capital).
+            Plan::Refuse(why) => assert!(why.contains("Claude") && why.contains("Thread"), "{why}"),
             other => panic!("words must not be pasted into a chat: {other:?}"),
         }
     }

@@ -30,6 +30,7 @@ const UI: &[&str] = &[
     "src/chat_ui.rs",
     "src/chat_ui/",
     "src/chat_states.rs",
+    "src/chat_states/",
     "src/chat_offer.rs",
     "src/chat_msgs.rs",
     "src/chat_checkpoint.rs",
@@ -96,10 +97,12 @@ struct Banned {
 const BANNED: &[Banned] = &[
     Banned { word: "workspace", exact: false, say: "project" },
     Banned { word: "workspaces", exact: false, say: "projects" },
-    Banned { word: "chat", exact: false, say: "thread" },
-    Banned { word: "chats", exact: false, say: "threads" },
-    Banned { word: "conversation", exact: false, say: "thread" },
-    Banned { word: "conversations", exact: false, say: "threads" },
+    Banned { word: "chat", exact: false, say: "Thread" },
+    Banned { word: "chats", exact: false, say: "Threads" },
+    Banned { word: "conversation", exact: false, say: "Thread" },
+    Banned { word: "conversations", exact: false, say: "Threads" },
+    Banned { word: "thread", exact: true, say: "Thread" },
+    Banned { word: "threads", exact: true, say: "Threads" },
     Banned { word: "schedule", exact: false, say: "automation" },
     Banned { word: "schedules", exact: false, say: "automations" },
     Banned { word: "machine", exact: false, say: "computer" },
@@ -107,7 +110,7 @@ const BANNED: &[Banned] = &[
     // "git repository" is git's own word and stays (the diagnosis "not in a git repository"); anywhere else it is a project.
     Banned { word: "repository", exact: false, say: "project" },
     Banned { word: "repositories", exact: false, say: "projects" },
-    Banned { word: "ACP", exact: true, say: "thread" },
+    Banned { word: "ACP", exact: true, say: "Thread" },
     Banned { word: "TSP", exact: true, say: "the agent's screen" },
     Banned { word: "OSC", exact: true, say: "what it does" },
     Banned { word: "hook", exact: false, say: "status" },
@@ -335,7 +338,7 @@ impl Iterator for Walk<'_> {
                 continue;
             }
             self.at = i + 1;
-            if matches!(c, b'(' | b')' | b'[' | b']' | b'{' | b'}' | b';') {
+            if matches!(c, b'(' | b')' | b'[' | b']' | b'{' | b'}' | b';' | b',') {
                 return Some(Token::Mark { at: i, ch: c });
             }
         }
@@ -453,23 +456,30 @@ fn blank_items_marked(source: &str, mark: &str) -> String {
         // Walk from the end of the attribute to the end of the item it is on.
         let from = at + mark.len();
         let mut depth = 0i32;
+        let mut parens = 0i32;
         let mut opened = false;
         let mut end = bytes.len();
         for token in Walk::new(&source[from..]) {
             if let Token::Mark { at: m, ch } = token {
                 match ch {
+                    b'(' | b'[' => parens += 1,
+                    b')' | b']' => parens = (parens - 1).max(0),
                     b'{' => {
                         depth += 1;
                         opened = true;
                     }
                     b'}' => {
+                        if !opened && depth == 0 {
+                            end = from + m;
+                            break;
+                        }
                         depth -= 1;
                         if opened && depth == 0 {
                             end = from + m + 1;
                             break;
                         }
                     }
-                    b';' if !opened && depth == 0 => {
+                    b';' | b',' if !opened && depth == 0 && parens == 0 => {
                         end = from + m + 1;
                         break;
                     }
@@ -498,7 +508,7 @@ fn is_not_prose(text: &str) -> bool {
     if !t.contains(char::is_whitespace) && t.chars().all(name_chars) {
         return true;
     }
-    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == ' ' || c == '-' || c == '\'' || c == '\u{2019}';
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == ' ' || c == '-' || c == '/' || c == '\'' || c == '\u{2019}';
     t.split_whitespace().count() >= 3 && t.chars().all(plain)
 }
 
@@ -701,7 +711,7 @@ fn scan(file: &str, source: &str) -> Vec<Hit> {
 
 /// Maximum number of `// words-allow: <reason>` markers across all window files (`UI`).
 /// Because each exception sits on or immediately above the line that carries the literal, splitting a file or editing another file never collides.
-const WORDS_ALLOW_CAP: usize = 13;
+const WORDS_ALLOW_CAP: usize = 15;
 const WORDS_ALLOW_TAG: &str = "// words-allow:";
 
 /// Extracts the reason after `// words-allow:` on `line`, if present.
@@ -819,6 +829,21 @@ fn every_entry_of_the_allowlist_still_has_a_word_to_allow() {
     assert!(stale.is_empty(), "stale or empty `// words-allow:` markers:\n{}", stale.join("\n"));
 }
 
+/// A user-visible string of `UI` that says `thread` or `threads` in lower case as a whole word fails with the file and the line,
+/// unless the line or the line above has `// words-allow: <reason>`. Identifiers, `std::thread`, probe names (`"sessions-new-thread"`),
+/// search keyword lists (three or more lowercase words with no punctuation), paths, commands and dump lines (`describe`) are left out
+/// by `not_read` and `read_as_prose`.
+#[test]
+fn thread_has_its_capital_wherever_it_names_the_form() {
+    let (wrong, _, _) = findings();
+    let report: Vec<String> = wrong
+        .iter()
+        .filter(|hit| matches!(hit.word.as_str(), "thread" | "threads"))
+        .map(|hit| format!("{}:{}: {:?} says {:?}; say {} (`fix6_thread_capital`), or mark the line with `// words-allow: <reason>`", hit.file, hit.line, hit.text, hit.word, hit.say))
+        .collect();
+    assert!(report.is_empty(), "lowercase `thread` or `threads` in user-visible strings ({}):\n{}", report.len(), report.join("\n"));
+}
+
 #[test]
 fn the_list_of_window_files_is_not_empty_and_has_prose() {
     let sources = ui_sources();
@@ -846,7 +871,7 @@ mod scanner {
     #[test]
     fn a_planted_word_fails_and_the_same_line_without_it_does_not() {
         assert_eq!(words(r#"fn f() { label("Archive the chat of this task"); }"#), ["chat"]);
-        assert!(words(r#"fn f() { label("Archive the thread of this task"); }"#).is_empty());
+        assert!(words(r#"fn f() { label("Archive the Thread of this task"); }"#).is_empty());
         assert_eq!(words(r#"fn f() { label("Archive the copy of this task"); }"#), ["the copy"]);
         assert!(words(r#"fn f() { label("Archive the worktree of this task"); }"#).is_empty());
     }
@@ -869,6 +894,8 @@ mod scanner {
             ("Makes a copy of {project} from {base}", "a copy of"),
             ("Making the copy", "the copy"),
             ("Takes copies of the project", "copies of the project"),
+            ("New thread", "thread"),
+            ("Tools for threads", "threads"),
         ] {
             assert_eq!(words(&format!("fn f() {{ say({text:?}); }}")), [word], "{text}");
         }
@@ -877,7 +904,7 @@ mod scanner {
     #[test]
     fn the_words_the_owner_chose_are_allowed() {
         assert!(words(r#"fn f() { say("A new worktree for this task, and the worktrees of the project"); }"#).is_empty());
-        assert!(words(r#"fn f() { say("Open as thread; the threads of this project; Thread | Terminal"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("Open as Thread; the Threads of this project; Thread | Terminal"); }"#).is_empty());
         assert!(words(r#"fn f() { say("New Automation, Automations and one automation run"); }"#).is_empty());
         assert!(words(r#"fn f() { say("Copy path; Copy session id; Copy the path; Copies the text"); }"#).is_empty());
         assert!(words(r#"fn f() { say("This folder is not in a git repository"); }"#).is_empty());
@@ -938,7 +965,7 @@ mod scanner {
         for (text, code) in [("error: boom", "error"), ("Error: {}", "Error"), ("-32603: Internal error", "-32603"), ("ENOENT: no such file", "ENOENT")] {
             assert_eq!(words(&format!("fn f() {{ say({text:?}); }}")), [code], "{text}");
         }
-        assert!(words(r#"fn f() { say("The thread did not open"); }"#).is_empty());
+        assert!(words(r#"fn f() { say("The Thread did not open"); }"#).is_empty());
         assert!(words(r#"fn f() { say("Exit code 3 is what it said"); }"#).is_empty());
         assert!(words(r#"fn f() { say("Error handling is in Settings"); }"#).is_empty());
     }
@@ -946,7 +973,7 @@ mod scanner {
     #[test]
     fn could_not_is_not_how_an_error_begins() {
         assert_eq!(words(r#"fn f() { say("Could not save the file"); }"#), ["could not"]);
-        assert_eq!(words("fn f() { say(\"Couldn't load this thread\"); }"), ["couldn't"]);
+        assert_eq!(words("fn f() { say(\"Couldn't load this Thread\"); }"), ["couldn't"]);
         assert!(words(r#"fn f() { say("The file did not save"); }"#).is_empty());
         assert!(words(r#"fn f() { say("The agent could not load this session"); }"#).is_empty());
     }
@@ -1033,7 +1060,7 @@ mod scanner {
         assert!(stale.is_empty());
         assert_eq!(count, 1);
 
-        let stale_marker = "fn f() {\n    // words-allow: legacy key\n    say(\"Open the thread\");\n}\n";
+        let stale_marker = "fn f() {\n    // words-allow: legacy key\n    say(\"Open the Thread\");\n}\n";
         let (wrong, stale, count) = findings_in_file("src/x.rs", stale_marker);
         assert!(wrong.is_empty());
         assert_eq!(stale.len(), 1);
