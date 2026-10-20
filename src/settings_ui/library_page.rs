@@ -56,6 +56,32 @@ struct Preview {
     lines: Vec<(String, bool)>,
     /// Whether the dry run found anything to do, and so whether Apply is offered.
     changes: bool,
+    /// What will happen to the agent, said in a sentence; the lines of the dry run (the exact paths) are behind Details. None when the
+    /// change is of a kind that has no one sentence, or the dry run refused something: then the lines are all there is, in view.
+    sentence: Option<String>,
+}
+
+/// What a change that was asked for will do, in the window's words and not those of a command's report (P3-8 of the third audit):
+/// "Claude Code will be given the skill review (a link; nothing is copied). Nothing else changes." A change of one thing for one agent
+/// (the chips) has such a sentence; the taking in of all that the agents have, and a dry run that refused a line, have none.
+fn preview_sentence(args: &[String], lines: &[(String, bool)], changes: bool) -> Option<String> {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let [verb @ ("install" | "uninstall"), kind, name, "--agent", agent] = words[..] else { return None };
+    if lines.iter().any(|(_, bad)| *bad) {
+        return None;
+    }
+    let agent = Who::ALL.into_iter().find(|who| who.word() == agent)?.title();
+    if !changes {
+        return Some("Nothing would change.".to_string());
+    }
+    let noun = if kind == "server" { "MCP server" } else { kind };
+    Some(if verb == "install" {
+        // A skill is made as a link to the folder that the library keeps: no copy of it is made.
+        let how = if kind == "skill" && lines.iter().any(|(text, _)| text.contains("would link")) { " (a link; nothing is copied)" } else { "" };
+        format!("{agent} will be given the {noun} {name}{how}. Nothing else changes.")
+    } else {
+        format!("The {noun} {name} will be taken back from {agent}. Nothing else changes.")
+    })
 }
 
     /// What the Library page remembers between frames.
@@ -75,6 +101,8 @@ pub(super) struct LibraryPage {
     /// What the last change said, line by line, and whether a line is a failure.
     said: Vec<(String, bool)>,
     preview: Option<Preview>,
+    /// Whether the lines of the dry run (the exact paths) are shown under the sentence of the preview.
+    details: bool,
     /// The thing whose Remove was pressed once: a second press removes it.
     sure: Option<(store::Kind, String)>,
     task: Option<gpui_kit::Task<()>>,
@@ -291,6 +319,7 @@ impl LibraryPage {
             second: field(second, theme, window, cx),
             said: Vec::new(),
             preview: None,
+            details: false,
             sure: None,
             task: None,
             bring: std::cell::Cell::new(None),
@@ -341,6 +370,7 @@ impl SettingsView {
     /// The page is opened: the library and the agents' files are read again, and what was said is let go.
     pub(super) fn library_open(&mut self, cx: &mut Context<Self>) {
         self.library.said.clear();
+        self.library.details = false;
         self.library.preview = None;
         self.library.sure = None;
         self.library_refresh(cx);
@@ -493,7 +523,9 @@ impl SettingsView {
                 let changes = code == 0
                     && !lines.iter().any(|(text, _)| text.contains("nothing would be written"))
                     && lines.iter().any(|(text, _)| text.starts_with("files it would write") || text.trim_start().starts_with("would take"));
-                this.library.preview = Some(Preview { title, args, lines, changes });
+                let sentence = preview_sentence(&args, &lines, changes);
+                this.library.details = false;
+                this.library.preview = Some(Preview { title, args, lines, changes, sentence });
                 this.library.task = None;
                 cx.notify();
             });
@@ -576,6 +608,9 @@ impl SettingsView {
         }
         if let Some(preview) = &self.library.preview {
             out.push_str(&format!("  library preview: {} ({})\n", preview.title, if preview.changes { "apply offered" } else { "nothing to apply" }));
+            if let Some(sentence) = &preview.sentence {
+                out.push_str(&format!("  library preview says: {sentence} (details {})\n", if self.library.details { "shown" } else { "behind a press" }));
+            }
             for (line, bad) in &preview.lines {
                 out.push_str(&format!("    {}{line}\n", if *bad { "! " } else { "" }));
             }
@@ -616,14 +651,16 @@ impl SettingsView {
             items.push(Item::Block {
                 label: "A change to look at",
                 words: "library preview dry run apply cancel files change look",
-                body: self.library_card("Look before it is done", &preview.title, &preview.lines, Some(preview.changes), cx).into_any_element(),
+                body: self
+                    .library_card("Look before it is done", &preview.title, &preview.lines, Some(preview.changes), preview.sentence.as_deref(), cx)
+                    .into_any_element(),
             });
         } else if !self.library.said.is_empty() {
             let bad = self.library.said.iter().any(|(_, bad)| *bad);
             items.push(Item::Block {
                 label: "What was done",
                 words: "library done said result",
-                body: self.library_card(if bad { "It could not be done" } else { "Done" }, "", &self.library.said, None, cx).into_any_element(),
+                body: self.library_card(if bad { "It could not be done" } else { "Done" }, "", &self.library.said, None, None, cx).into_any_element(),
             });
         }
         for problem in &self.library.problems {
@@ -901,10 +938,14 @@ impl SettingsView {
     }
 
     /// The card that says what a change would do, or what was done.
-    fn library_card(&self, caption: &str, title: &str, lines: &[(String, bool)], apply: Option<bool>, cx: &mut Context<Self>) -> Div {
+    /// The card of a change that is looked at, or of what a change said: a caption, what it is about, then either its lines or, for a
+    /// change that has a sentence, the sentence with the lines (the exact paths) behind a Details press.
+    fn library_card(&self, caption: &str, title: &str, lines: &[(String, bool)], apply: Option<bool>, sentence: Option<&str>, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
         let close = if apply == Some(true) { "Cancel" } else { "Close" };
+        let details = self.library.details;
+        let lines_shown = sentence.is_none() || details;
         div()
             .flex_none()
             .flex()
@@ -924,14 +965,22 @@ impl SettingsView {
                         .child(SharedString::from(title.to_string())),
                 )
             })
-            .child(div().flex().flex_col().gap(px(2.0)).children(lines.iter().map(|(text, bad)| {
-                div()
-                    .text_size(px(12.0))
-                    .line_height(px(17.0))
-                    .font_family(mono.clone())
-                    .text_color(if *bad { theme.danger } else { theme.text_dim })
-                    .child(SharedString::from(text.clone()))
-            })))
+            .when_some(sentence, |card, sentence| {
+                card.child(named(
+                    div().text_size(px(12.5)).line_height(px(18.0)).text_color(theme.text).child(SharedString::from(sentence.to_string())),
+                    || "library-preview-sentence".to_string(),
+                ))
+            })
+            .when(lines_shown, |card| {
+                card.child(div().flex().flex_col().gap(px(2.0)).children(lines.iter().map(|(text, bad)| {
+                    div()
+                        .text_size(px(12.0))
+                        .line_height(px(17.0))
+                        .font_family(mono.clone())
+                        .text_color(if *bad { theme.danger } else { theme.text_dim })
+                        .child(SharedString::from(text.clone()))
+                })))
+            })
             .child(
                 div()
                     .flex()
@@ -947,7 +996,18 @@ impl SettingsView {
                         widgets::button("library-cancel", close, Kind::Secondary, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.library_let_go(cx))),
                         || "library-cancel".to_string(),
-                    )),
+                    ))
+                    .when(sentence.is_some(), |row| {
+                        row.child(named(
+                            widgets::button("library-details", if details { "Hide details" } else { "Details" }, Kind::Quiet, theme).on_click(
+                                cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    this.library.details = !this.library.details;
+                                    cx.notify();
+                                }),
+                            ),
+                            || "library-details".to_string(),
+                        ))
+                    }),
             )
     }
 
@@ -1158,3 +1218,7 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "library_page/chip_tests.rs"]
 mod chip_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "library_page/preview_tests.rs"]
+mod preview_tests;
