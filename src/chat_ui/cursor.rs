@@ -911,13 +911,113 @@ fn usage_rows(usage: &chat::Usage) -> Vec<(&'static str, String, &'static str)> 
     rows
 }
 
+/// The bar of how the context is divided between messages, tools and the system, drawn in the look as it is on each frame (`live`).
+pub(super) fn usage_breakdown_row(
+    breakdown: (u64, u64, u64),
+    used_pct: f32,
+    live: LiveTheme,
+) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+    let (msg_pct, tool_pct, sys_pct) = breakdown;
+    let m_w = (used_pct * (msg_pct as f32 / 100.0)).max(if msg_pct > 0 { 3.0 } else { 0.0 });
+    let t_w = (used_pct * (tool_pct as f32 / 100.0)).max(if tool_pct > 0 { 3.0 } else { 0.0 });
+    let s_w = (used_pct - m_w - t_w).max(0.0);
+    move |_, _| {
+        let theme = live.get();
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .py(px(2.0))
+            .text_color(theme.text)
+            .child(
+                div()
+                    .w_full()
+                    .h(px(6.0))
+                    .rounded_full()
+                    .bg(theme.pill_hover)
+                    .overflow_hidden()
+                    .flex()
+                    .child(div().h_full().w(gpui_kit::relative(m_w / 100.0)).bg(theme.text_dim))
+                    .child(div().h_full().w(gpui_kit::relative(t_w / 100.0)).bg(theme.warn))
+                    .child(div().h_full().w(gpui_kit::relative(s_w / 100.0)).bg(theme.ok)),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .text_size(px(10.5))
+                    .text_color(dim(theme))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.0))
+                            .child(div().size(px(6.0)).rounded_full().bg(theme.working()))
+                            .child(format!("Messages {msg_pct}%")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.0))
+                            .child(div().size(px(6.0)).rounded_full().bg(theme.warn))
+                            .child(format!("Tools {tool_pct}%")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.0))
+                            .child(div().size(px(6.0)).rounded_full().bg(theme.ok))
+                            .child(format!("System {sys_pct}%")),
+                    ),
+            )
+    }
+}
+
+/// One key/value line of the context ring's menu (`Used`, `Window`, `Full`, `Cost so far`), drawn in `live` on each frame.
+pub(super) fn usage_value_row(
+    label: &'static str,
+    value: String,
+    key: &'static str,
+    live: LiveTheme,
+) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+    move |_, _| {
+        let theme = live.get();
+        named(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .text_color(theme.text)
+                .child(div().flex_none().text_size(px(11.5)).text_color(dim(theme)).child(label))
+                .child(div().min_w_0().text_size(px(11.5)).text_color(theme.text).truncate().child(SharedString::from(value.clone()))),
+            move || key.to_string(),
+        )
+    }
+}
+
+/// The `Compact context (/compact)` row of the context ring's menu, drawn in `live` on each frame.
+pub(super) fn usage_compact_row(live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+    move |_, _| {
+        let theme = live.get();
+        named(div().w_full().text_size(px(12.5)).text_color(theme.text).child("Compact context (/compact)"), || "chat-usage-compact".to_string())
+    }
+}
+
 /// The menu of the ring: what is known of the context, and the one thing to do about a context that fills up, which is to have the
 /// agent sum it up (`/compact`, said to it as any words of the user are). It is also what the overflow lists for a ring that the bar
 /// has no room for.
 pub(super) fn usage_menu(
     usage: chat::Usage,
     breakdown: (u64, u64, u64),
-    theme: Theme,
+    live: LiveTheme,
     can_compact: bool,
     view: WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
@@ -925,88 +1025,17 @@ pub(super) fn usage_menu(
         menu = menu.min_w(px(270.0)).max_w(px(330.0));
         menu = menu.item(PopupMenuItem::label("Context window"));
         if usage.size > 0 {
-            let (msg_pct, tool_pct, sys_pct) = breakdown;
             let used_pct = usage.percent().unwrap_or(0).min(100) as f32;
-            let m_w = (used_pct * (msg_pct as f32 / 100.0)).max(if msg_pct > 0 { 3.0 } else { 0.0 });
-            let t_w = (used_pct * (tool_pct as f32 / 100.0)).max(if tool_pct > 0 { 3.0 } else { 0.0 });
-            let s_w = (used_pct - m_w - t_w).max(0.0);
-            menu = menu.item(PopupMenuItem::element(move |_, _| {
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.0))
-                    .py(px(2.0))
-                    .child(
-                        div()
-                            .w_full()
-                            .h(px(6.0))
-                            .rounded_full()
-                            .bg(theme.pill_hover)
-                            .overflow_hidden()
-                            .flex()
-                            .child(div().h_full().w(gpui_kit::relative(m_w / 100.0)).bg(theme.text_dim))
-                            .child(div().h_full().w(gpui_kit::relative(t_w / 100.0)).bg(theme.warn))
-                            .child(div().h_full().w(gpui_kit::relative(s_w / 100.0)).bg(theme.ok)),
-                    )
-                    .child(
-                        div()
-                            .w_full()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.0))
-                            .text_size(px(10.5))
-                            .text_color(dim(theme))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.0))
-                                    .child(div().size(px(6.0)).rounded_full().bg(theme.working()))
-                                    .child(format!("Messages {msg_pct}%")),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.0))
-                                    .child(div().size(px(6.0)).rounded_full().bg(theme.warn))
-                                    .child(format!("Tools {tool_pct}%")),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.0))
-                                    .child(div().size(px(6.0)).rounded_full().bg(theme.ok))
-                                    .child(format!("System {sys_pct}%")),
-                            ),
-                    )
-            }));
+            menu = menu.item(PopupMenuItem::element(usage_breakdown_row(breakdown, used_pct, live.clone())));
             menu = menu.item(PopupMenuItem::separator());
         }
         for (label, value, key) in usage_rows(&usage) {
-            menu = menu.item(PopupMenuItem::element(move |_, _| {
-                named(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(12.0))
-                        .child(div().flex_none().text_size(px(11.5)).text_color(dim(theme)).child(label))
-                        .child(div().min_w_0().text_size(px(11.5)).text_color(theme.text).truncate().child(SharedString::from(value.clone()))),
-                    move || key.to_string(),
-                )
-            }));
+            menu = menu.item(PopupMenuItem::element(usage_value_row(label, value, key, live.clone())));
         }
         menu = menu.item(PopupMenuItem::separator());
         let view = view.clone();
         menu.item(
-            PopupMenuItem::element(move |_, _| {
-                named(div().w_full().text_size(px(12.5)).child("Compact context (/compact)"), || "chat-usage-compact".to_string())
-            })
+            PopupMenuItem::element(usage_compact_row(live.clone()))
             .disabled(!can_compact)
             .on_click(move |_, _, cx| {
                 view.update(cx, |this, cx| this.say_again("/compact".to_string(), Vec::new(), cx)).ok();
@@ -1022,7 +1051,7 @@ pub(super) fn usage_menu(
 pub(super) fn usage_ring(
     usage: Option<&chat::Usage>,
     breakdown: (u64, u64, u64),
-    theme: Theme,
+    live: LiveTheme,
     view: &WeakEntity<ChatView>,
     can_compact: bool,
     cx: &mut Context<ChatView>,
@@ -1032,6 +1061,7 @@ pub(super) fn usage_ring(
         forget_named("chat-context-ring");
         return None;
     };
+    let theme = live.get();
     let ground = pane(theme);
     let color = match usage.percent() {
         Some(95..) => theme.danger,
@@ -1066,7 +1096,7 @@ pub(super) fn usage_ring(
         .tab_stop(true)
         .key_context(crate::controls::stop_context("chat-usage"))
         .child(mark);
-    let menu = usage_menu(usage.clone(), breakdown, theme, can_compact, view.clone());
+    let menu = usage_menu(usage.clone(), breakdown, live, can_compact, view.clone());
     let chip = widgets::list_button("chat-usage", button, Anchor::BottomRight, menu, widgets::tip_with(words, usage.details(), theme));
     Some(named(named(chip, || "chat-usage".to_string()), || "chat-context-ring".to_string()).into_any_element())
 }

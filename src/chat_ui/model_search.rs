@@ -92,16 +92,16 @@ pub(super) fn with_field(
     menu: PopupMenu,
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
-    theme: Theme,
+    live: LiveTheme,
     view: WeakEntity<ChatView>,
     fill: impl Fn(PopupMenu, &str) -> PopupMenu + 'static,
 ) -> PopupMenu {
-    let field = cx.new(|cx| Field::new("Search models", theme, 12.5, window, cx));
+    let field = cx.new(|cx| Field::new("Search models", live.get(), 12.5, window, cx));
     let focus = field.read(cx).focus.clone();
     let known = field.downgrade();
     // The field is given to what makes the menu each time, not kept by it: what the field's listener holds lives as long as the field, and
     // a field that held itself would never be let go of when its menu is shut.
-    let build = Rc::new(move |menu: PopupMenu, query: &str, field: &Entity<Field>| fill(menu.item(field_item(field, theme)), query));
+    let build = Rc::new(move |menu: PopupMenu, query: &str, field: &Entity<Field>| fill(menu.item(field_item(field, live.clone())), query));
     {
         let build = build.clone();
         cx.subscribe_in(&field, window, move |menu: &mut PopupMenu, field, _: &FieldEvent, window, cx| {
@@ -137,9 +137,10 @@ fn press_down(times: usize, window: &mut Window, cx: &mut App) {
 
 /// The row of the field: a well that the words go into, with the magnifier before them. It cannot be chosen and is not lit when it is
 /// pointed at; it is `chat-model-search` to a script.
-fn field_item(field: &Entity<Field>, theme: Theme) -> PopupMenuItem {
+fn field_item(field: &Entity<Field>, live: LiveTheme) -> PopupMenuItem {
     let field = field.clone();
     PopupMenuItem::element(move |_, _| {
+        let theme = live.get();
         let well = div()
             .w_full()
             .h(px(FIELD))

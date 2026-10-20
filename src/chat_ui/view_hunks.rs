@@ -27,6 +27,7 @@ impl ChatView {
             return None;
         }
         let theme = self.theme;
+        let live = self.card_theme.clone();
         let (who, settings) = (log.who.clone(), log.settings.clone());
         let footer = chat_options::footer(&who, &settings);
         let view = cx.entity().downgrade();
@@ -52,7 +53,7 @@ impl ChatView {
                 // door at its name in the head).
                 self.badge_chip(cx, at_of(&control.id), id, parts)
             } else {
-                let menu = model_menu(control, theme, &view);
+                let menu = model_menu(control, live.clone(), &view);
                 self.setting_chip(cx, at_of(&control.id), id, parts, bare, theme.pill_hover, menu)
             };
             // The model is also the picker of the model: the name that the card's control has in words that do not depend on how an agent
@@ -79,11 +80,12 @@ impl ChatView {
                 ModeLead::Nothing => {}
             }
             parts.push(chip_words(control.bar.clone()).text_color(ink).into_any_element());
-            let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, fill, hover, mode_menu(control, theme, &view));
+            let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, fill, hover, mode_menu(control, live.clone(), &view));
             // The mode has no title in its menu (the chip says what it is), and in a list among others it needs one.
-            let rows = mode_menu(control, theme, &view);
+            let rows = mode_menu(control, live.clone(), &view);
+            let listed_live = live.clone();
             let listed = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
-                rows(menu.item(quiet_label("Mode", "chat-more-mode".to_string(), theme)), window, cx)
+                rows(menu.item(quiet_label("Mode", "chat-more-mode".to_string(), listed_live.clone())), window, cx)
             };
             // And the mode is the option of the mode.
             entries.push(slots::Entry::new(slots::Slot::Mode, named(chip, || "chat-opt-mode".to_string()).into_any_element()).listed(listed));
@@ -92,7 +94,7 @@ impl ChatView {
             let Some(words) = &control.chip else {
                 // The option is as it is by default: the bar says nothing of it, and the list behind the three dots has it all the same, in
                 // the agent's order among the others that are shown.
-                entries.push(slots::Entry::new(slots::Slot::Menu(place), div().into_any_element()).listed(other_menu(control, theme, &view)));
+                entries.push(slots::Entry::new(slots::Slot::Menu(place), div().into_any_element()).listed(other_menu(control, live.clone(), &view)));
                 continue;
             };
             let mut parts = Vec::new();
@@ -100,8 +102,8 @@ impl ChatView {
                 parts.push(chip_mark(&control.id, theme).into_any_element());
             }
             parts.push(chip_words(words.clone()).into_any_element());
-            let chip = self.setting_chip(cx, at_of(&control.id), &control.id, parts, bare, theme.pill_hover, other_menu(control, theme, &view));
-            entries.push(slots::Entry::new(slots::Slot::Other(place), chip.into_any_element()).listed(other_menu(control, theme, &view)));
+            let chip = self.setting_chip(cx, at_of(&control.id), &control.id, parts, bare, theme.pill_hover, other_menu(control, live.clone(), &view));
+            entries.push(slots::Entry::new(slots::Slot::Other(place), chip.into_any_element()).listed(other_menu(control, live.clone(), &view)));
         }
         if entries.is_empty() {
             return None;
