@@ -224,6 +224,9 @@ pub(super) struct Card {
     /// When a press of Archive or Pin last moved the rows of the list, and where the pointer was: the buttons of the rows are held back
     /// (`session_buttons::held`) until the pointer has left that spot or has rested on it.
     rows_moved: std::cell::Cell<Option<(Instant, (f32, f32))>>,
+    /// The row of the earlier sessions that the pointer came onto last, and when (`session_buttons::meant_for_the_row`): a press on a button
+    /// of that row that comes with the pointer is the hand going to the row.
+    arrived: std::cell::Cell<Option<(usize, Instant)>>,
     /// The row that has the keyboard in the Sessions panel (running rows first, then earlier rows).
     pub(super) session_pick: usize,
     /// The row that has the keyboard in the Changes panel (in visual order across groups).
@@ -2658,9 +2661,21 @@ impl Workspace {
         };
         let asked_name = asker.name.clone();
         let line = calm::note_line(lead, words, end, theme);
+        // The line is another element for each thing it says (offered, asking, kept, failed): a tip that was open on one of them belongs to the
+        // element it was opened on, so a line that says something else is not under it any more (the third audit's S3-15: after a failed
+        // Load the tip still said "Load the sessions of ...").
+        let state = if asking {
+            "session-ask-asking"
+        } else if failed.is_some() {
+            "session-ask-failed"
+        } else if kept.is_some() {
+            "session-ask-kept"
+        } else {
+            "session-ask-offer"
+        };
         let line = match tip {
-            Some((label, hint)) => line.id(("session-ask", ix)).tooltip(widgets::tip_with(label, hint, theme)),
-            None => line.id(("session-ask", ix)),
+            Some((label, hint)) => line.id((state, ix)).tooltip(widgets::tip_with(label, hint, theme)),
+            None => line.id((state, ix)),
         };
         let line = line
             .rounded(px(design::R_CONTROL))

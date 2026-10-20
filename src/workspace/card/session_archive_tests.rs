@@ -61,7 +61,9 @@ pub(super) fn read_again(cx: &mut TestAppContext, view: &Entity<Workspace>, list
 }
 
 /// The pointer on the middle of the row of this name, as a hand that moves over it puts it, and the frames after that: the slot of a
-/// pointed row is as wide as its buttons by the layout of the frame that comes after the one that found the row pointed at.
+/// pointed row is as wide as its buttons by the layout of the frame that comes after the one that found the row pointed at. The hand
+/// then rests there for longer than a press on a button is taken for the hand that came to the row (`session_buttons::ARRIVAL`): the
+/// frames of a test build take as long as that, or not, from one run to the next, and a test that presses a button means the button.
 pub(super) fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     spots(cx, handle, "session-earlier-");
     let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn: {:?}", drawn(cx, handle, "session-earlier-")));
@@ -73,6 +75,7 @@ pub(super) fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &
     })
     .expect("the window is open");
     cx.run_until_parked();
+    crate::widgets::advance_clock(session_buttons::ARRIVAL * 2);
 }
 
 /// A panel that has opened and has the width it was given: what arrives (a panel opening) is drawn once, left to arrive, and drawn twice

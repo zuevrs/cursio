@@ -67,6 +67,17 @@ pub(super) fn held(since: Duration, drifted: f32) -> bool {
     since < HOLD && drifted <= DRIFT
 }
 
+/// How long after the pointer came onto a row a press on one of its buttons is still the hand going to the row. The buttons come where the
+/// time of the row was, and a hand that goes there to open the row is on its way when they appear: the press lands on whatever stands there
+/// by then (the menu, for the end of the row). A hand that went for a button has seen it first, and that takes longer than this.
+pub(super) const ARRIVAL: Duration = Duration::from_millis(150);
+
+/// Whether a press on a button of a row means the row: the pointer came onto the row `since` ago. A script's pointer moves and presses in
+/// the same breath and never slips, so a script's press is always for the button it names (`scripted`).
+pub(super) fn meant_for_the_row(since: Duration, scripted: bool) -> bool {
+    !scripted && since < ARRIVAL
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
