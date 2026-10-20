@@ -1092,3 +1092,127 @@ fn truncate_input_sends_omp_branch_with_user_turn_index_only_when_omp_rpc_is_ena
     assert_eq!(last_sent["method"], "omp/branch");
     assert_eq!(last_sent["params"]["userTurnIndex"], 0);
 }
+
+#[test]
+fn a_held_session_in_waiting_or_failed_recovers_on_try_again_or_continues_in_a_copy_with_replay_fallback() {
+    let held_err = |id: u64| {
+        json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": {
+                "code": -32600,
+                "message": "Invalid request: This Codex session is in use by another Codex client. (thread sess-9 already has an active writer)"
+            }
+        })
+    };
+
+    // 1. Stand-in returns the held answer on load -> engine enters waiting -> a fresh Try again (`ResumeThread`) succeeds.
+    let mut waiting = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    up_with(&mut waiting, json!({"loadSession": true}));
+    waiting.hears(held_err(2));
+    assert_eq!(waiting.exit, None);
+    let waiting_events = waiting.heard();
+    assert_eq!(waiting_notes(&waiting_events), 1, "{waiting_events:?}");
+    let mut waiting_log = chat::ChatLog::default();
+    for ev in waiting_events {
+        waiting_log.apply(ev);
+    }
+    #[cfg(feature = "gui")]
+    assert!(crate::chat_states::waiting_for_holder(&waiting_log));
+
+    let mut retry = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    up_with(&mut retry, json!({"loadSession": true}));
+    assert_eq!(retry.sent_methods(), ["initialize", "session/load"]);
+    in_session(&mut retry, "sess-9", user_said("m1", "earlier question"));
+    in_session(&mut retry, "sess-9", said("earlier answer"));
+    retry.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+    assert!(
+        retry.heard().iter().any(|ev| matches!(ev, chat::Event::Hello { ready: true, session: Some(id), .. } if id == "sess-9")),
+        "Try again opens the held session once released"
+    );
+
+    // 2. Stand-in stays held -> Continue in a copy (`ForkThread`) opens a forked session (`sess-9-copy`).
+    let mut forked = Talk::new(Options { fork: Some("sess-9".into()), ..chatty() });
+    up_with(&mut forked, forkable());
+    assert_eq!(forked.sent_methods(), ["initialize", "session/fork"]);
+    assert_eq!(forked.sent[1]["params"]["sessionId"], "sess-9");
+    let fork_id = forked.sent[1]["id"].clone();
+    forked.hears(json!({"jsonrpc": "2.0", "id": fork_id, "result": {"sessionId": "sess-9-copy"}}));
+    assert_eq!(forked.sent_methods(), ["initialize", "session/fork", "session/load"]);
+    let load_id = forked.sent[2]["id"].clone();
+    in_session(&mut forked, "sess-9-copy", user_said("m1", "earlier question"));
+    forked.hears(json!({"jsonrpc": "2.0", "id": load_id, "result": {}}));
+    assert!(
+        forked.heard().iter().any(|ev| matches!(ev, chat::Event::Hello { ready: true, session: Some(id), .. } if id == "sess-9-copy")),
+        "Continue in a copy opens the forked session"
+    );
+
+    // 3. When fork (`unstable_forkSession`) is refused and a handoff prompt is present, it falls back to replay (`session/new` + `session/prompt`).
+    let omp_caps = json!({
+        "loadSession": true,
+        "sessionCapabilities": {"unstable_forkSession": {}, "list": {}, "resume": {}}
+    });
+    let mut refused = Talk::new(Options {
+        fork: Some("sess-9".into()),
+        prompt: Some("Replay from sess-9".into()),
+        ..chatty()
+    });
+    up_with(&mut refused, omp_caps);
+    let refused_id = refused.sent[1]["id"].clone();
+    refused.hears(json!({"jsonrpc": "2.0", "id": refused_id, "error": {"code": -32603, "message": "cannot fork held session"}}));
+    assert_eq!(refused.sent_methods(), ["initialize", "unstable_forkSession", "session/new"]);
+    let new_id = refused.sent[2]["id"].clone();
+    refused.hears(json!({"jsonrpc": "2.0", "id": new_id, "result": {"sessionId": "sess-replay"}}));
+    assert_eq!(refused.sent_methods(), ["initialize", "unstable_forkSession", "session/new", "session/prompt"]);
+    assert_eq!(refused.sent[3]["params"]["sessionId"], "sess-replay");
+}
+
+#[test]
+fn a_stand_in_that_starts_a_grandchild_in_its_own_session_leaves_nothing_of_the_old_agent_alive_when_ended() {
+    let (tx, rx) = mpsc::channel();
+    let backlog = std::sync::Arc::new(cli::Backlog::new(cli::MOST_QUEUED));
+    let lock_file = std::env::temp_dir().join(format!("cursio-setsid-holder-{}", std::process::id()));
+    let _ = std::fs::remove_file(&lock_file);
+    // The stand-in writes a lock file, starts a grandchild in its own session (`setsid`) that inherits stdout/stderr,
+    // and removes the lock file when ended by SIGTERM (as switching Thread -> Terminal -> Thread ends the first `cursio acp`).
+    let script = format!(
+        "trap 'rm -f \"{}\"; exit 0' TERM; echo $$ > \"{}\"; \
+         python3 -c 'import os, sys, time; os.setsid(); print(os.getpid(), flush=True); time.sleep(30)' & \
+         wait",
+        lock_file.display(),
+        lock_file.display(),
+    );
+    let cmd = vec!["sh".to_string(), "-c".to_string(), script];
+    let agent = cli::start_agent(&cmd, &std::env::temp_dir(), &tx, &backlog).expect("start stand-in");
+    let grandchild_pid: i32 = loop {
+        match rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(Ev::Noise(line)) => {
+                if let Ok(pid) = line.trim().parse::<i32>() {
+                    break pid;
+                }
+            }
+            Ok(_) => {}
+            Err(_) => panic!("stand-in did not report its setsid grandchild pid"),
+        }
+    };
+    assert!(lock_file.exists(), "the first stand-in holds the session lock while running");
+
+    let began = Instant::now();
+    let cli::Agent { pid, to, .. } = agent;
+    drop(to);
+    cli::end_group(pid, &rx);
+    let took = began.elapsed();
+
+    // Clean up the detached grandchild before asserting.
+    unsafe {
+        libc::kill(grandchild_pid, libc::SIGKILL);
+    }
+    let old_agent_alive = unsafe { libc::kill(pid, 0) } == 0;
+    let still_locked = lock_file.exists();
+    let _ = std::fs::remove_file(&lock_file);
+
+    assert!(!old_agent_alive, "nothing of the old stand-in process group is still alive when the next cursio acp loads the session");
+    assert!(!still_locked, "the first stand-in released its session lock when ended");
+    assert!(took < Duration::from_secs(2), "ending the first stand-in did not wait on the setsid grandchild's pipes: {took:?}");
+}
+
