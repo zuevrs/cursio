@@ -124,8 +124,9 @@ impl Level {
     }
 }
 
-/// The project a folder is in: the nearest folder up from it that has a `.git`
-/// (a folder for a clone, a file for a worktree), or the folder itself.
+/// The repository or worktree a folder is in: the nearest folder up from it that has a `.git`
+/// (a folder for a clone, a file for a worktree), or the folder itself. For the window's Files tree on this
+/// computer, which also knows remembered non-git projects, see [`crate::projects::files_root_of`].
 pub fn root_of(dir: &Path) -> PathBuf {
     let mut at = Some(dir);
     while let Some(here) = at {
@@ -1010,8 +1011,9 @@ mod tests {
         assert_eq!(root_of(&dir.join("app/src/deep")), dir.join("app"));
         assert_eq!(root_of(&dir.join("app")), dir.join("app"));
         assert_eq!(root_of(&dir.join("tree/src")), dir.join("tree"));
-        // Nothing above has one (the temp folder is not in a repository): the folder it is.
+        // Nothing above has one (the temp folder is not in a repository): the folder it is, unless remembered as a project.
         assert_eq!(root_of(&dir.join("plain/sub")), dir.join("plain/sub"));
+        assert_eq!(crate::projects::files_root_of(&dir.join("plain/sub"), &[dir.join("plain")], None), dir.join("plain"));
         let _ = fs::remove_dir_all(&dir);
     }
 

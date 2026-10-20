@@ -347,13 +347,22 @@ impl Workspace {
             self.files.tree = None;
             return;
         };
-        let root = files::root_of(&cwd);
+        let root = if self.machine.is_some() {
+            files::root_of(&cwd)
+        } else {
+            projects::files_root_of(&cwd, self.projects.recents.list(), crate::procinfo::home().as_deref())
+        };
+        let shown_cwd = if cwd.starts_with(&root) {
+            cwd
+        } else {
+            std::fs::canonicalize(&cwd).unwrap_or(cwd)
+        };
         let mut another = false;
         match self.files.tree.as_mut() {
-            Some(tree) if tree.root() == root => tree.reveal(&cwd),
+            Some(tree) if tree.root() == root => tree.reveal(&shown_cwd),
             _ => {
                 let mut tree = files::Tree::new(root);
-                tree.reveal(&cwd);
+                tree.reveal(&shown_cwd);
                 self.files.tree = Some(tree);
                 another = true;
             }
@@ -370,7 +379,7 @@ impl Workspace {
             self.ask_changes(cx);
         }
         // Where the pane is should be in view.
-        if let Some(line) = self.files.tree.as_ref().and_then(|tree| tree.line_of(&cwd)) {
+        if let Some(line) = self.files.tree.as_ref().and_then(|tree| tree.line_of(&shown_cwd)) {
             self.scroll_files_to(line, cx);
         }
     }
