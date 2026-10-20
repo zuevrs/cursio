@@ -123,6 +123,9 @@ pub const CROWN: &str = "cursio/crown.svg";
 /// A box with a lid and a short bar to take it by (drawn here, on the grid of the others, not traced from any set): a session put
 /// away, in the hover buttons of its row. The lid is wider than the box, as a lid is.
 pub const ARCHIVE: &str = "cursio/archive.svg";
+/// The box of `ARCHIVE` with an arrow coming out of it, in place of the bar: what the same button is on a session that is put away already,
+/// as the filled pin is for a pin that is on.
+pub const UNARCHIVE: &str = "cursio/unarchive.svg";
 /// The pin of `PIN` with its head filled in: the outline says "can be pinned" and this one says "is pinned", and one file cannot say
 /// both, because the outline's frame says `fill="none"` for everything in it.
 pub const PINNED: &str = "cursio/pinned.svg";
@@ -365,6 +368,11 @@ const ICONS: &[(&str, &str)] = &[
         "archive",
         r#"<rect width="18" height="5" x="3" y="4" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/>"#
     ),
+    // The box of "archive" with the bar left out and an arrow up out of it: a session that is put away, to take out again.
+    icon!(
+        "unarchive",
+        r#"<rect width="18" height="5" x="3" y="4" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="m9.5 15.5 2.5-2.5 2.5 2.5"/><path d="M12 13v5"/>"#
+    ),
     // The pin of "pin", its head filled: a session that is pinned. The stem stays a stroke.
     icon!(
         "pinned",
@@ -569,14 +577,18 @@ mod tests {
     #[test]
     fn the_archive_box_and_the_filled_pin_are_drawn_here_like_the_rest_and_the_filled_pin_is_the_pin() {
         let svg_of = |path: &str| std::str::from_utf8(&Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not drawn"))).unwrap().to_string();
-        for path in [ARCHIVE, PINNED] {
+        for path in [ARCHIVE, UNARCHIVE, PINNED] {
             assert!(path.starts_with("cursio/"), "{path} is drawn here, not the kit's");
             let svg = svg_of(path);
             assert!(svg.contains("stroke=\"currentColor\"") && svg.contains("viewBox=\"0 0 24 24\"") && svg.contains("stroke-width=\"2\""), "{svg}");
             assert!(ICONS.iter().any(|(name, _)| *name == path), "{path} is in the list that the family test reads");
         }
+        // The box that a session in the fold is taken out of: the same lid and box, and an arrow (two strokes) where the bar was.
+        let (archive, unarchive) = (svg_of(ARCHIVE), svg_of(UNARCHIVE));
+        assert_ne!(archive, unarchive);
+        assert_eq!((unarchive.matches("<rect").count(), unarchive.matches("<path").count()), (1, 3), "{unarchive}");
+        assert!(!unarchive.contains("fill=\"currentColor\""), "the arrow and the box are outlines");
         // A lid, the box under it and a bar: a rectangle and two strokes; and not a copy of the pin, the plus or the box of any other glyph.
-        let archive = svg_of(ARCHIVE);
         assert_eq!((archive.matches("<rect").count(), archive.matches("<path").count()), (1, 2), "{archive}");
         assert!(!archive.contains("fill=\"currentColor\""), "the box is an outline");
         // The pin that is pinned is the pin: the same body, filled; and the one that can be pinned is the outline.
