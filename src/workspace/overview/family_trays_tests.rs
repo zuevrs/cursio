@@ -314,8 +314,10 @@ fn the_list_puts_each_row_under_its_own_state_and_says_whose_a_child_is(cx: &mut
     let dump = described(cx, &opened);
     // What asks and what failed under Needs you, the Manager at work under Running, the one that finished under Done: nothing of the family is
     // left for a tray that says it is something else, and no heading is empty while a row of its state exists.
-    assert!(dump.contains("overview trays: Needs you [1, 2] | Running [0] | Review [] | Done [3]"), "{dump}");
-    assert!(dump.contains("overview heads: Needs you 2 | Running 1 | Review 0 | Done 1"), "{dump}");
+    // the List in wide rows (build6_board_decide): the List has the Board's three lanes for its three headings, as the Board has, and the one
+    // that finished stands under Done; it had a heading Review of its own (four) and Review is no lane.
+    assert!(dump.contains("overview trays: Needs you [1, 2] | Running [0] | Done [3]"), "{dump}");
+    assert!(dump.contains("overview heads: Needs you 2 | Running 1 | Done 1"), "{dump}");
     assert!(dump.contains("overview hint: 2 tabs need you (badge 2)"), "{dump}");
     // Each child says whose it is, and the Manager's own row says nothing of the kind.
     assert_eq!(unders_of(&dump), [(1, "claude".to_string()), (2, "claude".to_string()), (3, "claude".to_string())], "{dump}");

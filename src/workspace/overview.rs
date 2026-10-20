@@ -1119,6 +1119,14 @@ impl Workspace {
                         overview.reveal_tray(slot);
                         overview.reveal_in_lane(slot, top, bottom, content_h);
                     }
+                    // The List is one page that scrolls: the row the keys came to is brought into sight, with its head when it is the first of
+                    // its section (a row is 72 points and a few steps leave the window).
+                    if mode == ViewMode::List {
+                        let seen = (-crate::scale::design(f32::from(overview.scroll.offset().y))).max(0.0);
+                        if let Some(to) = trays::list_reveal(&laid, next, seen, trays::list_view_h(overview.room)) {
+                            overview.scroll.set_offset(point(px(0.0), crate::scale::px(-to)));
+                        }
+                    }
                 }
             }
             ViewMode::Timeline => {
@@ -1759,31 +1767,28 @@ impl Workspace {
         // How the Board and the List lie: the tabs of each tray in the order they are drawn, a family together, its head first.
         let laid = overview.mode.inbox().then(|| self.board_layout(&agents, cx));
         if let Some(laid) = &laid {
-            // The List says its rows under the state of each (four headings), the Board its three lanes with a family whole: the tabs to
-            // look over are the first of the lane of what is done.
+            // The List says its rows under the three heads of the Board's lanes, each row under the lane of its own state (a family where
+            // its members share one and not together), the Board its three lanes with a family whole: the tabs to look over are the first
+            // of the lane of what is done. The Grid and the Timeline have no heads of their own and say the four trays.
             let listed = overview.mode == ViewMode::List;
             let lanes = trays::lanes_of(&laid.by_col);
-            let trays: Vec<String> = if listed || overview.mode != ViewMode::Board {
-                Column::ALL
-                    .iter()
-                    .enumerate()
-                    .map(|(slot, column)| format!("{} {:?}", column.label(), if listed { &laid.by_state[slot] } else { &laid.by_col[slot] }))
-                    .collect()
+            let rows = trays::lanes_of(&laid.by_state);
+            let trays: Vec<String> = if overview.mode != ViewMode::Board && !listed {
+                Column::ALL.iter().enumerate().map(|(slot, column)| format!("{} {:?}", column.label(), &laid.by_col[slot])).collect()
             } else {
-                lanes.iter().enumerate().map(|(slot, members)| format!("{} {:?}", trays::lane_column(slot).label(), members)).collect()
+                let by = if listed { &rows } else { &lanes };
+                by.iter().enumerate().map(|(slot, members)| format!("{} {:?}", trays::lane_column(slot).label(), members)).collect()
             };
             out.push_str(&format!("overview trays: {}\n", trays.join(" | ")));
             // What the heads over the trays say of them, and what the hint over the Board's button and the number on it say of the cards
             // that call for the person.
-            let heads: Vec<String> = if listed || overview.mode != ViewMode::Board {
-                Column::ALL
-                    .iter()
-                    .enumerate()
-                    .map(|(slot, column)| match listed {
-                        true => head_as_drawn(*column, laid.list_head(slot), laid.by_state[slot].len()),
-                        false => head_as_drawn(*column, laid.head(slot), laid.by_col[slot].len()),
-                    })
+            let heads: Vec<String> = if listed {
+                // The first head counts the rows that call for the person (`Laid::list_head`), the others all of theirs.
+                (0..trays::LANES)
+                    .map(|slot| head_as_drawn(trays::lane_column(slot), if slot == 0 { laid.list_head(0) } else { rows[slot].len() }, rows[slot].len()))
                     .collect()
+            } else if overview.mode != ViewMode::Board {
+                Column::ALL.iter().enumerate().map(|(slot, column)| head_as_drawn(*column, laid.head(slot), laid.by_col[slot].len())).collect()
             } else {
                 (0..trays::LANES)
                     .map(|slot| {
@@ -1797,11 +1802,7 @@ impl Workspace {
             out.push_str(&format!("overview hint: {} (badge {})\n", alerts.words(), alerts.badge().unwrap_or_else(|| "none".to_string())));
             // A Board or a List with no card at all (no agent in any tab) says it in each tray, in the words of an empty tray.
             if matches!(overview.mode, ViewMode::Board | ViewMode::List) && laid.cards() == 0 {
-                let words: Vec<&str> = if listed {
-                    Column::ALL.iter().map(|&column| trays::empty_line(column)).collect()
-                } else {
-                    (0..trays::LANES).map(|slot| trays::empty_line(trays::lane_column(slot))).collect()
-                };
+                let words: Vec<&str> = (0..trays::LANES).map(|slot| trays::empty_line(trays::lane_column(slot))).collect();
                 out.push_str(&format!("overview empty: {}\n", words.join(" | ")));
             }
             // A lane of the Board with no card, while the others have some, says its one line too, as it is drawn (a line of its own: the one
