@@ -9,7 +9,7 @@ use gpui_kit::AnyElement;
 
 #[cfg(feature = "offscreen")]
 use std::collections::BTreeMap;
-#[cfg(feature = "offscreen")]
+#[cfg(all(not(test), feature = "offscreen"))]
 use std::sync::Mutex;
 
 /// Where a named control was drawn: x, y, width, height, opacity, dx, dy, in points from the top left of the window.
@@ -21,26 +21,41 @@ type Seen = (f32, f32, f32, f32, f32, f32, f32);
 #[cfg(all(not(test), feature = "offscreen"))]
 static SEEN: Mutex<BTreeMap<String, Seen>> = Mutex::new(BTreeMap::new());
 
-#[cfg(feature = "offscreen")]
+#[cfg(all(not(test), feature = "offscreen"))]
 static MOTION_STACK: Mutex<Vec<(f32, f32, f32)>> = Mutex::new(Vec::new());
+
+#[cfg(all(test, feature = "offscreen"))]
+std::thread_local! {
+    static MOTION_STACK: std::cell::RefCell<Vec<(f32, f32, f32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(feature = "offscreen")]
+fn with_motion_stack<R>(f: impl FnOnce(&mut Vec<(f32, f32, f32)>) -> R) -> R {
+    #[cfg(not(test))]
+    {
+        f(&mut MOTION_STACK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    }
+    #[cfg(test)]
+    {
+        MOTION_STACK.with(|stack| f(&mut stack.borrow_mut()))
+    }
+}
 
 #[cfg(feature = "offscreen")]
 fn current_motion() -> (f32, f32, f32) {
-    MOTION_STACK
-        .lock()
-        .unwrap()
-        .iter()
-        .fold((1.0, 0.0, 0.0), |(op, dx, dy), &(o, x, y)| (op * o, dx + x, dy + y))
+    with_motion_stack(|stack| stack.iter().fold((1.0, 0.0, 0.0), |(op, dx, dy), &(o, x, y)| (op * o, dx + x, dy + y)))
 }
 
 /// Runs `f` while recording an ancestor motion opacity and `(dx, dy)` offset for `probe::mark`.
 #[cfg(feature = "offscreen")]
 pub fn with_motion<R>(opacity: f32, offset: (f32, f32), f: impl FnOnce() -> R) -> R {
-    MOTION_STACK.lock().unwrap().push((opacity, offset.0, offset.1));
+    with_motion_stack(|stack| stack.push((opacity, offset.0, offset.1)));
     struct Guard;
     impl Drop for Guard {
         fn drop(&mut self) {
-            MOTION_STACK.lock().unwrap().pop();
+            with_motion_stack(|stack| {
+                stack.pop();
+            });
         }
     }
     let _guard = Guard;
@@ -353,6 +368,26 @@ mod tests {
             assert_eq!(current_motion(), (0.5, 2.0, -4.0));
         });
         assert_eq!(current_motion(), (1.0, 0.0, 0.0));
+        std::thread::scope(|s| {
+            let a = s.spawn(|| {
+                for _ in 0..200 {
+                    with_motion(0.5, (1.0, 2.0), || {
+                        assert_eq!(current_motion(), (0.5, 1.0, 2.0));
+                    });
+                    assert_eq!(current_motion(), (1.0, 0.0, 0.0));
+                }
+            });
+            let b = s.spawn(|| {
+                for _ in 0..200 {
+                    with_motion(0.25, (-3.0, 4.0), || {
+                        assert_eq!(current_motion(), (0.25, -3.0, 4.0));
+                    });
+                    assert_eq!(current_motion(), (1.0, 0.0, 0.0));
+                }
+            });
+            a.join().unwrap();
+            b.join().unwrap();
+        });
     }
 }
 

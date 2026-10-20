@@ -73,7 +73,7 @@ pub(super) fn same(a: f32, b: f32) -> bool {
 /// the page under its head is 606.
 pub(super) fn settings_window(cx: &mut TestAppContext, page: Page, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let guard = lock_window();
-    LAST_PAGE.store(0, std::sync::atomic::Ordering::Relaxed);
+    set_last_page_idx(0);
     let theme = Theme::new(Appearance::Dark);
     let (handle, view) = cx.update(|cx| {
         gpui_kit::init(cx);

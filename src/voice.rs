@@ -278,30 +278,29 @@ impl Voice {
 mod tests {
     use super::*;
     use crate::config::VoiceMode;
-    use std::sync::Mutex;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::cell::Cell;
 
     /// A microphone that records what it is asked.
     struct Mic;
 
-    static OPENED: AtomicUsize = AtomicUsize::new(0);
-    static STOPPED: AtomicUsize = AtomicUsize::new(0);
-    static CANCELLED: AtomicUsize = AtomicUsize::new(0);
-    static ASKED: AtomicUsize = AtomicUsize::new(0);
-    /// The tests share the counters above, one at a time.
-    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    std::thread_local! {
+        static OPENED: Cell<usize> = const { Cell::new(0) };
+        static STOPPED: Cell<usize> = const { Cell::new(0) };
+        static CANCELLED: Cell<usize> = const { Cell::new(0) };
+        static ASKED: Cell<usize> = const { Cell::new(0) };
+    }
 
     impl Ear for Mic {
         fn stop(&self) {
-            STOPPED.fetch_add(1, Ordering::SeqCst);
+            STOPPED.with(|c| c.set(c.get() + 1));
         }
         fn cancel(&self) {
-            CANCELLED.fetch_add(1, Ordering::SeqCst);
+            CANCELLED.with(|c| c.set(c.get() + 1));
         }
     }
 
     fn open(_: &Settings, _: Sink) -> Result<Box<dyn Ear>, String> {
-        OPENED.fetch_add(1, Ordering::SeqCst);
+        OPENED.with(|c| c.set(c.get() + 1));
         Ok(Box::new(Mic))
     }
 
@@ -322,14 +321,14 @@ mod tests {
     }
 
     fn ask(_: Sink) {
-        ASKED.fetch_add(1, Ordering::SeqCst);
+        ASKED.with(|c| c.set(c.get() + 1));
     }
 
     fn voice(access: fn() -> Access, listen: Listen) -> Voice {
-        OPENED.store(0, Ordering::SeqCst);
-        STOPPED.store(0, Ordering::SeqCst);
-        CANCELLED.store(0, Ordering::SeqCst);
-        ASKED.store(0, Ordering::SeqCst);
+        OPENED.with(|c| c.set(0));
+        STOPPED.with(|c| c.set(0));
+        CANCELLED.with(|c| c.set(0));
+        ASKED.with(|c| c.set(0));
         let config = VoiceConfig { mode: VoiceMode::Hold, ..VoiceConfig::default() };
         Voice::new(config, Senses { access, ask, listen }, true).0
     }
@@ -340,18 +339,17 @@ mod tests {
 
     #[test]
     fn what_is_said_while_the_key_is_held_is_given_back_to_be_typed() {
-        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
         let mut voice = voice(allowed, open);
         let t0 = Instant::now();
         assert_eq!(voice.pressed(t0), None);
-        assert_eq!(OPENED.load(Ordering::SeqCst), 1);
+        assert_eq!(OPENED.with(Cell::get), 1);
         assert!(voice.listening());
         assert_eq!(voice.describe().as_deref(), Some("listening \"\""));
         voice.heard(Heard::Words("fix the".into()), t0 + secs(1));
         voice.heard(Heard::Words("fix the login".into()), t0 + secs(2));
         assert_eq!(voice.describe().as_deref(), Some("listening \"fix the login\""));
         assert_eq!(voice.released(t0 + secs(3)), None);
-        assert_eq!(STOPPED.load(Ordering::SeqCst), 1);
+        assert_eq!(STOPPED.with(Cell::get), 1);
         assert_eq!(voice.describe().as_deref(), Some("finishing \"fix the login\""));
         let typed = voice.heard(Heard::Said("Fix the login.".into()), t0 + secs(3));
         assert_eq!(typed.as_deref(), Some("Fix the login."));
@@ -367,11 +365,10 @@ mod tests {
 
     #[test]
     fn nothing_is_opened_without_the_systems_leave() {
-        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
         let mut voice = voice(refused, open);
         let t0 = Instant::now();
         assert_eq!(voice.pressed(t0), None);
-        assert_eq!(OPENED.load(Ordering::SeqCst), 0);
+        assert_eq!(OPENED.with(Cell::get), 0);
         assert_eq!(voice.describe().as_deref(), Some("failed: The microphone is off for Cursio"));
         assert!(!voice.listening());
         // It says so for a while, and then it is gone.
@@ -381,15 +378,14 @@ mod tests {
 
     #[test]
     fn the_user_is_asked_once_and_told_to_try_again() {
-        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
         let mut voice = voice(undecided, open);
         let t0 = Instant::now();
         voice.pressed(t0);
         voice.released(t0 + Duration::from_millis(100));
         voice.pressed(t0 + secs(1));
         // The second press, with the system's dialog still up, asks nothing.
-        assert_eq!(ASKED.load(Ordering::SeqCst), 1);
-        assert_eq!(OPENED.load(Ordering::SeqCst), 0);
+        assert_eq!(ASKED.with(Cell::get), 1);
+        assert_eq!(OPENED.with(Cell::get), 0);
         assert!(voice.describe().unwrap().starts_with("notice: Allow the microphone"));
         voice.heard(Heard::Access(Ok(())), t0 + secs(5));
         assert!(voice.describe().unwrap().starts_with("notice: Allowed"));
@@ -399,31 +395,29 @@ mod tests {
 
     #[test]
     fn the_user_can_be_asked_without_the_key() {
-        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
         let mut voice = voice(undecided, open);
         let t0 = Instant::now();
         voice.ask_access(t0);
-        assert_eq!(ASKED.load(Ordering::SeqCst), 1);
+        assert_eq!(ASKED.with(Cell::get), 1);
         assert!(voice.describe().unwrap().starts_with("notice: Allow the microphone"));
         // The question is on the screen: asking again asks nothing more.
         voice.ask_access(t0 + secs(1));
-        assert_eq!(ASKED.load(Ordering::SeqCst), 1);
+        assert_eq!(ASKED.with(Cell::get), 1);
         // Answered, it can be asked again (the system decides if it shows anything).
         voice.heard(Heard::Access(Ok(())), t0 + secs(3));
         voice.ask_access(t0 + secs(4));
-        assert_eq!(ASKED.load(Ordering::SeqCst), 2);
+        assert_eq!(ASKED.with(Cell::get), 2);
         // Nothing is asked of what is decided already, either way.
         for access in [allowed as fn() -> Access, refused] {
             let mut decided = self::voice(access, open);
             decided.ask_access(t0);
-            assert_eq!(ASKED.load(Ordering::SeqCst), 0, "{:?}", access());
+            assert_eq!(ASKED.with(Cell::get), 0, "{:?}", access());
             assert_eq!(decided.describe(), None);
         }
     }
 
     #[test]
     fn a_microphone_that_will_not_open_is_reported_and_not_kept() {
-        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
         let mut voice = voice(allowed, broken);
         let t0 = Instant::now();
         assert_eq!(voice.pressed(t0), None);
@@ -432,12 +426,11 @@ mod tests {
         assert!(!voice.dictation.busy());
         // The key coming up afterwards starts nothing.
         assert_eq!(voice.released(t0 + secs(1)), None);
-        assert_eq!(OPENED.load(Ordering::SeqCst), 0);
+        assert_eq!(OPENED.with(Cell::get), 0);
     }
 
     #[test]
     fn a_dictation_that_ends_without_words_leaves_nothing_to_type() {
-        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
         let mut voice = voice(allowed, open);
         let t0 = Instant::now();
         voice.pressed(t0);
@@ -448,7 +441,6 @@ mod tests {
 
     #[test]
     fn the_microphone_is_given_up_when_the_recognizer_does_not_answer() {
-        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
         let mut voice = voice(allowed, open);
         let t0 = Instant::now();
         voice.pressed(t0);
@@ -457,13 +449,12 @@ mod tests {
         // It never gives its last words: what was heard is used.
         let typed = voice.tick(t0 + secs(6));
         assert_eq!(typed.as_deref(), Some("run it"));
-        assert_eq!(CANCELLED.load(Ordering::SeqCst), 1);
+        assert_eq!(CANCELLED.with(Cell::get), 1);
         assert!(!voice.dictation.busy());
     }
 
     #[test]
     fn levels_and_news_that_comes_late_do_no_harm() {
-        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
         let mut voice = voice(allowed, open);
         let t0 = Instant::now();
         assert_eq!(voice.heard(Heard::Level(0.5), t0), None);

@@ -537,7 +537,31 @@ const SCROLLS: u8 = 2;
 const FLASH: std::time::Duration = std::time::Duration::from_millis(1800);
 
 /// The page that was open last, kept for the next time the settings are opened (and, in a file, the next time Cursio is).
+#[cfg(not(test))]
 static LAST_PAGE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+std::thread_local! {
+    static LAST_PAGE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn last_page_idx() -> usize {
+    #[cfg(not(test))]
+    {
+        LAST_PAGE.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    #[cfg(test)]
+    {
+        LAST_PAGE.with(std::cell::Cell::get)
+    }
+}
+
+pub(crate) fn set_last_page_idx(idx: usize) {
+    #[cfg(not(test))]
+    LAST_PAGE.store(idx, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    LAST_PAGE.with(|slot| slot.set(idx));
+}
 
 #[cfg(all(test, feature = "offscreen"))]
 thread_local! {
@@ -698,7 +722,7 @@ impl SettingsView {
         });
         let computers = computers::Extras::new(theme, window, cx);
         let schedules = schedules::Extras::new(theme, window, cx);
-        let initial_page = Page::ALL[LAST_PAGE.load(std::sync::atomic::Ordering::Relaxed).min(Page::ALL.len() - 1)];
+        let initial_page = Page::ALL[last_page_idx().min(Page::ALL.len() - 1)];
         let view = SettingsView {
             focus: cx.focus_handle(),
             config: config.clone(),
@@ -854,7 +878,7 @@ impl SettingsView {
             self.stop_recording(cx);
         }
         self.page = page;
-        LAST_PAGE.store(Page::ALL.iter().position(|known| *known == page).unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+        set_last_page_idx(Page::ALL.iter().position(|known| *known == page).unwrap_or(0));
         if page == Page::Appearance {
             self.login_item = login_item::current_status();
         }
@@ -1060,6 +1084,7 @@ impl SettingsView {
         let config = &self.config;
         let searched = self.search.read(cx).text().to_string();
         format!(
+            // words-allow: The dump of the settings window that scripts read (describe): its lines are names, and "machines:" is the name a script looks for
             "settings: open\n  page: {}{}\n  theme: {:?}\n  text size: {}\n  font: {}\n  copy on select: {}\n  option as meta: {}\n  visual bell: {}\n  notifications: {}\n  rail: {:?} on the {:?}, undo {} s\n  agents started outside Cursio: {}\n  agents: {}\n  shortcuts: window {}, dictation {}, agents {}; menu bar icon {}{}\n  dictation: {}, key {:?}, send {}, on this Mac {}, language {}\n  microphone: {}\n  notify: bell {}, programs {}, finished after {} s, quiet for {} s\n  palette: {}\n  region: key {}, talk {}\n  machines: {}\n  commands: suggest {}, history at once {}, history file {:?}\n  tab menu: {}\n{}{}",
             self.page.name(),
             if searched.is_empty() { String::new() } else { format!("\n  search: {searched:?}") },
