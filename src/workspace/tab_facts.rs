@@ -717,60 +717,63 @@ impl Render for FactsCard {
                 || "tab-hover-thumb".to_string(),
             )
         });
-        probe::named(div(), || "tab-card".to_string())
-            .flex()
-            .flex_col()
-            .gap(px(5.0))
-            .w(px(320.0))
-            .max_w(px(320.0))
-            .px(px(11.0))
-            .py(px(9.0))
-            .rounded(px(widgets::RADIUS))
-            .bg(widgets::tip_fill(theme))
-            .border_1()
-            .border_color(theme.overlay_border)
-            .shadow(soft_shadow(gpui_kit::black().opacity(0.22), 18.0))
-            .children(thumb)
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(12.0))
-                    .line_height(px(17.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(theme.text)
-                    .child(self.label.clone()),
-            )
-            .children(state.map(|row| {
-                let tone = match row.tone {
-                    facts::Tone::Calm => widgets::tip_hint(theme),
-                    facts::Tone::Dirty => theme.warn,
-                    facts::Tone::Failing => theme.danger,
-                    facts::Tone::Waiting => theme.waiting,
-                };
-                // What asks for the person or has failed is a little heavier than the quiet words of what works: it is read first.
-                let loud = row.tone != facts::Tone::Calm;
-                probe::named(
+        probe::named(
+            probe::named(div(), || "tab-card".to_string())
+                .flex()
+                .flex_col()
+                .gap(px(5.0))
+                .w(px(320.0))
+                .max_w(px(320.0))
+                .px(px(11.0))
+                .py(px(9.0))
+                .rounded(px(widgets::RADIUS))
+                .bg(widgets::tip_fill(theme))
+                .border_1()
+                .border_color(theme.overlay_border)
+                .shadow(soft_shadow(gpui_kit::black().opacity(0.22), 18.0))
+                .children(thumb)
+                .child(
                     div()
                         .min_w_0()
-                        .line_clamp(4)
-                        .text_ellipsis()
-                        .text_size(px(11.5))
-                        .line_height(px(16.0))
-                        .text_color(tone)
-                        .when(loud, |this| this.font_weight(gpui_kit::FontWeight::MEDIUM))
-                        .child(SharedString::from(row.value)),
-                    move || format!("tab-card-state-{tab}"),
+                        .truncate()
+                        .text_size(px(12.0))
+                        .line_height(px(17.0))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(theme.text)
+                        .child(self.label.clone()),
                 )
-            }))
-            .children(self.hint.clone().map(|hint| {
-                div().min_w_0().line_clamp(2).text_ellipsis().text_size(px(11.5)).line_height(px(16.0)).text_color(widgets::tip_hint(theme)).child(hint)
-            }))
-            .children(buttons)
-            .when_some(programs, |this, block| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).child(block))
-            .when_some(procs, |this, block| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).child(block))
-            .when(has_rows, |this| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).children(rows))
-            .into_any_element()
+                .children(state.map(|row| {
+                    let tone = match row.tone {
+                        facts::Tone::Calm => widgets::tip_hint(theme),
+                        facts::Tone::Dirty => theme.warn,
+                        facts::Tone::Failing => theme.danger,
+                        facts::Tone::Waiting => theme.waiting,
+                    };
+                    // What asks for the person or has failed is a little heavier than the quiet words of what works: it is read first.
+                    let loud = row.tone != facts::Tone::Calm;
+                    probe::named(
+                        div()
+                            .min_w_0()
+                            .line_clamp(4)
+                            .text_ellipsis()
+                            .text_size(px(11.5))
+                            .line_height(px(16.0))
+                            .text_color(tone)
+                            .when(loud, |this| this.font_weight(gpui_kit::FontWeight::MEDIUM))
+                            .child(SharedString::from(row.value)),
+                        move || format!("tab-card-state-{tab}"),
+                    )
+                }))
+                .children(self.hint.clone().map(|hint| {
+                    div().min_w_0().line_clamp(2).text_ellipsis().text_size(px(11.5)).line_height(px(16.0)).text_color(widgets::tip_hint(theme)).child(hint)
+                }))
+                .children(buttons)
+                .when_some(programs, |this, block| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).child(block))
+                .when_some(procs, |this, block| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).child(block))
+                .when(has_rows, |this| this.child(div().h(px(1.0)).my(px(2.0)).bg(theme.card_border)).children(rows)),
+            move || format!("tab-card-{tab}"),
+        )
+        .into_any_element()
     }
 }
 
