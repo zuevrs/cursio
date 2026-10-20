@@ -506,6 +506,24 @@ pub(crate) fn clean_report_excerpt(raw: &str) -> String {
     format!("{}\u{2026}", redacted[..cut_limit].trim_end())
 }
 
+/// Where a child works, in the words a `[cursio]` report names it, when that is not the folder of the pane it reports to: the home folder
+/// written `~`, on one line, and what looks like a secret taken out as in the rest of the report. Nothing when the two are the same
+/// folder, and nothing when either is not known: a report says no more of a folder than it knows to be another.
+pub(crate) fn report_folder(child: Option<&str>, parent: Option<&str>) -> Option<String> {
+    let (child, parent) = (child?.trim(), parent?.trim());
+    let bare = |path: &str| path.trim_end_matches('/').to_string();
+    if child.is_empty() || bare(child) == bare(parent) {
+        return None;
+    }
+    let short = match procinfo::home().as_deref().map(|home| std::path::Path::new(child).strip_prefix(home)) {
+        Some(Ok(rest)) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(Ok(rest)) => format!("~/{}", rest.display()),
+        _ => child.to_string(),
+    };
+    let one_line: String = short.chars().map(|ch| if ch.is_control() { ' ' } else { ch }).collect();
+    Some(clean_report_excerpt(&one_line))
+}
+
 /// Structured child transition event to be formatted into a `[cursio]` parent report.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ChildReport {
@@ -515,6 +533,8 @@ pub(crate) struct ChildReport {
     pub duration: Duration,
     pub detail: String,
     pub at: Instant,
+    /// The folder the child works in, already as the report says it (`report_folder`), when it is not its Manager's.
+    pub folder: Option<String>,
 }
 
 fn append_dropped_notice(base: String, dropped: usize) -> String {
@@ -533,9 +553,10 @@ fn format_child_clause(r: &ChildReport) -> String {
     let dur = format_report_duration(r.duration);
     let detail = clean_report_excerpt(&r.detail);
     match r.state {
-        AgentState::Done => format!(
-            "pane {pane} ({who}) finished in {dur}. Its last answer: \"{detail}\" (read all of it: cursio read {pane})"
-        ),
+        AgentState::Done => {
+            let folder = r.folder.as_deref().map(|folder| format!(" (in {folder})")).unwrap_or_default();
+            format!("pane {pane} ({who}) finished{folder} in {dur}. Its last answer: \"{detail}\" (read all of it: cursio read {pane})")
+        }
         AgentState::Waiting => format!(
             "pane {pane} ({who}) is waiting for the person: \"{detail}\". Do not answer it yourself; tell the user."
         ),
@@ -609,6 +630,7 @@ pub(crate) fn format_wake_fallback(wake: &wire::SubagentWake) -> String {
             duration: Duration::ZERO,
             detail: detail.to_string(),
             at: Instant::now(),
+            folder: None,
         },
         0,
     )
@@ -2545,6 +2567,9 @@ impl Server {
             AgentState::Working => None,
         };
         self.feed_state(parent_id, child.id, child_name.as_deref().unwrap_or(""), state, duration, told);
+        // Where the child works, when that is not where its Manager does, so that the Manager need not ask for it. The parent's lock is taken
+        // for this one word and let go, as it is taken below for the rest (the child's is the caller's: child first, then parent).
+        let parent_folder = self.pane(parent_id).and_then(|parent| lock(&parent.inner).cwd.clone());
         let child_report = ChildReport {
             child_pane: child.id,
             child_name: child_name.clone().unwrap_or_else(|| "agent".to_string()),
@@ -2552,6 +2577,7 @@ impl Server {
             duration,
             detail: detail.to_string(),
             at: now,
+            folder: report_folder(child_inner.cwd.as_deref(), parent_folder.as_deref()),
         };
         let report_text = matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error)
             .then(|| format_single_child_report(&child_report, 0));
@@ -7367,6 +7393,7 @@ sleep 6
                 duration: Duration::from_secs(4 * 60 + 12),
                 detail: "All tests pass.".into(),
                 at: now,
+                folder: None,
             },
             0,
         );
@@ -7383,6 +7410,7 @@ sleep 6
                 duration: Duration::from_secs(15),
                 detail: "Allow git push?".into(),
                 at: now,
+                folder: None,
             },
             0,
         );
@@ -7399,6 +7427,7 @@ sleep 6
                 duration: Duration::from_secs(4 * 60 + 12),
                 detail: "process exited with code 1".into(),
                 at: now,
+                folder: None,
             },
             0,
         );
@@ -7442,6 +7471,7 @@ sleep 6
                 duration: Duration::from_secs(12),
                 detail: "first done".into(),
                 at: now,
+                folder: None,
             },
             ChildReport {
                 child_pane: 8,
@@ -7450,6 +7480,7 @@ sleep 6
                 duration: Duration::from_secs(18),
                 detail: "second failed".into(),
                 at: now + Duration::from_millis(1500),
+                folder: None,
             },
             ChildReport {
                 child_pane: 9,
@@ -7458,6 +7489,7 @@ sleep 6
                 duration: Duration::from_secs(30),
                 detail: "third later".into(),
                 at: now + Duration::from_millis(2500),
+                folder: None,
             },
         ];
         let merged = merge_child_reports(&batch, 2);
@@ -7472,6 +7504,79 @@ sleep 6
     }
 
     #[test]
+    fn a_child_that_finished_in_another_folder_says_where_and_one_in_the_same_folder_says_nothing_new() {
+        let child = |state: AgentState, folder: Option<String>| ChildReport {
+            child_pane: 7,
+            child_name: "builder".into(),
+            state,
+            duration: Duration::from_secs(12),
+            detail: "Settings page written".into(),
+            at: Instant::now(),
+            folder,
+        };
+        let said = |folder: Option<String>| format_single_child_report(&child(AgentState::Done, folder), 0);
+        let plain = "[cursio] pane 7 (builder) finished in 12s. Its last answer: \"Settings page written\" (read all of it: cursio read 7)";
+
+        // The same folder (a slash at the end is the same one), or one that is not known: the report is as it always was.
+        assert_eq!(said(report_folder(Some("/work/app"), Some("/work/app/"))), plain);
+        assert_eq!(said(report_folder(None, Some("/work/app"))), plain);
+        assert_eq!(said(report_folder(Some("/work/app"), None)), plain);
+        // Another folder, a Worktree: the report says where, after the verb, in the words of the owner.
+        assert_eq!(
+            said(report_folder(Some("/work/app-tree"), Some("/work/app"))),
+            "[cursio] pane 7 (builder) finished (in /work/app-tree) in 12s. Its last answer: \"Settings page written\" (read all of it: cursio read 7)"
+        );
+        // The home folder reads `~`, as it does in every other place that names a folder; a folder that only begins with the same letters is not it.
+        let home = procinfo::home().expect("a home folder");
+        let under = home.join("worktrees").join("app-2");
+        assert_eq!(report_folder(under.to_str(), Some("/work/app")).as_deref(), Some("~/worktrees/app-2"));
+        let beside = format!("{}-other/x", home.display());
+        assert_eq!(report_folder(Some(&beside), Some("/work/app")).as_deref(), Some(beside.as_str()));
+        // A part of the path that looks like a key is taken out as it is in the answer, and a line break does not split the clause.
+        let key = format!("ghp_{}", "B".repeat(36));
+        let secret = said(report_folder(Some(&format!("/srv/{key}/app\nfinished")), Some("/work/app")));
+        assert!(!secret.contains(&key), "{secret}");
+        assert!(secret.contains("finished (in /srv/<removed>/app finished) in 12s."), "{secret}");
+        // The words of a child that is not done are as they were: the folder is told where an answer is.
+        let waiting = |folder: Option<String>| format_single_child_report(&child(AgentState::Waiting, folder), 0);
+        assert_eq!(waiting(Some("/work/app-tree".into())), waiting(None));
+
+        // End to end: a child that stands in the folder of its Manager says nothing new, one in another folder says where.
+        let dir = folder("report-folder");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        let spec_of = |pane: u32, parent_pane: Option<u32>, input: &str, cwd: &str| match spawn(pane, Some(input)) {
+            Request::Spawn(mut spec) => {
+                spec.parent_pane = parent_pane;
+                spec.cwd = Some(cwd.to_string());
+                spec
+            }
+            _ => unreachable!(),
+        };
+        let _manager = seated_without_pty(&server, &spec_of(20, None, "cursio acp -- agent\r", "/work/app"));
+        let _near = seated_without_pty(&server, &spec_of(21, Some(20), "claude\r", "/work/app"));
+        let _far = seated_without_pty(&server, &spec_of(22, Some(20), "claude\r", "/work/app-tree"));
+        let mut win = Window::open(&path);
+        let within = Duration::from_secs(5);
+        let mut report_of = |child: u32| {
+            win.send(&says(child, Some(AgentState::Working), None));
+            assert!(win.wait_for(within, |r| matches!(r, Reply::Ok).then_some(())).is_some());
+            win.send(&says(child, Some(AgentState::Done), Some("All green".into())));
+            win.wait_for(within, |r| match r {
+                Reply::SubagentWake(w) if w.child_pane == child && w.state == AgentState::Done => Some(w.report.clone()),
+                _ => None,
+            })
+            .expect("the wake of a child that finished")
+            .expect("the wake carries its report")
+        };
+        let near = report_of(21);
+        assert!(near.starts_with("[cursio] pane 21 ") && near.contains(") finished in "), "{near}");
+        assert!(!near.contains("(in "), "the same folder says nothing new: {near}");
+        let far = report_of(22);
+        assert!(far.contains(") finished (in /work/app-tree) in "), "another folder says where: {far}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn parent_report_inbox_enforces_15s_rate_limit_30_per_hour_cap_and_16_item_dropped_count() {
         let t0 = Instant::now();
         let make = |pane: u32, detail: &str, at: Instant| ChildReport {
@@ -7481,6 +7586,7 @@ sleep 6
             duration: Duration::from_secs(5),
             detail: detail.into(),
             at,
+            folder: None,
         };
 
         // 1. 15 s minimum interval and 5 s human typing cooldown.
