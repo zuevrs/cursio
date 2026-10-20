@@ -5,6 +5,16 @@ use super::*;
 use crate::chat_checkpoint;
 use crate::checkpoint::Limits;
 
+/// What the switch's row says: what Undo gets from a checkpoint and what it costs, with no word of how git keeps it (P3-9 of the third
+/// audit). What a checkpoint is made of is in the config file's own comment over `checkpoints`.
+pub(super) const CHECKPOINTS_ABOUT: &str = "Undo can take back a whole turn. It uses disk space in big projects. On for threads unless you turn it off";
+
+/// What the row of the limits says, in the words that a person has for them: how big a project may be, and what is left out. The two
+/// keys that set them are in the config file (`checkpoints_max_files`, `checkpoints_max_mib`), each with a comment of its own.
+pub(super) fn limits_words(files: &str, size: &str, one: &str) -> String {
+    format!("A project with more than {files}, or more than {size} in all, gets no checkpoints; a file over {one} is left out.")
+}
+
 impl SettingsView {
     /// The section at the end of the Agents page: the switch (it writes `checkpoints` like the other switches do), and a row that says
     /// what the limits are, which are set in the file (`checkpoints_max_files`, `checkpoints_max_mib`) and are no controls here.
@@ -29,16 +39,13 @@ impl SettingsView {
                 move || name.to_string(),
             )
         };
+        let said = SharedString::from(limits_words(&files, &size, &one));
         let shown = div().flex().items_center().gap(px(controls::SM)).child(value("checkpoints-max-files", files)).child(value("checkpoints-max-size", size));
-        let said = SharedString::from(format!(
-            "Over these, a project gets no checkpoints; a file over {one} is left out. Set in the config file: checkpoints_max_files and \
-             checkpoints_max_mib"
-        ));
         vec![
             Item::Heading("Checkpoints"),
             self.row(
                 "Keep a checkpoint at each turn",
-                "Lets Undo take a turn back. It reads the whole project at the start and end of each turn, and writes only objects and refs into the project's .git (or Cursio's own store when the folder is not in git). On for threads unless you turn it off",
+                CHECKPOINTS_ABOUT,
                 "checkpoint checkpoints undo turn snapshot git back restore revert thread chat",
                 on,
             ),

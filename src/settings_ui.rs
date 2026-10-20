@@ -3803,7 +3803,7 @@ impl SettingsView {
             Page::Agents => {
                 let orchestration = &self.config.orchestration;
                 let limits = crate::checkpoint::Limits::from_config(&self.config);
-                let (_, _, one) = crate::chat_checkpoint::limit_words(&limits);
+                let (files, size, one) = crate::chat_checkpoint::limit_words(&limits);
                 vec![
                     (
                         catalogue_page::AGENT_LIST,
@@ -3839,15 +3839,13 @@ impl SettingsView {
                     ),
                     (
                         "Keep a checkpoint at each turn",
-                        "Lets Undo take a turn back. It reads the whole project at the start and end of each turn, and writes only objects and refs into the project's .git (or Cursio's own store when the folder is not in git). On for threads unless you turn it off".to_string(),
+                        checkpoints_page::CHECKPOINTS_ABOUT.to_string(),
                         "checkpoint checkpoints undo turn snapshot git back restore revert thread chat",
                         None,
                     ),
                     (
                         "Checkpoint limits",
-                        format!(
-                            "Over these, a project gets no checkpoints; a file over {one} is left out. Set in the config file: checkpoints_max_files and checkpoints_max_mib"
-                        ),
+                        checkpoints_page::limits_words(&files, &size, &one),
                         "checkpoint limits files megabytes mib size too big large",
                         None,
                     ),
