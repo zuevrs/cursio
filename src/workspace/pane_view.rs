@@ -747,7 +747,13 @@ impl Workspace {
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
-                        this.toggle_pane_proc_popover(id, cx);
+                        // The card's own press beside it comes first and has put it away already: the word was drawn with the card open, so
+                        // it only shuts, and a toggle here would open the card again.
+                        if open {
+                            this.close_pane_card(id, cx);
+                        } else {
+                            this.open_pane_proc_popover(id, cx);
+                        }
                     }),
                 )
                 .child(SharedString::from(running.words())),

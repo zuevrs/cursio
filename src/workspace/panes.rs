@@ -37,8 +37,11 @@ impl Workspace {
         }));
         // The chips in the bar change when the machines do.
         subscriptions.push(cx.observe(&machines, |_, _, cx| cx.notify()));
-        // Escape lets go of a pane that is being carried (the drag ends, nothing moves), and is not typed into the pane under it.
+        // Escape lets go of a pane that is being carried (the drag ends, nothing moves), and is not typed into the pane under it. With
+        // nothing carried it puts away the card that the head of the pane the keyboard is in has open (`escape_card`), also before the
+        // program in the pane is given the key.
         let carrier = cx.entity().downgrade();
+        let mine = window.window_handle();
         subscriptions.push(cx.intercept_keystrokes(move |event, window, cx| {
             if event.keystroke.key != "escape" {
                 return;
@@ -47,6 +50,11 @@ impl Workspace {
             if carried {
                 cx.stop_active_drag(window);
                 cx.stop_propagation();
+            } else if window.window_handle() == mine && !event.keystroke.modifiers.modified() {
+                let put_away = carrier.update(cx, |this, cx| this.escape_card(window, cx)).unwrap_or(false);
+                if put_away {
+                    cx.stop_propagation();
+                }
             }
         }));
 
@@ -830,11 +838,13 @@ impl Workspace {
         let procs_open = popover == Some(PaneHudPopover::Processes(id));
         if !services_open {
             probe::forget_exact(&format!("pane-services-popover-{id}"));
+            probe::forget_exact(&format!("pane-services-close-{id}"));
             probe::forget_named(&format!("pane-service-run-{id}-"));
             probe::forget_named(&format!("pane-service-tab-{id}-"));
         }
         if !procs_open {
             probe::forget_exact(&format!("pane-proc-popover-{id}"));
+            probe::forget_exact(&format!("pane-proc-close-{id}"));
             probe::forget_named(&format!("pane-proc-stop-{id}-"));
             proc_card::forget_names(id);
         }
@@ -985,10 +995,8 @@ impl Workspace {
             })
             .collect();
 
-        Some(probe::named(hud_card("pane-services-popover", id, 268.0, &theme).children(rows), move || {
-            format!("pane-services-popover-{id}")
-        })
-        .into_any_element())
+        let card = hud_card("pane-services-popover", id, 268.0, CardHead { title: "Services" }, rows, &theme, cx);
+        Some(probe::named(card, move || format!("pane-services-popover-{id}")).into_any_element())
     }
 
     /// What runs in the pane, as a list (`pane-proc-popover-{id}`): a floating card with a row for each program (`proc_rows`), the memory it
@@ -1001,10 +1009,8 @@ impl Workspace {
         self.wake_rows(id, cx);
         let theme = self.theme;
         let list = self.proc_card_rows(id, rows, cx);
-        Some(probe::named(hud_card("pane-proc-popover", id, width, &theme).children(list), move || {
-            format!("pane-proc-popover-{id}")
-        })
-        .into_any_element())
+        let card = hud_card("pane-proc-popover", id, width, CardHead { title: "Running in this pane" }, list, &theme, cx);
+        Some(probe::named(card, move || format!("pane-proc-popover-{id}")).into_any_element())
     }
 
     /// What can be done with what is selected (`pane-selection-actions`): two ghost buttons on a floating capsule, Ask agent (the one
@@ -1103,6 +1109,41 @@ impl Workspace {
         } else {
             self.open_pane_proc_popover(id, cx);
         }
+    }
+
+    /// Puts away the card of a pane's head, whichever of the two is open (its close control, a press beside it, Esc): the question that
+    /// an agent's row asked goes with it. Nothing else is touched. The card never held the keyboard, so there is none to give back, and a
+    /// press beside the card goes on to what it hit: that is how a click on the terminal still puts the cursor there.
+    pub(super) fn close_pane_card(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        if matches!(
+            pane_hud_popover(),
+            Some(PaneHudPopover::Services(open) | PaneHudPopover::Processes(open)) if open == id
+        ) {
+            proc_card::clear_asking();
+            set_pane_hud_popover(None);
+            cx.notify();
+        }
+    }
+
+    /// What Esc does first: it puts away the card that is open on the pane the keyboard is in, so that the program in the pane is not
+    /// given the key that was meant for the card. True when there was such a card on the screen, which is when the key is used up. A
+    /// card that is not drawn (the pane has ended, or is a Thread and the card is its services) is not one that Esc has to answer to.
+    pub(super) fn escape_card(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        let Some(open @ (PaneHudPopover::Services(id) | PaneHudPopover::Processes(id))) = pane_hud_popover() else {
+            return false;
+        };
+        let Some(pane) = self.panes.get(&id) else {
+            return false;
+        };
+        let terminal = pane.terminal.read(cx);
+        let drawn = terminal.exited.is_none()
+            && !terminal.lost
+            && (!matches!(open, PaneHudPopover::Services(_)) || !pane.shows_chat());
+        if !drawn || !pane.focus_handle(cx).contains_focused(window, cx) {
+            return false;
+        }
+        self.close_pane_card(id, cx);
+        true
     }
 
     /// Opens the card of the pane's programs, looking at what runs afresh; it stays open when it was. The word in the head, the line of the
@@ -1355,6 +1396,8 @@ pub(super) fn forget_pane_hud(id: PaneId) {
     });
     probe::forget_named(&format!("pane-services-{id}"));
     probe::forget_named(&format!("pane-proc-{id}"));
+    probe::forget_exact(&format!("pane-services-close-{id}"));
+    probe::forget_exact(&format!("pane-proc-close-{id}"));
 }
 
 /// The process of the pane's own program (its shell), which what runs in the pane is looked for under; 0 when it is not known.
@@ -1527,23 +1570,86 @@ pub(crate) fn pane_proc_sample(id: PaneId) -> ProcSample {
     PANE_HUD.with(|hud| hud.borrow().procs.get(&id).map(|cached| cached.sample).unwrap_or_default())
 }
 
-/// The card that a list of the header opens, at the top right of the pane's body: floating, with no line around it, and room for
-/// rows of a menu's pitch (they are set by the caller).
-fn hud_card(kind: &'static str, pane: PaneId, width: f32, theme: &Theme) -> Stateful<gpui_kit::Div> {
+/// What the top of a card of a pane's head says of itself.
+struct CardHead {
+    /// What the card is.
+    title: &'static str,
+}
+
+/// The most that the rows of a card take before they scroll: a little over six rows of the processes' height, so that the next one
+/// shows half and the list says that it goes on.
+const CARD_ROWS_MAX: f32 = controls::MENU_PITCH * 7.0;
+
+/// The card that a list of the header opens, at the top right of the pane's body: floating, with no line around it. Its head says what
+/// the card is and has the one control that puts it away; a press anywhere beside the card does too (and goes on to what it hit),
+/// and so does Esc while the keyboard is in the pane (`escape_card`). The `rows` come from the caller, of a menu's pitch, in a list
+/// that scrolls when there are more than fit, under a head that stays.
+fn hud_card(
+    kind: &'static str,
+    pane: PaneId,
+    width: f32,
+    head: CardHead,
+    rows: Vec<gpui_kit::AnyElement>,
+    theme: &Theme,
+    cx: &Context<Workspace>,
+) -> Stateful<gpui_kit::Div> {
+    let theme = *theme;
+    let close = probe::named(
+        controls::icon_button(("pane-card-close", pane), assets::CLOSE, theme)
+            .on(Tone::Floating)
+            .tip("Close", Some("Esc"))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.close_pane_card(pane, cx);
+                }),
+            ),
+        move || format!("{}-close-{pane}", kind.trim_end_matches("-popover")),
+    );
+    let head = div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(design::SM))
+        .h(px(controls::HIT))
+        .pl(px(design::SM))
+        .pr(px(design::SM))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(12.5))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(theme.text)
+                .child(head.title),
+        )
+        .child(close);
     div()
         .id((kind, pane))
         .absolute()
         .top(px(design::XS))
         .right(px(design::MD))
         .w(px(width))
-        .max_h(px(controls::MENU_PITCH * 8.0 + design::SM))
-        .overflow_y_scroll()
         .p(px(design::XS))
         .rounded(px(controls::RADIUS_CARD))
-        .tone(theme, Tone::Floating)
+        .tone(&theme, Tone::Floating)
         .flex()
         .flex_col()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        // The press is seen here first and not stopped: the card goes, and the pane or the control that was pressed does what it does.
+        .on_mouse_down_out(cx.listener(move |this, _: &MouseDownEvent, _, cx| this.close_pane_card(pane, cx)))
+        .child(head)
+        .child(
+            div()
+                .id((ElementId::from((kind, pane)), "rows"))
+                .flex()
+                .flex_col()
+                .max_h(px(CARD_ROWS_MAX))
+                .overflow_y_scroll()
+                .children(rows),
+        )
 }
 
 /// What launching a service from the pill of a pane does there (`service_launch`).
