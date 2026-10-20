@@ -126,12 +126,12 @@ fn window_with(cx: &mut TestAppContext, (width, height): (f32, f32), agents: &[A
 }
 
 /// What the overview's controls are named and where each is drawn: left and top edge, width and height.
-fn boxes(cx: &mut TestAppContext, (_, handle, _): &Opened) -> std::collections::BTreeMap<String, [f32; 4]> {
+pub(super) fn boxes(cx: &mut TestAppContext, (_, handle, _): &Opened) -> std::collections::BTreeMap<String, [f32; 4]> {
     popover_kit::spots(cx, *handle, "overview-")
 }
 
 /// The lane `lane` taken `down` points from its top, as the wheel over it would.
-fn scroll_lane(cx: &mut TestAppContext, (_, handle, workspace): &Opened, lane: usize, down: f32) {
+pub(super) fn scroll_lane(cx: &mut TestAppContext, (_, handle, workspace): &Opened, lane: usize, down: f32) {
     handle
         .update(cx, |_, _, cx| {
             workspace.update(cx, |ws, cx| {
@@ -144,7 +144,7 @@ fn scroll_lane(cx: &mut TestAppContext, (_, handle, workspace): &Opened, lane: u
 }
 
 /// How far the lane `lane` is taken from its top, in points.
-fn lane_scrolled(cx: &mut TestAppContext, (_, handle, workspace): &Opened, lane: usize) -> f32 {
+pub(super) fn lane_scrolled(cx: &mut TestAppContext, (_, handle, workspace): &Opened, lane: usize) -> f32 {
     handle
         .update(cx, |_, _, cx| workspace.read(cx).overview.as_ref().map_or(0.0, |overview| -f32::from(overview.inbox.lanes[lane].offset().y)))
         .expect("the window is open")
@@ -155,14 +155,17 @@ fn page_scrolled(cx: &mut TestAppContext, (_, handle, workspace): &Opened) -> f3
     handle.update(cx, |_, _, cx| workspace.read(cx).overview.as_ref().map_or(0.0, |overview| -f32::from(overview.scroll.offset().y))).expect("the window is open")
 }
 
-/// A key of the overview, as the keyboard says it.
-fn press(cx: &mut TestAppContext, (_, handle, workspace): &Opened, key: &str) {
+/// A key of the overview, as the keyboard says it. The card the keys come to opens in the time that a card takes (the motion of the Board
+/// reads the wall clock, and a test is not told that motion is not wanted), so this waits that long before it says the key is pressed:
+/// what is measured next is how things end up.
+pub(super) fn press(cx: &mut TestAppContext, (_, handle, workspace): &Opened, key: &str) {
     let event = gpui_kit::KeyDownEvent { keystroke: gpui_kit::Keystroke::parse(key).expect("a key"), is_held: false, prefer_character_input: false };
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.overview_key(&event, window, cx))).expect("the window is open");
+    std::thread::sleep(motion::GROW + std::time::Duration::from_millis(40));
 }
 
 /// What `describe` says of the overview.
-fn described(cx: &mut TestAppContext, (_, _, workspace): &Opened) -> String {
+pub(super) fn described(cx: &mut TestAppContext, (_, _, workspace): &Opened) -> String {
     workspace.update(cx, |ws, cx| {
         let mut out = String::new();
         ws.overview_describe(&mut out, cx);
@@ -170,7 +173,7 @@ fn described(cx: &mut TestAppContext, (_, _, workspace): &Opened) -> String {
     })
 }
 
-fn inside(card: [f32; 4], well: [f32; 4]) -> bool {
+pub(super) fn inside(card: [f32; 4], well: [f32; 4]) -> bool {
     card[1] >= well[1] - 0.5 && card[1] + card[3] <= well[1] + well[3] + 0.5 && card[0] >= well[0] - 0.5 && card[0] + card[2] <= well[0] + well[2] + 0.5
 }
 

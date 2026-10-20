@@ -99,15 +99,11 @@ pub(in crate::workspace::overview) fn seen_in_lane(seen: f32, top: f32, bottom: 
 }
 
 impl Workspace {
-    /// How high each card of each lane is at rest, in the order they are drawn: the one place that says it, which the layout of the lanes
-    /// (the slice that is built, the spacers, where each card lies), the keys and the drawing of a card all read.
+    /// How high each card of each lane is at rest, in the order they are drawn: what `Build` says of each (`trays_height.rs`), which the
+    /// layout of the lanes (the slice that is built, the spacers, where each card lies), the keys and the drawing of a card all read.
     pub(super) fn lane_heights(&self, lanes: &[Vec<usize>; LANES], laid: &Laid, agents: &[rail::Agent], tray_w: f32, cx: &gpui_kit::App) -> [Vec<f32>; LANES] {
-        std::array::from_fn(|slot| lanes[slot].iter().map(|&ix| self.card_rest_h(ix, laid, agents, tray_w, cx)).collect())
-    }
-
-    /// How high the card of the tab at `ix` is at rest, in a lane whose cards are `tray_w` wide.
-    fn card_rest_h(&self, ix: usize, laid: &Laid, _agents: &[rail::Agent], _tray_w: f32, _cx: &gpui_kit::App) -> f32 {
-        if laid.under[ix].is_some() { KID_REST_H } else { REST_H }
+        let asks = self.board_asks(lanes, agents, cx);
+        std::array::from_fn(|slot| lanes[slot].iter().map(|&ix| self.card_rest_h(ix, laid, &asks, tray_w, cx)).collect())
     }
 
     /// Where the card of the tab at `ix` lies in its lane, for the keys to bring it into sight: the lane, the top and the bottom of the card
@@ -116,9 +112,13 @@ impl Workspace {
     pub(in crate::workspace::overview) fn lane_place(&self, ix: usize, lanes: &[Vec<usize>; LANES], laid: &Laid, agents: &[rail::Agent], width: f32, cx: &gpui_kit::App) -> Option<(usize, f32, f32, f32)> {
         let slot = lanes.iter().position(|members| members.contains(&ix))?;
         let at = lanes[slot].iter().position(|&one| one == ix)?;
-        let heights = self.lane_heights(lanes, laid, agents, board_row(width).0, cx);
+        let tray_w = board_row(width).0;
+        let heights = self.lane_heights(lanes, laid, agents, tray_w, cx);
         let top = CARD_GAP_Y + heights[slot][..at].iter().map(|height| height + CARD_GAP_Y).sum::<f32>();
-        let open = grown_room(self.card_steps(ix, cx).len(), true);
-        Some((slot, top, top + heights[slot][at] + open, lane_content_h(&heights[slot]) + open))
+        // The card is open when the keys are on it, as high as its own face says: what a finished agent concluded and the buttons of its
+        // state are in it too.
+        let face = self.inbox_face(ix, laid, agents, &[], self.overview.as_ref()?, false, cx);
+        let open = face.build(card_inner_w(tray_w, laid.under[ix].is_some())).open();
+        Some((slot, top, top + open, lane_content_h(&heights[slot]) - heights[slot][at] + open))
     }
 }

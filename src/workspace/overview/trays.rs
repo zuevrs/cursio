@@ -25,6 +25,9 @@ mod ask;
 /// The three lanes of the Board: which tabs are in which, how wide and how high each is, and how its scroll goes.
 #[path = "trays_lanes.rs"]
 mod lanes;
+/// How high a card is, said in one place for the layout, the keys and the drawing.
+#[path = "trays_height.rs"]
+mod height;
 use ask::open_room;
 use lanes::{EMPTY_LINE_H, board_row};
 pub(super) use lanes::{LANES, lane_cap, lane_column, lane_content_h, lane_count, lanes_of, most_sideways, seen_in_lane, seen_with_tray};
@@ -570,7 +573,7 @@ impl Workspace {
     /// What the card of the tab at `ix` says, in the column and with the kin that the layout gave it. `titles` are what the tabs are called
     /// (`tab_titles`: the strip's words), the same for every card and row of a frame.
     #[allow(clippy::too_many_arguments)]
-    fn inbox_face(&self, ix: usize, laid: &Laid, agents: &[rail::Agent], titles: &[String], overview: &Overview, many: bool, cx: &mut Context<Self>) -> Face {
+    fn inbox_face(&self, ix: usize, laid: &Laid, agents: &[rail::Agent], titles: &[String], overview: &Overview, many: bool, cx: &gpui_kit::App) -> Face {
         let (column, kin) = (laid.own[ix], self.card_kin(ix, laid, agents));
         let tab = &self.tabs[ix];
         let stand = self.card_stand(ix, agents);
@@ -782,9 +785,13 @@ impl Workspace {
         let picked = overview.cursor == ix;
         let kid = face.kin == Kin::Kid;
         let ink = FootInk::of_card(face.asks, face.failed).colour(&theme);
-        let decides = face.asked.as_ref().is_some_and(Asked::decides);
-        let room = open_room(face.steps.len(), !face.outcome.is_empty(), face.asked.as_ref(), face.glance.offer.acts().next().is_some(), inner_w);
-        let height = motion::height_of(if kid { KID_REST_H } else { REST_H }, room, grown);
+        // How high it is, from the one place that says it: a card that asks with something to press is open at rest, with its decision in
+        // it, and any other grows from closed to open as the pointer or the keys come to it.
+        let (height, decides) = {
+            let build = face.build(inner_w);
+            (build.at(grown), build.open_at_rest())
+        };
+        let opened = grown > 0.0 || decides;
         let noted = face.glance.noted;
         // A card that asks with offers has them as its buttons, in the open part; any other has the buttons of its own state.
         let buttons = (grown > 0.0 && !decides).then(|| self.inbox_buttons(&face, cx));
@@ -837,7 +844,7 @@ impl Workspace {
             .children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
             .children(counts.map(|counts| div().flex_none().child(SharedString::from(counts))));
 
-        let more = (grown > 0.0).then(|| {
+        let more = opened.then(|| {
             let ask = face.asked.as_ref().filter(|asked| asked.decides()).map(|asked| self.ask_block(ix, face.pane, asked, inner_w, cx));
             // What a finished agent concluded: its last lines as one run of words, cut to three lines.
             let outcome = (!face.outcome.is_empty()).then(|| {
@@ -1943,3 +1950,8 @@ mod says_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_lanes_tests.rs"]
 mod lanes_tests;
+
+/// How high a card is, said in one place, and a card that asks with something to press open at rest.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_height_tests.rs"]
+mod height_tests;
