@@ -135,6 +135,7 @@ pub fn palette_on(theme: &Theme, ground: Hsla) -> Palette {
     let text = fit(theme.text, ground, READABLE);
     // A touch of the text in each hue keeps four colours from being four lamps.
     let hue = |color: Hsla| fit(mix(color, text, 0.10), ground, READABLE);
+    // accent: own-colour — the keyword colour of the syntax colouring is the look's accent
     let (keyword, string, number) = (hue(theme.accent), hue(theme.ok), hue(theme.warn));
     // Types come in the scheme's violet, unless that is a hue taken already (in Rose Pine the accent is the violet): then its cyan,
     // then its blue, and the violet again where none is apart from the three.

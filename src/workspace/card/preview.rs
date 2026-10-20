@@ -992,6 +992,7 @@ impl Workspace {
                                         .flex()
                                         .justify_end()
                                         .cursor_pointer()
+                                        // accent: press — a toggle word that is on
                                         .text_color(if on { theme.accent } else { theme.text_faint })
                                         .hover(move |style| style.text_color(theme.text))
                                         .on_click({

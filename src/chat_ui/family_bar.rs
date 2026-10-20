@@ -288,6 +288,7 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme
     };
     let more = kin.said.as_deref().map(str::trim).filter(|said| !said.is_empty() && !asking && *said != words).map(str::to_string);
     let (go, stop) = (view.clone(), view.clone());
+    // accent: press — the Open word button of the bar of the panes a thread started
     let open = word_button("chat-family-open", pane, "Open", legible(theme.accent, theme), theme, move |_, cx| {
         go.update(cx, |_, cx| cx.emit(ChatEvent::FamilyOpen(pane))).ok();
     });
@@ -353,6 +354,7 @@ fn ask_under(kin: &Kin, answer: Option<(Entity<Field>, bool)>, theme: Theme, vie
             })
             .child(controls::field_well(&theme, state).child(div().flex_1().min_w_0().child(field)));
         let well = named(well, move || names(pane)[4].clone());
+        // accent: press — the Send word button of the bar of the panes a thread started
         let button = word_button("chat-family-answer", pane, "Send", legible(theme.accent, theme), theme, move |window, cx| {
             send.update(cx, |this, cx| this.family_answer(pane, window, cx)).ok();
         });

@@ -1385,7 +1385,9 @@ impl Workspace {
                     .size_full()
                     .rounded(px(CARD_RADIUS))
                     .border_2()
+                    // accent: transient — the edge of the flash or drop zone over a pane
                     .border_color(theme.accent)
+                    // accent: transient — the tint of the flash or drop zone over a pane
                     .bg(theme.accent.opacity(0.07));
                 if cx.reduce_motion() {
                     // A flash that moves is no use to someone who asked for

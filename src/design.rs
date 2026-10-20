@@ -267,6 +267,7 @@ fn neutral(theme: &Theme) -> bool {
 /// The primary button, the one thing to do here: the accent with what is written on the accent in a scheme that has a colour,
 /// the text's colour with the pane's on it in one that has not.
 pub fn primary(theme: &Theme) -> Fills {
+    // accent: press — the fill of the primary button in a look that is not Cursio's own (design::primary)
     let (fill, ink) = if neutral(theme) { (theme.text, theme.raised) } else { (theme.accent, theme.on_fill) };
     let (hover, pressed) = pressable(fill, ink);
     Fills { fill, hover, pressed, ink }

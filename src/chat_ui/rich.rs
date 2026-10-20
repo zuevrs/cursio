@@ -766,6 +766,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
                     .rounded(px(crate::design::R_SMALL))
                     .cursor_pointer()
                     .text_size(px(META))
+                    // accent: press — the link of a tool to a place
                     .text_color(legible(theme.accent, theme))
                     .hover(|style| style.bg(theme.pill_hover))
                     .child(SharedString::from(words))
@@ -1211,6 +1212,7 @@ fn plan_lines(plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &Wea
         .pb(px(S2))
         .cursor_pointer()
         .text_size(px(META))
+        // accent: press — the word button that goes to the plan in the thread
         .text_color(legible(theme.accent, theme))
         .child("Go to the plan in the thread")
         .on_click(move |_: &ClickEvent, _, cx| {
@@ -1493,6 +1495,7 @@ pub(super) fn subagents_roster(
     use crate::acp::plan::AgentStatus;
 
     let dim = dim(theme);
+    // accent: press — the Steer button of a sub-agent and its tool label
     let accent = legible(theme.accent, theme);
     let running_count = agents.iter().filter(|a| !a.status.is_over()).count();
     let total = agents.len();
@@ -1581,6 +1584,7 @@ pub(super) fn subagents_roster(
                         .px(px(S1 + 1.0))
                         .py(px(1.0))
                         .rounded(px(crate::design::R_SMALL))
+                        // accent: owed — the tint behind the tool that a sub-agent runs now (B6)
                         .bg(mix(field_ground(theme), theme.accent, 0.12))
                         .font_family(mono_font.clone())
                         .text_size(px(META))

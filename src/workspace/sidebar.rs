@@ -1340,6 +1340,7 @@ impl Workspace {
                         .right(px(1.0))
                         .size(px(8.0))
                         .rounded_full()
+                        // accent: press — the dot on the eye button that says there is news
                         .bg(theme.accent),
                 )
             });

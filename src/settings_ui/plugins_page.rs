@@ -356,6 +356,7 @@ impl SettingsView {
             .p(px(controls::LG))
             .rounded(px(controls::RADIUS_CARD))
             .border_1()
+            // accent: owed — the edge of the plugin card that is open (B6)
             .border_color(theme.accent.opacity(0.65))
             .bg(design::fill(&theme, Tone::Raised))
             .child(

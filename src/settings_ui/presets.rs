@@ -92,6 +92,7 @@ fn fill(part: Part, theme: &Theme) -> Hsla {
         Part::TabBack => design::selected(theme, Tone::Ground),
         Part::Pane => pane,
         Part::Line => mix(pane, to_hsla(theme.term.fg), 0.45),
+        // accent: own-colour — the prompt in the picture of a preset
         Part::Prompt => theme.accent,
     }
 }
@@ -207,6 +208,7 @@ impl SettingsView {
         let colours = [
             to_hsla(theme.term.bg),
             to_hsla(theme.term.fg),
+            // accent: own-colour — the accent bar in the picture of a preset
             theme.accent,
             to_hsla(theme.term.ansi[1]),
             to_hsla(theme.term.ansi[2]),

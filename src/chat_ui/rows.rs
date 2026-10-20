@@ -584,8 +584,10 @@ pub(super) fn find_light(hit: find::Hit, top: f32, ix: usize, theme: Theme) -> A
         .left(px(-S2))
         .right(px(-S2))
         .rounded(px(CARD))
+        // accent: transient — the hit that find is on and the tint of the other hits
         .bg(theme.accent.opacity(if current { 0.10 } else { 0.05 }));
     if current {
+        // accent: transient — the edge of the hit that find is on
         named(light.border_1().border_color(theme.accent.opacity(0.8)), move || format!("chat-find-hit-{ix}")).into_any_element()
     } else {
         light.into_any_element()
@@ -1616,6 +1618,7 @@ pub(super) fn all_control(ix: usize, root: usize, shown: bool, all: bool, words:
         .rounded(px(design::R_SMALL))
         .cursor_pointer()
         .text_size(px(META))
+        // accent: press — the word button that shows all the lines of a tool
         .text_color(legible(theme.accent, theme))
         .hover_tone(&theme, Tone::Raised)
         .child(SharedString::from(words))

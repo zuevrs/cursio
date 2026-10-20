@@ -593,6 +593,7 @@ impl QuickEntryView {
         Some(
             probe::named(
                 widgets::round_button("quick-entry-voice", assets::MIC, theme, 26.0)
+                    // accent: transient — the fill of the voice button while it listens
                     .when(listening, |button| button.bg(mix(theme.chip, theme.accent, 0.45)))
                     .tooltip(widgets::tip(if listening { "Stop dictating" } else { "Dictate" }, None, None, theme))
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(QuickEvent::Dictate))),

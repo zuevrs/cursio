@@ -354,6 +354,7 @@ impl ChatView {
         let button = round_button("chat-find-open", assets::SEARCH, theme, CHIP)
             .stop("chat-find-open")
             .border_1()
+            // accent: transient — the find bar's edge while it is open
             .border_color(if self.find.is_open() { theme.accent } else { theme.card_border })
             .tooltip(widgets::tip("Find in this thread", None, Some("\u{2318}F".to_string()), theme))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_find(window, cx)));

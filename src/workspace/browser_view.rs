@@ -2121,6 +2121,7 @@ impl Workspace {
                     // What listens is lit with the accent, and what does not is dim: the chip says no more than the port.
                     let chip = controls::chip(("browser-open-port", remote as usize), text, theme);
                     probe::named(
+                        // accent: transient — the port chip while it listens
                         (if listening { chip.tint(theme.accent) } else { chip })
                             .tooltip(widgets::tip_with("Open in Browser Panel".to_string(), tip_detail, theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -2436,7 +2437,9 @@ impl Workspace {
                 .size(gpui_kit::px(28.0))
                 .rounded_full()
                 .border_2()
+                // accent: transient — the click ripple ring edge over the browser page
                 .border_color(theme.accent)
+                // accent: transient — the click ripple ring fill over the browser page
                 .bg(theme.accent.opacity(0.18));
             Some(widgets::eased(moves, probe::named(disc, || "browser-ring".to_string()), ("browser-ring", ring.n as usize), RING_FADES, |disc: gpui_kit::Div, done| {
                 disc.opacity(1.0 - widgets::settle(done))
@@ -2469,7 +2472,9 @@ impl Workspace {
                                 .h(gpui_kit::px(bh))
                                 .rounded(px(crate::design::R_SMALL))
                                 .border_2()
+                                // accent: transient — the box under the pointer in inspect mode (edge)
                                 .border_color(theme.accent)
+                                // accent: transient — the box under the pointer in inspect mode (fill)
                                 .bg(theme.accent.opacity(0.20))
                                 .child(
                                     div()
@@ -2492,6 +2497,7 @@ impl Workspace {
                                 .rounded(px(crate::design::R_SMALL))
                                 .border_1()
                                 .border_color(theme.on_fill.opacity(0.35))
+                                // accent: transient — the label on the inspect box over the browser page
                                 .bg(theme.accent)
                                 .text_size(px(10.5))
                                 .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -2609,7 +2615,9 @@ impl Workspace {
                             .w(gpui_kit::px(width))
                             .h(gpui_kit::px(height))
                             .border_1()
+                            // accent: transient — the box being drawn over the browser page (edge)
                             .border_color(theme.accent)
+                            // accent: transient — the box being drawn over the browser page (fill)
                             .bg(theme.accent.opacity(0.14)),
                         || "browser-area-rect".to_string(),
                     )

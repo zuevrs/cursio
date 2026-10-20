@@ -256,7 +256,9 @@ pub(super) fn note_row(
                 .pr(px(6.0))
                 .py(px(5.0))
                 .border_l_2()
+                // accent: owed — the band of a comment in the diff view has an accent edge (B6)
                 .border_color(theme.accent)
+                // accent: owed — the band of a comment in the diff view has an accent tint (B6)
                 .bg(theme.accent.opacity(0.08))
                 .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(said.to_string())))
                 .child(probe::named(
@@ -307,7 +309,9 @@ pub(super) fn composer_row(
                 .pr(px(6.0))
                 .py(px(6.0))
                 .border_l_2()
+                // accent: owed — the composer band in the diff view has an accent edge (B6)
                 .border_color(theme.accent)
+                // accent: owed — the composer band in the diff view has an accent tint (B6)
                 .bg(theme.accent.opacity(0.08))
                 .child(
                     div()
@@ -320,6 +324,7 @@ pub(super) fn composer_row(
                         .rounded(px(crate::design::R_SMALL))
                         .bg(theme.chip)
                         .border_1()
+                        // accent: owed — the box a comment is written in has an accent edge (B6)
                         .border_color(theme.accent.opacity(0.55))
                         .child(field),
                 )

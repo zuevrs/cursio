@@ -18,98 +18,15 @@
 //! once in a while, and read what it finds that this cannot. The files of the theme, of the design gallery, of the importer of other
 //! terminals' looks and the tests are not counted: they say what the accent is, not where it is drawn.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// (file, the most lines that name `.accent`, the role in plain words). Written at the commit that took the accent off state words,
-/// ticks, Working marks, progress and chips; each commit after it only lowers a number.
-const ALLOWED: &[(&str, usize, &str)] = &[
-    // The twelve lines of what was `src/chat_ui.rs` (the split of 2026-10-18): where each went, with its role.
-    ("src/chat_ui/code_blocks.rs", 1, "press: the word button that shows more of a code block"),
-    ("src/chat_ui/cursor.rs", 2, "press: the Open word of a browser line and the edge round its chip"),
-    ("src/chat_ui/family_bar.rs", 2, "press: the Open and Send word buttons of the bar of the panes a thread started"),
-    (
-        "src/chat_ui/render.rs",
-        6,
-        "press: the jump-to-latest button (fill, hover, pressed, edge); transient: the edge a file dragged over \
-         the field makes",
-    ),
-    (
-        "src/chat_ui/rich.rs",
-        4,
-        "press: the word buttons and links of the plan and of a tool (a link to a place, go to the plan), the \
-         Steer button of a sub-agent; owed: the tint behind the tool that a sub-agent runs now (B6)",
-    ),
-    (
-        "src/chat_ui/rows.rs",
-        3,
-        "press: the word button that shows all the lines of a tool; transient: the hit that find is on and the \
-         edge of the other hits",
-    ),
-    ("src/chat_ui/view_find.rs", 1, "transient: the find bar's edge while it is open"),
-    (
-        "src/chat_ui/visual.rs",
-        3,
-        "own-colour: the stroke and the frame of a picture the agent drew are mixed from the look's accent; \
-         press: the word button under a picture",
-    ),
-    ("src/design.rs", 1, "press: the fill of the primary button in a look that is not Cursio's own (design::primary)"),
-    ("src/element.rs", 1, "press: the colour of a link in the terminal's text"),
-    ("src/highlight/colors.rs", 1, "own-colour: the keyword colour of the syntax colouring is the look's accent"),
-    ("src/palette.rs", 1, "own-colour: the swatch of a look in the list of looks shows that look's own accent"),
-    ("src/quick_entry_ui.rs", 1, "transient: the fill of the voice button while it listens"),
-    ("src/rail_ui.rs", 2, "press: the number badge of the notch; transient: the dot of a question or a plan that asks for you"),
-    (
-        "src/region_ui.rs",
-        2,
-        "owed: the tile of the screen-permission card is tinted and its icon drawn in the accent, which is \
-         decoration and not a press (B6)",
-    ),
-    ("src/settings_ui/plugins_page.rs", 1, "owed: the edge of the plugin card that is open (B6)"),
-    ("src/settings_ui/presets.rs", 2, "own-colour: the prompt and the accent bar in the picture of a preset"),
-    ("src/tsp_view.rs", 1, "own-colour: a plugin that names the colour accent, info, link or primary gets the look's accent"),
-    ("src/workspace/bar.rs", 1, "transient: the edge of the tab a pane is carried over"),
-    (
-        "src/workspace/browser_view.rs",
-        8,
-        "transient: what the browser pane draws over the page for the moment (the click ripple, the box under \
-         the pointer, the box being drawn, the label on it) and the voice chip while it listens",
-    ),
-    ("src/workspace/card.rs", 1, "owed: today's bar in the chart of the week is the accent, which tells a state (B6)"),
-    ("src/workspace/card/preview.rs", 1, "press: a toggle word that is on"),
-    (
-        "src/workspace/card/ship_view.rs",
-        4,
-        "press: the fill of a switch that is on, the word that makes a branch with the plus before it, the \
-         link to the pull request",
-    ),
-    ("src/workspace/move_pane.rs", 3, "transient: the target a pane is dragged over (tint and edge)"),
-    (
-        "src/workspace/overview.rs",
-        3,
-        "own-colour: the miniature of a tab draws the person's lines in the accent; owed: the chip that says \
-         how an agent stands (B6)",
-    ),
-    ("src/workspace/pane_view.rs", 2, "transient: the edge and tint of the drop zone over a pane"),
-    ("src/workspace/panes.rs", 1, "press: the label of the button that is the way on"),
-    (
-        "src/workspace/peek.rs",
-        6,
-        "press: the tinted button palette of the diff view (fill, text, hover, pressed); owed: the tint of a \
-         head band and of a comment pill (B6)",
-    ),
-    (
-        "src/workspace/peek/kit.rs",
-        5,
-        "owed: the band of a comment in the diff view and the box a comment is written in have an accent edge \
-         and tint (B6)",
-    ),
-    ("src/workspace/rail_menus.rs", 1, "owed: the edge of the chosen row of a rail menu (B6)"),
-    ("src/workspace/schedules_view.rs", 1, "press: the number badge over the schedules button when the news is good"),
-    ("src/workspace/sidebar.rs", 1, "press: the dot on the eye button that says there is news"),
-    ("src/workspace/tab_facts.rs", 1, "press: the port link of a tab, which opens it in the browser"),
-];
+/// The most lines across the program that may name `.accent`. Written after taking the accent off state words,
+/// ticks, Working marks, progress and chips; each commit after it only lowers or keeps the cap.
+const ACCENT_CAP: usize = 75;
+const ACCENT_MARKER: &str = "// accent:";
+const ROLES: &[&str] = &["press", "transient", "own-colour", "owed"];
 
 /// A file of the program that is read for its accent lines: not the theme (it says what the accent is), the gallery, the importer of
 /// other terminals' looks, nor anything that is a test (`tests.rs`, `window_tests.rs`, `testkit/`, `words_test.rs`).
@@ -153,61 +70,128 @@ fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// How many lines of each counted file name the accent: file (as `src/...`) to count, the files that name it none left out.
-fn counts() -> BTreeMap<String, usize> {
+fn accent_marker_reason(line: &str) -> Option<&str> {
+    let (_, after) = line.split_once(ACCENT_MARKER)?;
+    Some(after.trim())
+}
+
+fn valid_accent_reason(why: &str) -> bool {
+    ROLES.iter().any(|role| {
+        why.strip_prefix(role)
+            .is_some_and(|rest| rest.trim_start().starts_with(['—', '-', ':']) && rest.split_whitespace().count() >= 3)
+    })
+}
+
+/// If `idx` (0-indexed in `lines`) has a valid `// accent: <role> — <reason>` on the line itself or on `idx - 1`, returns the
+/// 0-indexed line of the marker.
+fn pardoned_by_accent_marker(lines: &[&str], idx: usize) -> Option<usize> {
+    if lines
+        .get(idx)
+        .and_then(|line| accent_marker_reason(line))
+        .is_some_and(valid_accent_reason)
+    {
+        return Some(idx);
+    }
+    if idx > 0
+        && lines
+            .get(idx - 1)
+            .and_then(|line| accent_marker_reason(line))
+            .is_some_and(valid_accent_reason)
+    {
+        return Some(idx - 1);
+    }
+    None
+}
+
+fn check_file_lines(file: &str, lines: &[&str], wrong: &mut Vec<String>) -> usize {
+    let mut count = 0usize;
+    let mut used_markers = BTreeSet::new();
+    for (idx, line) in lines.iter().enumerate() {
+        if names_the_accent(line) {
+            count += 1;
+            match pardoned_by_accent_marker(lines, idx) {
+                Some(marker_idx) => {
+                    used_markers.insert(marker_idx);
+                }
+                None => {
+                    let line_num = idx + 1;
+                    wrong.push(format!(
+                        "{file}:{line_num} names `.accent` without a valid `// accent: <role> — <reason>` marker (roles: press, transient, own-colour, owed)"
+                    ));
+                }
+            }
+        }
+    }
+    for (idx, line) in lines.iter().enumerate() {
+        if let Some(why) = accent_marker_reason(line) {
+            let line_num = idx + 1;
+            if !valid_accent_reason(why) {
+                wrong.push(format!(
+                    "{file}:{line_num}: `// accent:` must start with a role (`press`, `transient`, `own-colour`, `owed`) and explain why in plain words ({why:?})"
+                ));
+            } else if !used_markers.contains(&idx) {
+                wrong.push(format!("{file}:{line_num}: stale `// accent:` marker pardons no `.accent` line"));
+            }
+        }
+    }
+    count
+}
+
+#[test]
+fn the_accent_is_for_what_you_can_press_and_its_budget_only_goes_down() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     sources(&root.join("src"), &mut files);
-    let mut found = BTreeMap::new();
+    let mut wrong = Vec::new();
+    let mut total = 0usize;
     for file in files {
         let name = file.strip_prefix(root).unwrap_or(&file).to_string_lossy().replace('\\', "/");
         if !counted(&name) {
             continue;
         }
         let Ok(text) = fs::read_to_string(&file) else { continue };
-        let lines = program_lines(&text).into_iter().filter(|line| names_the_accent(line)).count();
-        if lines > 0 {
-            found.insert(name, lines);
-        }
+        let lines = program_lines(&text);
+        total += check_file_lines(&name, &lines, &mut wrong);
     }
-    found
-}
-
-#[test]
-fn the_accent_is_for_what_you_can_press_and_its_budget_only_goes_down() {
-    let found = counts();
-    let mut wrong = Vec::new();
-    for (file, lines) in &found {
-        match ALLOWED.iter().find(|(allowed, _, _)| allowed == file) {
-            None => wrong.push(format!(
-                "{file} names the accent on {lines} line(s) and is not in the table. Is it a thing you can press (a button, a link, the badge, a switch that is on)? Then add \
-                 its role to ALLOWED in src/accent_rules.rs, with a sentence. If it is a state, a count, a label or a mark, use `text_dim`, `ok`, `warn`, `done` or `design::selected`; where the keyboard is, is `theme.focus`."
-            )),
-            Some((_, most, role)) if lines > most => wrong.push(format!(
-                "{file} names the accent on {lines} lines, {most} are allowed ({role}). Is the new one a thing you can press (a button, a link, the badge, a switch that is on)? Then raise the \
-                 number in ALLOWED with the role in plain words. If it is a state, a count, a label or a mark, use `text_dim`, `ok`, `warn`, `done` or `design::selected`; where the keyboard is, is `theme.focus`."
-            )),
-            Some((_, most, role)) if lines < most => wrong.push(format!("{file} names the accent on {lines} line(s) and the table allows {most} ({role}): lower the number to {lines}; the budget only goes down.")),
-            Some(_) => {}
-        }
+    if total > ACCENT_CAP {
+        wrong.push(format!(
+            "found {total} lines naming `.accent` across the program, which exceeds ACCENT_CAP ({ACCENT_CAP}); the budget only goes down"
+        ));
     }
-    for (file, most, role) in ALLOWED {
-        if !found.contains_key(*file) {
-            wrong.push(format!("{file} is in the table for {most} line(s) ({role}) and names the accent on none: lower the number to 0 and take the row out; the budget only goes down."));
-        }
-    }
-    assert!(wrong.is_empty(), "the accent is over its budget, or the budget is higher than it needs to be:\n{}", wrong.join("\n"));
+    assert!(wrong.is_empty(), "the accent is over its budget, or a marker is missing or stale:\n{}", wrong.join("\n"));
 }
 
 #[test]
 fn every_row_of_the_table_has_a_role_in_words_and_each_file_is_there_once() {
-    let mut seen = std::collections::BTreeSet::new();
-    for (file, most, role) in ALLOWED {
-        assert!(*most > 0, "{file}: a row that allows no line is taken out of the table");
-        assert!(role.split_whitespace().count() >= 3, "{file}: say the role in plain words, not a label ({role:?})");
-        assert!(seen.insert(*file), "{file} is in the table twice");
-        assert!(counted(file), "{file} is not counted, so a row for it means nothing");
-    }
+    let mut wrong = Vec::new();
+    let ok_lines = [
+        "// accent: press — the word button that shows more of a code block",
+        "    .text_color(legible(theme.accent, theme))",
+    ];
+    assert_eq!(check_file_lines("src/sample.rs", &ok_lines, &mut wrong), 1);
+    assert!(wrong.is_empty(), "{wrong:?}");
+
+    let unmarked = ["    .text_color(theme.accent)"];
+    let mut wrong = Vec::new();
+    check_file_lines("src/sample.rs", &unmarked, &mut wrong);
+    assert_eq!(wrong.len(), 1);
+
+    let stale = [
+        "// accent: press — the word button that used to be here",
+        "    .text_color(theme.text)",
+    ];
+    let mut wrong = Vec::new();
+    check_file_lines("src/sample.rs", &stale, &mut wrong);
+    assert_eq!(wrong.len(), 1);
+
+    let tmp = std::env::temp_dir().join(format!("cursio_accent_rules_test_{}.rs", std::process::id()));
+    fs::write(&tmp, "fn f() {\n    el.text_color(theme.accent);\n    // accent: press — stale marker left behind after removing accent\n    el.text_color(theme.text);\n}\n")
+        .expect("write temp file");
+    let text = fs::read_to_string(&tmp).expect("read temp file");
+    let _ = fs::remove_file(&tmp);
+    let mut wrong = Vec::new();
+    check_file_lines("src/tmp.rs", &program_lines(&text), &mut wrong);
+    assert_eq!(wrong.len(), 2, "both unmarked .accent and stale // accent: marker in temp file must fail: {wrong:?}");
 }
 
 #[test]

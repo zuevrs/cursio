@@ -254,9 +254,12 @@ impl Workspace {
                         .top(px(zone.y))
                         .w(px(zone.w))
                         .h(px(zone.h))
+                        // accent: transient — the target a pane is dragged over (tint)
                         .bg(theme.accent.opacity(0.08))
                         .border_1()
+                        // accent: transient — the target a pane is dragged over (edge)
                         .border_color(theme.accent.opacity(0.3))
+                        // accent: transient — the target a pane is dragged over while hovered (tint and edge)
                         .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(theme.accent.opacity(0.28)).border_color(theme.accent))
                         .on_drop(cx.listener(move |this, carried: &DraggedPane, window, cx| {
                             cx.stop_propagation();

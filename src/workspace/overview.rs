@@ -1335,6 +1335,7 @@ impl Workspace {
         let chip = look.map(|look| match look {
             rail::Look::Waiting => (look.word(), theme.warn, mix(design::fill(&theme, Tone::Raised), theme.waiting, 0.2)),
             rail::Look::Error => (look.word(), theme.danger, mix(design::fill(&theme, Tone::Raised), theme.danger, 0.16)),
+            // accent: owed — the chip that says how an agent stands (B6)
             _ => (look.word(), theme.accent, mix(design::fill(&theme, Tone::Raised), theme.accent, 0.16)),
         });
         // The tile has no ring: where the agent stands is said by the place of the card and by the words at its foot.
@@ -1732,11 +1733,13 @@ fn paint_chat(window: &mut Window, area: Bounds<Pixels>, blocks: &[thumb::Block]
     for block in blocks {
         let at = Bounds::new(point(area.origin.x + px(block.x), area.origin.y + px(block.y)), size(px(block.w), px(block.h)));
         match block.shape {
+            // accent: own-colour — the miniature of a tab draws the person's lines in the accent
             thumb::Shape::User => bar(window, at, theme.accent.opacity(0.85)),
             thumb::Shape::Agent => bar(window, at, theme.text.opacity(0.5)),
             thumb::Shape::Tool => bar(window, at, theme.text_dim.opacity(0.6)),
             thumb::Shape::Ask => bar(window, at, theme.waiting.opacity(0.9)),
             thumb::Shape::Square => {
+                // accent: own-colour — the miniature of a tab draws a square block in the accent
                 window.paint_quad(quad(at, px(1.0), theme.accent.opacity(0.75), 0.0, gpui_kit::transparent_black(), BorderStyle::Solid))
             }
         }

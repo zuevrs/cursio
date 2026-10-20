@@ -581,6 +581,7 @@ impl Render for FactsCard {
                             div()
                                 .id(("tab-port", usize::from(port)))
                                 .cursor_pointer()
+                                // accent: press — the port link of a tab, which opens it in the browser
                                 .text_color(theme.accent)
                                 .hover(|style| style.opacity(0.7))
                                 .on_click(move |_, _, cx| cx.open_url(&format!("http://localhost:{port}")))

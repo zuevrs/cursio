@@ -2509,6 +2509,7 @@ impl Swatch {
         let ansi = |at: usize| crate::theme::to_hsla(term.ansi[at]);
         Swatch {
             ground: crate::theme::to_hsla(term.bg),
+            // accent: own-colour — the swatch of a look in the list of looks shows that look's own accent
             dots: [Theme::from_scheme(scheme).accent, ansi(1), ansi(2), ansi(4)],
         }
     }

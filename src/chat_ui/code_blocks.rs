@@ -1223,6 +1223,7 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
             .py(px(S1))
             .rounded(px(crate::design::R_SMALL))
             .cursor_pointer()
+            // accent: press — the word button that shows more of a code block
             .text_color(legible(theme.accent, theme))
             .hover(|style| style.bg(theme.pill_hover))
             .child(SharedString::from(code_more_words(left)))

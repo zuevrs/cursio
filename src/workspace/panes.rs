@@ -1032,6 +1032,7 @@ impl Workspace {
                     .pressed_tone(&theme, Tone::Floating)
                     .text_size(px(12.5))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    // accent: press — the label of the button that is the way on
                     .text_color(if accent { theme.accent } else { theme.text })
                     .child(label),
                 move || probe_name.to_string(),

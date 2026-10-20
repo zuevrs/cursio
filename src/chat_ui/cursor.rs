@@ -1298,6 +1298,7 @@ impl ChatView {
                     .rounded_full()
                     .bg(ground)
                     .border_1()
+                    // accent: press — the edge round the browser line's chip
                     .border_color(theme.accent.opacity(0.38))
                     .text_size(px(META))
                     .text_color(theme.text)
@@ -1310,6 +1311,7 @@ impl ChatView {
                     })
                     .child(glyph(assets::GLOBE, 12.0, theme.text_dim))
                     .child(SharedString::from(host_port))
+                    // accent: press — the Open word of a browser line
                     .child(div().text_size(px(11.0)).text_color(theme.accent).font_weight(FontWeight::MEDIUM).child("Open")),
                 || "chat-above-localhost".to_string(),
             );

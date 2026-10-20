@@ -156,7 +156,9 @@ impl Render for RegionView {
                 .items_center()
                 .justify_center()
                 .rounded(px(crate::design::R_CONTROL))
+                // accent: owed — the tile of the screen-permission card is tinted in the accent, which is decoration and not a press (B6)
                 .bg(theme.accent.opacity(0.14))
+                // accent: owed — the icon of the screen-permission card is drawn in the accent, which is decoration and not a press (B6)
                 .child(svg().path(assets::SCAN).size(px(controls::ICON_LARGE)).flex_none().text_color(theme.accent));
             return root
                 .bg(dim)

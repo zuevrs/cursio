@@ -945,6 +945,7 @@ impl Element for TerminalElement {
             found,
             found_colors: (theme.find_match, theme.find_current),
             link,
+            // accent: press — the colour of a link in the terminal's text
             link_color: theme.accent,
             lines,
             underlines: underlines_out,
