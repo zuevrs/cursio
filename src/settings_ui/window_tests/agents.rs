@@ -52,7 +52,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("rail-show-*", "a segment: the pill of a tab whose root is 24 high"),
     ("rail-side-*", "a segment: the pill of a tab whose root is 24 high"),
     ("settings-browser-panel-*", "a segment: the pill of a tab whose root is 24 high"),
-    ("tools-set-*", "a segment: the pill of a tab whose root is 24 high"),
+    // (`tools-set-*` was a segment too; the calm Tools page, build6_settings_pages2, makes each of the three a row of its own that is far
+    // taller than 24, so it needs no excuse.)
     // Words and values that are shown, not pressed.
     ("checkpoints-max-*", "a value that is shown (it is set in the config file), not a control"),
     ("shortcut-panel-*", "a shortcut key badge that is shown, not a control"),

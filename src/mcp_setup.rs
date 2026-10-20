@@ -21,10 +21,12 @@ use crate::vendors::McpConfigShape;
 /// What Cursio is called on an agent's list.
 pub const NAME: &str = "cursio";
 
-/// What the setting that gives the threads Cursio runs Cursio's tools is called, wherever a person reads it: the switch on the Tools
-/// page, its place in the search, and the line of `cursio mcp config` that sends a reader to it. One word for one thing: a place
-/// that says it differently is a place a person cannot find the switch from (the second audit, `P2-8`).
-pub const TOOLS_FOR_THREADS: &str = "Tools for Threads";
+/// What the setting that gives the threads Cursio runs Cursio's tools is called, wherever a person reads it: the first row of the list on
+/// the Tools page (its switch is the one for it), its place in the search, and the line of `cursio mcp config` that sends a reader to
+/// it. One word for one thing: a place that says it differently is a place a person cannot find the switch from (the second audit,
+/// `P2-8`). The calm Tools page (build6_settings_pages2) names it after what it is a row of, the Threads in Cursio, since the row stands
+/// among the agents and has no "Tools for" heading over it.
+pub const TOOLS_FOR_THREADS: &str = "Threads in Cursio";
 
 /// What `cursio mcp config` says last: a Thread that Cursio runs needs none of the lists above.
 pub(crate) fn about_threads() -> String {

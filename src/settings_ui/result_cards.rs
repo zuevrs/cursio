@@ -12,8 +12,8 @@ use super::Page;
 /// A page, the heading of a card on it, and the titles of its rows that are bare words.
 pub(super) const BARE_ROWS: &[(Page, &str, &[&str])] = &[
     (Page::Terminal, "Terminal font", &["Family", "Size", "Line height", "Ligatures", "Weight"]),
-    (Page::Tools, "Show an agent something", &["Try it now"]),
-    (Page::Tools, "Give agents tools", &["What they can do"]),
+    // The calm Tools page (build6_settings_pages2) has no headings, so its two cards here are gone: "What they can do" is the three rows of
+    // `What agents may do` and "Try it now" stands under the pointer row of `More`, which says what it is about.
 ];
 
 /// The card that the row `title` of `page` stands in, if its title is a bare word.

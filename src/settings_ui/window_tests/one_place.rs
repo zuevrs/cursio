@@ -204,6 +204,16 @@ fn the_pointers_of_the_settings_are_the_ones_in_the_table_and_each_names_a_row_o
 fn a_pointer_opens_the_page_where_the_setting_is(cx: &mut TestAppContext) {
     for (page, title, link, home, _) in POINTERS {
         let (_guard, handle, view) = settings_window(cx, *page, &nothing_hidden());
+        // The calm Tools page (build6_settings_pages2) keeps this pointer behind its `More`, shut at rest: a hand opens it first.
+        if *page == Page::Tools {
+            assert!(!drawn(cx, handle).has(link), "{link} is behind `More`, and is not drawn while it is shut");
+            // (The line is under the fold of the page: it is taken down to it first, and back to the top after it, since the next
+            // scroll is measured from there.)
+            bring_into_view(cx, handle, &view, "settings-advanced-tools");
+            click(cx, handle, "settings-advanced-tools");
+            cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0))))).expect("the window is open");
+            drawn(cx, handle);
+        }
         bring_into_view(cx, handle, &view, link);
         assert!(said(cx, &view).contains(&format!("page: {}\n", page.name())), "{title}: the window is on {} to begin with", page.title());
         click(cx, handle, link);
