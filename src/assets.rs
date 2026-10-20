@@ -90,6 +90,10 @@ pub const FILE_CONFIG: &str = "cursio/file-config.svg";
 pub const FILE_LOCK: &str = "cursio/file-lock.svg";
 pub const CHEVRONS_UP: &str = "cursio/chevrons-up.svg";
 pub const CHEVRONS_DOWN: &str = "cursio/chevrons-down.svg";
+/// The Control sign of a key chip (`controls::chord`): the Mac's own sign, U+2303, is a small caret in every font there is, San Francisco's too,
+/// and `^⌥C` in a key box reads as a caret and an Option sign (P2-10 of the third audit). A chevron as wide as the signs beside it, a little
+/// heavier than the stroke of the set and on the middle of the capitals, is not read as a caret.
+pub const CONTROL: &str = "cursio/control.svg";
 /// An arrow that turns down and to the right: a message that waits and steers the conversation when the agent is free.
 pub const STEER: &str = "cursio/steer.svg";
 /// A window with a column down its left side, and with one down its right: the sessions' panel and the files' and changes'.
@@ -351,6 +355,9 @@ const ICONS: &[(&str, &str)] = &[
     // Two chevrons up or down: fold or unfold all of a list.
     icon!("chevrons-up", r#"<path d="m17 11-5-5-5 5"/><path d="m17 18-5-5-5 5"/>"#),
     icon!("chevrons-down", r#"<path d="m7 6 5 5 5-5"/><path d="m7 13 5 5 5-5"/>"#),
+    // A chevron up, wide and a little heavy: the Control sign of a key chip, on the middle of the capitals beside it (drawn at 14 points its
+    // legs are 1.5 points thick and it is 10.5 wide, as wide as the Option sign).
+    icon!("control", r#"<path stroke-width="2.6" d="M3 15.5l9-9 9 9"/>"#),
 
     // An arrow that turns down and to the right (Lucide's corner-down-right): what steers a conversation.
     icon!("steer", r#"<path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>"#),
