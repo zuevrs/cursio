@@ -152,7 +152,7 @@ impl Workspace {
     }
 
     /// The whole of a move. `to` is the tab it goes into (the place of it in the row), or none for a tab of its own.
-    fn move_pane_to(&mut self, id: PaneId, to: Option<usize>, place: Place, ends_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn move_pane_to(&mut self, id: PaneId, to: Option<usize>, place: Place, ends_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(from) = self.tab_of_pane(id) else {
             return;
         };

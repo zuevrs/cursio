@@ -478,3 +478,309 @@ fn the_pointer_that_leaves_the_rows_takes_the_words_and_the_line_away(cx: &mut T
     assert!(drawn(cx, &world, "side-line-").is_empty());
     assert_eq!(pill(cx, &world), "plain");
 }
+
+// The drop: a move, an add, a Manager made and an add, and what comes of the answer of the server.
+
+/// The tab at `from` is carried to `rel` down the row at `at`, rests there (`held`: until the hold is over) and is let go.
+fn drop_on(cx: &mut TestAppContext, world: &World, from: usize, at: usize, rel: f32, held: bool) {
+    pick_up(cx, world, from);
+    let spot = at_row(cx, world, at, rel);
+    glide(cx, world, spot);
+    if held {
+        widgets::advance_clock(HOLD);
+    }
+    release(cx, world, spot);
+}
+
+/// The pane that has the keyboard in each tab, in the order of the list.
+fn order(cx: &mut TestAppContext, world: &World) -> Vec<PaneId> {
+    cx.update(|cx| world.workspace().read(cx).tabs.iter().map(|tab| tab.focused).collect())
+}
+
+/// The panes of the tab at `ix`, as they lie.
+fn panes_of(cx: &mut TestAppContext, world: &World, ix: usize) -> Vec<PaneId> {
+    cx.update(|cx| world.workspace().read(cx).tabs[ix].root.leaves())
+}
+
+/// What the window asked the server to put under what (`adopt_under`), if it is waiting for the answer.
+fn asking(cx: &mut TestAppContext, world: &World) -> Option<(PaneId, PaneId)> {
+    cx.update(|cx| world.workspace().read(cx).adopting.map(|(pane, manager, _)| (pane, manager)))
+}
+
+/// The note at the foot of the pane that has the keyboard in the tab in front.
+fn note(cx: &mut TestAppContext, world: &World) -> Option<String> {
+    cx.update(|cx| {
+        let ws = world.workspace().read(cx);
+        let pane = ws.tabs.get(ws.active)?.focused;
+        ws.panes.get(&pane)?.note.as_ref().map(|note| note.text.clone())
+    })
+}
+
+fn is_manager(cx: &mut TestAppContext, world: &World, pane: PaneId) -> bool {
+    cx.update(|cx| world.workspace().read(cx).session.is_manager(pane))
+}
+
+/// The server says that `pane` is under `manager` now, as it does to every window when an add is done.
+fn tell_parent(cx: &mut TestAppContext, world: &World, pane: PaneId, manager: PaneId) {
+    cx.update_window(world.handle(), |_, window, cx| {
+        world.workspace().update(cx, |ws, cx| {
+            ws.session.set_parent_for_test(pane, Some(manager));
+            ws.parent_heard(pane, window, cx);
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+/// The server says that it refused to put a pane under `manager`.
+fn tell_refused(cx: &mut TestAppContext, world: &World, manager: PaneId) {
+    cx.update_window(world.handle(), |_, window, cx| {
+        world.workspace().update(cx, |ws, cx| ws.adoption_refused(manager, cx));
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+fn in_front(cx: &mut TestAppContext, world: &World, ix: usize) {
+    cx.update_window(world.handle(), |_, window, cx| {
+        world.workspace().update(cx, |ws, cx| {
+            ws.active = ix;
+            ws.focus_current(window, cx);
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_drop_in_the_gap_moves_the_tab_to_where_the_line_was(cx: &mut TestAppContext) {
+    let world = world(cx, 9400);
+    drop_on(cx, &world, 3, 1, 0.05, false);
+    assert_eq!(order(cx, &world), vec![world.lead, world.shell, world.codex, world.plain]);
+    assert_eq!(asking(cx, &world), None, "a move asks the server nothing");
+}
+
+#[gpui_kit::test]
+fn a_drop_under_a_row_moves_the_tab_after_it(cx: &mut TestAppContext) {
+    let world = world(cx, 9410);
+    drop_on(cx, &world, 0, 2, 0.95, false);
+    assert_eq!(order(cx, &world), vec![world.codex, world.plain, world.lead, world.shell]);
+}
+
+#[gpui_kit::test]
+fn a_drop_on_a_manager_before_the_hold_only_moves_the_tab(cx: &mut TestAppContext) {
+    let world = world(cx, 9420);
+    drop_on(cx, &world, 2, 0, 0.65, false);
+    assert_eq!(order(cx, &world), vec![world.lead, world.plain, world.codex, world.shell], "it stands under the Manager's row, as a move");
+    assert_eq!(asking(cx, &world), None);
+    cx.update(|cx| assert_eq!(world.workspace().read(cx).session.parent_pane(world.plain), None));
+}
+
+#[gpui_kit::test]
+fn a_drop_on_the_carried_tab_itself_changes_nothing(cx: &mut TestAppContext) {
+    let world = world(cx, 9430);
+    drop_on(cx, &world, 1, 1, 0.5, true);
+    assert_eq!(order(cx, &world), vec![world.lead, world.codex, world.plain, world.shell]);
+    assert_eq!(asking(cx, &world), None);
+    assert_eq!(note(cx, &world), None);
+}
+
+#[gpui_kit::test]
+fn a_drop_where_no_pointer_was_seen_is_the_old_drop_on_a_row(cx: &mut TestAppContext) {
+    let world = world(cx, 9440);
+    cx.update_window(world.handle(), |_, _, cx| {
+        world.workspace().update(cx, |ws, cx| {
+            let carried = DraggedTab { id: ws.tabs[3].id, from: 3, label: "shell".into() };
+            ws.hook_drop(&carried, 1, cx);
+        });
+    })
+    .unwrap();
+    assert_eq!(order(cx, &world), vec![world.lead, world.shell, world.codex, world.plain]);
+}
+
+#[gpui_kit::test]
+fn a_drop_on_a_manager_after_the_hold_asks_the_server_and_moves_nothing_yet(cx: &mut TestAppContext) {
+    let world = world(cx, 9450);
+    drop_on(cx, &world, 1, 0, 0.5, true);
+    assert_eq!(asking(cx, &world), Some((world.codex, world.lead)));
+    assert_eq!(order(cx, &world), vec![world.lead, world.codex, world.plain, world.shell], "the server has not said yes: nothing changes here");
+    cx.update(|cx| assert!(world.workspace().read(cx).sidebar.asked.is_some_and(|asked| !asked.made), "the list of the tabs asked, and made no Manager"));
+}
+
+#[gpui_kit::test]
+fn the_answer_of_yes_puts_the_pane_beside_its_manager_and_the_manager_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let world = world(cx, 9460);
+    drop_on(cx, &world, 1, 0, 0.5, true);
+    tell_parent(cx, &world, world.codex, world.lead);
+    assert_eq!(order(cx, &world), vec![world.lead, world.plain, world.shell], "the tab of the agent went into the Manager's");
+    assert_eq!(panes_of(cx, &world, 0), vec![world.lead, world.codex], "to the right of it");
+    cx.update(|cx| {
+        let ws = world.workspace().read(cx);
+        assert!(matches!(&ws.tabs[0].root, Node::Split { axis: Axis::Columns, .. }), "side by side");
+        assert_eq!(ws.tabs[0].focused, world.lead, "the Manager keeps the keyboard");
+        assert_eq!(ws.active, 0);
+        assert!(ws.sidebar.asked.is_none(), "the add is done");
+    });
+    assert!(is_manager(cx, &world, world.lead));
+    assert!(!is_manager(cx, &world, world.codex), "and the pane that was added is no Manager and has no mark of its own");
+}
+
+#[gpui_kit::test]
+fn a_second_agent_stands_under_the_first_that_stands_beside_the_manager(cx: &mut TestAppContext) {
+    let world = world(cx, 9470);
+    drop_on(cx, &world, 1, 0, 0.5, true);
+    tell_parent(cx, &world, world.codex, world.lead);
+    // The list is now: the Manager's tab, `plain`, `shell`.
+    drop_on(cx, &world, 1, 0, 0.5, true);
+    tell_parent(cx, &world, world.plain, world.lead);
+    assert_eq!(order(cx, &world), vec![world.lead, world.shell]);
+    cx.update(|cx| {
+        let ws = world.workspace().read(cx);
+        let Node::Split { axis: Axis::Columns, first, second, .. } = &ws.tabs[0].root else { panic!("the Manager has the left half: {:?}", ws.tabs[0].root) };
+        assert!(matches!(**first, Node::Leaf(pane) if pane == world.lead));
+        assert!(matches!(&**second, Node::Split { axis: Axis::Rows, .. }), "and the right half is a column of two");
+        assert_eq!(ws.tabs[0].root.leaves(), vec![world.lead, world.codex, world.plain]);
+    });
+}
+
+#[gpui_kit::test]
+fn the_person_keeps_the_tab_in_front_when_another_tab_is_added(cx: &mut TestAppContext) {
+    let world = world(cx, 9480);
+    in_front(cx, &world, 2);
+    drop_on(cx, &world, 1, 0, 0.5, true);
+    tell_parent(cx, &world, world.codex, world.lead);
+    cx.update(|cx| {
+        let ws = world.workspace().read(cx);
+        assert_eq!(ws.tabs[ws.active].focused, world.plain, "the tab that was in front is in front still, one place higher");
+    });
+}
+
+#[gpui_kit::test]
+fn the_person_goes_with_the_tab_that_was_in_front_when_it_is_the_one_that_went(cx: &mut TestAppContext) {
+    let world = world(cx, 9490);
+    in_front(cx, &world, 1);
+    drop_on(cx, &world, 1, 0, 0.5, true);
+    tell_parent(cx, &world, world.codex, world.lead);
+    cx.update(|cx| {
+        let ws = world.workspace().read(cx);
+        assert_eq!(ws.active, 0, "the Manager's tab, where the agent is now");
+        assert_eq!(ws.tabs[0].focused, world.lead);
+    });
+}
+
+#[gpui_kit::test]
+fn an_answer_to_another_door_moves_no_pane(cx: &mut TestAppContext) {
+    let world = world(cx, 9500);
+    // The pane's own menu (or the Sessions panel) asks: the add is made by `adopt_under`, with no mark of the list of the tabs.
+    cx.update_window(world.handle(), |_, _, cx| world.workspace().update(cx, |ws, cx| ws.adopt_under(world.codex, world.lead, cx))).unwrap();
+    assert_eq!(asking(cx, &world), Some((world.codex, world.lead)));
+    tell_parent(cx, &world, world.codex, world.lead);
+    assert_eq!(order(cx, &world), vec![world.lead, world.codex, world.plain, world.shell], "the pane stays a tab of its own, as it always did");
+}
+
+#[gpui_kit::test]
+fn a_drop_after_the_hold_over_a_shell_says_it_is_not_an_agent_and_moves_nothing(cx: &mut TestAppContext) {
+    let world = world(cx, 9510);
+    drop_on(cx, &world, 1, 3, 0.5, true);
+    assert_eq!(order(cx, &world), vec![world.lead, world.codex, world.plain, world.shell]);
+    assert_eq!(asking(cx, &world), None);
+    assert_eq!(note(cx, &world).as_deref(), Some("Not added: there is no agent in that tab"));
+}
+
+#[gpui_kit::test]
+fn a_drop_after_the_hold_over_an_agent_makes_it_a_manager_and_asks_the_server_to_add(cx: &mut TestAppContext) {
+    let world = world(cx, 9520);
+    assert!(!is_manager(cx, &world, world.plain));
+    drop_on(cx, &world, 1, 2, 0.5, true);
+    assert!(is_manager(cx, &world, world.plain), "the mark is made");
+    assert_eq!(asking(cx, &world), Some((world.codex, world.plain)));
+    cx.update(|cx| assert!(world.workspace().read(cx).sidebar.asked.is_some_and(|asked| asked.made)));
+    tell_parent(cx, &world, world.codex, world.plain);
+    assert_eq!(panes_of(cx, &world, 1), vec![world.plain, world.codex], "and the pane stands beside it");
+    assert!(is_manager(cx, &world, world.plain), "the mark stays");
+}
+
+#[gpui_kit::test]
+fn a_drop_before_the_hold_over_an_agent_that_is_no_manager_only_moves_and_marks_nothing(cx: &mut TestAppContext) {
+    let world = world(cx, 9530);
+    drop_on(cx, &world, 1, 2, 0.5, false);
+    assert!(!is_manager(cx, &world, world.plain));
+    assert_eq!(asking(cx, &world), None);
+    assert_eq!(order(cx, &world), vec![world.lead, world.plain, world.codex, world.shell]);
+}
+
+#[gpui_kit::test]
+fn a_make_that_would_be_a_circle_marks_nothing_and_says_so(cx: &mut TestAppContext) {
+    let world = world(cx, 9540);
+    // `plain` is under `codex` already, so `codex` cannot go under `plain`: it would be a circle.
+    cx.update(|cx| world.workspace().read(cx).session.set_parent_for_test(world.plain, Some(world.codex)));
+    drop_on(cx, &world, 1, 2, 0.5, true);
+    assert!(!is_manager(cx, &world, world.plain), "no Manager is made for an add that cannot be");
+    assert_eq!(asking(cx, &world), None);
+    let said = note(cx, &world).expect("the foot says why");
+    assert!(said.starts_with("Not added: ") && said.contains(" is under "), "{said}");
+}
+
+#[gpui_kit::test]
+fn a_make_over_an_agent_with_all_its_agents_marks_nothing_and_says_where_the_settings_are(cx: &mut TestAppContext) {
+    let world = world(cx, 9550);
+    cx.update(|cx| {
+        let ws = world.workspace().read(cx);
+        ws.session.set_parent_for_test(world.shell, Some(world.plain));
+    });
+    cx.update_window(world.handle(), |_, _, cx| world.workspace().update(cx, |ws, _| ws.config.orchestration.max_children = 1)).unwrap();
+    drop_on(cx, &world, 1, 2, 0.5, true);
+    assert!(!is_manager(cx, &world, world.plain));
+    assert_eq!(asking(cx, &world), None);
+    let said = note(cx, &world).expect("the foot says why");
+    assert!(said.contains("1 agent already") && said.contains("Settings"), "{said}");
+}
+
+#[gpui_kit::test]
+fn a_manager_that_leads_agents_is_not_added_under_another_and_the_note_says_the_levels(cx: &mut TestAppContext) {
+    let world = world(cx, 9560);
+    cx.update(|cx| {
+        let ws = world.workspace().read(cx);
+        ws.session.set_manager(world.codex, true);
+        ws.session.set_parent_for_test(world.shell, Some(world.codex));
+    });
+    drop_on(cx, &world, 1, 0, 0.5, true);
+    assert_eq!(asking(cx, &world), None);
+    let said = note(cx, &world).expect("the foot says why");
+    assert!(said.contains("one level only"), "{said}");
+}
+
+#[gpui_kit::test]
+fn a_refusal_that_comes_after_the_mark_and_names_a_reason_keeps_the_mark_and_says_the_reason(cx: &mut TestAppContext) {
+    let world = world(cx, 9570);
+    drop_on(cx, &world, 1, 2, 0.5, true);
+    assert!(is_manager(cx, &world, world.plain));
+    crate::asked::record_refusal(world.plain, "max_children (6) reached: already started 6");
+    tell_refused(cx, &world, world.plain);
+    crate::asked::clear_refusal(world.plain);
+    assert!(is_manager(cx, &world, world.plain), "a reason can be named, so the mark stays: the person made a Manager on purpose");
+    let said = note(cx, &world).expect("the foot says why");
+    assert!(said.starts_with("Not added to ") && said.contains("6 agents already"), "{said}");
+    cx.update(|cx| assert!(world.workspace().read(cx).sidebar.asked.is_none()));
+}
+
+#[gpui_kit::test]
+fn a_refusal_that_comes_after_the_mark_and_names_no_reason_takes_the_mark_away_again(cx: &mut TestAppContext) {
+    let world = world(cx, 9580);
+    drop_on(cx, &world, 1, 2, 0.5, true);
+    assert!(is_manager(cx, &world, world.plain));
+    crate::asked::clear_refusal(world.plain);
+    tell_refused(cx, &world, world.plain);
+    assert!(!is_manager(cx, &world, world.plain), "no reason to show for the mark: it is not left behind");
+    let said = note(cx, &world).expect("the foot says so");
+    assert!(said.starts_with("Not added to ") && said.ends_with("no Manager again"), "{said}");
+}
+
+#[gpui_kit::test]
+fn a_refusal_of_an_add_that_marked_nothing_leaves_the_marks_as_they_are(cx: &mut TestAppContext) {
+    let world = world(cx, 9590);
+    drop_on(cx, &world, 1, 0, 0.5, true);
+    crate::asked::clear_refusal(world.lead);
+    tell_refused(cx, &world, world.lead);
+    assert!(is_manager(cx, &world, world.lead), "a Manager that was a Manager before the drop is not unmade by a refusal");
+}

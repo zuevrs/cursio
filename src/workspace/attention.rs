@@ -333,7 +333,7 @@ impl Workspace {
             // Who started a pane is what the family is drawn from (the roster, the rows under a manager, the Board): drawn again. A pane
             // that this window asked to put under a manager is said to be, where the person is looking.
             News::Parent(pane) => {
-                self.adoption_heard(pane, cx);
+                self.parent_heard(pane, window, cx);
                 cx.notify();
             }
             News::Plugins(list) => self.set_plugins(list, cx),

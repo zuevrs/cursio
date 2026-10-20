@@ -17,7 +17,7 @@ use gpui_kit::Div;
 use std::time::Duration;
 
 /// How long after it asked the window says what the server did with a pane it was asked to put under a manager.
-const ADOPT_WAIT: Duration = Duration::from_secs(10);
+pub(super) const ADOPT_WAIT: Duration = Duration::from_secs(10);
 
 /// What a line of managers says when it is greyed because the server cannot read what managers send (`Session::serves_managers`): it
 /// was started by an older Cursio that outlived the update, and the way out is the person's own, so it is said where they look.
@@ -297,6 +297,7 @@ impl Workspace {
             self.say_here(format!("Not added: {lead} is under {child}"), true, cx);
             return;
         }
+        self.hook_asked(pane, manager);
         self.adopting = Some((pane, manager, std::time::Instant::now()));
         self.session.adopt(pane, manager);
     }
@@ -325,15 +326,25 @@ impl Workspace {
     /// The server refused to start counting a pane that this window asked to put under `manager` as that manager's: the caps are said
     /// where the person is looking, as the row of the manager says them (`family::refusal_note`).
     pub(super) fn adoption_refused(&mut self, manager: PaneId, cx: &mut Context<Self>) {
-        let Some((_, asked, at)) = self.adopting else { return };
+        let Some((pane, asked, at)) = self.adopting else { return };
         if asked != manager {
             return;
         }
         self.adopting = None;
-        if let Some(message) = asked::refusal_of(manager).filter(|_| at.elapsed() < ADOPT_WAIT) {
-            let note = family::refusal_note(&message);
-            let lead = self.pane_name(manager, cx);
-            self.say_here(format!("Not added to {lead}: {}", note.strip_prefix("refused: ").unwrap_or(&note)), true, cx);
+        // A drop of the list of the tabs that made the agent a Manager for this add: when the refusal has no reason to name, the mark is not
+        // left behind for nothing.
+        let made = self.hook_refused(pane, manager);
+        let lead = self.pane_name(manager, cx);
+        match asked::refusal_of(manager).filter(|_| at.elapsed() < ADOPT_WAIT) {
+            Some(message) => {
+                let note = family::refusal_note(&message);
+                self.say_here(format!("Not added to {lead}: {}", note.strip_prefix("refused: ").unwrap_or(&note)), true, cx);
+            }
+            None if made => {
+                self.mark_manager(manager, false, cx);
+                self.say_here(format!("Not added to {lead}, so it is no Manager again"), true, cx);
+            }
+            None => {}
         }
     }
 
