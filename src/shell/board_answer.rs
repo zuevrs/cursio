@@ -35,11 +35,19 @@ impl Shell {
             let words = self.asks_refused.as_ref().map_or_else(|| "Not sent".to_string(), |refused| refused.words());
             return Typed::Refused(words);
         }
-        if answer.stays_open {
+        let stays_open = answer.stays_open;
+        if stays_open {
             self.rail_asked = None;
         }
-        workspace.update(cx, |workspace, cx| workspace.press_in(key.1, answer.keys, cx));
-        if answer.stays_open { Typed::Stays } else { Typed::Over }
+        // A step that leaves the dialog open does not settle the pane: it still asks, and what flags it stays (`press_in_going_on`).
+        workspace.update(cx, |workspace, cx| {
+            if stays_open {
+                workspace.press_in_going_on(key.1, answer.keys, cx)
+            } else {
+                workspace.press_in(key.1, answer.keys, cx)
+            }
+        });
+        if stays_open { Typed::Stays } else { Typed::Over }
     }
 
     /// Says on the card of the Board what became of an answer for the agent `key` names: why it was not typed, or (when it was typed, or
