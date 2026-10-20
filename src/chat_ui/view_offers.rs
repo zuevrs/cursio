@@ -45,10 +45,19 @@ impl ChatView {
     /// Where the agent works is where the pane is; what the conversation says of it is for reading, and is the way to it when the
     /// pane does not know.
     pub(super) fn agent_root(&self, cx: &App) -> Option<PathBuf> {
-        self.terminal.read(cx).cwd.clone().or_else(|| {
-            let home = std::env::var_os("HOME").map(PathBuf::from);
-            self.terminal.read(cx).chat().and_then(|log| crate::projects::expand_root(&log.cwd, home.as_deref()))
-        })
+        self.terminal
+            .read(cx)
+            .cwd
+            .clone()
+            .or_else(|| self.terminal.read(cx).chat().and_then(|log| expand_chat_cwd(&log.cwd)))
+    }
+
+    /// The folder of the conversation (`ChatLog.cwd`, with a leading `~` expanded), falling back to the pane's folder.
+    fn suggestion_base(&self, cx: &App) -> Option<PathBuf> {
+        let term = self.terminal.read(cx);
+        term.chat()
+            .and_then(|c| expand_chat_cwd(&c.cwd))
+            .or_else(|| term.cwd.clone())
     }
 
     /// A path that a row of a tool said is pressed: the window is asked to show that file (`turn::open_target` says which, from where
@@ -586,14 +595,7 @@ impl ChatView {
             .filter(|(cmd, code)| !self.dismissed_suggestions.contains(&error_key(cmd, *code)));
 
         let max_files = if error.is_some() { 2 } else { 3 };
-        let base = {
-            let term = self.terminal.read(cx);
-            term.chat()
-                .map(|c| c.cwd.as_str())
-                .filter(|s| !s.is_empty())
-                .map(PathBuf::from)
-                .or_else(|| term.cwd.clone())
-        };
+        let base = self.suggestion_base(cx);
         let mut files = Vec::new();
         for candidate in self.suggested_files.iter().chain(derived_files.iter()) {
             let trimmed = candidate.trim();
@@ -634,14 +636,7 @@ impl ChatView {
         self.dismissed_suggestions.insert(path.clone());
         self.suggested_files.retain(|item| item != &path);
         let Some((resolved, size)) = (if Path::new(&path).is_relative() {
-            let base = {
-                let term = self.terminal.read(cx);
-                term.chat()
-                    .map(|c| c.cwd.as_str())
-                    .filter(|s| !s.is_empty())
-                    .map(PathBuf::from)
-                    .or_else(|| term.cwd.clone())
-            };
+            let base = self.suggestion_base(cx);
             let cand = match base {
                 Some(b) => b.join(&path),
                 None => PathBuf::from(&path),
