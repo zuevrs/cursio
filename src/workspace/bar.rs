@@ -852,7 +852,7 @@ impl Workspace {
             board
                 .child(glyph(BOARD_ICON, controls::ICON, ink))
                 .children(count)
-                .tip_beside(widgets::tip_with(self.overview_last.title().to_string(), board_hint(alerts), theme))
+                .tip_beside(door_tip(self.overview_last, alerts, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_board(window, cx))),
             || "bar-board".to_string(),
         );
@@ -1096,9 +1096,42 @@ const BOARD_ICON: &str = assets::KANBAN;
 /// A new task is written to an agent: the pen on a square. The branch is the picture of a branch.
 const NEW_TASK_ICON: &str = assets::SQUARE_PEN;
 
-/// What the one button of the overview says when it is rested on: what waits for the person, or else what the overview is.
-fn board_hint(alerts: Alerts) -> String {
-    if alerts.total() == 0 { "Agents by state".to_string() } else { alerts.words() }
+/// The line under the Grid's name in the door's tip. It does not change with what waits for the person (the number is on the glyph),
+/// because the Grid's tip is the one that carries a key, and a tip with a key cap takes its words as they are written.
+const GRID_LINE: &str = "Live pictures of every tab";
+
+/// What the door's tip says: the name of the form that the press opens, the line under it, and the key that does the same (the Grid's:
+/// Show All Tabs; the other forms have none, and say none).
+#[derive(Debug, PartialEq)]
+struct DoorWords {
+    form: &'static str,
+    line: String,
+    key: Option<&'static str>,
+}
+
+/// The words of the door for `form`, the one that a press opens (`Workspace.overview_last`): under the name, what waits for the person
+/// when something does, or else what the form is.
+fn door_words(form: overview::ViewMode, alerts: Alerts) -> DoorWords {
+    use overview::ViewMode;
+    let said = |plain: &str| if alerts.total() == 0 { plain.to_string() } else { alerts.words() };
+    let line = match form {
+        ViewMode::Board => said("Agents by state"),
+        ViewMode::List => said("Agents by state, as rows"),
+        ViewMode::Timeline => said("Each agent's work over time"),
+        ViewMode::Grid => GRID_LINE.to_string(),
+    };
+    let key = if form == ViewMode::Grid { Command::ShowAllTabs.shortcut() } else { None };
+    DoorWords { form: form.title(), line, key }
+}
+
+/// The tip of the door for `form`. The Grid's has the key of Show All Tabs as a cap beside its name; the other forms have no key of their
+/// own and show none (a key that went to another form than the press would be a lie).
+fn door_tip(form: overview::ViewMode, alerts: Alerts, theme: Theme) -> impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static {
+    let words = door_words(form, alerts);
+    move |window, cx| match words.key {
+        Some(key) => widgets::tip(words.form, Some(GRID_LINE), Some(key.to_string()), theme)(window, cx),
+        None => widgets::tip_with(words.form.to_string(), words.line.clone(), theme)(window, cx),
+    }
 }
 
 /// How wide the fade is where the strip of tabs goes on past its edge.
@@ -1211,10 +1244,33 @@ mod tests {
     }
 
     #[test]
-    fn the_board_button_says_what_waits_for_the_person_or_else_what_the_board_is() {
-        assert_eq!(board_hint(Alerts::default()), "Agents by state");
-        assert_eq!(board_hint(Alerts { asking: 2, review: 0 }), "2 tabs need you");
-        assert_eq!(board_hint(Alerts { asking: 0, review: 3 }), "3 to review");
+    fn the_door_says_what_waits_for_the_person_or_else_what_the_form_is() {
+        use overview::ViewMode::{Board, Grid, List, Timeline};
+        let (none, two, three) = (Alerts::default(), Alerts { asking: 2, review: 0 }, Alerts { asking: 0, review: 3 });
+        assert_eq!(door_words(Board, none).line, "Agents by state");
+        assert_eq!(door_words(Board, two).line, "2 tabs need you");
+        assert_eq!(door_words(Board, three).line, "3 to review");
+        assert_eq!(door_words(List, none).line, "Agents by state, as rows");
+        assert_eq!(door_words(List, two).line, "2 tabs need you");
+        assert_eq!(door_words(Timeline, none).line, "Each agent's work over time");
+        assert_eq!(door_words(Timeline, three).line, "3 to review");
+        // The Grid's tip has a key cap, and takes its line as it is written: the number is on the glyph.
+        assert_eq!((door_words(Grid, none).line, door_words(Grid, two).line), (GRID_LINE.to_string(), GRID_LINE.to_string()));
+    }
+
+    #[test]
+    fn the_door_names_the_form_a_press_opens_and_only_the_grid_has_a_key_to_say() {
+        use overview::ViewMode::{Board, Grid, List, Timeline};
+        let none = Alerts::default();
+        for (form, name) in [(Board, "Board"), (List, "List"), (Timeline, "Timeline"), (Grid, "Grid")] {
+            assert_eq!(door_words(form, none).form, name, "the tip names the form, in the window's own word for it");
+        }
+        // The key of Show All Tabs goes to the Grid from any form, so it is said where the press does the same and nowhere else.
+        assert_eq!(door_words(Grid, none).key, Command::ShowAllTabs.shortcut());
+        assert_eq!(door_words(Grid, none).key, Some("⇧⌘\\"));
+        for form in [Board, List, Timeline] {
+            assert_eq!(door_words(form, none).key, None, "{form:?} has no key of its own");
+        }
     }
 
     #[test]
