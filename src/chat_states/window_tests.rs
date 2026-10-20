@@ -662,3 +662,118 @@ fn a_program_that_was_never_there_leaves_a_thread_that_says_it_is_not_installed_
         })
     });
 }
+
+#[gpui_kit::test]
+fn a_held_session_offers_try_again_and_continue_in_a_copy_while_waiting_and_when_failed_and_names_a_holder_tab_when_known(cx: &mut TestAppContext) {
+    // 1. Waiting for a held session (another program outside this window): Try again and Continue in a copy are on the waiting card.
+    let waiting_events = vec![
+        asked_for("old-1"),
+        Event::Note {
+            text: "waiting for the program that has this session open to let go of it (it can take a minute)\u{2026}".into(),
+            bad: false,
+        },
+    ];
+    let room = room(cx, true, "/w", waiting_events);
+    cx.update(|cx| {
+        assert_eq!(
+            room.states.read(cx).line(cx),
+            "loading: Another program has this conversation open. Claude Code lets only one write to it."
+        );
+        assert_eq!(
+            room.terminal.read(cx).resume_refusal(),
+            None,
+            "a Thread waiting on a held session can be replaced by Try again or Continue in a copy"
+        );
+    });
+    for width in [900.0, 320.0] {
+        room.resize(cx, width, 640.0);
+        let seen = spots(cx, room.handle);
+        let card = seen["chat-state-loading"];
+        let retry = seen["chat-state-retry"];
+        let fork = seen["chat-state-fork"];
+        assert!(!seen.contains_key("chat-state-holder-tab"), "{seen:?}");
+        for (name, b) in [("chat-state-retry", retry), ("chat-state-fork", fork)] {
+            assert!(
+                b[0] >= card[0] - 0.5 && b[1] >= card[1] - 0.5 && b[0] + b[2] <= card[0] + card[2] + 0.5 && b[1] + b[3] <= card[1] + card[3] + 0.5,
+                "{name} {b:?} outside {card:?} at {width}"
+            );
+            assert!(b[3] >= 23.5, "{name} hit height {} at {width}", b[3]);
+        }
+        assert!(!overlap(retry, fork), "buttons overlap at {width}: {retry:?} vs {fork:?}");
+    }
+    room.resize(cx, 900.0, 700.0);
+    let asked: Rc<RefCell<Vec<Way>>> = Rc::default();
+    let opened_holders: Rc<RefCell<Vec<u32>>> = Rc::default();
+    cx.update(|cx| {
+        let asked = asked.clone();
+        cx.subscribe(&room.states, move |_, way: &Way, _| asked.borrow_mut().push(way.clone())).detach();
+    });
+    click(cx, room.handle, "chat-state-retry");
+    click(cx, room.handle, "chat-state-fork");
+    assert_eq!(
+        *asked.borrow(),
+        vec![Way::Resume(Some("old-1".to_string())), Way::Fork(Some("old-1".to_string()))]
+    );
+
+    // 2. When another tab in this window holds `old-1`, the sentence names that tab and clicking it reveals that pane.
+    cx.update(|cx| {
+        let opened = opened_holders.clone();
+        room.states.update(cx, |states, cx| {
+            states.set_holder_source(
+                Rc::new(|_, session| (session == "old-1").then(|| Holder { pane: 7, tab: "Tab 2".into() })),
+                Rc::new(move |pane, _, _| opened.borrow_mut().push(pane)),
+            );
+            cx.notify();
+        });
+        assert_eq!(
+            room.states.read(cx).line(cx),
+            "loading: This conversation is open in Tab 2. Claude Code lets only one write to it."
+        );
+    });
+    let seen = spots(cx, room.handle);
+    assert!(seen.contains_key("chat-state-holder-tab"), "{seen:?}");
+    assert!(seen["chat-state-holder-tab"][3] >= 23.5, "{:?}", seen["chat-state-holder-tab"]);
+    click(cx, room.handle, "chat-state-holder-tab");
+    assert_eq!(*opened_holders.borrow(), vec![7]);
+
+    // 3. When the held session gives up and enters Failed, the card keeps the held-session sentence and offers Try again, Continue in a copy, and Open in Terminal.
+    asked.borrow_mut().clear();
+    opened_holders.borrow_mut().clear();
+    room.hears(
+        cx,
+        vec![
+            Event::Note {
+                text: "no session: Invalid request: This Codex session is in use by another Codex client. (thread old-1 already has an active writer)".into(),
+                bad: true,
+            },
+            Event::Over,
+        ],
+    );
+    cx.update(|cx| {
+        assert_eq!(
+            room.states.read(cx).line(cx),
+            "failed: This Thread did not open: This conversation is open in Tab 2. Claude Code lets only one write to it. [1 lines]"
+        );
+    });
+    for width in [900.0, 320.0] {
+        room.resize(cx, width, 640.0);
+        let seen = spots(cx, room.handle);
+        let card = seen["chat-state-card"];
+        for name in ["chat-state-retry", "chat-state-fork", "chat-state-terminal", "chat-state-holder-tab"] {
+            let b = *seen.get(name).unwrap_or_else(|| panic!("{name} missing at {width}: {seen:?}"));
+            assert!(
+                b[0] >= card[0] - 0.5 && b[1] >= card[1] - 0.5 && b[0] + b[2] <= card[0] + card[2] + 0.5 && b[1] + b[3] <= card[1] + card[3] + 0.5,
+                "{name} {b:?} outside {card:?} at {width}"
+            );
+            assert!(b[3] >= 23.5, "{name} hit height {} at {width}", b[3]);
+        }
+        assert!(!overlap(seen["chat-state-retry"], seen["chat-state-fork"]), "retry/fork overlap at {width}");
+        assert!(!overlap(seen["chat-state-fork"], seen["chat-state-terminal"]), "fork/terminal overlap at {width}");
+    }
+    room.resize(cx, 900.0, 700.0);
+    click(cx, room.handle, "chat-state-fork");
+    click(cx, room.handle, "chat-state-holder-tab");
+    assert_eq!(*asked.borrow(), vec![Way::Fork(Some("old-1".to_string()))]);
+    assert_eq!(*opened_holders.borrow(), vec![7]);
+}
+

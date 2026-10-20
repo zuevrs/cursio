@@ -1402,7 +1402,7 @@ mod tests {
         );
         assert_eq!(
             fork_in_place_line(None, "Codex", Some("sess-9")),
-            Some("\"$CURSIO_BIN\" acp --name \"Codex\" --fork sess-9 -- npx -y @zed-industries/codex-acp".into())
+            Some("\"$CURSIO_BIN\" acp --name \"Codex\" --fork sess-9 -- npx -y @agentclientprotocol/codex-acp".into())
         );
         assert_eq!(fork_in_place_line(None, "Codex", None), None);
         assert_eq!(fork_in_place_line(None, "Codex", Some("bad id")), None);

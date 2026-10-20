@@ -1918,11 +1918,11 @@ mod tests {
         };
         assert_eq!(
             describe(&held_failed, "Codex"),
-            "failed: This Thread did not open: Another program has this conversation open. Codex lets only one write to it. [1 lines]"
+            "failed: This Thread did not open: Another program has this conversation open. Codex lets only one write to it. [2 lines]"
         );
         assert_eq!(
             describe_with(&held_failed, "Codex", Some("Tab 1")),
-            "failed: This Thread did not open: This conversation is open in Tab 1. Codex lets only one write to it. [1 lines]"
+            "failed: This Thread did not open: This conversation is open in Tab 1. Codex lets only one write to it. [2 lines]"
         );
     }
 
