@@ -1,6 +1,7 @@
-//! The fold of a finished turn in a window: its line says what failed in its own words and takes the room that they need, and the end of a
-//! turn takes the words that the agent said between its steps into the fold in the one move of every fold, so that a person who was reading
-//! them sees them go in a short time and not in a frame. The logic is in `tests/fold_failures.rs` and `activity::fold_failures`.
+//! The fold of a finished turn in a window: its line says nothing of what failed (Cursor's way; the dump of the Thread has the number),
+//! and the end of a turn takes the words that the agent said between its steps into the fold in the one move of every fold, so that a
+//! person who was reading them sees them go in a short time and not in a frame. The logic is in `tests/fold_failures.rs` and
+//! `activity::fold_failures`.
 
 use super::*;
 
@@ -35,12 +36,14 @@ fn a_closed_turn(fails: bool) -> Vec<Event> {
     ]
 }
 
+// Cursor's way (fix7_thread_look): a failure is not drawn red. The closed line of a turn that had a failure is the line of one that had
+// none (it does not say `, 1 failed`), and the dump of the Thread keeps the number.
 #[gpui_kit::test]
-fn the_closed_line_of_a_turn_that_had_a_failure_is_longer_by_the_words_that_say_it_and_one_that_had_none_is_as_it_was(cx: &mut TestAppContext) {
-    // Two turns, the same but for the last command: the line of the second says `1 failed` after what the tools did.
+fn the_closed_line_of_a_turn_that_had_a_failure_says_nothing_of_it_and_is_as_wide_as_one_that_had_none(cx: &mut TestAppContext) {
+    // Two turns, the same but for the last command: the line of the second would have said `1 failed` after what the tools did.
     let mut told = a_closed_turn(false);
     told.extend(a_closed_turn(true));
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, told);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, told);
     for width in [860.0f32, 480.0] {
         cx.update_window(handle, |_, window, cx| {
             window.resize(gpui_kit::size(px(width), px(900.0)));
@@ -50,13 +53,13 @@ fn the_closed_line_of_a_turn_that_had_a_failure_is_longer_by_the_words_that_say_
             // and the footer.
             assert!(boxes.contains_key("chat-fold-1") && boxes.contains_key("chat-fold-7"), "both turns are one closed line at {width}px: {:?}", boxes.keys().collect::<Vec<_>>());
             let (fine, bad) = (boxes["chat-fold-1"], boxes["chat-fold-7"]);
-            assert!(
-                bad.2 > fine.2 + 30.0 && bad.2 < fine.2 + 140.0,
-                "the line that tells a failure is wider by about the words `, 1 failed` ({} against {}) at {width}px",
-                bad.2,
-                fine.2
-            );
+            assert!((bad.2 - fine.2).abs() <= 1.0, "the line of the turn that had a failure is as wide as the other ({} against {}) at {width}px", bad.2, fine.2);
             assert!((bad.3 - fine.3).abs() <= 0.5, "and it is the same one line high at {width}px: {} against {}", bad.3, fine.3);
+            // What the line does not say, the dump of the Thread does, as a number on the entry of the run that had it.
+            let runs = view.read(cx).runs_describe(cx);
+            assert!(runs.iter().any(|run| run.starts_with("run 1:") && !run.contains("failed")), "the run that went well has no count: {runs:?}");
+            assert!(runs.iter().any(|run| run.starts_with("run 7:") && run.ends_with(" | failed: 1")), "the run that had a failure has its number: {runs:?}");
+            assert!(runs.iter().all(|run| !run.split(" | ").next().unwrap_or_default().contains("failed")), "and the words of the line say nothing of it: {runs:?}");
         })
         .unwrap();
     }

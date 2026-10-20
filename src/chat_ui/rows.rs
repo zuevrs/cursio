@@ -1269,12 +1269,15 @@ impl Reading {
 }
 
 /// What the agent did, as one light line: a quiet picture of what kind of thing it was, its verb, what it was done to, what came of it where
-/// that is a count, how it ended where that was badly, and how long it took; what it printed or changed opens on a press. The kinds of tool that
+/// that is a count, and how long it took, with nothing red for a call that failed (Cursor's way); what it printed or changed opens on a press. The kinds of tool that
 /// have a look of their own are set in `rich`, and the others (`rich::plain_row`) as those are.
 pub(super) fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     rich::row(tool, (ix, root, 0), theme, mono, view, cx).unwrap_or_else(|| rich::plain_row(tool, (ix, root), theme, mono, view, cx))
 }
 
+/// What the line of a folded run says, and how many of its calls did not go well. The line does not say that (Cursor's way,
+/// `fix7_thread_look`: a failure is not drawn red and is not counted in the words of a run); the number is for the dump of the Thread
+/// (`ChatView::runs_describe`), where a window test and a script read it.
 pub(super) fn fold_words_of_run(
     items: &[Item],
     ix: usize,
@@ -1282,7 +1285,7 @@ pub(super) fn fold_words_of_run(
     worked: Option<u64>,
     took_secs: Option<u64>,
     child: impl Fn(usize) -> bool,
-) -> (String, Option<std::ops::Range<usize>>) {
+) -> (String, u32) {
     let rest = items.get(ix..).unwrap_or(&[]);
     let slice = &rest[..count.min(rest.len())];
     let mut tally = run_tally(slice, ix, &child);
@@ -1296,9 +1299,9 @@ pub(super) fn fold_words_of_run(
             _ => None,
         });
         let secs = worked.filter(|&s| s > 0).or_else(|| took_secs.filter(|&s| s > 0));
-        return (activity::thought_fold_line(secs, title.as_deref()), None);
+        return (activity::thought_fold_line(secs, title.as_deref()), tally.failed);
     }
-    activity::fold_line_marked(worked.map(worked_words), &tally)
+    (activity::fold_line(worked.map(worked_words), &tally), tally.failed)
 }
 
 /// The work of a turn, as one quiet line: how long the agent worked (`Worked for 6m 34s`) when that is the whole of the turn's work,
@@ -1307,7 +1310,7 @@ pub(super) fn fold_words_of_run(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motion::Moving>, worked: Option<u64>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
-    let (words, failed) = view
+    let (words, _) = view
         .read_with(cx, |this, cx| {
             this.terminal
                 .read(cx)
@@ -1319,8 +1322,7 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
                 .unwrap_or_default()
         })
         .unwrap_or_default();
-    let words = StyledText::new(SharedString::from(words))
-        .with_highlights(failed.map(|bytes| (bytes, HighlightStyle { color: Some(red(theme)), ..Default::default() })));
+    let words = SharedString::from(words);
     let toggle = view.clone();
     let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("chat-fold-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
     // The line has room round its words for the fill that comes when it is pointed at, and hangs out to the left by as much, so that
@@ -1457,41 +1459,13 @@ pub(super) fn change_counts(lines: &[Detail]) -> Option<(usize, usize)> {
     })
 }
 
-/// How a command ended, when it was not with 0: the last of what a tool told of what it did (see `Detail::Exit`).
-pub(super) fn exit_of(details: &[Detail]) -> Option<i32> {
-    match details.last() {
-        Some(Detail::Exit(code)) => Some(*code),
-        _ => None,
-    }
-}
-
-/// What a card shows of what a tool did: all of it but how it ended, which is the header's.
+/// What a card shows of what a tool did: all of it but the code that a command ended with (see `Detail::Exit`). A row says nothing of how
+/// a call ended (Cursor's way: a failure is not drawn red and is not told in a word at the end of the row), and what the call printed is
+/// what its card says of why.
 pub(super) fn lines_of(details: &[Detail]) -> &[Detail] {
     match details.split_last() {
         Some((Detail::Exit(_), lines)) => lines,
         _ => details,
-    }
-}
-
-/// `exit 2`, in the colour of an error. A script finds it by `chat-tool-exit-` and the row.
-pub(super) fn exit_chip(code: i32, ix: usize, theme: Theme, mono: &SharedString) -> Div {
-    named(
-        div()
-            .flex_none()
-            .text_size(px(META))
-            .font_family(mono.clone())
-            .text_color(red(theme))
-            .child(SharedString::from(format!("exit {code}"))),
-        move || format!("chat-tool-exit-{ix}"),
-    )
-}
-
-/// How a tool ended when it did not go well, as the plain word at the end of its row, in the colour of an error: `exit 2` for a command
-/// that told its code, else `Failed`. A script finds the second by `chat-tool-failed-` and the row.
-pub(super) fn ended_chip(ended: turn::Ended, ix: usize, theme: Theme, mono: &SharedString) -> Div {
-    match ended {
-        turn::Ended::Code(code) => exit_chip(code, ix, theme, mono),
-        turn::Ended::Failed => named(div().flex_none().text_size(px(META)).text_color(red(theme)).child("Failed"), move || format!("chat-tool-failed-{ix}")),
     }
 }
 
@@ -1570,7 +1544,8 @@ pub(super) fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
                 Detail::Skip(count) => ("\u{2026}", format!("{count} unchanged lines"), dim, None, dim),
                 Detail::More(count) => ("\u{2026}", format!("{count} more lines"), dim, None, dim),
                 Detail::Left(count) => ("\u{2026}", format!("{count} lines left out"), dim, None, dim),
-                Detail::Exit(code) => (" ", format!("exit {code}"), legible_on(theme.danger, well, theme), None, theme.danger),
+                // The code that a command ended with is a line of what it printed, in the colour of the rest of it (Cursor's way: no red).
+                Detail::Exit(code) => (" ", format!("exit {code}"), dim, None, dim),
             };
             // What a file's own lines say is read in the colour of the text, and its words in theirs.
             let body: AnyElement = match (line, reading.as_mut()) {

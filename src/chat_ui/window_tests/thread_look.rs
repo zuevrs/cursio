@@ -53,3 +53,80 @@ fn the_new_line_is_a_rule_with_its_word_in_the_middle_and_is_twenty_eight_points
     })
     .unwrap();
 }
+
+// ---- Failures (A) ----
+
+fn began(id: &str, title: &str, kind: &str) -> Event {
+    Event::ToolBegan { id: id.into(), title: title.into(), kind: kind.into(), parent: None, agent: None, args: None }
+}
+
+fn ended(id: &str, title: &str, ok: bool, details: Vec<Detail>) -> Event {
+    Event::ToolEnded { id: id.into(), title: title.into(), ok, details, stopped: false }
+}
+
+/// A turn of a read that went well (item 1), one that failed (2), an edit that went well (3), one that failed (4), a command that went well
+/// (5), one that failed with its code and its lines (6) and one that failed with one line (7).
+fn failures() -> Vec<Event> {
+    let out = |text: &str| Detail::Output(text.into());
+    vec![
+        Event::User { text: "check the build".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        began("r1", "Read src/lib.rs", "read"),
+        ended("r1", "Read src/lib.rs", true, vec![out("fn main() {}")]),
+        began("r2", "Read missing/config.toml", "read"),
+        ended("r2", "Read missing/config.toml", false, vec![out("No such file or directory")]),
+        began("e1", "Edit src/lib.rs", "edit"),
+        ended("e1", "Edit src/lib.rs", true, vec![Detail::File("src/lib.rs".into()), Detail::Removed("a".into()), Detail::Added("b".into())]),
+        began("e2", "Edit src/gone.rs", "edit"),
+        ended("e2", "Edit src/gone.rs", false, vec![out("the old text was not found")]),
+        began("c1", "Run cargo check", "execute"),
+        ended("c1", "Run cargo check", true, vec![out("Finished")]),
+        began("c2", "Run cargo build --release", "execute"),
+        ended("c2", "Run cargo build --release", false, vec![out("error[E0425]: cannot find value"), out("error: could not compile"), Detail::Exit(101)]),
+        began("c3", "Run ls missing", "execute"),
+        ended("c3", "Run ls missing", false, vec![out("ls: missing: No such file or directory")]),
+        Event::Said { text: "The build does not compile.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 3 },
+    ]
+}
+
+// Cursor's way (fix7_thread_look): a failure is not drawn red.
+#[gpui_kit::test]
+fn a_call_that_failed_has_no_word_at_the_end_of_its_row_and_no_line_under_it_and_a_read_or_an_edit_says_it_was_attempted(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, failures());
+    for width in [860.0f32, 600.0] {
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(width), px(1000.0)));
+            window.bounds_changed(cx);
+            // The run is open: every row of it is drawn.
+            view.update(cx, |view, cx| {
+                view.folds.insert(1, true);
+                cx.notify();
+            });
+            for _ in 0..3 {
+                window.render_frame(cx);
+            }
+            let boxes = frames_of(window, cx);
+            let when = format!("at {width}px");
+            for ix in 1..=7 {
+                assert!(boxes.contains_key(&format!("chat-tool-{ix}")), "the row {ix} is drawn {when}: {:?}", boxes.keys().collect::<Vec<_>>());
+                for name in ["chat-tool-fail-", "chat-tool-exit-", "chat-tool-failed-"] {
+                    assert!(!boxes.contains_key(&format!("{name}{ix}")), "{name}{ix} is drawn {when}");
+                }
+                assert!(boxes[&format!("chat-tool-{ix}")].3 <= 30.0, "the row {ix} is one line {when}: {:?}", boxes[&format!("chat-tool-{ix}")]);
+            }
+            let verb = |ix: usize| boxes[&format!("chat-verb-{ix}")].2;
+            // `Read attempted` and `Edit attempted` are words of their own; a read, an edit or a command that went well says its own verb, and a
+            // command that failed says its verb too (nothing is said of the failure of a command).
+            assert!(verb(2) > verb(1) * 2.0, "the read that failed says more than `Read` {when}: {} against {}", verb(2), verb(1));
+            assert!(verb(4) > verb(3) * 2.0, "the edit that failed says more than `Edited` {when}: {} against {}", verb(4), verb(3));
+            for ix in [6, 7] {
+                assert!((verb(ix) - verb(5)).abs() <= 0.5, "the command {ix} that failed says `Ran` as the one that did not {when}: {} against {}", verb(ix), verb(5));
+            }
+            // The dump says the number the line leaves out.
+            let runs = view.read(cx).runs_describe(cx);
+            assert!(runs.iter().any(|run| run.starts_with("run 1:") && run.ends_with(" | failed: 4")), "the run has its four failures counted {when}: {runs:?}");
+        })
+        .unwrap();
+    }
+}

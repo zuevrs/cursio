@@ -34,6 +34,7 @@ impl Render for ChatView {
         forget_named("chat-footer-");
         forget_named("chat-code-");
         forget_named("chat-tool-");
+        forget_named("chat-verb-");
         forget_named("chat-fold-");
         forget_named("chat-thought-");
         forget_named("chat-visual-");

@@ -161,6 +161,11 @@ impl Workspace {
                 out.push_str(&line);
                 out.push('\n');
             }
+            // What the line of each run says, and how many of its calls failed (the line does not: Cursor's way, `chat_ui::list_slots`).
+            for line in chat.read(cx).runs_describe(cx) {
+                out.push_str(&line);
+                out.push('\n');
+            }
             // What the cards of pasted pictures call them, in the field and on the messages that were sent.
             for line in chat.read(cx).pasted_lines(cx) {
                 out.push_str(&format!("pasted: {line}\n"));

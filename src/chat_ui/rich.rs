@@ -80,7 +80,7 @@ pub(super) fn plain_row(tool: &Tool, (ix, root): (usize, usize), theme: Theme, m
     let chips = change_counts(lines).map(|counts| counts_chip(counts, theme, mono).into_any_element()).into_iter().collect();
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, cut), all_words(kept, left)));
-    let parts = Parts { verb, object, chips, usual: turn::opens(look.state, &tool.details).then_some(false), line: None };
+    let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
     let whole = tool.whole.clone();
     frame(
         &look,
@@ -97,8 +97,9 @@ pub(super) fn plain_row(tool: &Tool, (ix, root): (usize, usize), theme: Theme, m
 // ---- the pieces ---------------------------------------------------------------------------------------------------------------
 
 /// The picture of the row: the picture of its kind, quiet (the faint text, as a mark is), a square when it was stopped. It is the same
-/// at work and when it failed: the sign that a tool is at work is its verb (`verb_el`), and the sign that it failed is the word at the end
-/// of its row and the line under it (`frame`), which are in the colour of an error where a picture in it would be a second one.
+/// at work and when it failed: the sign that a tool is at work is its verb (`verb_el`), and a call that failed is drawn as the others
+/// are (Cursor's way, `fix7_thread_look`): no red word at the end of its row and no red line under it. What went wrong is one press away,
+/// in the card that the row opens to, and a read or an edit that failed says `attempted` in its verb (`attempted_words`).
 fn mark(look: &Look) -> AnyElement {
     let faint = look.theme.text_faint;
     match look.state {
@@ -118,11 +119,15 @@ fn chip(words: impl Into<String>, color: gpui_kit::Hsla, mono: Option<&SharedStr
         .into_any_element()
 }
 
-/// The line under the row of a tool that did not go well: the last line that it printed, in the font of code and the colour of an error,
-/// on the pane and in no box. A script finds it by `chat-tool-fail-` and the row.
-fn failure_el(words: String, ix: usize, theme: Theme, mono: &SharedString) -> AnyElement {
-    let line = div().min_w_0().truncate().font_family(mono.clone()).text_size(px(CODE)).text_color(red(theme)).child(SharedString::from(words));
-    named(line, move || format!("chat-tool-fail-{ix}")).into_any_element()
+/// What the verb of a row says in place of its own when the call failed, as Cursor says it: `Read attempted` of a read that did not come
+/// to anything and `Edit attempted` of an edit that did not. Nothing is said of any other call that failed (a command that failed is a
+/// command, drawn as the others are), and nothing of one that was stopped or that went well.
+pub(super) fn attempted_words(kind: &str, state: ToolState) -> Option<&'static str> {
+    match (kind, state) {
+        ("read", ToolState::Failed) => Some("Read attempted"),
+        ("edit" | "write", ToolState::Failed) => Some("Edit attempted"),
+        _ => None,
+    }
 }
 
 /// A name: the server and the tool of a call of a tool of a server, as words in the font of code (the first of them, `strong`, in the
@@ -237,7 +242,7 @@ pub(super) fn time_words(state: ToolState, took: Option<Duration>) -> Option<Str
 }
 
 /// The verb of a row (`Reading`, `Ran`). The one sign that a tool is at work is that its verb shimmers; where motion is not wanted the
-/// verb is in the colour of the text and not the dim one. It is the quiet one when the tool failed too: that is said by the end of the row.
+/// verb is in the colour of the text and not the dim one. It is the quiet one when the tool failed too (a read or an edit says `attempted`).
 pub(super) fn verb_el(verb: String, state: ToolState, ix: usize, theme: Theme) -> AnyElement {
     let running = state == ToolState::Running;
     let moves = widgets::moves();
@@ -265,6 +270,10 @@ pub(super) fn chevron(open: bool, moving: Option<motion::Moving>, key: (&'static
 
 /// The header, the card, and the way to all of it: what every row of a tool is, as `tool_row` sets them.
 fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement>, all: Option<(bool, String)>, cx: &App) -> AnyElement {
+    let mut parts = parts;
+    if let Some(words) = attempted_words(&look.tool.kind, look.state) {
+        parts.verb = words.to_string();
+    }
     let (theme, ix, root) = (look.theme, look.ix, look.root);
     let dim = dim(theme);
     let key = format!("tool-{ix}");
@@ -276,21 +285,12 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     };
     let took = look.view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
     let time = time_words(look.state, took.map(|took| took.how_long()));
-    // A tool that did not go well says so in a plain word at the end of its row and, under it, the last line that it printed: a failure is
-    // not behind a press. A child agent says how it ended in its own line.
-    let own = look.tool.kind == tools::SUBAGENT;
-    let ended = (!own).then(|| turn::ended(look.state, &look.tool.details)).flatten();
-    let failure = (!own).then(|| turn::failure_line(look.state, &look.tool.details)).flatten();
+    // A tool that did not go well is a row like the rest (Cursor's way): no red word at the end of it and no red line under it. Why it did
+    // not is what it printed, in the card that the row opens to; a read or an edit says `attempted` in its verb (`attempted_words`).
     let mut said = parts.chips;
-    said.extend(ended.map(|ended| ended_chip(ended, ix, theme, look.mono).into_any_element()));
     said.extend(time.map(|time| div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time)).into_any_element()));
     let more = usual.is_some();
     let toggle = look.view.clone();
-    // What it says of a failure goes while the row is open (the card then has all that it printed) and comes as the row shuts.
-    let failure = failure.filter(|_| !open || moving.is_some());
-    if failure.is_none() {
-        forget_named(&format!("chat-tool-fail-{ix}"));
-    }
     // A row has no fill at rest and no frame: the tone of the pane a step towards the text when it is pointed at, and corners of 6.
     let stop = look.view.read_with(cx, |this, cx| this.stop_handle(&format!("tool-open-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
     let header = div()
@@ -321,18 +321,15 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
                 .items_center()
                 .gap(px(S2))
                 .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(mark(look)))
-                .child(verb_el(parts.verb, look.state, ix, theme))
+                // Named by the row, so that a test or a script reads how wide the words of the verb are (`Read attempted` is wider than `Read`).
+                // Not `chat-tool-…`: what counts the boxes of that prefix counts the rows.
+                .child(named(div().flex().flex_none().child(verb_el(parts.verb, look.state, ix, theme)), move || format!("chat-verb-{ix}")))
                 .child(div().flex_1().min_w_0().flex().overflow_hidden().child(parts.object))
                 .children(said)
                 .when(more, |this| this.child(chevron(open, moving, ("tool-chevron", ix), theme)))
                 // A row with nothing to open keeps the room of the chevron, so that the times of the rows are in one column.
                 .when(!more, |this| this.child(div().w(px(12.0)).flex_none())),
         )
-        // What shows of the card while it is shut goes the other way as the card opens, and comes as it shuts: the two are one move.
-        .when_some(failure, |this, words| {
-            let line = failure_el(words, ix, theme, look.mono);
-            this.child(motion::reveal(div().pl(px(16.0 + S2)).min_w_0().child(line), ("tool-failure", ix), moving.map(motion::Moving::inverse), widgets::Tempo::OPEN))
-        })
         .when_some(parts.line, |this, line| this.child(div().pl(px(16.0 + S2)).min_w_0().child(line)));
     let header = named(header, move || format!("chat-tool-{ix}"));
     // The card hangs out to the left by the room that the header has round its picture, so that what it opens to is in line with it.
@@ -391,9 +388,9 @@ fn counted(tool: &Tool, lines: &[Detail]) -> (usize, usize) {
 
 // ---- a command ----------------------------------------------------------------------------------------------------------------
 
-/// A command: its words as code, how it ended where that was badly (`frame`: the code, or `Failed`, and the last line that it printed,
-/// in the colour of an error), how long it took. It is one line at rest, with none of what it printed under it; it opens to what it
-/// printed, in a box of at most 200 that is scrolled, and to all of it.
+/// A command: its words as code, how long it took. It is one line at rest, with none of what it printed under it, also when it did not go
+/// well (Cursor's way: nothing is red and nothing is said of it); it opens to what it printed, the code that it ended with among it, in a
+/// box of at most 200 that is scrolled, and to all of it.
 fn command(look: &Look, cx: &App) -> AnyElement {
     let tool = look.tool;
     let (verb, said) = tools::words(tool, look.state);
@@ -403,7 +400,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left)));
     let (details, whole) = (plain(lines), plain(&tool.whole));
-    let parts = Parts { verb, object, chips: Vec::new(), usual: turn::opens(look.state, &tool.details).then_some(false), line: None };
+    let parts = Parts { verb, object, chips: Vec::new(), usual: turn::opens(&tool.details).then_some(false), line: None };
     let ix = look.ix;
     frame(
         look,
@@ -452,7 +449,7 @@ fn read(look: &Look, cx: &App) -> AnyElement {
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, HEAD), all_words(kept, left)));
     let lang = read_lang(tool);
-    let parts = Parts { verb, object, chips, usual: turn::opens(look.state, &tool.details).then_some(false), line: None };
+    let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
     let whole = tool.whole.clone();
     frame(
         look,
@@ -497,7 +494,7 @@ fn change(look: &Look, cx: &App) -> AnyElement {
     let all = Some((opens_to_more(lines, &tool.whole, cut), all_words(kept, left)));
     // An edit is a line (the file, `+18 −3`) that is shut: the diff is one press away and the end-of-turn line is where the changes of the
     // turn are looked at together.
-    let parts = Parts { verb, object, chips, usual: turn::opens(look.state, &tool.details).then_some(false), line: None };
+    let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
     let whole = tool.whole.clone();
     let tool_id = tool.id.clone();
     frame(
@@ -661,7 +658,7 @@ fn search(look: &Look, cx: &App) -> AnyElement {
     let object = code_el(&said, look.theme, look.mono);
     let can_all = found.len() > PLACES;
     let all = Some((can_all, if left > 0 { format!("Show {} of {}", found.len().min(MOST_PLACES), found.len() + left) } else { format!("Show all {}", found.len()) }));
-    let parts = Parts { verb, object, chips, usual: turn::opens(look.state, &tool.details).then_some(false), line: None };
+    let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
     let (theme, mono) = (look.theme, look.mono.clone());
     frame(
         look,
@@ -745,7 +742,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
     }
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, HEAD), all_words(kept, left)));
-    let parts = Parts { verb, object, chips, usual: (turn::opens(look.state, &tool.details) || page.is_some()).then_some(false), line: None };
+    let parts = Parts { verb, object, chips, usual: (turn::opens(&tool.details) || page.is_some()).then_some(false), line: None };
     let (whole, ix) = (tool.whole.clone(), look.ix);
     frame(
         look,
@@ -824,7 +821,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
     };
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left)));
-    let parts = Parts { verb, object, chips: Vec::new(), usual: turn::opens(look.state, &tool.details).then_some(false), line: None };
+    let parts = Parts { verb, object, chips: Vec::new(), usual: turn::opens(&tool.details).then_some(false), line: None };
     let whole = tool.whole.clone();
     frame(
         look,

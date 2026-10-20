@@ -438,3 +438,26 @@ pub(super) fn slots_when(
     }
     slots
 }
+
+impl ChatView {
+    /// What the line of each run says, one entry for a run, for a test or a script to read (the `chat` dump): `run 3: Worked for 3s ·
+    /// explored 1 file, ran 3 commands | failed: 4`. The line itself does not tell the calls that failed (Cursor's way, `fix7_thread_look`:
+    /// nothing about a failure is drawn red or counted in the words of a run), so the number is here, and only for a run in which a call failed.
+    pub fn runs_describe(&self, cx: &App) -> Vec<String> {
+        let Some(log) = self.terminal.read(cx).chat() else {
+            return Vec::new();
+        };
+        self.slots
+            .iter()
+            .enumerate()
+            .filter_map(|(at, slot)| {
+                let Shown::Run(count) = slot.shown else {
+                    return None;
+                };
+                let took: Duration = (at..at + count).filter_map(|ix| self.took.get(&ix).map(Took::how_long)).sum();
+                let (words, failed) = rows::fold_words_of_run(&log.items, at, count, slot.worked, Some(took.as_secs()), |ix| self.tree.parent(ix).is_some());
+                Some(format!("run {at}: {words}{}", if failed > 0 { format!(" | failed: {failed}") } else { String::new() }))
+            })
+            .collect()
+    }
+}

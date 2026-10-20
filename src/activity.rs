@@ -13,7 +13,6 @@ use crate::chat::{AskKind, Item, Tool, ToolState};
 use crate::facts::{cut_chars, cut_middle};
 use crate::wire::AgentState;
 use serde::{Deserialize, Serialize};
-use std::ops::Range;
 use std::time::Duration;
 
 /// The kind that says a call starts a child agent (see `acp::child`).
@@ -200,7 +199,8 @@ pub struct Tally {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub files: u32,
     /// Calls of a chat that did not go well (`went_badly`), each once and also in its own kind: a command that failed is a command that
-    /// was run. Only the chat's fold line says it (`fold_line`); what hooks tell does not say whether a call failed, so it is 0 for them.
+    /// was run. The fold line does not say it (Cursor's way, `fix7_thread_look`: nothing about a failure is drawn red or counted in the words
+    /// of a run); only the dump of the Thread does. What hooks tell does not say whether a call failed, so it is 0 for them.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub failed: u32,
     /// The files that were told apart, to count each once; not sent: the count is.
@@ -269,23 +269,8 @@ impl Tally {
     /// whatever the order the calls came in: what was looked at, what was fetched, what was run, what was changed, who was started.
     /// Thinking is not counted when anything else was done (the time of the run says it); it is the line when it is all there is.
     /// Nothing done is an empty line.
+    /// A call that failed is counted in its kind and not told apart here: the line of a run does not say `, 4 failed` (Cursor's way).
     pub fn words(&self) -> String {
-        self.compose(false).0
-    }
-
-    /// `words`, with the calls that failed told after what the tools did and before the size of the changes (`Explored 1 file, ran 4
-    /// commands, 1 failed · +1 -1 in 1 file`), and the bytes of that phrase in the line, for a window that draws it in its own colour.
-    /// When no call failed this is `words` to the letter, and there is no phrase.
-    pub fn words_and_failures(&self) -> (String, Option<Range<usize>>) {
-        self.compose(true)
-    }
-
-    /// `1 failed`, `3 failed`: what the fold line says of the calls that did not go well. "Failed", as the rest of the window says it.
-    fn failed_words(&self) -> Option<String> {
-        (self.failed > 0).then(|| format!("{} failed", self.failed))
-    }
-
-    fn compose(&self, failures: bool) -> (String, Option<Range<usize>>) {
         let mut words: Vec<String> = Vec::new();
         let mut explored: Vec<String> = Vec::new();
         if self.read > 0 {
@@ -313,19 +298,10 @@ impl Tally {
             words.push(if self.thoughts == 1 { "thought".to_string() } else { format!("thought {} times", self.thoughts) });
         }
         let mut line = words.join(", ");
-        let mut failed = None;
-        if let Some(phrase) = self.failed_words().filter(|_| failures) {
-            if !line.is_empty() {
-                line.push_str(", ");
-            }
-            failed = Some(line.len()..line.len() + phrase.len());
-            line.push_str(&phrase);
-        }
         if let Some(changed) = changed {
             line = if line.is_empty() { changed } else { format!("{line} \u{b7} {changed}") };
         }
-        // Only the case of the first letter changes, and every word that a line begins with is ASCII: the bytes of the phrase stay where they are.
-        (capital(&line), failed)
+        capital(&line)
     }
 
     /// The most that fits a line of 40 characters: what was changed when that is known, else the first of what was done.
@@ -346,26 +322,14 @@ pub fn fold_words(kinds: &[&str]) -> String {
 /// What the line of a folded run of a chat says: how long the agent worked when that is told (`Worked for 45s`), joined with what
 /// its tools did (`Worked for 45s · ran 4 commands, read 2 files`) when the run had tools other than thinking, or what the tools
 /// did alone when the turn had more than one run or is still going. `worked` is the words of the time.
-/// Calls that failed in the run are told after what the tools did (`Worked for 1s · explored 1 file, ran 4 commands, 1 failed · +1 -1 in 1
-/// file`), and a run in which none did is the line it always was, to the letter. This is the plain string, which a test reads (the window
-/// draws `fold_line_marked`, which is this and where its phrase of failures is).
-#[cfg(test)]
+/// Calls that failed in the run are not told (Cursor's way, `fix7_thread_look`): the line of a run in which some did is the line of one
+/// in which none did (`Worked for 1s · explored 1 file, ran 4 commands · +1 -1 in 1 file`), and the number is in `Tally::failed`.
 pub fn fold_line(worked: Option<String>, tally: &Tally) -> String {
-    fold_line_marked(worked, tally).0
-}
-
-/// `fold_line`, and the bytes in it of the phrase that tells the calls that failed (none when no call did), for the row that draws that
-/// phrase and no other in the colour of danger.
-pub fn fold_line_marked(worked: Option<String>, tally: &Tally) -> (String, Option<Range<usize>>) {
-    let (summary, failed) = tally.words_and_failures();
+    let summary = tally.words();
     match worked {
-        Some(time) if !tally.only_thinking() && !summary.is_empty() => {
-            let head = format!("{time} \u{b7} ");
-            let failed = failed.map(|bytes| head.len() + bytes.start..head.len() + bytes.end);
-            (format!("{head}{}", lower(&summary)), failed)
-        }
-        Some(time) => (time, None),
-        None => (summary, failed),
+        Some(time) if !tally.only_thinking() && !summary.is_empty() => format!("{time} \u{b7} {}", lower(&summary)),
+        Some(time) => time,
+        None => summary,
     }
 }
 
@@ -1576,7 +1540,7 @@ mod tests {
     }
 }
 
-/// The calls that failed: counted once in the tally of a turn, told once in the fold line of its run, and in no other place.
+/// The calls that failed: counted once in the tally of a turn, and told in no line of the window (Cursor's way; the dump of the Thread has the count).
 #[cfg(test)]
 mod fold_failures {
     use super::*;
@@ -1640,19 +1604,24 @@ mod fold_failures {
         assert_eq!((tally.ran, tally.failed), (3, 2), "two of the three commands of the last turn did not go well");
     }
 
+    // Cursor's way (fix7_thread_look): a failure is not drawn red. The line of a run does not count the calls that failed, though the tally does.
     #[test]
-    fn the_fold_line_says_how_many_calls_failed_after_what_the_tools_did() {
+    fn the_fold_line_does_not_say_how_many_calls_failed_though_the_tally_counts_them() {
         let worked = || Some("Worked for 1s".to_string());
-        assert_eq!(fold_line(worked(), &a_turn(1)), "Worked for 1s \u{b7} explored 1 file, ran 4 commands, 1 failed \u{b7} +1 -1 in 1 file");
-        assert_eq!(fold_line(worked(), &a_turn(3)), "Worked for 1s \u{b7} explored 1 file, ran 4 commands, 3 failed \u{b7} +1 -1 in 1 file");
-        assert_eq!(fold_line(None, &a_turn(2)), "Explored 1 file, ran 4 commands, 2 failed \u{b7} +1 -1 in 1 file", "a line with no time says it too");
+        let line = "Worked for 1s \u{b7} explored 1 file, ran 4 commands \u{b7} +1 -1 in 1 file";
+        for failed in [0, 1, 3] {
+            let turn = a_turn(failed);
+            assert_eq!(fold_line(worked(), &turn), line, "{failed} failed: the same line as one in which none did");
+            assert_eq!(turn.failed, failed, "and the number is kept");
+        }
+        assert_eq!(fold_line(None, &a_turn(2)), "Explored 1 file, ran 4 commands \u{b7} +1 -1 in 1 file", "a line with no time says nothing of it either");
         let mut one = Tally::of_kinds(&["execute"]);
         one.failed = 1;
-        assert_eq!(fold_line(worked(), &one), "Worked for 1s \u{b7} ran 1 command, 1 failed", "with no size of changes the phrase ends the line");
+        assert_eq!(fold_line(worked(), &one), "Worked for 1s \u{b7} ran 1 command");
         let mut edits = Tally::default();
         edits.edit(&["a"], None);
         edits.failed = 1;
-        assert_eq!(fold_line(None, &edits), "Edited 1 file, 1 failed");
+        assert_eq!(fold_line(None, &edits), "Edited 1 file");
     }
 
     #[test]
@@ -1660,19 +1629,9 @@ mod fold_failures {
         let none = a_turn(0);
         assert_eq!(fold_line(Some("Worked for 1s".into()), &none), "Worked for 1s \u{b7} explored 1 file, ran 4 commands \u{b7} +1 -1 in 1 file");
         assert_eq!(fold_line(None, &none), none.words());
-        assert_eq!(none.words_and_failures(), (none.words(), None), "no phrase and no mark where nothing failed");
         let thoughts = Tally::of_kinds(&["think", "think"]);
         assert_eq!(fold_line(Some("Worked for 12s".into()), &thoughts), "Worked for 12s");
-        assert_eq!(fold_line_marked(Some("Worked for 3s".into()), &Tally::default()), ("Worked for 3s".to_string(), None));
-    }
-
-    #[test]
-    fn the_phrase_of_the_failures_is_marked_by_its_own_bytes_and_by_no_other() {
-        for (worked, failed) in [(Some("Worked for 1m 5s".to_string()), 3), (Some("Worked for 1s".to_string()), 1), (None, 12)] {
-            let (line, marked) = fold_line_marked(worked, &a_turn(failed));
-            let marked = marked.expect("the phrase of the failures is marked");
-            assert_eq!(&line[marked], format!("{failed} failed"));
-        }
+        assert_eq!(fold_line(Some("Worked for 3s".into()), &Tally::default()), "Worked for 3s");
     }
 
     #[test]

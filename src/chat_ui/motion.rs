@@ -26,12 +26,6 @@ impl Moving {
         let to = if self.open { 1.0 } else { 0.0 };
         if done >= 1.0 { to } else { self.from + (to - self.from) * curve.at(done) }
     }
-
-    /// The move of what goes the other way as this one goes (what shows of a card while it is shut, as the card opens): shut as this is
-    /// open, and as open as this is shut, at every moment of the move.
-    pub(super) fn inverse(self) -> Moving {
-        Moving { epoch: self.epoch, from: 1.0 - self.from, open: !self.open }
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -803,17 +797,6 @@ mod tests {
         }
         let from_half = Moving { epoch: 3, from: 0.5, open: true };
         assert_eq!((from_half.way(0.0, Curve::OUT_STRONG), from_half.way(2.0, Curve::OUT_STRONG)), (0.5, 1.0));
-    }
-
-    #[test]
-    fn what_goes_the_other_way_is_as_shut_as_the_other_is_open_at_every_moment() {
-        let opening = Moving { epoch: 1, from: 0.25, open: true };
-        for step in 0..=10 {
-            let done = step as f32 / 10.0;
-            let sum = opening.way(done, Curve::OUT_STRONG) + opening.inverse().way(done, Curve::OUT_STRONG);
-            assert!((sum - 1.0).abs() < 1e-5, "at {done} the two are {sum} together");
-        }
-        assert_eq!(opening.inverse().inverse(), opening);
     }
 
     #[test]
