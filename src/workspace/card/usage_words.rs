@@ -99,7 +99,7 @@ pub(super) fn resets(window: Window, part: &limits::Part) -> String {
 
 /// Whether the foot still says `Usage`: it does not once the nearest limit is `NEAR_LIMIT` used, for the reset needs the room.
 pub(super) fn says_usage(near: Option<&Nearest>) -> bool {
-    !near.is_some_and(|near| near.part.percent >= NEAR_LIMIT)
+    near.is_none_or(|near| near.part.percent < NEAR_LIMIT)
 }
 
 /// What the foot says after its meter.
@@ -326,6 +326,6 @@ mod tests {
     #[test]
     fn the_one_value_of_each_open_point_is_what_the_design_chose() {
         assert_eq!((NEAR_LIMIT, AT_LIMIT), (80, 95));
-        assert!(NEAR_LIMIT < AT_LIMIT);
+        const { assert!(NEAR_LIMIT < AT_LIMIT) };
     }
 }
