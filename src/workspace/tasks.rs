@@ -14,6 +14,8 @@ use gpui_kit::component::input::{InputEvent, TextareaState};
 mod sheet;
 #[cfg(all(test, feature = "offscreen"))]
 mod stay_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod archive_button_tests;
 
 /// The branches that the sheet offers to make a task from: the rest are a word away on the command line.
 const MOST_BASES: usize = 12;
@@ -1327,11 +1329,12 @@ impl Workspace {
             Some(Dialog::Archive(ask)) => {
                 let (lines, risky) = self.archive_task_lines(ask, cx);
                 format!(
-                    "task archive: {}{}{}\n{}",
+                    "task archive: {}{}{}\n{}    button: {}\n",
                     ask.here.name,
                     if risky { ", something would be lost" } else { "" },
                     ask.problem.as_ref().map(|problem| format!(", problem: {problem}")).unwrap_or_default(),
                     said(lines),
+                    sheet::archive_button(risky, ask.working),
                 )
             }
         }
