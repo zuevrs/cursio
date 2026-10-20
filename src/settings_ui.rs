@@ -101,8 +101,6 @@ pub enum SettingsEvent {
     Import,
     /// Something is to be done to a plugin, or a plugin asked for: the window does it (the chat of New plugin... puts the settings away).
     Plugin(plugins_page::PluginDo),
-    /// A folder is to be chosen and opened as a project (Open folder... of the Projects page), and the settings put away to let the tab be seen.
-    OpenFolder,
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -607,6 +605,8 @@ pub struct SettingsView {
     /// Which of those folders were not folders when they were looked for. The disk is asked where the projects are looked for and
     /// never where the page is drawn: a folder on a volume that does not answer would hold the window at every frame.
     roots_missing: Vec<std::path::PathBuf>,
+    /// Whether the Projects page shows the field of a typed path: it waits behind the quiet button `Type a path…` (`roots.rs`).
+    roots_typing: bool,
     /// What a program of the palette is called, and what starts it.
     agent_name: Entity<Field>,
     agent_command: Entity<Field>,
@@ -745,6 +745,7 @@ impl SettingsView {
             roots_found: None,
             roots_looking: None,
             roots_missing: Vec::new(),
+            roots_typing: false,
             agent_name,
             agent_command,
             agent_note: None,
@@ -1074,6 +1075,9 @@ impl SettingsView {
     /// Puts text in the field of the folder that projects are looked for in,
     /// in place of what was there.
     pub fn type_root(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // A field is typed in where it is seen: it waits behind `Type a path…` until something is typed.
+        self.roots_typing = true;
+        cx.notify();
         self.root_field.update(cx, |field, cx| {
             field.clear(window, cx);
             field.type_text(text, window, cx);
@@ -1254,7 +1258,7 @@ impl SettingsView {
             out.push_str(&format!("  lit: {} on {}\n", flash.title, flash.page.name()));
         }
         if self.page == Page::Projects {
-            out.push_str(&format!("  projects: {} [button: {}]\n", projects::WHAT_A_PROJECT_IS, projects::OPEN_FOLDER));
+            out.push_str(&self.projects_describe());
         }
         if !self.config.project_roots.is_empty() {
             out.push_str(&format!("  project roots: {}\n", self.config.project_roots.join(", ")));
@@ -2860,16 +2864,7 @@ impl SettingsView {
         match page {
             Page::Appearance => self.appearance_items(cx),
             Page::Terminal => self.terminal_items(window, cx),
-            // The editor is below the folders: what a script clicks among them has not moved.
-            Page::Projects => {
-                let mut items = vec![Item::Block {
-                    label: "Project folders",
-                    words: "projects folders roots where code repos repositories git look find known directory list palette workspace workspaces open folder choose browse",
-                    body: self.roots_block(window, cx).into_any_element(),
-                }];
-                items.extend(self.editor_items(cx));
-                items
-            }
+            Page::Projects => self.project_items(window, cx),
             Page::Shortcuts => self.shortcut_items(cx),
             Page::Dictation => self.dictation_items(cx),
             Page::Notifications => self.notification_items(cx),
@@ -2952,141 +2947,6 @@ impl SettingsView {
     fn forget_root(&mut self, root: String, cx: &mut Context<Self>) {
         self.root_note = None;
         self.pick(Pick::ForgetProjectRoot(root), cx);
-    }
-
-    /// The folders that projects are looked for in, with how many are in each,
-    /// the usual ones that could be added with a click, and a way to say another.
-    fn roots_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let mono = SharedString::from(self.config.font.family.clone());
-        let home = roots::home();
-        let folders: Vec<Option<std::path::PathBuf>> =
-            self.config.project_roots.iter().map(|root| projects::expand_root(root, home.as_deref())).collect();
-        let rows: Vec<Div> = self
-            .config
-            .project_roots
-            .iter()
-            .zip(&folders)
-            .enumerate()
-            .map(|(ix, (root, folder))| {
-                let forget = root.clone();
-                let there = folder.as_ref().is_some_and(|folder| !self.roots_missing.contains(folder));
-                let count = folder.as_ref().and_then(|folder| {
-                    self.roots_found.as_ref().map(|found| found.iter().filter(|project| project.starts_with(folder)).count())
-                });
-                let (words, color) = match (there, count) {
-                    (false, _) => ("not a folder here".to_string(), theme.danger),
-                    (true, Some(1)) => ("1 project".to_string(), theme.text_dim),
-                    (true, Some(count)) => (format!("{count} projects"), theme.text_dim),
-                    (true, None) => ("looking\u{2026}".to_string(), theme.text_faint),
-                };
-                self.list_row()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .font_family(mono.clone())
-                            .text_size(px(12.5))
-                            .text_color(theme.text)
-                            .child(SharedString::from(root.clone())),
-                    )
-                    .child(div().flex_none().text_size(px(12.0)).text_color(color).child(SharedString::from(words)))
-                    .child(named(
-                        controls::icon_button(("forget-root", ix), assets::CLOSE, theme).on(Tone::Card)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.forget_root(forget.clone(), cx))),
-                        move || format!("forget-root-{ix}"),
-                    ))
-            })
-            .collect();
-
-        // The usual places for projects that are there, and not named yet.
-        let named_folders: Vec<std::path::PathBuf> = folders.iter().flatten().cloned().collect();
-        let usual: Vec<(String, std::path::PathBuf)> = home
-            .as_deref()
-            .map(|home| {
-                projects::usual_roots(home, &named_folders)
-                    .into_iter()
-                    .map(|folder| (projects::shown(&folder, Some(home)), folder))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let suggestions: Vec<AnyElement> = usual
-            .into_iter()
-            .enumerate()
-            .map(|(ix, (shown, _))| {
-                let take = shown.clone();
-                named(
-                    roots::suggestion(("root-suggest", ix), SharedString::from(roots::suggestion_words(&shown)), theme).on_click(cx.listener(
-                        move |this, _: &ClickEvent, window, cx| this.add_root_named(take.clone(), window, cx),
-                    )),
-                    move || format!("root-suggest-{ix}"),
-                )
-                .into_any_element()
-            })
-            .collect();
-
-        let found = roots_found_line(self.roots_found.as_deref(), !self.config.project_roots.is_empty());
-        let field = self.text_box("root-field", &self.root_field, false, window, cx).flex_1();
-        let ready = !self.root_field.read(cx).text().trim().is_empty();
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            // What a project is, in one line, and the way to open a folder that is not one yet (the dialog of the window asks for it).
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::MD))
-                    .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(theme.text_dim).child(projects::WHAT_A_PROJECT_IS))
-                    .child(named(
-                        widgets::button("open-folder", projects::OPEN_FOLDER, Kind::Secondary, theme)
-                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenFolder))),
-                        || "open-folder".to_string(),
-                    )),
-            )
-            .child(self.block_title(
-                "Folders to look in",
-                "Folders named here are searched for projects too (\u{2318}O)",
-            ))
-            .child(self.list_card(if rows.is_empty() {
-                vec![div().child(
-                    controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No folder named yet", &theme)
-                        .icon(assets::FOLDER)
-                        .hint("Only the projects you work in are listed.")
-                        .named("state-roots-empty"),
-                )]
-            } else {
-                rows
-            }))
-            .when_some(found, |column, text| {
-                column.child(
-                    div().flex_none().px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(text)),
-                )
-            })
-            .when(!suggestions.is_empty(), |column| {
-                column.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(div().ml(px(controls::MD)).mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child(roots::SUGGESTED))
-                        .children(suggestions),
-                )
-            })
-            .child(div().flex().items_center().gap(px(8.0)).child(field).child(named(
-                // Pressed with nothing typed it says what a folder looks like, so it is quiet until there is one and not off.
-                widgets::button("add-root", "Add", if ready { Kind::Primary } else { Kind::Secondary }, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_root(window, cx))),
-                || "add-root".to_string(),
-            )))
-            .child(self.note_under_field(self.root_note.clone().map(SharedString::from)))
     }
 
     /// The rows of pointing at the screen: the key, and talking after it.
@@ -3664,23 +3524,7 @@ impl SettingsView {
                 }
                 entries
             }
-            Page::Projects => {
-                let editor_detail = if crate::editor::found().is_empty() { editor_row::NO_EDITOR.to_string() } else { String::new() };
-                vec![
-                    (
-                        "Project folders",
-                        String::new(),
-                        "projects folders roots where code repos repositories git look find known directory list palette workspace workspaces open folder choose browse",
-                        None,
-                    ),
-                    (
-                        "Editor",
-                        editor_detail,
-                        "editor open in cursor zed vs code vscode ide folder file project ssh remote computer",
-                        None,
-                    ),
-                ]
-            }
+            Page::Projects => self.projects_searchable(),
             Page::Terminal => vec![
                 (
                     "Copy on select",

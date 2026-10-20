@@ -1140,11 +1140,6 @@ impl Shell {
                 self.local().update(cx, |workspace, cx| workspace.open_tab_with(line, run, window, cx));
             }
             SettingsEvent::Import => self.open_import(None, window, cx),
-            SettingsEvent::OpenFolder => {
-                // The dialog is over the window, and the tab that it opens is in it: the settings are put away to let both be seen.
-                self.close_settings(window, cx);
-                self.local().update(cx, |workspace, cx| workspace.open_folder(window, cx));
-            }
             SettingsEvent::Plugin(what) => {
                 // The chat of a new plugin is in the window, so the settings are put away to let it be seen.
                 if *what == crate::settings_ui::plugins_page::PluginDo::New {

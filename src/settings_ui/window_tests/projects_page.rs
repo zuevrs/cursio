@@ -1,40 +1,31 @@
-//! The Projects page of the settings: what a project is in one line, and a button that opens a folder as one (the owner's point 7:
-//! a folder with no git is a project too). One test for each promise, named for it.
+//! The Projects page of the settings: what a project is in one line (the owner's point 7: a folder with no git is a project too), and
+//! no button of its own that opens a folder: the way to one is the palette's `Open folder...` and the first row of the list of ⌘O, which
+//! `workspace/open_folder_tests.rs` holds. One test for each promise, named for it.
 
 use super::*;
 
-/// Every `OpenFolder` the settings said to the window.
-fn listen_for_open_folder(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc<RefCell<u32>>, gpui_kit::Subscription) {
-    let asked = Rc::new(RefCell::new(0u32));
-    let heard = asked.clone();
-    let listening = cx.update(|cx| {
-        cx.subscribe(view, move |_, event: &SettingsEvent, _| {
-            if matches!(event, SettingsEvent::OpenFolder) {
-                *heard.borrow_mut() += 1;
-            }
-        })
-    });
-    (asked, listening)
-}
-
 #[gpui_kit::test]
-fn the_projects_page_says_what_a_project_is_in_one_line_and_has_a_button_that_asks_for_a_folder(cx: &mut TestAppContext) {
+fn the_projects_page_says_what_a_project_is_in_one_line_and_has_no_button_that_asks_for_a_folder(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
-    let (asked, _listening) = listen_for_open_folder(cx, &view);
 
-    // The one line is the project's own sentence (the palette's empty list says the same words), and it does not ask for git alone.
+    // the calm Projects page (build6_settings_pages2): the one line is the page's own sentence, which says what the folders under it
+    // are for and names ⌘O, and the dump no longer says `[button: Open folder…]`: the button left the page.
     let text = said(cx, &view);
-    let line = format!("  projects: {} [button: {}]\n", projects::WHAT_A_PROJECT_IS, projects::OPEN_FOLDER);
-    assert!(text.contains(&line), "{text}");
+    assert!(text.contains(&format!("  projects: {} [field: behind Type a path]", super::roots::WHAT_IT_IS)), "{text}");
+    assert!(!text.contains("[button: "), "the page has no button of its own that opens a folder: {text}");
+    assert_eq!(
+        super::roots::WHAT_IT_IS,
+        "A project is a folder with your code. Cursio finds yours in the folders below, so \u{2318}O opens any of them."
+    );
+    // The two doors that stay are the palette's row and the first row of the list of ⌘O: they keep the words of the project's own line.
     assert_eq!(projects::WHAT_A_PROJECT_IS, "A folder you opened, or a folder with a git repository.");
     assert_eq!(projects::OPEN_FOLDER, "Open folder\u{2026}");
 
-    // The button is drawn, big enough for a press to be aimed at, and a press on it asks the window for the dialog, once.
+    // The button is not drawn, and the one that is the page's quiet way to name a folder is, big enough for a press to be aimed at.
     let boxes = drawn(cx, handle);
-    let button = boxes.at("open-folder");
+    assert!(!boxes.has("open-folder"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    let button = boxes.at("root-type");
     assert!(button.h >= 24.0 && button.w > 40.0, "{button:?}");
-    click(cx, handle, "open-folder");
-    assert_eq!(*asked.borrow(), 1, "a press on the button did not ask for a folder");
 }
 
 #[gpui_kit::test]

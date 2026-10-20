@@ -1,6 +1,7 @@
 //! The "Editor" row of the Projects page: which of Cursor, Zed and VS Code "Open in Editor" means, in the palette, in the menu of
 //! the Files panel and in the head of a file. The ones that are not installed are there, greyed, and say so; when none is
-//! installed there is nothing to pick, so the row has no control and says what to install.
+//! installed there is nothing to pick, so the row has no control and says what to install. Under its name it says what it is for
+//! (the calm Projects page), and the line about a project on another computer comes under it only where the config has a computer.
 
 use super::*;
 use crate::editor::{self, Editor};
@@ -9,8 +10,11 @@ use crate::editor::{self, Editor};
 /// would, and tells what to do.
 pub(super) const NO_EDITOR: &str = "No editor found. Install VS Code, Cursor or Zed.";
 
+/// What the row says under its name when there is something to pick: what the choice is for.
+pub(super) const EDITOR_SAYS: &str = "Open in Editor uses this one.";
+
 /// The words that find the row, which it does not say itself.
-const EDITOR_WORDS: &str = "editor open in cursor zed vs code vscode ide folder file project ssh remote computer";
+pub(super) const EDITOR_WORDS: &str = "editor open in cursor zed vs code vscode ide folder file project ssh remote computer";
 
 /// What the row has where its control is: the three to pick from, or, with none installed, only the line that says what to do.
 #[derive(Debug, PartialEq, Eq)]
@@ -24,18 +28,28 @@ fn stands(found: &[editor::Found]) -> Stands {
     if found.is_empty() { Stands::Line(NO_EDITOR) } else { Stands::Pick }
 }
 
+/// What the row says under its name: what to install when there is nothing to pick, and what the choice is for when there is. The
+/// table a search reads says the same words (it builds no control), so both ask here.
+pub(super) fn editor_detail() -> &'static str {
+    match stands(&editor::found()) {
+        Stands::Line(said) => said,
+        Stands::Pick => EDITOR_SAYS,
+    }
+}
+
 impl SettingsView {
     /// The row, and under it, at the width of the page and not in the column of the row's words, what a project on another computer
-    /// needs. The row is the three, as words in a pill. The one that is lit is the one that is chosen, or, when none is named, the one
+    /// needs, said only where the config names a computer (with none it is a line about nothing the person has). The row is the three, as words in a pill. The one that is lit is the one that is chosen, or, when none is named, the one
     /// that is taken (the first that is installed); what the config names that is none of the three (an app or a program of a terminal,
     /// as the head of a file still takes) lights none. An editor that is not installed cannot be picked. With none installed the row
     /// has no control at all (`NO_EDITOR`).
     pub(super) fn editor_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let found = editor::found();
+        let remote = (!self.config.machines.is_empty()).then_some(Item::About(editor::REMOTE_LINE));
         if let Stands::Line(said) = stands(&found) {
             let line = Some((SharedString::from(said), self.theme.text_dim));
             let nothing = named(div().flex_none(), || "editor-none".to_string());
-            return vec![self.row_told("Editor", line, EDITOR_WORDS, nothing), Item::About(editor::REMOTE_LINE)];
+            return std::iter::once(self.row_told("Editor", line, EDITOR_WORDS, nothing)).chain(remote).collect();
         }
         let installed: Vec<bool> = Editor::ALL.iter().map(|editor| found.iter().any(|have| have.editor == *editor)).collect();
         let lit = match self.config.editor.as_deref() {
@@ -86,7 +100,7 @@ impl SettingsView {
             bar,
             cx,
         ));
-        vec![self.row("Editor", "", EDITOR_WORDS, control), Item::About(editor::REMOTE_LINE)]
+        std::iter::once(self.row("Editor", EDITOR_SAYS, EDITOR_WORDS, control)).chain(remote).collect()
     }
 
     /// What the Editor row stands at, for a script: that none is installed, or which are and which is lit.
